@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
-use heronite_data::launchers::{brought_over, Launcher, LAUNCH_KIND, PREFIX_KEY, RUNS_FROM_KEY};
+use heronite_data::launchers::{brought_over, Launcher, LAUNCH_KIND, PREFIX_KEY, PROGRAM_KEY, RUNS_FROM_KEY};
 use heronite_data::models::{
     GameInfo, InstallInfo, LocalGameMeta, LocalGameSession, LocalMetaFile, SessionsFile, TimestampFile, MAX_SESSIONS_PER_GAME,
 };
@@ -129,7 +129,8 @@ fn meta(launcher: Launcher, game: &Game, status: &str) -> LocalGameMeta {
 }
 
 fn set_paths(meta: &mut LocalGameMeta, game: &Game) {
-    for (key, value) in [(PREFIX_KEY, &game.prefix), (RUNS_FROM_KEY, &game.runs_from)] {
+    let program = game.own.as_ref().filter(|_| meta.launch_kind == LAUNCH_KIND).map(|own| &own.program);
+    for (key, value) in [(PREFIX_KEY, game.prefix.as_ref()), (RUNS_FROM_KEY, game.runs_from.as_ref()), (PROGRAM_KEY, program)] {
         match value {
             Some(v) => meta.extra.insert(key.into(), Value::String(v.clone())),
             None => meta.extra.remove(key),
@@ -838,6 +839,7 @@ mod tests {
         assert_eq!(celeste.launch_kind.as_deref(), Some(LAUNCH_KIND));
         let m = celeste.meta.as_ref().unwrap();
         assert_eq!((m.launcher_args.as_deref(), m.remapped_executable.as_deref()), (Some("lutris lutris:rungameid/1"), None));
+        assert_eq!(m.extra.get(PROGRAM_KEY), Some(&json!("/elsewhere/game.exe")));
         assert_eq!(celeste.game.install.executable.as_deref(), Some(""));
         assert_eq!(heronite_data::sideload::working_dir_of(&celeste.game), None);
 
@@ -846,6 +848,7 @@ mod tests {
         let celeste = lib.get("sideload_lutris_1").unwrap();
         assert_eq!(celeste.launch_kind.as_deref(), Some("executable"));
         assert_eq!(celeste.game.install.executable.as_deref(), Some("/elsewhere/game.exe"));
+        assert_eq!(celeste.meta.as_ref().unwrap().extra.get(PROGRAM_KEY), None);
         let config = heronite_data::game_config::game_overrides(&paths, "lutris_1");
         assert_eq!(config["enviromentOptions"].as_array().unwrap().len(), 2);
     }

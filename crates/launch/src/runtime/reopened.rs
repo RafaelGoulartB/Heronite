@@ -91,6 +91,11 @@ impl Rules {
         self.folder.is_some() || self.session.is_some() || self.chosen.is_some()
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn session(&self) -> Option<&str> {
+        self.session.as_deref()
+    }
+
     pub(super) fn only_started(&self) -> bool {
         self.only_started
     }

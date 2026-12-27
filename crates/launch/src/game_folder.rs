@@ -46,11 +46,25 @@ const SHARED: &[&str] = &[
 /// Whether `folder` may hold other games too: one of [`SHARED`], the home folder, or right under a
 /// drive's root.
 fn is_shared(folder: &str, home: &str) -> bool {
+    generic(folder, home, false)
+}
+
+/// A recorded installation (or the user's folder) can be directly under a drive root.
+pub(crate) fn generic_install(folder: &str, home: &str) -> bool {
+    generic(folder, home, true)
+}
+
+fn generic(folder: &str, home: &str, explicit: bool) -> bool {
     let normal = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
     let (folder, home) = (normal(folder), normal(home));
     let depth = folder.split('/').filter(|part| !part.is_empty() && !part.ends_with(':')).count();
     let name = folder.rsplit('/').next().unwrap_or_default();
-    depth < 2 || folder == home || SHARED.contains(&name) || ["/usr/", "/bin/", "/nix/"].iter().any(|root| folder.starts_with(root))
+    let drive = explicit && folder.as_bytes().get(1) == Some(&b':');
+    depth == 0
+        || (depth < 2 && !drive)
+        || folder == home
+        || SHARED.contains(&name)
+        || ["/usr/", "/bin/", "/nix/"].iter().any(|root| folder.starts_with(root))
 }
 
 fn is_named_bin(folder: &str) -> bool {
@@ -109,6 +123,17 @@ mod tests {
         }
         for folder in ["/home/u/Games/Celeste", "/mnt/data/Celeste", "D:\\Games\\Hades", "C:\\Program Files\\Hades", "/opt/celeste/data"] {
             assert!(!is_shared(folder, "/home/u"), "{folder}");
+        }
+    }
+
+    #[test]
+    fn an_explicit_install_can_be_right_under_a_drive_root() {
+        for path in [r"D:\Overwatch", r"E:\Hades", "d:/Celeste/"] {
+            assert!(!generic_install(path, ""));
+            assert!(is_shared(path, ""));
+        }
+        for path in [r"D:\", r"D:\Games", "C:/Users/Rafa", "/", "/home", "/usr/bin", "/tmp"] {
+            assert!(generic_install(path, r"c:\users\rafa"), "{path}");
         }
     }
 

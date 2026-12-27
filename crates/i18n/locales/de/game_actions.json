@@ -50,5 +50,6 @@
   "Change this if Play comes back while the game is still open, or if the time played is wrong.": "Ändere das, wenn „Spielen“ wieder erscheint, obwohl das Spiel noch offen ist, oder wenn die Spielzeit nicht stimmt.",
   "The session ends when that program closes, even if it left something else open.": "Die Sitzung endet, wenn dieses Programm schließt, auch wenn es etwas anderes offen gelassen hat.",
   "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "Die Zeit zählt, solange es läuft. Hat das Spiel einen eigenen Launcher, wähle das Programm des Spiels, nicht das des Launchers.",
-  "Program or folder": "Programm oder Ordner"
+  "Program or folder": "Programm oder Ordner",
+  "Ignore this game when started outside Heronite": "Dieses Spiel ignorieren, wenn es außerhalb von Heronite gestartet wird"
 }

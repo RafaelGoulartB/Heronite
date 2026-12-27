@@ -14,11 +14,13 @@ use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::list::Row;
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
-use crate::ui::controls::{card_box, help_text, icon_button_sm, ButtonKind};
+use crate::ui::controls::{card_box, help_text, icon_button_sm, toggle_row, ButtonKind};
 use crate::ui::fields::{choose_path, input_box, labeled, new_input, on_commit, select_field};
 
 pub(super) struct TrackingState {
     saved: Tracking,
+    last_write: Option<futures::channel::oneshot::Receiver<()>>,
+    show_outside: bool,
     /// The way picked: a program or folder is saved once there is one.
     by: TrackBy,
     open: bool,
@@ -85,7 +87,9 @@ impl GameSettingsDialog {
         on_commit(&target, window, cx, |this, text, _, cx| this.set_tracking_target(text, cx));
         // `HERONITE_DEBUG_OPEN_SELECT=tracking` starts with the choices open.
         let open = crate::env::value("HERONITE_DEBUG_OPEN_SELECT").as_deref() == Some("tracking");
-        TrackingState { by: saved.by, open, target, found: Found::at(&saved.target), saved }
+        let show_outside =
+            saved.ignore_outside || heronite_launch::settings::GlobalSettings::load(paths).flag(heronite_launch::KEY_OUTSIDE_GAMES);
+        TrackingState { by: saved.by, open, target, found: Found::at(&saved.target), saved, show_outside, last_write: None }
     }
 
     /// A game that opens in the browser has no program to follow.
@@ -109,7 +113,11 @@ impl GameSettingsDialog {
     }
 
     fn save_tracking(&mut self, cx: &mut Context<Self>) {
-        let mut tracking = Tracking { by: self.tracking.by, target: Editor::text(&self.tracking.target, cx) };
+        let mut tracking = Tracking {
+            by: self.tracking.by,
+            target: Editor::text(&self.tracking.target, cx),
+            ignore_outside: self.tracking.saved.ignore_outside,
+        };
         // Nothing chosen yet: what was saved holds until then.
         if tracking.by == TrackBy::Chosen && tracking.chosen().is_none() {
             return;
@@ -117,21 +125,55 @@ impl GameSettingsDialog {
         if tracking.by != TrackBy::Chosen {
             tracking.target.clear();
         }
+        self.persist_tracking(tracking, cx);
+    }
+
+    pub(super) fn ignore_outside(&mut self, ignore_outside: bool, cx: &mut Context<Self>) {
+        self.persist_tracking(Tracking { ignore_outside, ..self.tracking.saved.clone() }, cx);
+        cx.notify();
+    }
+
+    fn persist_tracking(&mut self, tracking: Tracking, cx: &mut Context<Self>) {
         if tracking == self.tracking.saved {
             return;
         }
-        let before = std::mem::replace(&mut self.tracking.saved, tracking.clone());
+        self.tracking.saved = tracking.clone();
         self.error.clear();
         let (paths, key) = (self.ctx.data_paths.clone(), self.game.key.clone());
+        let app = self.game.app_name.clone();
+        let steam = self
+            .game
+            .steam_link
+            .as_ref()
+            .map(|l| &l.app_id)
+            .or(self.game.steam_app_id.as_ref())
+            .or(self.game.steam_launch_id.as_ref())
+            .cloned();
+        // Save in click order, even if the dialog closes before the first write finishes.
+        let (done, wait) = futures::channel::oneshot::channel();
+        let previous = self.tracking.last_write.replace(wait);
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { game_actions::set_tracking(&paths, &key, &tracking) }).await;
+            if let Some(previous) = previous {
+                let _ = previous.await;
+            }
+            let saved = tracking.clone();
+            let res = cx
+                .background_spawn(async move {
+                    game_actions::set_tracking(&paths, &key, &saved).map_err(|e| (e, game_actions::tracking_of(&paths, &key)))
+                })
+                .await;
+            if res.is_ok() {
+                cx.update(|cx| crate::services::outside_games::tracking_changed(cx, app, steam, tracking.ignore_outside));
+            }
+            let _ = done.send(());
             this.update(cx, |this, cx| {
                 match res {
                     Ok(()) => cx.emit(DialogEvent::Changed),
-                    Err(err) => {
-                        this.tracking.saved = before;
+                    Err((err, saved)) if this.tracking.saved == tracking => {
+                        this.tracking.saved = saved;
                         this.error = format!("{err:#}");
                     }
+                    Err(_) => {}
                 }
                 cx.notify();
             })
@@ -165,6 +207,13 @@ impl GameSettingsDialog {
             |this: &mut Self, i, _, cx| this.set_tracking_way(i, cx),
         );
         let card = card_box().py(px(14.)).gap(px(8.)).child(way).child(help_text(way_help(t.by)));
+        let card = card.when(t.show_outside, |card| {
+            let ignore = t.saved.ignore_outside;
+            card.child(
+                toggle_row("gs-ignore-outside", tr!("Ignore this game when started outside Heronite"), None, ignore)
+                    .on_click(cx.listener(move |this, _, _, cx| this.ignore_outside(!ignore, cx))),
+            )
+        });
         if t.by != TrackBy::Chosen {
             return card;
         }
@@ -202,6 +251,9 @@ impl GameSettingsDialog {
             }
             rows.push(program_row);
             rows.push(Row::text("track:folder", tr!("Folder"), folder).icon(Icon::FolderOpen));
+        }
+        if t.show_outside {
+            rows.push(Row::toggle("track:ignore-outside", tr!("Ignore this game when started outside Heronite"), t.saved.ignore_outside));
         }
         rows
     }

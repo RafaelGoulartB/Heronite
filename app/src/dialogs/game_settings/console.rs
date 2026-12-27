@@ -463,6 +463,7 @@ impl GameSettingsDialog {
                 }
                 self.refresh_launch(&exe);
             }
+            Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "track:ignore-outside" => self.ignore_outside(on, cx),
             Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "track" => self.set_tracking_way(index, cx),
             Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "start" => self.set_launch_by_command(index == 1, cx),
             Outcome::Activate(id) => match id.as_ref() {

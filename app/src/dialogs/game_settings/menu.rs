@@ -149,7 +149,17 @@ impl GameSettingsDialog {
                     q,
                     &["Play", "Actions", "Executable", "Command", tr!("Play"), tr!("Actions"), tr!("Executable"), tr!("Command")],
                 ),
-                Self::finds(q, &["Tracking", "Launcher", "Time played", tr!("Time played"), tr!("How to tell the game is running")]),
+                Self::finds(
+                    q,
+                    &[
+                        "Tracking",
+                        "Launcher",
+                        "Time played",
+                        tr!("Time played"),
+                        tr!("How to tell the game is running"),
+                        tr!("Ignore this game when started outside Heronite"),
+                    ],
+                ),
                 self.backups.is_some() && Self::finds(q, &["Saves", "Backups", "Ludusavi", tr!("Saves"), tr!("Backups")]),
             ),
         };

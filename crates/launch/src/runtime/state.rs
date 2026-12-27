@@ -31,6 +31,8 @@ pub(super) struct Control {
     pub(super) record: AtomicBool,
     /// Steam games are tracked through logs; stopping only ends tracking.
     pub(super) steam: bool,
+    /// This session can be ended by turning off external play time tracking.
+    pub(super) outside: bool,
     /// A Steam game's app id: its processes run under Steam's `reaper`.
     pub(super) steam_app: Option<String>,
     pub(super) pid: AtomicU32,

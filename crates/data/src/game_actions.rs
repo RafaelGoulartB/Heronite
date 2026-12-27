@@ -85,6 +85,9 @@ pub struct Tracking {
     /// Full path of a program or a folder.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub target: String,
+    /// Never start a session for this game unless Heronite launched it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_outside: bool,
 }
 
 impl Tracking {
@@ -176,10 +179,16 @@ pub fn tracking_of(paths: &DataPaths, key: &str) -> Tracking {
     file.tracking.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
 }
 
+/// Read once when indexing installed games, even in a library with thousands of ROMs.
+pub fn load_tracking(paths: &DataPaths) -> HashMap<String, Tracking> {
+    let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
+    file.tracking.into_iter().filter_map(|(key, v)| Some((key, serde_json::from_value(v).ok()?))).collect()
+}
+
 /// Sets how the game under `key` is told to be running.
 pub fn set_tracking(paths: &DataPaths, key: &str, tracking: &Tracking) -> Result<()> {
     json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| {
-        if tracking.by == TrackBy::Automatic {
+        if tracking.by == TrackBy::Automatic && !tracking.ignore_outside {
             file.tracking.shift_remove(key);
         } else {
             file.tracking.insert(key.to_owned(), serde_json::to_value(tracking)?);
@@ -303,13 +312,17 @@ mod tests {
     fn how_a_game_is_tracked_is_kept_unless_automatic() {
         let (_d, p) = paths();
         assert_eq!(tracking_of(&p, "g"), Tracking::default());
-        let chosen = Tracking { by: TrackBy::Chosen, target: "/games/w3/witcher3.exe".into() };
+        let chosen = Tracking { by: TrackBy::Chosen, target: "/games/w3/witcher3.exe".into(), ..Default::default() };
         set_tracking(&p, "g", &chosen).unwrap();
         save(&p, "g", &[action("1", ActionKind::Open, "/x")]).unwrap();
         assert_eq!(tracking_of(&p, "g"), chosen);
         assert_eq!(chosen.chosen(), Some("/games/w3/witcher3.exe"));
-        assert_eq!(Tracking { by: TrackBy::Chosen, target: " ".into() }.chosen(), None);
-        set_tracking(&p, "g", &Tracking { by: TrackBy::Automatic, target: "x".into() }).unwrap();
+        assert_eq!(Tracking { by: TrackBy::Chosen, target: " ".into(), ..Default::default() }.chosen(), None);
+        let ignored = Tracking { ignore_outside: true, ..Default::default() };
+        set_tracking(&p, "g", &ignored).unwrap();
+        assert_eq!(load_tracking(&p).get("g"), Some(&ignored));
+        assert_eq!(tracking_of(&p, "g"), ignored);
+        set_tracking(&p, "g", &Tracking { by: TrackBy::Automatic, target: "x".into(), ..Default::default() }).unwrap();
         let raw = std::fs::read_to_string(p.game_actions()).unwrap();
         assert!(!raw.contains("tracking") && raw.contains("games"), "{raw}");
     }

@@ -12,7 +12,7 @@ pub mod run;
 pub mod setup;
 pub mod ubisoft;
 pub mod ubisoft_library;
-pub mod winpath;
+pub use heronite_platform::winpath;
 
 mod files;
 mod pbuf;

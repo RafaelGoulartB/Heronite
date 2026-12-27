@@ -611,5 +611,7 @@
   "The marked settings go back to how Heronite ships them": "Die markierten Einstellungen werden wieder so, wie Heronite sie mitbringt",
   "Try another word: the search looks in every category.": "Versuch ein anderes Wort: Die Suche schaut in jeder Kategorie.",
   "Count games started outside Heronite": "Außerhalb von Heronite gestartete Spiele zählen",
-  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "Bemerkt, wenn ein Steam-Spiel deiner Sammlung über Steam oder eine Verknüpfung gestartet wird, und fügt die Sitzung hinzu. Funktioniert, solange Heronite geöffnet oder im System-Tray ist."
+  "Tracks Steam games and lets you enable detection for other launchers. Heronite must be open or in the tray.": "Erfasst Steam-Spiele und lässt dich die Erkennung für andere Launcher einschalten. Heronite muss geöffnet oder im Infobereich sein.",
+  "Also check running programs": "Auch laufende Programme prüfen",
+  "Every 5 seconds, look for games in your Collection opened from other stores, shortcuts or directly. You can exclude individual games in their settings.": "Sucht alle 5 Sekunden nach Spielen deiner Sammlung, die du über andere Shops, Verknüpfungen oder direkt gestartet hast. Du kannst einzelne Spiele in ihren Einstellungen ausschließen."
 }

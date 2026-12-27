@@ -611,5 +611,7 @@
   "What these settings write in Steam (Properties → General). You can edit it here too.": "これらの設定が Steam に書き込む内容（プロパティ → 一般）です。ここでも編集できます。",
   "category|Start": "起動",
   "Count games started outside Heronite": "Heronite の外で起動したゲームも数える",
-  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "コレクションにある Steam ゲームが Steam やショートカットから起動されると、そのセッションを追加します。Heronite が開いているかトレイにある間だけ機能します。"
+  "Tracks Steam games and lets you enable detection for other launchers. Heronite must be open or in the tray.": "Steam ゲームのプレイ時間を記録します。他のランチャーからの起動も検出するよう設定できます。Heronite を開いたままにするか、トレイに常駐させてください。",
+  "Also check running programs": "実行中のプログラムも確認する",
+  "Every 5 seconds, look for games in your Collection opened from other stores, shortcuts or directly. You can exclude individual games in their settings.": "他のストアやショートカットから、または直接起動したコレクション内のゲームを 5 秒ごとに探します。ゲームごとの設定で検出対象から除外できます。"
 }

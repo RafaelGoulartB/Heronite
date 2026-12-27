@@ -37,7 +37,9 @@ A few things are typed into Heronite itself:
 - **Sunshine:** the username, and the password sealed with DPAPI.
 - **API keys** you paste for Steam, SteamGridDB, IGDB and Nexus Mods are saved as plain text on your PC.
 
-Steam needs no sign-in. Heronite reads the files Steam keeps on your PC. With **Count games started outside Heronite** on, it also follows Steam's log on your PC to know when a game runs; nothing is sent.
+Steam needs no sign-in. Heronite reads the files Steam keeps on your PC. With **Count games started outside Heronite** on, it also follows Steam's local log and, on Windows, checks which game Steam reports in the registry.
+
+**Also check running programs** is a separate choice. Both switches are off by default. Every five seconds, Heronite compares the paths and package IDs of running programs with games in your Collection. It can read launch arguments to identify scripts, Wine programs, ROMs and games that share a launcher, and environment variables such as the Wine prefix, AppImage path and Flatpak ID on Linux. Matching happens on your PC. Heronite does not save or send the process list, command lines or environments. It keeps the matched game's session and the process IDs, start times and any matched ROM path needed to resume tracking after a restart. The usual settings for play time, add-ons and sync apply to these sessions too.
 
 The **Recomps** page reads the lists of installed recomps that RecompLauncher and Quiver Launcher keep on your PC, to offer to import them. Nothing of them is sent.
 

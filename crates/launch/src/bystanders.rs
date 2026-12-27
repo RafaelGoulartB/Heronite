@@ -99,7 +99,86 @@ pub(crate) fn is_client(procs: &dyn Procs, pid: u32) -> bool {
 /// helper that stays after it: an updater, a server, a crash reporter.
 fn is_helper(procs: &dyn Procs, pid: u32) -> bool {
     let name = name_of(procs, pid, procs.program_path(pid).as_deref()).unwrap_or_default();
+    helper_name(&name)
+}
+
+fn helper_name(name: &str) -> bool {
     HELPER_WORDS.iter().any(|word| name.contains(word)) || HELPER_ENDS.iter().any(|end| name.ends_with(end))
+}
+
+/// An external launch has no parent process we can trust. Store clients and shared hosts can
+/// themselves be the executable in a shortcut or a manually added game.
+pub(crate) fn outside_client(path: &str, bundled: bool) -> bool {
+    let file = file_name(path).to_lowercase();
+    let name = file.strip_suffix(".exe").unwrap_or(&file);
+    NAMES.contains(&name)
+        || STEAM.contains(&file.as_str())
+        || is_store_client(path)
+        || (file != "launcher.exe" && Client::ALL.iter().any(|client| client.programs().contains(&file.as_str())))
+        || matches!(
+            name,
+            "epicgameslauncher"
+                | "galaxyclient"
+                | "galaxyclientservice"
+                | "amazon games"
+                | "amazon games app"
+                | "playnite.desktopapp"
+                | "playnite.fullscreenapp"
+                | "itch"
+                | "legendary"
+                | "heroic"
+                | "lutris"
+                | "bottles"
+                | "faugus-launcher"
+                | "heronite-rs"
+                | "flatpak"
+                | "flatpak-spawn"
+                | "snap"
+                | "snap-confine"
+                | "snap-exec"
+                | "wine"
+                | "wine64"
+                | "wineserver"
+                | "proton"
+                | "cmd"
+                | "powershell"
+                | "pwsh"
+                | "rundll32"
+                | "wscript"
+                | "cscript"
+                | "sh"
+                | "bash"
+                | "dash"
+                | "zsh"
+                | "fish"
+                | "ksh"
+                | "umu-run"
+                | "umu-run.py"
+                | "gamemoderun"
+                | "prime-run"
+                | "mangohud"
+                | "prismlauncher"
+                | "env"
+                | "gamescope"
+                | "gamescopereaper"
+                | "reaper"
+        )
+        || (!bundled
+            && matches!(
+                name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'),
+                "python" | "pythonw" | "java" | "javaw" | "node" | "mono" | "lua" | "ruby" | "perl"
+            ))
+}
+
+/// An installation folder alone isn't enough to identify launchers, installers or helpers.
+pub(crate) fn outside_helper(path: &str) -> bool {
+    let file = file_name(path).to_lowercase();
+    let name = file.strip_suffix(".exe").unwrap_or(&file);
+    helper_name(name)
+        || path.split(['/', '\\']).any(|dir| dir.eq_ignore_ascii_case("_CommonRedist") || dir.eq_ignore_ascii_case("__Installer"))
+        || name.ends_with("launcher")
+        || ["unins", "vc_redist", "vcredist", "easyanticheat", "dxsetup", "setup"].iter().any(|s| name.starts_with(s))
+        || matches!(name, "redprelauncher" | "unrealcefsubprocess" | "blizzarderror" | "unitycrashhandler64" | "crashpad_handler")
 }
 
 /// Whether `pid`, found only by where it runs from, is something that stays open after a game.

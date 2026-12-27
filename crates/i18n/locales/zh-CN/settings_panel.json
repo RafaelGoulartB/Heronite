@@ -611,5 +611,7 @@
   "The marked settings go back to how Heronite ships them": "标记的设置将恢复为 Heronite 的出厂值",
   "Try another word: the search looks in every category.": "换个词试试：搜索会查找所有类别。",
   "Count games started outside Heronite": "统计在 Heronite 之外启动的游戏",
-  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "当您收藏中的 Steam 游戏从 Steam 或快捷方式启动时，会检测到并添加其会话。仅在 Heronite 打开或位于托盘时有效。"
+  "Tracks Steam games and lets you enable detection for other launchers. Heronite must be open or in the tray.": "记录 Steam 游戏的游玩时间，还可开启对其他启动器的检测。Heronite 必须保持打开或在系统托盘中运行。",
+  "Also check running programs": "同时检查正在运行的程序",
+  "Every 5 seconds, look for games in your Collection opened from other stores, shortcuts or directly. You can exclude individual games in their settings.": "每 5 秒查找一次从其他商店、快捷方式或直接启动的收藏中的游戏。您可以在单个游戏的设置中将其排除。"
 }

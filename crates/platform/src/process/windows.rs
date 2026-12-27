@@ -346,6 +346,14 @@ pub fn snapshot() -> Vec<ProcessEntry> {
     out
 }
 
+/// The interactive session this process belongs to, to exclude services and other desktops.
+pub fn session_id(pid: u32) -> Option<u32> {
+    let mut session = 0;
+    // SAFETY: the call writes one session id into our integer.
+    let ok = unsafe { windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(pid, &mut session) };
+    (ok != 0).then_some(session)
+}
+
 /// The full path of the program `pid` runs.
 pub fn exe_path(pid: u32) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
@@ -363,18 +371,37 @@ pub fn exe_path(pid: u32) -> Option<PathBuf> {
 /// the part of a Microsoft Store app's id before `!`), whatever folder its
 /// program is in.
 pub fn package_family(pid: u32) -> Option<String> {
+    package_id(pid, false)
+}
+
+/// The specific Store application when Windows can tell it, otherwise the package family.
+pub fn package_application(pid: u32) -> Option<String> {
+    package_id(pid, true)
+}
+
+fn package_id(pid: u32, prefer_application: bool) -> Option<String> {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-    use windows_sys::Win32::Storage::Packaging::Appx::{GetPackageFamilyName, PACKAGE_FAMILY_NAME_MAX_LENGTH};
+    use windows_sys::Win32::Storage::Packaging::Appx::{
+        GetApplicationUserModelId, GetPackageFamilyName, APPLICATION_USER_MODEL_ID_MAX_LENGTH, PACKAGE_FAMILY_NAME_MAX_LENGTH,
+    };
     let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-    let mut buf = [0u16; PACKAGE_FAMILY_NAME_MAX_LENGTH as usize + 1];
-    let mut len = buf.len() as u32;
-    // SAFETY: `buf` holds `len` UTF-16 units; the call writes at most that many.
-    if unsafe { GetPackageFamilyName(h.0, &mut len, buf.as_mut_ptr()) } != ERROR_SUCCESS {
+    // Most programs have no package. Only query the specific app for packaged processes.
+    let mut family = [0u16; PACKAGE_FAMILY_NAME_MAX_LENGTH as usize + 1];
+    let mut len = family.len() as u32;
+    // SAFETY: the handle is open and the buffer holds len UTF-16 units.
+    if unsafe { GetPackageFamilyName(h.0, &mut len, family.as_mut_ptr()) } != ERROR_SUCCESS {
         return None;
     }
+    if prefer_application {
+        let mut app = [0u16; APPLICATION_USER_MODEL_ID_MAX_LENGTH as usize + 1];
+        let mut size = app.len() as u32;
+        // SAFETY: the handle is still open and the buffer holds size UTF-16 units.
+        if unsafe { GetApplicationUserModelId(h.0, &mut size, app.as_mut_ptr()) } == ERROR_SUCCESS && size > 1 {
+            return Some(String::from_utf16_lossy(&app[..size as usize - 1]));
+        }
+    }
     // `len` counts the closing NUL.
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Some(String::from_utf16_lossy(&buf[..end]))
+    Some(String::from_utf16_lossy(&family[..len.saturating_sub(1) as usize]))
 }
 
 /// The arguments `pid` was started with, its program first, split the way
@@ -408,7 +435,24 @@ pub fn command_line(pid: u32) -> Option<Vec<String>> {
         }
         std::slice::from_raw_parts(s.Buffer, s.Length as usize / 2)
     };
-    Some(split_command_line(text))
+    Some(process_args(text))
+}
+
+/// Explorer wraps a batch command in an extra pair of quotes, e.g.
+/// cmd.exe /c ""C:\My Games\play.bat" ". Only cmd consumes that outer pair.
+fn process_args(line: &[u16]) -> Vec<String> {
+    let args = split_command_line(line);
+    let cmd = args.first().and_then(|exe| std::path::Path::new(exe).file_name());
+    if cmd.is_some_and(|name| name.eq_ignore_ascii_case("cmd.exe") || name.eq_ignore_ascii_case("cmd")) {
+        let raw = String::from_utf16_lossy(line);
+        if let Some((before, body)) = raw.trim_end().strip_suffix('"').and_then(|s| s.split_once("\"\"")) {
+            if before.split_ascii_whitespace().next_back().is_some_and(|s| s.eq_ignore_ascii_case("/c")) {
+                let unwrapped = format!("{} \"{body}", before.trim_end());
+                return split_command_line(&unwrapped.encode_utf16().collect::<Vec<_>>());
+            }
+        }
+    }
+    args
 }
 
 fn split_command_line(line: &[u16]) -> Vec<String> {
@@ -477,6 +521,18 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(!group_alive(leader));
+    }
+
+    #[test]
+    fn explorer_batch_commands_keep_the_script_path_as_one_argument() {
+        let args = |line: &str| process_args(&line.encode_utf16().collect::<Vec<_>>());
+        assert_eq!(args(r#"cmd.exe /c ""C:\Games\play.bat" ""#), ["cmd.exe", "/c", r"C:\Games\play.bat"]);
+        assert_eq!(
+            args(r#""C:\Windows\System32\CMD.EXE" /D /S /C ""C:\My Games\play.cmd" "arg one" ""#),
+            [r"C:\Windows\System32\CMD.EXE", "/D", "/S", "/C", r"C:\My Games\play.cmd", "arg one"]
+        );
+        assert_eq!(args(r#"cmd.exe /c "C:\My Games\play.bat""#), ["cmd.exe", "/c", r"C:\My Games\play.bat"]);
+        assert_eq!(args(r#"game.exe /c "" "name""#), ["game.exe", "/c", "", "name"]);
     }
 
     #[test]

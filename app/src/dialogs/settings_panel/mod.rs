@@ -770,7 +770,9 @@ impl SettingsPanel {
         let batch = std::mem::take(&mut self.queue);
         let (paths, home) = (self.paths.clone(), self.home.clone());
         let app = self.facts().map(|f| (f.app_name.clone(), f.client));
-        let outside_games = batch.iter().any(|(key, _)| key == heronite_launch::KEY_OUTSIDE_GAMES);
+        let outside_games = batch
+            .iter()
+            .any(|(key, _)| matches!(key.as_str(), heronite_launch::KEY_OUTSIDE_GAMES | heronite_launch::outside::KEY_OUTSIDE_PROGRAMS));
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
@@ -781,13 +783,14 @@ impl SettingsPanel {
                     }
                 })
                 .await;
+            if outside_games && res.is_ok() {
+                cx.update(crate::services::outside_games::apply);
+            }
             this.update(cx, |this, cx| {
                 this.writing = false;
                 if let Err(err) = res {
                     this.notice =
                         Some(Notice { text: tr!("Could not save settings: {err}", err = format!("{err:#}")).into(), error: true });
-                } else if outside_games {
-                    crate::services::outside_games::apply(cx);
                 }
                 this.flush(cx);
                 cx.notify();
