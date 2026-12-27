@@ -257,7 +257,14 @@ impl CollectionView {
         let Some(lib) = self.lib.clone() else { return v };
         v.extend(self.random_entries());
         let smart: Vec<(String, String)> = self.smart_groups.groups.iter().map(|g| (g.id.clone(), g.name.clone())).collect();
-        v.extend(sources::view_entries(&self.ui, &collect_facet_options(&lib.games), &lib.custom_fields, &self.categories, &smart));
+        v.extend(sources::view_entries(
+            &self.ui,
+            &collect_facet_options(&lib.games),
+            &lib.custom_fields,
+            &self.categories,
+            &smart,
+            self.protondb_library_on(),
+        ));
         v.extend(ext_views::entries(&self.ui, &self.ext_views));
         let (systems, emulators) = (&self.game_extras.systems, &self.game_extras.emulators);
         v.extend(sources::emulated_filter_entries(
@@ -419,6 +426,7 @@ impl CollectionView {
                 self.ui.statuses.clear();
                 self.ui.systems.clear();
                 self.ui.emulators.clear();
+                self.ui.protondb.clear();
                 self.ui.ext_filters.clear();
                 self.save_ui();
                 self.refresh_groups();

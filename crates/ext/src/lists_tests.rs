@@ -67,3 +67,81 @@ fn a_download_is_checked_against_its_entry() {
     let entry_v = crate::index::parse(&list_with("1.1.0", &other, &digest)).unwrap().entries.remove(0);
     assert!(matches!(download(&files(other), &at, &entry_v), Err(ExtError::NotAsListed(_))));
 }
+
+#[test]
+fn a_cached_list_uses_the_same_release_for_the_badge_permissions_and_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let version = "1.1.0";
+    let zip = zip_v(version);
+    let digest = digest_v(version);
+    let mut list: serde_json::Value = serde_json::from_str(&list_with("1.0.0", &zip_v("1.0.0"), &"a".repeat(64))).unwrap();
+    let next: serde_json::Value = serde_json::from_str(&list_with(version, &zip, &digest)).unwrap();
+    list["releases"] = json!([next["extensions"][0], {"minHeronite":"9999.0.0"}]);
+    let location = ListLocation::Address(URL.into());
+    let fetcher = Fake(HashMap::from([
+        (URL.into(), list.to_string().into_bytes()),
+        ("https://files.example.org/bs.heronite-ext".into(), zip.clone()),
+    ]));
+    let live = read_list(&fetcher, tmp.path(), &location);
+    let cached = read_list(&Fake(HashMap::new()), tmp.path(), &location);
+    assert!(cached.from_cache);
+    assert_eq!(cached.index, live.index);
+    let mut installed = InstalledVersion {
+        id: "backloggd-status".into(),
+        version: "1.0.0".parse().unwrap(),
+        list: Some(URL.into()),
+        permissions_digest: "a".repeat(64),
+    };
+    let copies = [cached];
+    let offered = updates(&copies, std::slice::from_ref(&installed));
+    assert_eq!(offered.len(), 1);
+    assert!(offered[0].permissions_changed);
+    let selected = &offered[0].entry;
+    assert_eq!(selected.permissions_digest, digest);
+    assert_eq!(download(&fetcher, &location, selected).unwrap().manifest.version.to_string(), version);
+    let packages = tmp.path().join("packages");
+    std::fs::create_dir(&packages).unwrap();
+    std::fs::write(packages.join("backloggd-status-1.1.0.heronite-ext"), zip).unwrap();
+    std::fs::write(tmp.path().join("backloggd-status.heronite-ext"), zip_v("1.0.0")).unwrap();
+    let local = ListLocation::File(tmp.path().join("index.json"));
+    assert_eq!(download(&fetcher, &local, selected).unwrap().manifest.version.to_string(), version);
+    installed.version = "1.2.0".parse().unwrap();
+    assert!(updates(&copies, &[installed]).is_empty());
+}
+
+#[test]
+fn another_list_can_withdraw_the_newest_release_but_never_supply_its_replacement() {
+    let item = |version: &str| {
+        let v: serde_json::Value = serde_json::from_str(&list_with(version, &zip_v(version), &digest_v(version))).unwrap();
+        v["extensions"][0].clone()
+    };
+    let copy = |key: &str, list: serde_json::Value| ListCopy {
+        key: key.to_owned(),
+        index: Some(index::parse(&list.to_string()).unwrap()),
+        read_at: None,
+        from_cache: false,
+        error: None,
+    };
+    let origin = copy(URL, json!({"type":"extensions","extensions":[item("1.0.0")],"releases":[item("1.2.0"),item("1.1.0")]}));
+    let other = copy(
+        "https://other.example.org",
+        json!({
+            "type":"extensions", "extensions":[item("9.0.0")],
+            "revoked":[{"id":"backloggd-status","versions":["1.2.0"]}]
+        }),
+    );
+    let installed = [InstalledVersion {
+        id: "backloggd-status".into(),
+        version: "1.0.0".parse().unwrap(),
+        list: Some(URL.into()),
+        permissions_digest: digest_v("1.0.0"),
+    }];
+    let copies = [origin, other];
+    let offers = updates(&copies, &installed);
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0].entry.version.to_string(), "1.1.0");
+    assert_eq!(offers[0].list, URL);
+    let mut all = all_revoked(&copies);
+    all[0].versions.clear();
+    assert!(updates_with_revocations(&copies, &installed, &all).is_empty());
+}

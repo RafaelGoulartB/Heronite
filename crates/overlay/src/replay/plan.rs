@@ -10,20 +10,33 @@ use super::info::Screen;
 const KEYINT: u32 = 2;
 /// Opus, per audio track.
 pub const AUDIO_KBPS: u32 = 128;
-const PROCESS_BYTES_NVENC: u64 = 130 * MB;
-const PROCESS_BYTES_VULKAN_NVIDIA: u64 = 90 * MB;
+const PROCESS_BYTES_NVENC: u64 = 120 * MB;
+const PROCESS_BYTES_VULKAN_NVIDIA: u64 = 75 * MB;
 const PROCESS_BYTES_OTHER: u64 = 40 * MB;
 const PROCESS_BYTES_AUDIO: u64 = 15 * MB;
-const VRAM_BASE_NVIDIA: u64 = 160 * MB;
+const VRAM_BASE_NVENC: u64 = 160 * MB;
 const VRAM_BASE_OTHER: u64 = 40 * MB;
 const MB: u64 = 1024 * 1024;
 
+fn vram_base(codec: Codec, nvidia: bool, vulkan: bool) -> u64 {
+    match (nvidia, vulkan, codec) {
+        // Measured on RTX 5070 with Vulkan video + async_depth=1 (GSR 6.2).
+        (true, true, Codec::H264) => 100 * MB,
+        (true, true, Codec::Hevc) => 42 * MB,
+        (true, true, Codec::Av1) => 48 * MB,
+        (true, false, _) => VRAM_BASE_NVENC,
+        (false, ..) => VRAM_BASE_OTHER,
+    }
+}
+
 fn vram_per_megapixel(codec: Codec, nvidia: bool, vulkan: bool) -> u64 {
     match (nvidia, vulkan, codec) {
-        (true, true, _) => 8 * MB,
-        (true, false, Codec::H264) => 44 * MB,
-        (true, false, Codec::Hevc) => 20 * MB,
-        (true, false, Codec::Av1) => 29 * MB,
+        (true, true, Codec::H264) => 15 * MB,
+        (true, true, Codec::Hevc) => 12 * MB,
+        (true, true, Codec::Av1) => 13 * MB,
+        (true, false, Codec::H264) => 41 * MB,
+        (true, false, Codec::Hevc) => 19 * MB,
+        (true, false, Codec::Av1) => 27 * MB,
         (false, ..) => 18 * MB,
     }
 }
@@ -108,7 +121,7 @@ pub fn estimate(opts: &Options, encoding: Encoding, screen_w: u32, screen_h: u32
         (false, _) => PROCESS_BYTES_OTHER,
     };
     let audio = if audio_tracks(opts) > 0 { PROCESS_BYTES_AUDIO } else { 0 };
-    let base = if nvidia { VRAM_BASE_NVIDIA } else { VRAM_BASE_OTHER };
+    let base = vram_base(encoding.codec, nvidia, encoding.vulkan);
     let vram_bytes = base + vram_per_megapixel(encoding.codec, nvidia, encoding.vulkan) * u64::from(width) * u64::from(height) / 1_000_000;
     Estimate {
         width,
@@ -127,6 +140,8 @@ pub struct Plan {
     pub screen: Screen,
     pub fps: u32,
     pub encoding: Encoding,
+    /// Whether `--info` reported NVIDIA as gpu-screen-recorder's GPU.
+    pub nvidia_gpu: bool,
     pub video_kbps: u32,
     pub scale_to: Option<(u32, u32)>,
     pub buffer_seconds: u32,
@@ -138,7 +153,15 @@ pub struct Plan {
 
 impl Plan {
     /// `game_audio` is the `-a` of the game's sound (`None` = nothing yet).
-    pub fn new(opts: &Options, screen: Screen, encoding: Encoding, game_audio: Option<String>, out_dir: PathBuf, socket: PathBuf) -> Self {
+    pub fn new(
+        opts: &Options,
+        screen: Screen,
+        encoding: Encoding,
+        nvidia_gpu: bool,
+        game_audio: Option<String>,
+        out_dir: PathBuf,
+        socket: PathBuf,
+    ) -> Self {
         let (w, h) = video_size(opts, screen.width, screen.height);
         let scaled = w < screen.width || h < screen.height;
         let mut audio = Vec::new();
@@ -153,6 +176,7 @@ impl Plan {
         Self {
             fps: opts.fps,
             encoding,
+            nvidia_gpu,
             video_kbps: video_kbps(opts, encoding.codec, w, h),
             scale_to: scaled.then_some((w, h)),
             buffer_seconds: buffer_seconds(opts),
@@ -193,6 +217,11 @@ impl Plan {
         push("-encoder", "gpu".into());
         push("-cursor", "no".into());
         push("-v", "no".into());
+        if self.encoding.vulkan {
+            // Limits queued in-flight Vulkan Video frames to 1: saves ~17 MiB RAM
+            // and ~4 MiB VRAM with identical visual quality and steady 60 FPS.
+            push("-ffmpeg-video-opts", "async_depth=1".into());
+        }
         if let Some((w, h)) = self.scale_to {
             push("-s", format!("{w}x{h}").into());
         }
@@ -265,5 +294,29 @@ mod tests {
         assert!(estimate(&p, H264, 2560, 1440, "amd").ram_bytes < thirty.ram_bytes);
         let no_margin = estimate(&Options { panel_margin: 0, ..p }, H264, 2560, 1440, "nvidia");
         assert_eq!(thirty.ram_bytes - no_margin.ram_bytes, 10 * (17_500 + 128) * 125 * 21 / 20);
+        let hevc_vk = estimate(&Options::default(), Encoding { codec: Codec::Hevc, vulkan: true }, 3440, 1440, "nvidia");
+        assert!(hevc_vk.vram_bytes < 90 * MB, "Vulkan HEVC uses ~74 MiB VRAM, got {}", hevc_vk.vram_bytes);
+    }
+
+    #[test]
+    fn vulkan_plan_limits_async_depth_and_native_does_not() {
+        let screen = Screen { name: "DP-1".into(), width: 3440, height: 1440 };
+        let opts = Options::default();
+        let vk = Plan::new(
+            &opts,
+            screen.clone(),
+            Encoding { codec: Codec::Hevc, vulkan: true },
+            true,
+            None,
+            PathBuf::from("/o"),
+            PathBuf::from("/s"),
+        );
+        let vk_args: Vec<String> = vk.args().into_iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        assert!(vk_args.windows(2).any(|w| w == ["-ffmpeg-video-opts", "async_depth=1"]));
+
+        let nv =
+            Plan::new(&opts, screen, Encoding { codec: Codec::Hevc, vulkan: false }, true, None, PathBuf::from("/o"), PathBuf::from("/s"));
+        let nv_args: Vec<String> = nv.args().into_iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        assert!(!nv_args.iter().any(|a| a == "-ffmpeg-video-opts"));
     }
 }

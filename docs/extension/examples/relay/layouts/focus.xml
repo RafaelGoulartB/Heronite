@@ -1,0 +1,61 @@
+<scroll flex="1">
+  <defs>
+    <component id="section" inset="18">
+      <col bg="$panel" padding="{param.inset}" radius="$card" gap="10">
+        <slot/>
+      </col>
+    </component>
+  </defs>
+  <stack bg="$page">
+    <when expr="game.has_hero">
+      <when expr="window.height >= 760"><panel height="342"/></when>
+      <when expr="window.height &lt; 760"><panel height="246"/></when>
+      <image source="game.hero" inset="0"/>
+      <panel inset="0" bg="gradient(180deg, $page/0, $page/10, $page/84, $page)"/>
+    </when>
+    <when expr="!game.has_hero"><panel height="166"/></when>
+    <col left="24" right="24" bottom="20" gap="8">
+      <when expr="game.statusLabel">
+        <text template="{game.store}   /   {game.statusLabel}" color="$accent" size="14" weight="bold"/>
+      </when>
+      <text template="{game.title}" font="display" weight="bold" size="36" lines="2"/>
+      <row align="center" gap="12">
+        <text template="{game.meta}" lines="1" flex="1" color="$muted"/>
+        <when expr="game.score > 0 &amp;&amp; panel.width >= 480">
+          <meter field="game.score" width="110" height="6" color="$accent" bg="$lift"/>
+          <text template="{game.score|percent}" weight="bold"/>
+        </when>
+      </row>
+    </col>
+  </stack>
+  <col px="24" pb="28" gap="16">
+    <row wrap="true" align="center" gap="10">
+      <widget id="game.play_button" width="178"/>
+      <widget id="game.action_buttons" width="78"/>
+      <when expr="panel.width >= 630"><widget id="game.status_picker" width="168"/></when>
+      <spacer/>
+      <when expr="!state.tools">
+        <button action="toggle.tools" label="Tools" icon="sliders" bg="$lift" px="12" py="9"/>
+      </when>
+      <when expr="state.tools">
+        <button action="toggle.tools" label="Close" icon="chevron-up" bg="$lift" px="12" py="9"/>
+      </when>
+    </row>
+    <when expr="state.tools">
+      <row gap="8" wrap="true" align="center">
+        <button action="game.settings" icon="settings"/>
+        <button action="game.metadata" icon="edit"/>
+        <button action="game.covers" icon="image"/>
+        <button action="game.actions" icon="list"/>
+      </row>
+    </when>
+    <widget id="game.install_health"/>
+    <when expr="game.hasOverview"><use component="section"><widget id="game.overview"/></use></when>
+    <use component="section" inset="12"><widget id="game.play_stats"/></use>
+    <widget id="game.related"/>
+    <widget id="game.details"/>
+    <widget id="game.screenshots"/>
+    <widget id="game.achievements"/>
+    <widget id="game.timeline"/>
+  </col>
+</scroll>

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -101,25 +102,35 @@ impl ListsState {
     }
 
     /// The list known by `key` and its entry `id`, as last read.
-    pub fn entry(&self, key: &str, id: &str) -> Option<(ListLocation, IndexEntry)> {
+    fn entry(&self, key: &str, id: &str, revoked: &[RevokedEntry]) -> Option<(ListLocation, IndexEntry)> {
         let copy = self.copies.iter().find(|c| c.key == key)?;
-        Some((ListLocation::of(key), copy.index.as_ref()?.get(id)?.clone()))
+        let index = copy.index.as_ref()?;
+        Some((ListLocation::of(key), index.offered(index.get(id)?, revoked)?.clone()))
     }
 
-    /// Every list's revocations from their offline copies. Blocking.
-    pub(super) fn cached_revocations(&self, data: &DataPaths) -> Vec<RevokedEntry> {
+    /// The same validated indexes supply startup revocations and update
+    /// counts. No network request or second read of the packages is needed.
+    pub(super) fn cached(&self, data: &DataPaths) -> Vec<ListCopy> {
         let cache = data.general_extensions_cache_dir();
         self.locations()
             .iter()
             .filter_map(|loc| {
-                let text = match loc {
-                    ListLocation::Address(url) => read_cached_body(&cache, url)?.body,
-                    ListLocation::File(path) => std::fs::read_to_string(path).ok()?,
+                let (text, read_at) = match loc {
+                    ListLocation::Address(url) => {
+                        let saved = read_cached_body(&cache, url)?;
+                        let time = saved.read_time();
+                        (saved.body, time)
+                    }
+                    ListLocation::File(path) => (std::fs::read_to_string(path).ok()?, SystemTime::now()),
                 };
-                index::parse(&text).ok()
+                let index = index::parse(&text).ok()?;
+                Some(ListCopy { key: loc.key(), index: Some(index), read_at: Some(read_at), from_cache: true, error: None })
             })
-            .flat_map(|i| i.revoked)
             .collect()
+    }
+
+    pub(super) fn cached_revocations(&self, data: &DataPaths) -> Vec<RevokedEntry> {
+        self.cached(data).into_iter().filter_map(|c| c.index).flat_map(|i| i.revoked).collect()
     }
 }
 
@@ -150,23 +161,27 @@ fn inspected(manager: &ExtManager, pkg: ExtPackage, origin: InstallOrigin, from:
 }
 
 fn installed_versions(manager: &ExtManager, own_key: &str, revoked: &[RevokedEntry]) -> Vec<InstalledVersion> {
-    manager
-        .store()
-        .list(revoked)
-        .into_iter()
+    versions_of(&manager.store().list(revoked), own_key)
+}
+
+pub(super) fn versions_of(
+    listed: &[(String, Result<heronite_ext::store::Installed, heronite_ext::ExtError>)],
+    own_key: &str,
+) -> Vec<InstalledVersion> {
+    listed
+        .iter()
         .filter_map(|(id, loaded)| {
-            let rec = loaded.ok()?.record;
+            let rec = &loaded.as_ref().ok()?.record;
             let list = match &rec.origin {
-                InstallOrigin::List(key) => Some(key.clone()),
+                InstallOrigin::List(key) | InstallOrigin::Local(key) => Some(key.clone()),
                 InstallOrigin::Heronite => Some(own_key.to_owned()),
-                InstallOrigin::Local(key) => Some(key.clone()),
                 InstallOrigin::File => None,
             };
             Some(InstalledVersion {
-                id,
+                id: id.clone(),
                 version: semver::Version::parse(&rec.version).ok()?,
                 list,
-                permissions_digest: rec.permissions_digest,
+                permissions_digest: rec.permissions_digest.clone(),
             })
         })
         .collect()
@@ -187,6 +202,11 @@ impl ExtensionsService {
         &self.lists
     }
 
+    /// Includes withdrawals retained when a list could not be refreshed.
+    pub fn revocations(&self) -> &[RevokedEntry] {
+        &self.revoked
+    }
+
     /// Newer versions the lists offer, as last read.
     pub fn updates(&self) -> &[Available] {
         &self.lists.available
@@ -194,6 +214,17 @@ impl ExtensionsService {
 
     /// Reads every list from the network (each keeps its offline copy; one that cannot be read keeps what was known of it), finds updates, and stops the installed extensions a list revoked ([`Self::apply_revocations`]).
     pub fn fetch_lists(&mut self, cx: &mut Context<Self>) {
+        self.fetch_with_fresh_lists(BTreeMap::new(), cx);
+    }
+
+    pub(super) fn retry_failed_lists(&mut self, cx: &mut Context<Self>) {
+        if !self.lists.reading && self.lists.copies.iter().any(|c| c.error.is_some()) {
+            let fresh = self.lists.copies.iter().filter(|c| c.error.is_none()).map(|c| (c.key.clone(), c.clone())).collect();
+            self.fetch_with_fresh_lists(fresh, cx);
+        }
+    }
+
+    fn fetch_with_fresh_lists(&mut self, mut fresh: BTreeMap<String, ListCopy>, cx: &mut Context<Self>) {
         let Some(manager) = self.manager.clone() else { return };
         if self.lists.reading {
             return;
@@ -206,10 +237,13 @@ impl ExtensionsService {
             let (copies, revoked, available) = cx
                 .background_spawn(async move {
                     let fetcher = UreqListFetcher::default();
-                    let copies: Vec<ListCopy> = locations.iter().map(|loc| lists::read_list(&fetcher, &cache, loc)).collect();
+                    let copies: Vec<ListCopy> = locations
+                        .iter()
+                        .map(|loc| fresh.remove(&loc.key()).unwrap_or_else(|| lists::read_list(&fetcher, &cache, loc)))
+                        .collect();
                     let revoked = merge_revoked(&before, &copies);
                     let installed = installed_versions(&manager, &own_key, &[]);
-                    let available = lists::updates(&copies, &installed);
+                    let available = lists::updates_with_revocations(&copies, &installed, &revoked);
                     (copies, revoked, available)
                 })
                 .await;
@@ -291,7 +325,9 @@ impl ExtensionsService {
     /// Downloads the entry `id` of the list `key` (every file checked against the list) and describes it for the install prompt.
     pub fn download_entry(&mut self, key: &str, id: &str, cx: &mut Context<Self>) -> Task<Result<Inspected, String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
-        let Some((location, entry)) = self.lists.entry(key, id) else { return Task::ready(Err(format!("{id} is not in the list {key}"))) };
+        let Some((location, entry)) = self.lists.entry(key, id, &self.revoked) else {
+            return Task::ready(Err(format!("{id} is not in the list {key}")));
+        };
         let (origin, from) = origin_of_list(&location, &self.lists.own_key());
         cx.background_spawn(async move {
             let pkg = lists::download(&UreqListFetcher::default(), &location, &entry).map_err(|e| e.to_string())?;
@@ -354,14 +390,16 @@ impl ExtensionsService {
 
     /// Reads the lists again (for their updates) when they were read before.
     fn fetch_lists_if_read(&mut self, cx: &mut Context<Self>) {
-        if self.lists.read_at.is_some() {
+        if !self.lists.copies.is_empty() {
             let own_key = self.lists.own_key();
             if let Some(manager) = self.manager.clone() {
                 let copies = self.lists.copies.clone();
                 let revoked = self.revoked.clone();
                 cx.spawn(async move |this, cx| {
                     let available = cx
-                        .background_spawn(async move { lists::updates(&copies, &installed_versions(&manager, &own_key, &revoked)) })
+                        .background_spawn(async move {
+                            lists::updates_with_revocations(&copies, &installed_versions(&manager, &own_key, &revoked), &revoked)
+                        })
                         .await;
                     this.update(cx, |s, cx| {
                         s.lists.available = available;
@@ -396,7 +434,13 @@ impl ExtensionsService {
                     }
                 })
                 .await;
-            this.update(cx, |s, cx| s.refresh_installed(cx)).ok();
+            this.update(cx, |s, cx| {
+                if removed.is_ok() {
+                    s.lists.available.retain(|u| u.id != id);
+                }
+                s.refresh_installed(cx);
+            })
+            .ok();
             removed
         })
     }

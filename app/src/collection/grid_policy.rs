@@ -46,7 +46,7 @@ mod tests {
     use super::*;
 
     fn theme(columns: Option<u8>, gap: Option<&str>, drawer: Option<&str>) -> ThemeGridConfig {
-        ThemeGridConfig { columns, gap: gap.map(str::to_owned), drawer: drawer.map(str::to_owned) }
+        ThemeGridConfig { columns, gap: gap.map(str::to_owned), drawer: drawer.map(str::to_owned), ..Default::default() }
     }
 
     #[test]

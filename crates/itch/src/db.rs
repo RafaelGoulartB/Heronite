@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use heronite_data::DataPaths;
-use rusqlite::{Connection, OpenFlags, Row};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
 use serde_json::Value;
 
 /// The signed-in account.
@@ -26,7 +26,7 @@ impl Account {
     }
 }
 
-/// A game the account owns.
+/// A game of the library.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Owned {
     pub id: i64,
@@ -134,6 +134,48 @@ pub fn acquired(conn: &Connection, user_id: i64) -> Result<HashMap<i64, String>>
         }
     }
     Ok(out)
+}
+
+/// The account's collections in butler's last reading of the list: id and name, in their order on itch.io.
+///
+/// An answer of itch.io with one row or none can leave rows of an older one in butler's tables, and take out good ones of another
+/// collection. What it found is told by its time: butler saves the same one for the list and for each collection in it.
+pub fn collections(conn: &Connection, profile_id: i64) -> Result<Vec<(i64, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, COALESCE(c.title, '') FROM profile_collections p JOIN collections c ON c.id = p.collection_id
+           JOIN fetch_infos list ON list.object_type = 'profile_collections' AND list.object_id = CAST(p.profile_id AS TEXT)
+           JOIN fetch_infos one ON one.object_type = 'collection' AND one.object_id = CAST(c.id AS TEXT)
+         WHERE p.profile_id = ?1 AND one.fetched_at = list.fetched_at ORDER BY p.position, c.id",
+    )?;
+    let found = stmt.query_map([profile_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
+}
+
+/// When butler last read the games of a collection, `None` when it has to again.
+pub fn collection_read_at(conn: &Connection, id: i64) -> Result<Option<String>> {
+    let sql = "SELECT fetched_at FROM fetch_infos WHERE object_type = 'collection_games' AND object_id = CAST(?1 AS TEXT)";
+    Ok(conn.query_row(sql, [id], |row| row.get(0)).optional()?.flatten())
+}
+
+/// The games butler found in a collection it just read (see [`collections`]: its older rows are not all right).
+pub fn collection_games(conn: &Connection, id: i64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT m.game_id FROM collection_games m
+           JOIN fetch_infos list ON list.object_type = 'collection_games' AND list.object_id = CAST(m.collection_id AS TEXT)
+           JOIN fetch_infos one ON one.object_type = 'game' AND one.object_id = CAST(m.game_id AS TEXT)
+         WHERE m.collection_id = ?1 AND one.fetched_at = list.fetched_at",
+    )?;
+    let found = stmt.query_map([id], |row| row.get(0))?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The games and tools of `ids`, by title.
+pub fn games_and_tools(conn: &Connection, ids: &[i64]) -> Result<Vec<Owned>> {
+    games(
+        conn,
+        "FROM games g WHERE g.id IN (SELECT value FROM json_each(?1)) AND COALESCE(g.classification, 'game') IN ('game', 'tool')",
+        [serde_json::to_string(ids)?],
+    )
 }
 
 /// The installed games (signed out, they stay: their files are on disk), by title.
@@ -272,7 +314,14 @@ pub(crate) mod tests {
                CREATE TABLE "users" ("id" INTEGER NOT NULL, "username" TEXT, "display_name" TEXT, "url" TEXT, "cover_url" TEXT,
                  "still_cover_url" TEXT, PRIMARY KEY ("id"));
                CREATE TABLE "download_keys" ("id" INTEGER NOT NULL, "game_id" INTEGER, "created_at" DATETIME, "updated_at" DATETIME,
-                 "owner_id" INTEGER, PRIMARY KEY ("id"));"#,
+                 "owner_id" INTEGER, PRIMARY KEY ("id"));
+               CREATE TABLE "collections" ("id" INTEGER NOT NULL, "title" TEXT, PRIMARY KEY ("id"));
+               CREATE TABLE "profile_collections" ("collection_id" INTEGER NOT NULL, "profile_id" INTEGER NOT NULL, "position" INTEGER,
+                 PRIMARY KEY ("collection_id", "profile_id"));
+               CREATE TABLE "collection_games" ("collection_id" INTEGER NOT NULL, "game_id" INTEGER NOT NULL, "position" INTEGER,
+                 PRIMARY KEY ("collection_id", "game_id"));
+               CREATE TABLE "fetch_infos" ("object_type" TEXT NOT NULL, "object_id" TEXT NOT NULL, "fetched_at" DATETIME,
+                 PRIMARY KEY ("object_type", "object_id"));"#,
         )
         .unwrap();
         conn

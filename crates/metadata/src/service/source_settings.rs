@@ -159,11 +159,6 @@ impl MetadataService {
         self.downloads.lock().get(id).map(|p| p.snapshot())
     }
 
-    /// The sources downloading now.
-    pub fn downloading_sources(&self) -> Vec<String> {
-        self.downloads.lock().keys().cloned().collect()
-    }
-
     /// Asks the download of `id` to stop; what is in use stays.
     pub fn cancel_source_download(&self, id: &str) {
         if let Some(p) = self.downloads.lock().get(id) {
@@ -180,13 +175,13 @@ impl MetadataService {
         self.sources().remove_download(&SourceContext::new(&self.paths, &self.http), id)
     }
 
-    /// The idle maintenance's part: refreshes the database of every source that is on, has one, and
-    /// whose copy is older than its refresh days.
-    pub fn refresh_due_source_downloads(&self) -> usize {
+    /// Enabled databases due for an idle refresh. The caller runs each one
+    /// through the same download lifecycle as a manual refresh.
+    pub fn due_source_downloads(&self) -> Vec<String> {
         let settings = self.metadata_settings();
         let now = SystemTime::now();
         let sources = self.sources();
-        let due: Vec<String> = sources
+        sources
             .lookups()
             .map(|s| s.descriptor())
             .filter(|d| source_prefs::is_on(&settings, &d.id))
@@ -195,15 +190,6 @@ impl MetadataService {
                 state.refresh_due(download, now)
             })
             .map(|d| d.id.clone())
-            .collect();
-        due.iter()
-            .filter(|id| match self.download_source(id) {
-                Ok(()) => true,
-                Err(e) => {
-                    log::warn!("refreshing the database of {id}: {e:#}");
-                    false
-                }
-            })
-            .count()
+            .collect()
     }
 }

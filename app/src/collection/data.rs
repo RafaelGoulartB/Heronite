@@ -18,7 +18,7 @@ use crate::icons::Icon;
 use crate::theme;
 use heronite_i18n::{tr, trn};
 
-fn parse_hex(hex: &str) -> Rgba {
+pub(super) fn parse_hex(hex: &str) -> Rgba {
     let h = hex.trim_start_matches('#');
     u32::from_str_radix(h, 16).map(rgb).unwrap_or(rgb(0xe5e7eb))
 }
@@ -77,6 +77,16 @@ fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale)
             Some(rating) => Caption { icon: Icon::Star, text: SharedString::default(), muted: false, rating: Some(rating), tint: None },
             None => missing(Icon::StarBorder, tr!("Not rated")),
         },
+        SortMode::ProtonDb => match o.protondb(g) {
+            Some(tier) => Caption {
+                icon: Icon::BrandProtonDb,
+                text: tier.label().into(),
+                muted: false,
+                rating: None,
+                tint: Some(parse_hex(tier.color_hex()).into()),
+            },
+            None => missing(Icon::BrandProtonDb, tr!("No rating")),
+        },
         SortMode::CriticScore => match g.critic_score().filter(|s| *s > 0.) {
             Some(score) => shown(Icon::BarChart, tr!("Score {score}", score = format!("{score:.0}"))),
             None => missing(Icon::BarChart, tr!("No score")),
@@ -110,7 +120,7 @@ fn chosen_caption(g: &CollectionGame, lib: &Library, ui: &UiState, o: &Organize)
 /// The icon a section header of `by` shows instead of the status dot.
 pub(super) fn group_icon(by: GroupBy) -> Option<Icon> {
     Some(match by {
-        GroupBy::None | GroupBy::Status => return None,
+        GroupBy::None | GroupBy::Status | GroupBy::ProtonDb => return None,
         GroupBy::Category => Icon::Label,
         GroupBy::Store => Icon::Storefront,
         GroupBy::Platform => Icon::Tv,
@@ -140,6 +150,7 @@ pub(super) fn view_query(ui: &UiState, search: &str) -> ViewQuery {
         age: ui.age,
         systems: ui.systems.clone(),
         emulators: ui.emulators.clone(),
+        protondb: ui.protondb.clone(),
     }
 }
 
@@ -294,6 +305,14 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
             field: DetailField::SteamTags,
             label: tr!("Steam tags").into(),
             value: chips(&steam_tags, Some("tag")),
+            split: true,
+        });
+    }
+    if !d.itch_collections.is_empty() {
+        rows.push(DetailRow {
+            field: DetailField::ItchCollections,
+            label: tr!("itch.io collections").into(),
+            value: chips(&d.itch_collections, None),
             split: true,
         });
     }

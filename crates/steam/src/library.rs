@@ -82,6 +82,7 @@ pub fn read_library(client: &SteamClient) -> Result<LibraryRead> {
         hidden: hidden(a.appid),
         minutes: a.minutes_playtime_forever ?? 0,
         lastPlayed: a.rt_last_time_played ?? 0,
+        purchased: a.rt_purchased_time ?? 0,
       })
       const games = appStore.allApps.filter((a) => a.app_type === 1 && !a.BIsShortcut() && !a.BIsDemo())
       const owned = games.filter((a) => a.BIsOwned() && !a.owner_account_id)
@@ -140,6 +141,7 @@ fn game_of(g: &Value) -> Option<SteamOwnedGame> {
         hidden: g.get("hidden").and_then(Value::as_bool).unwrap_or(false),
         playtime_minutes: g.get("minutes").and_then(Value::as_u64).unwrap_or(0),
         last_played: g.get("lastPlayed").and_then(Value::as_i64).filter(|t| *t > 0),
+        purchased: g.get("purchased").and_then(Value::as_i64).filter(|t| *t > 0),
         share: None,
         extra: Default::default(),
     })
@@ -154,6 +156,8 @@ fn shared_game_of(g: &Value) -> Option<SteamOwnedGame> {
     let me = g.get("me").and_then(Value::as_str).unwrap_or_default();
     let locked = g.get("lockedBy").and_then(Value::as_str).unwrap_or_default();
     let mut game = game_of(g)?;
+    // It may be the day the owner bought it, not the day this account got it.
+    game.purchased = None;
     game.share = Some(FamilyShare {
         owner_id: steamid64(owner),
         owner_name: g.get("ownerName").and_then(Value::as_str).unwrap_or_default().trim().to_string(),
@@ -432,6 +436,7 @@ fn promote_played(paths: &DataPaths, entries: &[(String, &SteamOwnedGame)]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heronite_data::added;
     use std::fs;
     use std::path::PathBuf;
 
@@ -442,6 +447,7 @@ mod tests {
             installed,
             playtime_minutes: minutes,
             last_played: last,
+            purchased: None,
             share: None,
             hidden: false,
             extra: Default::default(),
@@ -520,9 +526,17 @@ mod tests {
                 Value::Null
             } else {
                 json!({
-                    "owned": [{"appId": "620", "name": "Portal 2", "installed": true, "minutes": 125, "lastPlayed": 1_499_373_907}],
+                    "owned": [
+                        {"appId": "620", "name": "Portal 2", "installed": true, "minutes": 125, "lastPlayed": 1_499_373_907,
+                         "purchased": 1_303_207_200},
+                        {"appId": "220", "name": "Half-Life 2", "installed": false, "minutes": 0, "lastPlayed": 0,
+                         "purchased": 1_100_599_200},
+                        {"appId": "240", "name": "Counter-Strike: Source", "installed": false, "minutes": 5, "lastPlayed": 1_499_373_907,
+                         "purchased": 0}
+                    ],
                     "family": [
-                        {"appId": "400", "name": "Portal", "installed": false, "minutes": 30, "lastPlayed": 0,
+                        {"appId": "400", "name": "Portal", "installed": false, "minutes": 30, "lastPlayed": 1_499_373_907,
+                         "purchased": 1_192_017_600,
                          "ownerAccount": 1001, "ownerName": "Riley", "excluded": false, "lockedBy": "76561197960265728", "me": ME},
                         {"appId": "500", "name": "Left 4 Dead", "installed": true, "minutes": 0, "lastPlayed": 0,
                          "ownerAccount": 1002, "ownerName": "", "excluded": false, "lockedBy": "76561197960266730", "me": ME},
@@ -547,6 +561,26 @@ mod tests {
         assert!(err.contains("still loading"), "{err}");
         let exprs = fake.expressions.lock().unwrap();
         assert!(exprs.last().unwrap().contains(&format!("if (!{LOADED}) return null")), "{}", exprs.last().unwrap());
+    }
+
+    #[test]
+    fn the_day_a_game_was_bought_is_its_date_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        // An earlier version imported Portal 2 without its purchase time and dated it that day.
+        import_owned(&paths, vec![owned("620", "Portal 2", true, 125, Some(1_499_373_907))], None).unwrap();
+        added::set(&paths, &[("sideload_steam_620".into(), "2026-12-20".into())]).unwrap();
+
+        let (fake, client) = client(true);
+        import(&paths, read_library(&client).unwrap(), None).unwrap();
+        assert!(fake.expressions.lock().unwrap().last().unwrap().contains("rt_purchased_time"));
+        assert_eq!(SteamOwnedFile::read(&paths).shared("400").unwrap().purchased, None);
+        let dates = added::sync(&paths, &Library::load(&paths).unwrap().games);
+        assert_eq!(dates["sideload_steam_620"], "2011-04-19", "the day of the import gives way");
+        assert_eq!(dates["sideload_steam_220"], "2004-11-16", "a new entry, never played");
+        assert_eq!(dates["sideload_steam_240"], "2017-07-06", "no purchase time: the first play");
+        assert_eq!(dates["sideload_steam_400"], "2017-07-06", "shared: the first play");
+        assert_eq!(added::load(&paths), dates);
     }
 
     const ME: &str = "76561197960266729";
@@ -622,15 +656,21 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_reimport_does_not_rewrite_steam_owned_file() {
+    fn unchanged_reimport_rewrites_no_file() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
-        let read = LibraryRead { owned: vec![owned("620", "Portal 2", true, 60, None)], family: Vec::new() };
-        import(&paths, read.clone(), None).unwrap();
-        let first_mtime = json_store::mtime(&paths.steam_owned());
+        let portal = SteamOwnedGame { purchased: Some(1_303_207_200), ..owned("620", "Portal 2", true, 60, None) };
+        let read = LibraryRead { owned: vec![portal], family: Vec::new() };
+        let import_and_date = || {
+            let report = import(&paths, read.clone(), None).unwrap();
+            added::sync(&paths, &Library::load(&paths).unwrap().games);
+            let files = [paths.steam_owned(), paths.sideload_library(), paths.local_meta(), paths.timestamps(), paths.added()];
+            (report, files.map(|f| json_store::mtime(&f).unwrap_or_else(|| panic!("{}", f.display()))))
+        };
+        let (_, first) = import_and_date();
         std::thread::sleep(std::time::Duration::from_millis(25));
-        let report = import(&paths, read, None).unwrap();
+        let (report, second) = import_and_date();
         assert!(!report.changed());
-        assert_eq!(json_store::mtime(&paths.steam_owned()), first_mtime, "no-op sync must not trip disk watchers");
+        assert_eq!(second, first, "no-op sync must not trip disk watchers");
     }
 }

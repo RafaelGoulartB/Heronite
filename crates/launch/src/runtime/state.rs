@@ -54,6 +54,8 @@ pub(super) struct Control {
     pub(super) since_ticks: u64,
     /// The game is running (the session has playtime to checkpoint).
     pub(super) playing: AtomicBool,
+    /// The game is gone, but helpers or wineserver can outlive it until the clock stops.
+    pub(super) finishing: AtomicBool,
     /// A Steam game itself was seen running, not just a launcher it is waited for in.
     pub(super) ran: AtomicBool,
     pub(super) ledger: Mutex<Ledger>,

@@ -25,6 +25,8 @@ const ASSETS: [(&str, &str, &str); 2] = [
 ];
 /// The JSON-RPC error code of a cancelled operation.
 pub const CANCELLED: i64 = 499;
+/// The one of a request that did not reach itch.io.
+const OFFLINE: i64 = 9000;
 
 /// A butler binary.
 #[derive(Debug, Clone)]
@@ -220,6 +222,11 @@ impl std::error::Error for RpcError {}
 /// Whether `err` is butler saying the operation was cancelled.
 pub fn is_cancelled(err: &anyhow::Error) -> bool {
     err.downcast_ref::<RpcError>().is_some_and(|e| e.code == CANCELLED)
+}
+
+/// Whether `err` is butler saying itch.io cannot be reached.
+pub(crate) fn is_offline(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<RpcError>().is_some_and(|e| e.code == OFFLINE)
 }
 
 /// What a running call gets from butler besides its answer.

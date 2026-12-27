@@ -52,7 +52,9 @@ use serde_json::Value;
 pub use data::{epoch, game_theme_data, scope_epochs, theme_data};
 pub use dev::{dev_folders, set_dev_folders};
 pub use downloads::{downloads_changed, downloads_watched};
-pub use events::{achievements_unlocked, game_running, mode_changed, page_changed, picked_changed, selection_changed, selection_cleared};
+pub use events::{
+    achievements_unlocked, game_running, mode_changed, page_changed, picked_changed, selection_changed, selection_cleared, view_changed,
+};
 pub use interaction::Reply;
 pub use launch::before_launch;
 pub use library_host::AppLibraryHost;
@@ -106,7 +108,18 @@ impl GridProposal {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum DesktopRequest {
+    Run(heronite_package::desktop_action::DesktopAction),
+    SetView(heronite_ext::desktop::ViewPatch),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum ExtAppAction {
+    Desktop {
+        ext_id: String,
+        request: DesktopRequest,
+        reply: Reply<Result<(), String>>,
+    },
     OpenMetadataEditor(String),
     OpenCovers(String),
     /// The game's settings, on `tab` when it names one.
@@ -563,7 +576,9 @@ impl ExtensionsService {
                 .background_spawn({
                     let manager = loader;
                     async move {
-                        let revoked = lists.cached_revocations(&data);
+                        let copies = lists.cached(&data);
+                        let revoked: Vec<_> =
+                            copies.iter().filter_map(|c| c.index.as_ref()).flat_map(|i| i.revoked.iter().cloned()).collect();
                         // The folders being worked on first: the installed copy of the same id stays off.
                         let (dev, dev_problems) = dev::register_all(&manager, &dev::folders());
                         // Each package read and checked once: registered, then shown.
@@ -575,13 +590,14 @@ impl ExtensionsService {
                             }
                         }
                         let language = heronite_i18n::current().code();
+                        let available = heronite_ext::lists::updates(&copies, &lists::versions_of(&listed, &lists.own_key()));
                         let installed = data::summaries(&manager, listed, language);
-                        (revoked, installed, language, dev, dev_problems)
+                        (revoked, installed, language, dev, dev_problems, copies, available)
                     }
                 })
                 .await;
             this.update(cx, |s, cx| {
-                let (revoked, installed, language, dev, dev_problems) = loaded;
+                let (revoked, installed, language, dev, dev_problems, copies, available) = loaded;
                 log::info!("general extensions: {} installed in {} ms", installed.len(), started.elapsed().as_millis());
                 let installed = in_current_language(installed, language);
                 for (id, dir) in dev {
@@ -590,7 +606,11 @@ impl ExtensionsService {
                 for problem in dev_problems {
                     cx.emit(ExtensionsEvent::Notice(problem));
                 }
-                s.revoked = Arc::new(revoked);
+                if s.lists.read_at.is_none() {
+                    s.revoked = Arc::new(revoked);
+                    s.lists.copies = copies;
+                    s.lists.available = available;
+                }
                 s.installed = installed;
                 s.loading = false;
                 if let Some(req) = s.boot_request.take() {
@@ -605,6 +625,9 @@ impl ExtensionsService {
                 }
                 if std::mem::take(&mut s.library_pending) {
                     s.announce_library(cx);
+                }
+                if let Some(view) = events::desktop_view() {
+                    s.dispatch_event(heronite_ext::ExtEvent::ViewChanged(view), cx);
                 }
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
@@ -634,6 +657,15 @@ impl ExtensionsService {
 
     fn on_action(&mut self, action: ExtAppAction, cx: &mut Context<Self>) {
         match action {
+            ExtAppAction::Desktop { ext_id, request, reply } => {
+                if !crate::system::has_window(cx) || crate::console::active() {
+                    reply.send(Err("no desktop window is open".into()));
+                } else if !self.installed_ext(&ext_id).is_some_and(|e| e.enabled() && e.stopped().is_none()) {
+                    reply.send(Err("extension is no longer active".into()));
+                } else {
+                    cx.emit(ExtensionsEvent::Action(ExtAppAction::Desktop { ext_id, request, reply }));
+                }
+            }
             ExtAppAction::SetGridPolicy { ext_id, policy } => {
                 self.grid = (!policy.is_empty()).then(|| (ext_id.clone(), policy));
                 cx.emit(ExtensionsEvent::Action(ExtAppAction::SetGridPolicy { ext_id, policy }));
@@ -810,6 +842,7 @@ impl ExtensionsService {
                 }
                 s.installed = in_current_language(installed, language);
                 s.installed_changed(cx);
+                crate::ui::hui::pictures::reload_assets(cx);
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
             })

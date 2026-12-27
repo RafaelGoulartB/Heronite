@@ -304,7 +304,7 @@ pub fn updates(copies: &[ThemeListCopy], installed: &[InstalledTheme]) -> Vec<Th
             let list = t.list()?;
             let entry = copies.iter().find(|c| c.url == list)?.index.as_ref()?.get(&t.id)?;
             let have = semver::Version::parse(&t.version).ok()?;
-            (entry.version > have && entry.supported()).then(|| ThemeUpdate {
+            (entry.version.cmp_precedence(&have).is_gt() && entry.supported()).then(|| ThemeUpdate {
                 id: t.id.clone(),
                 installed: t.version.clone(),
                 offered: entry.version.clone(),
@@ -468,7 +468,8 @@ impl ThemeLists {
         let name = file_name_of(&file.url).filter(|n| n.ends_with(".webp")).unwrap_or_else(|| default_name.to_owned());
         if let ListLocation::File(index) = ListLocation::of(list) {
             let root = list_root(&index)?;
-            let real = inside(&root, &format!("{}/{name}", entry.id))?
+            let real = inside(&root, &format!("releases/{}/{}/{default_name}", entry.id, entry.version))?
+                .or(inside(&root, &format!("{}/{name}", entry.id))?)
                 .or(inside(&root, &format!("{}/{default_name}", entry.id))?)
                 .ok_or_else(|| ThemeError::MissingFile(format!("{}/{name}", entry.id)))?;
             read_checked(&real, file, &name)?;

@@ -12,19 +12,34 @@ use super::markdown::{self, Block, Span, SpanKind};
 use super::pictures::FramePictures;
 use super::render_collections;
 use super::render_inputs;
+use super::render_layout;
+use super::walk::Selections;
 use super::{ext_icon, tone_colors};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::icon;
 
+/// A scale previews an option locally. Only a click sends the value to the extension.
+#[derive(Clone, PartialEq)]
+pub struct ScalePreview {
+    pub name: String,
+    pub index: usize,
+    pub label: String,
+    pub tone: Tone,
+}
+
 /// Callbacks emitted by interactive HUI nodes back to the surface host.
 #[derive(Clone)]
 pub struct HuiCallbacks {
+    pub preview: Option<ScalePreview>,
+    pub hover_scale: Rc<dyn Fn(&ScalePreview, bool, &mut App)>,
     /// Sends a structured JSON message to `onSurface(phase = "update")`.
     pub send: Rc<dyn Fn(Value, &mut Window, &mut App)>,
     /// Local tab selection change for a `HuiNode::Tabs` (node id, tab id).
     pub pick_tab: Rc<dyn Fn(String, String, &mut Window, &mut App)>,
+    /// Opening a disclosure stays local to this surface.
+    pub set_disclosure: Rc<dyn Fn(String, bool, &mut App)>,
     /// Toggles an inline `HuiNode::Select` popup (node id).
     pub toggle_select: Rc<dyn Fn(String, &mut Window, &mut App)>,
     pub pick_path: Rc<dyn Fn(PickRequest, &mut Window, &mut App)>,
@@ -44,7 +59,7 @@ pub struct PickRequest {
 /// Read-only view of retained local widget state owned by `HuiSurfaceView`.
 pub struct RenderState<'a> {
     pub inputs: &'a HashMap<String, Entity<InputState>>,
-    pub tabs: &'a HashMap<String, String>,
+    pub(super) selections: &'a Selections,
     pub open_selects: &'a HashSet<String>,
     pub busy: bool,
     pub cb: Option<HuiCallbacks>,
@@ -60,11 +75,7 @@ pub fn render_nodes(nodes: &[HuiNode], gap: Gap, st: &RenderState<'_>) -> AnyEle
 }
 
 pub(super) fn gap_px(g: Gap) -> Pixels {
-    match g {
-        Gap::Tight => px(6.),
-        Gap::Normal => px(12.),
-        Gap::Loose => px(20.),
-    }
+    px(f32::from(g.pixels()))
 }
 
 pub(super) fn size_text_px(s: Size) -> f32 {
@@ -91,10 +102,23 @@ pub(super) fn size_image_px(s: Size) -> f32 {
     }
 }
 
+pub(super) fn scale_color(tone: Tone) -> Hsla {
+    match tone {
+        Tone::Success => theme::scale_success().into(),
+        Tone::Warning => theme::scale_warning().into(),
+        Tone::Danger => theme::scale_danger().into(),
+        _ => tone_colors(tone).0,
+    }
+}
+
 /// Total renderer for a single [`HuiNode`] (never panics).
 pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
     match node {
         // -- Layout --
+        HuiNode::Layout { id, style, background_image, children } => {
+            render_layout::layout(id, style, background_image.as_ref(), children, st)
+        }
+        HuiNode::Disclosure { id, title, open, children } => render_layout::disclosure(id, title, *open, children, st),
         HuiNode::Stack { id, gap, children } => div()
             .id(SharedString::from(id.clone()))
             .flex()
@@ -136,7 +160,7 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             )
             .children(children.iter().map(|c| render_node(c, st)))
             .into_any_element(),
-        HuiNode::Card { id, title, tone, children } => {
+        HuiNode::Card { id, title, tone, background_image, children } => {
             let (fg, bg, border) = tone_colors(*tone);
             let fill = if *tone == Tone::Neutral { theme::card_fill() } else { bg };
             let bdr = if *tone == Tone::Neutral { theme::card_border() } else { border };
@@ -152,6 +176,7 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 .bg(fill)
                 .border_1()
                 .border_color(bdr)
+                .children(render_layout::background(background_image.as_ref(), theme::r_card() - 1., st))
                 .children(title.as_ref().map(|t| div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(fg).child(t.clone())))
                 .children(children.iter().map(|c| render_node(c, st)))
                 .into_any_element()
@@ -188,7 +213,43 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             let (fg, _, _) = tone_colors(*tone);
             icon(ext_icon(name), size_icon_px(*size), fg).into_any_element()
         }
-        HuiNode::Badge { text, tone, icon: ic, .. } => render_badge(text, *tone, ic.as_deref()),
+        HuiNode::Badge { text, tone, icon: ic, size, preview_for, .. } => {
+            let preview = st.cb.as_ref().and_then(|cb| cb.preview.as_ref()).filter(|p| preview_for.as_ref() == Some(&p.name));
+            let (text, tone, ic) = match preview {
+                Some(p) => (p.label.as_str(), p.tone, None),
+                None => (text.as_str(), *tone, ic.as_deref()),
+            };
+            if *size == Size::Lg {
+                let fg = scale_color(tone);
+                let (_, bg, border) = tone_colors(tone);
+                let bg = match tone {
+                    Tone::Success | Tone::Warning | Tone::Danger => Hsla { a: 0.18, ..fg },
+                    _ => bg,
+                };
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .min_w(px(60.))
+                    .max_w_full()
+                    .overflow_hidden()
+                    .h(px(52.))
+                    .px(px(8.))
+                    .gap(px(4.))
+                    .rounded(px(7.))
+                    .bg(bg)
+                    .when(matches!(tone, Tone::Neutral | Tone::Muted), |d| d.border_1().border_color(border))
+                    .text_color(fg)
+                    .font_weight(theme::W_BOLD)
+                    .text_size(px(if text.chars().count() > 3 { 16. } else { 20. }))
+                    .children(ic.map(|name| icon(ext_icon(name), px(20.), fg)))
+                    .child(text.to_owned())
+                    .into_any_element()
+            } else {
+                render_badge(text, tone, ic)
+            }
+        }
         HuiNode::Kv { id, items } => {
             let rows = items.iter().map(|kv| {
                 let (fg, _, _) = tone_colors(kv.tone);
@@ -387,11 +448,7 @@ pub(super) fn render_badge(text: &str, tone: Tone, ic: Option<&str>) -> AnyEleme
 }
 
 fn render_tabs(id: &str, active: Option<&str>, tabs: &[TabItem], st: &RenderState<'_>) -> AnyElement {
-    if tabs.is_empty() {
-        return div().into_any_element();
-    }
-    let current_id = st.tabs.get(id).map(String::as_str).or(active).unwrap_or_else(|| tabs[0].id.as_str());
-    let current = tabs.iter().find(|t| t.id == current_id).unwrap_or(&tabs[0]);
+    let Some(current) = st.selections.selected_tab(id, active, tabs) else { return div().into_any_element() };
     let mut bar = div().flex().flex_wrap().items_center().gap(px(2.)).p(px(3.)).rounded(px(14.)).bg(theme::seg_track());
     for tab in tabs {
         let on = tab.id == current.id;

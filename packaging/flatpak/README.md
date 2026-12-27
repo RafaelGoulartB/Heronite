@@ -47,6 +47,8 @@ The app finds out it runs in a sandbox (`heronite_platform::flatpak`):
   and games start without mods.
 - Steam (starting and closing it) and Flatpak emulators start on the host
   through `flatpak-spawn --host`; Steam games open through `steam://` links.
+- “Close Heronite when a game starts” is unavailable because games running
+  inside Heronite's sandbox would close with it.
 - Notifications go through the Notification portal, not through
   `org.freedesktop.Notifications`.
 - Game shortcuts, Steam shortcuts and the autostart entry start the app

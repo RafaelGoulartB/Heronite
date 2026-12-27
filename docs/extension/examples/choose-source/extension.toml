@@ -1,0 +1,22 @@
+id = "choose-source"
+api = 1
+name = "Choose a source"
+version = "1.0.0"
+author = "Heronite"
+main = "main.js"
+description = "Choose a file, scan a folder or open Steam when adding games."
+license = "MIT"
+homepage = "https://github.com/RafaelGoulartB/Heronite/tree/main/docs/extension/examples/choose-source"
+
+[[contributes.commands]]
+id = "source"
+label = "Choose a game source"
+replaces = "library.add"
+icon = "gamepad"
+
+[permissions.ui]
+desktop = true
+
+[translations.pt-BR]
+"Choose a game source" = "Escolher origem"
+"Choose a file, scan a folder or open Steam when adding games." = "Escolha um arquivo, procure em uma pasta ou abra o Steam ao adicionar jogos."

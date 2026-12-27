@@ -4,9 +4,10 @@ use heronite_launch::LaunchEvent;
 
 use super::hub;
 use super::launch::{launch, open_client};
-use super::quit::{maybe_exit_idle, request_quit};
+use super::quit::{maybe_exit_idle, quit_on_launch, request_quit};
 use super::window::{apply_window_flags, close_window_keep_alive, has_window, show_window};
 use crate::system::cli::{Cli, LaunchRequest};
+use crate::system::settings::OnGameStart;
 use crate::system::single_instance::Message;
 use crate::system::tray::TrayCmd;
 
@@ -17,7 +18,7 @@ pub(super) fn on_event(cx: &mut App, ev: LaunchEvent) {
     let (started, ended, settings) = {
         let mut s = hub.0.borrow_mut();
         // A game this run launched has just started (not one picked up again).
-        let mut started = false;
+        let mut started = None;
         match &ev {
             LaunchEvent::Launching { app_name } => {
                 s.running.entry(app_name.clone()).or_insert(None);
@@ -27,7 +28,9 @@ pub(super) fn on_event(cx: &mut App, ev: LaunchEvent) {
             }
             LaunchEvent::Running { app_name, pid } => {
                 s.steps.remove(app_name);
-                started = s.running.insert(app_name.clone(), Some(*pid)) == Some(None);
+                if s.running.insert(app_name.clone(), Some(*pid)) == Some(None) {
+                    started = Some((app_name, *pid));
+                }
             }
             LaunchEvent::Exited { app_name, .. } | LaunchEvent::Error { app_name, .. } => {
                 s.steps.remove(app_name);
@@ -79,12 +82,17 @@ pub(super) fn on_event(cx: &mut App, ev: LaunchEvent) {
     if !matches!(ev, LaunchEvent::Status { .. } | LaunchEvent::Preparing { .. }) {
         crate::quick_launch::running_changed(cx);
     }
-    // Heroic's `minimizeOnLaunch`, once the game runs: the window shows the launch's progress until then.
-    if started && settings.minimize_on_launch {
-        if crate::collection::launch_screen_covers(cx) {
-            hub.0.borrow_mut().hide_after_cover = true;
-        } else if close_window_keep_alive(cx) {
-            hub.0.borrow_mut().hidden_for_game = true;
+    if let Some((app_name, pid)) = started {
+        match settings.on_game_start {
+            OnGameStart::StayOpen => {}
+            OnGameStart::Close => quit_on_launch(cx, app_name.clone(), pid),
+            OnGameStart::Minimize => {
+                if crate::collection::launch_screen_covers(cx) {
+                    hub.0.borrow_mut().hide_after_cover = true;
+                } else if close_window_keep_alive(cx) {
+                    hub.0.borrow_mut().hidden_for_game = true;
+                }
+            }
         }
     }
     if ended {

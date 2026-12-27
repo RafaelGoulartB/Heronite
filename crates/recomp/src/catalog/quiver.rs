@@ -28,6 +28,7 @@ struct Page {
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct App {
+    id: String,
     catalog_id: String,
     slug: String,
     name: String,
@@ -155,8 +156,13 @@ fn recomp(app: App, repos: &HashMap<String, Status>) -> Option<Recomp> {
     let game = app.games.into_iter().next().map(|g| g.title).filter(|t| !t.is_empty());
     let picture = |url: String| if url.starts_with("https://") { url } else { String::new() };
     let cover = Some(app.library_art.capsule).filter(|u| !u.is_empty()).unwrap_or(app.artwork);
+    // Quiver keys installs.json by id. Keep catalogId first for games already in the Collection.
+    let mut refs = vec![Ref { source: Source::Quiver, id: app.catalog_id }];
+    if !app.id.is_empty() && app.id != refs[0].id {
+        refs.push(Ref { source: Source::Quiver, id: app.id });
+    }
     Some(Recomp {
-        refs: vec![Ref { source: Source::Quiver, id: app.catalog_id }],
+        refs,
         pages: vec![(Source::Quiver, format!("https://quiverlauncher.com/apps/{}", app.slug))],
         repo: format!("https://{server}/{}", status.repository),
         name: if app.project_name.is_empty() { app.name.clone() } else { app.project_name },

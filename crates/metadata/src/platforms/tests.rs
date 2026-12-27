@@ -36,6 +36,34 @@ fn every_row_is_unique_and_named_in_launchbox() {
 }
 
 #[test]
+fn listed_games_keep_their_system_without_a_rom() {
+    for (platform, alias, name) in [
+        ("android", "Google Android", "Android"),
+        ("nintendo_switch", "Switch", "Nintendo Switch"),
+        ("nintendo_switch2", "Switch 2", "Nintendo Switch 2"),
+    ] {
+        let meta = LocalGameMeta { platform_id: Some(platform.into()), ..Default::default() };
+        let system = resolve(&meta, &[]).unwrap();
+        assert_eq!(system.name, name);
+        assert_eq!(by_name(alias), Some(system));
+        assert_eq!(from_database(Database::LaunchBox, name), Some(system));
+    }
+    assert_eq!(by_extension("nsp").unwrap().id, "nintendo_switch");
+}
+
+#[test]
+fn a_port_or_folder_named_after_a_listed_system_does_not_reclassify_a_rom() {
+    let disc = entry(None, None, "/games/Game.iso", None);
+    assert_eq!(id(&disc, &["PlayStation 2", "Android"]), Some("sony_playstation2"));
+    assert_eq!(id(&disc, &["Nintendo Switch", "Nintendo Switch 2"]), Some("nintendo_switch"));
+    for path in ["/Android/roms/Game.iso", "/games/Switch 2/Game.iso"] {
+        let disc = entry(None, None, path, None);
+        assert_eq!(id(&disc, &["PlayStation 2"]), Some("sony_playstation2"));
+        assert_eq!(id(&disc, &[]), None);
+    }
+}
+
+#[test]
 fn the_platform_of_real_entries() {
     let catalog = entry(Some("nintendo_super_nes"), Some("RetroArch"), "/roms/Super Metroid (Japan, USA) (En,Ja).sfc", None);
     assert_eq!(id(&catalog, &[]), Some("nintendo_super_nes"));

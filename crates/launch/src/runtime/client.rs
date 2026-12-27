@@ -277,6 +277,7 @@ impl Session<'_> {
                 _ => finish_aborted(shared, log, self.req),
             };
         };
+        control.finishing.store(true, Ordering::SeqCst);
         let aborted = matches!(end, End::Aborted);
         if aborted {
             play.companions.leave_running();

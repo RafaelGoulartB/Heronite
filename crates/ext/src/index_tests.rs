@@ -30,3 +30,23 @@ fn a_list_reads_with_its_revocations() {
     assert!(index.revocation("acme-rss", "1.0.1").is_none());
     assert!(index.warnings.is_empty());
 }
+
+#[test]
+fn releases_check_the_system_contract_and_revocations_before_selecting() {
+    let mut primary = entry("acme-rss", "1.0.0");
+    primary["os"] = json!([]);
+    let mut available = entry("acme-rss", "1.1.0");
+    available["os"] = json!([]);
+    available["permissionsDigest"] = json!("c".repeat(64));
+    let mut withdrawn = available.clone();
+    withdrawn["version"] = json!("2.0.0");
+    let mut elsewhere = entry("acme-rss", "3.0.0");
+    elsewhere["os"] = if Os::current() == Some(Os::Linux) { json!(["windows"]) } else { json!(["linux"]) };
+    let mut catalog: serde_json::Value = serde_json::from_str(&list(vec![primary])).unwrap();
+    catalog["revoked"][0]["versions"] = json!(["2.0.0"]);
+    catalog["releases"] = json!([withdrawn, {"api":99}, {"id":"bad"}, elsewhere, available]);
+    let index = parse(&catalog.to_string()).unwrap();
+    assert_eq!(index.warnings.len(), 1);
+    assert_eq!(index.entries, [super::entry(&available).unwrap()]);
+    assert!(index.revocation("acme-rss", "2.0.0").is_some());
+}

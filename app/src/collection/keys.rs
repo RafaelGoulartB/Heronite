@@ -59,7 +59,7 @@ impl CollectionView {
         self.search_input.read(cx).focus_handle(cx).is_focused(window)
     }
 
-    fn focus_search(&mut self, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_search(&mut self, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         self.search_input.update(cx, |s, cx| {
             match text {
                 Some(text) => s.set_value(text.to_string(), window, cx),
@@ -257,7 +257,7 @@ impl CollectionView {
 
     /// Card rows that fit in the list's viewport (at least one).
     fn page_rows(&self) -> i32 {
-        let viewport = f32::from(self.list_state.viewport_bounds().size.height);
+        let viewport = self.visible_list_height();
         let row = self.items.iter().enumerate().find_map(|(ix, it)| match it {
             ListItem::Row { .. } => self.list_state.bounds_for_item(ix).map(|b| f32::from(b.size.height)),
             _ => None,

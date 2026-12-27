@@ -9,10 +9,11 @@ use toml::{Table, Value};
 
 use crate::layout::is_valid_ext_ident;
 use crate::tokens::{parse_hex_rgba, Rgba8, TokenId};
+use crate::translations::ThemeTranslations;
 use crate::ThemeError;
 
 /// The theme contract this build speaks.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 /// The only kind of theme there is.
 pub const KIND: &str = "desktop";
 
@@ -240,6 +241,8 @@ pub struct GlassConfig {
     /// How much darker (positive) or lighter the art behind the glass is,
     /// -0.2..=0.3.
     pub art_dim_bias: Option<f32>,
+    /// Tint opacity for layout glass at the default interface opacity.
+    pub layout_opacity: Option<f32>,
 }
 
 /// `[geometry]`.
@@ -247,6 +250,8 @@ pub struct GlassConfig {
 pub struct GeometryConfig {
     /// Every radius of the interface times this, 0..=1.5 (0: square).
     pub radius_scale: Option<f32>,
+    /// Corner radius of buttons, search and segmented controls, in logical px.
+    pub control_radius: Option<f32>,
 }
 
 /// One font family a theme brings: its name (as the font files' own name
@@ -335,6 +340,8 @@ pub struct ThemeGridConfig {
     pub gap: Option<String>,
     /// `"reflow"`, `"overlay"` or `"bar"`.
     pub drawer: Option<String>,
+    /// Maximum width in logical pixels for the expanded bottom bar.
+    pub expanded_width: Option<u16>,
 }
 
 /// `[extensions]`: extension compatibility and widget auto-placement settings.
@@ -485,6 +492,7 @@ pub struct ThemeManifest {
     pub grid: ThemeGridConfig,
     pub extensions: ThemeExtensionsConfig,
     pub interface: ThemeInterface,
+    pub translations: ThemeTranslations,
     pub variants: Vec<VariantSpec>,
     pub options: Vec<OptionSpec>,
 }
@@ -573,6 +581,7 @@ const TOP_KEYS: &[&str] = &[
     "grid",
     "extensions",
     "interface",
+    "translations",
     "variants",
     "options",
 ];
@@ -744,14 +753,26 @@ impl Reader {
         }
 
         let glass = match t.get("glass") {
-            Some(v) => self.glass(as_table(v, "glass")?)?,
+            Some(v) => {
+                let g = as_table(v, "glass")?;
+                if api < 2 && g.contains_key("layout_opacity") {
+                    return Err(bad("glass.layout_opacity needs api = 2"));
+                }
+                self.glass(g)?
+            }
             None => GlassConfig::default(),
         };
         let geometry = match t.get("geometry") {
             Some(v) => {
                 let g = as_table(v, "geometry")?;
-                self.unknown(g, "geometry", &["radius_scale"]);
-                GeometryConfig { radius_scale: g.get("radius_scale").map(|v| in_range(v, "geometry.radius_scale", 0., 1.5)).transpose()? }
+                self.unknown(g, "geometry", &["radius_scale", "control_radius"]);
+                if api < 2 && g.contains_key("control_radius") {
+                    return Err(bad("geometry.control_radius needs api = 2"));
+                }
+                GeometryConfig {
+                    radius_scale: g.get("radius_scale").map(|v| in_range(v, "geometry.radius_scale", 0., 1.5)).transpose()?,
+                    control_radius: g.get("control_radius").map(|v| in_range(v, "geometry.control_radius", 0., 24.)).transpose()?,
+                }
             }
             None => GeometryConfig::default(),
         };
@@ -798,7 +819,7 @@ impl Reader {
             None => StartView::default(),
         };
         let grid = match t.get("grid") {
-            Some(v) => self.grid(as_table(v, "grid")?)?,
+            Some(v) => self.grid(as_table(v, "grid")?, api)?,
             None => ThemeGridConfig::default(),
         };
         let extensions = match t.get("extensions") {
@@ -808,6 +829,12 @@ impl Reader {
         let interface = match t.get("interface") {
             Some(v) => self.interface(as_table(v, "interface")?)?,
             None => ThemeInterface::default(),
+        };
+
+        let translations = match t.get("translations") {
+            Some(_) if api < 2 => return Err(bad("translations requires api = 2")),
+            Some(v) => ThemeTranslations::parse(as_table(v, "translations")?)?,
+            None => ThemeTranslations::default(),
         };
 
         let variants = match t.get("variants") {
@@ -872,6 +899,7 @@ impl Reader {
             grid,
             extensions,
             interface,
+            translations,
             variants,
             options,
         })
@@ -1005,7 +1033,11 @@ impl Reader {
     }
 
     fn glass(&mut self, t: &Table) -> Result<GlassConfig, ThemeError> {
-        self.unknown(t, "glass", &["tint_dark", "tint_light", "border_alpha", "highlight_alpha", "shadow_alpha", "art_dim_bias"]);
+        self.unknown(
+            t,
+            "glass",
+            &["tint_dark", "tint_light", "border_alpha", "highlight_alpha", "shadow_alpha", "art_dim_bias", "layout_opacity"],
+        );
         let num = |key: &str, low: f32, high: f32| t.get(key).map(|v| in_range(v, &format!("glass.{key}"), low, high)).transpose();
         let tint = |key: &str| t.get(key).map(|v| color(v, &format!("glass.{key}"), false)).transpose();
         Ok(GlassConfig {
@@ -1015,6 +1047,7 @@ impl Reader {
             highlight_alpha: num("highlight_alpha", 0., 0.5)?,
             shadow_alpha: num("shadow_alpha", 0., 0.9)?,
             art_dim_bias: num("art_dim_bias", -0.2, 0.3)?,
+            layout_opacity: num("layout_opacity", 0.25, 1.)?,
         })
     }
 
@@ -1097,8 +1130,14 @@ impl Reader {
         Ok(StartView { grid: pick("view", "focus", "grid")?, rows: pick("list", "covers", "rows")? })
     }
 
-    fn grid(&mut self, t: &Table) -> Result<ThemeGridConfig, ThemeError> {
-        self.unknown(t, "grid", &["columns", "gap", "drawer"]);
+    fn grid(&mut self, t: &Table, api: u32) -> Result<ThemeGridConfig, ThemeError> {
+        self.unknown(t, "grid", &["columns", "gap", "drawer", "expanded_width"]);
+        let expanded_width = match t.get("expanded_width") {
+            None => None,
+            Some(_) if api < 2 => return Err(bad("grid.expanded_width needs api = 2")),
+            Some(Value::Integer(n)) if (480..=1600).contains(n) => Some(*n as u16),
+            Some(_) => return Err(bad("grid.expanded_width must be a whole number from 480 to 1600")),
+        };
         let columns = match t.get("columns") {
             None => None,
             Some(Value::Integer(n)) if (i64::from(GRID_COLUMNS.0)..=i64::from(GRID_COLUMNS.1)).contains(n) => Some(*n as u8),
@@ -1126,7 +1165,7 @@ impl Reader {
                 Some(s.to_owned())
             }
         };
-        Ok(ThemeGridConfig { columns, gap, drawer })
+        Ok(ThemeGridConfig { columns, gap, drawer, expanded_width })
     }
 
     fn extensions(&mut self, t: &Table) -> Result<ThemeExtensionsConfig, ThemeError> {
@@ -1292,6 +1331,45 @@ accent = "#a5dceb"
         assert!(parse(&MINIMAL.replace("#a5dceb", "blue")).is_err());
         assert!(parse(&MINIMAL.replace("accent = \"#a5dceb\"", "")).unwrap_err().to_string().contains("accent"));
         assert!(parse("not toml = = =").is_err());
+    }
+
+    #[test]
+    fn expanded_bar_width_is_bounded_and_requires_api_two() {
+        assert_eq!(parse(MINIMAL).unwrap().grid.expanded_width, None);
+        let theme = |value: &str| with(&format!("[grid]\nexpanded_width = {value}")).replace("api = 1", "api = 2");
+        for v in ["480", "1200", "1600"] {
+            assert_eq!(parse(&theme(v)).unwrap().grid.expanded_width, Some(v.parse::<u16>().unwrap()));
+        }
+        for v in ["479", "1601", "804.5", "true"] {
+            assert!(parse(&theme(v)).is_err());
+        }
+        assert!(parse(&with("[grid]\nexpanded_width = 1200")).unwrap_err().to_string().contains("api = 2"));
+    }
+
+    #[test]
+    fn layout_glass_opacity_is_optional_and_bounded() {
+        assert_eq!(parse(MINIMAL).unwrap().glass.layout_opacity, None);
+        let theme = |value: &str| with(&format!("[glass]\nlayout_opacity = {value}")).replace("api = 1", "api = 2");
+        for v in ["0.25", "0.5", "1"] {
+            assert_eq!(parse(&theme(v)).unwrap().glass.layout_opacity, Some(v.parse::<f32>().unwrap()));
+        }
+        for v in ["0.1", "1.01", "true", "nan"] {
+            assert!(parse(&theme(v)).is_err());
+        }
+        assert!(parse(&with("[glass]\nlayout_opacity = 0.5")).unwrap_err().to_string().contains("api = 2"));
+    }
+
+    #[test]
+    fn control_corners_are_optional_and_bounded() {
+        assert_eq!(parse(MINIMAL).unwrap().geometry.control_radius, None);
+        let theme = |value: &str| with(&format!("[geometry]\ncontrol_radius = {value}")).replace("api = 1", "api = 2");
+        for v in ["0", "8.5", "24"] {
+            assert_eq!(parse(&theme(v)).unwrap().geometry.control_radius, Some(v.parse::<f32>().unwrap()));
+        }
+        for v in ["-1", "24.01", "true", "nan"] {
+            assert!(parse(&theme(v)).is_err());
+        }
+        assert!(parse(&with("[geometry]\ncontrol_radius = 4")).unwrap_err().to_string().contains("api = 2"));
     }
 
     #[test]

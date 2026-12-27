@@ -8,6 +8,7 @@ description = "What every kind of extension shares: ids and text checks, reading
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

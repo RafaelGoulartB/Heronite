@@ -1,0 +1,18 @@
+{
+  "Asks ProtonDB about the game you select, or your whole library when enabled below.": "選択したゲームの評価を ProtonDB に問い合わせます。下のオプションを有効にすると、ライブラリ内のすべてのゲームが対象になります。",
+  "Checking your library…": "ライブラリを確認中…",
+  "Could not reach ProtonDB. Remaining games will be fetched later.": "ProtonDB に接続できませんでした。残りのゲームの評価は後で取得します。",
+  "Download ratings for the whole library": "ライブラリ内のすべてのゲームの評価をダウンロード",
+  "Downloading ratings… {done} of {total}": "評価をダウンロード中… {total} 件中 {done} 件",
+  "Group by ProtonDB": "ProtonDB の評価でグループ化",
+  "Lets you filter, sort, group and build smart categories by ProtonDB rating. Ratings are fetched gradually in the background and cached for a week.": "ProtonDB の評価をもとに、ゲームの絞り込み、並べ替え、グループ化やスマートカテゴリの作成ができます。評価はバックグラウンドで少しずつ取得し、1 週間キャッシュします。",
+  "No ProtonDB rating": "ProtonDB の評価なし",
+  "No rating": "評価なし",
+  "Pending": "取得待ち",
+  "ProtonDB": "ProtonDB",
+  "ProtonDB was busy. Remaining games will be fetched later.": "ProtonDB が混み合っていました。残りのゲームの評価は後で取得します。",
+  "Sort by ProtonDB": "ProtonDB の評価で並べ替え",
+  "{n} game rated": "{n} 件のゲームに評価あり",
+  "{n} games rated": "{n} 件のゲームに評価あり",
+  "{rated} rated · {checked} checked": "評価あり {rated} 件 · 確認済み {checked} 件"
+}

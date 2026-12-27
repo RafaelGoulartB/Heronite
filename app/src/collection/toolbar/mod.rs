@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::{GroupBy, InstallFilter};
+use heronite_data::{GroupBy, InstallFilter, SortMode};
 use heronite_i18n::{tr, trc};
 
 use super::category_kinds::CategoryRef;
@@ -467,7 +467,10 @@ impl CollectionView {
             QuickMenu::Sort => {
                 let views = self.ext_views.clone();
                 let ext = views.order(&self.ui);
-                for mode in heronite_data::SortMode::ALL {
+                for mode in SortMode::ALL {
+                    if mode == SortMode::ProtonDb && !self.protondb_library_on() {
+                        continue;
+                    }
                     let row = option(
                         ("quick-sort-opt", mode as usize),
                         Some(Lead::Icon(sort_icon(mode))),
@@ -502,6 +505,9 @@ impl CollectionView {
             }
             QuickMenu::Group => {
                 for by in GroupBy::ALL {
+                    if by == GroupBy::ProtonDb && !self.protondb_library_on() {
+                        continue;
+                    }
                     let row = option(("quick-group-opt", by as usize), None, group_label(by), self.ui.group_by == by);
                     rows = rows.child(row.on_click(cx.listener(move |this, _, _, cx| {
                         this.set_group_by(by, cx);

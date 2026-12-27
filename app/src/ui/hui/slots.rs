@@ -9,6 +9,8 @@ use heronite_ext::manifest::WidgetTarget;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Contribution {
     Command,
+    /// A command used instead of a built-in library action.
+    Workflow,
     HeaderAction,
     /// An item of the sidebar (the ☰ menu on the desktop).
     Sidebar,
@@ -47,6 +49,7 @@ pub enum Contribution {
 pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&'static str, String) {
     let slot = match kind {
         Contribution::Command => "palette.commands",
+        Contribution::Workflow => "library.actions",
         Contribution::HeaderAction => "shell.header.actions",
         Contribution::Sidebar => "nav.sidebar",
         Contribution::AddMenu => "library.add_menu",
@@ -58,6 +61,8 @@ pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&
         Contribution::Widget(WidgetTarget::Focus) => "focus.panels",
         Contribution::Widget(WidgetTarget::Drawer) => "drawer.panels",
         Contribution::Widget(WidgetTarget::Shell) => "shell.widgets",
+        Contribution::Widget(WidgetTarget::Toolbar) => "shell.toolbar",
+        Contribution::Widget(WidgetTarget::Footer) => "shell.footer",
         Contribution::Widget(WidgetTarget::Console) => "console.widgets",
         Contribution::Hide => "ui.hide",
         Contribution::NavTab => "nav.tabs",
@@ -136,4 +141,78 @@ pub fn apply_prefs<T>(prefs: Option<&ExtSlotPrefs>, items: Vec<(String, T)>) -> 
         kept.sort_by_key(|(k, _)| prefs.order.iter().position(|o| o == k).unwrap_or(usize::MAX));
     }
     kept
+}
+
+/// Other enabled providers of the same native information panel, in the
+/// order the game view will try them. Each view has its own priority.
+pub fn competing_panels(
+    manifests: &[std::sync::Arc<heronite_ext::Manifest>],
+    slot: &str,
+    item: &str,
+    prefs: Option<&ExtSlotPrefs>,
+) -> Option<(Vec<String>, usize)> {
+    let target =
+        [WidgetTarget::Focus, WidgetTarget::Drawer].into_iter().find(|t| contribution_slot(Contribution::Widget(*t), "", "").0 == slot)?;
+    let mut candidates = Vec::new();
+    for m in manifests {
+        for widget in &m.contributes.widgets {
+            let Some(panel) = widget.replaced().filter(|_| widget.targets.contains(&target)) else { continue };
+            let id = contribution_slot(Contribution::Widget(target), &m.id, &widget.id).1;
+            candidates.push((id, panel));
+        }
+    }
+    let panel = candidates.iter().find(|(id, _)| id == item)?.1;
+    candidates.retain(|(_, p)| *p == panel);
+    candidates.sort_by(|a, b| a.0.cmp(&b.0));
+    let ids: Vec<_> = apply_prefs(prefs, candidates).into_iter().map(|(id, _)| id).collect();
+    let position = ids.iter().position(|id| id == item)?;
+    (ids.len() > 1).then_some((ids, position))
+}
+
+/// Preserve unrelated widget positions and saved choices for absent extensions.
+pub fn move_panel(order: &mut Vec<String>, peers: &[String], from: usize, to: usize) {
+    let (Some(first), Some(second)) = (peers.get(from), peers.get(to)) else { return };
+    for id in peers {
+        if !order.contains(id) {
+            order.push(id.clone());
+        }
+    }
+    if let (Some(a), Some(b)) = (order.iter().position(|id| id == first), order.iter().position(|id| id == second)) {
+        order.swap(a, b);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{competing_panels, move_panel, ExtSlotPrefs};
+    use std::sync::Arc;
+
+    #[test]
+    fn replacement_panel_order_preserves_unrelated_entries_and_respects_switches() {
+        let make = |name: &str, panel: &str, target: &str| {
+            let text = format!(
+                "api = 1\nid = \"{name}\"\nname = \"Info\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                [[contributes.widgets]]\nid = \"section\"\nsurface = \"panel\"\ntargets = [\"{target}\"]\nreplaces = \"game.{panel}\""
+            );
+            Arc::new(heronite_ext::manifest::parse(&text).unwrap())
+        };
+        let manifests = [
+            make("zulu", "overview", "focus"),
+            make("alpha", "overview", "focus"),
+            make("delta", "details", "focus"),
+            make("bravo", "overview", "drawer"),
+        ];
+        let first = "ext:alpha.section";
+        let second = "ext:zulu.section";
+        let competitors = |prefs: &ExtSlotPrefs| competing_panels(&manifests, "focus.panels", second, Some(prefs));
+        let mut prefs = ExtSlotPrefs { order: vec!["ext:other.item".into()], ..Default::default() };
+        let (peers, index) = competitors(&prefs).unwrap();
+        assert_eq!(index, 1);
+        assert_eq!(peers, [first, second]);
+        move_panel(&mut prefs.order, &peers, index, 0);
+        assert_eq!(prefs.order, ["ext:other.item", second, first]);
+        assert_eq!(competitors(&prefs).unwrap().1, 0);
+        prefs.hidden.push(first.into());
+        assert_eq!(competitors(&prefs), None);
+    }
 }

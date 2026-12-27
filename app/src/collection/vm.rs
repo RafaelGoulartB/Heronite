@@ -160,6 +160,7 @@ pub(super) enum DetailField {
     Platforms,
     Genres,
     SteamTags,
+    ItchCollections,
     AgeRating,
     Notes,
     /// Switched in Settings → Game sections, outside `ALL`.
@@ -172,7 +173,7 @@ pub(super) enum DetailField {
 
 impl DetailField {
     /// In the order Details shows them.
-    pub const ALL: [DetailField; 14] = [
+    pub const ALL: [DetailField; 15] = [
         Self::Developer,
         Self::Publisher,
         Self::Series,
@@ -185,6 +186,7 @@ impl DetailField {
         Self::Platforms,
         Self::Genres,
         Self::SteamTags,
+        Self::ItchCollections,
         Self::AgeRating,
         Self::Notes,
     ];
@@ -204,6 +206,7 @@ impl DetailField {
             // Its rows were labelled Tags: the key stays, so a hidden row stays hidden.
             Self::Genres => "tags",
             Self::SteamTags => "steamTags",
+            Self::ItchCollections => "itchCollections",
             Self::AgeRating => "ageRating",
             Self::Notes => "notes",
             Self::Dlc => "dlc",
@@ -226,6 +229,7 @@ impl DetailField {
             Self::Platforms => tr!("Platforms"),
             Self::Genres => tr!("Genres"),
             Self::SteamTags => tr!("Steam tags"),
+            Self::ItchCollections => tr!("itch.io collections"),
             Self::AgeRating => tr!("Age rating"),
             Self::Notes => tr!("Notes"),
             Self::Dlc => tr!("DLC"),

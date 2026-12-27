@@ -147,6 +147,17 @@ impl Launcher {
         self.shared.sessions.lock().unwrap().contains_key(app_name)
     }
 
+    /// A live game, excluding preparation, a pending handoff and post-game work.
+    pub fn game_is_playing(&self, app_name: &str) -> bool {
+        self.shared.sessions.lock().unwrap().get(app_name).is_some_and(|c| {
+            c.playing.load(Ordering::SeqCst)
+                && !c.finishing.load(Ordering::SeqCst)
+                && c.ended.get().is_none()
+                && !c.stopped()
+                && c.gone_since().is_none()
+        })
+    }
+
     pub fn running_apps(&self) -> Vec<String> {
         let mut v: Vec<String> = self.shared.sessions.lock().unwrap().keys().cloned().collect();
         v.sort();
@@ -191,6 +202,7 @@ impl Launcher {
             ended: Default::default(),
             since_ticks: crate::procs::boot_ticks_now(),
             playing: AtomicBool::new(false),
+            finishing: AtomicBool::new(false),
             ran: AtomicBool::new(false),
             ledger: Mutex::new(Ledger { cp: Checkpointer::default(), finished: false }),
             wake: Default::default(),

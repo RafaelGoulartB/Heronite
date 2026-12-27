@@ -6,7 +6,7 @@ use gpui_kit::*;
 use heronite_data::appearance::Section;
 use heronite_images::{ImageRef, Variant};
 
-use heronite_themes::layout::{ImageSourceSpec, LayoutTarget, LayoutTree};
+use heronite_themes::layout::{ImageSourceSpec, LayoutTarget, LayoutTree, WhenVar};
 
 use super::theme_layout::{collect_with, find_tab_for_widget, measure_with, Contents, Drawn, Renderer, Slot};
 use super::vm::FocusVm;
@@ -18,7 +18,7 @@ use heronite_i18n::tr;
 /// The box a theme's `game.logo` fits the logo in, logical px.
 const LOGO_W: f32 = 420.;
 const LOGO_H: f32 = 120.;
-pub(super) const HERO_H: f32 = 340.;
+
 /// Width the theme's cover pictures are requested at.
 const THEME_COVER_W: f32 = 320.;
 
@@ -36,10 +36,22 @@ pub(super) struct GameWidgets<'a> {
     pub hero_h: f32,
     /// The game's logo, when the layout shows it.
     pub logo: Option<(ImageSource, f32, f32)>,
+    /// Prepared once so availability and the widget describe the same state.
+    pub health: Option<AnyElement>,
 }
 
 pub(super) fn stepped(w: f32) -> f32 {
     ((w.max(64.)) / 64.).ceil() * 64.
+}
+
+/// A theme can draw one scene at several aspect ratios. Keep the whole
+/// picture until the renderer knows the actual bounds of each frame.
+/// The minimum leaves about 350 px of detail for a wide banner on a small panel.
+fn theme_hero_size(key: &SharedString, width: f32, scale: f32) -> (SharedString, u32, u32) {
+    let w = (stepped(width).max(1088.) * scale).round().clamp(1., 4096.) as u32;
+    let h = (w * 9 / 16).max(1);
+    let id = format!("{}{}", super::grid_drawer::drawer_art_id(key, w, h), super::whole_cover::ID_SUFFIX);
+    (id.into(), w, h)
 }
 
 fn sized(el: impl IntoElement, slot: Slot, max: f32) -> AnyElement {
@@ -48,7 +60,7 @@ fn sized(el: impl IntoElement, slot: Slot, max: f32) -> AnyElement {
 }
 
 impl CollectionView {
-    pub(super) fn available_game_widgets(&mut self, vm: &FocusVm, cx: &mut App) -> HashSet<String> {
+    pub(super) fn available_game_widgets(&mut self, vm: &FocusVm, has_issue: bool, cx: &mut App) -> HashSet<String> {
         let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
         let mut avail: HashSet<String> = [
             "game.hero_banner",
@@ -57,6 +69,7 @@ impl CollectionView {
             "game.meta_line",
             "game.cover",
             "game.play_button",
+            "game.play_stats",
             "game.status_picker",
             "game.action_buttons",
             "game.rating",
@@ -68,6 +81,9 @@ impl CollectionView {
         .into_iter()
         .map(str::to_owned)
         .collect();
+        if has_issue {
+            avail.insert("game.install_health".into());
+        }
         if look.shown(Section::Overview) {
             avail.insert("game.overview".into());
         }
@@ -133,29 +149,31 @@ impl CollectionView {
         // The extensions' values of this game for `ext.*`, `$ext.*` and `{ext.*}`.
         let drawn = &drawn.clone().for_game(&vm.key);
         let logo = if tree.uses_logo() { self.theme_logo(drawn, &vm.key, LOGO_W, LOGO_H, scale) } else { None };
-        let mut ctx = drawn.eval_ctx();
-        ctx.window_width = vw;
+        let values = self.theme_values(tree, Some(&vm));
+        let mut ctx = drawn.eval_ctx((vw, vh), panel_w);
         ctx.is_grid = self.ui.grid_view;
+        ctx.values = Some(&values);
         ctx.game_selected = true;
         ctx.game_installed = vm.installed;
         ctx.game_playing = vm.playing;
         ctx.game_favourite = vm.favourite;
         ctx.game_has_logo = logo.is_some();
-        ctx.game_has_hero = self.theme_has_hero(&vm.key, stepped(panel_w), HERO_H, scale);
+        ctx.game_has_hero = self.theme_has_hero(&vm.key, panel_w, scale);
+        ctx.game_has_cover = self.theme_has_cover(tree, &vm, scale);
         let mut root = tree.evaluate(&ctx);
         let prefs = crate::ui::hui::slots::prefs();
         let injected = super::theme_layout::inject_ext_widgets_for(&mut root, LayoutTarget::Focus, &drawn.theme, Some(&prefs));
-        let mut avail = self.available_game_widgets(&vm, cx);
+        let health = tree.has_widget("game.install_health").then(|| self.install_health_card(&vm.key, cx)).flatten();
+        let mut avail = self.available_game_widgets(&vm, health.is_some(), cx);
         avail.extend(injected);
-        let ext_widgets = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx);
-        for id in ext_widgets.keys() {
-            avail.insert(id.clone());
-        }
+        let ext_widgets =
+            self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm, Some((&root, drawn.theme.extensions.auto_place)), cx);
+        avail.extend(ext_widgets.available_ids());
         let contents = collect_with(&root, LayoutTarget::Focus, &self.theme_tabs, Some(&avail));
         let slots = measure_with(&root, panel_w, LayoutTarget::Focus, &self.theme_tabs, Some(&avail));
         let images = self.theme_game_images(drawn, &vm, &contents, panel_w, vh, scale);
         let widgets = self.theme_game_widgets(
-            GameWidgets { vm: &vm, contents: &contents, slots: &slots, width: panel_w, vw, vh, scale, hero_h: HERO_H, logo },
+            GameWidgets { vm: &vm, contents: &contents, slots: &slots, width: panel_w, vw, vh, scale, hero_h: 0., logo, health },
             cx,
         );
         let on_tab = self.theme_tab_picker(cx);
@@ -163,11 +181,13 @@ impl CollectionView {
         let scroll = self.focus_scroll.clone();
         let mut r = Renderer::new(drawn, LayoutTarget::Focus, &self.theme_tabs);
         r.on_tab = Some(on_tab);
+        r.on_action = Some(self.theme_button_handler(cx));
+        r.values = Some(&values);
         r.scroll = Some((scroll.clone(), on_scroll.clone()));
         r.widgets = widgets;
-        r.ext_widgets = ext_widgets;
+        r.ext_widgets = ext_widgets.apply_to_theme(&contents, &slots, &mut r.widgets);
         r.images = images;
-        r.cover_aspect = self.cover_aspect;
+        r.game_art(self.cover_aspect, panel_w, ctx.game_has_hero);
         r.id_prefix = "focus".into();
         r.available_widgets = Some(avail);
         let el = r.render(&root);
@@ -180,6 +200,37 @@ impl CollectionView {
         Rc::new(move |_, cx| {
             weak.update(cx, |_, cx| cx.notify()).ok();
         })
+    }
+
+    /// The same tall texture for the widget, image and condition. The cover
+    /// may belong to another copy of this game.
+    fn theme_cover_size(&self) -> (f32, f32) {
+        (THEME_COVER_W, THEME_COVER_W * self.cover_aspect)
+    }
+
+    fn theme_cover(&mut self, vm: &FocusVm, scale: f32) -> Option<ImageSource> {
+        let (w, h) = self.theme_cover_size();
+        self.tall_cover(&vm.cover_key, w, h, scale, 200, false)
+    }
+
+    pub(super) fn theme_has_cover(&self, tree: &LayoutTree, vm: &FocusVm, scale: f32) -> bool {
+        if !tree.reads_var(&WhenVar::GameHasCover) {
+            return false;
+        }
+        let (w, h) = self.theme_cover_size();
+        let id = super::list_view::cover_id(&vm.cover_key, w, h, scale, false);
+        self.images.has_source(&id, || self.art.cover(&vm.cover_key))
+    }
+
+    pub(super) fn theme_has_hero(&self, key: &SharedString, width: f32, scale: f32) -> bool {
+        let (id, _, _) = theme_hero_size(key, width, scale);
+        self.art.has_stage(key) && (!self.images.is_failed(&id) || self.images.has_source(&id, || self.art.stage(key)))
+    }
+
+    fn theme_hero(&mut self, key: &SharedString, width: f32, scale: f32) -> Option<ImageSource> {
+        let (id, w, h) = theme_hero_size(key, width, scale);
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.stage(key), w, h, Variant::Fit { ink: None }, 300).map(ImageSource::Render)
     }
 
     /// The pictures a theme's Focus or drawer layout shows of `vm`.
@@ -195,10 +246,8 @@ impl CollectionView {
         let mut out = HashMap::new();
         for spec in &contents.images {
             let src = match spec {
-                ImageSourceSpec::GameHero => self.drawer_art(&vm.key, stepped(width), HERO_H, scale),
-                ImageSourceSpec::GameCover => {
-                    self.tall_cover(&vm.cover_key, THEME_COVER_W, THEME_COVER_W * self.cover_aspect, scale, 200, false)
-                }
+                ImageSourceSpec::GameHero => self.theme_hero(&vm.key, width, scale),
+                ImageSourceSpec::GameCover => self.theme_cover(vm, scale),
                 ImageSourceSpec::GameLogo => self.theme_logo(drawn, &vm.key, LOGO_W, LOGO_H, scale).map(|l| l.0),
                 ImageSourceSpec::Theme(rel) => self.theme_picture(drawn, rel, stepped(width), vh.max(200.), scale),
             };
@@ -209,34 +258,29 @@ impl CollectionView {
         out
     }
 
-    pub(super) fn theme_game_widgets<'a>(&mut self, p: GameWidgets<'a>, cx: &mut Context<Self>) -> HashMap<&'a str, AnyElement> {
+    pub(super) fn theme_game_widgets<'a>(&mut self, mut p: GameWidgets<'a>, cx: &mut Context<Self>) -> HashMap<&'a str, AnyElement> {
         let vm = p.vm;
         let slot = |id: &str| {
-            p.slots.get(id).copied().unwrap_or(Slot { w: p.width, inline: false, placed: false, styled_box: false, in_glass: false })
+            p.slots.get(id).copied().unwrap_or(Slot {
+                w: p.width,
+                title_size: None,
+                inline: false,
+                placed: false,
+                styled_box: false,
+                in_glass: false,
+            })
         };
         let mut out: HashMap<&'a str, AnyElement> = HashMap::with_capacity(p.contents.widgets.len());
         for id in &p.contents.widgets {
             let s = slot(id);
             let shown = focus::theme_section_shown(id);
             let el: Option<AnyElement> = match id.as_str() {
-                "game.hero_banner" => {
-                    // The texture `game.hero` pictures use too.
-                    let hero = self.drawer_art(&vm.key, stepped(p.width), HERO_H, p.scale);
-                    Some(
-                        div()
-                            .size_full()
-                            .min_h(px(120.))
-                            .bg(theme::ink_a(0.04))
-                            .children(hero.map(|src| img(src).size_full().object_fit(ObjectFit::Cover)))
-                            .into_any_element(),
-                    )
-                }
                 "game.logo" => p.logo.clone().map(|(src, w, h)| {
                     let k = (s.w / w).min(1.);
                     img(src).flex_none().w(px(w * k)).h(px(h * k)).object_fit(ObjectFit::Contain).into_any_element()
                 }),
                 "game.title" => {
-                    let size = (p.vw * 0.022).clamp(24.8, 32.);
+                    let size = s.title_size.unwrap_or_else(|| (p.vw * 0.022).clamp(24.8, 32.));
                     Some(
                         div()
                             .min_w_0()
@@ -256,7 +300,7 @@ impl CollectionView {
                 "game.cover" => {
                     let w = s.width_or(THEME_COVER_W);
                     let h = w * self.cover_aspect;
-                    let cover = self.tall_cover(&vm.cover_key, THEME_COVER_W, THEME_COVER_W * self.cover_aspect, p.scale, 200, false);
+                    let cover = self.theme_cover(vm, p.scale);
                     let r = theme::r_tile();
                     Some(
                         div()
@@ -274,6 +318,8 @@ impl CollectionView {
                     let epic = self.epic_focus(&self.acting_key(&vm.key), vm.installed, cx);
                     Some(sized(self.play_area(vm, epic, cx), s, 260.))
                 }
+                "game.play_stats" => Some(self.play_stats(vm).into_any_element()),
+                "game.install_health" => p.health.take(),
                 "game.status_picker" => Some(sized(div().flex().child(self.status_picker(vm, p.vh, cx)), s, 200.)),
                 "game.action_buttons" => Some(self.action_buttons(vm, cx).into_any_element()),
                 "game.rating" => Some(self.rating_row(&vm.key, cx).when(!s.inline, |d| d.w_full()).into_any_element()),
@@ -374,15 +420,9 @@ impl CollectionView {
         let links = self.links_section(&vm.key, cx);
         // The extensions' widgets: sections of their own, placed among the
         // page's (not tied to "Links", off by default).
-        let mut ext_sections: Vec<_> = self
-            .build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx)
-            .into_iter()
-            .map(|(id, part)| (id, focus::ext_section(part)))
-            .collect();
-        ext_sections.sort_by(|a, b| a.0.cmp(&b.0));
+        self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm, None, cx).apply(&mut focus_extras);
         focus_extras.links = links;
         focus_extras.dlc = self.dlc_section(scale, cx);
-        focus_extras.ext_sections = ext_sections;
         focus_extras.arrangement = self.arrangement();
         focus::focus_panel(
             focus::FocusProps {

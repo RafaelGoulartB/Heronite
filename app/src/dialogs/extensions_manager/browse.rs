@@ -78,15 +78,18 @@ impl ExtensionsManagerDialog {
             let list_name =
                 index.name.clone().unwrap_or_else(|| if is_official { tr!("The Heronite list").into() } else { copy.key.clone() });
             for entry in &index.entries {
-                if !seen.insert(entry.id.clone()) {
+                // A later list can own this install. Keep its version, permissions
+                // and download together with the update badge.
+                let update = updates.iter().find(|u| u.id == entry.id);
+                if update.is_some_and(|u| u.list != copy.key) || !seen.insert(entry.id.clone()) {
                     continue;
                 }
+                let entry = index.offered(entry, s.revocations()).unwrap_or(entry);
                 let installed_version = installed.iter().find(|i| i.id == entry.id).and_then(|i| {
                     i.manifest.as_ref().map(|m| m.version.to_string()).or_else(|| i.record.as_ref().map(|r| r.version.clone()))
                 });
-                let has_update = updates.iter().any(|u| u.id == entry.id);
                 let runs_here = entry.runs_here();
-                let revoked = index.revocation(&entry.id, &entry.version.to_string()).map(|r| {
+                let revoked = heronite_package::revocation::revoked(s.revocations(), &entry.id, &entry.version.to_string()).map(|r| {
                     let reason = heronite_package::id::one_line(&r.reason);
                     if reason.is_empty() {
                         tr!("withdrawn by its list").to_owned()
@@ -100,7 +103,7 @@ impl ExtensionsManagerDialog {
                     is_official,
                     entry: entry.clone(),
                     installed_version,
-                    has_update,
+                    has_update: update.is_some(),
                     runs_here,
                     revoked,
                     local: heronite_package::lists::is_local(&copy.key),

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gpui_kit::SharedString;
-use heronite_ext::hui::{ButtonVariant, ChartKind, ChartSeries, HuiNode, HuiSurface, SelectOption, Size, WizardStep};
+use heronite_ext::hui::{ButtonVariant, ChartKind, ChartSeries, HuiNode, HuiSurface, SelectOption, Size};
 use heronite_i18n::tr;
 use serde_json::{json, Value as Json};
 
@@ -11,6 +11,7 @@ use crate::console::number::{NumSpec, Shape};
 use crate::icons::Icon;
 use crate::ui::hui::image::{resolve, HuiImageSource};
 use crate::ui::hui::pictures::HuiPictures;
+pub(super) use crate::ui::hui::step_valid;
 use crate::ui::hui::{ext_icon, surface_title};
 
 #[derive(Clone, Debug)]
@@ -121,23 +122,6 @@ impl Out<'_> {
     }
 }
 
-/// A wizard step's required pickers have a folder or a file.
-pub(super) fn step_valid(step: &WizardStep) -> bool {
-    fn ok(node: &HuiNode) -> bool {
-        match node {
-            HuiNode::FolderPicker { handle_id, display, .. } | HuiNode::FilePicker { handle_id, display, .. } => {
-                handle_id.is_some() || display.as_deref().is_some_and(|d| !d.is_empty())
-            }
-            HuiNode::Stack { children, .. }
-            | HuiNode::Row { children, .. }
-            | HuiNode::Section { children, .. }
-            | HuiNode::Card { children, .. } => children.iter().all(ok),
-            _ => true,
-        }
-    }
-    step.body.iter().all(ok)
-}
-
 pub(super) fn flatten(surface: &HuiSurface, error: Option<&str>, fallback_title: &str, cx: &Ctx) -> Flat {
     let mut out = Out { cx, rows: Vec::new(), bindings: HashMap::new(), tab_rows: Vec::new(), values: serde_json::Map::new() };
     let (mut primary, mut secondary, mut steps, mut wizard) = (None, None, None, None);
@@ -228,7 +212,12 @@ fn gap(size: Size) -> usize {
 
 fn node_row(out: &mut Out, node: &HuiNode) {
     match node {
-        HuiNode::Stack { children, .. } | HuiNode::Row { children, .. } => nodes(out, children),
+        HuiNode::Layout { children, .. } | HuiNode::Stack { children, .. } | HuiNode::Row { children, .. } => nodes(out, children),
+        // Keep every control reachable with a gamepad.
+        HuiNode::Disclosure { id, title, children, .. } => {
+            out.caption(format!("{id}:title"), title);
+            nodes(out, children);
+        }
         HuiNode::Section { id, title, description, children, .. } => {
             out.caption(format!("{id}:title"), title);
             if let Some(desc) = description.as_ref().filter(|d| !d.is_empty()) {
@@ -273,7 +262,7 @@ fn node_row(out: &mut Out, node: &HuiNode) {
             let label = alt.clone().filter(|a| !a.is_empty()).unwrap_or_else(|| tr!("Picture").to_owned());
             match pic(out.cx, src) {
                 HuiImageSource::File(path) => out.rows.push(Row::info(id.clone(), label, "").icon(Icon::Image).image(Some(path))),
-                HuiImageSource::GameArt(key) => out.info(id.clone(), label, key),
+                HuiImageSource::GameArt(key) | HuiImageSource::GameHero(key) => out.info(id.clone(), label, key),
                 HuiImageSource::Url(_) | HuiImageSource::None => out.rows.push(Row::info(id.clone(), label, "").icon(Icon::Image)),
             }
         }
@@ -450,7 +439,7 @@ fn node_row(out: &mut Out, node: &HuiNode) {
             let lbl = label.clone().unwrap_or_else(|| name.clone());
             choice(out, id, name, &lbl, value.as_deref(), options, *disabled, on_change.as_deref());
         }
-        HuiNode::Segmented { id, name, label, value, options, disabled, on_change } => {
+        HuiNode::Segmented { id, name, label, value, options, disabled, on_change, .. } => {
             let lbl = label.clone().unwrap_or_else(|| name.clone());
             choice(out, id, name, &lbl, value.as_deref(), options, *disabled, on_change.as_deref());
         }
@@ -538,5 +527,56 @@ fn chart(out: &mut Out, id: &str, kind: ChartKind, title: Option<&str>, series: 
             };
             out.info(format!("{id}:s{si}:{pi}"), name.clone(), shown);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use heronite_ext::hui::parse_hui_surface;
+
+    use super::*;
+
+    #[test]
+    fn decorative_art_keeps_the_same_console_rows_and_actions() {
+        let surface = parse_hui_surface(
+            "demo",
+            "playlist",
+            json!({"kind":"page", "title":"Playlist","body":[
+                {"type":"layout","backgroundImage":"ext-asset:sky.png","children":[
+                    {"type":"card","title":"Solar Trail","backgroundImage":"game-hero:one","children":[
+                        {"type":"button","id":"play","label":"Play","action":"play"}
+                    ]}
+                ]}
+            ]}),
+        )
+        .unwrap();
+        let tabs = HashMap::new();
+        let flat = flatten(&surface, None, "Demo", &Ctx { ext_id: "demo", tabs: &tabs, app: None, pics: None });
+        assert_eq!(flat.rows.len(), 2);
+        assert!(matches!(flat.bindings.get("ext:demo:playlist:play"), Some(RowBinding::Button { .. })));
+    }
+
+    #[test]
+    fn layouts_flatten_and_disclosures_keep_controls_and_picker_validation() {
+        let surface = parse_hui_surface(
+            "demo",
+            "setup",
+            json!({
+                "kind":"wizard","title":"Import","steps":[{"id":"pick","title":"Source","body":[
+                    {"type":"layout","children":[
+                        {"type":"disclosure","title":"Location","children":[
+                            {"type":"folderPicker","id":"pick","name":"path","pickId":"source"},
+                            {"type":"button","id":"help","label":"Learn more","action":"help"}
+                        ]}
+                    ]}
+                ]}]
+            }),
+        )
+        .unwrap();
+        let tabs = HashMap::new();
+        let flat = flatten(&surface, None, "Demo", &Ctx { ext_id: "demo", tabs: &tabs, app: None, pics: None });
+        assert!(flat.primary.is_none());
+        assert!(matches!(flat.bindings.get("ext:demo:setup:pick"), Some(RowBinding::Pick { .. })));
+        assert!(matches!(flat.bindings.get("ext:demo:setup:help"), Some(RowBinding::Button { .. })));
     }
 }

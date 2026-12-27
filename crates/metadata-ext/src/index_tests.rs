@@ -118,3 +118,22 @@ fn an_entry_listed_twice_or_too_many_refuse_the_list() {
     let huge = vec![b' '; MAX_INDEX_BYTES as usize + 1];
     assert!(matches!(parse(&huge), Err(IndexError::Invalid(m)) if m.contains("larger")));
 }
+
+#[test]
+fn metadata_releases_keep_the_matching_script_and_requirements() {
+    let mut latest = good_entry();
+    latest["minHeronite"] = json!(env!("CARGO_PKG_VERSION"));
+    latest["version"] = json!("2.0.0");
+    latest["files"]["source.js"]["sha256"] = json!("d".repeat(64));
+    latest["hosts"] = json!(["new.example.org"]);
+    let mut future = latest.clone();
+    future["version"] = json!("2.1.0");
+    future["minHeronite"] = json!("9999.0.0");
+    let mut prerelease = latest.clone();
+    prerelease["version"] = json!("2.0.0-rc.9");
+    let mut catalog = json!({"index":1, "extensions":[good_entry()], "releases":[future, latest, prerelease]});
+    let parsed = |v: &Value| parse(&serde_json::to_vec(v).unwrap()).unwrap();
+    assert_eq!(parsed(&catalog).entries, [entry(&latest, 0).unwrap()]);
+    catalog["releases"] = json!([future, {"api":API_VERSION + 1}]);
+    assert_eq!(parsed(&catalog).entries, [entry(&good_entry(), 0).unwrap()]);
+}

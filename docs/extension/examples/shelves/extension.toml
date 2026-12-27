@@ -1,0 +1,36 @@
+id = "shelves"
+name = "Shelves"
+api = 1
+version = "1.0.0"
+author = "Heronite"
+license = "MIT"
+description = "Switch between useful arrangements of your own library. Publishes the current layout for themes."
+main = "main.js"
+homepage = "https://github.com/RafaelGoulartB/Heronite/tree/main/docs/extension/examples/shelves"
+
+[permissions.ui]
+desktop = true
+
+[activation]
+on = ["event:startup", "event:view.changed"]
+
+[[data]]
+key = "grid"
+scope = "global"
+type = "bool"
+
+[[contributes.commands]]
+id = "resume"
+label = "Recently played"
+icon = "clock"
+expose = true
+
+[[contributes.widgets]]
+id = "presets"
+label = "Shelves"
+targets = ["footer"]
+surface = "presets"
+
+[translations.pt-BR]
+"Recently played" = "Jogados recentemente"
+"Switch between useful arrangements of your own library. Publishes the current layout for themes." = "Alterne entre formas de organizar a biblioteca. Informa o modo de exibição atual aos temas."

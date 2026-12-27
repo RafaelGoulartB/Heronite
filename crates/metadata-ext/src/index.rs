@@ -330,17 +330,15 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
     }
     let name = top.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(60).collect());
     let items = top.get("extensions").and_then(Value::as_array).ok_or_else(|| invalid("\"extensions\" is missing"))?;
-    if items.len() > MAX_ENTRIES {
-        return Err(invalid(format!("more than {MAX_ENTRIES} extensions")));
+    let entries = heronite_package::releases::Catalog {
+        primary: items,
+        releases: top.get("releases"),
+        limit: MAX_ENTRIES,
+        contract: ("api", API_VERSION),
     }
-    let mut entries: Vec<IndexEntry> = Vec::with_capacity(items.len());
-    for (i, item) in items.iter().enumerate() {
-        let e = entry(item, i)?;
-        if entries.iter().any(|x| x.id == e.id) {
-            return Err(invalid(format!("{}: listed twice", e.id)));
-        }
-        entries.push(e);
-    }
+    .select(entry, |e| (&e.id, &e.version, e.supported()), None)
+    .map_err(IndexError::Invalid)?
+    .entries;
     Ok(Index { name, entries })
 }
 

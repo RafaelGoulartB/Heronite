@@ -3,18 +3,80 @@ use std::collections::BTreeSet;
 use super::expr::number;
 use super::*;
 
+/// Stable, machine-readable authoring hints. Keep widget, tag and style
+/// lists tied to the same definitions as the reader.
+pub fn capabilities() -> serde_json::Value {
+    use heronite_package::{desktop_action::DesktopAction, ui_parts::UiPart};
+    use serde_json::{json, Map, Value};
+    let actions = DesktopAction::ids();
+    let targets: Map<String, Value> = LayoutTarget::ALL
+        .into_iter()
+        .map(|target| {
+            let fields: Vec<_> = controls::fields(target).collect();
+            let meters: Vec<_> = Meter::FIELDS.iter().filter(|key| fields.contains(key)).collect();
+            let buttons: Vec<_> = actions.iter().filter(|id| ButtonAction::parse(id, target).is_ok()).collect();
+            (
+                target.as_str().into(),
+                json!({
+                    "file": target.file_name(), "widgets": target.widgets(),
+                    "fields": fields, "meterFields": meters, "actions": buttons,
+                    "localState": target != LayoutTarget::Card, "extensionCommands": target != LayoutTarget::Card,
+                }),
+            )
+        })
+        .collect();
+    let elements: Map<String, Value> = CONTAINERS.iter().chain(LEAVES).map(|tag| ((*tag).into(), json!(own_attrs(tag)))).collect();
+    json!({
+        "api": crate::API_VERSION,
+        "targets": targets, "elements": elements, "styles": STYLE,
+        "components": ["defs", "component", "use", "slot"],
+        "conditions": [
+            "window.width", "window.height", "panel.width", "scheme", "view.mode", "variant",
+            "game.selected", "game.installed", "game.has_logo", "game.has_hero", "game.has_cover",
+            "game.playing", "game.favourite"
+        ],
+        "choices": {
+            "align": Align::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+            "justify": Justify::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+            "shadow": ShadowLevel::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+            "font": ["ui", "display", "mono"], "weight": ["normal", "bold"], "fit": ["cover", "contain"],
+            "tabLabels": TAB_LABELS.iter().map(|s| format!("@{s}")).collect::<Vec<_>>()
+        },
+        "translations": crate::translations::capabilities(),
+        "colors": ColorVar::ALL.map(ColorVar::as_str),
+        "tokens": crate::TokenId::ALL.iter().map(|t| t.as_str()).collect::<Vec<_>>(),
+        "hide": UiPart::ALL.iter().map(|p| p.id()).collect::<Vec<_>>(),
+        "formats": ["number","hours","percent","date","relative"],
+        "dimensions": ["px","%","full"],
+        "limits": {
+            "depth": MAX_DEPTH, "nodes": MAX_NODES, "bytes": MAX_LAYOUT_BYTES,
+            "expressionDepth": expr::MAX_EXPR_DEPTH, "expressionBytes": expr::MAX_EXPR_LEN,
+            "cardExtensionConditions": MAX_CARD_EXT_CONDITIONS
+        },
+    })
+}
+
 /// Reads `xml` as the layout of `target`. `options`: the ids of the
 /// theme's options (`option.<id>` must name one). Returns the tree and
 /// what was left out.
 pub fn parse_layout(target: LayoutTarget, xml: &str, options: &[&str]) -> Result<(LayoutTree, Vec<String>), String> {
+    parse_layout_for_api(target, xml, options, crate::manifest::API_VERSION)
+}
+
+pub(crate) fn parse_layout_for_api(
+    target: LayoutTarget,
+    xml: &str,
+    options: &[&str],
+    api: u32,
+) -> Result<(LayoutTree, Vec<String>), String> {
     if xml.len() > MAX_LAYOUT_BYTES {
         return Err(format!("larger than {MAX_LAYOUT_BYTES} bytes"));
     }
     let opts = roxmltree::ParsingOptions { allow_dtd: false, nodes_limit: 16 * 1024, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(xml, opts).map_err(|e| e.to_string())?;
-    let mut p = Reader { doc: &doc, target, options, warnings: Vec::new(), nodes: 0 };
-    let root_el = doc.root_element();
-    let root = p.element(root_el, 1)?;
+    let mut p = Reader { api, target, options, warnings: Vec::new() };
+    let root_el = components::expand(doc.root_element(), api)?;
+    let root = p.element(&root_el)?;
     if !matches!(
         root,
         LayoutNode::Row { .. }
@@ -25,7 +87,7 @@ pub fn parse_layout(target: LayoutTarget, xml: &str, options: &[&str]) -> Result
             | LayoutNode::Glass { .. }
             | LayoutNode::Panel { .. }
     ) {
-        return Err(format!("{}: a layout's root is a row, col, stack, scroll, split, glass or panel", p.at(root_el)));
+        return Err(format!("{}: a layout's root is a row, col, stack, scroll, split, glass or panel", root_el.at()));
     }
     let tree = LayoutTree { target, root };
     if target == LayoutTarget::Shell {
@@ -57,7 +119,7 @@ pub fn check_shell(widgets: &BTreeSet<&str>) -> Result<(), String> {
 }
 
 const CONTAINERS: &[&str] = &["row", "col", "stack", "scroll", "split", "tabs", "tab", "glass", "panel", "when"];
-const LEAVES: &[&str] = &["spacer", "divider", "widget", "image", "text"];
+const LEAVES: &[&str] = &["spacer", "divider", "widget", "image", "text", "button", "meter"];
 
 const STYLE: &[&str] = &[
     "flex",
@@ -100,23 +162,24 @@ fn own_attrs(tag: &str) -> &'static [&'static str] {
     match tag {
         "tabs" => &["default"],
         "tab" => &["id", "label"],
-        "widget" => &["id"],
+        "widget" => &["id", "size"],
         "image" => &["source", "fit"],
-        "text" => &["value", "size", "weight", "color"],
+        "text" => &["value", "template", "size", "weight", "color", "font", "lines"],
+        "meter" => &["field", "color", "max"],
+        "button" => &["action", "label", "icon", "size", "color", "hover"],
         "when" => &["expr"],
         _ => &[],
     }
 }
 
-struct Reader<'d, 'i, 'o> {
-    doc: &'d roxmltree::Document<'i>,
+struct Reader<'o> {
+    api: u32,
     target: LayoutTarget,
     options: &'o [&'o str],
     warnings: Vec<String>,
-    nodes: usize,
 }
 
-type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
+type Node<'a> = &'a components::Element<'a>;
 
 fn ranged(v: &str, attr: &str, low: f32, high: f32) -> Result<f32, String> {
     number(v).filter(|n| (low..=high).contains(n)).ok_or_else(|| format!("{attr}=\"{v}\" must be a number from {low} to {high}"))
@@ -180,51 +243,38 @@ fn set_style(style: &mut NodeStyle, attr: &str, v: &str) -> Result<(), String> {
     Ok(())
 }
 
-impl<'i> Reader<'_, 'i, '_> {
-    fn at(&self, node: Node<'_, 'i>) -> String {
-        let pos = self.doc.text_pos_at(node.range().start);
-        format!("<{}> at line {}", node.tag_name().name(), pos.row)
+impl Reader<'_> {
+    fn err(&self, node: Node<'_>, msg: impl std::fmt::Display) -> String {
+        format!("{}: {msg}", node.at())
     }
 
-    fn err(&self, node: Node<'_, 'i>, msg: impl std::fmt::Display) -> String {
-        format!("{}: {msg}", self.at(node))
-    }
-
-    fn elements<'a>(node: Node<'a, 'i>) -> Vec<Node<'a, 'i>> {
-        node.children().filter(|c| c.is_element()).collect()
-    }
-
-    fn element(&mut self, node: Node<'_, 'i>, depth: usize) -> Result<LayoutNode, String> {
-        self.nodes += 1;
-        if self.nodes > MAX_NODES {
-            return Err(self.err(node, format!("a layout may have at most {MAX_NODES} elements")));
-        }
-        if depth > MAX_DEPTH {
-            return Err(self.err(node, format!("a layout may nest at most {MAX_DEPTH} deep")));
-        }
-        let name = node.tag_name();
-        let tag = name.name();
-        if name.namespace().is_some() || !(CONTAINERS.contains(&tag) || LEAVES.contains(&tag)) {
+    fn element(&mut self, node: Node<'_>) -> Result<LayoutNode, String> {
+        let tag = node.tag();
+        if !(CONTAINERS.contains(&tag) || LEAVES.contains(&tag)) {
             return Err(self.err(node, "is not a layout tag"));
         }
-        if node.children().any(|c| c.is_text() && c.text().is_some_and(|t| !t.trim().is_empty())) {
-            return Err(self.err(node, "can't hold text (use <text value=\"...\"/>)"));
-        }
-        let kids = Self::elements(node);
+        let kids = &node.children;
         if LEAVES.contains(&tag) && !kids.is_empty() {
             return Err(self.err(node, "can't have children"));
         }
 
         let mut style = NodeStyle::default();
         let own = own_attrs(tag);
-        for a in node.attributes() {
+        for (a, value) in &node.attrs {
             let attr = a.name();
             if a.namespace().is_some() || !(own.contains(&attr) || STYLE.contains(&attr)) {
-                self.warnings.push(format!("{}: unknown attribute {attr} left out", self.at(node)));
+                self.warnings.push(format!("{}: unknown attribute {attr} left out", node.at()));
                 continue;
             }
+            if self.api < 2 && tag == "text" && matches!(attr, "template" | "font" | "lines") {
+                return Err(self.err(node, "text templates, fonts and line limits need api = 2"));
+            }
             if STYLE.contains(&attr) {
-                set_style(&mut style, attr, a.value()).map_err(|e| self.err(node, e))?;
+                set_style(&mut style, attr, value).map_err(|e| self.err(node, e))?;
+                // The style of <when> and most of <spacer> is discarded.
+                if self.api < 2 && style.uses_percentages() {
+                    return Err(self.err(node, "percentage dimensions need api = 2"));
+                }
             }
         }
         let get = |key: &str| node.attribute(key);
@@ -232,11 +282,11 @@ impl<'i> Reader<'_, 'i, '_> {
 
         let list = |me: &mut Self| -> Result<Vec<LayoutNode>, String> {
             let mut out = Vec::with_capacity(kids.len());
-            for k in &kids {
-                if k.tag_name().name() == "tab" {
-                    return Err(me.err(*k, "must be inside <tabs>"));
+            for k in kids {
+                if k.tag() == "tab" {
+                    return Err(me.err(k, "must be inside <tabs>"));
                 }
-                out.push(me.element(*k, depth + 1)?);
+                out.push(me.element(k)?);
             }
             Ok(out)
         };
@@ -251,25 +301,38 @@ impl<'i> Reader<'_, 'i, '_> {
             "when" => {
                 let text = need("expr")?;
                 let expr = WhenExpr::parse(text, self.options).map_err(|e| self.err(node, format!("expr=\"{text}\" {e}")))?;
+                let mut error = None;
+                expr.visit_vars(&mut |var| {
+                    if let WhenVar::Field(name) = var {
+                        if self.target == LayoutTarget::Card {
+                            error = Some("card conditions use card flags or extension data".into());
+                        } else if let Err(msg) = controls::check_field(self.target, name) {
+                            error = Some(msg);
+                        }
+                    }
+                });
+                if let Some(msg) = error {
+                    return Err(self.err(node, msg));
+                }
                 LayoutNode::When { expr, children: list(self)? }
             }
             "split" => {
-                if kids.len() != 2 || kids.iter().any(|k| matches!(k.tag_name().name(), "when" | "tab")) {
+                if kids.len() != 2 || kids.iter().any(|k| matches!(k.tag(), "when" | "tab")) {
                     return Err(self.err(node, "holds exactly two panes (no <when> directly in it)"));
                 }
-                let first = self.element(kids[0], depth + 1)?;
-                let second = self.element(kids[1], depth + 1)?;
+                let first = self.element(&kids[0])?;
+                let second = self.element(&kids[1])?;
                 LayoutNode::Split { style, first: Box::new(first), second: Box::new(second) }
             }
             "tabs" => {
-                if kids.is_empty() || kids.len() > 12 || kids.iter().any(|k| k.tag_name().name() != "tab") {
+                if kids.is_empty() || kids.len() > 12 || kids.iter().any(|k| k.tag() != "tab") {
                     return Err(self.err(node, "holds 1 to 12 <tab> elements and nothing else"));
                 }
                 let mut tabs: Vec<TabNode> = Vec::new();
-                for k in &kids {
-                    let tab = self.tab(*k, depth + 1)?;
+                for k in kids {
+                    let tab = self.tab(k)?;
                     if tabs.iter().any(|t| t.id == tab.id) {
-                        return Err(self.err(*k, format!("two tabs are \"{}\"", tab.id)));
+                        return Err(self.err(k, format!("two tabs are \"{}\"", tab.id)));
                     }
                     tabs.push(tab);
                 }
@@ -288,6 +351,12 @@ impl<'i> Reader<'_, 'i, '_> {
                 if !self.target.allows_widget(id) {
                     return Err(self.err(node, format!("\"{id}\" is not a {} widget", self.target.as_str())));
                 }
+                if let Some(size) = get("size") {
+                    if id != "game.title" {
+                        return Err(self.err(node, "only game.title accepts a size"));
+                    }
+                    style.title_size = Some(ranged(size, "size", 16., 72.).map_err(|e| self.err(node, e))?);
+                }
                 LayoutNode::Widget { id: id.to_owned(), style }
             }
             "image" => {
@@ -299,9 +368,55 @@ impl<'i> Reader<'_, 'i, '_> {
                 };
                 LayoutNode::Image { source, fit, style }
             }
+            "meter" => {
+                let field = need("field")?;
+                Meter::check_field(self.target, field).map_err(|e| self.err(node, e))?;
+                let max =
+                    get("max").map(|s| ranged(s, "max", 0.001, 1_000_000_000.)).transpose().map_err(|e| self.err(node, e))?.unwrap_or(100.);
+                let color = get("color").map(ColorExpr::parse_solid).transpose().map_err(|e| self.err(node, e))?;
+                LayoutNode::Meter { meter: Meter { field: field.into(), max, color }, style }
+            }
+            "button" => {
+                let action = ButtonAction::parse(need("action")?, self.target).map_err(|e| self.err(node, e))?;
+                let label = get("label").map(str::to_owned);
+                if let Some(label) = &label {
+                    heronite_package::id::check_text("label", label, crate::translations::MAX_BUTTON, false)
+                        .map_err(|e| self.err(node, e))?;
+                }
+                if matches!(action, ButtonAction::Toggle(_)) && label.as_ref().is_none_or(|s| s.trim().is_empty()) {
+                    return Err(self.err(node, "toggle buttons need a label"));
+                }
+                let icon = get("icon").map(str::to_owned);
+                if icon.as_deref().is_some_and(|s| !is_valid_ext_ident(s)) {
+                    return Err(self.err(node, "invalid icon name"));
+                }
+                if matches!(action, ButtonAction::Command { .. }) && (label.is_some() || icon.is_some()) {
+                    return Err(self.err(node, "a command uses the extension's own label and icon"));
+                }
+                let size = get("size").map(|v| ranged(v, "size", 10., 36.)).transpose().map_err(|e| self.err(node, e))?.unwrap_or(13.);
+                let color = get("color").map(ColorExpr::parse_solid).transpose().map_err(|e| self.err(node, e))?;
+                let hover = get("hover").map(ColorExpr::parse_solid).transpose().map_err(|e| self.err(node, e))?;
+                LayoutNode::Button { button: Box::new(Button { action, label, icon, size, color, hover }), style }
+            }
             "text" => {
-                let value = need("value")?;
-                heronite_package::id::check_text("value", value, 120, false).map_err(|e| self.err(node, e))?;
+                let (value, template) = match (get("value"), get("template")) {
+                    (Some(value), None) => (value, false),
+                    (None, Some(template)) => {
+                        controls::check_template(self.target, template).map_err(|e| self.err(node, e))?;
+                        (template, true)
+                    }
+                    _ => return Err(self.err(node, "use one of value or template")),
+                };
+                let font = match get("font") {
+                    None | Some("ui") => TextFont::Ui,
+                    Some("display") => TextFont::Display,
+                    Some("mono") => TextFont::Mono,
+                    _ => return Err(self.err(node, "font is ui, display or mono")),
+                };
+                let lines = get("lines")
+                    .map(|s| s.parse::<usize>().ok().filter(|n| (1..=12).contains(n)).ok_or_else(|| self.err(node, "lines is 1 to 12")))
+                    .transpose()?;
+                heronite_package::id::check_text("value", value, crate::translations::MAX_TEXT, false).map_err(|e| self.err(node, e))?;
                 let size = get("size").map(|s| ranged(s, "size", 6., 96.)).transpose().map_err(|e| self.err(node, e))?;
                 let bold = match get("weight").map(str::trim) {
                     None | Some("normal") => false,
@@ -309,27 +424,20 @@ impl<'i> Reader<'_, 'i, '_> {
                     Some(other) => return Err(self.err(node, format!("weight=\"{other}\" is bold or normal"))),
                 };
                 let color = get("color").map(ColorExpr::parse_solid).transpose().map_err(|e| self.err(node, format!("color: {e}")))?;
-                LayoutNode::Text { value: value.to_owned(), size, bold, color, style }
+                LayoutNode::Text { value: value.to_owned(), template, font, lines, size, bold, color, style }
             }
             _ => unreachable!("{tag} is a known tag"),
         })
     }
 
-    fn tab(&mut self, node: Node<'_, 'i>, depth: usize) -> Result<TabNode, String> {
-        self.nodes += 1;
-        if self.nodes > MAX_NODES {
-            return Err(self.err(node, format!("a layout may have at most {MAX_NODES} elements")));
-        }
-        if node.children().any(|c| c.is_text() && c.text().is_some_and(|t| !t.trim().is_empty())) {
-            return Err(self.err(node, "can't hold text (use <text value=\"...\"/>)"));
-        }
+    fn tab(&mut self, node: Node<'_>) -> Result<TabNode, String> {
         let mut style = NodeStyle::default();
-        for a in node.attributes() {
+        for (a, value) in &node.attrs {
             let attr = a.name();
             if a.namespace().is_none() && STYLE.contains(&attr) {
-                set_style(&mut style, attr, a.value()).map_err(|e| self.err(node, e))?;
+                set_style(&mut style, attr, value).map_err(|e| self.err(node, e))?;
             } else if a.namespace().is_some() || !own_attrs("tab").contains(&attr) {
-                self.warnings.push(format!("{}: unknown attribute {attr} left out", self.at(node)));
+                self.warnings.push(format!("{}: unknown attribute {attr} left out", node.at()));
             }
         }
         let id = node.attribute("id").ok_or_else(|| self.err(node, "needs id=\"...\""))?;
@@ -343,16 +451,16 @@ impl<'i> Reader<'_, 'i, '_> {
             Some(key) if TAB_LABELS.contains(&key) => TabLabel::Builtin(key.to_owned()),
             Some(_) => return Err(self.err(node, format!("label=\"{raw}\": the app's labels are @{}", TAB_LABELS.join(", @")))),
             None => {
-                heronite_package::id::check_text("label", raw, 40, false).map_err(|e| self.err(node, e))?;
+                heronite_package::id::check_text("label", raw, crate::translations::MAX_TAB, false).map_err(|e| self.err(node, e))?;
                 TabLabel::Text(raw.to_owned())
             }
         };
         let mut children = Vec::new();
-        for k in Self::elements(node) {
-            if k.tag_name().name() == "tab" {
+        for k in &node.children {
+            if k.tag() == "tab" {
                 return Err(self.err(k, "must be inside <tabs>"));
             }
-            children.push(self.element(k, depth + 1)?);
+            children.push(self.element(k)?);
         }
         Ok(TabNode { id: id.to_owned(), label, style, children })
     }
@@ -362,6 +470,32 @@ impl<'i> Reader<'_, 'i, '_> {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn advertised_conditions_and_tab_labels_match_layout_syntax() {
+        let caps = capabilities();
+        for name in caps["conditions"].as_array().unwrap() {
+            let key = name.as_str().unwrap();
+            assert!(WhenExpr::parse(key, &[]).is_ok(), "{key}");
+        }
+        for label in caps["choices"]["tabLabels"].as_array().unwrap() {
+            let xml = format!(r#"<col><tabs><tab id="one" label={label}><widget id="game.details"/></tab></tabs></col>"#);
+            parse(LayoutTarget::Focus, &xml).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_the_game_title_supports_a_type_size() {
+        for size in ["16", "32.5", "72"] {
+            let xml = format!(r#"<col><widget id="game.title" size="{size}"/></col>"#);
+            assert!(parse(LayoutTarget::Focus, &xml).unwrap().needs_api_2());
+        }
+        for size in ["0", "73", "nan", "large"] {
+            let xml = format!(r#"<col><widget id="game.title" size="{size}"/></col>"#);
+            assert!(parse(LayoutTarget::Focus, &xml).is_err());
+        }
+        assert!(parse(LayoutTarget::Focus, r#"<col><widget id="game.play_button" size="24"/></col>"#).is_err());
+    }
 
     fn parse(target: LayoutTarget, xml: &str) -> Result<LayoutTree, String> {
         parse_layout(target, xml, &["compact", "corner"]).map(|(t, _)| t)
@@ -408,6 +542,32 @@ mod tests {
         ] {
             assert!(parse(LayoutTarget::Card, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_cover_condition_can_reclaim_space_and_only_affects_cards_that_read_it() {
+        let focus = parse(
+            LayoutTarget::Focus,
+            r#"<row>
+            <when expr="game.has_cover"><widget id="game.cover"/></when>
+            <when expr="!game.has_cover"><widget id="game.title"/></when>
+        </row>"#,
+        )
+        .unwrap();
+        assert!(focus.reads_var(&WhenVar::GameHasCover));
+        let options = Default::default();
+        let mut ctx = EvalCtx::new(&options);
+        for (has_cover, visible) in [(false, "game.title"), (true, "game.cover")] {
+            ctx.game_has_cover = has_cover;
+            let page = LayoutTree { target: LayoutTarget::Focus, root: focus.evaluate(&ctx) };
+            assert_eq!(page.widgets(), BTreeSet::from([visible]));
+        }
+        let plain = card(r#"<widget id="card.cover"/>"#).unwrap();
+        assert!(!plain.reads_var(&WhenVar::GameHasCover));
+        assert_eq!(plain.card_flag_mask(), 0);
+        let guarded = card(r#"<when expr="game.installed &amp;&amp; !game.has_cover"><widget id="card.title"/></when>"#).unwrap();
+        assert!(guarded.reads_var(&WhenVar::GameHasCover));
+        assert_eq!(guarded.card_flag_mask(), (1 << 1) | (1 << 4));
     }
 
     #[test]

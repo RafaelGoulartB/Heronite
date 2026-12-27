@@ -286,6 +286,17 @@ impl LibraryHost for Fake {
         self.opened.lock().push(format!("navigate:{route}"));
         Ok(())
     }
+    fn desktop_view(&self) -> Result<Option<crate::desktop::DesktopView>, String> {
+        Ok(Some((&heronite_data::ui_state::UiState::default()).into()))
+    }
+    fn run_action(&self, id: &str, action: heronite_package::desktop_action::DesktopAction) -> Result<(), String> {
+        self.opened.lock().push(format!("{id}:{action:?}"));
+        Ok(())
+    }
+    fn set_view(&self, id: &str, patch: crate::desktop::ViewPatch) -> Result<(), String> {
+        self.opened.lock().push(format!("{id}:{:?}", patch.mode));
+        Ok(())
+    }
     fn set_grid_policy(&self, _: &str, _: GridPolicyPatch) -> Result<(), String> {
         Ok(())
     }
@@ -715,6 +726,31 @@ fn emulators_list_needs_its_read_scope_and_names_no_path() {
         &permissions::granted_modules(&parse(&format!("{BASE}\n[permissions.library]\nread = [\"games\"]\n")).unwrap()),
         "emulators.list"
     ));
+}
+
+#[test]
+fn desktop_controls_require_a_new_grant_and_a_gesture_but_discovery_is_public() {
+    let denied = rig("");
+    let advertised = denied.call("app.capabilities", Value::Null, 0).unwrap();
+    assert!(advertised["desktopActions"].as_array().unwrap().contains(&json!("view.grid")));
+    assert!(denied.call("app.view", Value::Null, 0).is_err());
+    denied.with_gesture(1);
+    let grid_only = rig("[permissions.ui]\nlayout = true\n");
+    assert!(grid_only.call("app.view", Value::Null, 0).is_err());
+    grid_only.with_gesture(1);
+    let r = rig("[permissions.ui]\ndesktop = true\n");
+    assert!(r.call("app.view", Value::Null, 0).unwrap().get("list").is_some());
+    for (op, args) in [("app.runAction", json!({"id":"view.grid"})), ("app.setView", json!({"mode":"grid","sort":"playtime"}))] {
+        assert!(denied.call(op, args.clone(), 1).unwrap_err().contains("ui.desktop"));
+        assert!(grid_only.call(op, args.clone(), 1).unwrap_err().contains("ui.desktop"));
+        assert!(r.call(op, args.clone(), 0).unwrap_err().contains("user gesture"));
+        r.with_gesture(3);
+        assert_eq!(r.call(op, args, 3).unwrap(), json!(true));
+    }
+    assert!(r.call("app.runAction", json!({"id":"launch.start"}), 3).is_err());
+    assert!(r.call("app.setView", json!({"mode":"grid","showHidden":true}), 3).is_err());
+    assert_eq!(r.host.opened.lock().as_slice(), ["gate-demo:Grid", "gate-demo:Some(Grid)"]);
+    assert!(denied.host.opened.lock().is_empty());
 }
 
 #[test]

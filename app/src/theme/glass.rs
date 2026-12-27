@@ -248,11 +248,39 @@ pub fn glass_fill() -> Hsla {
 }
 /// Same surface when there is no art to blur behind it: `rgba(22,27,36,.94)` (never more transparent than the glass itself is opaque).
 pub fn glass_fill_solid() -> Hsla {
+    // Without a backdrop, a themed grid drawer must not let nearby cover
+    // titles show through behind its own text.
+    if let Some(tint) = with_scheme(|t, s| rgba8_at(t.glass.tint(s.scheme), 1.)) {
+        return tint;
+    }
     glass_tint(panel_opacity().max(0.94))
 }
 /// Darkening of the blurred art under the glass fill (stands in for the Collection's scrims that sit between the art and a real backdrop blur): 50% up to [`DIM_KNEE`], then rising to 100% so that fully opaque panels hide the art completely.
 pub fn glass_art_dim() -> Hsla {
-    let o = panel_opacity();
+    glass_dim_at(panel_opacity())
+}
+
+/// Interpolate around the user's default. The top of the opacity slider
+/// still makes the surface solid. Never lower contrast in high contrast mode.
+fn layout_tint_opacity(base: f32, user: f32, high: bool) -> f32 {
+    let pivot = Appearance::DEFAULT.interface_opacity / 100.;
+    if high || user >= 1. {
+        1.
+    } else if user <= pivot {
+        (base * user / pivot).max(0.25)
+    } else {
+        base + (1. - base) * (user - pivot) / (1. - pivot)
+    }
+}
+
+/// Only the glass declared in a desktop layout can request a custom tint.
+/// Menus, modals and other native panels keep the user's own opacity.
+pub fn layout_glass(base: f32) -> (Hsla, Hsla) {
+    let o = layout_tint_opacity(base, panel_opacity(), high_contrast());
+    (glass_tint(o), glass_dim_at(o))
+}
+
+fn glass_dim_at(o: f32) -> Hsla {
     let t = ((o - DIM_KNEE) / (1. - DIM_KNEE)).clamp(0., 1.);
     let a = 0.5 + 0.5 * t;
     if let Some(c) = with_scheme(|theme, s| rgba8_at(s.page, (a + theme.glass.art_dim_bias).clamp(0., 1.))) {
@@ -339,5 +367,21 @@ pub fn glass_backdrop_veil() -> Hsla {
         ink_a(0.32)
     } else {
         black_a(0.55)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_tint_respects_solid_high_contrast_and_slider() {
+        let pivot = Appearance::DEFAULT.interface_opacity / 100.;
+        assert_eq!(layout_tint_opacity(0.5, pivot, false), 0.5);
+        assert_eq!(layout_tint_opacity(0.5, 1., false), 1.);
+        assert_eq!(layout_tint_opacity(0.5, 0.6, true), 1.);
+        assert!(layout_tint_opacity(0.5, 0.7, false) < 0.5);
+        assert!(layout_tint_opacity(0.5, 0.98, false) > 0.5);
+        assert_eq!(layout_tint_opacity(0.25, 0.5, false), 0.25);
     }
 }

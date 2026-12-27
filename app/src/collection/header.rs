@@ -324,14 +324,6 @@ impl CollectionView {
     }
 
     pub(super) fn render_header(&mut self, list_w: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        // What Settings → Extensions switched on or off lives in one place;
-        // the Collection's copy follows it (what it saves keeps the change).
-        crate::ui::hui::slots::seed_prefs(&self.ui.ext_slots);
-        let shared = crate::ui::hui::slots::prefs();
-        if self.ui.ext_slots != shared {
-            self.ui.ext_slots = shared;
-        }
-        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         // `[interface] hide` and `[[contributes.hide]]` take these away.
         let (quick_on, pills) = (!hidden(UiPart::QuickToolbar), !hidden(UiPart::StatusPills));
         let view = (!hidden(UiPart::FilterButton)).then(|| {
@@ -589,7 +581,7 @@ impl CollectionView {
             .h(theme::TOOL_BTN)
             .pl(px(12.))
             .pr(px(if has_text { 4. } else { 12. }))
-            .rounded_full()
+            .map(theme::control_corners)
             .border_1()
             .border_color(if focused { theme::input_border_focus() } else { theme::ink_a(0.) })
             .bg(if focused || has_text { theme::search_fill_hover() } else { theme::search_fill() })
@@ -645,7 +637,7 @@ fn filter_chip(id: impl Into<ElementId>, kind: Option<&'static str>, value: &str
         .pl(px(10.))
         .pr(px(6.))
         .max_w(px(220.))
-        .rounded_full()
+        .map(theme::control_corners)
         .bg(theme::chip_fill())
         .text_size(px(12.5))
         .text_color(theme::text_primary())

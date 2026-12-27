@@ -2,9 +2,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::channel::mpsc::{unbounded, UnboundedSender};
+use futures::future::{select, Either};
 use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::DataPaths;
+use heronite_metadata::protondb::{ProtonDbProgress, ProtonDbStats};
 use heronite_metadata::service::{Attention, Resolution, Resolved};
 use heronite_metadata::{BulkArgs, BulkItem, BulkProgress, BulkState, MetadataService, ReviewItem, UndoReport};
 
@@ -14,6 +16,7 @@ use super::source_downloads::{FakeDownload, SourceDownloads};
 
 pub enum HubEvent {
     DataChanged,
+    ProtonDbChanged,
     OpenUpdate,
     JobDone(Box<BulkProgress>),
     Undone(UndoReport),
@@ -62,9 +65,11 @@ pub struct MetadataHub {
     fake: Option<Fake>,
     /// The sources' database downloads (`source_downloads.rs`).
     pub(super) source_downloads: SourceDownloads,
-    /// A loop follows the running downloads.
-    pub(super) following_downloads: bool,
     pub(super) fake_download: Option<FakeDownload>,
+    fake_protondb: Option<ProtonDbProgress>,
+    protondb_stats: ProtonDbStats,
+    // Only the latest read may publish counts, especially after a clear.
+    protondb_stats_task: Option<Task<()>>,
     /// The installed extensions and their lists, as last read
     /// (`dialogs/extensions/state.rs`).
     pub extensions: crate::dialogs::extensions::ExtensionsState,
@@ -79,6 +84,21 @@ impl Global for HubGlobal {}
 
 pub fn hub(cx: &App) -> Entity<MetadataHub> {
     cx.global::<HubGlobal>().0.clone()
+}
+
+fn fake_protondb(raw: &str) -> Option<ProtonDbProgress> {
+    if raw == "unreachable" {
+        return Some(ProtonDbProgress { unreachable: true, ..Default::default() });
+    }
+    let (kind, counts) = raw.split_once(':')?;
+    let (done, total) = counts.split_once(':')?;
+    let done = done.parse().ok()?;
+    let running = match kind {
+        "downloading" => true,
+        "rate-limited" => false,
+        _ => return None,
+    };
+    Some(ProtonDbProgress { running, done, total: total.parse().ok()?, cached: done, rate_limited: !running, unreachable: false })
 }
 
 impl MetadataHub {
@@ -121,12 +141,15 @@ impl MetadataHub {
             nothing_to_download: None,
             fake: Fake::from_env(),
             source_downloads: SourceDownloads::new(),
-            following_downloads: false,
             fake_download: FakeDownload::from_env(),
+            fake_protondb: crate::env::value("HERONITE_DEBUG_PROTONDB_DOWNLOAD").as_deref().and_then(fake_protondb),
+            protondb_stats: ProtonDbStats::default(),
+            protondb_stats_task: None,
             extensions: crate::dialogs::extensions::ExtensionsState::from_env(),
             tx: Arc::new(Mutex::new(tx)),
         };
         this.read_queue(cx);
+        this.read_protondb_stats(cx);
         Self::listen_families(cx);
         this
     }
@@ -387,6 +410,108 @@ impl MetadataHub {
         .detach();
     }
 
+    pub fn protondb_progress(&self) -> ProtonDbProgress {
+        self.fake_protondb.unwrap_or_else(|| self.service.protondb_progress())
+    }
+
+    pub fn protondb_stats(&self) -> ProtonDbStats {
+        self.fake_protondb.map_or(self.protondb_stats, |p| ProtonDbStats { checked: p.cached, rated: p.cached })
+    }
+
+    pub fn read_protondb_stats(&mut self, cx: &mut Context<Self>) {
+        if self.fake_protondb.is_some() {
+            return;
+        }
+        let service = self.service.clone();
+        self.protondb_stats_task = Some(cx.spawn(async move |this, cx| {
+            let stats = cx.background_spawn(async move { service.protondb_cache_stats() }).await;
+            this.update(cx, |this, cx| {
+                this.protondb_stats = stats;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// Both idle and manual refreshes publish saved batches as they arrive.
+    pub fn refresh_protondb(&mut self, force_all: bool, cx: &mut Context<Self>) {
+        if self.fake_protondb.is_some() || self.service.protondb_progress().running {
+            return;
+        }
+        let service = self.service.clone();
+        cx.spawn(async move |this, cx| {
+            let (batch_tx, mut batches) = unbounded();
+            let mut previous = service.protondb_progress();
+            let refresh = cx.background_spawn(async move {
+                service.refresh_protondb_while(force_all, &|| false, &|| {
+                    let _ = batch_tx.unbounded_send(());
+                })
+            });
+            // The worker drops the only sender on return, after its last save.
+            loop {
+                let batch = match select(batches.next(), cx.background_executor().timer(Duration::from_millis(250))).await {
+                    Either::Left((None, _)) => break,
+                    Either::Left((Some(()), _)) => true,
+                    Either::Right(_) => false,
+                };
+                let alive = this.update(cx, |this, cx| {
+                    if batch {
+                        this.read_protondb_stats(cx);
+                        cx.emit(HubEvent::ProtonDbChanged);
+                    }
+                    let progress = this.protondb_progress();
+                    if progress != previous {
+                        previous = progress;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+            let result = refresh.await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(r) if r.changed() => cx.emit(HubEvent::ProtonDbChanged),
+                    Ok(_) => {}
+                    Err(err) => log::warn!("ProtonDB ratings: {err:#}"),
+                }
+                this.read_protondb_stats(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn cancel_protondb(&mut self, cx: &mut Context<Self>) {
+        self.service.cancel_protondb();
+        cx.notify();
+    }
+
+    pub fn clear_protondb_cache(&mut self, cx: &mut Context<Self>) {
+        if self.fake_protondb.is_some() {
+            return;
+        }
+        let service = self.service.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { service.clear_protondb_cache() }).await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(()) => {
+                        this.protondb_stats_task = None;
+                        this.protondb_stats = ProtonDbStats::default();
+                        cx.emit(HubEvent::ProtonDbChanged);
+                    }
+                    Err(err) => log::warn!("clearing ProtonDB ratings: {err:#}"),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Idle maintenance like Heronite's `scheduleIdleMaintenance` (90 s after
     /// startup): fills missing Collection metadata when `autoFillMissing` is
     /// on, Steam's portrait covers, and local covers; then refreshes the
@@ -448,6 +573,7 @@ impl MetadataHub {
                     this.idle_check = Some(this.queue.len());
                 }
                 this.note_review(cx);
+                this.refresh_protondb(false, cx);
                 this.refresh_source_downloads(cx);
             })
             .ok();
@@ -461,23 +587,28 @@ impl MetadataHub {
         }
         let service = self.service.clone();
         cx.spawn(async move |this, cx| {
-            let refreshed = cx.background_spawn(async move { service.refresh_due_source_downloads() }).await;
-            if refreshed > 0 {
-                log::info!("idle maintenance refreshed {refreshed} source database(s)");
+            let due = cx.background_spawn(async move { service.due_source_downloads() }).await;
+            for id in due {
+                let Ok(download) = this.update(cx, |this, cx| this.download_source(&id, cx)) else { break };
+                download.await;
             }
-            this.update(cx, |_, cx| cx.notify()).ok();
         })
         .detach();
-        // The refresh shows in Settings like a download by hand.
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(500)).await;
-            this.update(cx, |this, cx| {
-                if !this.service.downloading_sources().is_empty() {
-                    this.follow_downloads(cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fake_protondb, ProtonDbProgress};
+
+    #[test]
+    fn protondb_screenshot_states() {
+        let counts = ProtonDbProgress { done: 42, total: 120, cached: 42, ..Default::default() };
+        assert_eq!(fake_protondb("downloading:42:120"), Some(ProtonDbProgress { running: true, ..counts }));
+        assert_eq!(fake_protondb("rate-limited:42:120"), Some(ProtonDbProgress { rate_limited: true, ..counts }));
+        assert_eq!(fake_protondb("unreachable"), Some(ProtonDbProgress { unreachable: true, ..Default::default() }));
+        assert_eq!(fake_protondb("downloading:0:0"), Some(ProtonDbProgress { running: true, ..Default::default() }));
+        assert_eq!(fake_protondb("downloading:42"), None);
+        assert_eq!(fake_protondb("unknown:42:120"), None);
     }
 }

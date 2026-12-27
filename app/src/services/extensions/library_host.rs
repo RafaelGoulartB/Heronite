@@ -115,6 +115,11 @@ impl AppLibraryHost {
         }
     }
 
+    fn desktop(&self, ext_id: &str, request: super::DesktopRequest) -> Result<(), String> {
+        let answer = self.ask(ext_id, |reply| ExtAppAction::Desktop { ext_id: ext_id.into(), request, reply })?;
+        answer.unwrap_or_else(|| Err("desktop request was cancelled".into()))
+    }
+
     /// After a change to the library's structure, already written: the
     /// Collection's view state follows (before the library is read again,
     /// which drops what names a category or a smart category that is gone),
@@ -683,6 +688,18 @@ impl LibraryHost for AppLibraryHost {
             action: req.action,
             system: req.system,
         })
+    }
+
+    fn desktop_view(&self) -> Result<Option<heronite_ext::desktop::DesktopView>, String> {
+        Ok(if crate::console::active() { None } else { super::events::desktop_view() })
+    }
+
+    fn set_view(&self, ext_id: &str, patch: heronite_ext::desktop::ViewPatch) -> Result<(), String> {
+        self.desktop(ext_id, super::DesktopRequest::SetView(patch))
+    }
+
+    fn run_action(&self, ext_id: &str, action: heronite_package::desktop_action::DesktopAction) -> Result<(), String> {
+        self.desktop(ext_id, super::DesktopRequest::Run(action))
     }
 
     fn navigate(&self, route: &str) -> Result<(), String> {

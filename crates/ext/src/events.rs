@@ -124,36 +124,50 @@ pub enum ExtEvent {
     PageChanged {
         route: String,
     },
+    /// View controls only, never the user's search text or game list.
+    ViewChanged(crate::desktop::DesktopView),
     /// The download queue's state, queue or running download changed, or the
     /// running one moved on (`[permissions.downloads] observe`; each
     /// extension is told what it may see of it, see [`DownloadsChange::seen_by`]).
     DownloadsChanged(DownloadsChange),
 }
 
-impl ExtEvent {
-    /// Event name as declared in `[activation] on = ["event:<name>"]` and `ctx.on(...)`.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Startup => "startup",
-            Self::Shutdown => "shutdown",
-            Self::LibraryLoaded => "library.loaded",
-            Self::GamesChanged { .. } => "games.changed",
-            Self::GameStatusChanged { .. } => "game.status_changed",
-            Self::GameInstalled { .. } => "game.installed",
-            Self::GameUninstalled { .. } => "game.uninstalled",
-            Self::GameStarted { .. } => "game.started",
-            Self::GameStopped { .. } => "game.stopped",
-            Self::SessionRecorded { .. } => "session.recorded",
-            Self::AchievementUnlocked { .. } => "achievement.unlocked",
-            Self::SelectionChanged { .. } => "selection.changed",
-            Self::SettingsChanged { .. } => "settings.changed",
-            Self::Uri { .. } => "uri",
-            Self::ModeChanged { .. } => "mode.changed",
-            Self::PageChanged { .. } => "page.changed",
-            Self::DownloadsChanged(_) => "downloads.changed",
-        }
-    }
+// Discovery and the event dispatcher must always agree on the wire names.
+macro_rules! events {
+    ($($pattern:pat => $name:literal,)*) => {
+        pub const EVENT_NAMES: &[&str] = &[$($name,)*];
 
+        impl ExtEvent {
+            /// Name used in activation and ctx.on subscriptions.
+            pub fn name(&self) -> &'static str {
+                match self { $($pattern => $name,)* }
+            }
+        }
+    };
+}
+
+events! {
+    ExtEvent::Startup => "startup",
+    ExtEvent::Shutdown => "shutdown",
+    ExtEvent::LibraryLoaded => "library.loaded",
+    ExtEvent::GamesChanged { .. } => "games.changed",
+    ExtEvent::GameStatusChanged { .. } => "game.status_changed",
+    ExtEvent::GameInstalled { .. } => "game.installed",
+    ExtEvent::GameUninstalled { .. } => "game.uninstalled",
+    ExtEvent::GameStarted { .. } => "game.started",
+    ExtEvent::GameStopped { .. } => "game.stopped",
+    ExtEvent::SessionRecorded { .. } => "session.recorded",
+    ExtEvent::AchievementUnlocked { .. } => "achievement.unlocked",
+    ExtEvent::SelectionChanged { .. } => "selection.changed",
+    ExtEvent::SettingsChanged { .. } => "settings.changed",
+    ExtEvent::Uri { .. } => "uri",
+    ExtEvent::ModeChanged { .. } => "mode.changed",
+    ExtEvent::PageChanged { .. } => "page.changed",
+    ExtEvent::ViewChanged(_) => "view.changed",
+    ExtEvent::DownloadsChanged(_) => "downloads.changed",
+}
+
+impl ExtEvent {
     /// Serializes the event payload delivered to guest JS listeners.
     pub fn payload(&self) -> Value {
         match self {
@@ -182,6 +196,7 @@ impl ExtEvent {
             Self::Uri { path, query, .. } => json!({ "path": path, "query": query }),
             Self::ModeChanged { mode } => json!({ "mode": mode }),
             Self::PageChanged { route } => json!({ "route": route }),
+            Self::ViewChanged(view) => json!(view),
             Self::DownloadsChanged(change) => change.payload(),
         }
     }
@@ -197,6 +212,7 @@ impl ExtEvent {
                 | Self::Uri { .. }
                 | Self::ModeChanged { .. }
                 | Self::PageChanged { .. }
+                | Self::ViewChanged(_)
                 | Self::DownloadsChanged(_)
         )
     }
@@ -266,6 +282,10 @@ impl ExtEvent {
             _ => {}
         }
 
+        if matches!(self, Self::ViewChanged(_)) && !manifest.permissions.ui.desktop {
+            return false;
+        }
+
         if matches!(self, Self::DownloadsChanged(_)) && !manifest.permissions.downloads.observe {
             return false;
         }
@@ -332,6 +352,10 @@ impl EventBus {
             ExtEvent::PageChanged { route } => {
                 q.retain(|e| !matches!(e, ExtEvent::PageChanged { .. }));
                 q.push_back(ExtEvent::PageChanged { route });
+            }
+            ExtEvent::ViewChanged(view) => {
+                q.retain(|e| !matches!(e, ExtEvent::ViewChanged(_)));
+                q.push_back(ExtEvent::ViewChanged(view));
             }
             // Only where the queue is now matters.
             ExtEvent::DownloadsChanged(change) => {
@@ -639,6 +663,22 @@ mod tests {
             "api = 1\nid = \"pager\"\nname = \"Pager\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [{events}]\n"
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn view_changes_are_coalesced_and_need_layout_access() {
+        let mut ui = heronite_data::ui_state::UiState::default();
+        let bus = EventBus::new();
+        bus.push(ExtEvent::ViewChanged((&ui).into()));
+        ui.grid_view = !ui.grid_view;
+        let event = ExtEvent::ViewChanged((&ui).into());
+        bus.push(event.clone());
+        assert_eq!(bus.drain().as_slice(), std::slice::from_ref(&event));
+        let mut m = listening("\"event:view.changed\"");
+        assert!(!event.carries_games() && !event.should_deliver_to(&m));
+        m.permissions.ui.desktop = true;
+        assert!(event.should_deliver_to(&m));
+        assert_eq!(event.payload()["mode"], if ui.grid_view { "grid" } else { "focus" });
     }
 
     #[test]

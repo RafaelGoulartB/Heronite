@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use gpui_kit::*;
 use heronite_data::anticheat::{self, AntiCheatInfo};
 use heronite_data::models::LocalGameSession;
+use heronite_data::protondb::ProtonDbTier;
 use heronite_data::timeline::{build_timeline, TimelineDay};
 use heronite_data::{ratings, settings, CollectionGame, GroupBy, SortMode};
 use heronite_emulation::ludusavi::{last_backup, LudusaviGame};
@@ -180,6 +181,7 @@ impl CollectionView {
         let by_title = known_steam.is_none() && !native && !emulated;
         // Off in Settings → Metadata: neither asked nor shown from the cache.
         let protondb_on = self.lib.as_ref().is_none_or(|lib| sources::is_on(&lib.settings.metadata, sources::ids::PROTONDB));
+        let library_on = self.protondb_library_on();
         let measured = game.clone();
         cx.spawn(async move |this, cx| {
             let (local, net) = cx
@@ -197,20 +199,32 @@ impl CollectionView {
                     let folders = game_folders(&paths, &game);
                     let looked_up = (protondb_on && by_title).then(|| protondb::cached_steam_id_for_title(&cache, &game.title)).flatten();
                     let steam = known_steam.or_else(|| looked_up.clone().flatten());
-                    let cached = steam.as_deref().filter(|_| protondb_on).and_then(|id| protondb::cached_tier(&cache, id));
+                    let (tier, fresh) = steam
+                        .as_deref()
+                        .filter(|_| protondb_on)
+                        .and_then(|id| {
+                            if library_on {
+                                if let Some((tier, fresh)) = protondb::cached_library_entry(&paths, id) {
+                                    // A fresh 404 also rules out another request.
+                                    return Some((tier.map(|t| t.as_str().to_owned()), fresh));
+                                }
+                            }
+                            protondb::cached_tier(&cache, id).map(|(tier, fresh)| (Some(tier), fresh))
+                        })
+                        .unwrap_or_default();
                     // How the game runs on Linux (ProtonDB, anti-cheat): only
                     // said on Linux.
                     let linux = (!emulated && cfg!(target_os = "linux")).then(|| Linux {
                         native,
                         steam_app_id: steam.clone(),
-                        tier: cached.as_ref().map(|(t, _)| t.clone()),
+                        tier,
                         anticheat: anticheat::lookup(&paths, steam.as_deref(), &game.title),
                     });
                     // Next, on the network: the title search, then a missing or stale tier.
                     let wanted = linux.is_some() && protondb_on;
                     let search = (wanted && by_title && looked_up.is_none()).then(|| game.title.clone());
-                    let fetch = steam.filter(|_| wanted && !cached.as_ref().is_some_and(|(_, fresh)| *fresh));
-                    ((backup, folders, linux), (cache, search, fetch))
+                    let fetch = steam.filter(|_| wanted && !fresh);
+                    ((backup, folders, linux), (paths, cache, search, fetch))
                 })
                 .await;
             let (backup, folders, linux) = local;
@@ -227,19 +241,37 @@ impl CollectionView {
                     true
                 })
                 .unwrap_or(false);
-            let (cache, search, fetch) = net;
+            let (paths, cache, search, fetch) = net;
             if !current || (search.is_none() && fetch.is_none()) {
                 return;
             }
-            let (id, tier) = cx
+            let (id, tier, recorded) = cx
                 .background_spawn(async move {
                     let http = Http::new(Endpoints::default());
                     let id = fetch.or_else(|| search.and_then(|title| protondb::steam_id_for_title(&cache, &http, &title)));
+                    // A title search may have just revealed an id already rated by the library.
+                    if library_on {
+                        if let Some((tier, true)) = id.as_deref().and_then(|id| protondb::cached_library_entry(&paths, id)) {
+                            return (id, tier.map(|t| t.as_str().to_owned()), false);
+                        }
+                    }
                     let tier = id.as_deref().and_then(|id| protondb::tier(&cache, &http, id));
-                    (id, tier)
+                    // A network failure may return a stale tier. Never renew it in the library cache.
+                    let rating = id.as_deref().zip(tier.as_deref().and_then(ProtonDbTier::parse));
+                    let recorded = rating.is_some_and(|(id, tier)| {
+                        if !library_on || !protondb::cached_tier(&cache, id).is_some_and(|(_, fresh)| fresh) {
+                            return false;
+                        }
+                        protondb::record_tier(&paths, id, Some(tier));
+                        true
+                    });
+                    (id, tier, recorded)
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if recorded {
+                    this.reload_protondb(cx);
+                }
                 if this.facts.key.as_ref() == Some(&key) {
                     if let Some(l) = this.facts.linux.as_mut() {
                         l.steam_app_id = id;

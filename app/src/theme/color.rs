@@ -222,6 +222,18 @@ pub fn background() -> Rgba {
     }
     cpick(0x191c22, 0xe8eaee, |p| p.panel)
 }
+/// Stronger fills for scales and large figures than for small status text.
+/// A desktop theme's own semantic colours still take precedence.
+pub fn scale_success() -> Rgba {
+    with_scheme(|_, s| rgba8_to_rgba(s.success)).unwrap_or_else(|| status(0x3ecf8e, 0x146747))
+}
+pub fn scale_warning() -> Rgba {
+    with_scheme(|_, s| rgba8_to_rgba(s.warning)).unwrap_or_else(|| status(0xf0a202, 0x745808))
+}
+pub fn scale_danger() -> Rgba {
+    with_scheme(|_, s| rgba8_to_rgba(s.danger)).unwrap_or_else(|| status(0xe5534b, 0x9a3e48))
+}
+
 pub fn success() -> Rgba {
     if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.success)) {
         return c;

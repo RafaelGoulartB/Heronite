@@ -1,4 +1,4 @@
-use gpui_kit::{px, Pixels};
+use gpui_kit::{px, Pixels, Styled};
 
 // Collection layout.
 pub const HEADER_H: Pixels = px(42.);
@@ -24,6 +24,18 @@ pub const R_ITEM: f32 = 10.;
 /// The radius `base` (px) as the desktop theme being drawn scales it (`[geometry] radius_scale`); `base` with none.
 pub fn radius(base: f32) -> f32 {
     (base * super::pack::radius_scale()).max(0.)
+}
+
+pub fn control_radius() -> Option<f32> {
+    super::scheme::with_drawn_theme(|t| t.and_then(|t| t.control_radius))
+}
+
+/// Keep the app's pill unless a desktop theme opts in to a different radius.
+pub fn control_corners<E: Styled>(el: E) -> E {
+    match control_radius() {
+        Some(r) => el.rounded(px(r)),
+        None => el.rounded_full(),
+    }
 }
 
 /// [`R_CARD`], scaled by the theme ([`radius`]).

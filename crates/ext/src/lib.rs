@@ -6,6 +6,7 @@ pub mod achievement_import;
 pub mod art_import;
 pub mod broker;
 pub mod data_store;
+pub mod desktop;
 pub mod devtools;
 pub mod downloads;
 mod error;

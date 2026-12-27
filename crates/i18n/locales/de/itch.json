@@ -1,7 +1,9 @@
 {
+  "itch.io collections": "itch.io-Sammlungen",
   "1. Make an API key": "1. Einen API-Schlüssel erstellen",
   "2. Paste the API key": "2. Den API-Schlüssel einfügen",
   "All the installed files of this game are removed. To remove just one, open Files and versions.": "Alle installierten Dateien dieses Spiels werden entfernt. Um nur eine zu entfernen, öffne „Dateien und Versionen“.",
+  "Also show the games in your itch.io collections that you have not bought or claimed. A paid game still has to be bought on itch.io before you can install it.": "Zeigt auch die Spiele in deinen itch.io-Sammlungen, die du nicht gekauft oder beansprucht hast. Ein kostenpflichtiges Spiel musst du weiterhin auf itch.io kaufen, bevor du es installieren kannst.",
   "API key": "API-Schlüssel",
   "Asking itch.io for the game's files…": "Dateien des Spiels werden bei itch.io abgefragt…",
   "butler did not start": "butler wurde nicht gestartet",
@@ -13,6 +15,7 @@
   "Files and versions…": "Dateien und Versionen…",
   "Games are downloaded and installed with butler, itch.io's own tool. After you log in, the games your itch.io account bought or claimed show in your Collection, and you install them from there. Web games, which only play in the browser, are left out.": "Spiele werden mit butler heruntergeladen und installiert, dem eigenen Werkzeug von itch.io. Nach der Anmeldung erscheinen die Spiele, die dein itch.io-Konto gekauft oder beansprucht hat, in deiner Sammlung, und du installierst sie von dort. Webspiele, die nur im Browser laufen, bleiben außen vor.",
   "Generate a key on itch.io's API keys page, then enter it here": "Erstelle einen Schlüssel auf der Seite für API-Schlüssel von itch.io und gib ihn hier ein",
+  "Include games from your collections": "Spiele aus deinen Sammlungen einbeziehen",
   "Install with itch.io": "Mit itch.io installieren",
   "itch.io did not accept the API key": "itch.io hat den API-Schlüssel nicht akzeptiert",
   "itch.io did not complete the sign-in": "itch.io hat die Anmeldung nicht abgeschlossen",

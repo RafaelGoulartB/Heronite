@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use heronite_data::install_size::{parse_store_size, rom_bytes, SizeCache};
 use heronite_data::models::LocalGameMeta;
-use heronite_data::organize::GameExtras;
+use heronite_data::organize::{GameExtras, Organize};
+use heronite_data::protondb::{ProtonDbRatings, ProtonDbTier};
 use heronite_data::{CollectionGame, DataPaths, Library};
 use heronite_emulation::store::resolve_template;
 use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
@@ -17,7 +18,8 @@ pub(super) fn game_extras(lib: &Library, paths: &DataPaths, cache: &Path) -> Gam
     let systems = Systems::load(&lib.paths);
     let locator = std::cell::OnceCell::new();
     let walked = SizeCache::load(cache);
-    let mut extras = GameExtras { added, ..Default::default() };
+    let protondb = ProtonDbRatings::load(paths, heronite_data::source_prefs::protondb_library_on(&lib.settings.metadata));
+    let mut extras = GameExtras { added, protondb, ..Default::default() };
     for g in &lib.games {
         systems.add_game(g, &mut extras);
         if !g.installed {
@@ -29,6 +31,15 @@ pub(super) fn game_extras(lib: &Library, paths: &DataPaths, cache: &Path) -> Gam
         }
     }
     extras
+}
+
+/// The filter and smart category menus share tier order, including empty tiers and unrated games.
+pub(crate) fn protondb_counts(lib: &Library, org: &Organize) -> impl Iterator<Item = (Option<ProtonDbTier>, usize)> {
+    let mut counts = HashMap::new();
+    for game in &lib.games {
+        *counts.entry(org.protondb(game)).or_default() += 1;
+    }
+    ProtonDbTier::ALL.into_iter().map(Some).chain([None]).map(move |tier| (tier, counts.get(&tier).copied().unwrap_or(0)))
 }
 
 pub(crate) fn system_extras(lib: &Library) -> GameExtras {
@@ -213,6 +224,32 @@ mod tests {
     use super::*;
     use heronite_data::models::{LocalGameMeta, LocalGameRom};
     use serde_json::json;
+
+    #[test]
+    fn protondb_menus_keep_empty_tiers_in_order_and_count_unrated_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        heronite_data::json_store::write(
+            &paths.sideload_library(),
+            &json!({"games": [
+                {"runner":"sideload","app_name":"rated","title":"Rated"},
+                {"runner":"sideload","app_name":"missing","title":"Missing"}
+            ]}),
+        )
+        .unwrap();
+        heronite_data::json_store::write(
+            &paths.local_meta(),
+            &json!({"games":{"rated":{"appName":"rated","runner":"sideload","steamAppId":"42"}}}),
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let extras = GameExtras { protondb: ProtonDbRatings::from_map([(42, ProtonDbTier::Gold)].into()), ..Default::default() };
+        let org = Organize { extras: Some(&extras), ..Default::default() };
+        let (tiers, counts): (Vec<_>, Vec<_>) = protondb_counts(&lib, &org).unzip();
+        assert_eq!(tiers[..7], ProtonDbTier::ALL.map(Some));
+        assert_eq!(tiers[7], None);
+        assert_eq!(counts, [0, 0, 1, 0, 0, 0, 0, 1]);
+    }
 
     fn rom(platform_id: &str, path: &str) -> LocalGameMeta {
         LocalGameMeta {

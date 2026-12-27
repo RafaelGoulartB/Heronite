@@ -104,6 +104,136 @@ fn the_recomps_of_both_launchers_are_found_and_come_in_with_their_play_time() {
 }
 
 #[test]
+fn quiver_installs_use_the_app_id_but_the_collection_keeps_the_catalogue_id() {
+    use heronite_data::AppPaths;
+    use heronite_launch::net::FakeNet;
+
+    let pc = Pc::new();
+    let data = pc.into.join("com.quiverlauncher.app");
+    let path = data.join("apps/Boat").join(exe("boat"));
+    write(&path, program("v3"));
+    let install = json!({"folder": "Boat", "version": "v3", "executables": [], "playTime": 3600});
+    write(&data.join("installs.json"), json!({"k17boat": install}).to_string());
+    let app = json!({"id": "k17boat", "catalogId": "qcat_boat", "slug": "boat", "name": "Boat",
+        "projectType": "port", "supportedOS": ["linux", "windows"]});
+    let status = json!({"slug": "boat", "provider": "github", "repository": "dev/boat"});
+    let api = "https://api.quiverlauncher.com/api/v1";
+    let net = FakeNet::online()
+        .with_json(&format!("{api}/apps?limit=100"), json!({"items": [app]}))
+        .with_json(&format!("{api}/release-status?limit=100"), json!({"items": [status]}));
+    let paths = AppPaths::for_data(&pc.paths);
+    let catalog = crate::catalog::load(&net, &paths, crate::catalog::FRESH).catalog;
+    assert_eq!(crate::catalog::load(&FakeNet::offline(), &paths, crate::catalog::FRESH).catalog, catalog);
+    let places = Places(vec![(Source::Quiver, data)]);
+    let offers = found(&pc.paths, &places, &catalog);
+    assert_eq!(offers.len(), 1);
+    assert_eq!((offers[0].key(), offers[0].minutes()), ("quiver:k17boat".into(), 60));
+    let game = import(&pc.paths, &offers[0]).unwrap();
+    let record = installed::of_game(&pc.paths, &game.app_name).unwrap();
+    assert_eq!(pc.starts(&game.app_name), path);
+    assert_eq!(record.from.id, "qcat_boat");
+    assert_eq!(record.kept_by().unwrap().id, "k17boat");
+}
+
+#[test]
+fn quiver_3_finds_a_default_install_in_the_apps_folder_and_follows_it() {
+    let mut l = Launchers::new();
+    let data = l.root.join("QuiverLauncher");
+    let boat = json!({"name": "Boat", "repository": "dev/boat", "folderName": "Boat", "installPath": null});
+    let emu = json!({"name": "Emulator", "repository": "dev/emu", "folderName": "Emu"});
+    write(&data.join("apps.json"), json!({"apps": [boat, emu, 7]}).to_string());
+    // The data moved to the user's data folder, but the apps stayed beside the AppImage.
+    write(&data.join("settings.json"), format!("\u{feff}{}", json!({"AppsPath": l.root})));
+    write(&l.root.join("Boat/version.txt"), "v2\n");
+    l.places.0.push((Source::Quiver, data.clone()));
+    assert_eq!(l.names(), ["Boat v3", "Party: Recompiled v1"], "the Quiver 4 copy wins");
+    l.places = Places(vec![(Source::Quiver, data.clone())]);
+    let before = l.files();
+    assert_eq!(l.names(), ["Boat v2"]);
+    let game = import(&l.pc.paths, &l.found()[0]).unwrap();
+    assert_eq!(l.pc.starts(&game.app_name), l.root.join("Boat").join(exe("boat")));
+    assert_eq!(l.files(), before);
+    assert!(l.found().is_empty());
+
+    // Quiver 4 adopts the folder and updates it without changing Quiver 3's version.txt.
+    write(&l.root.join("Boat/.quiver-version"), "v3\n");
+    assert!(follow(&l.pc.paths, &l.catalog));
+    assert_eq!(installed::of_game(&l.pc.paths, &game.app_name).unwrap().version, "v3");
+
+    let moved = data.join("Apps/Boat");
+    write(&moved.join(exe("boat")), program("v4"));
+    write(&moved.join("version.txt"), "v4");
+    // The configured folder only has the old version file left.
+    for name in ["boat", "boat-sail"] {
+        fs::remove_file(l.root.join("Boat").join(exe(name))).unwrap();
+    }
+    assert!(follow(&l.pc.paths, &l.catalog));
+    assert_eq!(l.pc.starts(&game.app_name), moved.join(exe("boat")));
+    assert_eq!(installed::of_game(&l.pc.paths, &game.app_name).unwrap().version, "v4");
+}
+
+#[test]
+fn a_quiver_game_added_by_hand_is_not_offered_from_an_older_folder() {
+    let mut l = Launchers::new();
+    let data = l.root.join("QuiverLauncher");
+    let boat = json!({"name": "Boat", "catalogEntryId": "q_boat", "folderName": "Boat"});
+    write(&data.join("apps.json"), json!({"apps": [boat]}).to_string());
+    write(&data.join("settings.json"), r#"{"appsPath":"Games"}"#);
+    let current = data.join("Games/Boat").join(exe("boat"));
+    write(&current, program("v2"));
+    write(&data.join("Apps/Boat").join(exe("boat")), program("v1"));
+    l.places = Places(vec![(Source::Quiver, data)]);
+    assert_eq!(l.found()[0].program, current);
+    let game = json!({"app_name": "x", "is_installed": true, "install": {"executable": current}});
+    json_store::write(&l.pc.paths.sideload_library(), &json!({"games": [game]})).unwrap();
+    assert!(l.found().is_empty());
+}
+
+#[test]
+fn quiver_3_honours_a_program_picked_in_the_game_folder_while_it_is_there() {
+    let mut l = Launchers::new();
+    let data = l.root.join("QuiverLauncher");
+    let folder = l.root.join("Boat");
+    let boat = json!({"name": "Boat", "catalogEntryId": "q_boat", "installPath": folder});
+    write(&data.join("apps.json"), json!({"apps": [boat]}).to_string());
+    l.places = Places(vec![(Source::Quiver, data)]);
+    let chosen = folder.join(exe("boat-sail"));
+    let choice = folder.join("selected_executable.txt");
+    write(&choice, chosen.to_str().unwrap());
+    assert_eq!(l.found()[0].program, chosen);
+    fs::remove_file(&chosen).unwrap();
+    assert_eq!(l.found()[0].program, folder.join(exe("boat")));
+    write(&choice, l.root.join("Emu").join(exe("emu")).to_str().unwrap());
+    assert_eq!(l.found()[0].program, folder.join(exe("boat")));
+}
+
+#[test]
+fn quiver_3_prefers_the_apps_own_folder_and_ignores_unfinished_installs() {
+    let mut l = Launchers::new();
+    let data = l.root.join("QuiverLauncher");
+    let own = l.root.join("Boat");
+    let default = data.join("Apps/Boat");
+    write(&default.join(exe("boat")), program("v1"));
+    let save = |folder: &str| {
+        let boat = json!({"Name": "Boat", "CatalogEntryId": "q_boat", "Repository": "old/boat", "FolderName": folder, "InstallPath": own});
+        write(&data.join("apps.json"), json!({"Apps": [boat]}).to_string());
+    };
+    save("Boat");
+    l.places = Places(vec![(Source::Quiver, data.clone())]);
+    let found = || l.found().into_iter().map(|f| f.entry.folder).collect::<Vec<_>>();
+    assert_eq!(found(), [own.as_path()]);
+    let moved = l.root.join("Moved");
+    fs::rename(&own, &moved).unwrap();
+    assert_eq!(found(), [default.as_path()]);
+    write(&default.join("install-incomplete.txt"), "");
+    assert!(l.found().is_empty());
+    for invalid in ["", ".", "../Moved", moved.to_str().unwrap()] {
+        save(invalid);
+        assert!(l.found().is_empty());
+    }
+}
+
+#[test]
 fn a_recomp_the_collection_has_or_whose_program_is_gone_is_not_offered() {
     let l = Launchers::new();
     fs::remove_file(l.root.join("Party").join(exe("party"))).unwrap();

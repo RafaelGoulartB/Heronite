@@ -139,6 +139,7 @@ pub(super) struct FocusExtras {
     /// "Links": the store pages and sites, as icons.
     pub links: Option<AnyElement>,
     pub ext_sections: Vec<(String, AnyElement)>,
+    pub replacements: std::collections::HashMap<&'static str, AnyElement>,
     pub arrangement: Arrangement,
 }
 
@@ -256,8 +257,9 @@ pub(super) struct RelatedUi {
 }
 
 pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> AnyElement {
+    let heading = h3(part.title).when_some(part.source, |d, source| d.flex().items_center().gap(px(8.)).child(source));
     let title = if part.actions.is_empty() {
-        h3(part.title)
+        heading
     } else {
         // Its actions at the title's right, on its line.
         div()
@@ -266,7 +268,7 @@ pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> An
             .justify_between()
             .gap(px(8.))
             .mb(px(4.))
-            .child(h3(part.title).mb(px(0.)).min_w_0())
+            .child(heading.mb(px(0.)).min_w_0())
             .child(div().flex().flex_none().items_center().gap(px(2.)).mt(px(-4.)).children(part.actions))
     };
     div().flex().flex_col().min_w_0().child(title).child(panel(true).child(part.body)).into_any_element()
@@ -387,6 +389,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         media: extras.media,
         links: extras.links,
         ext_sections: extras.ext_sections,
+        replacements: extras.replacements,
         arrangement: extras.arrangement,
         details: details_section(details, details_ui.titles, &actions.on_title),
         hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
@@ -508,6 +511,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
             media: extras.media,
             links: extras.links,
             ext_sections: extras.ext_sections,
+            replacements: extras.replacements,
             arrangement: extras.arrangement,
             details: details_section(details, details_ui.titles, &actions.on_title),
             hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
@@ -544,11 +548,26 @@ pub(super) fn theme_parts(
     wanted: impl Fn(&str) -> bool,
     bare: impl Fn(&str) -> bool,
 ) -> ThemeParts {
+    use crate::ui::controls::{icon_button_sm, ButtonKind};
+
     let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let vm = p.vm;
     let overview = (wanted("game.overview") && look.shown(Section::Overview)).then(|| {
         with_bare_panels(bare("game.overview"), || {
-            self::overview(vm, &p.html_images, p.overview_w, p.details_ui.titles, &actions.on_title).into_any_element()
+            self::overview(vm, &p.html_images, p.overview_w, p.details_ui.titles, &actions.on_title)
+                .when(vm.overview_html.is_none() && vm.overview.is_none(), |d| {
+                    let edit = actions.on_title.clone();
+                    let action = icon_button_sm(
+                        "theme-description-edit",
+                        ButtonKind::Glass,
+                        Icon::Edit,
+                        tr!("Edit description…"),
+                        true,
+                        move |_, w, cx| edit(TitleAction::EditDescription, w, cx),
+                    );
+                    d.child(action.mt(px(12.)).self_start())
+                })
+                .into_any_element()
         })
     });
     let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
@@ -570,6 +589,16 @@ pub(super) fn theme_parts(
     let hltb = (wanted("game.hltb") && look.shown(Section::Hltb))
         .then(|| with_bare_panels(bare("game.hltb"), || hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title)))
         .flatten()
+        .map(|d| {
+            d.when(vm.hltb.is_none(), |d| {
+                let pick = actions.on_hltb.clone();
+                let action =
+                    icon_button_sm("theme-hltb-match", ButtonKind::Glass, Icon::Edit, tr!("Change match…"), true, move |_, w, cx| {
+                        pick(HltbAction::ChangeMatch, w, cx)
+                    });
+                d.child(action.mt(px(12.)).self_start())
+            })
+        })
         .map(IntoElement::into_any_element);
     let related = (wanted("game.related") && look.shown(Section::Related) && !vm.related.is_empty()).then(|| {
         with_bare_panels(bare("game.related"), || {
@@ -625,6 +654,7 @@ struct Sections {
     media: Option<AnyElement>,
     links: Option<AnyElement>,
     ext_sections: Vec<(String, AnyElement)>,
+    replacements: std::collections::HashMap<&'static str, AnyElement>,
     arrangement: Arrangement,
     details: Div,
     hltb: Option<Div>,
@@ -663,19 +693,34 @@ pub(super) fn in_side_column(block: &Block, places: &ExtSections) -> bool {
 }
 
 fn body(lay: &Layout, s: Sections) -> Div {
-    let Sections { screenshots, overview, timeline, related, achievements, dlc, media, links, ext_sections, arrangement, details, hltb } =
-        s;
+    let Sections {
+        screenshots,
+        overview,
+        timeline,
+        related,
+        achievements,
+        dlc,
+        media,
+        links,
+        ext_sections,
+        mut replacements,
+        arrangement,
+        details,
+        hltb,
+    } = s;
     let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let mut main_parts = [
         (Section::Screenshots, screenshots),
         (Section::Media, media),
-        (Section::Overview, Some(overview.into_any_element())),
+        (Section::Overview, Some(replacements.remove("game.overview").unwrap_or_else(|| overview.into_any_element()))),
         (Section::Timeline, timeline),
-        (Section::Related, related.map(IntoElement::into_any_element)),
+        (Section::Related, related.map(|d| replacements.remove("game.related").unwrap_or_else(|| d.into_any_element()))),
     ];
     let mut take = |section: Section| main_parts.iter_mut().find(|(s, _)| *s == section).and_then(|(_, el)| el.take());
-    let mut details = look.shown(Section::Details).then(|| details.into_any_element());
-    let mut hltb = hltb.filter(|_| look.shown(Section::Hltb)).map(IntoElement::into_any_element);
+    let mut details =
+        look.shown(Section::Details).then(|| replacements.remove("game.details").unwrap_or_else(|| details.into_any_element()));
+    let mut hltb =
+        hltb.filter(|_| look.shown(Section::Hltb)).map(|d| replacements.remove("game.hltb").unwrap_or_else(|| d.into_any_element()));
     let mut achievements = achievements.filter(|_| look.shown(Section::Achievements));
     let mut dlc = dlc.filter(|_| look.shown(Section::Dlc));
     let mut links = links.filter(|_| look.shown(Section::Links));

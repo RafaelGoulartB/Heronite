@@ -171,6 +171,30 @@ impl Downloads {
         .detach();
     }
 
+    /// Rebuilds itch.io's library file, without the network: which games it has was changed.
+    pub fn itch_rebuild_library(&mut self, cx: &mut Context<Self>) {
+        let paths = self.data_paths.clone();
+        cx.spawn(async move |this, cx| {
+            let (written, local) = cx
+                .background_spawn(async move {
+                    let written = heronite_itch::library::write_library(&paths);
+                    (written, read_local(&paths, Store::Itch))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if let Err(err) = written {
+                    let store = Store::Itch.name();
+                    this.toast(cx, tr!("Could not refresh the {store} library: {error}", store, error = format!("{err:#}")), true);
+                }
+                this.apply_local(Store::Itch, local);
+                this.emit(cx, DownloadsEvent::LibraryChanged);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Amazon's sign-in starts with nile (downloaded first when missing): `then` gets the page to open, `None` when nile is already logged in.
     pub fn amazon_begin_login(
         &mut self,
@@ -642,6 +666,11 @@ impl heronite_launch::galaxy::GalaxyAccount for GogGalaxyAccount {
     fn login(&self) -> Result<Option<heronite_launch::galaxy::GalaxyLogin>, String> {
         let app = heronite_data::AppPaths::for_data(&self.0);
         if !heronite_achievements::prefs::read(&app).gog_comet || !heronite_gog::user::is_logged_in(&self.0) {
+            return Ok(None);
+        }
+        // Comet needs Heronite to stop it when the game exits.
+        use crate::system::settings::{OnGameStart, SysSettings};
+        if SysSettings::load(&self.0).on_game_start == OnGameStart::Close {
             return Ok(None);
         }
         let Some(account) = heronite_gog::user::account(&self.0) else { return Ok(None) };

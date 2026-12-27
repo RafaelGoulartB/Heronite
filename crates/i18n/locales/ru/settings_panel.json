@@ -33,6 +33,8 @@
   "Folder for new Wine prefixes": "Папка для новых префиксов Wine",
   "Steam folder": "Папка Steam",
   "Minimize when a game starts": "Сворачивать при запуске игры",
+  "Close Heronite when a game starts": "Закрывать Heronite при запуске игры",
+  "While closed, Heronite can't track play time, run in-game features or back up and sync saves.": "Пока Heronite закрыт, учёт времени игры, внутриигровые функции, резервное копирование и синхронизация сохранений недоступны.",
   "Start minimized": "Запускать свёрнутым",
   "Hide the window for heronite:// launches": "Скрывать окно при запуске по ссылкам heronite://",
   "Add desktop shortcuts automatically": "Автоматически создавать ярлыки на рабочем столе",

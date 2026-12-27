@@ -135,6 +135,9 @@ but the files above: no other folders, no links.
 
 ## Sharing
 
+[Publish compatible releases](catalog-releases.md) to keep earlier versions
+installable when a new release needs a newer Heronite.
+
 - **A file**: send the `.heronite-console-theme` file that `theme pack`
   writes.
 - **The Heronite list**: keep the theme's folder and its package in your

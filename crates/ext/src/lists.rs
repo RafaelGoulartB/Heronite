@@ -111,12 +111,17 @@ pub struct Available {
 /// The installed extensions the list they came from offers in a newer
 /// version that runs here and is not revoked.
 pub fn updates(copies: &[ListCopy], installed: &[InstalledVersion]) -> Vec<Available> {
+    updates_with_revocations(copies, installed, &all_revoked(copies))
+}
+
+/// Includes withdrawals kept during a failed refresh.
+pub fn updates_with_revocations(copies: &[ListCopy], installed: &[InstalledVersion], revoked: &[RevokedEntry]) -> Vec<Available> {
     let mut out = Vec::new();
     for ext in installed {
         let Some(list) = &ext.list else { continue };
         let Some(index) = copies.iter().find(|c| &c.key == list).and_then(|c| c.index.as_ref()) else { continue };
-        let Some(entry) = index.get(&ext.id) else { continue };
-        if entry.version <= ext.version || !entry.runs_here() || index.revocation(&entry.id, &entry.version.to_string()).is_some() {
+        let Some(entry) = index.get(&ext.id).and_then(|e| index.offered(e, revoked)) else { continue };
+        if !entry.version.cmp_precedence(&ext.version).is_gt() || !entry.runs_here() {
             continue;
         }
         out.push(Available {
@@ -171,10 +176,25 @@ fn fetch_checked(fetcher: &dyn ListFetcher, file: &IndexFile, name: &str) -> Res
 /// that it is the extension the entry describes (its id, version and
 /// permissions digest).
 pub fn download(fetcher: &dyn ListFetcher, location: &ListLocation, entry: &IndexEntry) -> Result<ExtPackage, ExtError> {
+    if entry.api > crate::API_VERSION {
+        return Err(ExtError::NewerApi(entry.api));
+    }
+    if !entry.runs_here() {
+        return Err(ExtError::Download("this extension does not support this operating system".into()));
+    }
     let pkg = match location {
         ListLocation::File(index_path) => {
             let dir = index_path.parent().unwrap_or(Path::new("."));
-            let zip = dir.join(format!("{}.{PACKAGE_EXTENSION}", entry.id));
+            let versioned = dir.join("packages").join(format!("{}-{}.{PACKAGE_EXTENSION}", entry.id, entry.version));
+            let zip = if matches!(entry.files, EntryFiles::Package(_)) && versioned.is_file() {
+                let real = versioned.canonicalize()?;
+                if !real.starts_with(dir.canonicalize()?) {
+                    return Err(ExtError::Download("the package is outside the list folder".into()));
+                }
+                real
+            } else {
+                dir.join(format!("{}.{PACKAGE_EXTENSION}", entry.id))
+            };
             if zip.is_file() {
                 let bytes = std::fs::read(&zip)?;
                 if let EntryFiles::Package(file) = &entry.files {
@@ -204,6 +224,9 @@ pub fn download(fetcher: &dyn ListFetcher, location: &ListLocation, entry: &Inde
     }
     if m.version != entry.version {
         return Err(ExtError::NotAsListed(format!("its version is {}, not {}", m.version, entry.version)));
+    }
+    if m.api != entry.api || !m.supports_current_os() {
+        return Err(ExtError::NotAsListed("its contract or supported systems differ from the list".into()));
     }
     let digest = permissions_digest(m);
     if digest != entry.permissions_digest {
