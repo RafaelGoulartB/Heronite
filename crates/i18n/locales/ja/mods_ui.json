@@ -177,5 +177,7 @@
   "{n} mod": "{n} 個の Mod",
   "{n} mods": "{n} 個の Mod",
   "{n} results": "{n} 件の結果",
-  "{total} · {on} on": "{total} · {on} オン"
+  "{total} · {on} on": "{total} · {on} オン",
+  "A folder inside the game folder. Blank uses the default.": "ゲームフォルダー内のフォルダーです。空欄の場合は既定の場所が使われます。",
+  "The game folder where Heronite applies mods.": "HeroniteがModを適用するゲームフォルダーです。"
 }

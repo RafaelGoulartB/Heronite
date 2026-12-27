@@ -177,5 +177,7 @@
   "{n} mod": "{n} mod",
   "{n} mods": "{n} mod",
   "{n} results": "{n} sonuç",
-  "{total} · {on} on": "{total} · {on} etkin"
+  "{total} · {on} on": "{total} · {on} etkin",
+  "A folder inside the game folder. Blank uses the default.": "Oyun klasörünün içindeki bir klasör. Boş bırakılırsa varsayılan klasör kullanılır.",
+  "The game folder where Heronite applies mods.": "Heronite’ın modları uyguladığı oyun klasörü."
 }

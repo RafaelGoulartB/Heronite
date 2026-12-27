@@ -85,5 +85,7 @@
   "{path} is no longer there: add the mod once more": "{path} artık mevcut değil. Modu yeniden ekleyin",
   "Install 7-Zip to install mods": "Mod yüklemek için 7-Zip kurun",
   "Install the 7zip package (p7zip on some distributions) with your package manager.": "Paket yöneticinizle 7zip paketini (bazı dağıtımlarda p7zip) yükleyin.",
-  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "Nexus Mods dosyalarının çoğu .7z veya .rar arşividir. Bu bilgisayarda {kinds} dosyalarını açabilen bir program yok; modlar indirilir ama kurulamaz. 7-Zip’i kurup Tekrar denetle’ye basın."
+  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "Nexus Mods dosyalarının çoğu .7z veya .rar arşividir. Bu bilgisayarda {kinds} dosyalarını açabilen bir program yok; modlar indirilir ama kurulamaz. 7-Zip’i kurup Tekrar denetle’ye basın.",
+  "Choose a folder inside the game folder.": "Oyun klasörünün içinde bir klasör seçin.",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "Bu modun kendi kurulum düzeni var. Bu arşiv için varsayılan kurulum klasörünü kullanın."
 }

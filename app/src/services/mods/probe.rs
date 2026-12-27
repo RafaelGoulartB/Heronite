@@ -28,7 +28,7 @@ impl ModsProbe {
         if layers.is_empty() {
             return Self { game_dir: None, layers };
         }
-        Self { game_dir: facts::resolve(paths, game).dir, layers }
+        Self { game_dir: facts::game_dir(paths, game, &list.links), layers }
     }
 
     /// Whether an enabled mod brings `path`, a file in the game's folder.

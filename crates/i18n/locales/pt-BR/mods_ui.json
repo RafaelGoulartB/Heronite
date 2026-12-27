@@ -180,5 +180,7 @@
   "{name} brings it, but the game starts through its own executable, so it does nothing yet.": "{name} traz esse arquivo, mas o jogo inicia pelo executável dele, então ainda não faz nada.",
   "{name} is installed: the game must start through {file}": "{name} está instalado: o jogo precisa iniciar por {file}",
   "{n} file deleted by the game": "{n} arquivo apagado pelo jogo",
-  "{n} files deleted by the game": "{n} arquivos apagados pelo jogo"
+  "{n} files deleted by the game": "{n} arquivos apagados pelo jogo",
+  "A folder inside the game folder. Blank uses the default.": "Uma pasta dentro da pasta do jogo. Deixe em branco para usar a pasta padrão.",
+  "The game folder where Heronite applies mods.": "A pasta do jogo onde o Heronite aplica os mods."
 }

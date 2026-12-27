@@ -14,6 +14,12 @@ pub struct SourcePart {
     pub(crate) payload: Payload,
 }
 
+impl SourcePart {
+    pub fn has_package_layout(&self) -> bool {
+        matches!(self.payload, Payload::Relative { .. })
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum Payload {
     /// A screenshot without modinfo.ini does not specify where files go.

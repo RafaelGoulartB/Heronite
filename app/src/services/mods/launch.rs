@@ -55,11 +55,12 @@ fn with_extension_env(mods: Option<AppliedMods>, env: Vec<(String, String)>) -> 
 /// Takes away the mods a game kept when the app that applied them quit before the game ended (an overlay on Linux, the files in its folder on Windows).
 fn release_of(paths: &DataPaths, game_key: &str) {
     let root = ModsRoot::default_for(paths);
-    if !root.game(game_key).list_file().is_file() {
+    let dirs = root.game(game_key);
+    if !dirs.list_file().is_file() {
         return;
     }
     let Ok(game) = facts::find_game(paths, game_key) else { return };
-    if let Some(dir) = facts::resolve(paths, &game).dir {
+    if let Some(dir) = facts::game_dir(paths, &game, &store::load(&dirs).links) {
         deployment::release(&root, &dir);
     }
 }
@@ -68,12 +69,16 @@ fn apply_to(paths: &DataPaths, game_key: &str, status: &mut dyn FnMut(&str)) -> 
     let root = ModsRoot::default_for(paths);
     let dirs = root.game(game_key);
     // Most games have no mods: a file check, nothing else.
-    if !dirs.list_file().is_file() || !store::load(&dirs).applies() {
+    if !dirs.list_file().is_file() {
+        return Ok(None);
+    }
+    let list = store::load(&dirs);
+    if !list.applies() {
         return Ok(None);
     }
     status(tr!("Applying mods…"));
     let game = facts::find_game(paths, game_key)?;
-    let found = facts::resolve(paths, &game);
+    let found = facts::resolve(paths, &game, &list.links);
     let game_dir = found.dir.ok_or_else(|| {
         tr!("The folder of {game} was not found on this computer, so its mods cannot be applied", game = game.title.clone())
     })?;
@@ -127,11 +132,12 @@ fn folders_of(paths: &DataPaths, running: &[String]) -> Vec<PathBuf> {
         return Vec::new();
     }
     let Ok(library) = heronite_data::Library::load_with(paths, true) else { return Vec::new() };
+    let root = ModsRoot::default_for(paths);
     library
         .games
         .iter()
         .filter(|g| running.contains(&g.app_name))
-        .filter_map(|g| crate::services::game_folders::game_folders(paths, g).into_iter().next().map(|(_, dir)| dir))
+        .filter_map(|g| facts::game_dir(paths, g, &store::load(&root.game(&g.key)).links))
         .collect()
 }
 

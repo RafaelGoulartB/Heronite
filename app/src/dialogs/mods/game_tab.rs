@@ -50,12 +50,11 @@ impl ModsPanel {
         }
         let Some(v) = self.snapshot(cx) else { return };
         self.links.synced = true;
-        let root_hint =
-            if v.g.info.profile.mod_root.is_empty() { tr!("The game folder").to_string() } else { v.g.info.profile.mod_root.clone() };
+        let root_hint = v.g.info.known.map(|game| game.mod_root).filter(|root| !root.is_empty()).unwrap_or(tr!("The game folder"));
         let values = [
             (&self.links.nexus, v.g.info.nexus_domain.clone().unwrap_or_default(), None),
             (&self.links.store, v.g.info.thunderstore.clone().unwrap_or_default(), None),
-            (&self.links.root, v.g.list.links.mod_root.clone().unwrap_or_default(), Some(root_hint)),
+            (&self.links.root, v.g.list.links.mod_root.clone().unwrap_or_default(), Some(root_hint.to_string())),
         ];
         for (input, value, hint) in values {
             input.update(cx, |s, cx| {
@@ -79,7 +78,12 @@ impl ModsPanel {
         if nexus == effective_nexus && store == effective_store && root.trim_matches('/') == current_root {
             return;
         }
-        let links = GameLinks { nexus_domain: opt(nexus), thunderstore: opt(store), mod_root: opt(root.trim_matches('/').to_string()) };
+        let links = GameLinks {
+            nexus_domain: opt(nexus),
+            thunderstore: opt(store),
+            mod_root: opt(root.trim_matches('/').to_string()),
+            ..Default::default()
+        };
         let key = self.key.clone();
         self.service.update(cx, |s, cx| s.set_links(&key, links, cx));
         self.links.nexus_name = None;

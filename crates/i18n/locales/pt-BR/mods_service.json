@@ -88,5 +88,7 @@
   "{name} was installed, but its files don't match the game's folders. Check the mod's instructions; you can open its folder from the list.": "{name} foi instalado, mas os arquivos não combinam com as pastas do jogo. Veja as instruções do mod; dá para abrir a pasta dele pela lista.",
   "Install 7-Zip to install mods": "Instale o 7-Zip para instalar mods",
   "Install the 7zip package (p7zip on some distributions) with your package manager.": "Instale o pacote 7zip (p7zip em algumas distribuições) pelo seu gerenciador de pacotes.",
-  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "A maioria dos arquivos da Nexus Mods vem em .7z ou .rar, e este computador não tem nenhum programa que abra arquivos {kinds}: os mods seriam baixados e depois falhariam ao instalar. Instale o 7-Zip e depois clique em Procurar de novo."
+  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "A maioria dos arquivos da Nexus Mods vem em .7z ou .rar, e este computador não tem nenhum programa que abra arquivos {kinds}: os mods seriam baixados e depois falhariam ao instalar. Instale o 7-Zip e depois clique em Procurar de novo.",
+  "Choose a folder inside the game folder.": "Escolha uma pasta dentro da pasta do jogo.",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "Este mod tem sua própria estrutura de instalação. Use a pasta de instalação padrão para este arquivo."
 }

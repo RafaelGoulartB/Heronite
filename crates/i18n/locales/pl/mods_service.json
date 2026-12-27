@@ -85,5 +85,7 @@
   "{name} was removed before the reinstall could start": "Usunięto {name} przed rozpoczęciem ponownej instalacji",
   "{n} mod has a newer version": "Mody z dostępną aktualizacją: {n}",
   "{n} mods have a newer version": "Mody z dostępną aktualizacją: {n}",
-  "{path} is no longer there: add the mod once more": "Nie ma już {path}: dodaj mod jeszcze raz"
+  "{path} is no longer there: add the mod once more": "Nie ma już {path}: dodaj mod jeszcze raz",
+  "Choose a folder inside the game folder.": "Wybierz folder wewnątrz folderu gry.",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "Ten mod ma własną strukturę instalacji. Użyj domyślnego folderu instalacji dla tego archiwum."
 }

@@ -177,5 +177,7 @@
   "{n} mod": "{n} мод",
   "{n} mods": "{n} модов",
   "{n} results": "Найдено: {n}",
-  "{total} · {on} on": "Всего: {total} · вкл.: {on}"
+  "{total} · {on} on": "Всего: {total} · вкл.: {on}",
+  "A folder inside the game folder. Blank uses the default.": "Папка внутри папки игры. Оставьте поле пустым, чтобы использовать папку по умолчанию.",
+  "The game folder where Heronite applies mods.": "Папка игры, в которой Heronite применяет моды."
 }

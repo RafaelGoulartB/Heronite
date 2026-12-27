@@ -18,8 +18,8 @@ impl ModsService {
         cx.spawn(async move |this, cx| {
             let (info, list, support) = cx
                 .background_spawn(async move {
-                    let found = facts::resolve(&paths, &game);
                     let list = shared.ensure_loaded(&root, &game.key, &game.title);
+                    let found = facts::resolve(&paths, &game, &list.links);
                     let known = games::find(game.steam_app_id.as_deref(), &game.title);
                     let info = GameModInfo {
                         title: game.title.clone(),

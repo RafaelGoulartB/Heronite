@@ -59,6 +59,17 @@ impl ModsPanel {
                 cx.notify();
             })));
         }
+        if m.archive
+            .as_deref()
+            .is_some_and(|path| m.install_folder.is_some() || (m.fomod.is_none() && super::placement::is_zip(std::path::Path::new(path))))
+            && !matches!(m.source, heronite_mods::ModSource::Thunderstore { .. })
+        {
+            let (id, name, folder) = (id.clone(), name.clone(), m.install_folder.clone());
+            panel =
+                panel.child(item("install-folder", Icon::FolderOpen, tr!("Install folder")).on_click(
+                    cx.listener(move |this, _, window, cx| this.edit_zip_folder(id.clone(), &name, folder.as_deref(), window, cx)),
+                ));
+        }
         panel = panel.child({
             let id = id.clone();
             item("rename", Icon::Edit, tr!("Rename"))

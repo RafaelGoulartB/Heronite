@@ -85,5 +85,7 @@
   "{path} is no longer there: add the mod once more": "{path} ya no está: añade el mod otra vez",
   "Install 7-Zip to install mods": "Instala 7-Zip para instalar mods",
   "Install the 7zip package (p7zip on some distributions) with your package manager.": "Instala el paquete 7zip (p7zip en algunas distribuciones) con tu gestor de paquetes.",
-  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "La mayoría de los archivos de Nexus Mods son .7z o .rar, y este equipo no tiene ningún programa que abra archivos {kinds}: los mods se descargarían y luego fallaría su instalación. Instala 7-Zip y pulsa Buscar de nuevo."
+  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "La mayoría de los archivos de Nexus Mods son .7z o .rar, y este equipo no tiene ningún programa que abra archivos {kinds}: los mods se descargarían y luego fallaría su instalación. Instala 7-Zip y pulsa Buscar de nuevo.",
+  "Choose a folder inside the game folder.": "Elige una carpeta dentro de la carpeta del juego.",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "Este mod tiene su propia estructura de instalación. Usa la carpeta de instalación predeterminada para este archivo."
 }

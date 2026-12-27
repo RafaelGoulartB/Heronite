@@ -4,8 +4,8 @@ use heronite_i18n::tr;
 
 use super::{format, Confirm, ModsPanel, View};
 use crate::theme;
-use crate::ui::controls::{button, button_sm, caption, ButtonKind};
-use crate::ui::fields::{input_box, labeled, panel};
+use crate::ui::controls::{button, button_sm, button_sm_enabled, caption, ButtonKind};
+use crate::ui::fields::{self, input_box, input_box_with, labeled, panel};
 
 impl ModsPanel {
     pub(super) fn render_game(&mut self, v: &View, _window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -37,11 +37,40 @@ impl ModsPanel {
                     .child(found(&self.links.store_name, store_linked)),
             );
 
-        let default_root =
-            if v.g.info.profile.mod_root.is_empty() { tr!("the game folder").to_string() } else { v.g.info.profile.mod_root.clone() };
-        let place = panel().gap(px(5.)).child(labeled(tr!("Mods go into"), input_box(&self.links.root, false))).child(note(
-            tr!("A folder inside the game's folder. Empty uses the usual one for this game: {folder}.", folder = default_root).into(),
-        ));
+        let default_root = v.g.info.known.map(|game| game.mod_root).filter(|root| !root.is_empty()).unwrap_or(tr!("the game folder"));
+        let browse = button_sm_enabled("mods-game-root-browse", ButtonKind::Glass, tr!("Browse"), v.g.info.game_dir.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.browse_game_mod_root(window, cx)));
+        let place = panel()
+            .gap(px(5.))
+            .child(labeled(tr!("Mods go into"), input_box_with(&self.links.root, browse.into_any_element())))
+            .child(note(
+                tr!("A folder inside the game's folder. Empty uses the usual one for this game: {folder}.", folder = default_root).into(),
+            ));
+        let path = v.g.list.links.game_dir.clone().or_else(|| v.g.info.game_dir.as_ref().map(|p| p.display().to_string()));
+        let game_dir = panel()
+            .gap(px(5.))
+            .child(labeled(
+                tr!("Installation Folder"),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().truncate().text_sm().child(path.unwrap_or_else(|| tr!("Automatic").to_string())))
+                    .child(
+                        button_sm_enabled("mods-game-folder-browse", ButtonKind::Glass, tr!("Browse"), !self.running)
+                            .on_click(cx.listener(|this, _, window, cx| this.choose_game_dir(window, cx))),
+                    )
+                    .children(v.g.list.links.game_dir.is_some().then(|| {
+                        button_sm_enabled("mods-game-folder-reset", ButtonKind::Ghost, tr!("Use default"), !self.running).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                if !this.running {
+                                    this.service.update(cx, |s, cx| s.set_game_dir(&this.key, None, cx));
+                                }
+                            }),
+                        )
+                    })),
+            ))
+            .child(note(tr!("The game folder where Heronite applies mods.").into()));
 
         let dir = self.store_dir(cx);
         let open_dir = dir.clone();
@@ -124,10 +153,22 @@ impl ModsPanel {
             .child(caption(tr!("Where the game is on the mod sites")))
             .child(sites)
             .child(caption(tr!("Where mods go")))
+            .child(game_dir)
             .child(place)
             .child(caption(tr!("Storage")))
             .child(storage)
             .child(caption(tr!("Start over")))
             .child(danger)
+    }
+
+    fn choose_game_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.running {
+            return;
+        }
+        fields::choose_path(window, cx, true, tr!("Installation Folder"), |this, dir, _, cx| {
+            if !this.running && std::path::Path::new(&dir).is_absolute() && std::path::Path::new(&dir).is_dir() {
+                this.service.update(cx, |s, cx| s.set_game_dir(&this.key, Some(dir), cx));
+            }
+        });
     }
 }

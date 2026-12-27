@@ -25,6 +25,19 @@ pub(crate) use scan::scan;
 pub use scan::{exe_dirs, is_proxy_dll, proxy_dlls, PROXY_DLLS};
 pub use stage::{find_fomod, stage, sweep, Source, Staged};
 
+/// Normalizes a user-selected game-relative directory. `.` selects the game folder itself.
+pub fn normalize_install_folder(path: &str) -> Result<String, String> {
+    let invalid = || tr!("Choose a folder inside the game folder.").to_string();
+    if path.starts_with(['/', '\\']) || path.contains([':', '*', '?', '"', '<', '>', '|']) || path.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    let parts = components(path).map_err(|_| invalid())?;
+    if parts.iter().any(|part| part.ends_with(['.', ' '])) {
+        return Err(invalid());
+    }
+    Ok(if parts.is_empty() { ".".into() } else { parts.join("/") })
+}
+
 /// The installed mod's files do not line up with the game: none of its
 /// top-level names is a folder or file of the game folder, the first folder
 /// of the game's mod folder, a marker of the game's tree, `BepInEx` or a
@@ -85,6 +98,7 @@ pub fn commit(
     replace: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
+    entry.install_folder = entry.install_folder.as_deref().map(normalize_install_folder).transpose()?;
     let id = pick_id(list, &entry, replace);
     let mods_dir = ctx.dirs.mods_dir();
     let partial = mods_dir.join(format!("{id}.partial"));
@@ -249,7 +263,11 @@ pub fn entry_looks_misplaced(entry: &ModEntry, dirs: &GameDirs, game_dir: &Path,
         // directories the game may only create once the mod is loaded.
         return false;
     }
-    looks_misplaced(&dirs.mod_dir(&entry.id), game_dir, profile)
+    let mut profile = profile.clone();
+    if let Some(folder) = entry.install_folder.as_ref().filter(|_| entry.fomod.is_none()) {
+        profile.mod_root.clone_from(folder);
+    }
+    looks_misplaced(&dirs.mod_dir(&entry.id), game_dir, &profile)
 }
 
 fn build(
@@ -263,7 +281,10 @@ fn build(
 ) -> Result<(), String> {
     let (src_root, rules, mode) = match plan {
         Plan::Auto => {
-            let rules = layout::auto(&staged.root, ctx.profile, ctx.game_dir, &entry.source);
+            let rules = match entry.install_folder.as_deref() {
+                Some(folder) => layout::custom(&staged.root, ctx.profile, ctx.game_dir, folder),
+                None => layout::auto(&staged.root, ctx.profile, ctx.game_dir, &entry.source),
+            };
             (staged.root.as_path(), rules, if staged.owned { Transfer::Move } else { Transfer::Copy })
         }
         Plan::Rules(rules) => {
@@ -396,6 +417,15 @@ mod tests {
 
     const SKYRIM: &str = "489830";
     static NO: AtomicBool = AtomicBool::new(false);
+
+    #[test]
+    fn install_folders_are_relative_to_the_game() {
+        assert_eq!(normalize_install_folder("reframework\\autorun/").unwrap(), "reframework/autorun");
+        assert_eq!(normalize_install_folder(".").unwrap(), ".");
+        for path in ["/tmp", "../mods", "mods/../other", "C:\\Game", "\\\\server\\Game", "mods/.. /other"] {
+            assert!(normalize_install_folder(path).is_err(), "accepted {path}");
+        }
+    }
 
     #[test]
     fn fluffy_bundle_choices_previews_and_presets_survive_reinstallation() {

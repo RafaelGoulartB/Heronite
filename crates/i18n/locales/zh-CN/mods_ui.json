@@ -177,5 +177,7 @@
   "{n} mod": "{n} 个模组",
   "{n} mods": "{n} 个模组",
   "{n} results": "{n} 个结果",
-  "{total} · {on} on": "{total} · {on} 个启用"
+  "{total} · {on} on": "{total} · {on} 个启用",
+  "A folder inside the game folder. Blank uses the default.": "游戏文件夹内的文件夹。留空则使用默认文件夹。",
+  "The game folder where Heronite applies mods.": "Heronite 应用模组的游戏文件夹。"
 }

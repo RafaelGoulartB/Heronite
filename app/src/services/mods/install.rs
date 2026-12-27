@@ -21,6 +21,12 @@ struct Build {
     replace: Option<String>,
     /// Options of an earlier run of the FOMOD installer.
     previous: Option<FomodChoices>,
+    folder: FolderChoice,
+}
+
+pub(super) enum FolderChoice {
+    Keep,
+    Set(Option<String>),
 }
 
 fn cancelled() -> String {
@@ -40,7 +46,7 @@ struct Built {
 
 /// Unpacks `path` (a folder is used where it is), asks the installer's questions if it has any, and builds the mod.
 fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, String> {
-    let Build { mut entry, mut replace, previous } = build;
+    let Build { mut entry, mut replace, previous, folder } = build;
     let _turn = env.install_turn().ok_or_else(cancelled)?;
     env.stage(JobStage::Extracting);
     let dirs = env.root.game(&env.key);
@@ -48,7 +54,7 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     if replace.as_deref().is_some_and(|id| list.get(id).is_none()) {
         return Err(tr!("{name} was removed before the reinstall could start", name = entry.name.clone()));
     }
-    let found = facts::resolve(&env.paths, &env.game);
+    let found = facts::resolve(&env.paths, &env.game, &list.links);
     let game_dir = found.dir.clone().ok_or_else(|| no_game_folder(&env.game.title))?;
     let known = games::find(env.game.steam_app_id.as_deref(), &env.game.title);
     let profile = Profile::of(&list.links, known);
@@ -65,10 +71,17 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     if replace.is_some() {
         super::edit::refuse_while_mounted(&env.root, Some(&game_dir))?;
     }
+    let custom_requested = matches!(&folder, FolderChoice::Set(Some(_)));
+    entry.install_folder = match folder {
+        FolderChoice::Keep => replace.as_deref().and_then(|id| list.get(id)).and_then(|old| old.install_folder.clone()),
+        FolderChoice::Set(path) => path,
+    };
     let source = if path.is_dir() { Source::Folder(path.to_path_buf()) } else { Source::Archive(path.to_path_buf()) };
     let staged = install::stage(&dirs, &source, &env.cancel)?;
+    let unsupported_folder = || tr!("This mod has its own installer layout. Use the default install folder for this archive.").to_string();
 
     let plan = match staged.fomod.as_deref() {
+        Some(_) if custom_requested => return Err(unsupported_folder()),
         Some(root) => {
             let mod_dirs = fluffy::enabled_layers(&list)
                 .iter()
@@ -93,6 +106,9 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
             {
                 let parts = fluffy::discover(&staged.root, &entry.name)
                     .map_err(|error| tr!("Could not read the Fluffy package: {error}", error = error))?;
+                if custom_requested && parts.iter().any(fluffy::SourcePart::has_package_layout) {
+                    return Err(unsupported_folder());
+                }
                 if parts.is_empty() {
                     Plan::Auto
                 } else {
@@ -247,7 +263,7 @@ fn install_nexus(env: &JobEnv, req: NexusRequest) -> Result<Outcome, String> {
         archive: path.file_name().map(|n| n.to_string_lossy().into_owned()),
         ..Default::default()
     };
-    let built = install_archive(env, &path, Build { entry, replace: req.replace, previous: None })?;
+    let built = install_archive(env, &path, Build { entry, replace: req.replace, previous: None, folder: FolderChoice::Keep })?;
     Ok(Outcome::Installed { name: built.entry.name, updated: req.updating, dependencies: 0, misplaced: built.misplaced })
 }
 
@@ -296,7 +312,8 @@ fn install_thunderstore(env: &JobEnv, req: ThunderstoreRequest) -> Result<Outcom
             depends_on: planned.version.dependencies.iter().map(|d| format!("{}-{}", d.namespace, d.name)).collect(),
             ..Default::default()
         };
-        let built = install_archive(env, &path, Build { entry, replace: planned.replaces.clone(), previous: None })?;
+        let built =
+            install_archive(env, &path, Build { entry, replace: planned.replaces.clone(), previous: None, folder: FolderChoice::Keep })?;
         if !planned.is_dependency {
             installed = Some((built.entry.name, built.misplaced));
         }
@@ -311,7 +328,7 @@ fn readable(name: &str) -> String {
 }
 
 impl ModsService {
-    pub(super) fn start_path_install(&mut self, game_key: &str, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn start_path_install(&mut self, game_key: &str, path: PathBuf, folder: FolderChoice, cx: &mut Context<Self>) {
         let path = std::path::absolute(&path).unwrap_or(path);
         let name = name_of_file(&path);
         let entry = ModEntry {
@@ -322,7 +339,7 @@ impl ModsService {
             ..Default::default()
         };
         self.start_job(game_key, name, cx, move |env| {
-            let built = install_archive(env, &path, Build { entry, replace: None, previous: None })?;
+            let built = install_archive(env, &path, Build { entry, replace: None, previous: None, folder })?;
             Ok(Outcome::Installed { name: built.entry.name, updated: false, dependencies: 0, misplaced: built.misplaced })
         });
     }
@@ -414,12 +431,12 @@ impl ModsService {
         let key = game_key.to_string();
         self.unless_mounted(game_key, cx, move |s, cx| {
             for id in ids {
-                s.reinstall_now(&key, &id, cx);
+                s.reinstall_now(&key, &id, FolderChoice::Keep, cx);
             }
         });
     }
 
-    fn reinstall_now(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
+    pub(super) fn reinstall_now(&mut self, game_key: &str, mod_id: &str, folder: FolderChoice, cx: &mut Context<Self>) {
         let Some(entry) = self.games.get(game_key).and_then(|g| g.list.get(mod_id)).cloned() else { return };
         let Some(archive) = entry.archive.clone() else {
             self.notice(
@@ -440,7 +457,7 @@ impl ModsService {
             if !path.exists() {
                 return Err(tr!("{path} is no longer there: add the mod once more", path = path.display()));
             }
-            let built = install_archive(env, &path, Build { entry, replace, previous })?;
+            let built = install_archive(env, &path, Build { entry, replace, previous, folder })?;
             Ok(Outcome::Installed { name: built.entry.name, updated: false, dependencies: 0, misplaced: built.misplaced })
         });
     }
@@ -452,8 +469,11 @@ impl ModsService {
 
 #[cfg(test)]
 mod tests {
-    use super::file_state;
+    use super::{facts, file_state, install_archive, Build, FolderChoice, JobEnv};
+    use heronite_data::sideload::{self, SideloadPlatform, SideloadSpec};
+    use heronite_data::DataPaths;
     use heronite_mods::fomod::FileState;
+    use heronite_mods::{store, ModEntry, ModsRoot};
 
     #[test]
     fn installer_conditions_see_the_game_and_the_enabled_mods_whatever_the_case() {
@@ -469,5 +489,95 @@ mod tests {
         assert_eq!(state("skse\\plugins\\Engine.dll"), FileState::Active);
         assert_eq!(state("Update.esm"), FileState::Missing);
         assert_eq!(state(""), FileState::Missing);
+    }
+
+    #[test]
+    fn a_zip_install_folder_survives_reinstall_and_replacement_until_cleared() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(temp.path());
+        let game_dir = temp.path().join("chosen-game");
+        std::fs::create_dir(&game_dir).unwrap();
+        sideload::save_game(
+            &paths,
+            &SideloadSpec {
+                app_name: "test".into(),
+                title: "Test Game".into(),
+                executable: temp.path().join("missing").join("game").display().to_string(),
+                platform: SideloadPlatform::Linux,
+                art_cover: String::new(),
+                art_square: String::new(),
+                browser_url: String::new(),
+                custom_user_agent: String::new(),
+                launch_full_screen: false,
+                run_as: None,
+                install: false,
+                install_folder: String::new(),
+                command: String::new(),
+            },
+        )
+        .unwrap();
+        let key = "sideload_test";
+        let game = facts::find_game(&paths, key).unwrap();
+        let root = ModsRoot::default_for(&paths);
+        let dirs = root.game(key);
+        let mut list = store::load_or_new(&root, key, "Test Game");
+        list.links.game_dir = Some(game_dir.display().to_string());
+        list.links.mod_root = Some("DefaultMods".into());
+        store::save(&dirs, &list).unwrap();
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let env = JobEnv {
+            id: 1,
+            key: key.into(),
+            tx,
+            cancel: Default::default(),
+            shared: std::sync::Arc::new(super::super::edit::GameShared::new()),
+            root,
+            paths,
+            game: game.into(),
+            account: None,
+        };
+        let source = temp.path().join("payload");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("example.lua"), b"example").unwrap();
+        let zip = temp.path().join("Example.zip");
+        let source = if heronite_installer::exec::which_any(&["zip"]).is_some()
+            && heronite_installer::exec::which_any(&["unzip", "7z", "7za", "7zz", "bsdtar"]).is_some()
+        {
+            assert!(std::process::Command::new("zip")
+                .args(["-q"])
+                .arg(&zip)
+                .arg("example.lua")
+                .current_dir(&source)
+                .status()
+                .unwrap()
+                .success());
+            zip
+        } else {
+            source
+        };
+        let install = |id: &str, replace: Option<&str>, folder| {
+            install_archive(
+                &env,
+                &source,
+                Build {
+                    entry: ModEntry { id: id.into(), name: "Example".into(), ..Default::default() },
+                    replace: replace.map(str::to_owned),
+                    previous: None,
+                    folder,
+                },
+            )
+            .map(|built| built.entry)
+        };
+        let custom = FolderChoice::Set(Some("Custom/Scripts".into()));
+        install("example-v1", None, custom).unwrap();
+        assert!(dirs.mod_dir("example-v1").join("Custom/Scripts/example.lua").is_file());
+        install("example-v1", Some("example-v1"), FolderChoice::Keep).unwrap();
+        assert!(dirs.mod_dir("example-v1").join("Custom/Scripts/example.lua").is_file());
+        install("example-v2", Some("example-v1"), FolderChoice::Keep).unwrap();
+        assert!(dirs.mod_dir("example-v2").join("Custom/Scripts/example.lua").is_file());
+        assert_eq!(store::load(&dirs).get("example-v2").unwrap().install_folder.as_deref(), Some("Custom/Scripts"));
+        install("example-v2", Some("example-v2"), FolderChoice::Set(None)).unwrap();
+        assert!(dirs.mod_dir("example-v2").join("DefaultMods/example.lua").is_file());
+        assert!(!dirs.mod_dir("example-v2").join("Custom").exists());
     }
 }

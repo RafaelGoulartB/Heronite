@@ -329,7 +329,12 @@ impl ModsService {
 
     /// An archive or a folder the user picked or dropped.
     pub fn install_path(&mut self, game_key: &str, path: PathBuf, cx: &mut Context<Self>) {
-        self.start_path_install(game_key, path, cx);
+        self.start_path_install(game_key, path, install::FolderChoice::Keep, cx);
+    }
+
+    pub(crate) fn install_zip(&mut self, game_key: &str, path: PathBuf, folder: Option<String>, cx: &mut Context<Self>) {
+        let folder = if folder.is_some() { install::FolderChoice::Set(folder) } else { install::FolderChoice::Keep };
+        self.start_path_install(game_key, path, folder, cx);
     }
 
     /// A Nexus mod from the Browse tab (premium accounts: the main file, or `file_id`).
@@ -392,6 +397,11 @@ impl ModsService {
     /// Installs the mod again from its kept archive (FOMOD: the wizard opens with the previous choices).
     pub fn reinstall(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
         self.start_reinstall(game_key, mod_id, cx);
+    }
+
+    pub(crate) fn reinstall_in(&mut self, game_key: &str, id: String, folder: Option<String>, cx: &mut Context<Self>) {
+        let key = game_key.to_string();
+        self.unless_mounted(game_key, cx, move |s, cx| s.reinstall_now(&key, &id, install::FolderChoice::Set(folder), cx));
     }
 
     /// Downloads and installs the newer version in place of the mod.

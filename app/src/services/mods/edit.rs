@@ -395,6 +395,7 @@ impl ModsService {
             game_key,
             false,
             |l| {
+                let links = GameLinks { game_dir: l.links.game_dir.clone(), ..links };
                 let changed = l.links != links;
                 l.links = links;
                 changed
@@ -410,6 +411,42 @@ impl ModsService {
             game.info.profile = Profile::of(&new, game.info.known);
         }
         self.find_links(game_key, false, cx);
+    }
+
+    pub(crate) fn set_game_dir(&mut self, game_key: &str, dir: Option<String>, cx: &mut Context<Self>) {
+        let key = game_key.to_string();
+        self.unless_mounted(game_key, cx, move |service, cx| {
+            let Some(source) = service.sources.get(&key).cloned() else { return };
+            let expected = dir.clone();
+            let changed = service.edit_list(
+                &key,
+                false,
+                |list| {
+                    let changed = list.links.game_dir != dir;
+                    list.links.game_dir = dir;
+                    changed
+                },
+                cx,
+            );
+            if !changed {
+                return;
+            }
+            let links = service.games[&key].list.links.clone();
+            let paths = service.data_paths.clone();
+            cx.spawn(async move |this, cx| {
+                let facts = cx.background_spawn(async move { super::facts::resolve(&paths, &source, &links) }).await;
+                this.update(cx, |service, cx| {
+                    let Some(game) = service.games.get_mut(&key).filter(|game| game.list.links.game_dir == expected) else { return };
+                    game.info.game_dir = facts.dir;
+                    game.info.prefix = facts.prefix;
+                    game.info.native = facts.native;
+                    service.recheck(&key, cx);
+                    cx.emit(ModsEvent::Changed { game_key: key });
+                })
+                .ok();
+            })
+            .detach();
+        });
     }
 
     pub(super) fn empty_overwrite(&mut self, game_key: &str, cx: &mut Context<Self>) {

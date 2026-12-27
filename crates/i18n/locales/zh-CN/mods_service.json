@@ -85,5 +85,7 @@
   "{path} is no longer there: add the mod once more": "{path} 已不存在：请再次添加该模组",
   "Install 7-Zip to install mods": "安装 7-Zip 以安装模组",
   "Install the 7zip package (p7zip on some distributions) with your package manager.": "请用包管理器安装 7zip 包（某些发行版中名为 p7zip）。",
-  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "Nexus Mods 的大多数文件是 .7z 或 .rar 压缩包，而本机没有能打开 {kinds} 文件的程序：模组会下载成功但无法安装。请安装 7-Zip，然后再次点击“查找”。"
+  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "Nexus Mods 的大多数文件是 .7z 或 .rar 压缩包，而本机没有能打开 {kinds} 文件的程序：模组会下载成功但无法安装。请安装 7-Zip，然后再次点击“查找”。",
+  "Choose a folder inside the game folder.": "请选择游戏文件夹内的文件夹。",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "此模组有自己的安装目录结构。请为此压缩包使用默认安装文件夹。"
 }

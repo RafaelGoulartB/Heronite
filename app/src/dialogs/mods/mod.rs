@@ -4,6 +4,7 @@ mod debug;
 mod fixture;
 mod format;
 mod game_tab;
+mod placement;
 mod render_browse;
 mod render_conflicts;
 mod render_fluffy;
@@ -158,6 +159,7 @@ pub struct ModsPanel {
     loadout_name: Entity<InputState>,
     browse: browse::Browse,
     links: game_tab::LinksForm,
+    placement: Option<placement::Placement>,
     fixture: Option<fixture::Fixture>,
 }
 
@@ -217,6 +219,7 @@ impl ModsPanel {
             loadout_name,
             browse,
             links,
+            placement: None,
             fixture,
         };
         this.sync_links_form(window, cx);
@@ -236,7 +239,8 @@ impl ModsPanel {
 
     /// Esc closes what is open inside the drawer first. True when it did.
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        let used = self.fluffy_screenshot.take().is_some()
+        let used = self.placement.take().is_some()
+            || self.fluffy_screenshot.take().is_some()
             || std::mem::take(&mut self.advanced_order)
             || self.menu.take().is_some()
             || self.rename.take().is_some()
@@ -285,6 +289,7 @@ impl ModsPanel {
         self.tab = tab;
         self.menu = None;
         self.confirm = None;
+        self.placement = None;
         self.fluffy_screenshot = None;
         self.advanced_order = false;
         if tab == Tab::Browse {
@@ -363,7 +368,13 @@ impl ModsPanel {
             .min_h(px((vh - 320.).max(200.)))
             .rounded(px(theme::r_card()))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::accent_wash()).border_1().border_color(theme::accent_wash_border()))
-            .on_drop::<ExternalPaths>(cx.listener(|this, paths: &ExternalPaths, _, cx| this.install_paths(paths.paths().to_vec(), cx)))
+            .on_drop::<ExternalPaths>(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                if let [path] = paths.paths() {
+                    this.add_picked_mod(path.clone(), window, cx);
+                } else {
+                    this.install_paths(paths.paths().to_vec(), cx);
+                }
+            }))
             .child(body);
 
         let footer = (self.tab == Tab::Installed).then(|| self.render_footer(view.as_ref(), cx).into_any_element());
@@ -377,7 +388,8 @@ impl ModsPanel {
             (Some(header.into_any_element()), body.into_any_element(), footer)
         };
         let overlay = self
-            .fluffy_screenshot_dialog(window, cx)
+            .placement_dialog(window, cx)
+            .or_else(|| self.fluffy_screenshot_dialog(window, cx))
             .or_else(|| view.as_ref().and_then(|v| self.advanced_order_dialog(v, window, cx)))
             .or_else(|| view.as_ref().and_then(|v| self.render_row_menu(v, cx)));
         Parts { header, body, footer, overlay }

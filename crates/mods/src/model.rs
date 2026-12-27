@@ -174,6 +174,9 @@ pub struct GameLinks {
     /// Folder (relative to the game folder) loose mod files go to, overriding
     /// the known-games table (`Data`, `BepInEx/plugins`, `Mods`).
     pub mod_root: Option<String>,
+    /// Manually selected game installation directory for mod deployment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -195,6 +198,9 @@ pub struct ModEntry {
     pub size: u64,
     /// Archive kept in `downloads/` (file name), for reinstalling.
     pub archive: Option<String>,
+    /// Game-relative destination for this mod's generic payload.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install_folder: Option<String>,
     /// Display name of this particular download on the mod page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_title: Option<String>,

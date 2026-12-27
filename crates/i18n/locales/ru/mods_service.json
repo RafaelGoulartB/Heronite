@@ -85,5 +85,7 @@
   "{path} is no longer there: add the mod once more": "Путь {path} больше не существует — добавьте мод заново",
   "Install 7-Zip to install mods": "Установите 7-Zip для распаковки модов",
   "Install the 7zip package (p7zip on some distributions) with your package manager.": "Установите пакет 7zip (или p7zip в некоторых дистрибутивах) через менеджер пакетов.",
-  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "Большинство модов на Nexus Mods упакованы в .7z или .rar, но в системе нет архиватора для {kinds}. Установите 7-Zip и нажмите «Проверить снова»."
+  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "Большинство модов на Nexus Mods упакованы в .7z или .rar, но в системе нет архиватора для {kinds}. Установите 7-Zip и нажмите «Проверить снова».",
+  "Choose a folder inside the game folder.": "Выберите папку внутри папки игры.",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "У этого мода своя структура установки. Используйте для этого архива папку установки по умолчанию."
 }

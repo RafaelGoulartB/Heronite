@@ -369,7 +369,8 @@ impl Profile {
             (None, Kind::BepInEx) => "BepInEx/plugins",
             _ => "",
         };
-        let mod_root = links.mod_root.as_deref().unwrap_or(default_root).trim_matches('/').to_string();
+        let mod_root = links.mod_root.as_deref().unwrap_or(default_root).trim_matches('/');
+        let mod_root = if mod_root == "." { String::new() } else { mod_root.to_string() };
         Profile {
             kind,
             mod_root,

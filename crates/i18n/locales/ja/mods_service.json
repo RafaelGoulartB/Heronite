@@ -85,5 +85,7 @@
   "Install 7-Zip to install mods": "MODをインストールするには7-Zipをインストールしてください",
   "Install the 7zip package (p7zip on some distributions) with your package manager.": "パッケージマネージャーで7zipパッケージ(一部の配布環境ではp7zip)をインストールしてください。",
   "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "Nexus Modsのファイルはほとんどが.7zまたは.rarのアーカイブですが、このコンピュータには{kinds}ファイルを開くプログラムがありません。この場合、MODはダウンロードされたあとインストールに失敗します。7-Zipをインストールしてから、「再確認」を押してください。",
-  "account plan|Free": "無料"
+  "account plan|Free": "無料",
+  "Choose a folder inside the game folder.": "ゲームフォルダー内のフォルダーを選択してください。",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "このModには独自のインストール構成があります。このアーカイブには既定のインストール先を使用してください。"
 }

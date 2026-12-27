@@ -177,5 +177,7 @@
   "{n} mod": "{n} Mod",
   "{n} mods": "{n} Mods",
   "{n} results": "{n} Ergebnisse",
-  "{total} · {on} on": "{total} · {on} an"
+  "{total} · {on} on": "{total} · {on} an",
+  "A folder inside the game folder. Blank uses the default.": "Ein Ordner im Spielordner. Ein leeres Feld verwendet den Standardordner.",
+  "The game folder where Heronite applies mods.": "Der Spielordner, in dem Heronite Mods anwendet."
 }

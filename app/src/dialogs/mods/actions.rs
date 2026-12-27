@@ -22,7 +22,7 @@ impl ModsPanel {
     /// "Add from file…" (`folder` = false: archives) and "Add a folder…".
     pub(super) fn choose_mod(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = if folder { tr!("Add a folder as a mod") } else { tr!("Add a mod from a file") };
-        fields::choose_path(window, cx, folder, prompt, |this, path, _, cx| this.install_paths(vec![PathBuf::from(path)], cx));
+        fields::choose_path(window, cx, folder, prompt, |this, path, window, cx| this.add_picked_mod(PathBuf::from(path), window, cx));
     }
 
     /// Opens a folder of ours in the file manager, creating it first.

@@ -5,6 +5,7 @@ use heronite_i18n::tr;
 use heronite_launch::native::{effective_platform, Platform};
 use heronite_launch::settings::{load_game_settings, GlobalSettings};
 use heronite_launch::SystemProbe;
+use heronite_mods::GameLinks;
 
 use crate::services::game_folders::{game_folders, steam_locator, FolderKind};
 
@@ -17,9 +18,19 @@ pub(super) struct Facts {
     pub native: bool,
 }
 
-pub(super) fn resolve(paths: &DataPaths, game: &CollectionGame) -> Facts {
+pub(super) fn game_dir(paths: &DataPaths, game: &CollectionGame, links: &GameLinks) -> Option<PathBuf> {
+    match links.game_dir.as_deref() {
+        Some(dir) => {
+            let dir = PathBuf::from(dir);
+            (dir.is_absolute() && dir.is_dir()).then_some(dir)
+        }
+        None => game_folders(paths, game).into_iter().find(|(kind, _)| *kind == FolderKind::Install).map(|(_, dir)| dir),
+    }
+}
+
+pub(super) fn resolve(paths: &DataPaths, game: &CollectionGame, links: &GameLinks) -> Facts {
     let through_steam = game.launch_kind.as_deref() == Some("steam-uri");
-    let dir = game_folders(paths, game).into_iter().find(|(kind, _)| *kind == FolderKind::Install).map(|(_, dir)| dir);
+    let dir = game_dir(paths, game, links);
     // Windows: no prefix, and every PC game is a Windows game.
     if cfg!(windows) {
         return Facts { dir, prefix: None, through_steam, native: false };
