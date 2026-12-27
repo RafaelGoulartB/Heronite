@@ -2335,6 +2335,14 @@
       "{n} gry ma własny MangoHud i go zachowuje: {names}."
     ]
   },
+  "{n} game rated": {
+    "{n} games rated": [
+      "{n} gra oceniona",
+      "{n} gry ocenione",
+      "{n} gier ocenionych",
+      "{n} gry ocenionej"
+    ]
+  },
   "{n} game rated {rating}": {
     "{n} games rated {rating}": [
       "{n} gra oceniona na {rating}",

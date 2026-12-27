@@ -1,0 +1,18 @@
+{
+  "Asks ProtonDB about the game you select, or your whole library when enabled below.": "Pobiera z ProtonDB ocenę wybranej gry. Jeśli włączysz poniższą opcję, pobierze oceny dla całej biblioteki.",
+  "Checking your library…": "Sprawdzanie biblioteki…",
+  "Could not reach ProtonDB. Remaining games will be fetched later.": "Nie udało się połączyć z ProtonDB. Oceny pozostałych gier zostaną pobrane później.",
+  "Download ratings for the whole library": "Pobierz oceny dla całej biblioteki",
+  "Downloading ratings… {done} of {total}": "Pobieranie ocen… {done} z {total}",
+  "Group by ProtonDB": "Grupuj według oceny w ProtonDB",
+  "Lets you filter, sort, group and build smart categories by ProtonDB rating. Ratings are fetched gradually in the background and cached for a week.": "Pozwala filtrować, sortować i grupować gry oraz tworzyć kategorie inteligentne na podstawie oceny w ProtonDB. Oceny są stopniowo pobierane w tle i przechowywane w pamięci podręcznej przez tydzień.",
+  "No ProtonDB rating": "Brak oceny w ProtonDB",
+  "No rating": "Brak oceny",
+  "Pending": "Oczekuje",
+  "ProtonDB": "ProtonDB",
+  "ProtonDB was busy. Remaining games will be fetched later.": "Serwis ProtonDB był przeciążony. Oceny pozostałych gier zostaną pobrane później.",
+  "Sort by ProtonDB": "Sortuj według oceny w ProtonDB",
+  "{n} game rated": "{n} gra oceniona",
+  "{n} games rated": "{n} gier ocenionych",
+  "{rated} rated · {checked} checked": "Oceniono: {rated} · Sprawdzono: {checked}"
+}

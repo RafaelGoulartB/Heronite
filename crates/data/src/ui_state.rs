@@ -31,6 +31,7 @@ pub struct UiState {
     pub smart_groups: BTreeSet<String>,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
+    pub protondb: Vec<String>,
     /// The extensions' filters that are on (`[[contributes.filters]]`):
     /// the value picked of each (`"true"` for a switch), by
     /// `ext:<extension id>.<filter id>`.
@@ -414,6 +415,7 @@ impl Default for UiState {
             smart_groups: BTreeSet::new(),
             systems: Vec::new(),
             emulators: Vec::new(),
+            protondb: Vec::new(),
             ext_filters: BTreeMap::new(),
             ext_sort: None,
             ext_sort_before_listed: None,
@@ -681,7 +683,7 @@ impl UiState {
             let obj = doc.as_object_mut().expect("object");
             // Not written when no group is picked (see `ViewFilters::to_value`):
             // the groups picked before would come back on the next start.
-            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY] {
+            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, PROTONDB_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY] {
                 if !known.contains_key(key) {
                     obj.remove(key);
                 }
@@ -939,6 +941,10 @@ impl UiState {
         toggle_name(&mut self.emulators, name);
     }
 
+    pub fn toggle_protondb(&mut self, value: &str) {
+        toggle_name(&mut self.protondb, value);
+    }
+
     /// Everything a view stores: the filters, the sort, the grouping and
     /// "Show hidden games".
     pub fn view_filters(&self) -> ViewFilters {
@@ -955,6 +961,7 @@ impl UiState {
             smart_groups: self.smart_groups.clone(),
             systems: self.systems.clone(),
             emulators: self.emulators.clone(),
+            protondb: self.protondb.clone(),
             ext_filters: self.ext_filters.clone(),
             ext_sort: self.ext_sort.clone(),
             group_by: Some(self.group_by),
@@ -977,6 +984,7 @@ impl UiState {
         self.smart_groups = view.smart_groups.clone();
         self.systems = view.systems.clone();
         self.emulators = view.emulators.clone();
+        self.protondb = view.protondb.clone();
         self.ext_filters = view.ext_filters.clone();
         self.ext_sort = view.ext_sort.clone();
         self.ext_sort_before_listed = None;
@@ -1002,6 +1010,7 @@ impl UiState {
             && self.ext_sort == view.ext_sort
             && same_names(&self.systems, &view.systems)
             && same_names(&self.emulators, &view.emulators)
+            && same_names(&self.protondb, &view.protondb)
             && self.facet_filters.same_as(&view.facet_filters)
             && view.group_by.is_none_or(|by| by == self.group_by)
             && view.show_hidden.is_none_or(|on| on == self.show_hidden)
@@ -1009,8 +1018,8 @@ impl UiState {
 
     /// Filters that hide games (install, "Only" switches, categories,
     /// statuses, smart groups and the extensions' collections, systems,
-    /// emulators, facet values and the extensions' filters), counted one per
-    /// value.
+    /// emulators, ProtonDB ratings, facet values and the extensions' filters),
+    /// counted one per value.
     pub fn active_filters(&self) -> usize {
         usize::from(self.install_filter != InstallFilter::All)
             + usize::from(self.only.favourites)
@@ -1022,6 +1031,7 @@ impl UiState {
             + self.smart_groups.len()
             + self.systems.len()
             + self.emulators.len()
+            + self.protondb.len()
             + self.facet_filters.len()
             + self.ext_filters.len()
     }
@@ -1038,6 +1048,7 @@ impl UiState {
         self.smart_groups.clear();
         self.systems.clear();
         self.emulators.clear();
+        self.protondb.clear();
         self.ext_filters.clear();
     }
 }
@@ -1057,6 +1068,7 @@ pub struct ViewFilters {
     pub smart_groups: BTreeSet<String>,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
+    pub protondb: Vec<String>,
     pub ext_filters: BTreeMap<String, String>,
     pub ext_sort: Option<String>,
     /// `None`: the view leaves it as it is.
@@ -1118,6 +1130,7 @@ impl ViewFilters {
         };
         v.systems = picked(SYSTEMS_KEY);
         v.emulators = picked(EMULATORS_KEY);
+        v.protondb = picked(PROTONDB_KEY);
         if let Some(obj) = value.get(EXT_FILTERS_KEY).and_then(Value::as_object) {
             v.ext_filters = obj
                 .iter()
@@ -1165,6 +1178,9 @@ impl ViewFilters {
         if !self.emulators.is_empty() {
             doc[EMULATORS_KEY] = json!(self.emulators);
         }
+        if !self.protondb.is_empty() {
+            doc[PROTONDB_KEY] = json!(self.protondb);
+        }
         if !self.ext_filters.is_empty() {
             doc[EXT_FILTERS_KEY] = json!(self.ext_filters);
         }
@@ -1178,6 +1194,7 @@ impl ViewFilters {
 const SMART_GROUPS_KEY: &str = "smartGroups";
 const SYSTEMS_KEY: &str = "systems";
 const EMULATORS_KEY: &str = "emulators";
+const PROTONDB_KEY: &str = "protonDb";
 const EXT_FILTERS_KEY: &str = "extFilters";
 const EXT_SORT_KEY: &str = "extSort";
 const EXT_SORT_BEFORE_LISTED_KEY: &str = "extSortBeforeListed";
@@ -1238,7 +1255,7 @@ pub struct SavedView {
     pub extra: Map<String, Value>,
 }
 
-const VIEW_KEYS: [&str; 20] = [
+const VIEW_KEYS: [&str; 21] = [
     "name",
     "installFilter",
     "facetFilters",
@@ -1254,6 +1271,7 @@ const VIEW_KEYS: [&str; 20] = [
     SMART_GROUPS_KEY,
     SYSTEMS_KEY,
     EMULATORS_KEY,
+    PROTONDB_KEY,
     EXT_FILTERS_KEY,
     EXT_SORT_KEY,
     "groupBy",
@@ -1468,6 +1486,39 @@ mod tests {
             ..Default::default()
         };
         SavedView::new(name, filters)
+    }
+
+    #[test]
+    fn protondb_selections_round_trip_and_disappear_when_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState { sort: SortMode::ProtonDb, group_by: GroupBy::ProtonDb, ..Default::default() };
+        assert!(state.view_filters().to_value().get("protonDb").is_none());
+        state.toggle_protondb("gold");
+        state.toggle_protondb("unrated");
+        assert_eq!(state.active_filters(), 2);
+        let view = state.view_filters();
+        assert_eq!(ViewFilters::from_value(&view.to_value()), view);
+        state.saved_views.push(SavedView::new("Compatibility", view.clone()));
+        state.save(&paths).unwrap();
+        let doc = json_store::read_value(&paths.ui_state()).unwrap();
+        assert_eq!(doc["protonDb"], json!(["gold", "unrated"]));
+        assert_eq!(doc["savedViews"][0]["protonDb"], doc["protonDb"]);
+        let mut loaded = UiState::load(&paths);
+        assert_eq!(loaded, state);
+        loaded.toggle_protondb("GOLD");
+        assert_eq!(loaded.protondb, ["unrated"]);
+        assert!(!loaded.shows_view(&view));
+        loaded.apply_view(&view);
+        assert!(loaded.shows_view(&view));
+        loaded.clear_filters();
+        assert_eq!(loaded.active_filters(), 0);
+        loaded.saved_views[0].filters.protondb.clear();
+        loaded.save(&paths).unwrap();
+        let doc = json_store::read_value(&paths.ui_state()).unwrap();
+        assert!(doc.get("protonDb").is_none());
+        assert!(doc["savedViews"][0].get("protonDb").is_none());
+        assert_eq!(UiState::load(&paths), loaded);
     }
 
     #[test]

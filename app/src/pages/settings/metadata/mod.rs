@@ -5,6 +5,7 @@ mod extension;
 mod field_order;
 pub(crate) mod labels;
 mod more;
+mod protondb;
 mod shapes;
 mod source_body;
 mod sources;
@@ -18,7 +19,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::models::MetadataSettings;
 use heronite_data::settings::{self, EffectiveSettings, METADATA_FIELDS};
-use heronite_data::source_prefs::ids;
+use heronite_data::source_prefs::{ids, protondb_library_on, PROTONDB_LIBRARY_OPT};
 use heronite_i18n::tr;
 use heronite_metadata::sources::{builtin_descriptors, OptionKind, OptionValue, SourceRow, SourceStatus};
 use heronite_metadata::MetadataService;
@@ -91,6 +92,8 @@ fn watch_hub(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         if let HubEvent::SourceDownloaded | HubEvent::ExtensionsChanged = ev {
             d.metadata.stale = true;
             cx.notify();
+        } else if let HubEvent::ProtonDbChanged = ev {
+            cx.notify();
         }
     });
     cx.observe(&entity, |_, _, cx| cx.notify()).detach();
@@ -102,7 +105,10 @@ pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<
     d.metadata.stale = true;
     watch_hub(d, cx);
     if cx.has_global::<HubGlobal>() {
-        hub(cx).update(cx, |h, cx| h.read_extensions(false, cx));
+        hub(cx).update(cx, |h, cx| {
+            h.read_extensions(false, cx);
+            h.read_protondb_stats(cx);
+        });
     }
     ensure_rows(d, window, cx);
     summary::count(d, cx);
@@ -232,11 +238,29 @@ fn set_enabled(d: &mut SettingsPage, id: &str, on: bool, cx: &mut Context<Settin
     if on && id == ids::STEAM_TAGS && cx.has_global::<HubGlobal>() {
         hub(cx).update(cx, |h, cx| h.refresh_steam_tags(cx));
     }
+    if id == ids::PROTONDB {
+        protondb_toggled(d, on, cx);
+    }
 }
 
 fn set_option(d: &mut SettingsPage, id: &str, key: &str, value: OptionValue, cx: &mut Context<SettingsPage>) {
     d.metadata.tested.remove(id);
+    let on = value.as_bool();
     apply(d, cx, |s| s.set_source_option(id, key, value));
+    if id == ids::PROTONDB && key == PROTONDB_LIBRARY_OPT {
+        protondb_toggled(d, on, cx);
+    }
+}
+
+fn protondb_toggled(d: &SettingsPage, on: bool, cx: &mut Context<SettingsPage>) {
+    if !cx.has_global::<HubGlobal>() {
+        return;
+    }
+    if !on {
+        hub(cx).update(cx, |h, cx| h.cancel_protondb(cx));
+    } else if protondb_library_on(&d.settings.metadata) {
+        hub(cx).update(cx, |h, cx| h.refresh_protondb(false, cx));
+    }
 }
 
 fn move_source(d: &mut SettingsPage, id: &str, to: usize, cx: &mut Context<SettingsPage>) {

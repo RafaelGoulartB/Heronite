@@ -15,6 +15,16 @@ pub mod ids {
     pub const GAMEDB: &str = "gamedb";
 }
 
+pub const PROTONDB_LIBRARY_OPT: &str = "libraryRatings";
+
+pub fn protondb_library_enabled(m: &MetadataSettings) -> bool {
+    is_on(m, ids::PROTONDB) && option(m, ids::PROTONDB, PROTONDB_LIBRARY_OPT).and_then(|v| v.as_bool()) == Some(true)
+}
+
+pub fn protondb_library_on(m: &MetadataSettings) -> bool {
+    cfg!(target_os = "linux") && protondb_library_enabled(m)
+}
+
 /// Whether source `id` may be asked.
 pub fn is_on(m: &MetadataSettings, id: &str) -> bool {
     match id {
@@ -204,6 +214,20 @@ mod tests {
         assert_eq!(m.field_priority["series"], ["exampledb"]);
         let m = read(r#"{"metadata":{"fieldPriority":{"series":[]}}}"#);
         assert_eq!(m.field_priority["series"], default_field_priority("series"));
+    }
+
+    #[test]
+    fn protondb_library_ratings_require_opt_in_and_an_enabled_source() {
+        let mut m = read("{}");
+        assert!(!protondb_library_enabled(&m));
+        set_option(&mut m, ids::PROTONDB, PROTONDB_LIBRARY_OPT, Some(json!("true")));
+        assert!(!protondb_library_enabled(&m));
+        set_option(&mut m, ids::PROTONDB, PROTONDB_LIBRARY_OPT, Some(json!(true)));
+        assert!(protondb_library_enabled(&m));
+        assert_eq!(protondb_library_on(&m), cfg!(target_os = "linux"));
+        set_on(&mut m, ids::PROTONDB, false);
+        assert!(!protondb_library_enabled(&m));
+        assert_eq!(option(&m, ids::PROTONDB, PROTONDB_LIBRARY_OPT), Some(json!(true)));
     }
 
     #[test]

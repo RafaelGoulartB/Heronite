@@ -12,6 +12,7 @@ mod job_run;
 mod launchbox_art;
 mod picture_sizes;
 mod playnite_seed;
+mod protondb_fill;
 mod record_edits;
 mod review;
 mod source_settings;
@@ -86,6 +87,8 @@ pub struct MetadataService {
     undo_gate: Mutex<()>,
     filling: AtomicBool,
     rating_fill: AtomicBool,
+    protondb_progress: Mutex<crate::protondb::ProtonDbProgress>,
+    protondb_cancel: AtomicBool,
     review_revision: AtomicU64,
     steam_tags: gather::SteamTagsCache,
     local_meta: gather::LocalMetaCache,
@@ -131,6 +134,8 @@ impl MetadataService {
             undo_gate: Mutex::new(()),
             filling: AtomicBool::new(false),
             rating_fill: AtomicBool::new(false),
+            protondb_progress: Mutex::default(),
+            protondb_cancel: AtomicBool::new(false),
             review_revision: AtomicU64::new(0),
             steam_tags: Default::default(),
             local_meta: Default::default(),

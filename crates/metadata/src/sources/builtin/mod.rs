@@ -324,6 +324,16 @@ fn descriptors() -> Vec<SourceDescriptor> {
         SourceDescriptor {
             finds_by: vec![SteamId, ExactTitle],
             only_on: strings(&["linux"]),
+            options: vec![SourceOption {
+                help: Some(n_!(
+                    "Lets you filter, sort, group and build smart categories by ProtonDB rating. Ratings are fetched gradually in the background and cached for a week."
+                ).into()),
+                ..option(
+                    heronite_data::source_prefs::PROTONDB_LIBRARY_OPT,
+                    n_!("Download ratings for the whole library"),
+                    OptionKind::Switch,
+                )
+            }],
             ..source(PROTONDB, "ProtonDB", Extras, &[LINUX_RATING])
         },
         SourceDescriptor {
