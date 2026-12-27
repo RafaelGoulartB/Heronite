@@ -73,6 +73,7 @@
   "one|{n} not installed": "Не установлено: {n}",
   "other|{n} not installed": "Не установлено: {n}",
   "The library changed. Check the game count and try again.": "Библиотека изменилась. Проверьте количество игр и повторите попытку.",
+  "Library settings": "Настройки библиотеки",
   "Read my {store} library": "Считывать библиотеку {store}",
   "Automatically add games from {store}. Turning this off won’t remove games from your Collection.": "Автоматически добавлять игры из {store}. Если отключить эту настройку, игры останутся в коллекции.",
   "Heronite won’t look for games in {store}. You can still add games yourself.": "Heronite не будет искать игры в {store}. Вы по-прежнему можете добавлять игры вручную.",

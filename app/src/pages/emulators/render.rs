@@ -317,7 +317,7 @@ impl EmulatorsPage {
     /// The page's games: `n` of them, over a row of their covers.
     fn render_games(&mut self, line: String, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let covers = self.shelf.render(covers_width(side_nav::content_width(window)), window, cx)?;
-        Some(games_card(tr!("Your games"), line, div(), Some(covers), None))
+        Some(games_card(tr!("Your games"), line, div(), None, Some(covers), None))
     }
 
     /// The overview: what needs attention, the games, and every ROM folder.

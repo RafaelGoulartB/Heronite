@@ -73,6 +73,7 @@
   "one|{n} not installed": "{n} 未インストール",
   "other|{n} not installed": "{n} 未インストール",
   "The library changed. Check the game count and try again.": "ライブラリが変更されました。ゲーム数を確認してから、もう一度お試しください。",
+  "Library settings": "ライブラリ設定",
   "Read my {store} library": "{store} ライブラリを読み込む",
   "Automatically add games from {store}. Turning this off won’t remove games from your Collection.": "{store} のゲームを自動で追加します。オフにしてもコレクションのゲームは削除されません。",
   "Heronite won’t look for games in {store}. You can still add games yourself.": "Heronite は {store} のゲームを検索しません。手動での追加は引き続き可能です。",

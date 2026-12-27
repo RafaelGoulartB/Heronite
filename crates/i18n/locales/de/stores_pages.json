@@ -73,6 +73,7 @@
   "one|{n} not installed": "{n} nicht installiert",
   "other|{n} not installed": "{n} nicht installiert",
   "The library changed. Check the game count and try again.": "Die Bibliothek hat sich geändert. Prüfe die Anzahl der Spiele und versuche es erneut.",
+  "Library settings": "Bibliothekseinstellungen",
   "Read my {store} library": "Meine Bibliothek bei {store} lesen",
   "Automatically add games from {store}. Turning this off won’t remove games from your Collection.": "Spiele von {store} automatisch hinzufügen. Beim Ausschalten bleiben die Spiele in deiner Sammlung.",
   "Heronite won’t look for games in {store}. You can still add games yourself.": "Heronite sucht bei {store} nicht nach Spielen. Du kannst weiterhin selbst Spiele hinzufügen.",

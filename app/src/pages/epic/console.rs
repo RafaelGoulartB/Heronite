@@ -162,7 +162,7 @@ impl EpicPage {
     }
 
     fn console_activate(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reading.console_activate(id, &mut self.layer, window, cx) {
+        if self.reading.console_activate(id, &mut self.layer, cx) {
             return;
         }
         match id {

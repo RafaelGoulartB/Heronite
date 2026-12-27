@@ -9,7 +9,7 @@ use heronite_xbox::XboxGame;
 
 use super::commands::{CommandCtx, PageCommand, PaletteCommands};
 use super::methods::{self, Method, Tone};
-use super::shelf::{covers_width, games_card, Of, Shelf};
+use super::shelf::{covers_width, Of, Shelf};
 use super::store_reading::StoreReading;
 use super::{empty_row, list_item, stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
@@ -522,8 +522,7 @@ impl Render for XboxPage {
             let color: Hsla = if error { theme::danger_text().into() } else { theme::text_primary().into() };
             div().py(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(color).child(text).into_any_element()
         });
-        let games = games_card(tr!("Your games"), self.summary_line(cx), read, covers, result);
-        let games = div().child(games).child(self.reading.card(cx));
+        let games = self.reading.card(self.summary_line(cx), read, covers, result, cx);
         let cards = methods::methods(wide, self.render_local(cx), self.render_account(cx));
         let note = methods::footnote(tr!("A game is found when it is made for Xbox on PC, as almost every game of the Xbox app is."));
         let installed = self.render_games(cx).map(|d| d.into_any_element());
@@ -539,6 +538,7 @@ impl Render for XboxPage {
                 cx,
                 body,
             ))
+            .children(self.reading.dialog(cx))
             .into_any_element()
     }
 }
@@ -555,7 +555,7 @@ impl PadTarget for XboxPage {
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
             Outcome::Activate(id) | Outcome::Changed(id, _) => {
-                if !self.reading.console_activate(&id, &mut self.layer, window, cx) {
+                if !self.reading.console_activate(&id, &mut self.layer, cx) {
                     self.run_action(id.as_ref(), cx);
                 }
                 true
@@ -602,6 +602,12 @@ impl PaletteCommands for XboxPage {
     }
 
     fn page_modal(&self) -> bool {
-        false
+        self.reading.is_open()
+    }
+
+    fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let closed = self.reading.back(window, cx);
+        cx.notify();
+        closed
     }
 }

@@ -73,6 +73,7 @@
   "one|{n} not installed": "{n} yüklü değil",
   "other|{n} not installed": "{n} tanesi yüklü değil",
   "The library changed. Check the game count and try again.": "Kütüphane değişti. Oyun sayısını kontrol edip tekrar dene.",
+  "Library settings": "Kütüphane ayarları",
   "Read my {store} library": "{store} kütüphanemi oku",
   "Automatically add games from {store}. Turning this off won’t remove games from your Collection.": "{store} oyunlarını otomatik olarak ekle. Bu seçeneği kapatırsan Koleksiyonundaki oyunlar korunur.",
   "Heronite won’t look for games in {store}. You can still add games yourself.": "Heronite, {store} oyunlarını aramaz. Kendin oyun eklemeye devam edebilirsin.",

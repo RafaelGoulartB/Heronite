@@ -11,7 +11,7 @@ use heronite_data::store_libraries::Source;
 use heronite_epic::eos_overlay;
 use heronite_epic::user::BROWSER_LOGIN_URL;
 
-use super::shelf::{covers_width, games_card, Of, Shelf};
+use super::shelf::{covers_width, Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
 use super::store_reading::StoreReading;
 use super::{columns, stores, Page, PageCtx, PageEvent};
@@ -321,7 +321,7 @@ impl Render for EpicPage {
         };
 
         let mut column = div().flex().flex_col().w_full();
-        let mut games = None;
+        let games;
         if account.logged_in {
             let log_out = button("epic-logout", ButtonKind::Glass, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
                 this.confirm_logout = !this.confirm_logout;
@@ -388,6 +388,7 @@ impl Render for EpicPage {
                 );
             }
             let actions = div()
+                .flex_wrap()
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -407,8 +408,9 @@ impl Render for EpicPage {
                 });
             let line = stores::library_line(stats.owned, stats.installed, self.shelf.count(cx), updates);
             let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx);
-            games = Some(games_card(tr!("Your games"), line, actions, covers, rows));
+            games = self.reading.card(line, actions, covers, rows, cx);
         } else {
+            games = self.reading.inactive(tr!("Not logged in"), cx);
             let login = row(
                 tr!("Log in with Epic Games"),
                 Some(tr!("Your login is handled by legendary.")),
@@ -477,8 +479,7 @@ impl Render for EpicPage {
             side = div().child(self.folder.clone()).child(side);
         }
         let wide = stores::content_width(window) >= 910.;
-        let body =
-            div().flex().flex_col().children(notes).children(games).child(self.reading.card(cx)).child(columns(wide, [column, side]));
+        let body = div().flex().flex_col().children(notes).child(games).child(columns(wide, [column, side]));
         let lead = if account.logged_in {
             tr!("Your account, library and the EOS Overlay.")
         } else {
@@ -489,6 +490,7 @@ impl Render for EpicPage {
             .relative()
             .child(stores::sheet("page-epic", Page::Epic, lead, window, cx, body))
             .children(self.dialog.clone())
+            .children(self.reading.dialog(cx))
             .into_any_element()
     }
 }

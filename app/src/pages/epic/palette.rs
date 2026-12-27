@@ -69,11 +69,11 @@ impl PaletteCommands for EpicPage {
     }
 
     fn page_modal(&self) -> bool {
-        self.dialog.is_some()
+        self.reading.is_open() || self.dialog.is_some()
     }
 
     fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let closed = close_dialog(&mut self.dialog, &mut self.dialog_sub, window, cx);
+        let closed = self.reading.back(window, cx) || close_dialog(&mut self.dialog, &mut self.dialog_sub, window, cx);
         cx.notify();
         closed
     }

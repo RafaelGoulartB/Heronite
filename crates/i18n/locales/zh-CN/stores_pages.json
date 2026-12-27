@@ -73,6 +73,7 @@
   "one|{n} not installed": "{n} 个未安装",
   "other|{n} not installed": "{n} 个未安装",
   "The library changed. Check the game count and try again.": "游戏库已更改。请核对游戏数量后重试。",
+  "Library settings": "库设置",
   "Read my {store} library": "读取我的 {store} 游戏库",
   "Automatically add games from {store}. Turning this off won’t remove games from your Collection.": "自动添加来自 {store} 的游戏。关闭此选项不会从收藏中移除游戏。",
   "Heronite won’t look for games in {store}. You can still add games yourself.": "Heronite 不会在 {store} 中查找游戏。你仍然可以手动添加游戏。",

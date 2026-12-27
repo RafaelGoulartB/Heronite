@@ -6,21 +6,22 @@ use heronite_steam::ClientApiFlag;
 
 use super::commands::{CommandCtx, PageCommand, PaletteCommands};
 use super::methods::{self, Tone};
-use super::shelf::{covers_width, games_card, Of, Shelf};
+use super::shelf::{covers_width, Of, Shelf};
+use super::store_reading::StoreReading;
 use super::{columns, stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
-use crate::console::list::{Outcome, Row, Value};
-use crate::console::sheet::{Sheet, SheetEvent};
+use crate::console::layers::HasLayer;
+use crate::console::list::{Outcome, Row};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::services::steam_library::{SteamLibrary, SteamLibraryEvent, SteamState};
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, icon_badge, icon_button_sm, row, toggle_row, ButtonKind};
+use crate::ui::controls::{action_button, caption, card, icon_badge, icon_button_sm, ButtonKind};
 
 pub struct SteamPage {
     svc: Entity<SteamLibrary>,
     console_list: crate::console::list::ListNav,
-    confirm_remove: bool,
+    reading: StoreReading,
     layer: crate::console::Layer,
     shelf: Shelf,
     _subs: Vec<Subscription>,
@@ -38,7 +39,7 @@ fn read_at(updated_at: &str) -> Option<String> {
 
 /// The confirmation of "Remove Steam games": `n` games, and whether
 /// reading Steam is on (removing then turns it off too).
-fn remove_message(n: usize, reading: bool) -> String {
+pub(super) fn remove_message(n: usize, reading: bool) -> String {
     let mut said = vec![
         trn!(n, "Remove {n} Steam game from the Collection?", "Remove {n} Steam games from the Collection?").to_string(),
         tr!("Nothing is uninstalled and Steam is not touched. Playtime, status and Collection images for them are deleted.").to_string(),
@@ -49,6 +50,42 @@ fn remove_message(n: usize, reading: bool) -> String {
         said.push(tr!("Reading your Steam library turns off, so they do not come back. You can turn it on again.").to_string());
     }
     said.join(" ")
+}
+
+pub(super) fn removal_result(s: &SteamLibrary) -> Option<(String, Tone)> {
+    match &s.removal {
+        Some(Ok(r)) => {
+            let mut said = Vec::new();
+            if r.removed > 0 {
+                said.push(
+                    trn!(r.removed, "Removed {n} Steam game from the Collection.", "Removed {n} Steam games from the Collection.")
+                        .to_string(),
+                );
+            }
+            if r.running > 0 {
+                said.push(
+                    trn!(
+                        r.running,
+                        "{n} Steam game is running and stays. Remove it once it closes.",
+                        "{n} Steam games are running and stay. Remove them once they close."
+                    )
+                    .to_string(),
+                );
+            }
+            if !said.is_empty() {
+                return Some((said.join(" "), if r.running == 0 { Tone::Good } else { Tone::Warning }));
+            }
+        }
+        Some(Err(e)) => return Some((tr!("Could not remove every Steam game: {err}", err = e.as_str()), Tone::Warning)),
+        None => {}
+    }
+    None
+}
+
+impl HasLayer for SteamPage {
+    fn layer_mut(&mut self) -> &mut crate::console::Layer {
+        &mut self.layer
+    }
 }
 
 impl SteamPage {
@@ -68,17 +105,17 @@ impl SteamPage {
             s.reload(cx);
         });
         let shelf = Shelf::new(Of::Store("Steam"), &ctx.data_paths, &ctx.app, cx);
-        let mut this = Self { svc, console_list: Default::default(), confirm_remove: false, layer: Default::default(), shelf, _subs: subs };
+        let reading = StoreReading::steam(svc.clone(), cx);
+        let this = Self { svc, console_list: Default::default(), reading, layer: Default::default(), shelf, _subs: subs };
         // `HERONITE_DEBUG_STEAM_REMOVE=busy` shows "Removing…" without removing anything (for screenshots).
         if crate::env::value("HERONITE_DEBUG_STEAM_REMOVE").as_deref() == Some("busy") {
             this.svc.update(cx, |s, _| s.removing = true);
         } else if crate::env::flag("HERONITE_DEBUG_STEAM_REMOVE") {
             // Any other value shows the confirmation of "Remove Steam games".
-            this.confirm_remove = true;
             if crate::console::active() {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
-                    this.update(cx, |this, cx| this.console_confirm(cx)).ok();
+                    this.update(cx, |this, cx| this.reading.console_confirm(&mut this.layer, cx)).ok();
                 })
                 .detach();
             }
@@ -92,28 +129,6 @@ impl SteamPage {
             s.check(cx);
             s.reload(cx);
         });
-    }
-
-    fn set_reading(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.confirm_remove = false;
-        self.svc.update(cx, |s, cx| s.set_enabled(on, cx));
-    }
-
-    /// Whether "Remove Steam games" can be asked now.
-    fn can_remove(&self, cx: &App) -> bool {
-        let s = self.svc.read(cx);
-        s.removable > 0 && !s.syncing && !s.removing
-    }
-
-    fn remove_games(&mut self, cx: &mut Context<Self>) {
-        self.confirm_remove = false;
-        self.svc.update(cx, |s, cx| s.remove_games(cx));
-    }
-
-    /// What the confirmation says.
-    fn remove_message(&self, cx: &App) -> String {
-        let s = self.svc.read(cx);
-        remove_message(s.removable, s.enabled())
     }
 
     fn read_now(&mut self, cx: &mut Context<Self>) {
@@ -214,8 +229,12 @@ impl SteamPage {
     }
 
     fn summary_line(&self, cx: &App) -> String {
-        let s = &self.svc.read(cx).summary;
-        if !self.svc.read(cx).enabled() && s.updated_at.is_none() {
+        let steam = self.svc.read(cx);
+        let s = &steam.summary;
+        if !steam.enabled() && s.updated_at.is_none() {
+            if steam.removable > 0 {
+                return trn!(steam.removable, "{n} game in your Collection", "{n} games in your Collection");
+            }
             return tr!("Reading is off: only the games you add yourself, and what other stores bring, are in the Collection.").to_string();
         }
         if s.updated_at.is_none() {
@@ -242,31 +261,8 @@ impl SteamPage {
         if let Some(e) = &s.error {
             return Some((e.clone(), true));
         }
-        match &s.removal {
-            Some(Ok(r)) => {
-                let mut said = Vec::new();
-                if r.removed > 0 {
-                    said.push(
-                        trn!(r.removed, "Removed {n} Steam game from the Collection.", "Removed {n} Steam games from the Collection.")
-                            .to_string(),
-                    );
-                }
-                if r.running > 0 {
-                    said.push(
-                        trn!(
-                            r.running,
-                            "{n} Steam game is running and stays. Remove it once it closes.",
-                            "{n} Steam games are running and stay. Remove them once they close."
-                        )
-                        .to_string(),
-                    );
-                }
-                if !said.is_empty() {
-                    return Some((said.join(" "), false));
-                }
-            }
-            Some(Err(e)) => return Some((tr!("Could not remove every Steam game: {err}", err = e.as_str()), true)),
-            None => {}
+        if s.removal.is_some() || s.removing {
+            return None;
         }
         match s.last.as_ref()? {
             Ok(r) => {
@@ -293,12 +289,11 @@ impl SteamPage {
         }
     }
 
-    /// The Steam client on this PC: its state and what to do about it,
-    /// whether its library is read, and taking its games out.
+    /// The Steam client on this PC: its state and what to do about it.
     fn render_local(&mut self, cx: &mut Context<Self>) -> Div {
-        let (state, stuck, reading, removing) = {
+        let (state, stuck) = {
             let s = self.svc.read(cx);
-            (s.state(), s.client_stuck(), s.enabled(), s.removing)
+            (s.state(), s.client_stuck())
         };
         let (action, label, enabled) = self.main_action(cx);
         let (status, tone) = self.status(cx);
@@ -340,32 +335,7 @@ impl SteamPage {
             let tone = if stuck || state == SteamState::Failed { Tone::Warning } else { Tone::Neutral };
             div().py(px(12.)).child(methods::notice(text, tone)).into_any_element()
         });
-        let read = toggle_row(
-            "steam-reading",
-            tr!("Read my Steam library"),
-            Some(tr!("Heronite adds your Steam games to the Collection. Turn it off to add only the games you choose yourself.")),
-            reading,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| this.set_reading(!reading, cx)));
-        let remove = if self.confirm_remove && self.can_remove(cx) {
-            Some(self.render_confirm(cx))
-        } else if removing || self.can_remove(cx) {
-            let button = action_button(
-                "steam-remove",
-                ButtonKind::Glass,
-                if removing { tr!("Removing\u{2026}") } else { tr!("Remove\u{2026}") },
-                !removing,
-                cx.listener(|this, _, _, cx| {
-                    this.confirm_remove = true;
-                    cx.notify();
-                }),
-            );
-            let what = tr!("Take them out of the Collection. Nothing is uninstalled and Steam is not touched.");
-            Some(row(tr!("Remove Steam games"), Some(what), button).into_any_element())
-        } else {
-            None
-        };
-        let rows = [Some(client.into_any_element()), why, Some(read.into_any_element()), remove];
+        let rows = [Some(client.into_any_element()), why];
         div().child(caption(tr!("Client"))).child(card(rows.into_iter().flatten()))
     }
 
@@ -384,46 +354,22 @@ impl SteamPage {
             .child(card([methods::facts(facts).py(px(14.)).into_any_element(), note.mx_0().py(px(12.)).into_any_element()]))
     }
 
-    /// The question under "Remove Steam games": text, Cancel, and the danger button.
-    fn render_confirm(&self, cx: &mut Context<Self>) -> AnyElement {
-        let n = self.svc.read(cx).removable;
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.))
-            .py(px(12.))
-            .child(div().w_full().text_size(px(13.)).line_height(px(19.)).child(self.remove_message(cx)))
-            .child(div().flex_1())
-            .child(button("steam-remove-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
-                this.confirm_remove = false;
-                cx.notify();
-            })))
-            .child(
-                button("steam-remove-yes", ButtonKind::Danger, trn!(n, "Remove {n} game", "Remove {n} games"))
-                    .on_click(cx.listener(|this, _, _, cx| this.remove_games(cx))),
-            )
-            .into_any_element()
-    }
-
     fn console_rows(&self, cx: &App) -> Vec<Row> {
         let (status, _) = self.status(cx);
         let (action, label, enabled) = self.main_action(cx);
-        let (syncing, reading, removing) = {
+        let (syncing, reading) = {
             let s = self.svc.read(cx);
-            (s.syncing, s.enabled(), s.removing)
+            (s.syncing, s.enabled())
         };
-        let mut rows = vec![
-            Row::header(tr!("Your library")),
+        let mut rows = self.reading.console_rows(cx);
+        rows.extend([
             Row::action("read", if syncing { tr!("Reading\u{2026}") } else { tr!("Read library now") })
                 .desc(self.summary_line(cx))
                 .icon(Icon::Refresh)
                 .enabled(!syncing && reading),
-            Row::toggle("reading", tr!("Read my Steam library"), reading)
-                .desc(tr!("Heronite adds your Steam games to the Collection. Turn it off to add only the games you choose yourself.")),
             Row::header(format!("{} \u{b7} {}", tr!("Local"), tr!("No login needed"))),
             Row::info("status", tr!("From Steam on this PC"), status).icon(Icon::Computer),
-        ];
+        ]);
         if action != "read" {
             rows.push(Row::action(action, label).icon(Icon::Refresh).enabled(enabled));
         }
@@ -433,32 +379,7 @@ impl SteamPage {
         if let Some((text, _)) = self.result_line(cx) {
             rows.push(Row::info("result", text, ""));
         }
-        if self.can_remove(cx) || removing {
-            rows.push(
-                Row::action("remove", if removing { tr!("Removing\u{2026}") } else { tr!("Remove Steam games") })
-                    .icon(Icon::FaTrash)
-                    .danger()
-                    .enabled(!removing),
-            );
-        }
         rows
-    }
-
-    /// The console's confirmation: a sheet over the page.
-    fn console_confirm(&mut self, cx: &mut Context<Self>) {
-        let n = self.svc.read(cx).removable;
-        let rows = vec![Row::action("no", tr!("Cancel")), Row::action("yes", trn!(n, "Remove {n} game", "Remove {n} games")).danger()];
-        let message = self.remove_message(cx);
-        let sheet = cx.new(|_| Sheet::new(tr!("Remove Steam games").to_string(), Some(message), rows));
-        let sub = cx.subscribe(&sheet, move |this, _, ev: &SheetEvent, cx| {
-            let SheetEvent::Activate(id) = ev;
-            this.layer.close();
-            if id.as_ref() == "yes" {
-                this.remove_games(cx);
-            }
-            cx.notify();
-        });
-        self.layer.open(&sheet, sub);
     }
 
     fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -517,10 +438,15 @@ impl Render for SteamPage {
         if let Some(shown) = stores::shown_line(owned, self.shelf.count(cx)) {
             line = format!("{line}  \u{b7}  {shown}");
         }
-        let games = games_card(tr!("Your games"), line, read, covers, result);
+        let games = self.reading.card(line, read, covers, result, cx);
         let body = div().flex().flex_col().child(games).child(columns(width >= 910., [self.render_local(cx), self.render_about()]));
         let lead = tr!("Heronite reads your Steam library from the Steam app on this PC. It never asks you to sign in to Steam.");
-        div().size_full().relative().child(stores::sheet("steam-page", Page::Steam, lead, window, cx, body)).into_any_element()
+        div()
+            .size_full()
+            .relative()
+            .child(stores::sheet("steam-page", Page::Steam, lead, window, cx, body))
+            .children(self.reading.dialog(cx))
+            .into_any_element()
     }
 }
 
@@ -536,16 +462,10 @@ impl PadTarget for SteamPage {
         }
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
-            Outcome::Activate(id) if id.as_ref() == "remove" => {
-                self.console_confirm(cx);
-                true
-            }
             Outcome::Activate(id) => {
-                self.run_action(id.as_ref(), cx);
-                true
-            }
-            Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "reading" => {
-                self.set_reading(on, cx);
+                if !self.reading.console_activate(&id, &mut self.layer, cx) {
+                    self.run_action(id.as_ref(), cx);
+                }
                 true
             }
             Outcome::Ignored => false,
@@ -583,6 +503,12 @@ impl PaletteCommands for SteamPage {
     }
 
     fn page_modal(&self) -> bool {
-        false
+        self.reading.is_open()
+    }
+
+    fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let closed = self.reading.back(window, cx);
+        cx.notify();
+        closed
     }
 }
