@@ -58,10 +58,11 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ## Your library, organized
 
-- **Collection:** a list with details or a grid of covers, grouped by status, store, genre, series, game mode (co-op, split screen...), or year, and filtered by any of those or by the tags Steam players gave a game. Details show screenshots, How Long To Beat, achievements, and a play timeline.
+- **Collection:** a list with details or a grid of covers, grouped by system, status, store, genre, series, game mode (co-op, split screen...), or year, and filtered by any of those or by the tags Steam players gave a game. Details show screenshots, How Long To Beat, achievements, and a play timeline.
 - **Ratings:** give a game half stars or a grade out of 100, and sort, group or build smart categories by it.
 - **Journal:** notes on your play days and screenshots.
 - **Views:** filter, sort, and save presets like Playing now or Backlog. Search forgives typos.
+  Under **Group by** or in the command palette, [**Expand all** and **Collapse all**](assets/screenshots/collection-groups.webp) affect only the groups that match your search and filters.
 - **Bulk edits:** change many games at once, with undo.
 - **Command palette:** <kbd>Ctrl</kbd> <kbd>K</kbd> opens any page, action, or game.
 - **Add any game:** programs, browser games, scripts, or ROM folders, with art from Steam, SteamGridDB, IGDB, and more.
@@ -143,6 +144,8 @@ Heronite skips ambiguous matches. Browser and streaming sessions, protected proc
 ## Console mode
 
 A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, the palette, or with `--console`.
+
+To keep the original proportions of mixed box art, choose [**Customize → Covers → Cover fit → Whole cover**](assets/screenshots/console-whole-covers.webp). Each Console theme saves this choice separately from the desktop.
 
 Whenever the [on-screen keyboard](assets/screenshots/console-keyboard.webp) opens, you can also type on a physical keyboard. Press Enter to confirm or Esc to cancel. In notes and game descriptions, Shift+Enter starts a new line.
 
