@@ -491,6 +491,12 @@ impl ExtManager {
         if !ev.should_deliver_to(m) {
             return None;
         }
+        if matches!(ev, ExtEvent::ViewChanged(_))
+            && m.permissions.covers_optional("ui.desktop")
+            && !self.grants(&m.id)?.is_optional_approved("ui.desktop")
+        {
+            return None;
+        }
         if let ExtEvent::DownloadsChanged(change) = ev {
             let grants = self.grants(&m.id)?;
             if m.permissions.covers_optional("downloads.observe") && !grants.is_optional_approved("downloads.observe") {
@@ -942,16 +948,39 @@ mod tests {
     }
 
     /// Registers, as a folder in development, an extension listening for
-    /// `downloads.changed` with `permissions`.
+    /// desktop view and download events with `permissions`.
     fn listening(manager: &ExtManager, dir: &Path, id: &str, permissions: &str) -> Manifest {
         let folder = dir.join(id);
         std::fs::create_dir_all(&folder).unwrap();
         let manifest = format!(
-            "api = 1\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [\"event:downloads.changed\"]\n{permissions}"
+            "api = 1\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [\"event:downloads.changed\", \"event:view.changed\"]\n{permissions}"
         );
         std::fs::write(folder.join(crate::MANIFEST_FILE), manifest).unwrap();
         std::fs::write(folder.join("main.js"), "export function onEvent() {}\n").unwrap();
         manager.register_dev(&folder).unwrap()
+    }
+
+    #[test]
+    fn a_view_subscription_tracks_the_live_desktop_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ExtManager::with_secrets(
+            dir.path().join("root"),
+            SupervisorConfig::new(dir.path().join("no-host")),
+            Arc::new(NoopLibraryHost),
+            Arc::new(crate::MemorySecretBackend::new()),
+        );
+        let m = listening(
+            &manager,
+            dir.path(),
+            "optional-desktop",
+            "[permissions.ui]\ndesktop = true\n[permissions.optional]\nlist = [\"ui.desktop\"]\n",
+        );
+        let event = ExtEvent::ViewChanged((&heronite_data::ui_state::UiState::default()).into());
+        assert!(manager.event_for(&event, &m).is_none());
+        manager.approve_optional(&m.id, "ui.desktop").unwrap();
+        assert_eq!(manager.event_for(&event, &m), Some(event.clone()));
+        assert!(manager.revoke_grant(&m.id, "optional:ui.desktop").unwrap());
+        assert!(manager.event_for(&event, &m).is_none());
     }
 
     #[test]

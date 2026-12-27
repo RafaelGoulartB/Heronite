@@ -59,7 +59,7 @@ impl CollectionView {
         self.search_input.read(cx).focus_handle(cx).is_focused(window)
     }
 
-    fn focus_search(&mut self, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_search(&mut self, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         self.search_input.update(cx, |s, cx| {
             match text {
                 Some(text) => s.set_value(text.to_string(), window, cx),

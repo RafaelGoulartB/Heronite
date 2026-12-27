@@ -65,6 +65,7 @@ impl CollectionView {
 
     fn on_ext_action(&mut self, action: ExtAppAction, window: &mut Window, cx: &mut Context<Self>) {
         match action {
+            ExtAppAction::Desktop { ext_id, request, reply } => reply.send(self.desktop_request(Some(&ext_id), request, window, cx)),
             ExtAppAction::OpenMetadataEditor(key) => self.open_metadata_for(&key, window, cx),
             ExtAppAction::OpenCovers(key) => self.open_covers_for(&key, window, cx),
             ExtAppAction::OpenGameSettings { key, .. } => {
@@ -238,6 +239,23 @@ impl CollectionView {
             let view = cx.new(|cx| HuiSurfaceView::new(surface_id, window, cx));
             self.open_dialog(view, cx);
         }
+    }
+
+    /// Only the extension currently handling its own dialog can hand off
+    /// to a native action. A permission prompt, another extension or a
+    /// system dialog always stays in front.
+    pub(super) fn release_desktop_dialog(&mut self, owner: &str, cx: &mut Context<Self>) -> bool {
+        let Some(view) = self.dialog.clone().and_then(|view| view.downcast::<HuiSurfaceView>().ok()) else {
+            return false;
+        };
+        let id = view.read(cx).surface_id();
+        let Some(service) = extensions::extensions_started(cx) else { return false };
+        if !service.read(cx).surface(id).is_some_and(|s| s.can_handoff(owner)) {
+            return false;
+        }
+        self.close_ext_surface(id, cx);
+        service.update(cx, |s, cx| s.close_surface(id, cx));
+        true
     }
 
     fn close_ext_surface(&mut self, surface_id: ActiveSurfaceId, cx: &mut Context<Self>) {

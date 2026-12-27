@@ -60,6 +60,7 @@ pub(super) struct CardPlan {
     pub radius: f32,
     pub cover_corners: (f32, bool),
     pub has_status_dot: bool,
+    pub uses_values: bool,
 }
 
 /// The most plans kept at once: past it they are dropped and made again as
@@ -293,7 +294,7 @@ impl CardPlanCache {
             .map_or(fallback_radius, |rad| card_radius(&drawn.theme, rad, fallback_radius).min(64.));
         let cover_corners = cover_corners_of(&root, &drawn.theme, fallback_radius);
         let has_status_dot = contents.has("card.status_dot");
-        let plan = Arc::new(CardPlan { root, contents, slots, radius, cover_corners, has_status_dot });
+        let plan = Arc::new(CardPlan { root, contents, slots, radius, cover_corners, has_status_dot, uses_values: tree.uses_values() });
         if self.plans.len() >= MAX_CARD_PLANS {
             self.plans.clear();
         }
@@ -400,7 +401,9 @@ fn tab_has_content(tab: &TabNode, avail: Option<&HashSet<String>>) -> bool {
                     has_available = true;
                 }
             }
-            LayoutNode::Text { .. } | LayoutNode::Image { .. } => has_non_widget = true,
+            LayoutNode::Text { .. } | LayoutNode::Button { .. } | LayoutNode::Meter { .. } | LayoutNode::Image { .. } => {
+                has_non_widget = true
+            }
             _ => {}
         });
     }
@@ -450,6 +453,13 @@ pub(super) struct Contents {
 }
 
 impl Contents {
+    /// The package must provide both panels, though tabs and conditions
+    /// can show just one at a time. Preserve access to navigation and search.
+    pub fn usable_shell(&self) -> bool {
+        (self.has("header.bar") || (self.has("nav.menu_button") && self.has("search.box")))
+            && (self.has("library.body") || self.has("library.panel") || self.has("focus.panel"))
+    }
+
     pub fn has(&self, id: &str) -> bool {
         self.widgets.iter().any(|w| w == id)
     }
@@ -533,6 +543,8 @@ fn children_mut(node: &mut LayoutNode) -> Vec<&mut LayoutNode> {
         | LayoutNode::Divider { .. }
         | LayoutNode::Widget { .. }
         | LayoutNode::Image { .. }
+        | LayoutNode::Button { .. }
+        | LayoutNode::Meter { .. }
         | LayoutNode::Text { .. } => Vec::new(),
     }
 }
@@ -666,9 +678,22 @@ pub(super) fn measure_with(
 /// What [`measure_into`] knows of a node's place.
 #[derive(Clone, Copy, Default)]
 struct Flow {
+    /// A row may offer less than the parent's width. Percentages still refer to the parent.
+    parent_width: Option<f32>,
     inline: bool,
     placed: bool,
     in_glass: bool,
+}
+
+/// The native page or library inside a tab needs a bounded viewport for
+/// scrolling. Let its body share the space below the tab bar. A tab with
+/// its own sizing or a content-sized group keeps the author's layout.
+fn fill_tab_body(target: LayoutTarget, group: &NodeStyle, tab: &NodeStyle) -> bool {
+    matches!(target, LayoutTarget::Page | LayoutTarget::Shell)
+        && (group.flex.is_some_and(|flex| flex > 0.) || group.height.is_some() || height_from_layout(group))
+        && tab.flex.is_none()
+        && tab.height.is_none()
+        && !tab.is_positioned()
 }
 
 fn height_from_layout(style: &NodeStyle) -> bool {
@@ -705,19 +730,24 @@ fn has_box_chrome(style: &NodeStyle) -> bool {
 }
 
 /// The width `style` gives a box offered `avail` px.
-fn own_width(style: &NodeStyle, avail: f32) -> f32 {
+fn own_width(style: &NodeStyle, avail: f32, parent: f32) -> f32 {
+    let resolve = |dim: Dim| match dim {
+        Dim::Px(n) => Some(n),
+        Dim::Fraction(f) => Some(f * parent),
+        Dim::Full => None,
+    };
     let mut w = avail;
     let [_, right, _, left] = style.position();
     if style.is_positioned() {
         w = (avail - left.unwrap_or(0.) - right.unwrap_or(0.)).max(0.);
     }
-    if let Some(Dim::Px(v)) = style.width {
+    if let Some(v) = style.width.and_then(resolve) {
         w = v;
     }
-    if let Some(Dim::Px(v)) = style.max_w {
+    if let Some(v) = style.max_w.and_then(resolve) {
         w = w.min(v);
     }
-    if let Some(Dim::Px(v)) = style.min_w {
+    if let Some(v) = style.min_w.and_then(resolve) {
         w = w.max(v);
     }
     w.max(0.)
@@ -743,10 +773,11 @@ fn measure_into(
         node.for_each_child(&mut |c| measure_into(c, avail, flow, target, tabs, avail_widgets, out));
         return;
     };
-    let w = own_width(style, avail);
+    let w = own_width(style, avail, flow.parent_width.unwrap_or(avail));
     let positioned = style.is_positioned();
     let glass = matches!(node, LayoutNode::Glass { .. });
-    let flow = Flow { inline: flow.inline || positioned, placed: flow.placed || positioned, in_glass: flow.in_glass || glass };
+    let flow =
+        Flow { parent_width: None, inline: flow.inline || positioned, placed: flow.placed || positioned, in_glass: flow.in_glass || glass };
     let inner = inner_width(style, w);
     // Explicit borders override the glass surface's default on every edge.
     let inner = if glass && style.border_edges() == Default::default() { crate::ui::glass::panel_inner_width(inner) } else { inner };
@@ -794,30 +825,27 @@ fn measure_row(
 ) {
     let in_flow: Vec<&LayoutNode> = children.iter().copied().filter(|c| !c.style().is_some_and(NodeStyle::is_positioned)).collect();
     let gaps = style.gap.unwrap_or(0.) * in_flow.len().saturating_sub(1) as f32;
-    let fixed: f32 = in_flow.iter().filter_map(|c| fixed_width(c)).sum();
-    let grow: f32 = in_flow.iter().filter(|c| fixed_width(c).is_none()).filter_map(|c| flex_of(c)).sum();
+    let fixed: f32 = in_flow.iter().filter_map(|c| fixed_width(c, inner)).sum();
+    let grow: f32 = in_flow.iter().filter(|c| fixed_width(c, inner).is_none()).filter_map(|c| flex_of(c)).sum();
     let rest = (inner - fixed - gaps).max(0.);
     for c in children {
         let positioned = c.style().is_some_and(NodeStyle::is_positioned);
-        let w = match (positioned, fixed_width(c), flex_of(c)) {
+        let w = match (positioned, fixed_width(c, inner), flex_of(c)) {
             (true, _, _) => inner,
             (false, Some(w), _) => w,
             (false, None, Some(f)) if grow > 0. => rest * f / grow,
             _ => rest,
         };
         // A child sized by its content in a row picks its own width.
-        let inline = positioned || (fixed_width(c).is_none() && flex_of(c).is_none());
-        measure_into(c, w, Flow { inline, ..flow }, target, tabs, avail_widgets, out);
+        let inline = positioned || (fixed_width(c, inner).is_none() && flex_of(c).is_none());
+        measure_into(c, w, Flow { inline, parent_width: Some(inner), ..flow }, target, tabs, avail_widgets, out);
     }
 }
 
-fn fixed_width(node: &LayoutNode) -> Option<f32> {
+fn fixed_width(node: &LayoutNode, parent: f32) -> Option<f32> {
     let s = node.style()?;
     match s.width? {
-        Dim::Px(v) => {
-            let v = s.max_w.map_or(v, |m| if let Dim::Px(m) = m { v.min(m) } else { v });
-            Some(s.min_w.map_or(v, |m| if let Dim::Px(m) = m { v.max(m) } else { v }))
-        }
+        Dim::Px(_) | Dim::Fraction(_) => Some(own_width(s, parent, parent)),
         Dim::Full => None,
     }
 }
@@ -854,19 +882,21 @@ pub(super) fn inject_ext_widgets_for(
         LayoutTarget::Focus => WidgetTarget::Focus,
         LayoutTarget::Drawer => WidgetTarget::Drawer,
         LayoutTarget::Shell => WidgetTarget::Shell,
-        LayoutTarget::Card => return Vec::new(),
+        LayoutTarget::Card | LayoutTarget::Page => return Vec::new(),
     };
     let region = match target {
         LayoutTarget::Focus => "focus_panels",
         LayoutTarget::Drawer => "drawer_panels",
         LayoutTarget::Shell => "header_actions",
-        LayoutTarget::Card => return Vec::new(),
+        LayoutTarget::Card | LayoutTarget::Page => return Vec::new(),
     };
     let mut slot_key = "";
     let mut placements: Vec<ExtWidgetPlacement> = Vec::new();
     for m in crate::ui::hui::cached_manifests() {
         for w in &m.contributes.widgets {
-            if !w.targets.contains(&want) {
+            // A replacement occupies a native panel or an explicit widget.
+            // Never append a second copy in a region or at the end.
+            if w.replaces.is_some() || !w.targets.contains(&want) {
                 continue;
             }
             let (slot, full_id) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::Widget(want), &m.id, &w.id);
@@ -933,13 +963,32 @@ pub(super) fn card_ext_badges_overlay(game_key: &str) -> Option<AnyElement> {
     Some(div().absolute().top(px(6.)).right(px(6.)).max_w_full().flex().justify_end().child(row).into_any_element())
 }
 
+/// A legacy static placement can show published rows only while the
+/// extension still has a visible desktop placement. Live bars and panel
+/// replacements keep their own scopes and must never leak into this path.
+fn cached_placement(ext_id: &str, spec: &heronite_ext::manifest::Widget, hidden: impl Fn(&str, &str) -> bool) -> bool {
+    use crate::ui::hui::{contribution_slot, Contribution};
+    use heronite_ext::manifest::WidgetTarget;
+    spec.replaces.is_none()
+        && spec.targets.iter().any(|&target| {
+            if target.is_desktop_bar() || target == WidgetTarget::Console {
+                return false;
+            }
+            let (slot, id) = contribution_slot(Contribution::Widget(target), ext_id, &spec.id);
+            !hidden(slot, &id)
+        })
+}
+
 fn render_cached_ext_widget(widget_id: &str, ext: Option<&ExtThemeData>) -> Option<super::grid::ExtWidgetPart> {
     let (ext_id, widget_name) = heronite_themes::layout::parse_ext_widget_id(widget_id)?;
     let manifest = crate::ui::hui::cached_manifests().into_iter().find(|m| m.id == ext_id)?;
     let spec = manifest.contributes.widgets.iter().find(|w| w.id == widget_name)?;
+    if !cached_placement(ext_id, spec, crate::ui::hui::slots::is_hidden) {
+        return None;
+    }
     let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone()).into();
     let body = super::grid::ext_data_rows(ext_id, ext)?;
-    Some(super::grid::ExtWidgetPart { title, body, actions: Vec::new() })
+    Some(super::grid::ExtWidgetPart { title, source: None, body, actions: Vec::new() })
 }
 
 /// Turns `when`-free layout nodes into elements.
@@ -951,6 +1000,8 @@ pub(super) struct Renderer<'a> {
     pub tabs: &'a HashMap<String, String>,
     /// A tab was clicked: its `<tabs>` key and the tab's id.
     pub on_tab: Option<Rc<dyn Fn(String, String, &mut Window, &mut App)>>,
+    pub on_action: Option<super::theme_controls::OnAction>,
+    pub values: Option<&'a heronite_themes::layout::Values>,
     pub scroll: Option<(ScrollHandle, Rc<dyn Fn(&mut Window, &mut App)>)>,
     /// What the view drew for each widget; each is placed once.
     pub widgets: HashMap<&'a str, AnyElement>,
@@ -980,6 +1031,8 @@ impl<'a> Renderer<'a> {
             target,
             tabs,
             on_tab: None,
+            on_action: None,
+            values: None,
             scroll: None,
             widgets: HashMap::new(),
             images: HashMap::new(),
@@ -1193,12 +1246,69 @@ impl<'a> Renderer<'a> {
                 }
                 Some(frame.child(image).into_any_element())
             }
-            LayoutNode::Text { value, size, bold, color, style } => {
+            LayoutNode::Meter { meter, style } => {
+                let fraction = meter.fraction(self.values, self.ext.as_deref())?;
+                let fg = meter.color.as_ref().map_or_else(|| theme::accent().into(), |c| solid(c, &self.vars, self.ext.as_deref()));
+                let bar = div()
+                    .overflow_hidden()
+                    .when(style.bg.is_none(), |d| d.bg(theme::ink_a(0.12)))
+                    .when(style.radius.is_none(), |d| d.rounded_full())
+                    .when(style.height.is_none(), |d| d.h(px(5.)))
+                    .child(div().h_full().w(relative(fraction)).bg(fg));
+                Some(self.styled(bar, style).into_any_element())
+            }
+            LayoutNode::Button { button, style } => {
+                let (label, icon) = super::theme_controls::presentation(button, self.theme)?;
+                let click = self.on_action.clone()?;
+                let action = button.action.clone();
+                let fg = button.color.as_ref().map_or_else(theme::text_bright, |c| solid(c, &self.vars, self.ext.as_deref()));
+                let hover = button.hover.as_ref().map_or_else(theme::button_fill_hover, |c| solid(c, &self.vars, self.ext.as_deref()));
+                let id = self.id("action");
+                let mut style = style.clone();
+                if style.padding.is_none() {
+                    style.px.get_or_insert(10.);
+                    style.py.get_or_insert(6.);
+                }
+                let base = div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(6.))
+                    .min_w_0()
+                    .when(style.bg.is_none(), |d| d.bg(theme::button_fill()))
+                    .when(style.radius.is_none(), |d| d.rounded(px(6.)))
+                    .text_size(px(button.size))
+                    .line_height(px(button.size * 1.3))
+                    .text_color(fg)
+                    .children(icon.map(|i| crate::ui::icon(i, px(button.size + 2.), fg)))
+                    .child(div().min_w_0().truncate().child(SharedString::from(label)));
+                Some(
+                    self.styled(base, &style)
+                        .id(id)
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(hover))
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            click(&action, window, cx);
+                        })
+                        .into_any_element(),
+                )
+            }
+            LayoutNode::Text { value, template, font, lines, size, bold, color, style } => {
+                use heronite_themes::layout::{resolve_template, TextFont};
                 let size = size.unwrap_or(13.).clamp(6., 96.);
                 let colour = color.as_ref().map_or(theme::text_bright(), |c| solid(c, &self.vars, self.ext.as_deref()));
-                // `{ext.<id>.<key>}` placeholders; a text without one is kept as it is.
-                let value = if value.contains("{ext.") { resolve_ext_templates(value, self.ext.as_deref()) } else { value.clone() };
+                let value = if *template {
+                    resolve_template(value, self.values, self.ext.as_deref())
+                } else if value.contains("{ext.") {
+                    resolve_ext_templates(value, self.ext.as_deref())
+                } else {
+                    self.theme.translate(heronite_i18n::current().code(), value).to_owned()
+                };
                 let text = div()
+                    .when(*font == TextFont::Display, |d| d.font_family(theme::font_heading()))
+                    .when(*font == TextFont::Mono, |d| d.font_family(theme::font_mono()))
+                    .when_some(*lines, |d, lines| d.line_clamp(lines))
                     .text_size(px(size))
                     .line_height(px(size * 1.3))
                     .text_color(colour)
@@ -1318,11 +1428,13 @@ impl<'a> Renderer<'a> {
                             pick(group.clone(), tab_id.clone(), w, cx);
                         }
                     })
-                    .child(tab_label(&tab.label)),
+                    .child(tab_label(&tab.label, self.theme)),
             );
         }
         let kids = self.render_children(&active.children);
-        let body = self.styled(div().flex().flex_col().min_w_0(), &active.style).children(kids);
+        // Grow first so the theme's min-w and min-h take precedence.
+        let body = div().flex().flex_col().min_w_0().when(fill_tab_body(self.target, style, &active.style), |d| grow(d, 1.));
+        let body = self.styled(body, &active.style).children(kids);
         Some(
             self.styled(div().flex().flex_col().min_w_0(), style)
                 .when(shown.len() > 1, |d| d.child(div().flex().min_w_0().child(bar)))
@@ -1363,6 +1475,8 @@ impl<'a> Renderer<'a> {
             el = match d {
                 Dim::Px(v) if fixed => el.w(px(v)).flex_none(),
                 Dim::Px(v) => el.w(px(v)),
+                Dim::Fraction(f) if fixed => el.w(relative(f)).flex_none(),
+                Dim::Fraction(f) => el.w(relative(f)),
                 Dim::Full => el.w_full(),
             };
         }
@@ -1370,6 +1484,8 @@ impl<'a> Renderer<'a> {
             el = match d {
                 Dim::Px(v) if fixed => el.h(px(v)).flex_none(),
                 Dim::Px(v) => el.h(px(v)),
+                Dim::Fraction(f) if fixed => el.h(relative(f)).flex_none(),
+                Dim::Fraction(f) => el.h(relative(f)),
                 Dim::Full => el.h_full(),
             };
         }
@@ -1482,6 +1598,7 @@ fn grow<E: Styled>(el: E, f: f32) -> E {
 fn dim(d: Dim) -> Length {
     match d {
         Dim::Px(v) => px(v).into(),
+        Dim::Fraction(f) => relative(f).into(),
         Dim::Full => relative(1.).into(),
     }
 }
@@ -1542,8 +1659,16 @@ fn shadow(level: ShadowLevel) -> Vec<BoxShadow> {
     vec![BoxShadow { color: theme::shadow_a(a), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }]
 }
 
+/// The outer page container is a block so a native view can use its
+/// full height. Give a themed root that same height unless explicitly sized.
+pub(super) fn page_frame(root: &mut LayoutNode) {
+    if let Some(style) = style_mut(root) {
+        style.height.get_or_insert(Dim::Full);
+    }
+}
+
 /// A tab's label: the app's own, translated, or the theme's text.
-fn tab_label(label: &TabLabel) -> SharedString {
+fn tab_label(label: &TabLabel, theme: &ResolvedTheme) -> SharedString {
     match label {
         TabLabel::Builtin(k) => match k.as_str() {
             "overview" => tr!("Overview").into(),
@@ -1558,7 +1683,7 @@ fn tab_label(label: &TabLabel) -> SharedString {
             "dlc" => tr!("DLC").into(),
             other => other.to_owned().into(),
         },
-        TabLabel::Text(s) => s.clone().into(),
+        TabLabel::Text(s) => theme.translate(heronite_i18n::current().code(), s).to_owned().into(),
     }
 }
 
@@ -1645,6 +1770,62 @@ mod tests {
     };
 
     #[test]
+    fn a_page_or_shell_in_a_flexible_tab_gets_the_remaining_height() {
+        use super::{fill_tab_body, Dim, NodeStyle};
+        let auto = NodeStyle::default();
+        let sized = NodeStyle { height: Some(Dim::Px(240.)), ..NodeStyle::default() };
+        let flexible = NodeStyle { flex: Some(1.), ..NodeStyle::default() };
+        for target in [LayoutTarget::Page, LayoutTarget::Shell] {
+            assert!(fill_tab_body(target, &flexible, &auto));
+            assert!(fill_tab_body(target, &sized, &auto));
+            assert!(!fill_tab_body(target, &flexible, &sized));
+            assert!(!fill_tab_body(target, &flexible, &flexible));
+            assert!(!fill_tab_body(target, &auto, &auto));
+        }
+        assert!(!fill_tab_body(LayoutTarget::Focus, &flexible, &auto));
+    }
+
+    #[test]
+    fn a_shell_can_show_the_library_and_the_game_one_at_a_time() {
+        let usable = |xml: &str, selected: bool| {
+            let layout = tree(LayoutTarget::Shell, xml, &[]);
+            let options = BTreeMap::new();
+            let mut ctx = EvalCtx::new(&options);
+            ctx.game_selected = selected;
+            collect(&layout.evaluate(&ctx), LayoutTarget::Shell, &HashMap::new()).usable_shell()
+        };
+        let conditional = r#"<col><widget id="header.bar"/><widget id="library.panel"/>
+            <when expr="game.selected"><widget id="focus.panel"/></when></col>"#;
+        assert!(usable(conditional, false));
+        assert!(usable(conditional, true));
+        for active in ["list", "game"] {
+            let xml = format!(
+                r#"<col><widget id="header.bar"/><tabs default="{active}">
+                <tab id="list" label="Library"><widget id="library.panel"/></tab>
+                <tab id="game" label="Game"><widget id="focus.panel"/></tab>
+            </tabs></col>"#
+            );
+            assert!(usable(&xml, false));
+        }
+        assert!(usable(
+            r#"<col><widget id="nav.menu_button"/><widget id="search.box"/>
+            <button action="toggle.list" label="Library"/>
+            <when expr="state.list"><widget id="library.panel"/></when><widget id="focus.panel"/></col>"#,
+            true
+        ));
+        assert!(!usable(
+            r#"<col><when expr="game.selected"><widget id="header.bar"/></when>
+            <widget id="library.body"/></col>"#,
+            false
+        ));
+        assert!(!usable(
+            r#"<col><widget id="header.bar"/><when expr="game.selected">
+            <widget id="library.body"/></when></col>"#,
+            false
+        ));
+    }
+
+    #[test]
     fn a_flex_picture_and_an_anchored_logo_can_supply_their_own_height() {
         use super::{height_from_layout, Dim, NodeStyle};
 
@@ -1684,6 +1865,25 @@ mod tests {
         ] {
             assert_eq!(hero_banner_style(&style, true).height, style.height);
         }
+    }
+
+    #[test]
+    fn cached_rows_respect_desktop_visibility_and_never_stand_in_for_live_bars_or_replacements() {
+        use heronite_ext::manifest::{Widget, WidgetTarget::*};
+        let mut spec = Widget {
+            id: "stats".into(),
+            label: None,
+            targets: vec![Toolbar, Footer, Console],
+            default_anchor: None,
+            surface: Some("summary".into()),
+            replaces: None,
+        };
+        assert!(!super::cached_placement("example", &spec, |_, _| false));
+        spec.targets.push(Focus);
+        assert!(super::cached_placement("example", &spec, |_, _| false));
+        assert!(!super::cached_placement("example", &spec, |slot, id| slot == "focus.panels" && id == "ext:example.stats"));
+        spec.replaces = Some("game.overview".into());
+        assert!(!super::cached_placement("example", &spec, |_, _| false));
     }
 
     #[test]
@@ -1747,6 +1947,37 @@ mod tests {
             }
         });
         LayoutNodeTabs(key.expect("a tabs"))
+    }
+
+    #[test]
+    fn percentages_use_the_parent_once_and_share_the_remainder_with_flex() {
+        let xml = r#"<col padding="10">
+            <widget id="header.bar"/>
+            <split gap="10">
+              <panel width="25%" min-w="160" max-w="300"><widget id="library.panel" width="50%"/></panel>
+              <col flex="1"><widget id="focus.panel"/></col>
+            </split>
+          </col>"#;
+        let t = tree(LayoutTarget::Shell, xml, &[]);
+        for (width, library) in [(520., 160.), (1020., 250.), (1820., 300.)] {
+            let m = measure(&t.root, width, LayoutTarget::Shell, &HashMap::new());
+            assert_eq!(m["library.panel"].w, library * 0.5);
+            assert_eq!(m["focus.panel"].w, width - 20. - library - 10.);
+        }
+        for bad in ["0%", "-1%", "101%", "inf%", "NaN%", "1.2.3%"] {
+            assert!(super::Dim::parse(bad).is_err());
+        }
+        assert_eq!(super::Dim::parse("12.5%").unwrap(), super::Dim::Fraction(0.125));
+    }
+
+    #[test]
+    fn native_pages_fill_the_client_area_unless_sized() {
+        for (attr, expected) in [("", super::Dim::Full), ("height=\"460\"", super::Dim::Px(460.))] {
+            let xml = format!("<col flex=\"1\" {attr}><widget id=\"page.content\" flex=\"1\"/></col>");
+            let mut t = tree(LayoutTarget::Page, &xml, &[]);
+            super::page_frame(&mut t.root);
+            assert_eq!(t.root.style().unwrap().height, Some(expected));
+        }
     }
 
     #[test]

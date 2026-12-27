@@ -2,8 +2,13 @@
 
 A theme changes how Heronite looks on the desktop: its colours, fonts, icons
 and, if you want, the layout of the library, the game page, the covers and
-the grid's details panel. A theme is a folder of text files and pictures.
-Nothing in it runs: Heronite only reads it.
+the grid's details panel. A theme can also frame other desktop pages,
+bind labels to data and offer actions. Heronite reads the XML and handles
+each action. A theme contains no scripts.
+
+See [Building a desktop experience](desktop-api.md) and the working
+[Relay theme](examples/relay) for API 2 layouts that work with and without
+a companion extension.
 
 > Console mode has themes of its own, made in Settings → Console mode:
 > [Making a console theme](console-themes.md).
@@ -48,7 +53,7 @@ my-theme/
   preview-light.webp   optional: the same in the light scheme
   README.md            optional
   LICENSE              optional
-  layouts/             optional: shell.xml, focus.xml, card.xml, drawer.xml
+  layouts/             optional: shell.xml, focus.xml, card.xml, drawer.xml, page.xml
   icons/               optional: SVG icons that replace the app's
   fonts/               optional: .ttf or .otf files
   images/              optional: background pictures
@@ -78,6 +83,9 @@ themes use API 2. Heronite still loads API 1 themes. Use `api = 2` if
 any layout, including a conditional branch, uses a feature marked API 2.
 Older builds can list these themes but cannot install them. Raise
 `version` when publishing an update, even when the API stays the same.
+Use `heronite-rs theme capabilities` to see which API 2 controls a build
+understands. [Translate your own labels](theme-translations.md) in
+`[translations.<language>]` tables.
 
 ### Colours
 
@@ -313,6 +321,7 @@ colours. Each file you add replaces one part:
 | `focus.xml` | The game page (Focus view) |
 | `card.xml` | One cover in the library |
 | `drawer.xml` | The game panel that opens in the grid |
+| `page.xml` | [Frame a desktop page](desktop-api.md#frame-another-page), including an extension page (API 2) |
 
 A layout arranges pieces the app draws. These pieces are called widgets:
 
@@ -345,13 +354,18 @@ A layout arranges pieces the app draws. These pieces are called widgets:
 | `<when expr="…">` | Its children show only when the condition is true |
 | `<widget id="…"/>` | A piece the app draws (see below) |
 | `<image source="game.hero"/>` | `game.hero`, `game.cover`, `game.logo` or `theme:images/file.webp` |
-| `<text value="…"/>` | Your own text (`size`, `weight="bold"`, `color`) |
+| `<text value="…"/>` | Your own text (`size`, `weight="bold"`, `color`). API 2 adds `font` and `lines` |
+| `<text template="{game.title}"/>` | Display one or more values (API 2) |
+| `<button action="view.grid" icon="grid"/>` | [Native actions, local toggles and exposed commands](desktop-api.md#compose-controls-in-xml) (API 2) |
+| `<meter field="game.score"/>` | Numeric fill with optional `max` and `color` (API 2) |
+| `<defs>`, `<component>`, `<slot/>`, `<use/>` | [Reusable components with parameters](theme-components.md) (API 2) |
 | `<spacer/>` `<divider/>` | Empty room, a thin line |
 
 ### Attributes
 
 - **Size**: `width`, `height`, `min-w`, `max-w`, `min-h`, `max-h` in px or
-  `full`. `flex="1"` takes the room left.
+  `full`. API 2 accepts percentages of the parent for `width` and `height`,
+  for example `width="24%"`. `flex="1"` takes the room left.
 - **Spacing**: `gap`, `padding`, `px`, `py`, `pt`, `pb`, `pl`, `pr`.
 - **Alignment**: `align` (start, center, end, stretch), `justify` (start,
   center, end, between), `wrap="true"`.
@@ -401,7 +415,12 @@ setting.
 Combine them with `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and
 parentheses. In XML, write `&&` as `&amp;&amp;` and `<` as `&lt;`.
 
-All four layouts see the same `window.height`. In `focus.xml` you can
+In API 2, [layout fields and local flags](desktop-api.md#compose-controls-in-xml)
+can also drive conditions. Use `heronite-rs theme capabilities` to check
+each target. Cards have their own template fields and keep the game flags
+above for conditions.
+
+All layouts see the same `window.height`. In `focus.xml` you can
 shorten the banner on a laptop to keep the Play button in view.
 
 ```xml
@@ -449,7 +468,8 @@ Testing the condition alone does not start a download.
 
 | File | Widgets |
 | --- | --- |
-| `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `nav.tabs` (the [tabs](#tabs-in-the-header), nothing without any), `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `ext.header_actions` (the extensions' buttons and header widgets), `window.controls` (nothing while the user has the window buttons off)), `library.panel`, `focus.panel` |
+| `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `nav.tabs` (the [tabs](#tabs-in-the-header), nothing without any), `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `ext.header_actions` (the extensions' buttons and header widgets), `window.controls` (nothing while the user has the window buttons off)), `library.panel`, `focus.panel`, [`ext.region.toolbar` and `ext.region.footer`](widget-regions.md) (API 2) |
+| `page.xml` | `page.content` (API 2). The standard page remains available if a branch omits it |
 | `focus.xml` | `game.title`, `game.logo`, `game.meta_line`, `game.cover`, `game.hero_banner`, `game.play_button`, `game.install_health`, `game.play_stats`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links`; `game.left_column` is the app's whole left column; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.focus_panels` for the extensions' widgets you do not name |
 | `card.xml` | `card.cover`, `card.title`, `card.caption`, `card.play_overlay`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.install_progress`, `card.copies_badge`, `card.ext_badges` (the extensions' badges) |
 | `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.install_health`, `game.play_stats`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.media`, `game.links`, `game.open_page_button`; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.drawer_panels` for the extensions' widgets you do not name |

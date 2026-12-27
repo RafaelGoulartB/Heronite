@@ -12,6 +12,12 @@ file), **Boot Video** (an intro at startup: moments, an overlay, a video) and
 **Steam News** (a widget that follows the game, an `http` effect, a card
 badge, a background check).
 
+See [Building a desktop experience](desktop-api.md) for action and panel
+replacements, responsive controls, theme integration and library presets.
+Run `heronite-rs ext capabilities` for the operations and UI points this
+build supports. The [Shelves](examples/shelves) and [Choose a source](examples/choose-source)
+examples are ready to run.
+
 ## Start
 
 ```sh
@@ -85,7 +91,7 @@ access" badge. Ask only for what you use.
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
 | `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing`; `playing = "30s"` (10 seconds to 10 minutes): runs only while a game runs, needs `[permissions.launch] observe`. At least one of `every` and `playing`; `while_playing` only with `every` |
-| `[permissions.ui]` | `layout`, `notifications`: `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
+| `[permissions.ui]` | `layout` to propose grid options, `desktop` for [desktop actions and library view](desktop-api.md#control-the-library-from-javascript), `notifications` for system notifications. `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
 | `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
 | `[permissions.downloads]` | `observe`: the download queue (`downloads.list`, the `downloads.changed` event); `control`: `downloads.pause` and `downloads.resume`, only with `observe` (see [The download queue](#the-download-queue)) |
 | `[permissions.extensions]` | `read = ["<id>"]`: what these extensions publish for other extensions (`data.read`); `run = ["<id>"]`: the commands these extensions offer to other extensions (`ext.run`). Up to 16 ids each (see [Building on another extension](#building-on-another-extension)) |
@@ -143,13 +149,13 @@ refused there ("cannot move the granted root folder itself").
 
 | Key | What it adds |
 | --- | --- |
-| `commands` | entries of the command palette (and console mode's Extensions screen) |
+| `commands` | entries of the command palette (and console mode's Extensions screen). Optional [`replaces`](desktop-api.md#replace-a-desktop-workflow) for a desktop library action |
 | `sidebar` | rows of the ☰ menu (and the console menu) that run a command |
 | `library_add_menu` | rows of the Add-game menu |
 | `header_actions` | buttons beside the search field |
 | `nav_pages` | a page of its own (`surface` draws it); with `replaces`, in the place of one of Heronite's pages (below) |
 | `game_menu` | items of a game's context menu, with `when`, `checked` and one level of sub-items |
-| `widgets` | panels on a game's page (`targets = ["focus","drawer","shell","console"]`); a frame with an empty `body` takes no room |
+| `widgets` | `focus`, `drawer`, `shell`, `console`, [`toolbar` and `footer`](widget-regions.md). Optional [`replaces`](game-panel-widgets.md) for a game panel. An empty `body` takes no room |
 | `game_fields` | [native rows in Quick facts or Details](#native-rows-on-a-games-page) from the extension's own game data |
 | `console_shelves` | shelves of console mode fed by `data.publishList` |
 | `card_badges` | a badge on game cards from a game-scoped `[[data]]` key |
@@ -950,7 +956,8 @@ Events: `startup`, `shutdown`, `library.loaded`, `games.changed`,
 `game.status_changed`, `game.installed`, `game.uninstalled`, `game.started`,
 `game.stopped`, `session.recorded`, `achievement.unlocked`,
 `selection.changed`, `settings.changed`, `uri`, `mode.changed`,
-`page.changed`, `downloads.changed`. Listeners can also be added with
+`page.changed`, [`view.changed`](desktop-api.md#control-the-library-from-javascript)
+(with the desktop permission), `downloads.changed`. Listeners can also be added with
 `ctx.on(name, fn)` from any handler.
 
 `mode.changed` (`{ mode }`, `"desktop"` or `"console"`) comes when the user
@@ -1004,7 +1011,7 @@ Host calls (the permission each needs is in the table above):
 `secrets.get/set/delete/has`, `data.set/setGame/setMany/publishList/read`, `ext.run`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop/install/uninstall/running`, `downloads.list/pause/resume`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.copy`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
-`app.info/navigate/openMetadataEditor/openCovers/openGameSettings/removeGame`, `log.info/warn/error/debug`.
+`app.info/capabilities/view/setView/runAction/navigate/openMetadataEditor/openCovers/openGameSettings/removeGame`, `log.info/warn/error/debug`.
 A few of them in more detail:
 
 | Call | Arguments | Answer |
@@ -1022,6 +1029,10 @@ A few of them in more detail:
 | `games.createCategory`, `games.renameCategory`, `games.deleteCategory`, `games.createSmartGroup`, `games.deleteSmartGroup`, `games.createStatus` (or `library.*`) | see [The library's structure](#the-librarys-structure) (`write = ["structure"]`, `createCategory` also `write = ["categories"]`; renaming and deleting a category need a user action) | `{ name }`, `{ name }`, `true`/`false`, `{ id }`, `true`/`false`, `{ id, name }` |
 | `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
 | `ui.copy` | `{ text, label? }` (no permission, a user action) | `true` once Heronite put `text` on the system's clipboard and said so in its toast ("Copied", or "<label> copied"). See [Telling the user](#telling-the-user) |
+| `app.capabilities` | none | [Supported host features](desktop-api.md#discover-what-a-build-supports), the same JSON as `heronite-rs ext capabilities` |
+| `app.view` | `[permissions.ui] desktop` | [Library presentation](desktop-api.md#control-the-library-from-javascript), excluding the search text and hidden-game settings |
+| `app.setView` | `[permissions.ui] desktop`, user action | Apply one library preset, changing only the fields you supply |
+| `app.runAction` | `[permissions.ui] desktop`, user action | Pass `{ id }` from `desktopActions` to run a native action |
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
@@ -1122,7 +1133,7 @@ game is hidden.
 Calls that open something or act for the user (`ui.openSurface`,
 `ui.confirm`, `ui.prompt`, `ui.choose`, `ui.copy`, `files.pick`, `files.saveAs`,
 `launch.start`, `launch.stop`, `launch.install`, `launch.uninstall`,
-`games.renameCategory`, `games.deleteCategory`, `app.*` but `app.info`,
+`games.renameCategory`, `games.deleteCategory`, `app.*` except `app.info`, `app.capabilities` and `app.view`,
 `auth.*`) only work while answering something the user did (a click, a
 command).
 
@@ -2245,6 +2256,9 @@ accepted by older releases, where it does nothing.
 
 ## Surfaces (HUI)
 
+Use [responsive HUI layouts](hui-layout.md) to wrap a row of controls,
+constrain page width or collapse a group of fields.
+
 A surface is drawn by Heronite from a JSON frame the script returns; the
 script never touches pixels. `onSurface` answers
 `{ surface, state, effects }`; `state` comes back with the next message.
@@ -2270,8 +2284,9 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
 
 - **Kinds**: `dialog`, `wizard`, `page`, `sheet`, `widget`, `overlay` (the
   whole window, dismissed by any key, click or controller button). A
-  `widget` opens with `props: { target, gameKey }` and opens again for each
-  game the focus rests on; answer at once (from a cache, or "loading" with
+  `widget` opens with `props: { target, gameKey }`. A toolbar or footer has
+  a null `gameKey`. A game widget opens again for each game the focus rests on,
+  answer at once (from a cache, or "loading" with
   an `http` effect) so the last game's frame does not linger. Heronite
   draws it as one of the page's sections, under its `label`; its
   `actions` (up to three `button`s with an `icon`, the label as tooltip)
@@ -2286,7 +2301,7 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   a theme places it by its id, `<widget id="ext:<extension id>.<widget
   id>"/>`, in its `focus.xml` or `drawer.xml` (see
   [Using what extensions add](themes.md#using-what-extensions-add)).
-- **Nodes**: `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
+- **Nodes**: `layout`, `disclosure`, `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
   `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`,
   `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),
   `icon`, `badge`, `kv`, `stat`, `banner`, `empty`, `progress`, `list`,

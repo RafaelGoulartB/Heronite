@@ -11,7 +11,7 @@ use crate::icons::Icon;
 use crate::pages::{status_pill, tag_pill};
 use crate::services::extensions::InstalledExtSummary;
 use crate::theme;
-use crate::ui::controls::{action_button, caption, card, row, toggle_row, ButtonKind};
+use crate::ui::controls::{action_button, caption, card, icon_button, row, toggle, toggle_row, ButtonKind};
 use crate::ui::fields::meta_text;
 use crate::ui::hui::{contribution_slot, widget_slots, Contribution};
 use crate::ui::icon;
@@ -21,15 +21,6 @@ struct UiContribItem {
     kind_label: &'static str,
     title: String,
     detail: Option<String>,
-}
-
-fn widget_target_name(t: WidgetTarget) -> &'static str {
-    match t {
-        WidgetTarget::Focus => "focus",
-        WidgetTarget::Drawer => "drawer",
-        WidgetTarget::Shell => "shell",
-        WidgetTarget::Console => "console",
-    }
 }
 
 fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
@@ -42,6 +33,16 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             title: cmd.label.clone(),
             detail: Some(cmd.id.clone()),
         });
+        if let Some(action) = cmd.replaced() {
+            if let (Some((id, _)), Some(title)) = (action.workflow(), crate::collection::desktop_actions::label(action)) {
+                out.push(UiContribItem {
+                    slots: one(Contribution::Workflow, id),
+                    kind_label: tr!("Replaces a library action"),
+                    title: title.to_owned(),
+                    detail: Some(format!("{id} · {}", cmd.label)),
+                });
+            }
+        }
     }
     for act in &c.header_actions {
         out.push(UiContribItem {
@@ -76,10 +77,44 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
         });
     }
     for w in &c.widgets {
+        if let Some(panel) = w.replaced() {
+            for &target in &w.targets {
+                let view = if target == WidgetTarget::Focus { tr!("Focus") } else { tr!("Grid") };
+                out.push(UiContribItem {
+                    slots: one(Contribution::Widget(target), &w.id),
+                    kind_label: tr!("Replaces a game panel"),
+                    title: w.label.clone().unwrap_or_else(|| w.id.clone()),
+                    detail: Some(format!("{view} · {}", crate::ui::hidden_parts::label(panel))),
+                });
+            }
+            continue;
+        }
+        // Each desktop bar is independently switchable. The user can keep
+        // the game's widget without giving up room across desktop pages.
+        let mut others = Vec::new();
+        for &target in &w.targets {
+            let label = match target {
+                WidgetTarget::Toolbar => tr!("Desktop toolbar"),
+                WidgetTarget::Footer => tr!("Desktop footer"),
+                _ => {
+                    others.push(target);
+                    continue;
+                }
+            };
+            out.push(UiContribItem {
+                slots: one(Contribution::Widget(target), &w.id),
+                kind_label: label,
+                title: w.label.clone().unwrap_or_else(|| w.id.clone()),
+                detail: None,
+            });
+        }
+        if others.is_empty() {
+            continue;
+        }
         let anchor = w.default_anchor.as_deref().unwrap_or("default");
-        let targets: Vec<&str> = w.targets.iter().copied().map(widget_target_name).collect();
+        let targets: Vec<&str> = others.iter().copied().map(WidgetTarget::text).collect();
         out.push(UiContribItem {
-            slots: widget_slots(ext_id, &w.id, &w.targets),
+            slots: widget_slots(ext_id, &w.id, &others),
             kind_label: tr!("Widget"),
             title: w.label.clone().unwrap_or_else(|| w.id.clone()),
             detail: Some(format!("{} \u{b7} {anchor}", targets.join(", "))),
@@ -237,6 +272,32 @@ fn format_bytes(bytes: u64) -> String {
 }
 
 impl ExtensionSettingsPanel {
+    /// Only competing replacements need priority controls. A switch for a
+    /// single provider behaves just like any other contribution.
+    fn panel_priority(&self, i: usize, slots: &[(&str, String)], cx: &mut Context<Self>) -> Option<(String, Div)> {
+        let [(slot @ ("focus.panels" | "drawer.panels"), id)] = slots else { return None };
+        let providers = crate::ui::hui::cached_manifests();
+        let (peers, index) = crate::ui::hui::slots::competing_panels(&providers, slot, id, self.ext_slots.get(*slot))?;
+        let arrow = |name: &str, icon, to: Option<usize>, tip: &'static str, cx: &mut Context<Self>| {
+            let (slot, peers) = ((*slot).to_owned(), peers.clone());
+            icon_button(SharedString::from(format!("priority-{i}-{name}")), icon, 16., to.is_some())
+                .role(Role::Button)
+                .aria_label(tip)
+                .when_some(to, |b, to| {
+                    b.tooltip(crate::ui::tooltip(tip)).on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        let prefs = this.ext_slots.entry(slot.clone()).or_default();
+                        crate::ui::hui::slots::move_panel(&mut prefs.order, &peers, index, to);
+                        this.save_slot_preferences(cx);
+                    }))
+                })
+        };
+        let up = arrow("up", Icon::ArrowUpward, index.checked_sub(1), tr!("Move up"), cx);
+        let down = arrow("down", Icon::ArrowDownward, (index + 1 < peers.len()).then_some(index + 1), tr!("Move down"), cx);
+        let position = format!("{} / {}", index + 1, peers.len());
+        Some((position, div().flex().flex_none().items_center().gap(px(4.)).child(up).child(down)))
+    }
+
     pub(super) fn render_activity_tab(&self, ext: &InstalledExtSummary, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap(px(14.));
 
@@ -320,6 +381,11 @@ impl ExtensionSettingsPanel {
                         None => item.kind_label.to_owned(),
                     };
                     let slots: Vec<(String, String)> = item.slots.iter().map(|(s, id)| ((*s).to_owned(), id.clone())).collect();
+                    if let Some((position, controls)) = self.panel_priority(i, &item.slots, cx) {
+                        let switch = toggle(SharedString::from(format!("ext-slot-vis-{i}")), visible, false)
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_slots_visibility(&slots, cx)));
+                        return row(item.title, Some(&format!("{desc} · {position}")), controls.child(switch)).into_any_element();
+                    }
                     toggle_row(SharedString::from(format!("ext-slot-vis-{i}")), item.title, Some(&desc), visible)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_slots_visibility(&slots, cx);
@@ -452,6 +518,35 @@ impl ExtensionSettingsPanel {
 mod tests {
     use super::collect_contributions;
     use crate::ui::hui::{contribution_slot, Contribution};
+
+    #[test]
+    fn replacement_panels_have_one_switch_for_each_view() {
+        let text = "api = 1\nid = \"info\"\nname = \"Info\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+            [[contributes.widgets]]\nid = \"book\"\nlabel = \"Game guide\"\nsurface = \"guide\"\n\
+            targets = [\"focus\", \"drawer\"]\nreplaces = \"game.overview\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let rows = collect_contributions(&m.id, &m.contributes);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.title == "Game guide" && row.kind_label == "Replaces a game panel"));
+        assert_eq!(rows[0].slots, [("focus.panels", "ext:info.book".to_owned())]);
+        assert_eq!(rows[1].slots, [("drawer.panels", "ext:info.book".to_owned())]);
+        assert_eq!(rows[0].detail.as_deref(), Some("Focus · Overview"));
+        assert_eq!(rows[1].detail.as_deref(), Some("Grid · Overview"));
+    }
+
+    #[test]
+    fn desktop_bars_can_be_hidden_independently_of_each_other_and_the_game_widget() {
+        let text = "api = 1\nid = \"tools\"\nname = \"Tools\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[contributes.widgets]]\nid = \"extra\"\nlabel = \"My tools\"\nsurface = \"tools\"\n\
+                    targets = [\"focus\", \"toolbar\", \"footer\", \"drawer\"]\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let rows = collect_contributions(&m.id, &m.contributes);
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|row| row.title == "My tools"));
+        assert_eq!(rows[0].slots, [("shell.toolbar", "ext:tools.extra".to_owned())]);
+        assert_eq!(rows[1].slots, [("shell.footer", "ext:tools.extra".to_owned())]);
+        assert_eq!(rows[2].slots.iter().map(|s| s.0).collect::<Vec<_>>(), ["focus.panels", "drawer.panels"]);
+    }
 
     #[test]
     fn each_keyboard_shortcut_is_listed_with_its_command_and_key_and_a_switch_of_its_own() {

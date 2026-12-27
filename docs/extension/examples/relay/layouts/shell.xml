@@ -1,0 +1,28 @@
+<col flex="1" bg="$page">
+  <widget id="header.bar"/>
+  <widget id="ext.region.toolbar"/>
+  <row align="center" px="18" py="9" gap="10" border-bottom="1" border-color="$border">
+    <text template="{page.title}" size="17" weight="bold" font="display" lines="1"/>
+    <text template="{library.visible} / {library.count}" size="12" color="$muted"/>
+    <when expr="view.filtered">
+      <button action="filter.reset" icon="x"/>
+    </when>
+    <when expr="ext.shelves.grid &amp;&amp; window.width >= 1150">
+      <button action="view.toggleDetails" icon="layers"/>
+    </when>
+    <spacer/>
+    <when expr="window.width >= 930">
+      <button action="ext:shelves.resume"/>
+      <button action="nav.stats" icon="activity"/>
+    </when>
+    <button action="nav.downloads" icon="download"/>
+    <button action="app.palette" icon="terminal"/>
+  </row>
+  <split flex="1">
+    <col width="24%" min-w="184" max-w="360" border-right="1" border-color="$border">
+      <widget id="library.panel"/>
+    </col>
+    <col flex="1"><widget id="focus.panel"/></col>
+  </split>
+  <widget id="ext.region.footer"/>
+</col>

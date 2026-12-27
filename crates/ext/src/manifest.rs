@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use heronite_package::id::{check_text, https_url, valid_id};
 use heronite_package::net::HostRule;
+use heronite_package::ui_parts::UiPart;
 use serde::{Deserialize, Serialize};
 
 use crate::schema::{self, SettingsSchema};
@@ -489,6 +490,10 @@ pub struct BackgroundPermission {
 pub struct UiPermission {
     #[serde(default)]
     pub layout: bool,
+    /// Desktop view state, presets and user-triggered native actions.
+    /// Kept separate from the older grid policy grant.
+    #[serde(default)]
+    pub desktop: bool,
     /// `ui.notify` with `system: true` also shows a notification of the
     /// system's, outside Heronite's window (at most one every 30 seconds).
     #[serde(default)]
@@ -602,6 +607,7 @@ impl Permissions {
             (self.background.is_some_and(|b| b.while_playing), "background.while_playing"),
             (self.background.is_some_and(|b| b.playing.is_some()), "background.playing"),
             (self.ui.layout, "ui.layout"),
+            (self.ui.desktop, "ui.desktop"),
             (self.ui.notifications, "ui.notifications"),
             (self.system.hardware, "system.hardware"),
             (self.downloads.observe, "downloads.observe"),
@@ -667,6 +673,15 @@ pub struct CommandContribution {
     /// run it (`ext.run`).
     #[serde(default)]
     pub expose: bool,
+    /// A desktop library workflow that invokes this command instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+}
+
+impl CommandContribution {
+    pub fn replaced(&self) -> Option<heronite_package::desktop_action::DesktopAction> {
+        heronite_package::desktop_action::DesktopAction::parse(self.replaces.as_deref()?).filter(|a| a.workflow().is_some())
+    }
 }
 
 /// `[contributes] nav_pages`: a page of its own in the navigation.
@@ -720,7 +735,30 @@ pub enum WidgetTarget {
     Focus,
     Drawer,
     Shell,
+    Toolbar,
+    Footer,
     Console,
+}
+
+impl WidgetTarget {
+    pub const ALL: [Self; 6] = [Self::Focus, Self::Drawer, Self::Shell, Self::Toolbar, Self::Footer, Self::Console];
+
+    /// As written in the manifest and given to the surface (`props.target`).
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Focus => "focus",
+            Self::Drawer => "drawer",
+            Self::Shell => "shell",
+            Self::Toolbar => "toolbar",
+            Self::Footer => "footer",
+            Self::Console => "console",
+        }
+    }
+
+    /// A full-width desktop region, independent of the selected game.
+    pub fn is_desktop_bar(self) -> bool {
+        matches!(self, Self::Toolbar | Self::Footer)
+    }
 }
 
 /// `[contributes] widgets`.
@@ -735,6 +773,19 @@ pub struct Widget {
     pub default_anchor: Option<String>,
     #[serde(default)]
     pub surface: Option<String>,
+    /// A native information panel this widget may take over in Focus or the drawer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+}
+
+impl Widget {
+    pub const REPLACEABLE: [UiPart; 4] = [UiPart::Overview, UiPart::Details, UiPart::Related, UiPart::Hltb];
+
+    /// An allowlist even when a caller has deserialized an unchecked manifest.
+    pub fn replaced(&self) -> Option<UiPart> {
+        let id = self.replaces.as_deref()?;
+        Self::REPLACEABLE.into_iter().find(|part| part.id() == id)
+    }
 }
 
 /// `[contributes] console_shelves`.
@@ -1814,8 +1865,13 @@ fn check_contributes(ext_id: &str, c: &Contributes, data: &[DataKey]) -> Result<
         handler_name("contributes.commands.id", &cmd.id)?;
         line(&format!("contributes.commands.{}.label", cmd.id), &cmd.label, 80)?;
         icon(&format!("contributes.commands.{}.icon", cmd.id), cmd.icon.as_deref())?;
+        if cmd.replaces.is_some() && cmd.replaced().is_none() {
+            let ids = heronite_package::desktop_action::DesktopAction::REPLACEABLE.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ");
+            return Err(err(format!("contributes.commands.{}.replaces must name one of {ids}", cmd.id)));
+        }
     }
     unique("contributes.commands", c.commands.iter().map(|i| i.id.as_str()))?;
+    unique("contributes.commands.replaces", c.commands.iter().filter_map(|cmd| cmd.replaces.as_deref()))?;
     check_action_items("contributes.sidebar", &c.sidebar)?;
     check_action_items("contributes.library_add_menu", &c.library_add_menu)?;
     check_action_items("contributes.header_actions", &c.header_actions)?;
@@ -1838,7 +1894,30 @@ fn check_contributes(ext_id: &str, c: &Contributes, data: &[DataKey]) -> Result<
         let at = format!("contributes.widgets.{}", w.id);
         opt_line(&format!("{at}.label"), w.label.as_deref(), 60)?;
         if w.targets.is_empty() {
-            return Err(err(format!("{at}.targets names no place (focus, drawer, shell, console)")));
+            let names = WidgetTarget::ALL.map(WidgetTarget::text).join(", ");
+            return Err(err(format!("{at}.targets names no place ({names})")));
+        }
+        if w.targets.iter().copied().any(WidgetTarget::is_desktop_bar) {
+            if w.surface.is_none() {
+                return Err(err(format!("{at}.surface is required for toolbar and footer widgets")));
+            }
+            unique(&format!("{at}.targets"), w.targets.iter().copied().map(WidgetTarget::text))?;
+        }
+        if w.replaces.is_some() {
+            let Some(part) = w.replaced() else {
+                let ids = Widget::REPLACEABLE.map(UiPart::id).join(", ");
+                return Err(err(format!("{at}.replaces must name one of {ids}")));
+            };
+            if w.surface.is_none() || w.default_anchor.is_some() {
+                return Err(err(format!("{at}.replaces needs a live surface and cannot be combined with default_anchor")));
+            }
+            if !w.targets.iter().all(|t| matches!(t, WidgetTarget::Focus | WidgetTarget::Drawer)) {
+                return Err(err(format!("{at}.replaces is only for focus and drawer widgets")));
+            }
+            unique(&format!("{at}.targets"), w.targets.iter().copied().map(WidgetTarget::text))?;
+            if c.hide.iter().any(|h| h.part() == Some(part)) {
+                return Err(err(format!("{at}.replaces cannot also hide {}", part.id())));
+            }
         }
         if let Some(anchor) = &w.default_anchor {
             let region = anchor.strip_prefix("after:").or_else(|| anchor.strip_prefix("before:"));
@@ -1882,6 +1961,10 @@ fn check_contributes(ext_id: &str, c: &Contributes, data: &[DataKey]) -> Result<
         expression(&format!("{at}.when"), b.when.as_deref())?;
         icon(&format!("{at}.icon"), b.icon.as_deref())?;
         opt_line(&format!("{at}.text"), b.text.as_deref(), 24)?;
+    }
+    for target in [WidgetTarget::Focus, WidgetTarget::Drawer] {
+        let replacements = c.widgets.iter().filter(|w| w.targets.contains(&target)).filter_map(|w| w.replaces.as_deref());
+        unique(&format!("contributes.widgets.replaces on {}", target.text()), replacements)?;
     }
     check_hide(&c.hide)?;
     check_replaces(&c.nav_pages, &c.hide)?;

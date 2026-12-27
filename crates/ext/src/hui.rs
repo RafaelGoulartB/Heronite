@@ -8,6 +8,34 @@ use serde_json::Value;
 
 use crate::ExtError;
 
+mod layout;
+pub use layout::{LayoutAlign, LayoutBackground, LayoutDirection, LayoutJustify, LayoutStyle};
+
+/// Vocabulary understood by the document reader, independent of which
+/// packages happen to be installed or running.
+pub(crate) fn capabilities() -> Value {
+    serde_json::json!({
+        "surfaces": ["dialog", "wizard", "page", "sheet", "widget", "overlay"],
+        "nodes": [
+            "layout", "disclosure", "stack", "row", "section", "card", "tabs", "divider", "spacer",
+            "text", "rich", "image", "video", "icon", "badge", "kv", "stat", "banner", "empty", "progress",
+            "list", "table", "gameGrid", "externalGrid", "chart", "diff",
+            "textInput", "search", "number", "switch", "select", "segmented", "checkbox",
+            "folderPicker", "filePicker", "button", "link"
+        ],
+        "effects": [
+            "http", "pickFolder", "pickFile", "schedule", "startJob", "toast", "close", "navigate",
+            "openMetadataEditor", "openCovers", "openGameSettings", "openSurface", "authWebSignIn", "moveDir"
+        ],
+        "limits": {
+            "depth": MAX_HUI_DEPTH, "nodes": MAX_HUI_NODES, "stateBytes": MAX_HUI_STATE_BYTES,
+            "wizardSteps": MAX_WIZARD_STEPS, "widgetActions": MAX_WIDGET_ACTIONS,
+            "effects": MAX_EFFECTS, "titleChars": MAX_TITLE_CHARS, "textChars": MAX_TEXT_CHARS,
+            "richChars": MAX_RICH_CHARS
+        }
+    })
+}
+
 /// Current HUI schema version.
 pub const HUI_VERSION: u32 = 1;
 /// Maximum nesting depth of a HUI node tree.
@@ -55,6 +83,16 @@ pub enum Gap {
     Loose,
 }
 
+impl Gap {
+    pub fn pixels(self) -> u16 {
+        match self {
+            Self::Tight => 6,
+            Self::Normal => 12,
+            Self::Loose => 20,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DialogWidth {
@@ -87,12 +125,36 @@ pub enum ChartKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum HuiSurface {
-    Overlay { body: Vec<HuiNode>, dismissible: bool, on_dismiss: Option<String> },
-    Dialog { title: String, width: DialogWidth, body: Vec<HuiNode>, footer: Vec<HuiNode> },
-    Wizard { title: String, steps: Vec<WizardStep>, current_step: usize },
-    Page { title: String, body: Vec<HuiNode> },
-    Sheet { title: String, body: Vec<HuiNode> },
-    Widget { body: Vec<HuiNode>, actions: Vec<HuiNode> },
+    Overlay {
+        body: Vec<HuiNode>,
+        dismissible: bool,
+        on_dismiss: Option<String>,
+    },
+    Dialog {
+        title: String,
+        width: DialogWidth,
+        body: Vec<HuiNode>,
+        footer: Vec<HuiNode>,
+    },
+    Wizard {
+        title: String,
+        steps: Vec<WizardStep>,
+        current_step: usize,
+    },
+    Page {
+        title: String,
+        #[serde(default, rename = "maxWidth", skip_serializing_if = "Option::is_none")]
+        max_width: Option<u16>,
+        body: Vec<HuiNode>,
+    },
+    Sheet {
+        title: String,
+        body: Vec<HuiNode>,
+    },
+    Widget {
+        body: Vec<HuiNode>,
+        actions: Vec<HuiNode>,
+    },
 }
 
 /// How a video fills its box.
@@ -231,6 +293,18 @@ pub enum SegmentVariant {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum HuiNode {
+    Layout {
+        id: String,
+        #[serde(flatten)]
+        style: LayoutStyle,
+        children: Vec<HuiNode>,
+    },
+    Disclosure {
+        id: String,
+        title: String,
+        open: bool,
+        children: Vec<HuiNode>,
+    },
     Stack {
         id: String,
         gap: Gap,
@@ -573,7 +647,7 @@ pub struct HuiFrame {
     pub effects: Vec<HuiEffect>,
 }
 
-const ALLOWED_ICONS: &[&str] = &[
+pub const ALLOWED_ICONS: &[&str] = &[
     "activity",
     "alert",
     "alert-circle",
@@ -742,6 +816,21 @@ impl<'a> Validator<'a> {
         let id = self.next_id(obj.get("id").and_then(Value::as_str))?;
 
         let node = match raw_type {
+            "layout" => {
+                HuiNode::Layout { id, style: LayoutStyle::parse(obj)?, children: self.parse_nodes(obj.get("children"), depth + 1)? }
+            }
+            "disclosure" => {
+                let title = req_text(obj, "title", MAX_TITLE_CHARS, false)?;
+                if title.trim().is_empty() {
+                    return Err(ExtError::Hui("disclosure needs a title".into()));
+                }
+                HuiNode::Disclosure {
+                    id,
+                    title,
+                    open: layout::flag(obj, "open", false)?,
+                    children: self.parse_nodes(obj.get("children"), depth + 1)?,
+                }
+            }
             "stack" => HuiNode::Stack { id, gap: opt_gap(obj.get("gap"))?, children: self.parse_nodes(obj.get("children"), depth + 1)? },
             "row" => HuiNode::Row {
                 id,
@@ -1168,7 +1257,11 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
             }
             Ok(HuiSurface::Wizard { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, steps, current_step })
         }
-        "page" => Ok(HuiSurface::Page { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? }),
+        "page" => Ok(HuiSurface::Page {
+            title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
+            max_width: layout::bounded(obj, "maxWidth", 320, 4096)?,
+            body: v.parse_nodes(obj.get("body"), 1)?,
+        }),
         "sheet" => {
             Ok(HuiSurface::Sheet { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? })
         }
@@ -1567,6 +1660,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn advertised_surfaces_and_nodes_are_understood_by_the_reader() {
+        let caps = capabilities();
+        for kind in caps["surfaces"].as_array().unwrap() {
+            let frame = json!({"kind":kind,"title":"Example","steps":[{"id":"step","title":"One"}]});
+            parse_hui_surface("demo", "test", frame).unwrap();
+        }
+        for kind in caps["nodes"].as_array().unwrap() {
+            let mut node = json!({
+                "type":kind, "label":"Example", "text":"Sample", "title":"Title", "name":"star",
+                "tabs":[], "markdown":"Hello", "action":"click", "items":[], "gameKeys":[],
+                "columns":[], "series":[], "options":["one","two"], "pickId":"folder",
+                "url":"https://example.org", "src":"ext-asset:assets/demo.mp4"
+            });
+            if kind == "stat" {
+                node["value"] = json!("10");
+            }
+            let parsed = Validator::new("demo", "test").parse_node(&node, 1).unwrap_or_else(|e| panic!("{kind}: {e}"));
+            assert!(!matches!(parsed, HuiNode::Unsupported { .. }), "{kind}");
+        }
+    }
+
+    #[test]
     fn scale_options_and_previews_are_validated() {
         let parse = |body: Value| parse_hui_surface("demo", "test", json!({"kind":"widget", "body":body}));
         let body = json!([
@@ -1608,12 +1723,19 @@ mod tests {
             { "effect": "toast", "message": "Done", "tone": "success" },
             { "effect": "navigate", "route": "/library" },
             { "effect": "openMetadataEditor", "game_key": "steam:1" },
+            { "effect": "openCovers", "game_key": "steam:1" },
+            { "effect": "openGameSettings", "game_key": "steam:1" },
             { "effect": "openSurface", "surface": "details", "args": { "a": 1 } },
             { "effect": "authWebSignIn", "login_id": "backloggd", "on_complete": "signedIn" },
             { "effect": "moveDir", "move_id": "m1", "src_handle": "h0123", "src_rel": "Game", "dest_handle": "h4567", "dest_name": "Games/Game", "on_progress": "moving", "on_done": "moved" },
             { "effect": "close" },
         ]);
-        assert_eq!(frame_with(good).unwrap().effects.len(), 14);
+        let advertised = capabilities();
+        let effects = advertised["effects"].as_array().unwrap();
+        let names: std::collections::BTreeSet<_> = effects.iter().map(|e| e.as_str().unwrap()).collect();
+        assert_eq!(names.len(), effects.len());
+        assert_eq!(names, good.as_array().unwrap().iter().map(|e| e["effect"].as_str().unwrap()).collect());
+        assert_eq!(frame_with(good).unwrap().effects.len(), 16);
         let refused = |effect: Value, why: &str| {
             let e = frame_with(json!([effect.clone()])).unwrap_err().to_string();
             assert!(e.contains(why), "{effect}: expected \"{why}\" in {e}");

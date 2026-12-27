@@ -34,6 +34,18 @@ pub struct ActiveSurface {
     pub hosted: bool,
 }
 
+impl ActiveSurface {
+    pub(crate) fn can_handoff(&self, owner: &str) -> bool {
+        self.ext_id == owner
+            && self.busy
+            && !self.hosted
+            && matches!(
+                self.surface,
+                Some(HuiSurface::Dialog { .. } | HuiSurface::Wizard { .. } | HuiSurface::Sheet { .. } | HuiSurface::Page { .. })
+            )
+    }
+}
+
 /// The most turns a surface keeps waiting for the one in flight.
 pub const MAX_QUEUED_TURNS: usize = 64;
 
@@ -389,6 +401,33 @@ mod tests {
     use heronite_ext::hui::HuiEffect;
 
     use super::{enqueue, gesture_gate, QueuedTurn, TurnKind};
+
+    #[test]
+    fn a_native_action_can_release_only_its_own_active_dialog() {
+        use super::{ActiveSurface, ActiveSurfaceId, HuiSurface};
+        let mut dialog = ActiveSurface {
+            id: ActiveSurfaceId(1),
+            ext_id: "chooser".into(),
+            surface_id: "pick".into(),
+            state: serde_json::Value::Null,
+            surface: Some(HuiSurface::Dialog { title: "Import".into(), width: Default::default(), body: vec![], footer: vec![] }),
+            pending: vec![],
+            error: None,
+            busy: true,
+            queue: VecDeque::new(),
+            hosted: false,
+        };
+        assert!(dialog.can_handoff("chooser"));
+        assert!(!dialog.can_handoff("other"));
+        dialog.busy = false;
+        assert!(!dialog.can_handoff("chooser"));
+        dialog.busy = true;
+        dialog.hosted = true;
+        assert!(!dialog.can_handoff("chooser"));
+        dialog.hosted = false;
+        dialog.surface = Some(HuiSurface::Widget { body: vec![], actions: vec![] });
+        assert!(!dialog.can_handoff("chooser"));
+    }
 
     #[test]
     fn a_move_is_kept_only_from_a_turn_the_user_caused() {

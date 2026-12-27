@@ -12,6 +12,8 @@ use super::markdown::{self, Block, Span, SpanKind};
 use super::pictures::FramePictures;
 use super::render_collections;
 use super::render_inputs;
+use super::render_layout;
+use super::walk::Selections;
 use super::{ext_icon, tone_colors};
 use crate::icons::Icon;
 use crate::theme;
@@ -36,6 +38,8 @@ pub struct HuiCallbacks {
     pub send: Rc<dyn Fn(Value, &mut Window, &mut App)>,
     /// Local tab selection change for a `HuiNode::Tabs` (node id, tab id).
     pub pick_tab: Rc<dyn Fn(String, String, &mut Window, &mut App)>,
+    /// Opening a disclosure stays local to this surface.
+    pub set_disclosure: Rc<dyn Fn(String, bool, &mut App)>,
     /// Toggles an inline `HuiNode::Select` popup (node id).
     pub toggle_select: Rc<dyn Fn(String, &mut Window, &mut App)>,
     pub pick_path: Rc<dyn Fn(PickRequest, &mut Window, &mut App)>,
@@ -55,7 +59,7 @@ pub struct PickRequest {
 /// Read-only view of retained local widget state owned by `HuiSurfaceView`.
 pub struct RenderState<'a> {
     pub inputs: &'a HashMap<String, Entity<InputState>>,
-    pub tabs: &'a HashMap<String, String>,
+    pub(super) selections: &'a Selections,
     pub open_selects: &'a HashSet<String>,
     pub busy: bool,
     pub cb: Option<HuiCallbacks>,
@@ -71,11 +75,7 @@ pub fn render_nodes(nodes: &[HuiNode], gap: Gap, st: &RenderState<'_>) -> AnyEle
 }
 
 pub(super) fn gap_px(g: Gap) -> Pixels {
-    match g {
-        Gap::Tight => px(6.),
-        Gap::Normal => px(12.),
-        Gap::Loose => px(20.),
-    }
+    px(f32::from(g.pixels()))
 }
 
 pub(super) fn size_text_px(s: Size) -> f32 {
@@ -115,6 +115,8 @@ pub(super) fn scale_color(tone: Tone) -> Hsla {
 pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
     match node {
         // -- Layout --
+        HuiNode::Layout { id, style, children } => render_layout::layout(id, style, children, st),
+        HuiNode::Disclosure { id, title, open, children } => render_layout::disclosure(id, title, *open, children, st),
         HuiNode::Stack { id, gap, children } => div()
             .id(SharedString::from(id.clone()))
             .flex()
@@ -443,11 +445,7 @@ pub(super) fn render_badge(text: &str, tone: Tone, ic: Option<&str>) -> AnyEleme
 }
 
 fn render_tabs(id: &str, active: Option<&str>, tabs: &[TabItem], st: &RenderState<'_>) -> AnyElement {
-    if tabs.is_empty() {
-        return div().into_any_element();
-    }
-    let current_id = st.tabs.get(id).map(String::as_str).or(active).unwrap_or_else(|| tabs[0].id.as_str());
-    let current = tabs.iter().find(|t| t.id == current_id).unwrap_or(&tabs[0]);
+    let Some(current) = st.selections.selected_tab(id, active, tabs) else { return div().into_any_element() };
     let mut bar = div().flex().flex_wrap().items_center().gap(px(2.)).p(px(3.)).rounded(px(14.)).bg(theme::seg_track());
     for tab in tabs {
         let on = tab.id == current.id;

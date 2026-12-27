@@ -324,13 +324,6 @@ impl CollectionView {
     }
 
     pub(super) fn render_header(&mut self, list_w: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        // What Settings → Extensions switched on or off lives in one place;
-        // the Collection's copy follows it (what it saves keeps the change).
-        crate::ui::hui::slots::seed_prefs(&self.ui.ext_slots);
-        let shared = crate::ui::hui::slots::prefs();
-        if self.ui.ext_slots != shared {
-            self.ui.ext_slots = shared;
-        }
         crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         // `[interface] hide` and `[[contributes.hide]]` take these away.
         let (quick_on, pills) = (!hidden(UiPart::QuickToolbar), !hidden(UiPart::StatusPills));

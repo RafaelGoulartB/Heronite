@@ -1,0 +1,14 @@
+<col gap="6">
+  <stack radius="$tile" clip="true">
+    <widget id="card.cover"/>
+    <row top="6" right="6" gap="4">
+      <widget id="card.copies_badge"/>
+      <widget id="card.favourite_star"/>
+    </row>
+    <col left="0" right="0" bottom="0">
+      <widget id="card.play_overlay"/>
+      <widget id="card.install_progress"/>
+    </col>
+  </stack>
+  <text template="{game.title}" lines="1" weight="bold"/>
+</col>

@@ -289,53 +289,76 @@ impl CollectionView {
     pub(super) fn build_ext_widgets(
         &self,
         target: heronite_ext::manifest::WidgetTarget,
-        game_key: &str,
+        vm: &super::vm::FocusVm,
+        layout: Option<(&heronite_themes::layout::LayoutNode, bool)>,
         cx: &mut Context<Self>,
-    ) -> std::collections::HashMap<String, ExtWidgetPart> {
+    ) -> super::game_panels::GameWidgetSet {
         use crate::ui::hui::{contribution_slot, Contribution};
+        let game_key = vm.key.as_ref();
         let mut slot_key = "";
         let mut items = Vec::new();
-        for m in crate::ui::hui::cached_manifests() {
+        let manifests = crate::ui::hui::cached_manifests();
+        for m in &manifests {
             for w in &m.contributes.widgets {
                 if w.targets.contains(&target) {
                     let (slot, item_id) = contribution_slot(Contribution::Widget(target), &m.id, &w.id);
                     slot_key = slot;
-                    items.push((item_id, (m.clone(), w.clone())));
+                    items.push((item_id, (m, w)));
                 }
             }
         }
+        // Preferences win. Use the full id to break ties, independent of installation order.
+        items.sort_by(|a, b| a.0.cmp(&b.0));
         let ordered = crate::ui::hui::slots::filter_and_order(slot_key, items);
         crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         if ordered.is_empty() {
-            return std::collections::HashMap::new();
+            return Default::default();
         }
-        let ext_data = crate::services::extensions::theme_data(Some(game_key));
-        let mut out = std::collections::HashMap::with_capacity(ordered.len());
+        let ext_data = std::cell::LazyCell::new(|| crate::services::extensions::theme_data(Some(game_key)));
+        let mut out = super::game_panels::GameWidgetSet::default();
+        let mut claimed = Vec::new();
         let places = crate::theme::ext_sections();
         for (full_id, (manifest, spec)) in ordered {
             // Switched off in Settings → Appearance → Game sections: not run.
-            if matches!(target, heronite_ext::manifest::WidgetTarget::Focus | heronite_ext::manifest::WidgetTarget::Drawer)
-                && places.hidden(&full_id)
-            {
+            let panel = spec.replaced();
+            if let Some(panel) = panel {
+                if claimed.contains(&panel) || !super::game_panels::eligible(panel, vm, layout, &full_id) {
+                    continue;
+                }
+                claimed.push(panel);
+            } else if places.hidden(&full_id) {
                 continue;
             }
             // The widget's own surface, live.
-            use crate::ui::hui::widgets::{widget_view, WidgetShown};
+            use crate::ui::hui::widgets::{widget_view_for, WidgetShown};
             let live = match spec.surface.as_deref() {
-                Some(surf) => widget_view(&manifest.id, &spec.id, surf, target, Some(game_key), cx),
+                Some(surf) => widget_view_for(&manifest.id, &spec.id, surf, target, Some(game_key), panel, cx),
                 None => WidgetShown::Pending,
             };
             let (body, actions) = match live {
                 WidgetShown::Live { body, actions } => (body, actions),
                 // Nothing for this game: no room taken.
                 WidgetShown::Empty => continue,
+                // Published extension data is not a successful replacement frame.
+                WidgetShown::Pending if panel.is_some() => continue,
                 WidgetShown::Pending => match ext_data_rows(&manifest.id, ext_data.as_deref()) {
                     Some(rows) => (rows, Vec::new()),
                     None => continue,
                 },
             };
             let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone()).into();
-            out.insert(full_id, ExtWidgetPart { title, body, actions });
+            let source = panel.map(|_| {
+                let owner = heronite_i18n::tr!("Extension · {name}", name = &manifest.name);
+                div()
+                    .id(SharedString::from(format!("panel-source-{full_id}")))
+                    .flex_none()
+                    .aria_label(owner.clone())
+                    .child(crate::ui::icon(crate::icons::Icon::Extension, px(15.), theme::text_muted()))
+                    .tooltip(crate::ui::tooltip(owner))
+                    .into_any_element()
+            });
+            let part = ExtWidgetPart { title, source, body, actions };
+            out.insert(full_id, panel, layout.is_none_or(|(_, auto)| auto), part);
         }
         out
     }
@@ -343,6 +366,8 @@ impl CollectionView {
 
 pub(super) struct ExtWidgetPart {
     pub title: SharedString,
+    /// Host attribution beside the title when taking over a native panel.
+    pub source: Option<AnyElement>,
     pub body: AnyElement,
     /// Its title's icon buttons (a refresh), at the title's right.
     pub actions: Vec<AnyElement>,

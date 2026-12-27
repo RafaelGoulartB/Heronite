@@ -394,6 +394,36 @@ fn end_to_end_ext_manager_with_real_host_process() {
 }
 
 #[test]
+fn replacement_panel_returns_real_hui_and_yields_to_the_native_overview() {
+    use heronite_ext::hui::{parse_hui_update, HuiSurface};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = SupervisorConfig::new(host_binary());
+    cfg.sandboxed = false;
+    let library = Arc::new(MockLibraryHost::new());
+    let manager = ExtManager::with_secrets(dir.path().join("root"), cfg, library, Arc::new(MemorySecretBackend::new()));
+    manager.register_dev(std::path::Path::new("tests/addons/playtime-panel")).unwrap();
+    let render = |request| {
+        let answer = manager.invoke("playtime-panel", "onSurface", request, InvokeOptions::command()).unwrap();
+        let update = parse_hui_update("playtime-panel", "milestone", answer.clone()).unwrap();
+        let Some(HuiSurface::Widget { body, .. }) = update.surface else { panic!("expected a live widget") };
+        (body.len(), answer)
+    };
+    for target in ["focus", "drawer"] {
+        let open = |key| json!({"surface":"milestone","phase":"open","props":{"target":target,"gameKey":key}});
+        let (count, frame) = render(open("steam:1145360"));
+        assert_eq!(count, 3);
+        assert_eq!(frame["surface"]["body"][0]["children"][0]["value"], "7 h");
+        let click = |action| json!({"surface":"milestone","phase":"update","state":frame["state"],"msg":{"action":action}});
+        let (_, changed) = render(click("step"));
+        assert_eq!(changed["surface"]["body"][0]["children"][1]["value"], "25 h");
+        assert_eq!(render(click("overview")).0, 0);
+        assert_eq!(render(open("steam:hidden")).0, 0);
+    }
+    manager.supervisor().shutdown_all();
+}
+
+#[test]
 fn game_fields_with_matching_local_ids_run_in_their_own_host() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = SupervisorConfig::new(host_binary());
