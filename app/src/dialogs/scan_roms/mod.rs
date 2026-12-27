@@ -2,7 +2,7 @@ mod actions;
 mod console;
 mod render;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::{get_emulation_state, EmulationState, RomScanPreview, SystemEnv};

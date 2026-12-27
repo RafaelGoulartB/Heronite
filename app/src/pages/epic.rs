@@ -4,7 +4,7 @@ mod palette;
 use heronite_i18n::{tr, trc};
 use std::process::{Command, Stdio};
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::eos_overlay;

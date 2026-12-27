@@ -1,4 +1,4 @@
-use gpui_kit::component::input::{Backspace, Enter, Escape, InputState, TextareaState};
+use gpui_kit::base::input::{Backspace, Enter, Escape, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

@@ -77,10 +77,10 @@ fn normalize_status_name(name: &str) -> String {
 }
 
 fn normalize_with(name: &str, word: fn(char) -> bool) -> String {
-    use unicode_normalization::UnicodeNormalization;
     // Composed again after the accents go: a kana's voicing mark (`プ`) is
     // part of its letter, not a separator.
-    let stripped: String = name.nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).nfc().collect();
+    let stripped: String =
+        crate::text::nfc_chars(crate::text::nfd_chars(name).filter(|c| !('\u{0300}'..='\u{036f}').contains(c))).collect();
     // /^\d+\s*[.)-]?\s*/
     let digits = stripped.bytes().take_while(u8::is_ascii_digit).count();
     let mut rest = stripped.as_str();

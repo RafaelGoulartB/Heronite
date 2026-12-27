@@ -173,7 +173,7 @@ impl AddGameDialog {
     fn apply_dropped(&mut self, found: Inspected, window: &mut Window, cx: &mut Context<Self>) {
         let Inspected { path, kind, program } = found;
         let set = |input: &Entity<_>, v: String, window: &mut Window, cx: &mut Context<Self>| {
-            input.update(cx, |s: &mut gpui_kit::component::input::InputState, cx| s.set_value(v, window, cx));
+            input.update(cx, |s: &mut gpui_kit::base::input::InputState, cx| s.set_value(v, window, cx));
         };
         let is_dir = kind == Kind::Folder;
         let title = if is_dir { title_from_name(&path, true) } else { title_from_executable(&path) };

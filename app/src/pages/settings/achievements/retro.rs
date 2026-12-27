@@ -1,4 +1,4 @@
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_achievements::accounts::RetroAccount;
@@ -36,8 +36,8 @@ impl State {
         let key = service::get(cx).read(cx).accounts().retro_achievements.as_ref().map(|a| a.api_key.clone()).unwrap_or_default();
         let username = new_input(window, cx, "", tr!("Your RetroAchievements username"));
         let password = masked(window, cx, "");
-        cx.subscribe_in(&password, window, |d: &mut SettingsPage, _, ev: &gpui_kit::component::input::InputEvent, window, cx| {
-            if matches!(ev, gpui_kit::component::input::InputEvent::PressEnter { .. }) {
+        cx.subscribe_in(&password, window, |d: &mut SettingsPage, _, ev: &gpui_kit::base::input::InputEvent, window, cx| {
+            if matches!(ev, gpui_kit::base::input::InputEvent::PressEnter { .. }) {
                 sign_in(d, window, cx);
             }
         })

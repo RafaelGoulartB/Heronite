@@ -83,7 +83,7 @@ export CARGO_HOME="$PWD/.cargo-home"
 # Keep the three binaries within COPR's five-hour build limit.
 export CARGO_PROFILE_RELEASE_LTO=off
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-export CARGO_PROFILE_RELEASE_OPT_LEVEL=2
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
 cargo build --release --locked -p heronite -p heronite-epic-login -p heronite-ext-host
 
 %install

@@ -1,4 +1,4 @@
-use gpui_kit::component::input::InputEvent;
+use gpui_kit::base::input::InputEvent;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::catalog::emulator_definition;

@@ -271,16 +271,31 @@ pub fn set(lang: Lang) {
     CURRENT.store(lang as u8, Ordering::Relaxed);
 }
 
-fn translations(lang: Lang) -> Option<&'static HashMap<String, String>> {
-    static PT_BR_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static ES_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static DE_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static FR_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static ZH_CN_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static RU_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static TR_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static JA_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static PL_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+fn embedded_table(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "",
+        Lang::PtBr => PT_BR_TABLE,
+        Lang::Es => ES_TABLE,
+        Lang::De => DE_TABLE,
+        Lang::Fr => FR_TABLE,
+        Lang::ZhCn => ZH_CN_TABLE,
+        Lang::Ru => RU_TABLE,
+        Lang::Tr => TR_TABLE,
+        Lang::Ja => JA_TABLE,
+        Lang::Pl => PL_TABLE,
+    }
+}
+
+fn translations(lang: Lang) -> Option<&'static HashMap<&'static str, &'static str>> {
+    static PT_BR_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static ES_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static DE_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static FR_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static ZH_CN_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static RU_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static TR_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static JA_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static PL_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     let cell = match lang {
         Lang::En => return None,
         Lang::PtBr => &PT_BR_MAP,
@@ -295,30 +310,13 @@ fn translations(lang: Lang) -> Option<&'static HashMap<String, String>> {
     };
     Some(cell.get_or_init(|| {
         let mut map = HashMap::new();
-        for (_, text) in embedded_files(lang) {
-            // `tests/coverage.rs` makes sure every file parses.
-            if let Ok(file) = serde_json::from_str::<HashMap<String, String>>(text) {
-                map.extend(file.into_iter().filter(|(_, v)| !v.is_empty()));
+        for (key, val) in KEYS_TABLE.split('\0').zip(embedded_table(lang).split('\0')) {
+            if !key.is_empty() && !val.is_empty() {
+                map.insert(key, val);
             }
         }
         map
     }))
-}
-
-/// The files embedded for `lang` (name, JSON text), for the tests.
-pub fn embedded_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
-    match lang {
-        Lang::En => &[],
-        Lang::PtBr => PT_BR,
-        Lang::Es => ES,
-        Lang::De => DE,
-        Lang::Fr => FR,
-        Lang::ZhCn => ZH_CN,
-        Lang::Ru => RU,
-        Lang::Tr => TR,
-        Lang::Ja => JA,
-        Lang::Pl => PL,
-    }
 }
 
 /// `english` in the current language. Prefer the `tr!` macro, which the
@@ -326,7 +324,7 @@ pub fn embedded_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
 pub fn tr(english: &str) -> &str {
     match translations(current()) {
         None => english,
-        Some(map) => map.get(english).map(String::as_str).unwrap_or(english),
+        Some(map) => map.get(english).copied().unwrap_or(english),
     }
 }
 
@@ -334,7 +332,7 @@ pub fn tr(english: &str) -> &str {
 pub fn tr_ctx<'a>(key: &str, english: &'a str) -> &'a str {
     match translations(current()) {
         None => english,
-        Some(map) => map.get(key).map(String::as_str).unwrap_or(english),
+        Some(map) => map.get(key).copied().unwrap_or(english),
     }
 }
 
@@ -460,7 +458,7 @@ type PolishPluralCatalog = std::collections::HashMap<String, std::collections::H
 static POLISH_PLURALS: std::sync::OnceLock<PolishPluralCatalog> = std::sync::OnceLock::new();
 
 fn polish_plural_catalog() -> &'static PolishPluralCatalog {
-    POLISH_PLURALS.get_or_init(|| serde_json::from_str(include_str!("../plurals/pl.json")).expect("valid embedded Polish plural catalog"))
+    POLISH_PLURALS.get_or_init(|| serde_json::from_str(PL_PLURALS_JSON).expect("valid embedded Polish plural catalog"))
 }
 
 #[doc(hidden)]
@@ -844,5 +842,31 @@ mod tests {
         set_clock_24h(Some(true));
         assert_eq!(time_pattern(), "%H:%M");
         set_clock_24h(None);
+    }
+
+    #[test]
+    fn compressed_catalogs_match_source_json() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for lang in Lang::TRANSLATED {
+            let mut expected = HashMap::new();
+            let dir = root.join("locales").join(lang.code());
+            let mut files: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect();
+            files.sort();
+            for f in files {
+                let text = std::fs::read_to_string(&f).unwrap();
+                let parsed: HashMap<String, String> = serde_json::from_str(&text).unwrap();
+                expected.extend(parsed.into_iter().filter(|(_, v)| !v.is_empty()));
+            }
+            let actual: HashMap<String, String> =
+                translations(lang).expect("translated language has map").iter().map(|(&k, &v)| (k.to_owned(), v.to_owned())).collect();
+            assert_eq!(actual, expected, "mismatch for {}", lang.code());
+        }
+        let plurals_raw = std::fs::read_to_string(root.join("plurals/pl.json")).unwrap();
+        let expected_plurals: PolishPluralCatalog = serde_json::from_str(&plurals_raw).unwrap();
+        assert_eq!(polish_plural_catalog(), &expected_plurals);
     }
 }

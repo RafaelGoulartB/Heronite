@@ -1,6 +1,6 @@
 //! The games planned for the year's goal (Backlog tab).
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};

@@ -1,4 +1,4 @@
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_actions::{self, Action, ActionKind, PlaySetup};

@@ -15,8 +15,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
+use crate::ui::slider::{SliderEvent, SliderState, SliderValue};
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

@@ -63,6 +63,7 @@ for lib in "${BUNDLED_LIBS[@]}"; do
   path=$(LD_LIBRARY_PATH=$XKBCOMMON ldd "$APPDIR/usr/bin/heronite-rs" | awk -v lib="$lib" '$1 == lib { print $3 }')
   [[ -f $path ]] || { echo "appimage.sh: $lib not found on this system" >&2; exit 1; }
   install -m644 "$path" "$APPDIR/usr/lib/$lib"
+  strip --strip-unneeded "$APPDIR/usr/lib/$lib"
   patchelf --set-rpath '$ORIGIN' "$APPDIR/usr/lib/$lib"
 done
 patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/heronite-rs"
@@ -108,7 +109,15 @@ mkdir -p dist
 rm -f dist/Heronite-*
 # appimagetool writes the .zsync into its working folder, which its AppRun
 # takes from OWD (unset when it runs extracted, as in CI: it would be $HOME).
-(cd dist && OWD=$PWD ARCH=$ARCH "$TOOL" --no-appstream ${UPDATE_INFO:+-u "$UPDATE_INFO"} "$APPDIR" "$NAME")
+# Maximum zstd compression with 1 MiB SquashFS blocks keeps the AppImage as
+# small as appimagetool's runtime supports while preserving fast startup.
+(cd dist && OWD=$PWD ARCH=$ARCH "$TOOL" --no-appstream \
+  --comp zstd \
+  --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
+  --mksquashfs-opt -b --mksquashfs-opt 1048576 \
+  --mksquashfs-opt -no-xattrs \
+  --mksquashfs-opt -no-exports \
+  ${UPDATE_INFO:+-u "$UPDATE_INFO"} "$APPDIR" "$NAME")
 if [[ -n $UPDATE_INFO && ! -f dist/$NAME.zsync ]]; then
   echo "appimage.sh: appimagetool made no $NAME.zsync (is zsyncmake installed?)" >&2
   exit 1

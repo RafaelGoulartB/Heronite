@@ -79,6 +79,8 @@ The Rust crates Heronite depends on are listed in [`Cargo.lock`](Cargo.lock). Ea
 
 `vendor/gpui-pre-windows/` is a copy of the [`gpui-pre-windows`](https://crates.io/crates/gpui-pre-windows) 0.3.8 crate (GPUI's Windows platform from [Zed](https://github.com/zed-industries/zed), Copyright Zed Industries, Inc.), under the Apache License 2.0 ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt), also in the folder). It is modified: `vendor/gpui-pre-windows/PATCHES.md` lists the changes.
 
+`app/src/ui/input_widget.rs`, `app/src/ui/slider.rs`, and the client-side window border helpers in `app/src/ui/window_area.rs` are adapted from [`gpui-component`](https://github.com/longbridge/gpui-kit) 0.7.1 (Copyright 2024 - 2026 Longbridge), under the Apache License 2.0 ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)). They are modified for Heronite to sit directly on `gpui-base`.
+
 ## External tools
 
 Heronite runs these programs if they are installed or downloads them on demand into the data folder. Heronite does not include them (optional compatibility and graphics tools such as DXVK, VKD3D-Proton, dxvk-nvapi, ReShade, and RenoDX are also downloaded on demand under their own licenses):

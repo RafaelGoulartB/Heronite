@@ -1,4 +1,4 @@
-use gpui_kit::component::input::TextareaState;
+use gpui_kit::base::input::TextareaState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::rich_text::{self, Mark};

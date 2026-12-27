@@ -4,8 +4,8 @@ The main Collection screen (sidebar list, header bar, stage art, Focus panel, an
 
 ## Stack
 
-- GPUI via `gpui-kit = 0.7.1` (`use gpui_kit::*; use gpui_kit::prelude::*;`). When unsure of an API, inspect the pinned `gpui-pre`, `gpui-component`, and `gpui-base` sources in `~/.cargo/registry/src/`.
-- Use `gpui-component` only for behaviour-heavy widgets: `input::{Input, InputState}` (text inputs) and `slider::{Slider, SliderState}`. Style all other controls using Heronite's own helpers.
+- GPUI via `gpui-kit = 0.7.1` (`default-features = false`; `use gpui_kit::*; use gpui_kit::prelude::*;`). When unsure of an API, inspect the pinned `gpui-pre` and `gpui-base` sources in `~/.cargo/registry/src/`.
+- Use Heronite's thin `gpui-base` wrappers for behaviour-heavy widgets: `ui::input_widget::{Input, Textarea}` (backed by `gpui_kit::base::input::{InputState, TextareaState}`) and `ui::slider::{Slider, SliderState}`. Style all other controls using Heronite's own helpers.
 
 ## UI code layout
 

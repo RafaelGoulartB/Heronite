@@ -12,17 +12,20 @@ pub mod glass;
 pub mod heading;
 pub mod hidden_parts;
 pub mod hui;
+pub mod input_widget;
 pub mod lsfg;
 pub mod ludusavi;
 pub mod release_notes;
 pub mod replaced_pages;
 mod scrollbar;
+pub mod slider;
 pub mod video;
 mod window_area;
 pub mod window_controls;
 
 pub use scrollbar::{scroll_of, scrollbar_draggable, with_scrollbar, NoDragView, SHEET_BAR_INSET};
-pub use window_area::{content_bounds, content_size};
+pub use window_area::{content_bounds, content_size, init_window_chrome};
+pub(crate) use window_area::{input_context_menu_open, InputContextMenuOverlay};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;

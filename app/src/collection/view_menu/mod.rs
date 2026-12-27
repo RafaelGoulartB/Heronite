@@ -8,7 +8,7 @@ mod views;
 
 use std::collections::HashMap;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::*;
 use heronite_data::categories::UNCATEGORIZED;
 use heronite_data::collection::{

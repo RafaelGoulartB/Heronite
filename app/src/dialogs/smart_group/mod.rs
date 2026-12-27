@@ -3,7 +3,7 @@ mod render;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::*;
 use heronite_data::categories::Categories;
 use heronite_data::collection::{collect_facet_options, FacetOptions};

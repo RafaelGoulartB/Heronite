@@ -1,4 +1,5 @@
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use crate::ui::input_widget::Input;
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -243,7 +244,7 @@ impl Render for TagField {
                 );
             }
         }
-        boxed = boxed.child(div().flex_1().min_w(px(96.)).child(Input::new(&self.input).appearance(false)));
+        boxed = boxed.child(div().flex_1().min_w(px(96.)).child(Input::new(&self.input)));
 
         let mut wrap = div().relative().w_full().child(boxed.relative().child(place_probe(&self.id)));
         if self.focused {

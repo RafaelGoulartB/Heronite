@@ -8,7 +8,7 @@ use super::{overlay, pad::Part, Section, SettingsPage};
 pub(crate) use console::{apply, rows};
 pub(in crate::pages::settings) use desktop::header;
 pub(super) use desktop::{card, editor, pick, typed};
-use gpui_kit::{component::input::InputState, *};
+use gpui_kit::{base::input::InputState, *};
 use heronite_i18n::tr;
 use heronite_input::{self as input, pads::Loose, tester::Reading, Device, Profile, Service, Settings};
 use heronite_launch::input_setup::{JoyConPair, Plan};

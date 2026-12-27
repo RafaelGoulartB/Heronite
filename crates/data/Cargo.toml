@@ -17,8 +17,13 @@ chrono = { workspace = true, features = ["serde"] }
 indexmap = { workspace = true, features = ["serde"] }
 rusty-leveldb = "4"
 tempfile.workspace = true
-icu_collator = "2"
-unicode-normalization = "0.1"
+# `unstable` exposes `CollatorBorrowed::new_root`, avoiding ~1.1 MB of unused
+# per-locale collation tailoring tables since Heronite only uses root collation.
+# Normalization and combining-mark checks reuse the ICU tables already linked
+# by `icu_collator` instead of pulling a second copy via `unicode-normalization`.
+icu_collator = { version = "2", features = ["unstable"] }
+icu_normalizer = "2"
+icu_properties = "2"
 base64.workspace = true
 getrandom.workspace = true
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }

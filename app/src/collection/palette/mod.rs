@@ -279,6 +279,9 @@ impl CollectionView {
 
     /// Every keystroke of the window, before anything else sees it.
     fn palette_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if crate::ui::input_context_menu_open(window, cx) {
+            return false;
+        }
         // F11: fullscreen on / off, in both modes (`--fullscreen` starts there).
         let plain = !ks.modifiers.control && !ks.modifiers.alt && !ks.modifiers.platform && !ks.modifiers.shift;
         if ks.key == "f11" && plain {

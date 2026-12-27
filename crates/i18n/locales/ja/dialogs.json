@@ -16,6 +16,8 @@
   "Continue": "続行",
   "Copied!": "コピーしました!",
   "Copy": "コピー",
+  "Cut": "切り取り",
+  "Paste": "貼り付け",
   "Could not download image: {error}": "画像をダウンロードできませんでした: {error}",
   "Could not enable the EOS Overlay: {error}": "EOS Overlay を有効にできませんでした: {error}",
   "Could not get the shortcut list from the Steam client": "Steam クライアントからショートカット一覧を取得できませんでした",

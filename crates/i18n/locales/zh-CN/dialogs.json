@@ -16,6 +16,8 @@
   "Continue": "继续",
   "Copied!": "已复制！",
   "Copy": "复制",
+  "Cut": "剪切",
+  "Paste": "粘贴",
   "Could not download image: {error}": "无法下载图片：{error}",
   "Could not enable the EOS Overlay: {error}": "无法启用 EOS 覆盖层：{error}",
   "Could not get the shortcut list from the Steam client": "无法从 Steam 客户端获取快捷方式列表",

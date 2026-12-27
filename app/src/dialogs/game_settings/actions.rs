@@ -1,4 +1,4 @@
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;
@@ -63,8 +63,8 @@ impl GameSettingsDialog {
         let ask = game_actions::load_ask_on_play(paths).contains(&game.key);
         let play = game_actions::load_play(paths).remove(&game.key).unwrap_or_default();
         let own_name = new_input(window, cx, &play.name, tr!("Play"));
-        cx.subscribe_in(&own_name, window, |_, _, ev: &gpui_kit::component::input::InputEvent, _, cx| {
-            if matches!(ev, gpui_kit::component::input::InputEvent::Change) {
+        cx.subscribe_in(&own_name, window, |_, _, ev: &gpui_kit::base::input::InputEvent, _, cx| {
+            if matches!(ev, gpui_kit::base::input::InputEvent::Change) {
                 cx.notify();
             }
         })

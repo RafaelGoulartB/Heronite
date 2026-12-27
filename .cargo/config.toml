@@ -1,10 +1,38 @@
-# lld links this app several times faster than the default linker.
+# lld links this app several times faster than the default linker, folds
+# identical monomorphized functions (`--icf=all`), and tail-merges read-only
+# strings (`-O2`).
 [target.x86_64-unknown-linux-gnu]
 linker = "clang"
-rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+rustflags = [
+  "-C", "link-arg=-fuse-ld=lld",
+  "-C", "link-arg=-Wl,--icf=all",
+  "-C", "link-arg=-Wl,-O2",
+  "-C", "link-arg=-Wl,--as-needed",
+]
+
+# Enable identical code folding and unreferenced section elimination on MSVC
+# and rust-lld. `/INCREMENTAL:NO` avoids LNK4075 warnings alongside `/OPT:ICF`.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+  "-C", "link-arg=/OPT:REF",
+  "-C", "link-arg=/OPT:ICF",
+  "-C", "link-arg=/INCREMENTAL:NO",
+]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = [
+  "-C", "link-arg=/OPT:REF",
+  "-C", "link-arg=/OPT:ICF",
+  "-C", "link-arg=/INCREMENTAL:NO",
+]
 
 [profile.dev]
 incremental = false
 
 [profile.quick]
 incremental = false
+
+# Omit unused optional SQLite extensions (FTS3/5, RTree, Stat4, Soundex,
+# dbstat virtual table) from the bundled amalgamation on all targets.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX"

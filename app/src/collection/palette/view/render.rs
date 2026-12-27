@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::component::input::Input;
+use crate::ui::input_widget::Input;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -256,14 +256,7 @@ impl Render for PaletteView {
             .border_color(theme::ink_a(0.08))
             .child(icon(Icon::FaSearch, px(15.), theme::text_muted()))
             .children(self.crumb(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(15.))
-                    .text_color(theme::text_primary())
-                    .child(Input::new(&self.input).appearance(false)),
-            )
+            .child(div().flex_1().min_w_0().text_size(px(15.)).text_color(theme::text_primary()).child(Input::new(&self.input)))
             .child(kbd("Esc"));
 
         let has_game = self.game.is_none() && self.selected_entry().is_some_and(|e| e.game_key().is_some());

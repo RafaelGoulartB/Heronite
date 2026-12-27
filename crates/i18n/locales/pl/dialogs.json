@@ -40,6 +40,8 @@
   "Continue": "Kontynuuj",
   "Copied!": "Skopiowano!",
   "Copy": "Kopiuj",
+  "Cut": "Wytnij",
+  "Paste": "Wklej",
   "Could not be reached": "Nie udało się połączyć",
   "Could not be saved": "Nie udało się zapisać",
   "Could not download image: {error}": "Nie udało się pobrać obrazu: {error}",

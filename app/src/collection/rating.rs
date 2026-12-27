@@ -4,7 +4,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use crate::ui::input_widget::Input;
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::ratings::{self, half_stars, Scale};
@@ -237,7 +238,7 @@ impl CollectionView {
                 .bg(theme::ink_a(0.05))
                 .text_color(theme::text_bright())
                 .overflow_hidden()
-                .child(Input::new(&t.input).appearance(false).text_size(px(13.)).px(px(8.)))
+                .child(Input::new(&t.input).text_size(px(13.)).px(px(8.)))
                 .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                     if ev.keystroke.key == "escape" {
                         this.rating.typing = None;
