@@ -253,13 +253,15 @@ mod tests {
     fn a_listener_that_leaves_has_its_channel_closed() {
         let (a, rx_a) = start(Translator::default()).expect("the controller thread starts");
         let (b, rx_b) = start(Translator::buttons()).expect("a second listener shares it");
+        let ids = [a.id, b.id];
         drop(a);
         let got = futures::executor::block_on(rx_a.collect::<Vec<_>>());
         assert!(got.iter().all(|m| matches!(m, PadMsg::Connected(..))), "{got:?}");
         drop(b);
         let got = futures::executor::block_on(rx_b.collect::<Vec<_>>());
         assert!(got.iter().all(|m| matches!(m, PadMsg::Connected(..))), "{got:?}");
-        assert!(hub().expect("hub").lock().is_empty());
+        // Other tests can listen on the same hub at the same time.
+        assert!(hub().expect("hub").lock().iter().all(|l| !ids.contains(&l.id)));
     }
 
     #[test]
