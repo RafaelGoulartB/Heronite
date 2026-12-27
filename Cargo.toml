@@ -64,6 +64,7 @@ strip = false
 
 [profile.quick.package.heronite]
 codegen-units = 256
+strip = false
 
 [profile.release]
 opt-level = 3
