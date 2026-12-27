@@ -693,6 +693,7 @@ fn adopted_control(entry: &RunningEntry, procs: &dyn Procs, focus: crate::focus:
         ended: Default::default(),
         since_ticks: entry.since_ticks,
         playing: AtomicBool::new(true),
+        finishing: AtomicBool::new(false),
         ran: AtomicBool::new(gone_ms.is_none()),
         ledger: Mutex::new(Ledger {
             cp: Checkpointer::resume(entry.base_total, entry.base_away, entry.left_at, entry.written).outside(entry.outside),
@@ -771,6 +772,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 let wanted = Wanted { app_name: &entry.app_name, rules, asked, wait: Duration::ZERO, known, first, seen, group };
                 aborted = reopened::follow(&shared, &control, &log, wanted) == Followed::Aborted;
             }
+            control.finishing.store(true, Ordering::SeqCst);
             if let Some(h) = awake.as_mut() {
                 h.terminate();
             }

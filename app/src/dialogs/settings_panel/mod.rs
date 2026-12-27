@@ -665,6 +665,18 @@ impl SettingsPanel {
         if self.settings.get(key) == Some(&value) {
             return;
         }
+        // The two launch actions are mutually exclusive. Save both switches together.
+        if value == true {
+            use crate::system::settings::{KEY_CLOSE_ON_LAUNCH, KEY_MINIMIZE_ON_LAUNCH};
+            let other = match key {
+                KEY_CLOSE_ON_LAUNCH => Some(KEY_MINIMIZE_ON_LAUNCH),
+                KEY_MINIMIZE_ON_LAUNCH => Some(KEY_CLOSE_ON_LAUNCH),
+                _ => None,
+            };
+            if let Some(other) = other.filter(|k| self.flag(k, false)) {
+                return self.set_all(vec![(other, Value::Bool(false)), (key, value)], cx);
+            }
+        }
         if self.is_steam() {
             // Not in Steam's line but in the game's config here: its
             // overrides are written into the line on their own.

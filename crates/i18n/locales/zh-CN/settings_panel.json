@@ -33,6 +33,8 @@
   "Folder for new Wine prefixes": "新 Wine 前缀的文件夹",
   "Steam folder": "Steam 文件夹",
   "Minimize when a game starts": "游戏启动时最小化",
+  "Close Heronite when a game starts": "游戏启动时关闭 Heronite",
+  "While closed, Heronite can't track play time, run in-game features or back up and sync saves.": "Heronite 关闭后，将停止记录游戏时长、运行游戏内功能以及备份和同步存档。",
   "Start minimized": "最小化启动",
   "Hide the window for heronite:// launches": "通过 heronite:// 启动时隐藏窗口",
   "Add desktop shortcuts automatically": "自动添加桌面快捷方式",

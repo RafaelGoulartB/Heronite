@@ -33,6 +33,8 @@
   "Folder for new Wine prefixes": "Yeni Wine prefix’lerinin klasörü",
   "Steam folder": "Steam klasörü",
   "Minimize when a game starts": "Oyun başlayınca simge durumuna küçült",
+  "Close Heronite when a game starts": "Oyun başladığında Heronite’i kapat",
+  "While closed, Heronite can't track play time, run in-game features or back up and sync saves.": "Heronite kapalıyken oyun süresini takip edemez, oyun içi özellikleri çalıştıramaz, kayıtları yedekleyemez veya eşitleyemez.",
   "Start minimized": "Küçültülmüş olarak başlat",
   "Hide the window for heronite:// launches": "heronite:// ile başlatırken pencereyi gizle",
   "Add desktop shortcuts automatically": "Masaüstü kısayollarını otomatik ekle",

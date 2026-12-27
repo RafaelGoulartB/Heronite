@@ -179,6 +179,7 @@ pub(super) fn run_steam(
             fail(shared, log, req, notice)
         }
         SteamWaitOutcome::Finished | SteamWaitOutcome::Unseen | SteamWaitOutcome::Aborted => {
+            control.finishing.store(true, Ordering::SeqCst);
             log.info("Steam game finished");
             let finished = outcome != SteamWaitOutcome::Aborted;
             if let Some(c) = companions.as_mut() {

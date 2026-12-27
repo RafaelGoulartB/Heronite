@@ -4,6 +4,21 @@ use serde_json::Value;
 
 /// Heronite's: show the window again once the game that minimized it ends.
 pub const KEY_RESTORE_AFTER_GAME: &str = "heroniteRestoreAfterGame";
+pub const KEY_CLOSE_ON_LAUNCH: &str = "heroniteCloseOnLaunch";
+pub const KEY_MINIMIZE_ON_LAUNCH: &str = "minimizeOnLaunch";
+
+/// Games running inside Heronite's Flatpak sandbox would end with it.
+pub fn can_close_on_launch() -> bool {
+    !heronite_platform::flatpak::active()
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OnGameStart {
+    #[default]
+    StayOpen,
+    Minimize,
+    Close,
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SysSettings {
@@ -12,8 +27,7 @@ pub struct SysSettings {
     /// Start without a window when started with the session (`--autostart`, needs the tray).
     pub start_in_tray: bool,
     pub no_tray_icon: bool,
-    /// Close the window when a game starts (needs the tray).
-    pub minimize_on_launch: bool,
+    pub on_game_start: OnGameStart,
     /// Open the window again when the games it was closed for end.
     pub restore_after_game: bool,
     pub dark_tray_icon: bool,
@@ -32,7 +46,13 @@ impl SysSettings {
             exit_to_tray: flag("exitToTray"),
             start_in_tray: flag("startInTray"),
             no_tray_icon: flag("noTrayIcon"),
-            minimize_on_launch: flag("minimizeOnLaunch"),
+            on_game_start: if flag(KEY_CLOSE_ON_LAUNCH) && can_close_on_launch() {
+                OnGameStart::Close
+            } else if flag(KEY_MINIMIZE_ON_LAUNCH) {
+                OnGameStart::Minimize
+            } else {
+                OnGameStart::StayOpen
+            },
             restore_after_game: flag(KEY_RESTORE_AFTER_GAME),
             dark_tray_icon: flag("darkTrayIcon"),
             hide_window_on_protocol_launch: flag("hideWindowOnProtocolLaunch"),
@@ -100,6 +120,18 @@ impl TrayGames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_on_launch_is_opt_in_and_takes_priority_over_the_tray() {
+        let mut settings = Settings::new();
+        let action = |m: &Settings| SysSettings::from_map(m).on_game_start;
+        assert_eq!(action(&settings), OnGameStart::StayOpen);
+        settings.insert("exitToTray".into(), true.into());
+        settings.insert(KEY_MINIMIZE_ON_LAUNCH.into(), true.into());
+        assert_eq!(action(&settings), OnGameStart::Minimize);
+        settings.insert(KEY_CLOSE_ON_LAUNCH.into(), true.into());
+        assert_eq!(action(&settings), if can_close_on_launch() { OnGameStart::Close } else { OnGameStart::Minimize });
+    }
 
     #[test]
     fn recent_games_are_read_in_order_and_limited() {

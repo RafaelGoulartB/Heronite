@@ -35,6 +35,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
         &[
             "When a game starts and ends",
             "Minimize when a game starts",
+            "Close Heronite when a game starts",
             "Stay hidden when a shortcut starts a game",
             "Start Steam in the background",
             "Close Steam when the game ends",
@@ -635,6 +636,7 @@ fn settings_of(section: Section) -> Vec<Setting> {
         .flat_map(|(_, labels)| labels.iter().copied())
         .filter(|label| *label != labels::REPLAY && *label != "Save the replay" || Section::Replay.available())
         .filter(|label| *label != "Controller button" || super::overlay::pad_choosable())
+        .filter(|label| *label != "Close Heronite when a game starts" || crate::system::settings::can_close_on_launch())
         .map(|label| Setting { label, tab: None })
         .collect();
     if section == Section::Metadata {
@@ -734,6 +736,10 @@ mod tests {
     #[test]
     fn finds_the_settings_inside_a_section() {
         assert_eq!(labels("inputplumber", Section::Controls), ["Install InputPlumber"]);
+        assert_eq!(
+            labels("close heronite", Section::General).contains(&"Close Heronite when a game starts"),
+            crate::system::settings::can_close_on_launch()
+        );
         let language = search("language");
         assert_eq!(language[0].section, Section::General);
         assert_eq!(
