@@ -75,9 +75,11 @@ panic = "abort"
 # The app itself, most of a release build's time, on every core. Fat LTO with 1
 # unit runs on one core: a release takes twice as long, for downloads 1 to 2 MB
 # smaller and the same cost per frame. The other crates stay at 1 unit: with 16
-# they build no faster and a frame costs ~4% more.
+# they build no faster and a frame costs ~4% more. `strip = true` must be
+# repeated because Cargo package overrides do not inherit `strip`.
 [profile.release.package.heronite]
 codegen-units = 16
+strip = true
 
 # Code that is cold for a launcher (D-Bus, codecs we never decode, TLS,
 # SVG icons rasterised once, markdown) is optimised for size. Rendering,

@@ -205,6 +205,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # The crates, compiled by release-cache.yml.
       - uses: ./.github/actions/release-cache
+        id: cache
+      - name: Warn on cache miss
+        if: steps.cache.outputs.hit != 'true'
+        run: Write-Host '::warning::Windows release dependency cache did not have an exact hit (possibly evicted or lockfile changed); compiling uncached crates.'
       - name: Inno Setup
         run: |
           # Preinstalled on windows-latest (6.7.1 on the Windows Server 2025
