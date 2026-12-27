@@ -115,6 +115,7 @@ pub(crate) enum ViewCmd {
     Group(GroupBy),
     Fold(GroupFold),
     Mode(CollectionMode),
+    Columns,
     /// The Focus list as rows or as covers (in the grid, Focus with it).
     FocusList,
     ShowHidden,
@@ -835,6 +836,14 @@ pub(super) fn view_entries(
             v.push(cmd(ViewCmd::Mode(mode), id.into(), label, description, glyph, aliases));
         }
     }
+    v.push(cmd(
+        ViewCmd::Columns,
+        "view:columns".into(),
+        tr!("Choose columns…"),
+        tr!("List"),
+        Icon::Tune,
+        "list table columns lista tabela colunas",
+    ));
     let (list, list_icon) =
         if ui.focus_list { (tr!("Show the list as covers"), Icon::ViewCovers) } else { (tr!("Show the list as rows"), Icon::ViewList) };
     v.push(cmd(
@@ -1201,7 +1210,7 @@ mod tests {
         assert!(entries(&ui).iter().any(|e| e.id.as_ref() == "view:list"));
         ui.mode = CollectionMode::List;
         let list = entries(&ui);
-        for id in ["view:grid", "view:focus"] {
+        for id in ["view:grid", "view:focus", "view:columns"] {
             assert!(list.iter().any(|e| e.id.as_ref() == id));
         }
         assert!(list.iter().all(|e| e.id.as_ref() != "view:list"));

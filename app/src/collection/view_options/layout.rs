@@ -12,6 +12,7 @@ use super::sliders::LookField;
 use super::widgets::{option_row, over, segments, select_button, tile, Pick};
 use super::Dropdown;
 use crate::collection::{CollectionMode, CollectionView};
+use crate::icons::Icon;
 use crate::pages::settings::appearance::label_items;
 use crate::theme;
 use crate::ui::controls::toggle;
@@ -23,7 +24,12 @@ impl CollectionView {
             CollectionMode::Focus => self.focus_layout_tab(cx),
             CollectionMode::Grid => self.grid_layout_tab(window, cx),
             CollectionMode::List => {
-                let mut out = vec![self.density_row(cx)];
+                let columns = super::widgets::link("choose-columns", Icon::Tune, tr!("Choose columns…"))
+                    .cursor_pointer()
+                    .bg(theme::ink_a(0.07))
+                    .hover(|s| s.bg(theme::ink_a(0.12)))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_list_columns(window, cx)));
+                let mut out = vec![self.look_row("choose", None, option_row(tr!("List columns"), columns)), self.density_row(cx)];
                 out.extend(self.drawer_rows(cx));
                 out
             }

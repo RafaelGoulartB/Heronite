@@ -1,6 +1,8 @@
 {
   "App name": "Uygulama adı",
   "Ascending": "Artan",
+  "Choose columns…": "Sütunları seç…",
+  "Choose fields on the left. Drag visible columns to change their order.": "Soldan alanları seçin. Sıralarını değiştirmek için görünür sütunları sürükleyin.",
   "Compare games in columns": "Oyunları sütunlarda karşılaştır",
   "Date acquired": "Edinme tarihi",
   "Descending": "Azalan",
@@ -8,11 +10,13 @@
   "Emulator profile ID": "Emülatör profili kimliği",
   "Folder name": "Klasör adı",
   "Game key": "Oyun anahtarı",
+  "Hide column": "Sütunu gizle",
   "IGDB slug": "IGDB kısa adı",
   "Identifiers": "Tanımlayıcılar",
   "Install path": "Kurulum yolu",
   "Launch arguments": "Başlatma bağımsız değişkenleri",
   "Launch type": "Başlatma türü",
+  "List columns": "Liste sütunları",
   "Lutris slug": "Lutris kısa adı",
   "Missing values": "Eksik değerler",
   "No critic score": "Eleştirmen puanı yok",
@@ -30,8 +34,10 @@
   "ROM path": "ROM yolu",
   "Rows": "Satırlar",
   "Runner": "Runner",
+  "Search columns": "Sütunlarda ara",
   "Show as list": "Liste olarak göster",
   "Sort name": "Sıralama adı",
   "Steam launch ID": "Steam başlatma kimliği",
-  "Store ID": "Mağaza kimliği"
+  "Store ID": "Mağaza kimliği",
+  "Visible columns": "Görünür sütunlar"
 }

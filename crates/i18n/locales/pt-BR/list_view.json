@@ -1,6 +1,8 @@
 {
   "App name": "Nome do aplicativo",
   "Ascending": "Crescente",
+  "Choose columns…": "Escolher colunas…",
+  "Choose fields on the left. Drag visible columns to change their order.": "Escolha os campos à esquerda. Arraste as colunas visíveis para mudar a ordem.",
   "Compare games in columns": "Comparar jogos em colunas",
   "Date acquired": "Data de aquisição",
   "Descending": "Decrescente",
@@ -8,11 +10,13 @@
   "Emulator profile ID": "ID do perfil do emulador",
   "Folder name": "Nome da pasta",
   "Game key": "Chave do jogo",
+  "Hide column": "Ocultar coluna",
   "IGDB slug": "Slug do IGDB",
   "Identifiers": "Identificadores",
   "Install path": "Caminho de instalação",
   "Launch arguments": "Argumentos de inicialização",
   "Launch type": "Tipo de inicialização",
+  "List columns": "Colunas da lista",
   "Lutris slug": "Slug do Lutris",
   "Missing values": "Dados ausentes",
   "No critic score": "Sem nota da crítica",
@@ -30,8 +34,10 @@
   "ROM path": "Caminho da ROM",
   "Rows": "Linhas",
   "Runner": "Runner",
+  "Search columns": "Buscar colunas",
   "Show as list": "Mostrar como lista",
   "Sort name": "Nome para ordenação",
   "Steam launch ID": "ID de inicialização da Steam",
-  "Store ID": "ID na loja"
+  "Store ID": "ID na loja",
+  "Visible columns": "Colunas visíveis"
 }

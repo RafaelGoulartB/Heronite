@@ -4,7 +4,7 @@ use heronite_data::table::Column;
 use heronite_i18n::tr;
 
 use super::layout::{clamp_width, Slot};
-use super::CollectionView;
+use super::{CollectionView, OPTIONS_W};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::{icon, tooltip, NoDragView};
@@ -128,6 +128,20 @@ impl CollectionView {
     }
 
     pub(super) fn table_header(&self, tick: f32, cx: &mut Context<Self>) -> Div {
+        let options = div()
+            .id("table-options")
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h_full()
+            .w(px(OPTIONS_W))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::ink_a(0.07)))
+            .tooltip(tooltip(tr!("Choose columns…")))
+            .child(icon(Icon::Tune, px(17.), theme::text_primary()))
+            .on_click(cx.listener(|this, _, window, cx| this.open_list_columns(window, cx)));
         div()
             .flex()
             .items_center()
@@ -141,6 +155,7 @@ impl CollectionView {
             .text_size(px(12.5))
             .font_weight(theme::W_500)
             .child(self.table.layout.strip(|s| self.column_header(s, cx)))
+            .child(options)
             .on_drag_move::<ResizeColumn>(cx.listener(|this, ev: &DragMoveEvent<ResizeColumn>, _, cx| {
                 if let Some((start, width)) = this.table.resize {
                     this.column_width(&ev.drag(cx).0, Some(width + f32::from(ev.event.position.x) - start));

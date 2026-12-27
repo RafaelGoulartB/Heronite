@@ -424,6 +424,7 @@ impl CollectionView {
             // Keep the same group at the top, just like a click in the View menu.
             ViewCmd::Fold(action) => return self.fold_groups(action, cx),
             ViewCmd::Mode(mode) => self.set_mode(mode, cx),
+            ViewCmd::Columns => self.open_list_columns(window, cx),
             ViewCmd::FocusList => {
                 self.set_mode(super::CollectionMode::Focus, cx);
                 self.set_focus_list(!self.ui.focus_list, cx);

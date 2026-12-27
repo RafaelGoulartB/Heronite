@@ -1,6 +1,8 @@
 {
   "App name": "应用名称",
   "Ascending": "升序",
+  "Choose columns…": "选择列…",
+  "Choose fields on the left. Drag visible columns to change their order.": "在左侧选择字段，拖动可见列以调整顺序。",
   "Compare games in columns": "按列比较游戏",
   "Date acquired": "获取日期",
   "Descending": "降序",
@@ -8,11 +10,13 @@
   "Emulator profile ID": "模拟器配置 ID",
   "Folder name": "文件夹名称",
   "Game key": "游戏键名",
+  "Hide column": "隐藏列",
   "IGDB slug": "IGDB 短名称",
   "Identifiers": "标识符",
   "Install path": "安装路径",
   "Launch arguments": "启动参数",
   "Launch type": "启动方式",
+  "List columns": "列表列设置",
   "Lutris slug": "Lutris 短名称",
   "Missing values": "缺失数据",
   "No critic score": "无媒体评分",
@@ -30,8 +34,10 @@
   "ROM path": "ROM 路径",
   "Rows": "行",
   "Runner": "Runner",
+  "Search columns": "搜索列",
   "Show as list": "以列表显示",
   "Sort name": "排序名称",
   "Steam launch ID": "Steam 启动 ID",
-  "Store ID": "商店 ID"
+  "Store ID": "商店 ID",
+  "Visible columns": "可见列"
 }

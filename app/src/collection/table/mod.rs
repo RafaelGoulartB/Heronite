@@ -8,14 +8,16 @@ mod layout;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::Density;
-use heronite_data::table::Column;
+use heronite_data::table::{Column, ListColumns};
 
 use super::list_view::ListSurface;
 use super::{CollectionMode, CollectionView};
+use crate::dialogs::list_columns::ColumnDialog;
 use crate::theme;
 use layout::{Layout, Slot};
 
 const INSET: f32 = 12.;
+const OPTIONS_W: f32 = 38.;
 const TICK_W: f32 = 32.;
 
 #[derive(Default)]
@@ -82,10 +84,31 @@ impl CollectionView {
         SharedString::from(field.label(fields).to_owned())
     }
 
+    pub(super) fn open_list_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(lib) = &self.lib else { return };
+        let columns = ListColumns(self.ui.list_columns.visible(&lib.custom_fields));
+        let view = cx.new(|cx| ColumnDialog::new(columns, &lib.custom_fields.fields, window, cx));
+        cx.subscribe(&view, |this, _, columns: &ListColumns, cx| {
+            this.ui.list_columns = columns.clone();
+            this.table = TableState::default();
+            this.show_mode(CollectionMode::List, cx);
+            this.save_ui();
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe_in(&view, window, |this, _, event: &crate::dialogs::DialogEvent, window, cx| {
+            if matches!(event, crate::dialogs::DialogEvent::Close) {
+                window.focus(&this.focus_handle, cx);
+            }
+        })
+        .detach();
+        self.open_dialog(view, cx);
+    }
+
     pub(super) fn render_table(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
         let content = (width - INSET * 2.).max(1.);
         let tick = if self.sel.active() { TICK_W } else { 0. };
-        let available = (content - tick).max(1.);
+        let available = (content - OPTIONS_W - tick).max(1.);
         let columns = self.lib.as_ref().map_or_else(Vec::new, |lib| self.ui.list_columns.visible(&lib.custom_fields));
         self.table.layout = Layout::fit(columns, available, self.table.layout.offset);
         if let Some(i) = self.table.cursor {
@@ -110,6 +133,7 @@ impl CollectionView {
                     .flex_none()
                     .h(px(12.))
                     .ml(px(tick + layout.pinned))
+                    .mr(px(OPTIONS_W))
                     .border_t_1()
                     .border_color(theme::row_separator())
                     .child(bar)
