@@ -124,8 +124,18 @@ impl LibraryHost for MockLibraryHost {
         Ok(Vec::new())
     }
 
-    fn game_achievements(&self, _: &str) -> Result<Vec<AchievementRecord>, String> {
-        Ok(Vec::new())
+    fn game_achievements(&self, key: &str, source: Option<&str>) -> Result<Vec<AchievementRecord>, String> {
+        if key != "steam:1145360" || source != Some("imported") {
+            return Ok(Vec::new());
+        }
+        Ok(vec![AchievementRecord {
+            source: "imported".into(),
+            progress: Some((2, 5)),
+            id: "collector".into(),
+            name: "Collector".into(),
+            unlocked: false,
+            unlocked_at: None,
+        }])
     }
 
     fn stats_period(&self, days: u32) -> Result<PeriodStats, String> {
@@ -257,6 +267,7 @@ export async function runFlow(args, ctx) {
 
   // 2. games.query through RuntimeBroker with scope redaction
   const games = await ctx.call('games.query', { limit: 10 });
+  const imported = await ctx.call('games.achievements', { key: games[0].key, source: 'imported' });
   const stats = await ctx.call('stats.period', { days: 30 });
 
   // 3. Publish data & list into ExtDataStore
@@ -277,6 +288,7 @@ export async function runFlow(args, ctx) {
     rank,
     foundKey,
     gamesCount: games.length,
+    imported,
     firstGame: games[0],
     totalMinutes: stats.totalMinutes,
     cleaned,
@@ -327,6 +339,8 @@ fn end_to_end_ext_manager_with_real_host_process() {
     assert_eq!(res["foundKey"], json!("steam:1145360"));
     assert_eq!(res["gamesCount"], json!(1), "hidden game must be filtered out without library.read.hidden");
     assert_eq!(res["firstGame"]["title"], json!("Hades"));
+    assert_eq!(res["imported"][0]["source"], "imported");
+    assert_eq!(res["imported"][0]["progress"], json!([2, 5]));
     assert_eq!(res["firstGame"]["playtimeMins"], json!(420), "playtime scope granted");
     assert!(res["firstGame"].get("notes").is_none(), "notes redacted without library.read.notes");
     assert!(res["firstGame"].get("installPath").is_none(), "paths redacted without library.read.paths");

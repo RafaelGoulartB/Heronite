@@ -962,7 +962,8 @@ impl RuntimeBroker {
                 if self.hidden_to(ctx, key) {
                     return Ok(json!([]));
                 }
-                serde_json::to_value(self.library.game_achievements(key)?).map_err(|e| e.to_string())
+                let source = args.get("source").map(|v| v.as_str().ok_or("achievement source must be a string")).transpose()?;
+                serde_json::to_value(self.library.game_achievements(key, source)?).map_err(|e| e.to_string())
             }
             "stats.period" | "library.statsPeriod" => {
                 self.need_read(ctx, call, LibraryReadScope::Playtime)?;

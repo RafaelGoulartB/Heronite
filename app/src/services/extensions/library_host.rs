@@ -4,6 +4,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
+use heronite_achievements::Source;
 use heronite_data::categories::Categories;
 use heronite_data::focus::effective_install_path;
 use heronite_data::install_origins::canonicalize_prefix;
@@ -391,9 +392,9 @@ impl LibraryHost for AppLibraryHost {
         Ok(g.sessions.as_ref().map(|list| list.iter().map(session_record).collect()).unwrap_or_default())
     }
 
-    fn game_achievements(&self, key: &str) -> Result<Vec<AchievementRecord>, String> {
+    fn game_achievements(&self, key: &str, source: Option<&str>) -> Result<Vec<AchievementRecord>, String> {
         let g = self.game(key)?;
-        Ok(achievements_of(&self.paths, &g))
+        achievements_of(&self.paths, &g, source)
     }
 
     fn stats_period(&self, days: u32) -> Result<PeriodStats, String> {
@@ -762,21 +763,53 @@ impl LibraryHost for AppLibraryHost {
     }
 }
 
-/// The achievements of `g` as the last read left them (the achievements service keeps them per game on disk): its first source with any, what an extension imported last (as the app shows them).
-fn achievements_of(paths: &DataPaths, g: &CollectionGame) -> Vec<AchievementRecord> {
+/// Extension API names are independent of the translated tab labels.
+fn source_key(source: Source) -> &'static str {
+    match source {
+        Source::Steam => "steam",
+        Source::Gog => "gog",
+        Source::Epic => "epic",
+        Source::RetroAchievements => "retroachievements",
+        Source::Local => "local",
+        Source::Rpcs3 => "rpcs3",
+        Source::ShadPs4 => "shadps4",
+        Source::Xenia => "xenia",
+        Source::Extension => "imported",
+    }
+}
+
+/// A query only reads Heronite's saved copy, never the game files. Consult
+/// the same source order as the dialog, including when a source is off.
+fn achievements_of(paths: &DataPaths, g: &CollectionGame, source: Option<&str>) -> Result<Vec<AchievementRecord>, String> {
     let prefs = heronite_achievements::prefs::read(&heronite_data::AppPaths::for_data(paths));
     let order = heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, &prefs));
     let copy = heronite_achievements::store::read(paths, &g.runner, &g.app_name);
-    let Some(set) = copy.primary(&order) else { return Vec::new() };
-    set.achievements
+    let set = match source {
+        None | Some("primary") => copy.primary(&order),
+        Some(name) => {
+            let source = Source::ALL.into_iter().find(|s| source_key(*s) == name).ok_or("unknown achievement source")?;
+            if !order.contains(&source) {
+                return Ok(Vec::new());
+            }
+            copy.set(source)
+        }
+    };
+    let Some(set) = set else { return Ok(Vec::new()) };
+    Ok(set
+        .achievements
         .iter()
-        .map(|a| AchievementRecord {
-            id: a.id.clone(),
-            name: if a.hidden && !a.unlocked { String::new() } else { a.name.clone() },
-            unlocked: a.unlocked,
-            unlocked_at: a.unlocked_at.map(|t| t.to_rfc3339()),
+        .map(|a| {
+            let secret = a.hidden && !a.unlocked;
+            AchievementRecord {
+                source: source_key(set.source).to_owned(),
+                id: a.id.clone(),
+                name: if secret { String::new() } else { a.name.clone() },
+                unlocked: a.unlocked,
+                unlocked_at: a.unlocked_at.map(|t| t.to_rfc3339()),
+                progress: a.progress.filter(|_| !secret).map(|p| (p.current, p.max)),
+            }
         })
-        .collect()
+        .collect())
 }
 
 #[cfg(test)]

@@ -49,8 +49,8 @@ impl LibraryHost for Fake {
     fn game_sessions(&self, key: &str) -> Result<Vec<SessionRecord>, String> {
         self.noop.game_sessions(key)
     }
-    fn game_achievements(&self, key: &str) -> Result<Vec<crate::library_host::AchievementRecord>, String> {
-        self.noop.game_achievements(key)
+    fn game_achievements(&self, key: &str, source: Option<&str>) -> Result<Vec<crate::library_host::AchievementRecord>, String> {
+        self.noop.game_achievements(key, source)
     }
     fn stats_period(&self, days: u32) -> Result<PeriodStats, String> {
         self.noop.stats_period(days)

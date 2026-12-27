@@ -276,7 +276,7 @@ mod tests {
     }
 
     fn names(host: &AppLibraryHost) -> Vec<String> {
-        host.game_achievements(KEY).unwrap().into_iter().map(|a| a.name).collect()
+        host.game_achievements(KEY, None).unwrap().into_iter().map(|a| a.name).collect()
     }
 
     #[test]
@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn games_achievements_answers_the_imported_set_only_where_the_game_s_own_sources_have_none() {
+    fn games_achievements_preserves_primary_order_and_reads_only_enabled_lists() {
         let dir = tempfile::tempdir().unwrap();
         let (host, _rx) = host_with_game(dir.path());
         host.set_achievements("migrate", "Import", import(2, 1)).unwrap();
@@ -490,11 +490,35 @@ mod tests {
         assert_eq!(order, [Source::Local, Source::Extension]);
         let own = AchievementSet {
             source: Source::Local,
-            achievements: vec![Achievement { id: "own".into(), name: "Own".into(), ..Default::default() }],
+            achievements: vec![
+                Achievement {
+                    id: "own".into(),
+                    name: "Own".into(),
+                    progress: Some(heronite_achievements::Progress { current: 4, max: 10 }),
+                    ..Default::default()
+                },
+                Achievement {
+                    id: "other".into(),
+                    hidden: true,
+                    name: "Spoiler".into(),
+                    progress: Some(heronite_achievements::Progress { current: 2, max: 3 }),
+                    ..Default::default()
+                },
+            ],
             ..imported::set_of("1", Vec::new(), chrono::Utc::now())
         };
         store::update(&host.paths, "sideload", "Quail", &order, |g| g.sets.push(own)).unwrap();
-        assert_eq!(names(&host), ["Own"], "the game's own source wins");
+        assert_eq!(names(&host), ["Own", ""], "the game's own source wins");
+        let local = host.game_achievements(KEY, Some("local")).unwrap();
+        assert_eq!(local, host.game_achievements(KEY, Some("primary")).unwrap());
+        assert_eq!((local[0].source.as_str(), local[0].progress), ("local", Some((4, 10))));
+        assert_eq!((local[1].name.as_str(), local[1].progress), ("", None));
+        let imported = host.game_achievements(KEY, Some("imported")).unwrap();
+        assert_eq!((imported[0].source.as_str(), imported[0].name.as_str()), ("imported", "A 0"));
+        assert!(host.game_achievements(KEY, Some("unknown")).is_err());
+        heronite_achievements::prefs::write(&host.app_paths, &Default::default()).unwrap();
+        assert!(host.game_achievements(KEY, Some("local")).unwrap().is_empty());
+        assert_eq!(host.game_achievements(KEY, None).unwrap(), imported);
         assert!(copy(&host).set(Source::Extension).is_some(), "the imported set stays, behind it");
     }
 }
