@@ -12,6 +12,8 @@ name: Release
 # packages are built and checked on clean containers (job appimage), the
 # Flatpak bundle is built (job flatpak), and the Windows installer and
 # portable zip are built and checked (job windows).
+# Windows is the slowest to compile, so its job takes the crates of Cargo.lock
+# compiled from GitHub's cache when they are there (release-cache.yml).
 # The publish job gathers them, signs them (secret MINISIGN_SECRET_KEY, see
 # scripts/sign-release.sh) and publishes them as one GitHub release. The
 # Flatpak bundle is not published until Heronite is on Flathub (a bundle
@@ -124,7 +126,6 @@ jobs:
       - name: System packages
         run: scripts/ci-deps.sh
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked -p heronite -p heronite-epic-login -p heronite-ext-host
       - name: appimagetool and nfpm
@@ -207,10 +208,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
+      - name: Exclude build paths from Windows Defender
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
+          } catch {
+            Write-Warning "Defender exclusion skipped: $_"
+          }
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      # Both x86_64 and aarch64 crates are warmed by release-cache.yml.
+      - uses: ./.github/actions/release-cache
+        id: cache
+      - name: Warn on cache miss
+        if: steps.cache.outputs.hit != 'true'
+        run: Write-Host "::warning::Windows ${{ matrix.arch }} release dependency cache did not have an exact hit (possibly evicted or lockfile changed); compiling uncached crates."
       - name: Inno Setup
         run: |
           # Use the pinned installer if a runner image drops Inno Setup.

@@ -1,0 +1,71 @@
+name: Release cache
+
+# Compiles the crates of Cargo.lock the way Windows releases (x86_64 and
+# aarch64) do and keeps them in GitHub's cache, so that a release (and the
+# ARM64 Windows packaging check) only compiles Heronite itself there. Runs on
+# main, whose caches every release and PR can read, when the crates or the
+# release profile change. GitHub drops what nobody read for a week, and Rust's
+# stable moves: the schedule reads the caches again, or makes them again.
+# Publishes nothing. A release without these caches only takes longer.
+# Only Windows (x86_64 and aarch64), the slowest to compile: a Linux cache
+# would not make a release shorter, and the 10 GB that GitHub gives are tight.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "app/Cargo.toml"
+      - "crates/*/Cargo.toml"
+      - "vendor/*/Cargo.toml"
+      - ".cargo/**"
+      - ".github/actions/release-cache/**"
+      - ".github/workflows/release-cache.yml"
+  schedule:
+    - cron: "17 4 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+
+env:
+  # The same as release.yml's: rust-cache's key has the CARGO_* variables.
+  CARGO_TERM_COLOR: always
+
+jobs:
+  crates:
+    name: Crates (Windows ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+          - arch: aarch64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Exclude build paths from Windows Defender
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
+          } catch {
+            Write-Warning "Defender exclusion skipped: $_"
+          }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
+      - uses: ./.github/actions/release-cache
+        id: cache
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        if: steps.cache.outputs.hit != 'true'
+        run: cargo build --release --locked -p heronite -p heronite-epic-login -p heronite-ext-host

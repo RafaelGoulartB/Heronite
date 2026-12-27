@@ -1,0 +1,36 @@
+name: Release build cache
+description: >-
+  Brings the crates of Cargo.lock, compiled the way a Windows release compiles
+  them, from GitHub's cache. release-cache.yml saves them on main and
+  release.yml only reads them: both need the same runner and Rust toolchain.
+
+inputs:
+  save:
+    description: Saves them at the end of the job when the cache did not have them.
+    default: "false"
+
+outputs:
+  hit:
+    description: "'true' when the cache was saved for these very crates."
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # rust-cache's own key leaves out the workspace's Cargo.toml, where the
+    # release profile is. Only the profile: a new dependency still finds the
+    # crates that did not change. (New features of a dependency that leave
+    # Cargo.lock as it is wait for its next change: until then a release
+    # compiles that dependency again.)
+    - name: Release profile
+      id: profile
+      shell: bash
+      run: |
+        profile=$(awk '/^\[/ { release = /^\[profile\.release[].]/ } release && !/^(#|$)/' Cargo.toml)
+        [[ $profile == '[profile.release]'* ]] || { echo "::error::no [profile.release] in Cargo.toml"; exit 1; }
+        echo "hash=$(sha256sum <<<"$profile" | cut -c1-8)" >> "$GITHUB_OUTPUT"
+    - uses: Swatinem/rust-cache@v2
+      id: cache
+      with:
+        shared-key: release-${{ steps.profile.outputs.hash }}
+        save-if: ${{ inputs.save }}
