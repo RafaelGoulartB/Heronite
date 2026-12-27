@@ -2,7 +2,7 @@
 
 A theme changes how Heronite looks on the desktop: its colours, fonts, icons
 and, if you want, the layout of the library, the game page, the covers and
-the grid's side panel. A theme is a folder of text files and pictures.
+the grid's details panel. A theme is a folder of text files and pictures.
 Nothing in it runs: Heronite only reads it.
 
 > Console mode has themes of its own, made in Settings → Console mode:
@@ -21,8 +21,8 @@ on Linux.)
 
 The first command writes a starter theme into `my-theme/`. The second opens
 Heronite drawing it. Every time you save a file in the folder, the window
-updates. You can also link the folder from Heronite: **☰ → Themes → Link
-folder…**.
+updates. To link the folder in Heronite, open **☰ → Add-ons → Themes →
+Link folder…**.
 
 Change the colours in `theme.toml`, save, and watch. When you are happy:
 
@@ -31,7 +31,13 @@ heronite-rs theme check my-theme     # lists anything wrong
 heronite-rs theme pack my-theme      # writes my-theme-0.1.0.heronite-theme
 ```
 
-Anyone can install that file with **☰ → Themes → Install from a file…**.
+Anyone can install that file with **☰ → Add-ons → Themes → Install from a file…**.
+
+For themes installed from a list, the **Themes** row shows how many
+have a compatible update on the list they came from. The **Add-ons** row
+totals all four categories. Point at it to see the full label.
+
+![Add-ons menu showing the total and each category's update count](../../assets/screenshots/addon-updates.webp)
 
 ## The folder
 
@@ -179,6 +185,8 @@ navigation keeps the selected row in view above the panel. The panel grows
 up to `expanded_width` (804 by default), leaving a margin inside the window.
 The collapsed bar keeps its own width.
 Use `panel.width` in the layout to switch to two columns when they fit.
+
+![Circuit in Grid view with the game bar expanded over the covers and space on both sides of the footer](../../assets/screenshots/desktop-theme-bar.webp)
 
 ### Hiding parts of Heronite
 
@@ -608,7 +616,7 @@ The whole package can be 16 MB at most.
 - **A file**: send the `.heronite-theme` file that `theme pack` writes.
 - **A repository**: put the theme's folder in a public repository on
   GitHub, GitLab, Codeberg or Bitbucket. Anyone can install it with **☰ →
-  Themes → From a repository…** and the repository's address. When the
+  Add-ons → Themes → From a repository…** and the repository's address. When the
   repository holds several themes, give the address of the theme's folder
   (`…/tree/main/my-theme`). Only the theme's files are taken.
 - **Your own list**: publish an `index.json` in Heronite's format (the
