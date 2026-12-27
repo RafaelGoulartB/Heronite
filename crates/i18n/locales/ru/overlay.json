@@ -172,5 +172,19 @@
   "{m} min": "{m} мин",
   "{n} controller found": "Найден {n} контроллер",
   "{n} controllers found": "Найдено {n} контроллеров",
-  "{percent}% · charging": "{percent}% · заряжается"
+  "{percent}% · charging": "{percent}% · заряжается",
+  "Audio mixer": "Аудиомикшер",
+  "Add channel": "Добавить канал",
+  "Show playing apps": "Показывать приложения со звуком",
+  "Show individual apps below your channels.": "Показывать отдельные приложения под каналами.",
+  "Control existing devices without changing where apps play.": "Регулируйте громкость устройств без изменения аудиовыхода приложений.",
+  "Game audio": "Звук игры",
+  "Default microphone": "Микрофон по умолчанию",
+  "Default output": "Выход по умолчанию",
+  "Choose output": "Выбрать выход",
+  "Audio device unavailable: {device}": "Аудиоустройство недоступно: {device}",
+  "Chat": "Чат",
+  "Media": "Медиа",
+  "Default mic": "Основной микр.",
+  "Unmute": "Включить звук"
 }

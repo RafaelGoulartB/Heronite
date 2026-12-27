@@ -172,5 +172,19 @@
   "{m} min": "{m} min",
   "{n} controller found": "{n} Controller gefunden",
   "{n} controllers found": "{n} Controller gefunden",
-  "{percent}% · charging": "{percent}% · lädt"
+  "{percent}% · charging": "{percent}% · lädt",
+  "Audio mixer": "Audiomixer",
+  "Add channel": "Kanal hinzufügen",
+  "Show playing apps": "Apps mit Ton anzeigen",
+  "Show individual apps below your channels.": "Zeigt einzelne Apps unter deinen Kanälen an.",
+  "Control existing devices without changing where apps play.": "Passe die Lautstärke vorhandener Geräte an, ohne die Ausgabe der Apps zu ändern.",
+  "Game audio": "Spielton",
+  "Default microphone": "Standardmikrofon",
+  "Default output": "Standardausgabe",
+  "Choose output": "Ausgabe wählen",
+  "Audio device unavailable: {device}": "Audiogerät nicht verfügbar: {device}",
+  "Chat": "Chat",
+  "Media": "Medien",
+  "Default mic": "Standardmikro",
+  "Unmute": "Ton an"
 }

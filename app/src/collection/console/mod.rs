@@ -3,6 +3,7 @@ mod actions;
 mod activity;
 mod art;
 mod backdrop;
+mod captures;
 mod choices;
 mod controls;
 mod customize;
@@ -70,6 +71,7 @@ pub(super) struct ConsoleUi {
     pub overlay: Option<Overlay>,
     overlay_sub: Option<Subscription>,
     game: game::GameNav,
+    captures: captures::Captures,
     /// Search typed on the on-screen keyboard (the Grid filters by it).
     pub search: String,
     pub kept_filters: KeptFilters,
@@ -557,6 +559,9 @@ impl CollectionView {
             }
             return;
         }
+        if self.capture_pad(pad, window, cx) {
+            return;
+        }
         if self.console.customize.is_some() {
             if !self.customize_pad(pad, window, cx) && matches!(pad, Pad::B | Pad::Start) {
                 self.console.customize = None;
@@ -666,11 +671,14 @@ impl CollectionView {
     }
 
     pub(super) fn open_game_page(&mut self, key: SharedString) {
+        self.console.captures.reset_filter();
+        self.console.captures.focus(0);
         self.console.game = game::GameNav::default();
         self.console.screen = Screen::Game(key);
     }
 
     fn close_game_page(&mut self) {
+        self.console.captures.reset_filter();
         self.console.screen = Screen::Tabs;
     }
 
@@ -735,6 +743,9 @@ impl CollectionView {
         }
         if let Some(o) = &self.console.overlay {
             return o.hook.hints(cx);
+        }
+        if let Some(hints) = self.capture_hints() {
+            return hints;
         }
         if self.console.customize.is_some() {
             return self.customize_hints();
@@ -870,6 +881,7 @@ impl CollectionView {
     pub(super) fn render_console(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         kit::set_scale(window);
         self.console_script(window, cx);
+        self.sync_captures();
         let theme = look::theme();
         if self.console.theme_epoch != look::epoch() {
             self.console.theme_epoch = look::epoch();
@@ -990,6 +1002,7 @@ impl CollectionView {
                     .when(bar_room && !float, |d| d.child(div().flex_none().h(u(60.)))),
             )
             .children(game_layer)
+            .children(self.capture_layer().map(over))
             .children(self.render_sidebar(cx))
             .children(customize)
             .children(filters)

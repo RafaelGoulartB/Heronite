@@ -3,7 +3,7 @@
 use std::io;
 use std::ptr;
 
-use windows::core::{Error, Result, HRESULT, PCWSTR, PWSTR};
+use windows::core::{Error, Result, HRESULT, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -25,16 +25,14 @@ pub use sessions::{set_process_sessions_muted, set_process_sessions_volume, set_
 pub struct Device {
     pub id: String,
     pub name: String,
+    /// Volume in percent and mute, when the device exposes a level control.
+    pub level: Option<(u16, bool)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
-    /// Percent, limited to 0..=100 by Windows.
-    pub volume: u16,
-    pub muted: bool,
     pub outputs: Vec<Device>,
     pub default_output: Option<String>,
-    pub mic_muted: Option<bool>,
     pub inputs: Vec<Device>,
     pub default_input: Option<String>,
     pub sessions: Vec<Session>,
@@ -45,74 +43,52 @@ pub struct Snapshot {
 pub fn read(processes: &[ProcessEntry]) -> io::Result<Snapshot> {
     with_audio(|enumerator| {
         let output = default_device(enumerator, eRender)?;
-        let (volume, muted) = match &output {
-            Some(device) => {
-                let volume = endpoint_volume(device)?;
-                // SAFETY: all interfaces remain on this initialized worker.
-                unsafe { (percent(volume.GetMasterVolumeLevelScalar()?), volume.GetMute()?.as_bool()) }
-            }
-            None => (0, false),
-        };
-        let microphone = microphone(enumerator);
+        let input = default_device(enumerator, eCapture).and_then(|d| d.as_ref().map(device_id).transpose()).unwrap_or_else(|error| {
+            log::warn!("Core Audio: reading the default microphone: {error}");
+            None
+        });
+        let inputs = devices(enumerator, eCapture).unwrap_or_else(|error| {
+            log::warn!("Core Audio: listing microphones: {error}");
+            Vec::new()
+        });
         let outputs = devices(enumerator, eRender)?;
         let sessions = sessions::read(&outputs, processes);
         Ok(Snapshot {
-            volume,
-            muted,
             outputs: outputs.into_iter().map(|(device, _)| device).collect(),
             default_output: output.as_ref().map(device_id).transpose()?,
-            mic_muted: microphone.muted,
-            inputs: microphone.inputs,
-            default_input: microphone.default,
+            inputs: inputs.into_iter().map(|(device, _)| device).collect(),
+            default_input: input,
             sessions,
         })
     })
 }
 
-struct Microphone {
-    muted: Option<bool>,
-    inputs: Vec<Device>,
-    default: Option<String>,
+fn volume_by_id(enumerator: &IMMDeviceEnumerator, id: &str) -> Result<IAudioEndpointVolume> {
+    // SAFETY: the UTF-16 ID lives through the call and the endpoint stays on this worker.
+    let device = unsafe { enumerator.GetDevice(&HSTRING::from(id))? };
+    endpoint_volume(&device)
 }
 
-fn microphone(enumerator: &IMMDeviceEnumerator) -> Microphone {
-    let input = default_device(enumerator, eCapture).unwrap_or_else(|error| {
-        log::warn!("Core Audio: reading the default microphone: {error}");
-        None
-    });
-    let muted = input.as_ref().and_then(|device| match endpoint_muted(device) {
-        Ok(muted) => Some(muted),
-        Err(error) => {
-            log::warn!("Core Audio: reading microphone mute: {error}");
-            None
-        }
-    });
-    let default = input.as_ref().and_then(|device| match device_id(device) {
-        Ok(id) => Some(id),
-        Err(error) => {
-            log::warn!("Core Audio: reading the default microphone's ID: {error}");
-            None
-        }
-    });
-    let inputs = match devices(enumerator, eCapture) {
-        Ok(inputs) => inputs.into_iter().map(|(device, _)| device).collect(),
-        Err(error) => {
-            log::warn!("Core Audio: listing microphones: {error}");
-            Vec::new()
-        }
-    };
-    Microphone { muted, inputs, default }
-}
-
-/// Sets the default output's volume and unmutes it. Values above 100 clamp.
-pub fn set_volume(percent: u16) -> io::Result<()> {
+/// Adjusts the chosen endpoint without changing the default or opening a muted microphone.
+pub fn set_device_volume(id: &str, percent: u16, input: bool) -> io::Result<()> {
     with_audio(|enumerator| {
-        let volume = default_volume(enumerator, eRender)?;
-        // SAFETY: `volume` belongs to this initialized worker; no event context.
+        let volume = volume_by_id(enumerator, id)?;
+        // SAFETY: the interface stays on the initialized worker.
         unsafe {
             volume.SetMasterVolumeLevelScalar(scalar(percent), ptr::null())?;
-            volume.SetMute(false, ptr::null())
+            if !input {
+                volume.SetMute(false, ptr::null())?;
+            }
         }
+        Ok(())
+    })
+}
+
+pub fn set_device_muted(id: &str, muted: bool) -> io::Result<()> {
+    with_audio(|enumerator| {
+        let volume = volume_by_id(enumerator, id)?;
+        // SAFETY: the interface stays on the initialized worker.
+        unsafe { volume.SetMute(muted, ptr::null()) }
     })
 }
 
@@ -128,14 +104,6 @@ pub fn step_volume(delta: i32) -> io::Result<u16> {
             Ok(next)
         }
     })
-}
-
-pub fn set_muted(muted: bool) -> io::Result<()> {
-    set_endpoint_muted(eRender, muted)
-}
-
-pub fn set_mic_muted(muted: bool) -> io::Result<()> {
-    set_endpoint_muted(eCapture, muted)
 }
 
 /// Makes the endpoint `id` (a [`Device::id`] of [`Snapshot::outputs`] or
@@ -185,14 +153,6 @@ mod policy {
     }
 }
 
-fn set_endpoint_muted(flow: EDataFlow, muted: bool) -> io::Result<()> {
-    with_audio(|enumerator| {
-        let volume = default_volume(enumerator, flow)?;
-        // SAFETY: the interface is live on this COM worker.
-        unsafe { volume.SetMute(muted, ptr::null()) }
-    })
-}
-
 fn default_volume(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<IAudioEndpointVolume> {
     let device = default_device(enumerator, flow)?.ok_or_else(|| not_found("No default audio endpoint"))?;
     endpoint_volume(&device)
@@ -201,12 +161,6 @@ fn default_volume(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<I
 fn endpoint_volume(device: &IMMDevice) -> Result<IAudioEndpointVolume> {
     // SAFETY: the device is live on this COM worker; no activation parameters.
     unsafe { device.Activate(CLSCTX_ALL, None) }
-}
-
-fn endpoint_muted(device: &IMMDevice) -> Result<bool> {
-    let volume = endpoint_volume(device)?;
-    // SAFETY: the interface is live on this COM worker.
-    unsafe { Ok(volume.GetMute()?.as_bool()) }
 }
 
 fn default_device(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Option<IMMDevice>> {
@@ -237,7 +191,9 @@ fn devices(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<(Dev
                         id.clone()
                     }
                 };
-                Ok::<_, Error>((Device { id, name }, device))
+                let level =
+                    endpoint_volume(&device).and_then(|v| Ok((percent(v.GetMasterVolumeLevelScalar()?), v.GetMute()?.as_bool()))).ok();
+                Ok::<_, Error>((Device { id, name, level }, device))
             })();
             match result {
                 Ok(device) => devices.push(device),

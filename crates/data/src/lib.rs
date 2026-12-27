@@ -20,6 +20,7 @@ pub mod age_rating;
 pub mod anticheat;
 pub mod appearance;
 pub mod art;
+pub mod audio_prefs;
 pub mod carry_over;
 pub mod categories;
 pub mod clients;

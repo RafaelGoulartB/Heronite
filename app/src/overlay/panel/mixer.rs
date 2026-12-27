@@ -1,7 +1,9 @@
+use crate::overlay::labels;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::audio_prefs::{Device, MixerPrefs, Role, MAX_CHANNELS};
 use heronite_i18n::tr;
-use heronite_overlay::audio::{self, AudioState};
+use heronite_overlay::audio::{self, AudioState, Level};
 
 use super::OverlayPanel;
 use crate::console::kit::{self, u};
@@ -12,42 +14,78 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-pub const SYSTEM: &str = "mix-system";
-pub const GAME: &str = "mix-game";
-const APP: &str = "mix-app-";
+/// The first visible line anchors the whole mixer, even without a system row.
+pub const FIRST: &str = "mix-0";
 
-/// Apps shown on Home (the panel's height is fixed) and on Audio.
-pub const HOME_APPS: usize = 2;
-pub const AUDIO_APPS: usize = 6;
-
-/// Output names are long ("Family 17h/19h HD Audio Controller Analog Stereo"); the chip keeps the start.
 const OUTPUT_CHARS: usize = 28;
 
-/// The mixer rows (values for ◀ ▶; the block draws them): the game's only with a game, then up to `apps` other apps.
-pub fn rows(a: &AudioState, game: bool, apps: usize) -> Vec<Row> {
-    let mut rows = vec![Row::number(SYSTEM, tr!("System"), i64::from(a.volume), 0, i64::from(a.volume.max(100)), 5, "%")];
-    if game {
-        rows.push(match a.game_volume {
-            Some(v) => Row::number(GAME, tr!("Game"), i64::from(v), 0, i64::from(v.max(100)), 5, "%"),
-            None => Row::info(GAME, tr!("Game"), tr!("No sound yet")),
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    Device(Device),
+    Game,
+    App(usize),
+    Missing,
+}
+
+struct Line {
+    label: SharedString,
+    icon: Icon,
+    target: Target,
+    level: Option<Level>,
+}
+
+impl Line {
+    fn unavailable(&self) -> &'static str {
+        if self.target == Target::Game {
+            tr!("No sound yet")
+        } else {
+            tr!("Unavailable")
+        }
+    }
+}
+
+/// The rows, their hit targets and controller navigation must have one order.
+fn lines(prefs: &MixerPrefs, a: &AudioState, game: bool, home: bool) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for channel in &prefs.channels {
+        let (target, level) = if let Some(id) = a.assigned(channel) {
+            let level = a.device(&id).and_then(|d| d.level);
+            (Target::Device(id), level)
+        } else if channel.role == Role::Game {
+            if !game {
+                continue;
+            }
+            (Target::Game, a.game)
+        } else {
+            (Target::Missing, None)
+        };
+        lines.push(Line {
+            label: labels::channel_name(channel).to_owned().into(),
+            icon: labels::audio_role(channel.role).1,
+            target,
+            level,
         });
     }
-    for (i, app) in a.apps.iter().take(apps).enumerate() {
-        rows.push(Row::number(app_id(i), app.name.clone(), i64::from(app.volume), 0, i64::from(app.volume.max(100)), 5, "%"));
+    let limit = if home { 4 } else { MAX_CHANNELS };
+    if prefs.show_apps {
+        let apps = a.apps.iter().enumerate().filter(|(_, app)| !prefs.hidden_apps.contains(&app.name));
+        lines.extend(apps.take(limit.saturating_sub(lines.len())).map(|(i, app)| Line {
+            label: app.name.clone().into(),
+            icon: app_icon(app),
+            target: Target::App(i),
+            level: Some(app.level),
+        }));
     }
-    rows
+    lines.truncate(limit);
+    lines
 }
 
-fn app_id(i: usize) -> SharedString {
-    format!("{APP}{i}").into()
-}
-
-pub fn app_index(id: &str) -> Option<usize> {
-    id.strip_prefix(APP)?.parse().ok()
+fn row_id(i: usize) -> SharedString {
+    format!("mix-{i}").into()
 }
 
 pub fn is_mixer(id: &str) -> bool {
-    id == SYSTEM || id == GAME || app_index(id).is_some()
+    id.starts_with("mix-")
 }
 
 /// A globe for browsers, a play arrow for the rest.
@@ -79,50 +117,113 @@ fn short_to(name: &str, chars: usize) -> String {
 }
 
 impl OverlayPanel {
-    /// A and Y on a mixer bar (◀ ▶ go through the list as numbers).
+    fn mixer_lines(&self, a: &AudioState) -> Vec<Line> {
+        lines(&self.mixer, a, self.game.is_some(), self.tab() == super::Tab::Home)
+    }
+
+    fn mixer_line(&self, id: &str, a: &AudioState) -> Option<Line> {
+        let index = id.strip_prefix("mix-")?.parse::<usize>().ok()?;
+        self.mixer_lines(a).into_iter().nth(index)
+    }
+
+    pub(super) fn mixer_mute_action(&self, id: &str) -> Option<&'static str> {
+        let state = self.data.audio.as_ref()?.as_ref()?;
+        let level = self.mixer_line(id, state)?.level?;
+        Some(if level.muted { tr!("Unmute") } else { tr!("Mute") })
+    }
+
+    pub(super) fn mixer_rows(&self, a: &AudioState) -> Vec<Row> {
+        self.mixer_lines(a)
+            .into_iter()
+            .enumerate()
+            .map(|(i, line)| match line.level {
+                Some(v) => Row::number(row_id(i), line.label, i64::from(v.volume), 0, i64::from(v.volume.max(100)), self.volume_step, "%"),
+                None => Row::info(row_id(i), line.label.clone(), line.unavailable()),
+            })
+            .collect()
+    }
+
     pub(super) fn mixer_pad(&mut self, id: &str, pad: Pad, cx: &mut Context<Self>) -> bool {
         match pad {
-            Pad::A if id == SYSTEM => {
-                let muted = self.set_audio(|a| {
-                    a.muted = !a.muted;
-                    a.muted
-                });
-                if let Some(m) = muted {
-                    self.run_audio(move || audio::set_muted(m), cx);
+            Pad::A => self.change_mix(id, None, cx),
+            Pad::Y => self.next_output(cx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A new volume, or a mute toggle. Resolve a fixed channel by name on
+    /// this snapshot and pass that name, never a default or list position.
+    pub(super) fn change_mix(&mut self, id: &str, volume: Option<u16>, cx: &mut Context<Self>) {
+        let Some(Some(a)) = &self.data.audio else { return };
+        let Some(line) = self.mixer_line(id, a) else { return };
+        let Some(mut level) = line.level else { return };
+        if let Some(volume) = volume {
+            level.volume = volume;
+            if !matches!(&line.target, Target::Device(d) if d.is_input()) {
+                level.muted = false;
+            }
+        } else {
+            level.muted = !level.muted;
+        }
+        if Some(level) == line.level {
+            return;
+        }
+        match line.target {
+            Target::Device(device) => self.change_device(device, level, volume.is_some(), cx),
+            Target::Game => {
+                let pid = self.game.as_ref().and_then(|g| g.game.pid);
+                let steam = self.steam_app_id();
+                self.set_audio(|a| a.game = Some(level));
+                self.run_audio(
+                    volume.map(|_| Target::Game),
+                    move || match volume {
+                        Some(v) => audio::set_game_volume(pid, steam.as_deref(), v),
+                        None => audio::set_game_muted(pid, steam.as_deref(), level.muted),
+                    },
+                    cx,
+                );
+            }
+            Target::App(i) => {
+                let streams = a.apps[i].streams.clone();
+                self.set_audio(|a| a.apps[i].level = level);
+                self.run_audio(
+                    volume.map(|_| Target::App(i)),
+                    move || match volume {
+                        Some(v) => audio::set_streams_volume(&streams, v),
+                        None => audio::set_streams_muted(&streams, level.muted),
+                    },
+                    cx,
+                );
+            }
+            Target::Missing => {}
+        }
+    }
+
+    fn change_device(&mut self, device: Device, level: Level, set_volume: bool, cx: &mut Context<Self>) {
+        self.set_audio(|a| {
+            let devices = if device.is_input() { &mut a.inputs } else { &mut a.outputs };
+            if let Some(output) = devices.iter_mut().find(|d| d.name == device.name()) {
+                output.level = Some(level);
+            }
+        });
+        self.run_audio(
+            set_volume.then(|| Target::Device(device.clone())),
+            move || {
+                if set_volume {
+                    audio::set_device_volume(&device, level.volume);
+                } else {
+                    audio::set_device_muted(&device, level.muted);
                 }
-                true
-            }
-            Pad::A if id == GAME => {
-                let Some(pid) = self.game.as_ref().and_then(|g| g.game.pid) else { return true };
-                let muted = self.set_audio(|a| {
-                    a.game_volume.map(|_| {
-                        a.game_muted = !a.game_muted;
-                        a.game_muted
-                    })
-                });
-                if let Some(Some(m)) = muted {
-                    self.run_audio(move || audio::set_game_muted(pid, m), cx);
-                }
-                true
-            }
-            Pad::Y => {
-                self.next_output(cx);
-                true
-            }
-            Pad::A => {
-                let Some(i) = app_index(id) else { return true };
-                let change = self.set_audio(|a| {
-                    a.apps.get_mut(i).map(|app| {
-                        app.muted = !app.muted;
-                        (app.streams.clone(), app.muted)
-                    })
-                });
-                if let Some(Some((streams, m))) = change {
-                    self.run_audio(move || audio::set_streams_muted(&streams, m), cx);
-                }
-                true
-            }
-            _ => false,
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn mute_microphone(&mut self, muted: bool, cx: &mut Context<Self>) {
+        let Some(mic) = self.data.audio.as_ref().and_then(Option::as_ref).and_then(AudioState::microphone) else { return };
+        if let Some(level) = mic.level {
+            self.change_device(Device::Input(mic.name.clone()), Level { muted, ..level }, false, cx);
         }
     }
 
@@ -137,13 +238,10 @@ impl OverlayPanel {
             Some(a.outputs[next].name.clone())
         });
         if let Some(Some(name)) = name {
-            self.run_audio(move || audio::set_default_output(&name), cx);
-            // The new output has its own volume.
-            self.load_audio(cx);
+            self.run_audio(None, move || audio::set_default_output(&name), cx);
         }
     }
 
-    /// The block, with up to `apps` other apps; `focus` is the focused mixer row, if one is.
     fn mixer_click(&mut self, id: &str, k: f32, cx: &mut Context<Self>) {
         let rows = self.rows();
         let Some(i) = rows.iter().position(|r| r.id.as_ref() == id) else { return };
@@ -151,51 +249,22 @@ impl OverlayPanel {
         self.grid = None;
         self.error = None;
         let to = (k * 100.).round().clamp(0., 100.) as u16;
-        if id == SYSTEM {
-            let changed = self.set_audio(|a| {
-                let changed = a.volume != to || a.muted;
-                (a.volume, a.muted) = (to, false);
-                changed
-            });
-            if changed == Some(true) {
-                self.run_audio(move || audio::set_volume(to), cx);
-            }
-        } else if id == GAME {
-            let Some(pid) = self.game.as_ref().and_then(|g| g.game.pid) else { return };
-            let changed = self.set_audio(|a| {
-                let changed = a.game_volume.is_some_and(|v| v != to) || a.game_muted;
-                if a.game_volume.is_some() {
-                    (a.game_volume, a.game_muted) = (Some(to), false);
-                }
-                changed
-            });
-            if changed == Some(true) {
-                self.run_audio(move || audio::set_game_volume(pid, to), cx);
-            }
-        } else if let Some(i) = app_index(id) {
-            let change = self.set_audio(|a| {
-                a.apps.get_mut(i).filter(|app| app.volume != to || app.muted).map(|app| {
-                    (app.volume, app.muted) = (to, false);
-                    app.streams.clone()
-                })
-            });
-            if let Some(Some(streams)) = change {
-                self.run_audio(move || audio::set_streams_volume(&streams, to), cx);
-            }
-        }
+        self.change_mix(id, Some(to), cx);
     }
 
-    /// `routes`: the presses that bring the focus to each line (by id); a click on a line's icon then mutes it (A), one on its bar sets the level.
     pub(super) fn render_mixer(
         &self,
         a: &AudioState,
         focus: Option<&str>,
         loading: bool,
-        apps: usize,
         routes: &std::collections::HashMap<String, Vec<Pad>>,
     ) -> Div {
         let focused = focus.is_some();
-        let line = |id: &str, ic: Icon, label: SharedString, level: Option<u16>, muted: bool| {
+        let line = |id: &str, item: Line| {
+            let unavailable = item.unavailable();
+            let (ic, label) = (item.icon, item.label);
+            let level = item.level.map(|v| v.volume);
+            let muted = item.level.is_some_and(|v| v.muted);
             let on = focus == Some(id);
             let route = routes.get(id).cloned();
             let mute: Vec<Pad> = route.clone().map(|r| r.into_iter().chain([Pad::A]).collect()).unwrap_or_default();
@@ -207,7 +276,7 @@ impl OverlayPanel {
             };
             let value = match level {
                 _ if loading => "\u{2026}".to_string(),
-                None => tr!("No sound yet").to_string(),
+                None => unavailable.to_string(),
                 Some(_) if muted => tr!("Muted").to_string(),
                 Some(v) => format!("{v}%"),
             };
@@ -246,19 +315,33 @@ impl OverlayPanel {
                 .when(on, |d| d.bg(theme::black_a(0.08)))
                 .on_hover_pads(route.clone().unwrap_or_default())
                 .on_pads(route.unwrap_or_default())
-                .child(div().child(icon(if muted { Icon::VolumeOff } else { ic }, u(20.), fg)).on_pads(mute))
+                .child(
+                    div()
+                        .child(icon(
+                            if muted && ic == Icon::Mic {
+                                Icon::MicOff
+                            } else if muted {
+                                Icon::VolumeOff
+                            } else {
+                                ic
+                            },
+                            u(20.),
+                            fg,
+                        ))
+                        .on_pads(mute),
+                )
                 .child(div().w(u(108.)).flex_none().min_w_0().truncate().text_size(u(16.)).text_color(fg).child(label))
                 .child(bar)
                 .child(
                     div()
-                        .w(u(84.))
+                        .w(u(if level.is_none() { 122. } else { 68. }))
                         .flex_none()
                         .flex()
                         .justify_end()
                         .text_size(u(14.))
                         .font_weight(theme::W_BOLD)
                         .text_color(fg)
-                        .whitespace_nowrap()
+                        .truncate()
                         .child(value),
                 )
         };
@@ -277,18 +360,10 @@ impl OverlayPanel {
             .p(u(6.))
             .rounded(u(16.))
             .border_2()
-            .child(line(SYSTEM, Icon::VolumeUp, tr!("System").into(), Some(a.volume), a.muted))
-            .when(self.game.is_some(), |d| d.child(line(GAME, Icon::SportsEsports, tr!("Game").into(), a.game_volume, a.game_muted)))
-            .children(
-                a.apps
-                    .iter()
-                    .take(apps)
-                    .enumerate()
-                    .map(|(i, app)| line(&app_id(i), app_icon(app), app.name.clone().into(), Some(app.volume), app.muted)),
-            )
+            .children(self.mixer_lines(a).into_iter().enumerate().map(|(i, item)| line(&row_id(i), item)))
             .children(output.map(|o| {
-                // A click switches to the next output (Y on the mixer); the mouse over it focuses System.
-                let system = routes.get(SYSTEM).cloned();
+                // A click switches to the next output (Y on the mixer); hover focuses the first row.
+                let system = routes.get(FIRST).cloned();
                 let switch = system
                     .clone()
                     .filter(|_| a.outputs.len() > 1 && !loading)
@@ -323,5 +398,36 @@ impl OverlayPanel {
             block.bg(theme::white_a(0.05)).border_color(theme::white_a(0.06))
         };
         block
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{lines, AudioState, Device, Level, MixerPrefs, Role, Target};
+    use heronite_data::audio_prefs::Channel;
+    use heronite_overlay::audio::{AppAudio, Output};
+
+    #[test]
+    fn pinned_channels_win_over_detection_and_hidden_apps_keep_their_original_indices() {
+        let prefs = MixerPrefs {
+            channels: vec![
+                Channel { role: Role::Game, name: "My game".into(), device: Some("game".into()) },
+                Channel { role: Role::Chat, name: "Call".into(), device: Some("offline".into()) },
+            ],
+            hidden_apps: ["Player".to_owned()].into(),
+            ..Default::default()
+        };
+        let app = |name: &str| AppAudio { name: name.into(), binary: String::new(), level: Level::default(), streams: vec![] };
+        let device =
+            Output { name: "game".into(), description: "Headset".into(), level: Some(Level { volume: 72, muted: false }), monitor: None };
+        let state = AudioState { outputs: vec![device], apps: vec![app("Player"), app("Browser")], ..Default::default() };
+        let rows = lines(&prefs, &state, false, false);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].label.as_ref(), "My game");
+        assert_eq!(rows[0].target, Target::Device(Device::Output("game".into())));
+        assert_eq!(rows[0].level.unwrap().volume, 72);
+        assert_eq!(rows[1].level, None);
+        assert_eq!(rows[2].target, Target::App(1));
+        assert_eq!(lines(&MixerPrefs { show_apps: false, ..prefs }, &state, true, true).len(), 2);
     }
 }

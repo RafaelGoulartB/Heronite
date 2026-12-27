@@ -1,4 +1,9 @@
 {
   "Full page": "Полная страница",
-  "Time to beat": "Время прохождения"
+  "Time to beat": "Время прохождения",
+  "Captures": "Снимки и записи",
+  "Replays": "Повторы",
+  "Play again": "Воспроизвести снова",
+  "Open externally": "Открыть в другом проигрывателе",
+  "Could not play this replay. Check the file and FFmpeg.": "Не удалось воспроизвести повтор. Проверьте файл и FFmpeg."
 }

@@ -129,5 +129,11 @@
   "{n} games have it on or off on its own (Game settings → Performance).": "{n} oyunda bu özellik ayrı ayrı açıldı veya kapatıldı (Oyun ayarları → Performans).",
   "{n} replay": "{n} replay",
   "{n} replays": "{n} replay",
-  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS · {encoder} ile {mbps} Mbit/s {codec}"
+  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS · {encoder} ile {mbps} Mbit/s {codec}",
+  "Audio tracks": "Ses parçaları",
+  "Add track": "Parça ekle",
+  "Choose at least one source for each audio track.": "Her ses parçası için en az bir kaynak seçin.",
+  "Track {n}": "Parça {n}",
+  "Choose the outputs and microphones for each track. Recording needs every selected device.": "Her parça için çıkışları ve mikrofonları seçin. Kayıt için seçilen tüm cihazlar bağlı olmalıdır.",
+  "Replay paused. Waiting for the selected audio devices.": "Tekrar duraklatıldı. Seçilen ses aygıtları bekleniyor."
 }

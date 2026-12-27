@@ -129,5 +129,11 @@
   "{n} games have it on or off on its own (Game settings → Performance).": "{n} jeux l’activent ou le désactivent séparément (Paramètres du jeu → Performances).",
   "{n} replay": "{n} replay",
   "{n} replays": "{n} replays",
-  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h} à {fps} FPS, {mbps} Mbit/s {codec} via {encoder}"
+  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h} à {fps} FPS, {mbps} Mbit/s {codec} via {encoder}",
+  "Audio tracks": "Pistes audio",
+  "Add track": "Ajouter une piste",
+  "Choose at least one source for each audio track.": "Choisissez au moins une source par piste audio.",
+  "Track {n}": "Piste {n}",
+  "Choose the outputs and microphones for each track. Recording needs every selected device.": "Choisissez les sorties et les micros de chaque piste. Tous les périphériques sélectionnés doivent être connectés pour enregistrer.",
+  "Replay paused. Waiting for the selected audio devices.": "Replay en pause. En attente des périphériques audio sélectionnés."
 }

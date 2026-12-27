@@ -129,5 +129,11 @@
   "{n} games have it on or off on its own (Game settings → Performance).": "{n} 个游戏单独开启或关闭了它（游戏设置 → 性能）。",
   "{n} replay": "{n} 个录屏",
   "{n} replays": "{n} 个录屏",
-  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}，{fps} FPS，{mbps} Mbit/s {codec}，通过 {encoder}"
+  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}，{fps} FPS，{mbps} Mbit/s {codec}，通过 {encoder}",
+  "Audio tracks": "音轨",
+  "Add track": "添加音轨",
+  "Choose at least one source for each audio track.": "请为每条音轨至少选择一个音源。",
+  "Track {n}": "音轨 {n}",
+  "Choose the outputs and microphones for each track. Recording needs every selected device.": "为每条音轨选择输出设备和麦克风。录制时需要连接所有选中的设备。",
+  "Replay paused. Waiting for the selected audio devices.": "回放已暂停。正在等待所选音频设备。"
 }

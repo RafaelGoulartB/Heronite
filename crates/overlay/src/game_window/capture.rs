@@ -97,7 +97,7 @@ fn find(_: u32, _: Option<&str>) -> Option<Foreground> {
 fn find(pid: u32, steam_app_id: Option<&str>) -> Option<Foreground> {
     use super::{hyprland_ask, Desktop};
     let mut cache = crate::procs::ProcCache::default();
-    let game = |owner| cache.belongs_to_game(owner, pid, steam_app_id);
+    let game = |owner| cache.belongs_to_game(owner, Some(pid), steam_app_id);
     match super::desktop()? {
         Desktop::Hyprland => hyprland(&hyprland_ask("j/activewindow")?, game, || hyprland_ask("j/monitors")),
         Desktop::Sway => sway(&super::swaymsg(&["-r", "-t", "get_tree"]).ok()?, game),

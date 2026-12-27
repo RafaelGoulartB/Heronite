@@ -1,5 +1,6 @@
 mod tabs;
 
+use futures::FutureExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::overlay_prefs::{
@@ -21,6 +22,7 @@ use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modi
 
 pub struct State {
     pub(super) prefs: OverlayPrefs,
+    saving: Option<futures::future::Shared<Task<()>>>,
     controllers: Option<Vec<Controller>>,
     hotkey: FocusHandle,
     hotkey_refused: Option<String>,
@@ -76,6 +78,7 @@ impl State {
         }
         Self {
             prefs: OverlayPrefs::load(&ctx.app),
+            saving: None,
             controllers: None,
             hotkey: cx.focus_handle(),
             hotkey_refused: None,
@@ -115,12 +118,19 @@ pub(super) fn update(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, chang
     let prefs = d.overlay.prefs.clone();
     let app = d.ctx.app.clone();
     let saved = prefs.clone();
-    cx.background_spawn(async move {
-        if let Err(e) = saved.save(&app) {
-            log::warn!("saving the overlay options: {e:#}");
-        }
-    })
-    .detach();
+    let previous = d.overlay.saving.take();
+    let write = cx
+        .background_spawn(async move {
+            if let Some(previous) = previous {
+                previous.await;
+            }
+            if let Err(e) = saved.save(&app) {
+                log::warn!("saving the overlay options: {e:#}");
+            }
+        })
+        .shared();
+    d.overlay.saving = Some(write.clone());
+    cx.background_spawn(write).detach();
     if let Some(service) = crate::overlay::get(cx) {
         service.update(cx, |s, cx| s.set_prefs(prefs, cx));
     }
@@ -744,6 +754,12 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
 
     let dim = |el: Div| div().when(!p.enabled, |d| d.opacity(0.5)).child(el);
     let page = div().flex().flex_col();
+    if d.topic == Some(Topic::Audio) {
+        return page
+            .when(!p.enabled, |col| col.child(div().mt(px(8.)).child(main)))
+            .child(super::audio::render_mixer(d, window, cx))
+            .into_any_element();
+    }
     if d.topic == Some(Topic::Shortcuts) {
         return page
             // Off, nothing here does anything yet: its switch comes along.
@@ -876,6 +892,7 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
         Row::toggle("moment", labels::moment(), p.moment_shortcut).desc(moment_desc(p)),
     ]);
     rows.extend(console_replay_rows(d));
+    rows.extend(super::audio::mixer_rows(d));
     rows.extend([
         Row::header(tr!("Position")),
         Row::choice("side", tr!("Side of the screen"), vec![tr!("Left").into(), tr!("Right").into()], usize::from(p.side == Side::Right)),

@@ -1,4 +1,9 @@
 {
   "Full page": "全ページ",
-  "Time to beat": "クリア時間"
+  "Time to beat": "クリア時間",
+  "Captures": "キャプチャ",
+  "Replays": "リプレイ",
+  "Play again": "もう一度再生",
+  "Open externally": "外部プレーヤーで開く",
+  "Could not play this replay. Check the file and FFmpeg.": "リプレイを再生できません。ファイルと FFmpeg を確認してください。"
 }

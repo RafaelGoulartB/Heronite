@@ -233,6 +233,9 @@ impl SettingsPage {
     }
 
     fn console_apply(&mut self, sec: CSec, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(sec, CSec::Rows(Section::Overlay | Section::Replay)) && super::audio::apply(self, &outcome, window, cx) {
+            return;
+        }
         match sec {
             CSec::Extras => advanced::console_apply(self, outcome, cx),
             CSec::Rows(Section::Extensions) => extensions::console_apply(outcome, cx),

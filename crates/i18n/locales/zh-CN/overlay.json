@@ -172,5 +172,19 @@
   "{m} min": "{m} 分",
   "{n} controller found": "找到 {n} 个手柄",
   "{n} controllers found": "找到 {n} 个手柄",
-  "{percent}% · charging": "{percent}% · 充电中"
+  "{percent}% · charging": "{percent}% · 充电中",
+  "Audio mixer": "混音器",
+  "Add channel": "添加声道",
+  "Show playing apps": "显示正在播放声音的应用",
+  "Show individual apps below your channels.": "在声道下方单独显示各个应用。",
+  "Control existing devices without changing where apps play.": "调整现有设备的音量，保持应用的音频输出不变。",
+  "Game audio": "游戏音频",
+  "Default microphone": "默认麦克风",
+  "Default output": "默认输出",
+  "Choose output": "选择输出",
+  "Audio device unavailable: {device}": "音频设备不可用：{device}",
+  "Chat": "聊天",
+  "Media": "媒体",
+  "Default mic": "默认麦克风",
+  "Unmute": "取消静音"
 }

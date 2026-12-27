@@ -64,6 +64,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Controllers",
         ],
     ),
+    (Section::Overlay, Topic::Audio, &["Audio mixer", "Add channel", "Show playing apps"]),
     (
         Section::Overlay,
         Topic::Shortcuts,
@@ -352,6 +353,9 @@ const INDEX: &[(Section, &[&str])] = &[
             "Room for the panel",
             "Sound",
             "Microphone too",
+            "Audio tracks",
+            "Add track",
+            "Add source",
             "Saved in",
             "Status",
         ],

@@ -90,17 +90,15 @@ pub struct Saved {
     pub path: PathBuf,
     /// Seconds it holds after trimming.
     pub seconds: u32,
-    /// Time in the panel and waiting for a previous save.
-    pub trim_end: Duration,
 }
 
 impl Saved {
-    fn complete(result: Result<PathBuf, String>, seconds: u32, trim_end: Duration) -> Result<Self, String> {
+    fn complete(result: Result<PathBuf, String>, seconds: u32) -> Result<Self, String> {
         match &result {
             Ok(path) => log::info!("replay: saved {}", path.display()),
             Err(e) => log::warn!("replay: saving failed: {e}"),
         }
-        result.map(|path| Self { path, seconds, trim_end })
+        result.map(|path| Self { path, seconds })
     }
 }
 
@@ -599,11 +597,15 @@ impl ReplayService {
                                 s.detected = None;
                                 s.set_status(Status::Unavailable(why), cx);
                             }
-                            State::Starting | State::Stopped => {
+                            state @ (State::Starting | State::Stopped | State::WaitingForAudio(_)) => {
                                 if let Some(r) = &mut s.running {
                                     r.recording = None;
                                 }
-                                s.set_status(Status::Starting, cx);
+                                let status = match state {
+                                    State::WaitingForAudio(why) => Status::Unavailable(why),
+                                    _ => Status::Starting,
+                                };
+                                s.set_status(status, cx);
                             }
                             State::Recording { vulkan } => {
                                 if let Some(r) = &mut s.running {
@@ -661,6 +663,14 @@ impl ReplayService {
         .detach();
     }
 
+    fn track_titles(&self) -> Vec<String> {
+        if self.target.as_ref().is_some_and(|opts| opts.audio == Audio::Custom) {
+            self.prefs.options.tracks.iter().map(|t| t.name.clone()).collect()
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Saves the last seconds of the game `app_name` plus `extra` seconds (the time the panel was open, cut off later) into its `replays` folder.
     pub fn save(&mut self, app_name: &str, extra: Duration, cx: &mut Context<Self>) -> Task<Result<Saved, String>> {
         let (Some(_), Some(opts)) = (&self.running, &self.target) else {
@@ -692,11 +702,14 @@ impl ReplayService {
         let padding = extra.as_secs_f64().ceil() as u32;
         let seconds = opts.seconds.saturating_add(padding);
         let kept = opts.seconds.min(buffer_seconds(opts).saturating_sub(padding));
+        let titles = self.track_titles();
         self.request_save(
             Saving::Manual,
             move |recorder, root| {
                 let saved = recorder.save(seconds).and_then(|staged| move_into(&staged, &replay_folder(&game, root), false));
-                Saved::complete(saved, kept, extra)
+                let saved = Saved::complete(saved, kept)?;
+                backend::trim::finish_later(saved.path.clone(), extra.as_secs_f64(), titles);
+                Ok(saved)
             },
             cx,
         )
@@ -734,7 +747,21 @@ fn decide(prefs: &ReplayPrefs, playing: bool, key: Option<&str>, session_off: bo
     if session_off {
         return Err(Status::OffForSession);
     }
-    Ok(prefs.options.clone())
+    // Only changes to the actual recording may discard the rolling buffer.
+    // Track titles are metadata applied at save time.
+    let mut opts = prefs.options.clone();
+    if opts.audio == Audio::Custom {
+        if opts.tracks.is_empty() || opts.tracks.iter().any(|t| t.sources.is_empty()) {
+            return Err(Status::Unavailable(tr!("Choose at least one source for each audio track.").into()));
+        }
+        opts.microphone = false;
+        for track in &mut opts.tracks {
+            track.name.clear();
+        }
+    } else {
+        opts.tracks.clear();
+    }
+    Ok(opts)
 }
 
 /// A recorder started, and what the service keeps of it.
@@ -885,6 +912,23 @@ mod tests {
     use heronite_data::replay_prefs::{Audio, ReplayPrefs};
 
     use super::{decide, game_audio, Status};
+
+    #[test]
+    fn renaming_a_track_keeps_the_buffer_but_changing_the_mix_restarts_it() {
+        use heronite_data::audio_prefs::{Device, Track};
+        let mut p = ReplayPrefs { enabled: true, ..Default::default() };
+        p.options.audio = Audio::Custom;
+        assert!(matches!(decide(&p, true, None, false), Err(Status::Unavailable(_))));
+        p.options.tracks.push(Track::default());
+        assert!(matches!(decide(&p, true, None, false), Err(Status::Unavailable(_))));
+        p.options.tracks[0].sources.push(Device::Output("Game".into()));
+        let before = decide(&p, true, None, false).unwrap();
+        p.options.tracks[0].name = "Clean".into();
+        p.options.microphone = true;
+        assert_eq!(decide(&p, true, None, false).unwrap(), before);
+        p.options.tracks[0].sources.push(Device::Input("Mic".into()));
+        assert_ne!(decide(&p, true, None, false).unwrap(), before);
+    }
 
     #[test]
     fn a_game_whose_sound_is_not_found_records_everything() {

@@ -1,4 +1,9 @@
 {
   "Full page": "Pełna strona",
-  "Time to beat": "Czas przejścia"
+  "Time to beat": "Czas przejścia",
+  "Captures": "Zrzuty i nagrania",
+  "Replays": "Powtórki",
+  "Play again": "Odtwórz ponownie",
+  "Open externally": "Otwórz w innym odtwarzaczu",
+  "Could not play this replay. Check the file and FFmpeg.": "Nie udało się odtworzyć powtórki. Sprawdź plik i FFmpeg."
 }

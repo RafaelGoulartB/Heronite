@@ -259,6 +259,7 @@ impl Shots {
     }
 
     pub(super) fn set_items(&mut self, items: Vec<Screenshot>) {
+        self.epoch += 1;
         self.items = items;
         if self.items.is_empty() {
             self.gallery = false;

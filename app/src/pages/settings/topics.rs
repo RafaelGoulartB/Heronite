@@ -29,6 +29,7 @@ pub(super) enum Topic {
     Hidden,
     Panel,
     Shortcuts,
+    Audio,
 }
 
 impl Topic {
@@ -52,6 +53,7 @@ impl Topic {
             Self::Favourites => (tr!("Favourites"), Icon::Star),
             Self::Hidden => (tr!("Hidden games"), Icon::VisibilityOff),
             Self::Panel => (tr!("Panel"), Icon::ViewSidebar),
+            Self::Audio => (tr!("Audio"), Icon::VolumeUp),
             Self::Shortcuts => (tr!("Buttons and keys"), Icon::Keyboard),
         }
     }

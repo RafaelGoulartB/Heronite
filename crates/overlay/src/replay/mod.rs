@@ -8,6 +8,7 @@ pub mod info;
 pub mod ipc;
 pub mod plan;
 pub mod recorder;
+mod routes;
 pub mod target;
 pub mod trim;
 

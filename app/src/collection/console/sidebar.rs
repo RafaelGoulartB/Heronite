@@ -262,7 +262,7 @@ impl CollectionView {
                 Item::Go(Page::Collection) => {
                     self.navigate(Page::Collection, window, cx);
                     if matches!(self.console.screen, Screen::Game(_)) {
-                        self.console.screen = Screen::Tabs;
+                        self.close_game_page();
                     }
                 }
                 Item::Go(page) => self.navigate(page, window, cx),

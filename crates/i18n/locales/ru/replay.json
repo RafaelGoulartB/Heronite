@@ -129,5 +129,11 @@
   "{n} games have it on or off on its own (Game settings → Performance).": "Для {n} игр задана индивидуальная настройка («Настройки игры → Производительность»).",
   "{n} replay": "{n} повтор",
   "{n} replays": "{n} повторов",
-  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS, {mbps} Мбит/с, {codec} через {encoder}"
+  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS, {mbps} Мбит/с, {codec} через {encoder}",
+  "Audio tracks": "Аудиодорожки",
+  "Add track": "Добавить дорожку",
+  "Choose at least one source for each audio track.": "Выберите хотя бы один источник для каждой аудиодорожки.",
+  "Track {n}": "Дорожка {n}",
+  "Choose the outputs and microphones for each track. Recording needs every selected device.": "Выберите выходы и микрофоны для каждой дорожки. Для записи подключите все выбранные устройства.",
+  "Replay paused. Waiting for the selected audio devices.": "Запись повтора приостановлена. Ожидание выбранных аудиоустройств."
 }
