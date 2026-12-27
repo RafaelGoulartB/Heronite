@@ -93,6 +93,8 @@ pub const FOCUS_WIDGETS: &[&str] = &[
     "game.meta_line",
     "game.cover",
     "game.play_button",
+    "game.install_health",
+    "game.play_stats",
     "game.action_buttons",
     "game.status_picker",
     "game.rating",
@@ -131,6 +133,8 @@ pub const CARD_WIDGETS: &[&str] = &[
 pub const DRAWER_WIDGETS: &[&str] = &[
     "drawer.head",
     "game.play_button",
+    "game.install_health",
+    "game.play_stats",
     "game.action_buttons",
     "game.status_picker",
     "game.left_off",
@@ -146,6 +150,8 @@ pub const DRAWER_WIDGETS: &[&str] = &[
     "game.achievements",
     "game.timeline",
     "game.related",
+    "game.media",
+    "game.links",
     "ext.region.drawer_panels",
     "ext.region.drawer_tabs",
 ];
@@ -232,6 +238,8 @@ pub struct NodeStyle {
     pub opacity: Option<f32>,
     pub clip: Option<bool>,
     pub shadow: Option<ShadowLevel>,
+    /// Optional font size on the game title widget.
+    pub title_size: Option<f32>,
 }
 
 /// Four sides: top, right, bottom, left.
@@ -468,6 +476,24 @@ pub struct LayoutTree {
 }
 
 impl LayoutTree {
+    /// Features that an API 1 reader cannot parse. Check every branch, even
+    /// if the current game or window would never take it.
+    pub(crate) fn needs_api_2(&self) -> bool {
+        let mut needs = false;
+        self.root.visit(&mut |node| match node {
+            LayoutNode::When { expr, .. } => {
+                expr.visit_vars(&mut |v| needs |= matches!(v, WhenVar::WindowHeight | WhenVar::PanelWidth | WhenVar::GameHasCover));
+            }
+            LayoutNode::Widget { id, style } => {
+                needs |= style.title_size.is_some()
+                    || matches!(id.as_str(), "game.play_stats" | "game.install_health")
+                    || self.target == LayoutTarget::Drawer && matches!(id.as_str(), "game.media" | "game.links");
+            }
+            _ => {}
+        });
+        needs
+    }
+
     /// Every widget it places, in any branch.
     pub fn widgets(&self) -> BTreeSet<&str> {
         let mut out = BTreeSet::new();
@@ -508,8 +534,8 @@ impl LayoutTree {
     }
 
     /// Bitmask of per-game boolean flags (`game.selected`, `game.installed`,
-    /// `game.playing`, `game.favourite`) read by any `<when>` in this layout.
-    /// Zero means the evaluated tree is identical for every game card.
+    /// `game.playing`, `game.favourite`, `game.has_cover`) read by any
+    /// `<when>` in this layout.
     pub fn card_flag_mask(&self) -> u8 {
         let mut mask = 0u8;
         self.root.visit(&mut |node| {
@@ -556,6 +582,17 @@ impl LayoutTree {
     pub fn has_widget(&self, id: &str) -> bool {
         let mut found = false;
         self.root.visit(&mut |node| found |= matches!(node, LayoutNode::Widget { id: placed, .. } if placed == id));
+        found
+    }
+
+    /// Whether any condition in this layout reads `var`.
+    pub fn reads_var(&self, var: &WhenVar) -> bool {
+        let mut found = false;
+        self.root.visit(&mut |node| {
+            if let LayoutNode::When { expr, .. } = node {
+                expr.visit_vars(&mut |v| found |= v == var);
+            }
+        });
         found
     }
 

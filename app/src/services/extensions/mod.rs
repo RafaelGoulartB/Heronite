@@ -563,7 +563,9 @@ impl ExtensionsService {
                 .background_spawn({
                     let manager = loader;
                     async move {
-                        let revoked = lists.cached_revocations(&data);
+                        let copies = lists.cached(&data);
+                        let revoked: Vec<_> =
+                            copies.iter().filter_map(|c| c.index.as_ref()).flat_map(|i| i.revoked.iter().cloned()).collect();
                         // The folders being worked on first: the installed copy of the same id stays off.
                         let (dev, dev_problems) = dev::register_all(&manager, &dev::folders());
                         // Each package read and checked once: registered, then shown.
@@ -575,13 +577,14 @@ impl ExtensionsService {
                             }
                         }
                         let language = heronite_i18n::current().code();
+                        let available = heronite_ext::lists::updates(&copies, &lists::versions_of(&listed, &lists.own_key()));
                         let installed = data::summaries(&manager, listed, language);
-                        (revoked, installed, language, dev, dev_problems)
+                        (revoked, installed, language, dev, dev_problems, copies, available)
                     }
                 })
                 .await;
             this.update(cx, |s, cx| {
-                let (revoked, installed, language, dev, dev_problems) = loaded;
+                let (revoked, installed, language, dev, dev_problems, copies, available) = loaded;
                 log::info!("general extensions: {} installed in {} ms", installed.len(), started.elapsed().as_millis());
                 let installed = in_current_language(installed, language);
                 for (id, dir) in dev {
@@ -590,7 +593,11 @@ impl ExtensionsService {
                 for problem in dev_problems {
                     cx.emit(ExtensionsEvent::Notice(problem));
                 }
-                s.revoked = Arc::new(revoked);
+                if s.lists.read_at.is_none() {
+                    s.revoked = Arc::new(revoked);
+                    s.lists.copies = copies;
+                    s.lists.available = available;
+                }
                 s.installed = installed;
                 s.loading = false;
                 if let Some(req) = s.boot_request.take() {

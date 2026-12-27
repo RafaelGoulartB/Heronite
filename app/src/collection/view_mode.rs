@@ -82,8 +82,15 @@ impl CollectionView {
         let on_grid = cx.listener(|this, _: &ClickEvent, _, cx| this.pick_view_mode(true, cx));
         let press = Rc::new(cx.listener(|this, _: &MouseDownEvent, _, _| this.grid.menu_press = this.open_menu == Some(Menu::Display)));
 
-        let track =
-            div().id("view-mode").relative().flex().items_center().gap(px(SEG_GAP)).p(px(TRACK_PAD)).rounded_full().bg(theme::ink_a(0.06));
+        let track = div()
+            .id("view-mode")
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(SEG_GAP))
+            .p(px(TRACK_PAD))
+            .map(theme::control_corners)
+            .bg(theme::ink_a(0.06));
         // `t`: 0 = Focus, 1 = Grid; past either end while it overshoots.
         let build = move |track: Stateful<Div>, t: f32| {
             let (a_focus, a_grid) = ((1. - t).max(0.), t.max(0.));
@@ -94,7 +101,7 @@ impl CollectionView {
                 .left(px(TRACK_PAD + t * (w_focus + SEG_GAP)))
                 .w(px(w_focus + (w_grid - w_focus) * t))
                 .h(px(SEG_H))
-                .rounded_full()
+                .map(theme::control_corners)
                 .bg(theme::solid_pill());
             let segment = |mode: &Mode, a: f32, w: f32, active: bool| {
                 let press = press.clone();
@@ -177,7 +184,7 @@ fn mode_segment(mode: &Mode, a: f32, w: f32, active: bool, open: bool) -> Statef
         .w(px(w))
         .h(px(SEG_H))
         .pl(px(SEG_PAD))
-        .rounded_full()
+        .map(theme::control_corners)
         .overflow_hidden()
         .cursor_pointer()
         .text_size(px(LABEL))

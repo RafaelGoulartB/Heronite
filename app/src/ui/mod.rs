@@ -106,7 +106,7 @@ pub fn round_button(id: impl Into<ElementId>, ic: Icon, diameter: f32, bg_alpha:
         .items_center()
         .justify_center()
         .size(px(diameter))
-        .rounded_full()
+        .map(theme::control_corners)
         .cursor_pointer()
         .bg(theme::round_fill(bg_alpha))
         .hover(|s| s.bg(theme::round_fill_hover()))

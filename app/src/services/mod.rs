@@ -1,4 +1,5 @@
 pub mod achievements;
+pub(crate) mod addon_updates;
 pub mod clients;
 pub mod compression;
 #[cfg(target_os = "linux")]

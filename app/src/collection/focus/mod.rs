@@ -544,11 +544,26 @@ pub(super) fn theme_parts(
     wanted: impl Fn(&str) -> bool,
     bare: impl Fn(&str) -> bool,
 ) -> ThemeParts {
+    use crate::ui::controls::{icon_button_sm, ButtonKind};
+
     let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let vm = p.vm;
     let overview = (wanted("game.overview") && look.shown(Section::Overview)).then(|| {
         with_bare_panels(bare("game.overview"), || {
-            self::overview(vm, &p.html_images, p.overview_w, p.details_ui.titles, &actions.on_title).into_any_element()
+            self::overview(vm, &p.html_images, p.overview_w, p.details_ui.titles, &actions.on_title)
+                .when(vm.overview_html.is_none() && vm.overview.is_none(), |d| {
+                    let edit = actions.on_title.clone();
+                    let action = icon_button_sm(
+                        "theme-description-edit",
+                        ButtonKind::Glass,
+                        Icon::Edit,
+                        tr!("Edit description…"),
+                        true,
+                        move |_, w, cx| edit(TitleAction::EditDescription, w, cx),
+                    );
+                    d.child(action.mt(px(12.)).self_start())
+                })
+                .into_any_element()
         })
     });
     let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
@@ -570,6 +585,16 @@ pub(super) fn theme_parts(
     let hltb = (wanted("game.hltb") && look.shown(Section::Hltb))
         .then(|| with_bare_panels(bare("game.hltb"), || hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title)))
         .flatten()
+        .map(|d| {
+            d.when(vm.hltb.is_none(), |d| {
+                let pick = actions.on_hltb.clone();
+                let action =
+                    icon_button_sm("theme-hltb-match", ButtonKind::Glass, Icon::Edit, tr!("Change match…"), true, move |_, w, cx| {
+                        pick(HltbAction::ChangeMatch, w, cx)
+                    });
+                d.child(action.mt(px(12.)).self_start())
+            })
+        })
         .map(IntoElement::into_any_element);
     let related = (wanted("game.related") && look.shown(Section::Related) && !vm.related.is_empty()).then(|| {
         with_bare_panels(bare("game.related"), || {

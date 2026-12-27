@@ -257,7 +257,7 @@ impl CollectionView {
 
     /// Card rows that fit in the list's viewport (at least one).
     fn page_rows(&self) -> i32 {
-        let viewport = f32::from(self.list_state.viewport_bounds().size.height);
+        let viewport = self.visible_list_height();
         let row = self.items.iter().enumerate().find_map(|(ix, it)| match it {
             ListItem::Row { .. } => self.list_state.bounds_for_item(ix).map(|b| f32::from(b.size.height)),
             _ => None,

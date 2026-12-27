@@ -84,6 +84,8 @@ Files sent to a cloud account stay there until you delete them there. Deleting a
 
 Extensions, themes and metadata sources from the add-on catalog are made by other people. An extension runs in a sandbox and can only reach the sites its manifest lists or that you allow. **Settings → Extensions** shows which sites each one has contacted. What an add-on does with the data it gets is up to its author.
 
+Heronite checks add-on catalogs for updates after startup and every 12 hours. If a catalog is unavailable, Heronite tries that catalog again five minutes later. It checks the lists that supplied your installed themes and metadata sources, including custom lists. For extensions it also checks all configured lists for revoked versions. These requests download the catalog index. Heronite compares versions locally and does not send the list of installed add-ons.
+
 ## Deleting your data
 
 - Sign out of a store on its page in Heronite. You can also remove Heronite's access in your account settings on the store's website.

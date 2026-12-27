@@ -10,6 +10,7 @@ use heronite_metadata_ext::{ExtensionsExt, InstalledExtension};
 
 use super::fake::Fake;
 use crate::dialogs::metadata_wizard::{HubEvent, MetadataHub};
+use crate::services::addon_updates::{due, Read};
 
 /// What the Collection is asked to open.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,16 +48,25 @@ pub enum OfferState {
 }
 
 impl Snapshot {
-    /// Reads what is installed and the lists (from the network when
-    /// `network`, else the copies kept). Blocking.
-    pub fn read(service: &MetadataService, lists: &Lists, network: bool, fake: Option<&Fake>) -> Self {
+    /// Reads what is installed and the requested lists. Blocking.
+    fn read(service: &MetadataService, lists: &Lists, read: Read, fake: Option<&Fake>) -> Self {
         let mut installed = service.installed_extensions();
         let (in_use, copies) = match fake {
             Some(f) => {
                 f.adjust(&mut installed, &lists.builtin);
                 (f.in_use(&lists.builtin), f.copies(&lists.builtin))
             }
-            None => (lists.in_use(service), if network { lists.refresh(service) } else { lists.cached(service) }),
+            None => {
+                let mut copies = if read == Read::All { lists.refresh(service) } else { lists.cached(service) };
+                if read == Read::Installed {
+                    for copy in &mut copies {
+                        if due(&copy.url, copy.read_at, installed.iter().filter_map(|e| e.list.as_deref())) {
+                            *copy = lists.read(service, &copy.url);
+                        }
+                    }
+                }
+                (lists.in_use(service), copies)
+            }
         };
         let updates = lists::updates(&copies, &installed);
         Self { installed, in_use, copies, updates }
@@ -247,12 +257,26 @@ impl MetadataHub {
     /// (the network only when `network`), then announces
     /// [`HubEvent::ExtensionsChanged`].
     pub fn read_extensions(&mut self, network: bool, cx: &mut Context<Self>) {
+        self.read_sources(Read::from_network(network), cx);
+    }
+
+    pub(crate) fn check_source_updates(&mut self, cx: &mut Context<Self>) {
+        let snapshot = &self.extensions.snapshot;
+        if !self.extensions.reading
+            && snapshot.copies.iter().any(|c| due(&c.url, c.read_at, snapshot.installed.iter().filter_map(|s| s.list.as_deref())))
+        {
+            self.read_sources(Read::Installed, cx);
+        }
+    }
+
+    fn read_sources(&mut self, read: Read, cx: &mut Context<Self>) {
+        let network = read != Read::Cache;
         let service = self.service.clone();
         let lists = self.extensions.lists.clone();
         let fake = self.extensions.fake.clone();
         let generation = self.extensions.begin_read(network);
         cx.spawn(async move |this, cx| {
-            let snapshot = cx.background_spawn(async move { Snapshot::read(&service, &lists, network, fake.as_ref()) }).await;
+            let snapshot = cx.background_spawn(async move { Snapshot::read(&service, &lists, read, fake.as_ref()) }).await;
             this.update(cx, |h, cx| {
                 if !h.extensions.finish_read(snapshot, network, generation) {
                     return;

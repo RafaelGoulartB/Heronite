@@ -317,6 +317,10 @@ keyword! {
 pub struct EvalCtx<'a> {
     /// `window.width`, logical px.
     pub window_width: f32,
+    /// `window.height`, the window's content height in logical px.
+    pub window_height: f32,
+    /// `panel.width`, the room given to this layout in logical px.
+    pub panel_width: f32,
     /// `scheme` (`'dark'` or `'light'`).
     pub scheme: BaseScheme,
     /// `view.mode` is `'grid'` (else `'list'`).
@@ -329,6 +333,7 @@ pub struct EvalCtx<'a> {
     pub game_installed: bool,
     pub game_has_logo: bool,
     pub game_has_hero: bool,
+    pub game_has_cover: bool,
     pub game_playing: bool,
     pub game_favourite: bool,
     /// Optional extension state for `ext.<id>.*` expressions.
@@ -336,10 +341,12 @@ pub struct EvalCtx<'a> {
 }
 
 impl<'a> EvalCtx<'a> {
-    /// A 1280 px wide window on the dark scheme in the grid, no game.
+    /// A 1280 × 720 window on the dark scheme in the grid, no game.
     pub fn new(options: &'a BTreeMap<String, Json>) -> Self {
         Self {
             window_width: 1280.,
+            window_height: 720.,
+            panel_width: 1280.,
             scheme: BaseScheme::Dark,
             is_grid: true,
             variant: None,
@@ -348,6 +355,7 @@ impl<'a> EvalCtx<'a> {
             game_installed: false,
             game_has_logo: false,
             game_has_hero: false,
+            game_has_cover: false,
             game_playing: false,
             game_favourite: false,
             ext: None,
@@ -365,6 +373,8 @@ impl<'a> EvalCtx<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum WhenVar {
     WindowWidth,
+    WindowHeight,
+    PanelWidth,
     Scheme,
     ViewMode,
     Variant,
@@ -374,6 +384,7 @@ pub enum WhenVar {
     GameInstalled,
     GameHasLogo,
     GameHasHero,
+    GameHasCover,
     GamePlaying,
     GameFavourite,
 }
@@ -382,6 +393,8 @@ impl WhenVar {
     fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "window.width" => Self::WindowWidth,
+            "window.height" => Self::WindowHeight,
+            "panel.width" => Self::PanelWidth,
             "scheme" => Self::Scheme,
             "view.mode" => Self::ViewMode,
             "variant" => Self::Variant,
@@ -389,6 +402,7 @@ impl WhenVar {
             "game.installed" => Self::GameInstalled,
             "game.has_logo" => Self::GameHasLogo,
             "game.has_hero" => Self::GameHasHero,
+            "game.has_cover" => Self::GameHasCover,
             "game.playing" => Self::GamePlaying,
             "game.favourite" => Self::GameFavourite,
             other => {
@@ -451,7 +465,8 @@ impl WhenExpr {
     }
 
     /// Bitmask of the card flags it reads: `game.selected` (bit 0),
-    /// `game.installed` (1), `game.playing` (2), `game.favourite` (3).
+    /// `game.installed` (1), `game.playing` (2), `game.favourite` (3),
+    /// `game.has_cover` (4).
     pub fn card_flags(&self) -> u8 {
         let mut mask = 0u8;
         self.visit_vars(&mut |v| match v {
@@ -459,6 +474,7 @@ impl WhenExpr {
             WhenVar::GameInstalled => mask |= 1 << 1,
             WhenVar::GamePlaying => mask |= 1 << 2,
             WhenVar::GameFavourite => mask |= 1 << 3,
+            WhenVar::GameHasCover => mask |= 1 << 4,
             _ => {}
         });
         mask
@@ -698,6 +714,8 @@ impl WhenExpr {
             Self::Str(s) => Val::Str(s.clone()),
             Self::Var(v) => match v {
                 WhenVar::WindowWidth => Val::Num(ctx.window_width as f64),
+                WhenVar::WindowHeight => Val::Num(ctx.window_height as f64),
+                WhenVar::PanelWidth => Val::Num(ctx.panel_width as f64),
                 WhenVar::Scheme => Val::Str(ctx.scheme.as_str().into()),
                 WhenVar::ViewMode => Val::Str(if ctx.is_grid { "grid" } else { "list" }.into()),
                 WhenVar::Variant => Val::Str(ctx.variant.unwrap_or("").into()),
@@ -723,6 +741,7 @@ impl WhenExpr {
                 WhenVar::GameInstalled => Val::Bool(ctx.game_installed),
                 WhenVar::GameHasLogo => Val::Bool(ctx.game_has_logo),
                 WhenVar::GameHasHero => Val::Bool(ctx.game_has_hero),
+                WhenVar::GameHasCover => Val::Bool(ctx.game_has_cover),
                 WhenVar::GamePlaying => Val::Bool(ctx.game_playing),
                 WhenVar::GameFavourite => Val::Bool(ctx.game_favourite),
             },
@@ -795,13 +814,41 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_can_shrink_in_a_window_of_the_same_width() {
+        let options = BTreeMap::new();
+        let mut ctx = EvalCtx::new(&options);
+        assert!(eval("panel.width == window.width", &ctx));
+        let wide = WhenExpr::parse("panel.width >= 880 && window.width >= 1200", &[]).unwrap();
+        ctx.panel_width = 880.;
+        assert!(wide.eval(&ctx));
+        ctx.panel_width = 879.5;
+        assert!(!wide.eval(&ctx));
+        assert!(eval("panel.width < 880 && window.width == 1280", &ctx));
+    }
+
+    #[test]
+    fn window_height_can_change_without_resizing_the_panel_width() {
+        let options = BTreeMap::new();
+        let mut ctx = EvalCtx::new(&options);
+        ctx.panel_width = 900.;
+        let tall = WhenExpr::parse("window.height >= 800 && panel.width >= 900", &[]).unwrap();
+        assert!(!tall.eval(&ctx));
+        ctx.window_height = 800.;
+        assert!(tall.eval(&ctx));
+        ctx.window_height = 799.5;
+        assert!(!tall.eval(&ctx));
+        assert!(eval("window.height < 800 && window.width == 1280", &ctx));
+    }
+
+    #[test]
     fn bad_expressions_are_refused() {
         for bad in [
             "",
             "   ",
             "option.missing",
-            "window.height > 3",
+            "window.heights > 3",
             "game.has_hero &&",
+            "panel.height",
             "(game.has_hero",
             "game.has_hero)",
             "a = b",

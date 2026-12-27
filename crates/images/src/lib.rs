@@ -118,10 +118,26 @@ impl Decoded {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Variant {
     Cover,
-    Fit { ink: Option<[u8; 3]> },
-    Stage { blur_px: f32, saturation: f32 },
-    Glass { blur_px: f32, saturation: f32 },
-    Backdrop { blur_px: f32, saturation: f32, rolloff: f32 },
+    Fit {
+        ink: Option<[u8; 3]>,
+    },
+    /// A desktop title mark, fitted after removing transparent margins.
+    Logo {
+        ink: [u8; 3],
+    },
+    Stage {
+        blur_px: f32,
+        saturation: f32,
+    },
+    Glass {
+        blur_px: f32,
+        saturation: f32,
+    },
+    Backdrop {
+        blur_px: f32,
+        saturation: f32,
+        rolloff: f32,
+    },
     Reflection,
 }
 
@@ -131,6 +147,7 @@ impl std::hash::Hash for Variant {
             Variant::Cover => 0u8.hash(h),
             Variant::Fit { ink: None } => 4u8.hash(h),
             Variant::Fit { ink: Some(ink) } => (5u8, ink).hash(h),
+            Variant::Logo { ink } => (7u8, ink).hash(h),
             Variant::Stage { blur_px, saturation } => (1u8, blur_px.to_bits(), saturation.to_bits()).hash(h),
             Variant::Glass { blur_px, saturation } => (2u8, blur_px.to_bits(), saturation.to_bits()).hash(h),
             Variant::Backdrop { blur_px, saturation, rolloff } => (3u8, blur_px.to_bits(), saturation.to_bits(), rolloff.to_bits()).hash(h),
@@ -353,12 +370,15 @@ fn produce(cand: &ImageRef, tw: u32, th: u32, variant: Variant, opts: &Opts) -> 
         ImageRef::Find { .. } => file_bytes(&cand.local_path().ok_or_else(|| ImageError::Io(format!("{cand:?}: not found")))?, opts)?,
     };
     match variant {
-        Variant::Fit { ink } => {
+        Variant::Fit { .. } | Variant::Logo { .. } => {
             let raster = decode::decode(&bytes, tw, th, opts.jpeg_scaled_decode)?;
             drop(bytes);
+            let raster = if matches!(variant, Variant::Logo { .. }) { resize::trim_logo(raster)? } else { raster };
             let (w, h, mut px) = resize::fit_to_rgba(raster, tw, th, opts.filter)?;
-            if let Some([r, g, b]) = ink {
-                fx::ink_light_parts(&mut px, (r, g, b));
+            match variant {
+                Variant::Logo { ink: [r, g, b] } => fx::ink_logo(&mut px, (r, g, b)),
+                Variant::Fit { ink: Some([r, g, b]) } => fx::ink_light_parts(&mut px, (r, g, b)),
+                _ => {}
             }
             fx::swap_rb(&mut px);
             Ok(Decoded { width: w, height: h, bgra: px })

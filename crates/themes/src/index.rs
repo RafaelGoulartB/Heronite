@@ -394,7 +394,10 @@ mod tests {
     #[test]
     fn strict_where_it_matters() {
         let mut newer = sample();
-        newer["themes"][0]["api"] = json!(2);
+        assert!(parsed(&newer).unwrap().entries[0].supported(), "older themes still work");
+        newer["themes"][0]["api"] = json!(API_VERSION);
+        assert!(parsed(&newer).unwrap().entries[0].supported());
+        newer["themes"][0]["api"] = json!(API_VERSION + 1);
         assert!(!parsed(&newer).unwrap().entries[0].supported(), "listed, not installable");
         let cases: Vec<(fn(&mut Value), &str)> = vec![
             (|v| v["type"] = json!("metadata"), "of \"metadata\""),

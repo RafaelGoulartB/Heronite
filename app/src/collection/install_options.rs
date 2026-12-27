@@ -240,7 +240,7 @@ impl CollectionView {
                 .justify_center()
                 .w(px(46.))
                 .h(px(46.))
-                .rounded_full()
+                .map(theme::control_corners)
                 .bg(if open { theme::play_fill_hover() } else { theme::play_fill() })
                 .hover(|s| s.bg(theme::play_fill_hover()))
                 .cursor_pointer()

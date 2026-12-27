@@ -18,6 +18,7 @@ use heronite_themes::{
     ThemePackage, HERONITE_THEMES_LIST,
 };
 
+use super::addon_updates::{due, Read};
 use crate::theme;
 
 /// How long a theme just applied must keep the app alive before the crash guard is cleared.
@@ -108,7 +109,7 @@ pub struct ThemeService {
     /// Why the folder being worked on does not read now (the theme drawn is its last good state).
     dev_error: Option<String>,
     /// The lists are being read from the network.
-    reading: bool,
+    reading: Option<u64>,
     /// The theme that crashed the app last time, left off.
     crash_notice: Option<String>,
     /// `--safe-mode` or `HERONITE_NO_THEME`: no theme for this run.
@@ -209,9 +210,16 @@ fn offers_of(copies: &[ThemeListCopy], installed: &[InstalledTheme]) -> Vec<Them
     out
 }
 
-fn read_snapshot(lists: &ThemeLists, data: &DataPaths, app: &AppPaths, network: bool) -> ThemeSnapshot {
-    let copies = if network { lists.refresh(data, app) } else { lists.cached(data, app) };
+fn read_snapshot(lists: &ThemeLists, data: &DataPaths, app: &AppPaths, read: Read) -> ThemeSnapshot {
     let installed = store::list_installed(data);
+    let mut copies = if read == Read::All { lists.refresh(data, app) } else { lists.cached(data, app) };
+    if read == Read::Installed {
+        for copy in &mut copies {
+            if due(&copy.url, copy.read_at, installed.iter().filter_map(|t| t.list())) {
+                *copy = lists.read(data, &copy.url);
+            }
+        }
+    }
     let updates = theme_lists::updates(&copies, &installed);
     let offers = offers_of(&copies, &installed);
     ThemeSnapshot { installed, copies, offers, updates, read_at: Some(SystemTime::now()) }
@@ -252,7 +260,7 @@ impl ThemeService {
             active_resolved: None,
             dev_dir: None,
             dev_error: None,
-            reading: false,
+            reading: None,
             crash_notice: None,
             safe_mode,
             generation: 0,
@@ -264,6 +272,11 @@ impl ThemeService {
 
     /// The startup half of [`init_startup`].
     fn start(&mut self, dev_dir: Option<PathBuf>, cx: &mut Context<Self>) {
+        // A theme disabled after a crash can have a fixed version available.
+        // Keep the update count even when no theme will be activated.
+        if !self.safe_mode {
+            self.refresh_lists(false, cx);
+        }
         if let Some(id) = store::check_interrupted(&self.app_paths) {
             store::clear_activating(&self.app_paths);
             let name = if id.is_empty() { self.prefs.active_theme.clone().unwrap_or_default() } else { id };
@@ -291,8 +304,6 @@ impl ThemeService {
             self.link_dev(dir, cx);
             return;
         }
-        // Read cached theme lists off disk so ☰ → Themes can show update dots right away without waiting for the modal to open.
-        self.refresh_lists(false, cx);
         let Some(id) = self.prefs.active_theme.clone() else { return };
         match load_installed(&self.data_paths, &id, &self.prefs.options_of(&id)) {
             Ok((pkg, resolved)) => {
@@ -353,7 +364,7 @@ impl ThemeService {
     }
 
     pub fn reading(&self) -> bool {
-        self.reading
+        self.reading.is_some()
     }
 
     pub fn crash_notice(&self) -> Option<&str> {
@@ -545,21 +556,41 @@ impl ThemeService {
 
     /// Reads the installed themes and the lists again off the UI thread (the network only when `network`), then announces [`ThemeEvent::Changed`].
     pub fn refresh_lists(&mut self, network: bool, cx: &mut Context<Self>) {
+        self.read_lists(Read::from_network(network), cx);
+    }
+
+    pub(super) fn check_updates(&mut self, cx: &mut Context<Self>) {
+        if !self.safe_mode
+            && !self.reading()
+            && self.snapshot.copies.iter().any(|c| due(&c.url, c.read_at, self.snapshot.installed.iter().filter_map(|t| t.list())))
+        {
+            self.read_lists(Read::Installed, cx);
+        }
+    }
+
+    fn read_lists(&mut self, read: Read, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
-        if network {
-            self.reading = true;
+        if read != Read::Cache {
+            self.reading = Some(generation);
             cx.notify();
         }
         let (lists, data, app) = (self.lists.clone(), self.data_paths.clone(), self.app_paths.clone());
         cx.spawn(async move |this, cx| {
-            let snapshot = cx.background_spawn(async move { read_snapshot(&lists, &data, &app, network) }).await;
+            let snapshot = cx.background_spawn(async move { read_snapshot(&lists, &data, &app, read) }).await;
             this.update(cx, |s, cx| {
+                let last_network_read = s.reading == Some(generation);
+                if last_network_read {
+                    s.reading = None;
+                }
                 if generation != s.generation {
-                    // A later read is coming; what this one found is older.
+                    // A cache read (e.g. an install) raced this refresh. Pick up
+                    // both the new installation and the lists just saved.
+                    if last_network_read {
+                        s.refresh_lists(false, cx);
+                    }
                     return;
                 }
-                s.reading = false;
                 s.snapshot = snapshot;
                 cx.emit(ThemeEvent::Changed);
                 cx.notify();
