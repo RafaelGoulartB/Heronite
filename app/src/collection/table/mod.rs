@@ -106,9 +106,14 @@ impl CollectionView {
     }
 
     pub(super) fn render_table(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
-        let content = (width - INSET * 2.).max(1.);
+        let radius = theme::r_menu();
+        let inset = layout::corner_inset(radius);
+        let content = (width - INSET * 2. - inset * 2.).max(1.);
         let tick = if self.sel.active() { TICK_W } else { 0. };
-        let available = (content - OPTIONS_W - tick).max(1.);
+        // Borrow both inner margins from the picker column. The data
+        // columns keep their widths and the picker stays centred.
+        let options_w = OPTIONS_W - inset * 2.;
+        let available = (content - options_w - tick).max(1.);
         let columns = self.lib.as_ref().map_or_else(Vec::new, |lib| self.ui.list_columns.visible(&lib.custom_fields));
         self.table.layout = Layout::fit(columns, available, self.table.layout.offset);
         if let Some(i) = self.table.cursor {
@@ -133,24 +138,32 @@ impl CollectionView {
                     .flex_none()
                     .h(px(12.))
                     .ml(px(tick + layout.pinned))
-                    .mr(px(OPTIONS_W))
+                    .mr(px(options_w))
                     .border_t_1()
                     .border_color(theme::row_separator())
                     .child(bar)
             });
-        let header = self.table_header(tick, cx);
+        let header = self.table_header(tick, inset, cx);
         let rows = self.render_list_column(content, ListSurface::Default, cx);
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .mx(px(inset))
+            .mb(px(inset))
+            .child(div().flex_1().min_h_0().child(rows))
+            .children(bar);
         let panel = div()
             .relative()
             .size_full()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(theme::R_MENU))
+            .rounded(px(radius))
             .bg(theme::glass_fill_solid())
             .child(header)
-            .child(div().flex_1().min_h_0().child(rows))
-            .children(bar);
+            .child(body);
         div().w(px(width)).flex_none().h_full().px(px(INSET)).pb(px(INSET)).child(panel)
     }
 

@@ -3,6 +3,12 @@
 
 use heronite_data::table::{Column, ColumnSpec};
 
+/// GPUI clips child layers to a rectangle. Inset that rectangle to where
+/// the diagonal meets the corner arc, including at fractional UI scales.
+pub(super) fn corner_inset(radius: f32) -> f32 {
+    (radius * (1. - std::f32::consts::FRAC_1_SQRT_2)).ceil()
+}
+
 /// Narrowest and widest widths a user can drag a column to.
 pub(super) fn clamp_width(field: &Column, width: f32) -> f32 {
     match field {
@@ -128,6 +134,18 @@ impl Layout {
 mod tests {
     use super::*;
     use heronite_data::table::ListColumns;
+
+    #[test]
+    fn the_inner_rectangle_clears_the_arc_at_every_theme_radius() {
+        assert_eq!(corner_inset(0.), 0.);
+        for step in 1..=84 {
+            let radius = step as f32 / 4.;
+            let inset = corner_inset(radius);
+            let reach = (radius - inset).max(0.);
+            assert!(2. * reach.powi(2) <= radius.powi(2));
+            assert!(super::super::OPTIONS_W - inset * 2. >= 24.);
+        }
+    }
 
     #[test]
     fn the_default_table_fills_a_wide_window_and_keeps_its_title_at_the_left_in_a_drawer() {

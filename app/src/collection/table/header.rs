@@ -129,7 +129,7 @@ impl CollectionView {
         div().relative().size_full().flex().pr(px(7.)).child(title).child(self.resize_column_handle(slot, cx)).into_any_element()
     }
 
-    pub(super) fn table_header(&self, tick: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn table_header(&self, tick: f32, inset: f32, cx: &mut Context<Self>) -> Div {
         let options = div()
             .id("table-options")
             .relative()
@@ -138,7 +138,8 @@ impl CollectionView {
             .items_center()
             .justify_center()
             .h_full()
-            .w(px(OPTIONS_W))
+            .w(px(OPTIONS_W - inset * 2.))
+            .map(theme::control_corners)
             .cursor_pointer()
             .hover(|s| s.bg(theme::ink_a(0.07)))
             .tooltip(tooltip(tr!("Choose columns…")))
@@ -151,7 +152,11 @@ impl CollectionView {
             .flex_none()
             .w_full()
             .h(px(38.))
-            .pl(px(tick))
+            // The tint reaches the edges and needs its own rounded top.
+            // Hover, keyboard focus and the scrolling shadows stay inside.
+            .rounded_t(px(theme::r_menu()))
+            .p(px(inset))
+            .pl(px(inset + tick))
             .bg(theme::ink_a(0.035))
             .border_b_1()
             .border_color(theme::row_separator())
