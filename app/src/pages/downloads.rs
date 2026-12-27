@@ -301,7 +301,7 @@ impl DownloadsPage {
     fn header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let (can_refresh, refreshing) = {
             let s = self.svc.read(cx);
-            (s.can_refresh_any(), s.is_refreshing_any())
+            (s.can_refresh_any(cx), s.is_refreshing_any())
         };
         let check = can_refresh.then(|| {
             let label = if refreshing { tr!("Checking\u{2026}") } else { tr!("Check for updates") };

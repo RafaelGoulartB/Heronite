@@ -291,7 +291,9 @@ pub fn entries(paths: &DataPaths, client: Client, games: &[ClientGame], prefs: &
 pub fn counts(paths: &DataPaths) -> BTreeMap<Client, usize> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
     let mut out: BTreeMap<Client, usize> = Client::ALL.iter().map(|c| (*c, 0)).collect();
-    for client in metas.games.values().filter_map(|m| Client::from_id(&m.source)) {
+    for client in
+        metas.games.values().filter(|m| m.runner == "sideload" && m.launch_kind == LAUNCH_KIND).filter_map(|m| Client::from_id(&m.source))
+    {
         *out.entry(client).or_default() += 1;
     }
     out

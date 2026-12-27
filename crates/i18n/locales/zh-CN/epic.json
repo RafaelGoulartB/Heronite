@@ -281,7 +281,7 @@
   "proton wine runner download compatibility": "proton wine 运行器 下载 兼容 compatibility download",
   "proton wine runner update list": "proton wine 运行器 更新 列表 update list",
   "upgrade patch queue": "升级 补丁 队列 upgrade patch update queue",
-  "No store signed in": "未登录任何商店",
+  "No store library to refresh": "没有要刷新的商店游戏库",
   "Refresh signed-in store libraries for new updates": "刷新已登录商店的游戏库以检查更新",
   "refresh rescan library epic gog amazon": "刷新 重新扫描 游戏库 epic gog amazon",
   "{count} more - type to narrow the list": "另有 {count} 个 - 输入以缩小列表",

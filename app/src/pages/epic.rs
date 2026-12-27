@@ -7,11 +7,13 @@ use std::process::{Command, Stdio};
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::store_libraries::Source;
 use heronite_epic::eos_overlay;
 use heronite_epic::user::BROWSER_LOGIN_URL;
 
 use super::shelf::{covers_width, games_card, Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
+use super::store_reading::StoreReading;
 use super::{columns, stores, Page, PageCtx, PageEvent};
 use crate::dialogs::epic_import::EpicImportPicker;
 use crate::dialogs::epic_install::{EpicInstallDialog, Mode};
@@ -36,6 +38,7 @@ pub struct EpicPage {
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
     folder: Entity<StoreFolder>,
+    reading: StoreReading,
     shelf: Shelf,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
@@ -69,6 +72,7 @@ impl EpicPage {
             dialog: None,
             dialog_sub: None,
             folder,
+            reading: StoreReading::new(Source::Epic, cx),
             shelf,
             console_list: Default::default(),
             layer: Default::default(),
@@ -366,7 +370,7 @@ impl Render for EpicPage {
                 )
                 .into_any_element(),
             );
-            if self.launcher {
+            if self.launcher && self.reading.enabled(cx) {
                 let importing = self.svc.read(cx).busy_of(services::downloads::LAUNCHER_IMPORT).is_some();
                 rows.push(
                     row(
@@ -392,7 +396,7 @@ impl Render for EpicPage {
                     ButtonKind::Glass,
                     Icon::Refresh,
                     if refreshing { tr!("Refreshing...") } else { tr!("Refresh library") },
-                    !refreshing,
+                    !refreshing && self.reading.enabled(cx),
                     cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.refresh_library(cx))),
                 ))
                 .when(updates > 0, |d| {
@@ -473,7 +477,8 @@ impl Render for EpicPage {
             side = div().child(self.folder.clone()).child(side);
         }
         let wide = stores::content_width(window) >= 910.;
-        let body = div().flex().flex_col().children(notes).children(games).child(columns(wide, [column, side]));
+        let body =
+            div().flex().flex_col().children(notes).children(games).child(self.reading.card(cx)).child(columns(wide, [column, side]));
         let lead = if account.logged_in {
             tr!("Your account, library and the EOS Overlay.")
         } else {

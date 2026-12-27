@@ -3,12 +3,14 @@ use std::process::{Command, Stdio};
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::store_libraries::Source;
 use heronite_i18n::{tr, trn};
 use heronite_xbox::XboxGame;
 
 use super::commands::{CommandCtx, PageCommand, PaletteCommands};
 use super::methods::{self, Method, Tone};
 use super::shelf::{covers_width, games_card, Of, Shelf};
+use super::store_reading::StoreReading;
 use super::{empty_row, list_item, stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row};
@@ -23,15 +25,23 @@ use crate::ui::icon;
 pub struct XboxPage {
     svc: Entity<XboxLibrary>,
     console_list: crate::console::list::ListNav,
+    layer: crate::console::Layer,
     error: Option<String>,
     code: Entity<InputState>,
     window_open: bool,
     notice: Option<String>,
+    reading: StoreReading,
     shelf: Shelf,
     _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<PageEvent> for XboxPage {}
+
+impl crate::console::layers::HasLayer for XboxPage {
+    fn layer_mut(&mut self) -> &mut crate::console::Layer {
+        &mut self.layer
+    }
+}
 
 const KEYWORDS: &str = "xbox microsoft store game pass gamepass pc windows loja jogos tienda juegos spiele";
 
@@ -57,7 +67,18 @@ impl XboxPage {
         svc.update(cx, |s, cx| s.sync_quietly(cx));
         let code = new_input(window, cx, "", tr!("Paste the address of the page you land on"));
         let shelf = Shelf::new(Of::Store("Xbox"), &ctx.data_paths, &ctx.app, cx);
-        Self { svc, console_list: Default::default(), error: None, code, window_open: false, notice: None, shelf, _subs: subs }
+        Self {
+            svc,
+            reading: StoreReading::new(Source::Xbox, cx),
+            layer: Default::default(),
+            console_list: Default::default(),
+            error: None,
+            code,
+            window_open: false,
+            notice: None,
+            shelf,
+            _subs: subs,
+        }
     }
 
     /// Reads the games again (the page was shown again).
@@ -93,6 +114,9 @@ impl XboxPage {
 
     /// The status of the Xbox app.
     fn status(&self, cx: &App) -> (String, Tone) {
+        if !self.reading.enabled(cx) {
+            return (tr!("Off").into(), Tone::Neutral);
+        }
         match &self.svc.read(cx).found {
             None => (tr!("Looking for games\u{2026}").into(), Tone::Accent),
             Some(f) if f.xbox_app => (tr!("Xbox app found").into(), Tone::Good),
@@ -103,6 +127,9 @@ impl XboxPage {
     /// "3 games installed · Last read 2026-11-03 14:02".
     fn summary_line(&self, cx: &App) -> String {
         let s = self.svc.read(cx);
+        if !self.reading.enabled(cx) {
+            return trn!(s.in_collection, "{n} game", "{n} games");
+        }
         let Some(found) = &s.found else { return tr!("Not read yet").to_string() };
         let mut parts = vec![trn!(found.games.len(), "{n} game installed", "{n} games installed")];
         if let Some(at) = found.last.as_ref().and_then(|l| read_at(&l.at)) {
@@ -265,7 +292,7 @@ impl XboxPage {
                     ButtonKind::Ghost,
                     Icon::Refresh,
                     if syncing { tr!("Reading\u{2026}") } else { tr!("Read account now") },
-                    !syncing,
+                    !syncing && self.reading.enabled(cx),
                     cx.listener(|this, _, _, cx| this.run_action("account-read", cx)),
                 )
                 .into_any_element(),
@@ -388,6 +415,9 @@ impl XboxPage {
 
     /// The installed games; nothing when all of them are hidden in the Collection.
     fn render_games(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.reading.enabled(cx) {
+            return None;
+        }
         let mut games = self.svc.read(cx).found.as_ref().map(|f| f.games.clone()).unwrap_or_default();
         let some = !games.is_empty();
         // A game hidden in the Collection is not named here either.
@@ -409,16 +439,16 @@ impl XboxPage {
     fn console_rows(&self, cx: &App) -> Vec<Row> {
         let (status, _) = self.status(cx);
         let syncing = self.svc.read(cx).syncing;
-        let mut rows = vec![
-            Row::header(tr!("Your library")),
+        let mut rows = self.reading.console_rows(cx);
+        rows.extend([
             Row::action("read", if syncing { tr!("Reading\u{2026}") } else { tr!("Read games now") })
                 .desc(self.summary_line(cx))
                 .icon(Icon::Refresh)
-                .enabled(!syncing),
+                .enabled(!syncing && self.reading.enabled(cx)),
             Row::header(format!("{} \u{b7} {}", methods::local_eyebrow(), tr!("No login needed"))),
             Row::info("status", tr!("From the Xbox app on this PC"), status).icon(Icon::Computer),
             Row::action("open", self.open_label(cx)).icon(Icon::OpenInNew),
-        ];
+        ]);
         if let Some(text) = self.explanation(cx) {
             rows.push(Row::info("why", "Xbox", text));
         }
@@ -434,7 +464,7 @@ impl XboxPage {
                     rows.push(
                         Row::action("account-read", if account.syncing { tr!("Reading\u{2026}") } else { tr!("Read account now") })
                             .icon(Icon::Refresh)
-                            .enabled(!account.syncing),
+                            .enabled(!account.syncing && self.reading.enabled(cx)),
                     );
                     rows.push(Row::action("sign-out", tr!("Sign out")).icon(Icon::Logout).enabled(!account.syncing));
                 }
@@ -446,7 +476,7 @@ impl XboxPage {
 
     fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows(cx);
-        let list = self.console_list.render_cards("xbox-console", &rows, true);
+        let list = self.console_list.render_cards("xbox-console", &rows, !self.layer.is_open());
         div()
             .relative()
             .flex()
@@ -466,6 +496,7 @@ impl XboxPage {
                     .child(kit::clock()),
             )
             .child(div().flex().flex_col().flex_1().min_h_0().px(u(46.)).pb(u(16.)).child(list))
+            .children(self.layer.view())
             .into_any_element()
     }
 }
@@ -482,7 +513,7 @@ impl Render for XboxPage {
             ButtonKind::Glass,
             Icon::Refresh,
             if syncing { tr!("Reading\u{2026}") } else { tr!("Read games now") },
-            !syncing,
+            !syncing && self.reading.enabled(cx),
             cx.listener(|this, _, _, cx| this.run_action("read", cx)),
         );
         let result = self.result_line(cx).filter(|_| self.error.is_none());
@@ -492,6 +523,7 @@ impl Render for XboxPage {
             div().py(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(color).child(text).into_any_element()
         });
         let games = games_card(tr!("Your games"), self.summary_line(cx), read, covers, result);
+        let games = div().child(games).child(self.reading.card(cx));
         let cards = methods::methods(wide, self.render_local(cx), self.render_account(cx));
         let note = methods::footnote(tr!("A game is found when it is made for Xbox on PC, as almost every game of the Xbox app is."));
         let installed = self.render_games(cx).map(|d| d.into_any_element());
@@ -512,15 +544,20 @@ impl Render for XboxPage {
 }
 
 impl PadTarget for XboxPage {
-    fn on_pad(&mut self, pad: Pad, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.layer.pad(pad, window, cx) {
+            return true;
+        }
         if let Some(next) = stores::switch(Page::Xbox, pad) {
             cx.emit(PageEvent::Navigate(next));
             return true;
         }
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
-            Outcome::Activate(id) => {
-                self.run_action(id.as_ref(), cx);
+            Outcome::Activate(id) | Outcome::Changed(id, _) => {
+                if !self.reading.console_activate(&id, &mut self.layer, window, cx) {
+                    self.run_action(id.as_ref(), cx);
+                }
                 true
             }
             Outcome::Ignored => false,
@@ -530,7 +567,10 @@ impl PadTarget for XboxPage {
         used
     }
 
-    fn hints(&self, _cx: &App) -> Vec<Hint> {
+    fn hints(&self, cx: &App) -> Vec<Hint> {
+        if let Some(h) = self.layer.hints(cx) {
+            return h;
+        }
         vec![hint(Btn::A, tr!("Select"))]
     }
 }
@@ -546,7 +586,10 @@ impl PaletteCommands for XboxPage {
                 Icon::Refresh,
             )
             .keywords(KEYWORDS)
-            .disabled(syncing.then(|| tr!("Reading\u{2026}")))
+            .disabled(
+                crate::pages::store_reading::disabled_reason(Source::Xbox, cx)
+                    .or_else(|| syncing.then(|| tr!("Reading\u{2026}").to_string())),
+            )
             .stay(),
             PageCommand::new("open", tr!("Open the Xbox app"), tr!("Install PC Game Pass and Microsoft Store games"), Icon::OpenInNew)
                 .keywords(KEYWORDS)

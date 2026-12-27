@@ -76,6 +76,8 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ## Stores and launchers
 
+In [**Stores and apps**](assets/screenshots/store-library.webp), choose which libraries Heronite reads. For example, turn off **Read my Ubisoft Connect library** to stop automatic imports and keep the games already in your Collection. To clear those imports too, choose **Remove games imported from Ubisoft Connect**. This turns off reading and removes those games and their play history without uninstalling anything. Games you added yourself stay.
+
 - **Epic Games, GOG, and Amazon Games:** log in and install, update, repair, or move games from one download queue. On Windows, games from their official launchers come in without downloading again.
 - **itch.io:** log in with your browser (Linux) or an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. When a game has several files, you choose which one to install, can keep more than one, and pick the one Play starts. Windows-only games run under Wine/Proton on Linux.
 - **Steam:** your library comes in by itself, no login needed.

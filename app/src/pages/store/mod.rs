@@ -12,6 +12,7 @@ use heronite_i18n::{tr, trc};
 
 use super::shelf::{Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
+use super::store_reading::StoreReading;
 use super::{PageCtx, PageEvent};
 use crate::dialogs::store_import::StoreImportPicker;
 use crate::dialogs::store_install::{StoreInstallDialog, StoreInstallMode};
@@ -71,6 +72,7 @@ pub struct StorePage<K: StoreKind> {
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
     folder: Entity<StoreFolder>,
+    reading: StoreReading,
     shelf: Shelf,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
@@ -166,7 +168,9 @@ impl<K: StoreKind> StorePage<K> {
             fetching_url: false,
             login_url: None,
             amazon_app: K::STORE == Store::Amazon && heronite_amazon::amazon_app::database().is_some(),
-            galaxy: K::STORE == Store::Gog && heronite_gog::galaxy::has_games(),
+            galaxy: K::STORE == Store::Gog
+                && services::store_libraries::enabled(K::STORE.source(), cx)
+                && heronite_gog::galaxy::has_games(),
             gog_playtime_sync,
             galaxy_launch,
             collection_games,
@@ -174,11 +178,21 @@ impl<K: StoreKind> StorePage<K> {
             dialog: None,
             dialog_sub: None,
             folder,
+            reading: StoreReading::new(K::STORE.source(), cx),
             shelf,
             console_list: Default::default(),
             layer: Default::default(),
             kind: PhantomData,
         };
+        if K::STORE == Store::Gog {
+            let libraries = services::store_libraries::get(cx);
+            cx.observe(&libraries, |this, _, cx| {
+                if this.reading.enabled(cx) && !this.galaxy {
+                    this.galaxy = heronite_gog::galaxy::has_games();
+                }
+            })
+            .detach();
+        }
         // Screenshots: `HERONITE_DEBUG_STORE_PAGE=import|logout`.
         match crate::env::value("HERONITE_DEBUG_STORE_PAGE").as_deref() {
             Some("import") => this.open_import(window, cx),

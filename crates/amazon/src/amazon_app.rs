@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use heronite_data::json_store;
+use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use rusqlite::{Connection, OpenFlags};
@@ -124,6 +125,9 @@ fn same_folder(a: &str, b: &str) -> bool {
 /// The installs of `db` that `nile import` can take: in the library, not
 /// installed with nile yet, with their folder (and its `fuel.json`) there.
 pub fn importable(paths: &DataPaths, db: &Path) -> Result<(Vec<AppGame>, usize)> {
+    if !Source::Amazon.enabled(paths) {
+        return Ok(Default::default());
+    }
     let all = read_installs(db)?;
     let total = all.len();
     let installed = installed::load(paths);
@@ -142,7 +146,7 @@ pub fn import_all(paths: &DataPaths, nile: &Nile, db: &Path, cancel: &dyn Fn() -
     let (games, skipped) = importable(paths, db)?;
     let mut report = Report { skipped, ..Default::default() };
     for game in games {
-        if cancel() {
+        if cancel() || !Source::Amazon.enabled(paths) {
             break;
         }
         let title = if game.title.is_empty() { game.id.clone() } else { game.title.clone() };
@@ -230,6 +234,9 @@ pub fn reconcile_uninstalled(paths: &DataPaths) -> usize {
 pub fn reconcile_uninstalled_from(paths: &DataPaths, db: &Path, mounts: &heronite_data::install_health::Mounts) -> usize {
     use heronite_data::install_health::{is_path_storage_unavailable, MountCache};
 
+    if !Source::Amazon.enabled(paths) {
+        return 0;
+    }
     let Ok(present) = read_installs(db) else { return 0 };
     let present_ids: std::collections::HashSet<&str> = present.iter().map(|g| g.id.as_str()).collect();
     let cache = MountCache::load(paths);
@@ -308,6 +315,15 @@ mod tests {
     }
 
     #[test]
+    fn disabled_reading_does_not_open_the_amazon_app_database() {
+        let env = Env::new();
+        let db = env.root().join("missing.db");
+        assert!(importable(&env.paths, &db).is_err());
+        Source::Amazon.set_enabled(&env.paths, false).unwrap();
+        assert_eq!(importable(&env.paths, &db).unwrap(), (Vec::new(), 0));
+    }
+
+    #[test]
     fn reconcile_uninstalled_forgets_removed_amazon_app_game_and_protects_offline() {
         use heronite_data::install_health::{MountCache, MountPoint, Mounts};
 
@@ -344,6 +360,9 @@ mod tests {
         let mounts =
             Mounts::from_entries(vec![MountPoint { point: PathBuf::from(root_mount), fs: "ext4".into(), source: "/dev/root".into() }]);
 
+        Source::Amazon.set_enabled(&env.paths, false).unwrap();
+        assert_eq!(reconcile_uninstalled_from(&env.paths, &db, &mounts), 0);
+        Source::Amazon.set_enabled(&env.paths, true).unwrap();
         assert_eq!(reconcile_uninstalled_from(&env.paths, &db, &mounts), 1);
         assert!(installed::get(&env.paths, "amzn1.adg.product.AAA").is_some());
         assert!(installed::get(&env.paths, "amzn1.adg.product.BBB").is_none());

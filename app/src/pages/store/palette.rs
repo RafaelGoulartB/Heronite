@@ -50,7 +50,11 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
                 Icon::Refresh,
             )
             .keywords(keywords(store))
-            .disabled(first().or_else(|| state.refreshing.then(|| tr!("Refreshing...").to_string())))
+            .disabled(
+                crate::pages::store_reading::disabled_reason(store.source(), cx)
+                    .or_else(first)
+                    .or_else(|| state.refreshing.then(|| tr!("Refreshing...").to_string())),
+            )
             .stay(),
             PageCommand::new(
                 "update-all",

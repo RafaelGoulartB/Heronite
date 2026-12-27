@@ -5,7 +5,7 @@ use heronite_epic::user;
 use heronite_i18n::tr;
 
 use super::library_file::read_stats;
-use super::{Downloads, DownloadsEvent, Stats};
+use super::{Downloads, DownloadsEvent};
 
 impl Downloads {
     /// Logs in with what the user pasted or the webview returned.
@@ -70,17 +70,19 @@ impl Downloads {
             let res = cx
                 .background_spawn(async move {
                     let lg = Legendary::locate(&data_paths)?;
-                    user::logout(&data_paths, &lg)
+                    user::logout(&data_paths, &lg)?;
+                    // Installed games can stay in the Collection after logout.
+                    anyhow::Ok(read_stats(&data_paths))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 this.logging_out = false;
                 match res {
-                    Ok(()) => {
+                    Ok(stats) => {
                         this.account = Default::default();
                         this.last_error = None;
                         this.updates.clear();
-                        this.stats = Stats::default();
+                        this.stats = stats;
                         this.toast(cx, tr!("Logged out of Epic Games"), false);
                         this.emit(cx, DownloadsEvent::LibraryChanged);
                     }

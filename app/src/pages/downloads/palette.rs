@@ -48,8 +48,8 @@ impl PaletteCommands for DownloadsPage {
                 Icon::Refresh,
             )
             .keywords(tr!("refresh rescan library epic gog amazon"))
-            .disabled(if !s.can_refresh_any() {
-                Some(tr!("No store signed in"))
+            .disabled(if !s.can_refresh_any(cx) {
+                Some(tr!("No store library to refresh"))
             } else if s.is_refreshing_any() {
                 Some(tr!("Checking\u{2026}"))
             } else {

@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use heronite_data::store_libraries::Source;
 use heronite_data::{json_store, DataPaths};
 use heronite_i18n::{tr, trn};
 use serde_json::Value;
@@ -66,6 +67,9 @@ pub fn importable(data_paths: &DataPaths) -> Vec<LauncherGame> {
 }
 
 pub fn importable_from(data_paths: &DataPaths, dir: &Path) -> Vec<LauncherGame> {
+    if !Source::Epic.enabled(data_paths) {
+        return Vec::new();
+    }
     let installed = library::installed_games(data_paths);
     let metadata = library::metadata_dir(data_paths);
     launcher_games(dir)
@@ -75,6 +79,9 @@ pub fn importable_from(data_paths: &DataPaths, dir: &Path) -> Vec<LauncherGame> 
 }
 
 pub fn updated_by_launcher_from(data_paths: &DataPaths, dir: &Path) -> Vec<LauncherGame> {
+    if !Source::Epic.enabled(data_paths) {
+        return Vec::new();
+    }
     let installed = library::installed_games(data_paths);
     let assets = json_store::read_value(&data_paths.legendary_config_dir().join("assets.json")).unwrap_or(Value::Null);
     launcher_games(dir)
@@ -119,6 +126,9 @@ pub fn retake_updated(data_paths: &DataPaths, legendary: &Legendary) -> usize {
 fn retake(data_paths: &DataPaths, legendary: &Legendary, games: &[LauncherGame]) -> usize {
     let mut taken = 0;
     for game in games {
+        if !Source::Epic.enabled(data_paths) {
+            break;
+        }
         let app = game.app_name.as_str();
         log::info!("{app}: the Epic Games Launcher updated it to {}, taking it in again", game.version);
         let forget = ["uninstall", app, "-y", "--keep-files", "--skip-uninstaller"];
@@ -169,6 +179,9 @@ fn import_games(data_paths: &DataPaths, legendary: &Legendary, games: &[Launcher
     let mut added = 0;
     let mut failed: Option<(String, String)> = None;
     for game in games {
+        if !Source::Epic.enabled(data_paths) {
+            break;
+        }
         let why = match legendary.run(&import_args(game), &[]) {
             // legendary may exit with 0 after an error: its record tells.
             Ok(_) if library::installed_games(data_paths).contains_key(&game.app_name) => {
@@ -224,6 +237,9 @@ pub fn reconcile_uninstalled_from(data_paths: &DataPaths, dir: &Path, mounts: &h
     use heronite_data::install_health::{is_path_storage_unavailable, MountCache};
     use heronite_data::install_origins::{self, same_install_path, Origin};
 
+    if !Source::Epic.enabled(data_paths) {
+        return 0;
+    }
     let present: std::collections::HashSet<String> = launcher_games(dir).into_iter().map(|g| g.app_name).collect();
     let installed = library::installed_games(data_paths);
     let cache = MountCache::load(data_paths);
@@ -325,6 +341,20 @@ mod tests {
     }
 
     #[test]
+    fn launcher_games_are_only_importable_while_epic_reading_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifests = dir.path().join("Manifests");
+        let paths = DataPaths::at(dir.path().join("h"));
+        launcher_install(dir.path(), &manifests, "One", "One", json!({}));
+        let metadata = library::metadata_dir(&paths);
+        std::fs::create_dir_all(&metadata).unwrap();
+        std::fs::write(metadata.join("One.json"), "{}").unwrap();
+        assert_eq!(importable_from(&paths, &manifests).len(), 1);
+        Source::Epic.set_enabled(&paths, false).unwrap();
+        assert!(importable_from(&paths, &manifests).is_empty());
+    }
+
+    #[test]
     fn games_the_launcher_updated_to_the_latest_version_are_found() {
         let dir = tempfile::tempdir().unwrap();
         let manifests = dir.path().join("Manifests");
@@ -354,6 +384,9 @@ mod tests {
         );
         let names: Vec<String> = updated_by_launcher_from(&data_paths, &manifests).into_iter().map(|g| g.app_name).collect();
         assert_eq!(names, ["Fortnite"]);
+        Source::Epic.set_enabled(&data_paths, false).unwrap();
+        assert!(updated_by_launcher_from(&data_paths, &manifests).is_empty());
+        Source::Epic.set_enabled(&data_paths, true).unwrap();
         legendary_has(&data_paths, json!({"Fortnite": record(&at("Fortnite"), "1")}), &[("Fortnite", "3")]);
         assert!(updated_by_launcher_from(&data_paths, &manifests).is_empty());
     }
@@ -402,6 +435,9 @@ mod tests {
 
         let mounts =
             Mounts::from_entries(vec![MountPoint { point: PathBuf::from(root_mount), fs: "ext4".into(), source: "/dev/root".into() }]);
+        Source::Epic.set_enabled(&data_paths, false).unwrap();
+        assert_eq!(reconcile_uninstalled_from(&data_paths, &manifests, &mounts), 0);
+        Source::Epic.set_enabled(&data_paths, true).unwrap();
         assert_eq!(reconcile_uninstalled_from(&data_paths, &manifests, &mounts), 1);
         let remaining = library::installed_games(&data_paths);
         assert!(!remaining.contains_key("Fortnite"));

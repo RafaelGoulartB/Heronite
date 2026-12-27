@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use heronite_data::json_store;
+use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use serde_json::{json, Map, Value};
@@ -239,9 +240,7 @@ pub fn build_library(data_paths: &DataPaths) -> Vec<Value> {
 /// Rebuilds `store_cache/legendary_library.json` from legendary's files (no network).
 pub fn write_library(data_paths: &DataPaths) -> Result<usize> {
     let games = build_library(data_paths);
-    let n = games.len();
-    CacheStore::library(data_paths).set("library", Value::Array(games))?;
-    Ok(n)
+    CacheStore::library(data_paths).set_games(Source::Epic, "library", games)
 }
 
 /// Updates the library file after a local change to legendary's installed
@@ -336,11 +335,14 @@ fn connection_broke(why: &str) -> bool {
 
 /// `refresh`: `legendary list --third-party`, then rebuild the library file.
 pub fn refresh(data_paths: &DataPaths, legendary: &Legendary) -> Result<RefreshResult> {
-    if !user::is_logged_in(data_paths) {
+    if !Source::Epic.enabled(data_paths) || !user::is_logged_in(data_paths) {
         return Ok(RefreshResult::default());
     }
     log::info!("Refreshing Epic Games...");
     let mut list_error = list_games(legendary);
+    if !Source::Epic.enabled(data_paths) {
+        return Ok(RefreshResult::default());
+    }
     // legendary keeps what it fetched before the connection broke, so a
     // second run goes on from there.
     if let Some(e) = list_error.as_deref().filter(|e| connection_broke(e)) {
@@ -365,7 +367,7 @@ pub fn refresh(data_paths: &DataPaths, legendary: &Legendary) -> Result<RefreshR
     log::info!("Game list updated, got {games} games & DLCs");
     // With a fresh list legendary's token is fresh too. A failure here only
     // costs the play time, never the refresh.
-    if list_error.is_none() {
+    if list_error.is_none() && Source::Epic.enabled(data_paths) {
         match crate::playtime::import(data_paths) {
             Ok(0) => {}
             Ok(n) => log::info!("Epic play time taken in for {n} game(s) never played here"),
@@ -378,6 +380,9 @@ pub fn refresh(data_paths: &DataPaths, legendary: &Legendary) -> Result<RefreshR
 /// App names whose installed version differs from the latest one in
 /// `assets.json` (`listUpdateableGames` after `list` has refreshed it).
 pub fn updates_available(data_paths: &DataPaths) -> Vec<String> {
+    if !Source::Epic.enabled(data_paths) {
+        return Vec::new();
+    }
     let dir = data_paths.legendary_config_dir();
     let installed = json_store::read_value(&dir.join("installed.json")).unwrap_or(Value::Null);
     let assets = json_store::read_value(&dir.join("assets.json")).unwrap_or(Value::Null);
@@ -461,6 +466,19 @@ mod tests {
         let games = build_library(&data_paths);
         assert_eq!(games.len(), 1);
         assert_eq!(games[0]["acquired"], "2019-04-19T22:31:31.735Z");
+    }
+
+    #[test]
+    fn disabled_reading_skips_legendary_and_keeps_the_cache_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("h"));
+        setup(&paths);
+        let tool = fake_tool(dir.path());
+        let lg = legendary_of(&tool, dir.path());
+        Source::Epic.set_enabled(&paths, false).unwrap();
+        assert_eq!(refresh(&paths, &lg).unwrap().games, 0);
+        assert!(tool.calls().is_empty());
+        assert!(!paths.legendary_library().exists());
     }
 
     #[test]

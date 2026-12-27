@@ -149,6 +149,10 @@ fn sync_store(paths: &DataPaths, heroic: &Path, store: Store, matched: &[(String
     let (file, key) = (store.cache(paths), store.list_key());
     let mut theirs: Option<Vec<Value>> = None;
     json_store::update_value_if_changed(&file, |doc| {
+        // An in-flight Heroic import must not recreate a library just removed.
+        if !store.library().enabled(paths) {
+            return Ok(Vec::new());
+        }
         // The document as read, when it gets an empty list below: restored
         // when no game changes, so nothing is written.
         let unlisted = (!doc.get(key).is_some_and(Value::is_array)).then(|| doc.clone());
@@ -427,6 +431,34 @@ mod tests {
             "keyImages": [{"type": "DieselGameBoxTall", "url": tall}, {"type": "DieselGameBox", "url": "https://img/wide.jpg"}],
             "releaseInfo": [{"platform": ["Windows"]}],
             "customAttributes": {"CanRunOffline": {"value": "true"}, "FolderName": {"value": "Control"}}}})
+    }
+
+    #[test]
+    fn a_disabled_store_is_skipped_even_if_the_preview_already_found_it() {
+        let s = Setup::new();
+        s.heroic_file(
+            "legendaryConfig/legendary/installed.json",
+            json!({
+                "ctl": {"app_name": "ctl", "title": "Control", "install_path": s.folder("Control"), "platform": "Windows"}
+            }),
+        );
+        s.heroic_file(
+            "sideload_apps/library.json",
+            json!({
+                "games": [{"app_name":"manual", "runner":"sideload", "title":"Manual", "install":{"executable":"play"}}]
+            }),
+        );
+        let before = s.library();
+        assert_eq!(before.count(), 2);
+        let epic = heronite_data::store_libraries::Source::Epic;
+        epic.set_enabled(&s.paths, false).unwrap();
+        assert_eq!(s.library().count(), 1);
+        assert_eq!(heroic_sync(&s.paths, &before, &BTreeSet::new()).unwrap().added, 1);
+        assert!(!s.paths.legendary_library().exists());
+        assert!(!s.paths.legendary_config_dir().join("installed.json").exists());
+        assert_eq!(in_collection(&s.paths), 1);
+        epic.set_enabled(&s.paths, true).unwrap();
+        assert_eq!(s.sync().added, 1);
     }
 
     #[test]

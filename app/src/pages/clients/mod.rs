@@ -11,9 +11,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_clients::ClientGame;
 use heronite_data::clients::Client;
+use heronite_data::store_libraries::Source;
 
 use super::shelf::{Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
+use super::store_reading::StoreReading;
 use super::{Page, PageCtx, PageEvent};
 use crate::dialogs::client_settings::ClientSettingsDialog;
 use crate::dialogs::DialogEvent;
@@ -65,6 +67,7 @@ pub struct ClientPage<K: ClientKind> {
     ea_window: bool,
     ea_notice: Option<String>,
     folder: Entity<StoreFolder>,
+    reading: StoreReading,
     shelf: Shelf,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
@@ -100,6 +103,7 @@ impl<K: ClientKind> ClientPage<K> {
             ea_window: false,
             ea_notice: None,
             folder,
+            reading: StoreReading::new(Source::Client(K::CLIENT), cx),
             shelf,
             console_list: Default::default(),
             layer: Default::default(),

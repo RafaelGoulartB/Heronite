@@ -201,9 +201,9 @@ impl<K: ClientKind> ClientPage<K> {
             .into_any_element()
     }
 
-    fn render_account(&self, st: &ClientState) -> Div {
+    fn render_account(&self, st: &ClientState, cx: &App) -> Div {
         let (title, hint) = logic::account_lines(K::CLIENT, &st.account());
-        let hint = hint.or_else(|| logic::library_line(K::CLIENT, st));
+        let hint = hint.or_else(|| logic::library_line(K::CLIENT, st).filter(|_| self.reading.enabled(cx)));
         let signed_in = matches!(st.account(), heronite_clients::Account::SignedIn(_));
         let line = div()
             .flex()
@@ -267,7 +267,7 @@ impl<K: ClientKind> ClientPage<K> {
             ButtonKind::Glass,
             Icon::Refresh,
             if st.syncing { tr!("Refreshing\u{2026}") } else { tr!("Refresh") },
-            !st.syncing && !st.busy(),
+            !st.syncing && !st.busy() && self.reading.enabled(cx),
             act!(cx, "sync"),
         ))
     }
@@ -275,7 +275,8 @@ impl<K: ClientKind> ClientPage<K> {
     /// The client's games in the Collection, over a row of their covers.
     fn render_library(&mut self, st: &ClientState, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx)?;
-        let mut line = vec![stores::client_games(st)];
+        let mut line =
+            vec![if self.reading.enabled(cx) { stores::client_games(st) } else { trn!(st.in_collection, "{n} game", "{n} games") }];
         line.extend(stores::shown_line(st.in_collection, self.shelf.count(cx)));
         line.extend(st.last.as_ref().and_then(|l| logic::synced_text(&l.at, chrono::Local::now())));
         Some(games_card(tr!("Your games"), line.join("  \u{b7}  "), self.refresh_button(st, cx), Some(covers), None))
@@ -343,11 +344,13 @@ impl<K: ClientKind> Render for ClientPage<K> {
         let mut left = self.render_client(&st, cx);
         let mut right = div();
         if st.installed() {
-            left = left.child(self.render_account(&st));
+            left = left.child(self.render_account(&st, cx));
             if K::CLIENT == heronite_data::clients::Client::Ea {
                 left = left.child(self.render_ea_library(cx));
             }
-            right = right.children(self.render_installed(&st, games.is_some(), cx));
+            if self.reading.enabled(cx) {
+                right = right.children(self.render_installed(&st, games.is_some(), cx));
+            }
         }
         if logic::shows_games_folder(&st) {
             right = right.child(self.folder.clone());
@@ -357,7 +360,7 @@ impl<K: ClientKind> Render for ClientPage<K> {
         }
         right = right.child(self.render_about());
         let wide = stores::content_width(window) >= 910.;
-        let body = div().flex().flex_col().children(games).child(columns(wide, [left, right]));
+        let body = div().flex().flex_col().children(games).child(self.reading.card(cx)).child(columns(wide, [left, right]));
         div()
             .size_full()
             .relative()

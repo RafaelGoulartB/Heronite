@@ -56,6 +56,9 @@ pub struct Synced {
 /// Reads the account's titles and minutes and writes what they say about
 /// the Collection's Xbox games.
 pub fn sync(paths: &DataPaths, http: &dyn Http, client_id: &str, installed: &[String]) -> Result<Synced> {
+    if !heronite_data::store_libraries::Source::Xbox.enabled(paths) {
+        return Ok(Synced { titles: 0, applied: Applied::default() });
+    }
     let xsts = account::xsts(paths, http, client_id)?;
     let titles = match read_titles(http, &xsts, installed) {
         Err(e) if e.is::<SignedOut>() => {
@@ -71,7 +74,9 @@ pub fn sync(paths: &DataPaths, http: &dyn Http, client_id: &str, installed: &[St
         }
         other => other?,
     };
-    let applied = details::apply(paths, &titles)?;
+    // An account read can outlive a change on the Xbox page.
+    let applied =
+        if heronite_data::store_libraries::Source::Xbox.enabled(paths) { details::apply(paths, &titles)? } else { Applied::default() };
     Ok(Synced { titles: titles.len(), applied })
 }
 
@@ -109,10 +114,22 @@ fn read_titles(http: &dyn Http, xsts: &auth::Xsts, installed: &[String]) -> Resu
     Ok(titles)
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn disabled_reading_never_contacts_the_xbox_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        heronite_data::store_libraries::Source::Xbox.set_enabled(&paths, false).unwrap();
+        let http = http::Fake::new(&[]);
+        let synced = sync(&paths, &http, DEFAULT_CLIENT_ID, &[]).unwrap();
+        assert!(http.sent().is_empty());
+        assert_eq!(synced.applied, Applied::default());
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_sync_reads_the_account_and_fills_the_collection() {
         use crate::live::auth::tests::{CLIENT, LIVE_OK, USER_OK, XSTS_OK};

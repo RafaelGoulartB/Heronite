@@ -1,5 +1,7 @@
 //! `local_library/settings.json`.
 
+use std::collections::BTreeSet;
+
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +37,9 @@ pub struct CollectionSettingsFile {
     pub store_media_kinds: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_steam_library: Option<bool>,
+    /// Store and client ids whose libraries Heronite must leave alone.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled_store_libraries: BTreeSet<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }

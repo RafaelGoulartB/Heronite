@@ -11,7 +11,10 @@ impl Downloads {
 
     /// Looks for the games of the library GOG Galaxy installed and shows them as installed (and takes off the ones Galaxy no longer has).
     pub fn gog_import_galaxy(&mut self, cx: &mut Context<Self>) {
-        if self.gog_galaxy_importing || !self.store(Store::Gog).account.logged_in {
+        if !crate::services::store_libraries::enabled(Store::Gog.source(), cx)
+            || self.gog_galaxy_importing
+            || !self.store(Store::Gog).account.logged_in
+        {
             return;
         }
         self.gog_galaxy_importing = true;

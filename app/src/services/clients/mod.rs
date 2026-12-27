@@ -16,6 +16,7 @@ use heronite_clients::setup::Step;
 use heronite_clients::{Account, Client, Status};
 use heronite_data::clients::{ClientPrefs, LastSync};
 use heronite_data::proc::Cancel;
+use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 
@@ -185,16 +186,30 @@ fn sync_owned(paths: &DataPaths, client: Client) -> Report {
 }
 
 /// Looks at `clients` and, when asked, brings the installed ones' games into the Collection.
-fn read(paths: &DataPaths, clients: &[Client], sync: bool) -> Vec<(Client, Read)> {
-    let statuses: Vec<(Client, Status)> = clients.iter().map(|&c| (c, heronite_clients::status(paths, c, &home()))).collect();
+fn read(paths: &DataPaths, clients: &[(Client, bool)], sync: bool) -> Vec<(Client, Read)> {
+    let home = home();
+    let disabled = heronite_data::store_libraries::disabled(paths);
+    let statuses: Vec<_> = clients
+        .iter()
+        .map(|&(c, enabled)| {
+            let enabled = enabled && !disabled.contains(c.id());
+            let status =
+                heronite_clients::place_of(paths, c, &home).map(|place| heronite_clients::inspect(c, &place, enabled)).unwrap_or_default();
+            (c, status, enabled)
+        })
+        .collect();
     let prefs_initial = ClientPrefs::load(paths);
-    let any = statuses.iter().any(|(c, s)| s.installed() || prefs_initial.last.contains_key(c));
+    let any = statuses
+        .iter()
+        .any(|(c, s, enabled)| s.installed() || prefs_initial.last.contains_key(c) || prefs_initial.owned.contains_key(c) || !enabled);
     let (prefs, counts) = if any { (prefs_initial, collection::counts(paths)) } else { Default::default() };
     let mounts = sync.then(heronite_data::install_health::Mounts::current);
     let mut mount_cache = sync.then(|| heronite_data::install_health::MountCache::load(paths));
     let out: Vec<(Client, Read)> = statuses
         .into_iter()
-        .map(|(client, status)| {
+        .map(|(client, status, enabled)| {
+            // An empty list while reading is off is not an uninstall.
+            let sync = sync && enabled && Source::Client(client).enabled(paths);
             let client_key = format!("client_{}", client.id());
             if let (Some(m), Some(cache)) = (mounts.as_ref(), mount_cache.as_mut()) {
                 if status.installed() {
@@ -286,7 +301,7 @@ impl Clients {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(FIRST_DELAY).await;
                 loop {
-                    if this.update(cx, |this, cx| this.refresh(&Client::ALL, true, cx)).is_err() {
+                    if this.update(cx, |this, cx| this.sync_all(cx)).is_err() {
                         return;
                     }
                     cx.background_executor().timer(INTERVAL).await;
@@ -322,9 +337,16 @@ impl Clients {
         self.refresh(&Client::ALL, false, cx);
     }
 
+    pub fn reading_changed(&mut self, client: Client, on: bool, cx: &mut Context<Self>) {
+        if client == Client::Ea {
+            self.ea.reading_changed();
+        }
+        self.refresh(&[client], on, cx);
+    }
+
     /// Brings the client's installed games into the Collection now.
     pub fn sync(&mut self, client: Client, cx: &mut Context<Self>) {
-        if self.frozen == Some(client) {
+        if self.frozen == Some(client) || !crate::services::store_libraries::enabled(Source::Client(client), cx) {
             return;
         }
         self.state_mut(client).notice = None;
@@ -333,7 +355,9 @@ impl Clients {
 
     /// Syncs every installed (or previously synced) client quietly, used by the Collection's Refresh button.
     pub fn sync_all(&mut self, cx: &mut Context<Self>) {
-        self.refresh(&Client::ALL, true, cx);
+        let clients: Vec<_> =
+            Client::ALL.into_iter().filter(|c| crate::services::store_libraries::enabled(Source::Client(*c), cx)).collect();
+        self.refresh(&clients, true, cx);
     }
 
     /// A client page came on screen or went away: the client is asked whether it runs while one is on screen.
@@ -365,7 +389,10 @@ impl Clients {
 
     /// The user took `app_name` (a game of `client`) out of the Collection.
     pub fn note_removed(&mut self, client: Client, app_name: &str, cx: &mut Context<Self>) {
-        self.state_mut(client).removed.insert(app_name.to_string());
+        let st = self.state_mut(client);
+        if st.removed.insert(app_name.to_string()) {
+            st.in_collection = st.in_collection.saturating_sub(1);
+        }
         let (paths, app_name) = (self.paths.clone(), app_name.to_string());
         let installed = self.state(client).status.as_ref().map(|s| s.games.clone()).unwrap_or_default();
         cx.background_spawn(async move {
@@ -393,6 +420,7 @@ impl Clients {
             if self.frozen == Some(client) {
                 continue;
             }
+            let enabled = crate::services::store_libraries::enabled(Source::Client(client), cx);
             let st = self.state_mut(client);
             if st.reading {
                 st.again = Some(st.again.unwrap_or(false) || sync);
@@ -400,8 +428,8 @@ impl Clients {
             }
             st.reading = true;
             st.shortcuts_read_at = st.shortcuts_changes;
-            st.syncing = sync && st.installed();
-            todo.push(client);
+            st.syncing = sync && enabled;
+            todo.push((client, enabled));
         }
         if todo.is_empty() {
             return;
@@ -561,6 +589,28 @@ mod tests {
     use heronite_data::proc::Cancel;
 
     use super::{Activity, ClientState, Progress};
+
+    #[test]
+    fn a_queued_refresh_keeps_installed_games_when_reading_was_turned_off() {
+        use heronite_clients::{collection, Client, ClientGame};
+        use heronite_data::{json_store, store_libraries::Source, DataPaths};
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let client = Client::Ubisoft;
+        let game = ClientGame { id: "1".into(), title: "One".into(), folder: None, launch: "uplay://launch/1/0".into() };
+        collection::sync(&paths, client, &[game]).unwrap();
+        let before = json_store::read_value(&paths.sideload_library()).unwrap();
+        assert_eq!(before["games"][0]["is_installed"], true);
+        Source::Client(client).set_enabled(&paths, false).unwrap();
+
+        // The client is missing, and this refresh was queued with reading on.
+        let (_, snapshot) = super::read(&paths, &[(client, true)], true).pop().unwrap();
+        assert!(snapshot.synced.is_none());
+        assert!(snapshot.status.games.is_empty());
+        assert_eq!(snapshot.in_collection, 1);
+        assert_eq!(json_store::read_value(&paths.sideload_library()).unwrap(), before);
+    }
 
     #[test]
     fn a_game_taken_out_has_no_key_before_the_next_read() {

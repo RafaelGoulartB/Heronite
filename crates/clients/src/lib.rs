@@ -84,18 +84,28 @@ fn place_for(paths: &DataPaths, client: Client, home: &str, native: bool) -> Opt
     heronite_data::clients::prefix_of(paths, client, home).map(Place::Prefix)
 }
 
-/// Looks at `client` on this PC: its prefix, program, sign-in and games.
+/// Looks at the client and its sign-in. Only enumerate games if the user
+/// has enabled reading this library.
 pub fn status(paths: &DataPaths, client: Client, home: &str) -> Status {
-    place_of(paths, client, home).map(|place| status_in(client, &place)).unwrap_or_default()
+    status_for(paths, client, home, native())
 }
 
-/// [`status`] of `client` in `place`.
+fn status_for(paths: &DataPaths, client: Client, home: &str, native: bool) -> Status {
+    let read_games = heronite_data::store_libraries::Source::Client(client).enabled(paths);
+    place_for(paths, client, home, native).map(|place| inspect(client, &place, read_games)).unwrap_or_default()
+}
+
+/// The client and its installed games.
 pub fn status_in(client: Client, place: &Place) -> Status {
+    inspect(client, place, true)
+}
+
+/// With reading off the client can still be opened and managed, without
+/// enumerating its game folders, databases or registry entries.
+pub fn inspect(client: Client, place: &Place, read_games: bool) -> Status {
     let exe = find_exe(client, place);
-    let (account, mut games) = match exe {
-        Some(_) => (account(client, place), self::games(client, place)),
-        None => (Account::Unknown, Vec::new()),
-    };
+    let account = if exe.is_some() { account(client, place) } else { Account::Unknown };
+    let mut games = if read_games && exe.is_some() { games(client, place) } else { Vec::new() };
     games.sort_by_key(|g| g.title.to_lowercase());
     Status { prefix: place.prefix().map(Path::to_path_buf), exe, account, games }
 }
@@ -194,10 +204,6 @@ mod tests {
 "InstallDir"="C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Anno 1800/"
 "#;
 
-    fn status_under_wine(paths: &DataPaths, client: Client, home: &str) -> Status {
-        place_for(paths, client, home, false).map(|place| status_in(client, &place)).unwrap_or_default()
-    }
-
     #[test]
     fn follows_the_settings_to_the_prefix_the_program_and_the_games() {
         let dir = tempfile::tempdir().unwrap();
@@ -205,7 +211,7 @@ mod tests {
         let prefix = dir.path().join("prefixes/Ubisoft Connect");
         heronite_data::game_config::set_game_setting(&paths, Client::Ubisoft.config_app(), "/home/u", "winePrefix", json!(prefix)).unwrap();
 
-        let status_now = || status_under_wine(&paths, Client::Ubisoft, "/home/u");
+        let status_now = || status_for(&paths, Client::Ubisoft, "/home/u", false);
         assert_eq!(status_now(), Status { prefix: Some(prefix.clone()), ..Default::default() });
 
         let wine = prefix.join("pfx");
@@ -226,6 +232,15 @@ mod tests {
         let listed: Vec<_> = status.games.iter().map(|g| (g.id.as_str(), g.title.as_str())).collect();
         assert_eq!(listed, [("720", "Anno 1800"), ("635", "Far Cry 3")]);
         assert_eq!(status.games[1].folder, Some(games.join("games/Far Cry 3")));
+
+        let source = heronite_data::store_libraries::Source::Client(Client::Ubisoft);
+        source.set_enabled(&paths, false).unwrap();
+        let paused = status_now();
+        assert!(paused.games.is_empty());
+        assert_eq!(paused.exe, status.exe);
+        assert_eq!(paused.account, status.account);
+        source.set_enabled(&paths, true).unwrap();
+        assert_eq!(status_now().games, status.games);
     }
 
     #[test]

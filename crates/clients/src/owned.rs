@@ -42,6 +42,10 @@ fn entry(app: &str, game: &OwnedGame) -> GameInfo {
 }
 
 pub fn sync(paths: &DataPaths, client: Client, owned: &[OwnedGame]) -> Result<Report> {
+    // The account request may have started before the user opted out.
+    if !heronite_data::store_libraries::Source::Client(client).enabled(paths) {
+        return Ok(Report::default());
+    }
     let prefs = ClientPrefs::load(paths);
     let removed: HashSet<&String> =
         [prefs.removed.get(&client), prefs.removed_owned.get(&client)].into_iter().flatten().flatten().collect();
@@ -151,6 +155,21 @@ mod tests {
 
     fn lib(paths: &DataPaths) -> Library {
         Library::load(paths).unwrap()
+    }
+
+    #[test]
+    fn a_late_account_response_cannot_reimport_games_after_opt_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let library = heronite_data::store_libraries::Source::Client(Client::Ea);
+        let games = [owned("123", "Test game")];
+        library.set_enabled(&paths, false).unwrap();
+        assert_eq!(sync(&paths, Client::Ea, &games).unwrap(), Report::default());
+        assert!(!paths.local_meta().exists());
+        assert!(!paths.sideload_library().exists());
+        assert!(!paths.clients().exists());
+        library.set_enabled(&paths, true).unwrap();
+        assert_eq!(sync(&paths, Client::Ea, &games).unwrap().added, 1);
     }
 
     #[test]

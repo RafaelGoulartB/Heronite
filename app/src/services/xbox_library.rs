@@ -4,12 +4,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::*;
+use heronite_data::store_libraries::Source;
 use heronite_data::xbox::{LastSync, XboxPrefs};
 use heronite_data::DataPaths;
 use heronite_i18n::{tr, trn};
 use heronite_xbox::collection::{self, Report};
 use heronite_xbox::live::{self, account, auth::SignIn, http::Net, SignedOut};
 use heronite_xbox::XboxGame;
+
+use super::store_libraries::enabled;
 
 const FIRST_DELAY: Duration = Duration::from_secs(8);
 const INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -33,10 +36,11 @@ pub struct XboxLibrary {
     paths: DataPaths,
     pub syncing: bool,
     measuring: bool,
-    /// Set when the service goes away: a measure stops.
+    /// Stop measuring game folders when reading is turned off or the service goes away.
     stop: Arc<AtomicBool>,
     /// `None` until the first read.
     pub found: Option<Found>,
+    pub in_collection: usize,
     /// The last read the user asked for (automatic ones are quiet).
     pub last: Option<Result<Report, String>>,
     pub account: AccountState,
@@ -68,8 +72,15 @@ impl AccountState {
 impl EventEmitter<XboxLibraryEvent> for XboxLibrary {}
 
 /// Reads the packages and brings their games into the Collection. Blocking.
-fn sync_blocking(paths: &DataPaths) -> Result<(Report, Found), String> {
-    let scan = heronite_xbox::scan();
+fn sync_blocking(paths: &DataPaths, scan: impl FnOnce() -> heronite_xbox::Scan) -> Result<(Report, Found), String> {
+    // The option can change while the job waits for a worker, or during the scan.
+    if !Source::Xbox.enabled(paths) {
+        return Ok(Default::default());
+    }
+    let scan = scan();
+    if !Source::Xbox.enabled(paths) {
+        return Ok(Default::default());
+    }
     let report = collection::sync(paths, &scan.games).map_err(|e| format!("{e:#}"))?;
     let prefs = XboxPrefs::load(paths);
     let found = Found { xbox_app: scan.xbox_app, games: scan.games, removed: prefs.removed, last: prefs.last };
@@ -88,8 +99,17 @@ impl XboxLibrary {
             account.gamertag = (debug == "signed").then(|| "Heronite Player".into());
             account.debug = true;
         }
-        let this =
-            Self { paths, syncing: false, measuring: false, stop: Arc::new(AtomicBool::new(false)), found: None, last: None, account };
+        let this = Self {
+            paths,
+            in_collection: 0,
+            syncing: false,
+            measuring: false,
+            stop: Arc::new(AtomicBool::new(false)),
+            found: None,
+            last: None,
+            account,
+        };
+        this.count_games(cx);
         if !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") && heronite_platform::supported(heronite_platform::Feature::XboxStore) {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(FIRST_DELAY).await;
@@ -105,6 +125,33 @@ impl XboxLibrary {
         this
     }
 
+    // Include games from the account, and previously imported games while reading is off.
+    fn count_games(&self, cx: &mut Context<Self>) {
+        let paths = self.paths.clone();
+        cx.spawn(async move |this, cx| {
+            let count = cx.background_spawn(async move { collection::count(&paths) }).await;
+            this.update(cx, |this, cx| {
+                this.in_collection = count;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn reading_changed(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.found = None;
+        self.last = None;
+        self.account.last = None;
+        if on {
+            self.sync(cx);
+        } else {
+            self.stop.store(true, Ordering::Relaxed);
+            self.count_games(cx);
+        }
+        cx.notify();
+    }
+
     /// Reads the games now; the outcome is kept for the Xbox page.
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         self.run(true, cx);
@@ -116,17 +163,22 @@ impl XboxLibrary {
     }
 
     fn run(&mut self, asked: bool, cx: &mut Context<Self>) {
-        if self.syncing {
+        if self.syncing || !enabled(Source::Xbox, cx) {
             return;
         }
         self.syncing = true;
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { sync_blocking(&paths) }).await;
+            let res = cx.background_spawn(async move { sync_blocking(&paths, heronite_xbox::scan) }).await;
             this.update(cx, |this, cx| {
                 this.syncing = false;
+                if !enabled(Source::Xbox, cx) {
+                    cx.notify();
+                    return;
+                }
                 let outcome = match res {
                     Ok((report, found)) => {
+                        this.count_games(cx);
                         this.measure(found.games.clone(), cx);
                         this.found = Some(found);
                         this.sync_account(asked, cx);
@@ -155,6 +207,7 @@ impl XboxLibrary {
             return;
         }
         self.measuring = true;
+        self.stop.store(false, Ordering::Relaxed);
         let (paths, stop) = (self.paths.clone(), self.stop.clone());
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -237,7 +290,7 @@ impl XboxLibrary {
     /// Reads the account (`asked`: now, else at most once an hour).
     pub fn sync_account(&mut self, asked: bool, cx: &mut Context<Self>) {
         let Some(client) = self.account.client_id.clone() else { return };
-        if self.account.gamertag.is_none() || self.account.syncing || self.account.debug {
+        if !enabled(Source::Xbox, cx) || self.account.gamertag.is_none() || self.account.syncing || self.account.debug {
             return;
         }
         let paths = self.paths.clone();
@@ -263,9 +316,16 @@ impl XboxLibrary {
                 .await;
             this.update(cx, |this, cx| {
                 this.account.syncing = false;
+                if !enabled(Source::Xbox, cx) {
+                    cx.notify();
+                    return;
+                }
                 let outcome = match res {
                     Ok(s) => {
                         let a = s.applied;
+                        if a.added > 0 {
+                            this.count_games(cx);
+                        }
                         if a.any() {
                             cx.emit(XboxLibraryEvent::Synced(Report { added: a.added, updated: a.updated + a.promoted }));
                         }
@@ -322,6 +382,8 @@ impl XboxLibrary {
 
     /// The user took one of the Xbox app's games out of the Collection.
     pub fn note_removed(&mut self, app_name: &str, cx: &mut Context<Self>) {
+        self.in_collection = self.in_collection.saturating_sub(1);
+        cx.notify();
         let (paths, app_name) = (self.paths.clone(), app_name.to_string());
         cx.background_spawn(async move {
             if let Err(e) = collection::mark_removed(&paths, &app_name) {
@@ -353,5 +415,26 @@ pub fn open_store_page(product_id: Option<&str>) -> std::io::Result<()> {
     match valid {
         Some(id) => heronite_platform::shell::open(format!("ms-windows-store://pdp/?productid={id}")),
         None => open_xbox_app(true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sync_blocking, DataPaths, Source, XboxPrefs};
+
+    #[test]
+    fn disabling_xbox_skips_queued_scans_and_discards_in_flight_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        Source::Xbox.set_enabled(&paths, false).unwrap();
+        sync_blocking(&paths, || panic!("a queued job must not enumerate packages")).unwrap();
+        Source::Xbox.set_enabled(&paths, true).unwrap();
+        let (_, found) = sync_blocking(&paths, || {
+            Source::Xbox.set_enabled(&paths, false).unwrap();
+            heronite_xbox::Scan { xbox_app: true, ..Default::default() }
+        })
+        .unwrap();
+        assert!(!found.xbox_app);
+        assert!(XboxPrefs::load(&paths).last.is_none());
     }
 }

@@ -102,7 +102,7 @@ impl<K: ClientKind> ClientPage<K> {
                     ButtonKind::Glass,
                     Icon::Refresh,
                     if reading { tr!("Reading\u{2026}") } else { tr!("Read library now") },
-                    !reading && !ea_app_busy,
+                    !reading && !ea_app_busy && self.reading.enabled(cx),
                     cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.read_ea(true, cx))),
                 ))
                 .child(action_button(

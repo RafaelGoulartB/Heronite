@@ -281,7 +281,7 @@
   "proton wine runner download compatibility": "proton wine runner download uyumluluk",
   "proton wine runner update list": "proton wine runner güncelleme listesi",
   "upgrade patch queue": "Yükseltme yamaları kuyruğu",
-  "No store signed in": "Hiçbir mağazada oturum açık değil",
+  "No store library to refresh": "Yenilenecek mağaza kütüphanesi yok",
   "Refresh signed-in store libraries for new updates": "Yeni güncellemeler için oturum açılan mağazaların kütüphanelerini yenile",
   "refresh rescan library epic gog amazon": "yenile yeniden tara kütüphane epic gog amazon",
   "{count} more - type to narrow the list": "{count} tane daha var; listeyi daraltmak için yazın",

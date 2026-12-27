@@ -80,6 +80,7 @@ pub mod steam_owned;
 pub mod steam_roots;
 pub mod steam_tags;
 pub mod store_folders;
+pub mod store_libraries;
 pub mod time_format;
 pub mod timeline;
 pub mod ui_state;

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use anyhow::{anyhow, bail, Result};
 use heronite_data::json_store;
+use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_epic::cache_store::CacheStore;
 use heronite_epic::session::SessionExpired;
@@ -21,7 +22,13 @@ fn store(paths: &DataPaths) -> CacheStore<'_> {
 
 /// `nile library sync`, then the library file is rebuilt.
 pub fn refresh(paths: &DataPaths, nile: &Nile) -> Result<usize> {
+    if !Source::Amazon.enabled(paths) {
+        return Ok(0);
+    }
     let out = nile.run(&["library", "sync"])?;
+    if !Source::Amazon.enabled(paths) {
+        return Ok(0);
+    }
     let text = format!("{}\n{}", out.stderr, out.stdout);
     if text.contains("User not logged in") {
         // nile has no (working) sign-in although the app has the account.
@@ -43,9 +50,7 @@ pub fn refresh(paths: &DataPaths, nile: &Nile) -> Result<usize> {
 /// Rebuilds `store_cache/nile_library.json` from nile's files, without the network.
 pub fn write_library(paths: &DataPaths) -> Result<usize> {
     let games = build(paths);
-    let count = games.len();
-    store(paths).set(KEY, Value::Array(games))?;
-    Ok(count)
+    store(paths).set_games(Source::Amazon, KEY, games)
 }
 
 /// Updates the library file after a local change to nile's installed games
@@ -176,7 +181,8 @@ fn install_fields(i: &Installed) -> Value {
 fn cached(paths: &DataPaths) -> Vec<Value> {
     match store(paths).get(KEY) {
         Some(Value::Array(list)) => list,
-        _ => build(paths),
+        _ if Source::Amazon.enabled(paths) => build(paths),
+        _ => Vec::new(),
     }
 }
 
@@ -229,6 +235,16 @@ mod tests {
             "installed.json",
             r#"[{"id": "amzn1.adg.product.AAA", "version": "v9", "path": "/games/Cool Game 2", "size": 2147483648}]"#,
         );
+    }
+
+    #[test]
+    fn missing_cache_does_not_trigger_discovery_while_reading_is_off() {
+        let env = Env::new();
+        setup(&env);
+        Source::Amazon.set_enabled(&env.paths, false).unwrap();
+        assert!(cached(&env.paths).is_empty());
+        Source::Amazon.set_enabled(&env.paths, true).unwrap();
+        assert_eq!(stats(&env.paths).owned, 3);
     }
 
     #[test]

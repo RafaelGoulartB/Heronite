@@ -1,24 +1,17 @@
 use std::collections::HashSet;
-use std::fs;
-use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use gpui_kit::*;
-use heronite_data::library::metadata_key;
-use heronite_data::models::{ArtFile, LocalMetaFile, MetadataFile, SessionsFile};
+use heronite_data::models::LocalMetaFile;
 use heronite_data::steam_owned;
 use heronite_data::{json_store, DataPaths};
 use heronite_i18n::tr;
 use heronite_shortcuts::menu::Roots;
-use serde_json::Value;
 
 use super::{save_wanted, SteamLibrary, SteamLibraryEvent};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Removal {
-    pub removed: usize,
-    pub running: usize,
-}
+use crate::services::store_libraries::remove_sideload;
+pub use crate::services::store_libraries::Removal;
 
 /// The app names of the Steam entries Heronite added. Blocking.
 fn added(paths: &DataPaths) -> Result<Vec<String>, String> {
@@ -26,116 +19,11 @@ fn added(paths: &DataPaths) -> Result<Vec<String>, String> {
     Ok(steam_owned::added_entries(&metas))
 }
 
-/// Whether a command line (its words) starts one of the `gone` games: it ends with `--launch sideload <app name>`, as the shortcuts of this app do.
-fn launches<'a>(words: impl IntoIterator<Item = &'a str>, gone: &HashSet<String>) -> bool {
-    let words: Vec<&str> = words.into_iter().collect();
-    matches!(words.as_slice(), [.., "--launch", "sideload", app] if gone.contains(*app))
-}
-
-/// Whether the shortcut file starts one of the `gone` games.
-fn starts_one(file: &Path, gone: &HashSet<String>) -> bool {
-    match file.extension().and_then(|e| e.to_str()) {
-        Some("desktop") => fs::read_to_string(file)
-            .is_ok_and(|text| text.lines().filter_map(|l| l.strip_prefix("Exec=")).any(|exec| launches(exec.split_whitespace(), gone))),
-        // The shell splits the arguments of a `.lnk` file as the program sees them.
-        #[cfg(windows)]
-        Some("lnk") => heronite_platform::shortcut::read(file)
-            .is_ok_and(|link| launches(heronite_platform::shortcut::split_args(&link.arguments).iter().map(String::as_str), gone)),
-        _ => false,
-    }
-}
-
-/// Removes the desktop and menu shortcuts that start one of the `gone` games, found by what they run (`--launch sideload <app name>`), not by their title: another game with the same title (a GOG copy of the same game) keeps its own.
-fn remove_shortcuts(roots: &Roots, gone: &HashSet<String>) {
-    for dir in roots.desktop.iter().chain([&roots.applications]) {
-        let Ok(files) = fs::read_dir(dir) else { continue };
-        for file in files.flatten().map(|f| f.path()).filter(|p| starts_one(p, gone)) {
-            match fs::remove_file(&file) {
-                Ok(()) => log::info!("shortcut removed: {}", file.display()),
-                Err(e) => log::warn!("Could not remove shortcut {}: {e}", file.display()),
-            }
-        }
-    }
-}
-
-/// The `appName` entries of Heroic's `games.recent|favourites|hidden` lists.
-fn drop_from_lists(paths: &DataPaths, gone: &HashSet<String>) -> anyhow::Result<()> {
-    json_store::update_value(&paths.store_config(), |doc| {
-        for list in ["recent", "favourites", "hidden"] {
-            if let Some(items) = doc.get_mut("games").and_then(|g| g.get_mut(list)).and_then(Value::as_array_mut) {
-                items.retain(|v| v.get("appName").and_then(Value::as_str).is_none_or(|a| !gone.contains(a)));
-            }
-        }
-        Ok(())
-    })
-}
-
-/// Takes the `gone` games (app names) out of the Collection: their shortcuts, then their data, each file read and written once.
-fn remove_entries(paths: &DataPaths, roots: &Roots, gone: &HashSet<String>) -> anyhow::Result<usize> {
-    if gone.is_empty() {
-        return Ok(0);
-    }
-    remove_shortcuts(roots, gone);
-    let keys: HashSet<String> = gone.iter().map(|app| metadata_key("sideload", app)).collect();
-    let art_keys: HashSet<String> = gone.iter().map(|app| format!("sideload:{app}")).collect();
-    let mut first_error: Option<anyhow::Error> = None;
-    let mut step = |result: anyhow::Result<()>| {
-        if let Err(e) = result {
-            log::warn!("Removing the Steam games: {e:#}");
-            first_error.get_or_insert(e);
-        }
-    };
-
-    step(json_store::update_value(&paths.sideload_library(), |doc| {
-        if let Some(games) = doc.get_mut("games").and_then(Value::as_array_mut) {
-            games.retain(|g| g.get("app_name").and_then(Value::as_str).is_none_or(|a| !gone.contains(a)));
-        }
-        Ok(())
-    }));
-    step(json_store::update::<SessionsFile, _>(&paths.sessions(), |f| {
-        f.sessions.retain(|app, _| !gone.contains(app));
-        Ok(())
-    }));
-    step(json_store::update::<ArtFile, _>(&paths.art(), |f| {
-        f.games.retain(|key, _| !art_keys.contains(key));
-        Ok(())
-    }));
-    step(json_store::update::<MetadataFile, _>(&paths.metadata(), |f| {
-        f.games.retain(|key, _| !keys.contains(key));
-        Ok(())
-    }));
-    step(heronite_metadata::review::update(paths, |f| {
-        f.games.retain(|key, _| !keys.contains(key));
-        Ok(())
-    }));
-    step(json_store::update_value(&paths.timestamps(), |doc| {
-        if let Some(map) = doc.as_object_mut() {
-            map.retain(|app, _| !gone.contains(app));
-        }
-        Ok(())
-    }));
-    step(drop_from_lists(paths, gone));
-    for app in gone {
-        // The pictures the app saved for the game (its own art and the metadata's).
-        let _ = fs::remove_dir_all(paths.art_dir().join(heronite_metadata::util::folder_name("sideload", app)));
-        heronite_metadata::images::remove_metadata_art(paths, "sideload", app);
-    }
-    if let Some(e) = first_error {
-        return Err(e);
-    }
-    json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-        f.games.retain(|app, _| !gone.contains(app));
-        Ok(())
-    })?;
-    log::info!("Removed {} Steam game(s) from Collection", gone.len());
-    Ok(gone.len())
-}
-
 /// The work of [`SteamLibrary::remove_games`] once reading is off and saved: removes the entries but the `running` ones, and forgets the cached library (not after a failure, which leaves everything to try again).
 fn run(paths: &DataPaths, roots: &Roots, all: Vec<String>, running: &HashSet<String>) -> Result<Removal, String> {
     let (kept, entries): (Vec<String>, Vec<String>) = all.into_iter().partition(|app| running.contains(app));
     let entries: HashSet<String> = entries.into_iter().collect();
-    let removed = remove_entries(paths, roots, &entries).map_err(|e| format!("{e:#}"))?;
+    let removed = remove_sideload(paths, roots, &entries).map_err(|e| format!("{e:#}"))?;
     steam_owned::forget(paths).map_err(|e| format!("{e:#}"))?;
     Ok(Removal { removed, running: kept.len() })
 }

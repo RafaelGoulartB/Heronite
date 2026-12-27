@@ -281,7 +281,7 @@
   "proton wine runner download compatibility": "proton wine ランナー ダウンロード 互換性",
   "proton wine runner update list": "proton wine ランナー アップデート リスト",
   "upgrade patch queue": "アップグレード パッチ キュー",
-  "No store signed in": "サインイン中のストアがありません",
+  "No store library to refresh": "更新するストアのライブラリがありません",
   "Refresh signed-in store libraries for new updates": "サインイン中のストアのライブラリを新しいアップデート用に更新する",
   "refresh rescan library epic gog amazon": "更新 再スキャン ライブラリ epic gog amazon",
   "{count} more - type to narrow the list": "さらに {count} 件 - 入力するとリストを絞り込めます",
