@@ -1075,7 +1075,7 @@ impl CollectionView {
         };
         let mut values = self.theme_values(&tree, self.focus.as_ref());
         let has_cover = self.focus.as_ref().is_some_and(|f| self.theme_has_cover(&tree, f, scale));
-        let (root, contents, library) = self.theme_state.resolve_shell(&tree, &mut values, &mut self.theme_tabs, |values, tabs| {
+        let (root, contents, library) = self.theme_state.resolve_layout(&tree, &mut values, &mut self.theme_tabs, |values, tabs| {
             let mut ctx = drawn.eval_ctx((vw, vh), vw);
             ctx.values = Some(values);
             ctx.is_grid = self.ui.grid_view;

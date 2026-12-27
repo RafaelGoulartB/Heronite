@@ -685,6 +685,17 @@ struct Flow {
     in_glass: bool,
 }
 
+/// The native page or library inside a tab needs a bounded viewport for
+/// scrolling. Let its body share the space below the tab bar. A tab with
+/// its own sizing or a content-sized group keeps the author's layout.
+fn fill_tab_body(target: LayoutTarget, group: &NodeStyle, tab: &NodeStyle) -> bool {
+    matches!(target, LayoutTarget::Page | LayoutTarget::Shell)
+        && (group.flex.is_some_and(|flex| flex > 0.) || group.height.is_some() || height_from_layout(group))
+        && tab.flex.is_none()
+        && tab.height.is_none()
+        && !tab.is_positioned()
+}
+
 fn height_from_layout(style: &NodeStyle) -> bool {
     let [top, _, bottom, _] = style.position();
     // A percentage against an auto-height parent resolves to auto.
@@ -1421,7 +1432,10 @@ impl<'a> Renderer<'a> {
             );
         }
         let kids = self.render_children(&active.children);
-        let body = self.styled(div().flex().flex_col().min_w_0(), &active.style).children(kids);
+        let body = self
+            .styled(div().flex().flex_col().min_w_0(), &active.style)
+            .when(fill_tab_body(self.target, style, &active.style), |d| grow(d, 1.))
+            .children(kids);
         Some(
             self.styled(div().flex().flex_col().min_w_0(), style)
                 .when(shown.len() > 1, |d| d.child(div().flex().min_w_0().child(bar)))
@@ -1755,6 +1769,22 @@ mod tests {
     use super::{
         builds_ext_widgets, collect, measure, tabs_key, CardPlan, CardPlanCache, CardPlanCounts, Drawn, MAX_CARD_GAMES, MAX_CARD_PLANS,
     };
+
+    #[test]
+    fn a_page_or_shell_in_a_flexible_tab_gets_the_remaining_height() {
+        use super::{fill_tab_body, Dim, NodeStyle};
+        let auto = NodeStyle::default();
+        let sized = NodeStyle { height: Some(Dim::Px(240.)), ..NodeStyle::default() };
+        let flexible = NodeStyle { flex: Some(1.), ..NodeStyle::default() };
+        for target in [LayoutTarget::Page, LayoutTarget::Shell] {
+            assert!(fill_tab_body(target, &flexible, &auto));
+            assert!(fill_tab_body(target, &sized, &auto));
+            assert!(!fill_tab_body(target, &flexible, &sized));
+            assert!(!fill_tab_body(target, &flexible, &flexible));
+            assert!(!fill_tab_body(target, &auto, &auto));
+        }
+        assert!(!fill_tab_body(LayoutTarget::Focus, &flexible, &auto));
+    }
 
     #[test]
     fn a_shell_can_show_the_library_and_the_game_one_at_a_time() {

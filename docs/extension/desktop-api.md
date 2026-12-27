@@ -159,8 +159,14 @@ the Downloads page.
 </col>
 ```
 
-When the active layout omits the page content, Heronite shows the original
-page. Settings keeps its own frame so the user can always change themes.
+The simplest layout keeps `page.content` outside tabs and toggles. If you
+use tabs, give the group `flex="1"` so the active tab has room to scroll.
+In a page or shell the tab body fills the remaining height unless you
+supply its own size. If a tab or flag hides `page.content`, Heronite
+retries the layout defaults for this page. If a route has no
+frame even with the defaults, Heronite shows the original page without
+changing the theme's choices. Settings always keeps its own frame so the
+user can change themes.
 For a new page or a different implementation of an existing one, see
 [page contributions](extensions.md#taking-the-place-of-a-page).
 

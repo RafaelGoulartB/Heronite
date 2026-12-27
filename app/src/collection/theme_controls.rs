@@ -38,24 +38,25 @@ impl State {
     }
 
     /// A branch can hide the very control needed to get back. Try the
-    /// shell defaults in the same frame, keeping unrelated tabs and flags.
-    /// A genuinely unavailable shell must not erase the user's choices.
-    pub(super) fn resolve_shell<T>(
+    /// layout defaults in the same frame, keeping unrelated tabs and flags.
+    /// A genuinely unavailable layout must not erase the user's choices.
+    pub(super) fn resolve_layout<T>(
         &mut self,
         tree: &LayoutTree,
         values: &mut Values,
         tabs: &mut HashMap<String, String>,
         render: impl Fn(&Values, &HashMap<String, String>) -> Option<T>,
     ) -> Option<T> {
-        if let Some(shell) = render(values, tabs) {
-            return Some(shell);
+        if let Some(layout) = render(values, tabs) {
+            return Some(layout);
         }
-        let has_tabs = tabs.keys().any(|k| k.starts_with("shell:"));
-        let reset_tabs = |tabs: &mut HashMap<String, String>| tabs.retain(|k, _| !k.starts_with("shell:"));
+        let prefix = format!("{}:", tree.target.as_str());
+        let has_tabs = tabs.keys().any(|k| k.starts_with(&prefix));
+        let reset_tabs = |tabs: &mut HashMap<String, String>| tabs.retain(|k, _| !k.starts_with(&prefix));
         if has_tabs {
-            if let Some(shell) = render(values, &HashMap::new()) {
+            if let Some(layout) = render(values, &HashMap::new()) {
                 reset_tabs(tabs);
-                return Some(shell);
+                return Some(layout);
             }
         }
         if self.enabled.is_empty() {
@@ -76,17 +77,17 @@ impl State {
         if defaults.len() == values.len() {
             return None;
         }
-        let shell = render(&defaults, tabs).or_else(|| {
+        let layout = render(&defaults, tabs).or_else(|| {
             if !has_tabs {
                 return None;
             }
-            let shell = render(&defaults, &HashMap::new())?;
+            let layout = render(&defaults, &HashMap::new())?;
             reset_tabs(tabs);
-            Some(shell)
+            Some(layout)
         })?;
         self.enabled.retain(|key| defaults.contains_key(key));
         *values = defaults;
-        Some(shell)
+        Some(layout)
     }
 
     fn toggle(&mut self, key: &str) {
@@ -232,17 +233,20 @@ impl CollectionView {
         };
         let size = crate::ui::content_size(window);
         let (w, h): (f32, f32) = (size.width.into(), size.height.into());
-        let values = self.theme_values(&tree, None);
-        let mut ctx = drawn.eval_ctx((w, h), w);
-        ctx.is_grid = self.ui.grid_view;
-        ctx.values = Some(&values);
-        let mut root = tree.evaluate(&ctx);
-        theme_layout::page_frame(&mut root);
-        let content = theme_layout::collect(&root, target, &self.theme_tabs);
-        if !content.has("page.content") {
+        let mut values = self.theme_values(&tree, None);
+        let layout = self.theme_state.resolve_layout(&tree, &mut values, &mut self.theme_tabs, |values, tabs| {
+            let mut ctx = drawn.eval_ctx((w, h), w);
+            ctx.is_grid = self.ui.grid_view;
+            ctx.values = Some(values);
+            let mut root = tree.evaluate(&ctx);
+            theme_layout::page_frame(&mut root);
+            let content = theme_layout::collect(&root, target, tabs);
+            content.has("page.content").then_some((root, content))
+        });
+        let Some((root, content)) = layout else {
             return view.into_any_element();
-        }
-        let mut images = std::collections::HashMap::new();
+        };
+        let mut images = HashMap::new();
         for source in content.images {
             if let ImageSourceSpec::Theme(rel) = &source {
                 if let Some(image) = self.theme_picture(&drawn, rel, w, h, window.scale_factor()) {
@@ -297,13 +301,49 @@ mod tests {
             let mut values = state.enabled.iter().map(|key| (key.clone(), json!(true))).collect::<Values>();
             assert!(render(&values, &tabs).is_none());
             let original = (values.clone(), tabs.clone(), state.enabled.clone());
-            assert_eq!(state.resolve_shell(&tree, &mut values, &mut tabs, |_, _| None::<()>), None);
+            assert_eq!(state.resolve_layout(&tree, &mut values, &mut tabs, |_, _| None::<()>), None);
             assert_eq!(original, (values.clone(), tabs.clone(), state.enabled.clone()));
-            assert_eq!(state.resolve_shell(&tree, &mut values, &mut tabs, render), Some(()));
+            assert_eq!(state.resolve_layout(&tree, &mut values, &mut tabs, render), Some(()));
             assert_eq!(render(&values, &tabs), Some(()));
             assert!(state.enabled.contains("state.notes"));
             assert_eq!(tabs["focus:one,two"], "two");
         }
+    }
+
+    #[test]
+    fn the_page_frame_recovers_without_resetting_choices_for_unframed_routes() {
+        let xml = r#"<col>
+            <when expr="page.route == 'downloads'">
+              <tabs default="content">
+                <tab id="content" label="Page">
+                  <when expr="!state.zen"><widget id="page.content" flex="1"/></when>
+                </tab>
+                <tab id="about" label="About"><text value="About the theme"/></tab>
+              </tabs>
+              <button action="toggle.zen" label="Zen"/>
+            </when>
+        </col>"#;
+        let target = LayoutTarget::Page;
+        let tree = parse_layout(target, xml, &[]).unwrap().0;
+        let options = Default::default();
+        let render = |values: &Values, tabs: &HashMap<String, String>| {
+            let mut ctx = EvalCtx::new(&options);
+            ctx.values = Some(values);
+            super::theme_layout::collect(&tree.evaluate(&ctx), target, tabs).has("page.content").then_some(())
+        };
+        let mut state = State::default();
+        state.toggle("state.zen");
+        let mut tabs = HashMap::from([("page:content,about".into(), "about".into()), ("shell:one,two".into(), "two".into())]);
+        let mut values = Values::from([("page.route".into(), json!("stats")), ("state.zen".into(), json!(true))]);
+        assert_eq!(state.resolve_layout(&tree, &mut values, &mut tabs, render), None);
+        assert_eq!(tabs["page:content,about"], "about");
+        assert!(state.enabled.contains("state.zen"));
+        values.insert("page.route".into(), json!("downloads"));
+        assert_eq!(state.resolve_layout(&tree, &mut values, &mut tabs, render), Some(()));
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs["shell:one,two"], "two");
+        assert!(!state.enabled.contains("state.zen"));
+        assert_eq!(render(&values, &tabs), Some(()));
     }
 
     #[test]
