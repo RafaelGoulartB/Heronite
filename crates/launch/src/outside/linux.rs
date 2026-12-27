@@ -55,7 +55,7 @@ fn identify(index: &Index, pid: u32, exe: &Path) -> Option<Hit> {
     let program = if wine(name) {
         let words = args.get_or_init(|| arguments(pid));
         let first = words.first()?;
-        let win = if wine(first.rsplit('/').next()?) { words.get(1)? } else { first };
+        let win = if wine(first.rsplit('/').next()?) { words.get(1)? } else { first }.trim_matches('"');
         let file = win.rsplit(['/', '\\']).next()?.to_lowercase();
         if WINE_SERVICES.contains(&file.as_str()) {
             return None;
@@ -66,18 +66,7 @@ fn identify(index: &Index, pid: u32, exe: &Path) -> Option<Hit> {
             .or_else(|| SystemProcs.env_var(pid, "HOME").map(|home| PathBuf::from(home).join(".wine")))
             .filter(|path| path.is_absolute())
             .map(|path| heronite_data::clients::wine_prefix(&path));
-        let win = win.trim_matches('"');
-        let file = if win.contains(['/', '\\']) {
-            local(win, prefix.as_deref(), cwd().as_deref())?
-        } else {
-            // Proton can start a system tool (e.g. winecfg.exe) by name with
-            // the game's working directory. Only trust a file actually there.
-            let path = heronite_platform::winpath::join_ci(&cwd()?, win);
-            if !path.is_file() {
-                return None;
-            }
-            fs::canonicalize(&path).unwrap_or(path)
-        };
+        let file = if win.contains(['/', '\\']) { local(win, prefix.as_deref(), cwd().as_deref())? } else { wine_in_dir(&cwd()?, win)? };
         // An imported game's install path may be the whole prefix. Its Windows
         // utilities (winecfg, regedit, .NET maintenance, etc.) can run on their own.
         if prefix.as_deref().is_some_and(|dir| in_windows(&file, dir)) {
@@ -108,6 +97,20 @@ fn identify(index: &Index, pid: u32, exe: &Path) -> Option<Hit> {
     } else {
         hit
     }
+}
+
+// Proton can start a system tool (e.g. winecfg.exe) by name with the game's
+// working directory. Only trust a file actually there. Wine's cmd /c can leave
+// the .exe extension off argv[0] even when it ran Game.exe.
+fn wine_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
+    if name.is_empty() || name.starts_with('-') {
+        return None;
+    }
+    let mut path = heronite_platform::winpath::join_ci(dir, name);
+    if !name.contains('.') && !path.is_file() {
+        path = heronite_platform::winpath::join_ci(dir, &format!("{name}.exe"));
+    }
+    path.is_file().then(|| fs::canonicalize(&path).unwrap_or(path))
 }
 
 fn in_windows(path: &Path, prefix: &Path) -> bool {
@@ -167,6 +170,16 @@ mod tests {
         for path in ["/snap/bin/puzzle", "/snap/steam/23/bin/game", "/opt/puzzle/42/bin/run"] {
             assert!(snap_package(Path::new(path)).is_none());
         }
+    }
+
+    #[test]
+    fn wine_cmd_can_omit_the_extension_of_a_local_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Game.exe");
+        fs::write(&game, "").unwrap();
+        assert_eq!(wine_in_dir(dir.path(), "game"), Some(game));
+        assert!(wine_in_dir(dir.path(), "winecfg").is_none());
+        assert!(wine_in_dir(dir.path(), "game.bat").is_none());
     }
 
     #[test]
