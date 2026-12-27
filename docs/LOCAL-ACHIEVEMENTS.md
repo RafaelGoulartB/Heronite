@@ -7,10 +7,10 @@ default. The reader leaves the original files alone.
 ## Set up a game
 
 1. In **Settings → Achievements → Game files**, turn on **Read achievements from game files**.
-   You can also enable it from the game's **Local achievements** dialog. The switch applies to all eligible games.
-2. Right-click a game in the Collection and choose **Local achievements**. You can also
-   select the game, press **Ctrl+K** and search for that action. It works before the first unlock.
-   For a game that already has achievements, open **View all** and choose **Find files**.
+   This applies to all eligible games. Each game keeps its own folder and Steam App ID.
+2. On the game page, hover over **Achievements** to see the arrow. Click the heading
+   and choose **Find files**. An empty card also has a **Find files** button. If the
+   card shows progress, **View all → Find files** opens the same controls.
 3. Choose **Scan now** or press **F5**. Check the Steam App ID, the list of available
    achievements and the file containing your progress. Expand **Folders checked** for the save locations.
 4. If needed, choose a **Save folder** and enter the **Steam App ID**. Choose **Save and scan**.
@@ -20,7 +20,34 @@ This applies to PC games that run outside Steam. Games launched through Steam
 and console games use their own achievement sources. The **Turn on achievements**
 switch must be on.
 
+![Find files in the Achievements heading menu on the game page](../assets/screenshots/achievements-game-files-menu.webp)
+
+<details>
+<summary>What the card looks like before Heronite finds a list</summary>
+
+With file reading on, an eligible game gets a small card until a list is
+available. A list from a store or an extension takes precedence over this card.
+
+![An empty Achievements card with a Find files button and the arrow beside the heading](../assets/screenshots/achievements-game-files-empty.webp)
+
+</details>
+
+### When the card is missing
+
+Click the gear below **Play**, then choose **Saves → Local achievements → Find files**.
+You can also select the game, press **Ctrl+K** and search for **Local achievements**.
+Both paths work before the first unlock. If file reading is off, you can enable
+it there. You don't need to install a backup tool. Closing the dialog returns
+you to the screen you opened it from.
+
+![Find files in Game settings under Saves](../assets/screenshots/achievements-game-files-saves.webp)
+
+<details>
+<summary>Where to turn on file reading for all eligible games</summary>
+
 ![The Game files option in Settings → Achievements](../assets/screenshots/achievements-game-files-settings.webp)
+
+</details>
 
 ### Keyboard controls
 
@@ -83,8 +110,10 @@ a removable drive or a sandbox, check that Heronite can read the chosen folder.
 It keeps the save folder, App ID, original files and other sources. The next
 refresh can restore the copy, including after playing or reopening Heronite.
 Choose **Scan now** or **Update now** in Settings to read the files immediately.
-When live notifications are enabled, Heronite also checks for changes while
-the game runs.
+Heronite also checks for changes while the game runs if you enable notifications
+or automatic captures. You can set up captures in **Settings → Achievements →
+Moments** even with notifications off. A manual scan never triggers a screenshot
+or replay.
 
 Steam can receive the App ID and requests for descriptions, icons and rarity.
 The reader does not upload save contents or folder paths to Steam. See
