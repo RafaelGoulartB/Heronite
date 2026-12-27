@@ -1,9 +1,12 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
+use heronite_mods::fluffy::{self, InstalledGroup};
+use heronite_mods::order;
 
 use super::browse::Source;
-use super::{format, Confirm, ModsDialog, Tab, View};
+use super::render_row::ModRowKind;
+use super::{format, Confirm, ModsPanel, Tab, View};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, button_sm, caption, card_box, ButtonKind};
@@ -11,7 +14,7 @@ use crate::ui::fields;
 use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
-impl ModsDialog {
+impl ModsPanel {
     pub(super) fn render_installed(&mut self, v: &View, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap(px(12.));
         for n in self.notices(v, cx) {
@@ -21,30 +24,60 @@ impl ModsDialog {
         if v.g.list.mods.is_empty() {
             return if v.jobs.is_empty() { col.child(self.empty_state(v, cx)) } else { col.child(self.overwrite_card(v, window, cx)) };
         }
-        let hint = tr!("A mod lower in the list wins a file when two have it");
+        let supported = fluffy::supported(v.g.info.steam_app_id.as_deref(), &v.g.info.title);
+        let rows = order::basic_rows(&v.g.list, supported);
+        let hint = if rows.iter().any(|row| row.split) {
+            tr!("See individual positions in Advanced Load Order.")
+        } else {
+            tr!("A mod lower in the list wins a file when two have it")
+        };
         col = col.child(
             div()
                 .flex()
-                .items_baseline()
+                .flex_wrap()
+                .items_center()
                 .justify_between()
-                .gap(px(12.))
-                .child(caption(tr!("Load order")).m_0().mt(px(4.)))
-                .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(hint)),
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(caption(tr!("Load order")).m_0())
+                        .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(hint)),
+                )
+                .when(supported, |header| {
+                    header.child(button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Advanced Load Order…")).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.menu = None;
+                            this.advanced_order = true;
+                            cx.notify();
+                        }),
+                    ))
+                }),
         );
-        col = col.child(self.mod_list(v, window, cx));
+        col = col.child(self.mod_list(v, rows, cx));
+        if v.g.list.mods.iter().any(|mod_entry| mod_entry.fluffy.is_some()) || !v.g.list.fluffy_presets.is_empty() {
+            col = col.child(self.fluffy_presets(v, cx));
+        }
         col.child(self.overwrite_card(v, window, cx))
     }
 
-    fn mod_list(&mut self, v: &View, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn mod_list(&mut self, v: &View, rows: Vec<order::BasicRow<'_>>, cx: &mut Context<Self>) -> Div {
         let needed = super::render_row::needed_by(&v.g);
         let mut card = card_box().px(px(6.)).py(px(4.));
-        let n = v.g.list.mods.len();
-        for (i, m) in v.g.list.mods.iter().enumerate() {
+        for (i, row) in rows.into_iter().enumerate() {
             if i > 0 {
                 card = card.child(div().h(px(1.)).mx(px(8.)).bg(theme::row_separator()));
             }
-            let by = needed.get(&m.id).map(Vec::as_slice).unwrap_or(&[]);
-            card = card.child(self.mod_row(v, i, n, m, by, window, cx));
+            card = match &row.group {
+                InstalledGroup::Downloads(files) if row.group.is_standalone(&v.g.list) => {
+                    let (_, m) = files[0];
+                    let by = needed.get(&m.id).map(Vec::as_slice).unwrap_or(&[]);
+                    card.child(self.mod_row(v, m, by, ModRowKind::Standalone, Some((i, row)), None, cx))
+                }
+                _ => card.child(self.group_row(v, row, i, &needed, cx)),
+            };
         }
         card
     }

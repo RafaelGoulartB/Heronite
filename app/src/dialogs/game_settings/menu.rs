@@ -62,9 +62,12 @@ impl GameSettingsDialog {
                 p.cancel_reset(cx);
                 match tab {
                     Tab::Category(s) => p.set_section(s, window, cx),
-                    Tab::Details => p.set_view(View::Section, cx),
+                    Tab::Details | Tab::Mods => p.set_view(View::Section, cx),
                 }
             });
+        }
+        if tab == Tab::Mods {
+            self.load_mods(window, cx);
         }
         self.shown(cx);
         drawer_to_top(DRAWER_ID);
@@ -83,7 +86,7 @@ impl GameSettingsDialog {
     }
 
     /// What the panel shows (a game may have no panel).
-    fn view(&self, cx: &App) -> View {
+    pub(super) fn view(&self, cx: &App) -> View {
         self.panel.as_ref().map_or(View::Section, |p| p.read(cx).view().clone())
     }
 
@@ -175,7 +178,9 @@ impl GameSettingsDialog {
         }
         let details = details_words();
         let details = matches!(&view, View::Search(q) if Self::finds(q, &details)).then_some(details);
-        let beside = play || tracking || backups || details.is_some();
+        let mods = self.offers_mods(cx)
+            && matches!(&view, View::Search(q) if Self::finds(q, &["Mods", tr!("Mods"), "Nexus", "Thunderstore", "Plugins"]));
+        let beside = play || tracking || backups || details.is_some() || mods;
         if let Some(words) = details {
             col = col.child(caption(tr!("Details"))).child(
                 card_box()
@@ -190,6 +195,12 @@ impl GameSettingsDialog {
                     .child(help_text(words[..words.len() / 2].join(", ")).flex_1().min_w_0())
                     .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
                     .on_click(cx.listener(|this, _, window, cx| this.show(Tab::Details, window, cx))),
+            );
+        }
+        if mods {
+            col = col.child(
+                nav_pill("gs-found-mods", Icon::AutoAwesome, tr!("Mods"), false)
+                    .on_click(cx.listener(|this, _, window, cx| this.show(Tab::Mods, window, cx))),
             );
         }
         // The panel says nothing of a category that is only the backups.
@@ -229,6 +240,13 @@ impl GameSettingsDialog {
                     .when(column, |d| d.child(div().flex_1()))
                     .when(changed > 0, |d| d.child(count_badge(changed)))
                     .on_click(cx.listener(move |this, _, window, cx| this.show(Tab::Category(s), window, cx)))
+                    .into_any_element(),
+            );
+        }
+        if self.offers_mods(cx) {
+            items.push(
+                nav_pill("gs-nav-mods", Icon::AutoAwesome, tr!("Mods"), on == Some(Tab::Mods))
+                    .on_click(cx.listener(|this, _, window, cx| this.show(Tab::Mods, window, cx)))
                     .into_any_element(),
             );
         }

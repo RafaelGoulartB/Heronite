@@ -326,20 +326,42 @@ pub fn drawer(
     footer: Option<AnyElement>,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    drawer_with_menu(props, header, None, None, body, footer, on_close)
+    let content = DrawerContent { body, header: None, footer: None };
+    drawer_with_menu(props, header, None, None, content, footer, on_close)
 }
 
-/// [`drawer`] with `menu` in a column on the left of its body, which scrolls on its own, and
+/// The scrollable content and optional fixed controls beside the drawer menu.
+pub struct DrawerContent {
+    pub body: AnyElement,
+    pub header: Option<AnyElement>,
+    pub footer: Option<AnyElement>,
+}
+
+fn drawer_footer(footer: AnyElement) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .px(px(20.))
+        .py(px(14.))
+        .border_t_1()
+        .border_color(theme::row_separator())
+        .child(footer)
+}
+
+/// [`drawer`] with `menu` in a column on the left of its content, which scrolls on its own, and
 /// `edge` over its left border (what drags its width).
 pub fn drawer_with_menu(
     props: DrawerProps,
     header: AnyElement,
     menu: Option<AnyElement>,
     edge: Option<AnyElement>,
-    body: AnyElement,
+    content: DrawerContent,
     footer: Option<AnyElement>,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let DrawerContent { body, header: content_header, footer: content_footer } = content;
     let on_close = std::rc::Rc::new(on_close);
     let scroll = drawer_scroll(&props.id);
     let content = div()
@@ -368,28 +390,25 @@ pub fn drawer_with_menu(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().flex_none().border_b_1().border_color(theme::row_separator()).child(header));
     // One drawer is open at a time: one id for its scrollbar.
-    let body =
-        |area: Div| crate::ui::with_scrollbar(area.flex_1().child(content), "drawer-scrollbar", &scroll, 4., crate::ui::SHEET_BAR_INSET);
-    panel = match menu {
-        Some(menu) => {
-            let body = body(div().flex().flex_col().min_w_0().h_full());
-            panel.child(div().flex().flex_1().min_h_0().child(menu).child(body))
-        }
-        None => panel.child(body(div().flex().flex_col().min_h_0())),
-    };
+    let scroll_area = crate::ui::with_scrollbar(
+        div().flex().flex_col().flex_1().min_h_0().child(content),
+        "drawer-scrollbar",
+        &scroll,
+        4.,
+        crate::ui::SHEET_BAR_INSET,
+    );
+    let body = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .children(content_header.map(|header| div().flex_none().border_b_1().border_color(theme::row_separator()).child(header)))
+        .child(scroll_area)
+        .children(content_footer.map(drawer_footer));
+    panel = panel.child(div().flex().flex_1().min_h_0().children(menu).child(body));
     if let Some(footer) = footer {
-        panel = panel.child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_between()
-                .px(px(20.))
-                .py(px(14.))
-                .border_t_1()
-                .border_color(theme::row_separator())
-                .child(footer),
-        );
+        panel = panel.child(drawer_footer(footer));
     }
     panel = panel.children(edge);
     let backdrop_close = on_close.clone();

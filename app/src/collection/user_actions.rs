@@ -7,7 +7,7 @@ use heronite_i18n::tr;
 
 use super::context_menu::{item, place_flyout};
 use super::CollectionView;
-use crate::dialogs::game_settings::{GameSettingsDialog, Tab};
+use crate::dialogs::game_settings::Tab;
 use crate::dialogs::play_choice::{Choice, PlayChoiceDialog};
 use crate::icons::Icon;
 use crate::theme;
@@ -133,7 +133,7 @@ impl CollectionView {
         self.facts.launch_menu_open = false;
         self.context_menu = None;
         let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.game_for(key)) else { return };
-        let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, Tab::START, window, cx));
+        let view = self.new_game_settings(ctx, game, Tab::START, window, cx);
         self.open_dialog(view, cx);
     }
 

@@ -117,9 +117,6 @@ pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool 
     if let Ok(d) = view.clone().downcast::<batch_edit::BatchEditDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
-    if let Ok(d) = view.clone().downcast::<mods::ModsDialog>() {
-        return d.update(cx, |d, cx| d.on_escape(cx));
-    }
     if let Ok(d) = view.clone().downcast::<mod_installer::ModInstallerDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));
     }

@@ -111,15 +111,26 @@ pub fn rename_mod(list: &mut ModList, id: &str, name: &str) {
 /// Removes the mod: its folder, its archive in `downloads/` when no other mod
 /// uses it, and its entry; saves the list.
 pub fn remove_mod(dirs: &GameDirs, list: &mut ModList, id: &str) -> io::Result<()> {
-    let Some(at) = list.mods.iter().position(|m| m.id == id) else { return Ok(()) };
+    if delete_mod(dirs, list, id)? {
+        save(dirs, list)?;
+    }
+    Ok(())
+}
+
+/// Deletes one download and updates the caller's list. The caller saves the
+/// list after any other downloads in the same operation have been processed.
+pub fn delete_mod(dirs: &GameDirs, list: &mut ModList, id: &str) -> io::Result<bool> {
+    let Some(at) = list.mods.iter().position(|m| m.id == id) else { return Ok(false) };
     remove_any(&dirs.mod_dir(id))?;
     let entry = list.mods.remove(at);
+    list.layer_order.retain(|layer| layer.mod_id != id);
+    list.hidden_fluffy_archives.remove(id);
     if let Some(archive) = entry.archive.as_deref().filter(|a| is_plain_name(a)) {
         if !list.mods.iter().any(|m| m.archive.as_deref() == Some(archive)) {
             let _ = remove_any(&dirs.downloads().join(archive));
         }
     }
-    save(dirs, list)
+    Ok(true)
 }
 
 fn is_plain_name(name: &str) -> bool {

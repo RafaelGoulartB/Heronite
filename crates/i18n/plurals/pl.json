@@ -479,6 +479,14 @@
       "Usunąć kategorię „{name}”? Gry z tej kategorii pozostaną w Twojej bibliotece (liczba: {n})."
     ]
   },
+  "Remove {name} and its {n} download?": {
+    "Remove {name} and its {n} downloads?": [
+      "Usunąć {name} i {n} powiązany plik?",
+      "Usunąć {name} i {n} powiązane pliki?",
+      "Usunąć {name} i {n} powiązanych plików?",
+      "Usunąć {name} i {n} powiązanego pliku?"
+    ]
+  },
   "Remove {n} Steam game from the Collection?": {
     "Remove {n} Steam games from the Collection?": [
       "Usunąć {n} grę Steam z kolekcji?",
@@ -1029,6 +1037,14 @@
       "Ukończono: {n}",
       "Ukończono: {n}",
       "Ukończono: {n}"
+    ]
+  },
+  "{n} download": {
+    "{n} downloads": [
+      "{n} pobranie",
+      "{n} pobrania",
+      "{n} pobrań",
+      "{n} pobrania"
     ]
   },
   "{n} effect": {

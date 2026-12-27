@@ -2,6 +2,8 @@
 //! switches, where each came from and the game's links to Nexus Mods and
 //! Thunderstore.
 
+use std::collections::{BTreeSet, HashSet};
+
 use serde::{Deserialize, Serialize};
 
 pub const FORMAT: u32 = 1;
@@ -17,12 +19,23 @@ pub struct ModList {
     pub title: String,
     /// "Play with mods": false = the game starts vanilla, mods stay installed.
     pub active: bool,
-    /// Load order: later entries win a file over earlier ones.
+    /// Installed downloads, in their default load order.
     pub mods: Vec<ModEntry>,
+    /// Explicit layer order, including disabled options. Empty uses the
+    /// original download order and each archive's saved option priorities.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer_order: Vec<crate::order::LayerId>,
     pub links: GameLinks,
     /// Plugins (`.esp` / `.esm` / `.esl`, lower case) the user turned off;
     /// every other plugin of an enabled mod is active.
     pub disabled_plugins: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fluffy_presets: Vec<crate::fluffy::Preset>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub paused_groups: BTreeSet<String>,
+    /// Archive IDs hidden in the Configure option list.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_fluffy_archives: BTreeSet<String>,
 }
 
 impl ModList {
@@ -40,11 +53,112 @@ impl ModList {
 
     /// The enabled mods in load order (lowest priority first).
     pub fn enabled(&self) -> impl Iterator<Item = &ModEntry> {
-        self.mods.iter().filter(|m| m.enabled)
+        let mut seen = HashSet::new();
+        crate::fluffy::enabled_layers(self).into_iter().map(|layer| layer.entry).filter(move |entry| seen.insert(&entry.id))
     }
 
     pub fn applies(&self) -> bool {
-        self.active && self.mods.iter().any(|m| m.enabled)
+        self.active && !crate::fluffy::enabled_layers(self).is_empty()
+    }
+
+    /// Display related downloads together without moving their overlay layers.
+    pub(crate) fn group_downloads<'a>(
+        downloads: impl IntoIterator<Item = (usize, &'a ModEntry)>,
+        group_downloads: bool,
+    ) -> Vec<Vec<(usize, &'a ModEntry)>> {
+        let mut groups = Vec::<Vec<_>>::new();
+        let mut projects = std::collections::HashMap::new();
+        for (index, entry) in downloads {
+            if group_downloads {
+                if let Some(project) = entry.source.nexus_project() {
+                    let group = *projects.entry(project).or_insert_with(|| {
+                        groups.push(Vec::new());
+                        groups.len() - 1
+                    });
+                    groups[group].push((index, entry));
+                    continue;
+                }
+            }
+            groups.push(vec![(index, entry)]);
+        }
+        groups
+    }
+
+    /// Installs a replacement in the old position and preserves current
+    /// switches, including choices edited while the new files were staged.
+    pub fn put_installed(&mut self, mut entry: ModEntry, replace: Option<&str>) {
+        let index =
+            replace.and_then(|id| self.mods.iter().position(|m| m.id == id)).or_else(|| self.mods.iter().position(|m| m.id == entry.id));
+        let Some(index) = index else {
+            if !self.layer_order.is_empty() {
+                self.layer_order.extend(crate::fluffy::layers(&entry).map(|layer| layer.id()));
+            }
+            self.mods.push(entry);
+            return;
+        };
+        crate::fluffy::migrate_pauses(self, index, &entry);
+        let old = &self.mods[index];
+        if (old.id != entry.id || entry.fluffy.is_none()) && self.hidden_fluffy_archives.remove(&old.id) && entry.fluffy.is_some() {
+            self.hidden_fluffy_archives.insert(entry.id.clone());
+        }
+        entry.enabled = old.enabled;
+        for part in entry.fluffy.iter_mut().flatten() {
+            if let Some(previous) = old.fluffy.iter().flatten().find(|p| p.key == part.key) {
+                part.enabled = !part.dummy && previous.enabled;
+                part.priority = previous.priority;
+            }
+        }
+        let legacy_part = if old.fluffy.is_none() {
+            let mut selectable = entry.fluffy.iter_mut().flatten().filter(|part| !part.dummy);
+            match (selectable.next(), selectable.next()) {
+                (Some(part), None) => {
+                    part.enabled = old.enabled;
+                    Some(part.key.clone())
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let became_plain = old.fluffy.is_some() && entry.fluffy.is_none();
+        if old.id != entry.id || legacy_part.is_some() || became_plain {
+            for layer in self.layer_order.iter_mut().filter(|layer| layer.mod_id == old.id) {
+                layer.mod_id.clone_from(&entry.id);
+                if layer.option.is_none() {
+                    layer.option.clone_from(&legacy_part);
+                }
+            }
+            if became_plain {
+                let mut plain_slot = true;
+                self.layer_order.retain_mut(|layer| {
+                    if layer.mod_id != entry.id {
+                        return true;
+                    }
+                    layer.option = None;
+                    std::mem::take(&mut plain_slot)
+                });
+            }
+        }
+        if old.id != entry.id || legacy_part.is_some() {
+            for preset in &mut self.fluffy_presets {
+                if let Some(mut selection) = preset.mods.remove(&old.id) {
+                    if let Some(key) = legacy_part.as_ref().filter(|_| selection.enabled) {
+                        selection.parts = vec![key.clone()];
+                    }
+                    preset.mods.insert(entry.id.clone(), selection);
+                }
+            }
+        }
+        self.mods[index] = entry;
+        if !self.layer_order.is_empty() {
+            self.layer_order = crate::order::installed_ids(self);
+        }
+    }
+
+    pub fn remove_entries(&mut self, ids: &[String]) {
+        self.mods.retain(|entry| !ids.contains(&entry.id));
+        self.layer_order.retain(|layer| !ids.contains(&layer.mod_id));
+        self.hidden_fluffy_archives.retain(|id| !ids.contains(id));
     }
 }
 
@@ -80,6 +194,9 @@ pub struct ModEntry {
     pub size: u64,
     /// Archive kept in `downloads/` (file name), for reinstalling.
     pub archive: Option<String>,
+    /// Display name of this particular download on the mod page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_title: Option<String>,
     /// Choices made in the FOMOD wizard, to preselect them on reinstall.
     pub fomod: Option<FomodChoices>,
     /// Newer version seen online (Nexus files, Thunderstore latest).
@@ -91,6 +208,27 @@ pub struct ModEntry {
     /// Proxy DLLs at the game folder's root that need `WINEDLLOVERRIDES`
     /// (`winhttp`, `version`, `dinput8`, …), lower case without `.dll`.
     pub dll_overrides: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fluffy: Option<Vec<crate::fluffy::Part>>,
+}
+
+impl ModEntry {
+    pub fn download_name(&self) -> &str {
+        if let Some(title) = self.file_title.as_deref().filter(|title| !title.is_empty() && *title != self.name) {
+            return title;
+        }
+        if let Some([part]) = self.fluffy.as_deref() {
+            return &part.name;
+        }
+        let Some(archive) = &self.archive else { return &self.name };
+        let stem = std::path::Path::new(archive).file_stem().and_then(|stem| stem.to_str()).unwrap_or(archive);
+        if let ModSource::Nexus { mod_id, .. } = &self.source {
+            if let Some((title, _)) = stem.rsplit_once(&format!("-{mod_id}-")) {
+                return title;
+            }
+        }
+        stem
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +250,13 @@ pub enum ModSource {
 }
 
 impl ModSource {
+    pub fn nexus_project(&self) -> Option<(String, u64)> {
+        match self {
+            Self::Nexus { domain, mod_id, .. } => Some((domain.to_ascii_lowercase(), *mod_id)),
+            _ => None,
+        }
+    }
+
     pub fn page_url(&self) -> Option<String> {
         match self {
             ModSource::File => None,
@@ -177,5 +322,34 @@ impl Progress {
     /// 0.0..=1.0, `None` while the total is unknown.
     pub fn fraction(self) -> Option<f32> {
         (self.total > 0).then(|| (self.done as f64 / self.total as f64).clamp(0.0, 1.0) as f32)
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+
+    #[test]
+    fn repeated_nexus_downloads_group_without_renaming_or_reordering_layers() {
+        let nexus = |id: &str, domain: &str, mod_id, file_id| ModEntry {
+            id: id.into(),
+            name: "Shared title".into(),
+            source: ModSource::Nexus { domain: domain.into(), mod_id, file_id },
+            enabled: true,
+            ..Default::default()
+        };
+        let mut list = ModList::new("g", "Rise");
+        list.mods = vec![
+            nexus("base", "monsterhunterrise", 5, 10),
+            nexus("unrelated", "monsterhunterrise", 9, 10),
+            ModEntry { archive: Some("Color option-5-1-0-123456.zip".into()), ..nexus("option", "MonsterHunterRise", 5, 11) },
+            nexus("different-domain", "anothergame", 5, 11),
+        ];
+        let groups = ModList::group_downloads(list.mods.iter().enumerate(), true);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].iter().map(|(position, m)| (*position, m.id.as_str())).collect::<Vec<_>>(), [(0, "base"), (2, "option")]);
+        assert_eq!(groups[0][1].1.download_name(), "Color option");
+        assert_eq!(ModList::group_downloads(list.mods.iter().enumerate(), false).len(), 4);
+        assert_eq!(list.enabled().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["base", "unrelated", "option", "different-domain"]);
     }
 }

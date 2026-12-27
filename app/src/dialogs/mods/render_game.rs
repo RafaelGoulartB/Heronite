@@ -2,12 +2,12 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
-use super::{format, Confirm, ModsDialog, View};
+use super::{format, Confirm, ModsPanel, View};
 use crate::theme;
 use crate::ui::controls::{button, button_sm, caption, ButtonKind};
 use crate::ui::fields::{input_box, labeled, panel};
 
-impl ModsDialog {
+impl ModsPanel {
     pub(super) fn render_game(&mut self, v: &View, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let note = |text: SharedString| div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_dim()).child(text);
         let found = |name: &Option<String>, linked: bool| match (name, linked) {

@@ -4,7 +4,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_mods::{links, GameLinks};
 
-use super::ModsDialog;
+use super::ModsPanel;
 use crate::ui::fields;
 
 pub(super) struct LinksForm {
@@ -20,8 +20,8 @@ pub(super) struct LinksForm {
 }
 
 impl LinksForm {
-    pub fn new(window: &mut Window, cx: &mut Context<ModsDialog>) -> Self {
-        let make = |placeholder: &str, window: &mut Window, cx: &mut Context<ModsDialog>| {
+    pub fn new(window: &mut Window, cx: &mut Context<ModsPanel>) -> Self {
+        let make = |placeholder: &str, window: &mut Window, cx: &mut Context<ModsPanel>| {
             let input = fields::new_input(window, cx, "", placeholder);
             fields::on_commit(&input, window, cx, |this, _, _, cx| this.commit_links(cx));
             input
@@ -42,7 +42,7 @@ fn opt(s: String) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-impl ModsDialog {
+impl ModsPanel {
     /// Puts the loaded list's links in the fields, once.
     pub(super) fn sync_links_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.links.synced {

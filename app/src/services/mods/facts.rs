@@ -52,12 +52,13 @@ fn wine_prefix(paths: &DataPaths, game: &CollectionGame) -> Option<PathBuf> {
 }
 
 fn is_native(game: &CollectionGame, through_steam: bool, dir: Option<&Path>, prefix: Option<&Path>) -> bool {
+    if through_steam {
+        // The imported platform describes the Steam client, so use the game
+        // files and Proton prefix for a Steam launch.
+        return prefix.is_none_or(|p| !p.is_dir()) && dir.is_some_and(|d| !has_windows_files(d));
+    }
     if game.game.is_linux_native == Some(true) {
         return true;
-    }
-    if through_steam {
-        // A Windows game Steam never ran has no prefix either: tell by the files.
-        return prefix.is_none_or(|p| !p.is_dir()) && dir.is_some_and(|d| !has_windows_files(d));
     }
     let exe = game.game.install.executable.as_deref().unwrap_or_default();
     effective_platform(&game.game, game.meta.as_deref(), exe, &SystemProbe) == Platform::Linux

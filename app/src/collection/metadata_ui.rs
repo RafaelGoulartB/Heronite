@@ -8,7 +8,7 @@ use heronite_metadata::{BulkArgs, BulkItem, BulkProgress, JobKind, JobTally, Upd
 use super::{CollectionView, ToastAction};
 use crate::dialogs::covers::CoversDialog;
 use crate::dialogs::extensions::{ExtensionsDialog, SourcesRequest};
-use crate::dialogs::game_settings::{GameSettingsDialog, Tab as GameTab};
+use crate::dialogs::game_settings::Tab as GameTab;
 use crate::dialogs::metadata::MetadataDialog;
 use crate::dialogs::metadata_update::hub::{hub, HubEvent, HubGlobal, MetadataHub};
 use crate::dialogs::metadata_update::{words, MetadataUpdate, UpdateGames};
@@ -168,7 +168,7 @@ impl CollectionView {
         let Some(key) = self.selected.clone() else { return };
         // The settings of the copy Play starts (the installed one of a card of copies).
         let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.acting_copy(&key)) else { return };
-        let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, tab, window, cx));
+        let view = self.new_game_settings(ctx, game, tab, window, cx);
         self.open_dialog(view, cx);
     }
 
@@ -252,7 +252,7 @@ impl CollectionView {
                 let kind = w.strip_prefix("webimage:").and_then(heronite_metadata::ArtKind::from_field);
                 let Some(key) = self.selected.clone() else { return };
                 let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.game_for(&key)) else { return };
-                let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, GameTab::Details, window, cx));
+                let view = self.new_game_settings(ctx, game, GameTab::Details, window, cx);
                 view.update(cx, |v, cx| v.debug_open_web(kind, window, cx));
                 self.open_dialog(view, cx);
             }

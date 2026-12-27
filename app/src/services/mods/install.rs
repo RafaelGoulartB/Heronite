@@ -7,7 +7,7 @@ use heronite_mods::fomod::{self, FileState, Wizard};
 use heronite_mods::games::{self, Profile};
 use heronite_mods::install::{self, InstallCtx, Plan, Source};
 use heronite_mods::nexus::{self, NxmLink};
-use heronite_mods::{download, thunderstore, FomodChoices, ModEntry, ModSource};
+use heronite_mods::{download, fluffy, thunderstore, FomodChoices, ModEntry, ModSource};
 
 use super::facts;
 use super::jobs::{Answer, JobEnv, Msg, Outcome};
@@ -45,6 +45,9 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     env.stage(JobStage::Extracting);
     let dirs = env.root.game(&env.key);
     let mut list = env.shared.ensure_loaded(&env.root, &env.key, &env.game.title);
+    if replace.as_deref().is_some_and(|id| list.get(id).is_none()) {
+        return Err(tr!("{name} was removed before the reinstall could start", name = entry.name.clone()));
+    }
     let found = facts::resolve(&env.paths, &env.game);
     let game_dir = found.dir.clone().ok_or_else(|| no_game_folder(&env.game.title))?;
     let known = games::find(env.game.steam_app_id.as_deref(), &env.game.title);
@@ -52,6 +55,11 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     // The same file again is a reinstall, not a second copy.
     if replace.is_none() && !entry.id.is_empty() && list.get(&entry.id).is_some() {
         replace = Some(entry.id.clone());
+    }
+    if replace.is_none() && matches!(entry.source, ModSource::File) && fluffy::supported(env.game.steam_app_id.as_deref(), &env.game.title)
+    {
+        replace =
+            list.mods.iter().find(|m| m.fluffy.is_some() && m.source == entry.source && m.archive == entry.archive).map(|m| m.id.clone());
     }
     // A mod that takes the place of another deletes the old one's files.
     if replace.is_some() {
@@ -62,7 +70,11 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
 
     let plan = match staged.fomod.as_deref() {
         Some(root) => {
-            let mod_dirs = list.enabled().filter(|m| replace.as_deref() != Some(m.id.as_str())).map(|m| dirs.mod_dir(&m.id)).collect();
+            let mod_dirs = fluffy::enabled_layers(&list)
+                .iter()
+                .filter(|layer| replace.as_deref() != Some(layer.entry.id.as_str()))
+                .map(|layer| layer.path(&dirs))
+                .collect();
             let state = file_state(found.dir.clone(), profile.mod_root.clone(), mod_dirs);
             ask_installer(env, root, &mut entry, state, previous.as_ref())?
         }
@@ -75,8 +87,20 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
                     ),
                     false,
                 );
+                Plan::Auto
+            } else if fluffy::supported(env.game.steam_app_id.as_deref(), &env.game.title)
+                && !matches!(entry.source, ModSource::Thunderstore { .. })
+            {
+                let parts = fluffy::discover(&staged.root, &entry.name)
+                    .map_err(|error| tr!("Could not read the Fluffy package: {error}", error = error))?;
+                if parts.is_empty() {
+                    Plan::Auto
+                } else {
+                    Plan::Fluffy(parts)
+                }
+            } else {
+                Plan::Auto
             }
-            Plan::Auto
         }
     };
 
@@ -91,7 +115,7 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     let built = list.get(&id).cloned().ok_or_else(|| tr!("The mod was not added to the list").to_string())?;
     env.shared.merge(built.clone(), replace.as_deref());
     env.shared.save(&dirs).map_err(|e| tr!("Could not save the list of mods: {error}", error = e))?;
-    let misplaced = install::looks_misplaced(&dirs.mod_dir(&id), &game_dir, &profile);
+    let misplaced = install::entry_looks_misplaced(&built, &dirs, &game_dir, &profile);
     env.send(Msg::Checked { game_key: env.key.clone(), mod_id: id, misplaced });
     env.send(Msg::ListChanged { game_key: env.key.clone() });
     Ok(Built { entry: built, misplaced })
@@ -213,6 +237,7 @@ fn install_nexus(env: &JobEnv, req: NexusRequest) -> Result<Outcome, String> {
     let entry = ModEntry {
         id: format!("nexus-{}-{file_id}", req.mod_id),
         name: if page.name.is_empty() { file.name.clone() } else { page.name.clone() },
+        file_title: (!file.name.is_empty()).then(|| file.name.clone()),
         version: file.version.clone().or(page.version.clone()),
         author: page.author.clone(),
         summary: page.summary.clone(),
@@ -382,8 +407,16 @@ impl ModsService {
     }
 
     pub(super) fn start_reinstall(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
-        let (key, id) = (game_key.to_string(), mod_id.to_string());
-        self.unless_mounted(game_key, cx, move |s, cx| s.reinstall_now(&key, &id, cx));
+        self.reinstall_downloads(game_key, vec![mod_id.to_string()], cx);
+    }
+
+    pub(crate) fn reinstall_downloads(&mut self, game_key: &str, ids: Vec<String>, cx: &mut Context<Self>) {
+        let key = game_key.to_string();
+        self.unless_mounted(game_key, cx, move |s, cx| {
+            for id in ids {
+                s.reinstall_now(&key, &id, cx);
+            }
+        });
     }
 
     fn reinstall_now(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {

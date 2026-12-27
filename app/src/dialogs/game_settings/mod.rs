@@ -7,6 +7,7 @@ mod details;
 mod images;
 mod launch;
 mod menu;
+mod mods;
 mod own_play;
 mod sessions;
 mod tracking;
@@ -30,6 +31,7 @@ use super::covers::CoversDialog;
 use super::custom_fields::CustomFieldsDialog;
 use super::metadata::MetadataDialog;
 use super::metadata_wizard::hub;
+use super::mods::{ModsPanel, ModsPanelEvent};
 use super::save_backups::{self, SaveBackupsView};
 use super::screenshot_art::ScreenshotArtDialog;
 use super::settings_panel::{GameFacts, PanelEvent, Section, SettingsPanel, Target, View};
@@ -38,7 +40,7 @@ use super::{DialogCtx, DialogEvent};
 use crate::console::motion::{Axis as GlideAxis, Glide};
 use crate::theme;
 use crate::ui::controls::{action_button, button, close_button, error_box, ButtonKind};
-use crate::ui::dialog::{drawer_bar, drawer_header, drawer_to_top, drawer_with_menu, DrawerProps};
+use crate::ui::dialog::{drawer_bar, drawer_header, drawer_to_top, drawer_with_menu, DrawerContent, DrawerProps};
 use actions::ActionsState;
 use details::{custom_values, form_from, Details, Form};
 use launch::LaunchState;
@@ -50,6 +52,7 @@ use tracking::TrackingState;
 pub enum Tab {
     Details,
     Category(Section),
+    Mods,
 }
 
 impl Tab {
@@ -57,7 +60,7 @@ impl Tab {
 
     fn category(self) -> Option<Section> {
         match self {
-            Tab::Details => None,
+            Tab::Details | Tab::Mods => None,
             Tab::Category(s) => Some(s),
         }
     }
@@ -125,6 +128,8 @@ pub struct GameSettingsDialog {
     search_stale: bool,
     panel: Option<Entity<SettingsPanel>>,
     backups: Option<Entity<SaveBackupsView>>,
+    mods: Option<Entity<ModsPanel>>,
+    running: bool,
     /// Console mode: the stop of the column (`None`: the one of `tab`), and
     /// whether the rows beside it have the focus.
     console_nav: Option<console::Stop>,
@@ -137,6 +142,7 @@ pub struct GameSettingsDialog {
 }
 
 impl EventEmitter<DialogEvent> for GameSettingsDialog {}
+impl EventEmitter<ModsPanelEvent> for GameSettingsDialog {}
 
 impl GameSettingsDialog {
     fn cancel_reset_question(&mut self, cx: &mut Context<Self>) -> bool {
@@ -168,11 +174,14 @@ impl GameSettingsDialog {
             drawer_to_top(DRAWER_ID);
             return true;
         }
+        if self.showing_mods(cx) && self.mods.as_ref().is_some_and(|mods| mods.update(cx, |mods, cx| mods.on_escape(cx))) {
+            return true;
+        }
         self.close(cx);
         true
     }
 
-    pub fn new(ctx: DialogCtx, game: Game, tab: Tab, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(ctx: DialogCtx, game: Game, tab: Tab, running: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let service = hub(cx).read(cx).service.clone();
         let images = cx.new(|cx| DialogImages::new(&ctx, cx));
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
@@ -250,6 +259,8 @@ impl GameSettingsDialog {
             tracking,
             panel,
             backups,
+            mods: None,
+            running,
             game,
             ctx,
             console_nav: None,
@@ -266,6 +277,13 @@ impl GameSettingsDialog {
         if let Some(s) = this.tab.category().filter(|s| !this.categories(cx).contains(s)) {
             log::debug!("no {s:?} settings for this game");
             this.tab = Tab::START;
+        }
+        if this.tab == Tab::Mods {
+            if super::mods::supported_for(&this.game) {
+                this.load_mods(window, cx);
+            } else {
+                this.tab = Tab::START;
+            }
         }
         this.shown(cx);
         this.debug_view(window, cx);
@@ -360,14 +378,24 @@ impl Render for GameSettingsDialog {
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
         }
         let width = self.drawer_width(window);
-        // Too narrow for a column: the menu goes above the settings.
         let column = width >= MENU_MIN_W;
-        self.content_w = if column { width - menu::W } else { width };
+        let column_content_w = width - menu::W;
+        self.content_w = if column { column_content_w } else { width };
+        let mods = self
+            .mods
+            .as_ref()
+            .filter(|_| self.showing_mods(cx))
+            .map(|mods| mods.update(cx, |mods, cx| mods.render_parts(self.content_w, column_content_w, window, cx)));
+        let (mods_header, mods_body, mods_footer, mods_overlay) =
+            mods.map_or((None, None, None, None), |parts| (parts.header, Some(parts.body), parts.footer, parts.overlay));
+        let showing_mods = mods_body.is_some();
         let details = self.shows_details(cx);
-        let content = if details {
-            div().flex().flex_col().gap(px(6.)).child(self.images_tab(cx)).child(self.details_tab(cx))
-        } else {
-            self.category_content(cx)
+        let content = match mods_body {
+            Some(body) => body,
+            None if details => {
+                div().flex().flex_col().gap(px(6.)).child(self.images_tab(cx)).child(self.details_tab(cx)).into_any_element()
+            }
+            None => self.category_content(cx).into_any_element(),
         };
         let mut body = div().flex().flex_col().gap(px(10.)).child(content);
         if !self.error.is_empty() {
@@ -414,7 +442,8 @@ impl Render for GameSettingsDialog {
             }
             right = right.child(button("gs-close", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.close(cx))));
         }
-        let footer = div().flex().w_full().items_center().justify_between().child(left).child(right);
+        let footer =
+            (!showing_mods).then(|| div().flex().w_full().items_center().justify_between().child(left).child(right).into_any_element());
 
         let entity = cx.entity().downgrade();
         let header_close = {
@@ -426,13 +455,14 @@ impl Render for GameSettingsDialog {
         let menu = self.menu(column, cx);
         let (side, above) = if column { (Some(menu), None) } else { (None, Some(menu)) };
         let header = div().flex().flex_col().child(self.header(header_close, cx)).children(above.map(drawer_bar));
+        let content = DrawerContent { body: body.into_any_element(), header: mods_header, footer: mods_footer };
         let main = drawer_with_menu(
             DrawerProps { id: DRAWER_ID.into(), width },
             header.into_any_element(),
             side,
             Some(self.width_handle(cx)),
-            body.into_any_element(),
-            Some(footer.into_any_element()),
+            content,
+            footer,
             move |_, cx| {
                 entity.update(cx, |this, cx| this.close(cx)).ok();
             },
@@ -445,7 +475,7 @@ impl Render for GameSettingsDialog {
             Some(Nested::CustomFields(v, _)) => Some(v.clone().into()),
             None => None,
         };
-        div().absolute().inset_0().child(main).children(nested).into_any_element()
+        div().absolute().inset_0().child(main).children(mods_overlay).children(nested).into_any_element()
     }
 }
 

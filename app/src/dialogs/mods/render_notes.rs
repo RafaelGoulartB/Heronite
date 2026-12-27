@@ -4,7 +4,7 @@ use heronite_i18n::tr;
 use heronite_mods::support::Level;
 
 use super::render_jobs::{tinted, Tone};
-use super::{ModsDialog, View};
+use super::{ModsPanel, View};
 use crate::icons::Icon;
 use crate::services::mods::{LoaderCard, LoaderStart};
 use crate::theme;
@@ -23,7 +23,7 @@ fn words(title: Option<SharedString>, text: impl Into<SharedString>) -> Div {
 
 const BAN_RISK: [&str; 2] = ["eldenring", "darksouls3"];
 
-impl ModsDialog {
+impl ModsPanel {
     /// What to expect of mods for this game: short, one card each.
     pub(super) fn limit_notices(&self, v: &View) -> Vec<AnyElement> {
         let info = &v.g.info;

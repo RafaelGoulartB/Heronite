@@ -21,10 +21,13 @@ impl ModsProbe {
             return Self { game_dir: None, layers: Vec::new() };
         }
         let list = store::load(&dirs);
-        if !list.applies() {
+        if !list.active {
             return Self { game_dir: None, layers: Vec::new() };
         }
-        let layers = list.enabled().map(|m| dirs.mod_dir(&m.id)).collect();
+        let layers: Vec<_> = heronite_mods::fluffy::enabled_layers(&list).iter().map(|layer| layer.path(&dirs)).collect();
+        if layers.is_empty() {
+            return Self { game_dir: None, layers };
+        }
         Self { game_dir: facts::resolve(paths, game).dir, layers }
     }
 

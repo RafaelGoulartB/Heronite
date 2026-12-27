@@ -14,7 +14,10 @@ pub(super) fn wanted(list: &ModList) -> Vec<String> {
     if !list.active || cfg!(windows) {
         return Vec::new();
     }
-    let mut dlls: Vec<String> = list.enabled().flat_map(|m| m.dll_overrides.iter().map(|d| d.to_lowercase())).collect();
+    let mut dlls: Vec<String> = heronite_mods::fluffy::enabled_layers(list)
+        .iter()
+        .flat_map(|layer| layer.dll_overrides().iter().map(|d| d.to_lowercase()))
+        .collect();
     dlls.sort();
     dlls.dedup();
     dlls
@@ -65,7 +68,16 @@ fn missing(line: &str, wanted: &[String]) -> Vec<String> {
         .split(';')
         .filter_map(|entry| entry.split_once('='))
         .filter(|(_, mode)| mode.trim_start().starts_with('n'))
-        .flat_map(|(modules, _)| modules.split(',').map(|m| m.trim().to_lowercase()))
+        .flat_map(|(modules, _)| {
+            modules.split(',').map(|m| {
+                let name = m.trim().to_ascii_lowercase();
+                if let Some(stem) = name.strip_suffix(".dll") {
+                    stem.to_string()
+                } else {
+                    name
+                }
+            })
+        })
         .collect();
     wanted.iter().filter(|d| !native.contains(d)).cloned().collect()
 }
@@ -169,6 +181,7 @@ mod tests {
         assert_eq!(missing("", &want), want);
         assert_eq!(missing("WINEDLLOVERRIDES=\"winhttp=n,b\" %command%", &want), dlls(&["version"]));
         assert_eq!(missing("WINEDLLOVERRIDES=\"winhttp,version=n,b\" %command%", &want), Vec::<String>::new());
+        assert_eq!(missing("WINEDLLOVERRIDES=\"winhttp.dll,VERSION.DLL=n,b\" %command%", &want), Vec::<String>::new());
         assert_eq!(missing("WINEDLLOVERRIDES=\"winhttp=b\" %command%", &want), want);
         assert_eq!(value_to_add("", &want).as_deref(), Some("winhttp=n,b;version=n,b"));
         assert_eq!(value_to_add("WINEDLLOVERRIDES=\"winhttp,version=n,b\" %command%", &want), None);

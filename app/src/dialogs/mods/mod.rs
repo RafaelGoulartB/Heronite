@@ -5,11 +5,14 @@ mod fixture;
 mod format;
 mod game_tab;
 mod render_browse;
+mod render_conflicts;
+mod render_fluffy;
 mod render_game;
 mod render_jobs;
 mod render_list;
 mod render_menu;
 mod render_notes;
+mod render_order;
 mod render_plugins;
 mod render_row;
 mod render_support;
@@ -27,14 +30,21 @@ use heronite_i18n::tr;
 use heronite_mods::nexus::StoredAccount;
 
 use super::art_images::DialogImages;
-use super::{DialogCtx, DialogEvent};
+use super::DialogCtx;
 use crate::icons::Icon;
 use crate::services::mods::{self, GameMods, HandlerState, Job, ModsService};
 use crate::theme;
-use crate::ui::controls::{close_button, icon_tabs, toggle};
-use crate::ui::dialog::{drawer, drawer_bar, drawer_header, drawer_icon, DrawerProps};
+use crate::ui::controls::{icon_tabs, toggle};
+use crate::ui::dialog::drawer_bar;
 
-const DRAWER_W: f32 = 720.;
+pub fn supported_for(game: &CollectionGame) -> bool {
+    mods::available() && game.launch_kind.as_deref() != Some("emulator") && !crate::console::active()
+}
+
+/// Offer the section for an installed game or one whose mods are still stored.
+pub fn can_manage(game: &CollectionGame, cx: &App) -> bool {
+    supported_for(game) && (game.installed || mods::started(cx).is_some_and(|s| s.read(cx).counts(&game.key).is_some()))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -76,7 +86,7 @@ impl Tab {
 
 /// What the manager asks the Collection to do besides closing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ModsDialogEvent {
+pub enum ModsPanelEvent {
     OpenSettings,
     OpenInstaller,
 }
@@ -102,6 +112,7 @@ impl View {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Confirm {
     Remove(String),
+    RemoveGroup(String),
     ClearOverwrite,
     ForgetGame,
 }
@@ -117,7 +128,13 @@ pub(super) struct RowMenu {
     pub at: Point<Pixels>,
 }
 
-pub struct ModsDialog {
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum ConflictRow {
+    Mod(String),
+    Layer(heronite_mods::order::LayerId),
+}
+
+pub struct ModsPanel {
     game: Arc<CollectionGame>,
     key: String,
     service: Entity<ModsService>,
@@ -127,19 +144,33 @@ pub struct ModsDialog {
     menu: Option<RowMenu>,
     rename: Option<Rename>,
     confirm: Option<Confirm>,
-    expanded: HashSet<String>,
+    expanded: HashSet<ConflictRow>,
+    configuring: Option<String>,
+    fluffy_submenus: HashSet<(String, usize)>,
+    fluffy_focus: Option<(String, String)>,
+    fluffy_screenshot: Option<render_fluffy::Screenshot>,
+    advanced_order: bool,
+    content_width: f32,
+    column_content_width: f32,
     checking: HashSet<String>,
     debug_tip: Option<render_support::Tip>,
     naming_overwrite: Option<Entity<InputState>>,
+    preset_name: Entity<InputState>,
     browse: browse::Browse,
     links: game_tab::LinksForm,
     fixture: Option<fixture::Fixture>,
 }
 
-impl EventEmitter<DialogEvent> for ModsDialog {}
-impl EventEmitter<ModsDialogEvent> for ModsDialog {}
+impl EventEmitter<ModsPanelEvent> for ModsPanel {}
 
-impl ModsDialog {
+pub(super) struct Parts {
+    pub header: Option<AnyElement>,
+    pub body: AnyElement,
+    pub footer: Option<AnyElement>,
+    pub overlay: Option<AnyElement>,
+}
+
+impl ModsPanel {
     pub fn new(ctx: DialogCtx, game: Arc<CollectionGame>, tab: Tab, running: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let service = mods::service(cx);
         let images = cx.new(|cx| DialogImages::new(&ctx, cx));
@@ -161,6 +192,7 @@ impl ModsDialog {
         }
         let browse = browse::Browse::new(window, cx);
         let links = game_tab::LinksForm::new(window, cx);
+        let preset_name = crate::ui::fields::new_input(window, cx, "", tr!("Loadout name"));
         let mut this = Self {
             key: game.key.clone(),
             game,
@@ -172,9 +204,17 @@ impl ModsDialog {
             rename: None,
             confirm: None,
             expanded: HashSet::new(),
+            configuring: None,
+            fluffy_submenus: HashSet::new(),
+            fluffy_focus: None,
+            fluffy_screenshot: None,
+            advanced_order: false,
+            content_width: 0.,
+            column_content_width: 0.,
             checking: HashSet::new(),
             debug_tip: None,
             naming_overwrite: None,
+            preset_name,
             browse,
             links,
             fixture,
@@ -187,14 +227,6 @@ impl ModsDialog {
         this
     }
 
-    pub fn game_key(&self) -> &str {
-        &self.key
-    }
-
-    pub fn app_name(&self) -> &str {
-        &self.game.app_name
-    }
-
     pub fn set_running(&mut self, running: bool, cx: &mut Context<Self>) {
         if self.running != running {
             self.running = running;
@@ -204,7 +236,9 @@ impl ModsDialog {
 
     /// Esc closes what is open inside the drawer first. True when it did.
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        let used = self.menu.take().is_some()
+        let used = self.fluffy_screenshot.take().is_some()
+            || std::mem::take(&mut self.advanced_order)
+            || self.menu.take().is_some()
             || self.rename.take().is_some()
             || self.confirm.take().is_some()
             || self.naming_overwrite.take().is_some();
@@ -247,10 +281,12 @@ impl ModsDialog {
         t
     }
 
-    pub(super) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+    pub(in crate::dialogs) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.menu = None;
         self.confirm = None;
+        self.fluffy_screenshot = None;
+        self.advanced_order = false;
         if tab == Tab::Browse {
             self.browse_shown(cx);
         }
@@ -272,44 +308,46 @@ impl ModsDialog {
             .child(toggle("mods-active", active, v.is_none()).on_click(cx.listener(move |this, _, _, cx| {
                 this.service.update(cx, |s, cx| s.set_active(&key, !active, cx));
             })));
-        let close = close_button("mods-close-x").on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
         div()
             .flex()
-            .flex_col()
-            .child(drawer_header(
-                drawer_icon(Icon::AutoAwesome),
-                self.game.title.clone(),
-                format!("{} \u{b7} {status}", tr!("Mods")),
-                [switch.into_any_element()],
-                close,
-            ))
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(10.))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(8.))
-                    .px(px(20.))
-                    .pb(px(12.))
                     .child(self.experimental_label())
-                    .children(v.map(|v| self.support_label(v))),
+                    .children(v.map(|v| self.support_label(v)))
+                    .child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(status)),
             )
+            .child(switch)
     }
-}
 
-impl Render for ModsDialog {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::dialogs) fn render_parts(
+        &mut self,
+        content_width: f32,
+        column_content_width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Parts {
+        self.content_width = content_width;
+        self.column_content_width = column_content_width;
         self.images.update(cx, |im, _| im.frame(window));
         let view = self.snapshot(cx);
         let tab_items: Vec<(Tab, &'static str, Icon)> =
             self.tab_list(view.as_ref()).into_iter().map(|t| (t, t.label(), t.icon())).collect();
-        if !tab_items.iter().any(|(t, ..)| *t == self.tab) {
+        if view.is_some() && !tab_items.iter().any(|(t, ..)| *t == self.tab) {
             self.tab = Tab::Installed;
         }
         let entity = cx.entity().downgrade();
         let tab_bar = icon_tabs("mods", &tab_items, self.tab, move |t, _, cx| {
             entity.update(cx, |this, cx| this.show_tab(t, cx)).ok();
         });
-        let header = div().flex().flex_col().child(self.render_header(view.as_ref(), cx)).child(drawer_bar(tab_bar));
+        let status = self.render_header(view.as_ref(), cx);
 
         let vh = f32::from(window.viewport_size().height);
         let body = match (&view, self.tab) {
@@ -319,8 +357,7 @@ impl Render for ModsDialog {
             (Some(v), Tab::Game) => self.render_game(v, window, cx),
             (Some(v), Tab::Plugins) => self.render_plugins(v, cx),
         };
-        // Files dropped anywhere on the drawer's body are added as mods: it
-        // fills what the header and the footer leave.
+        // Accept archives throughout the Mods body, even with an empty list.
         let body = div()
             .id("mods-drop")
             .min_h(px((vh - 320.).max(200.)))
@@ -330,25 +367,22 @@ impl Render for ModsDialog {
             .child(body);
 
         let footer = (self.tab == Tab::Installed).then(|| self.render_footer(view.as_ref(), cx).into_any_element());
-        let vw = f32::from(window.viewport_size().width);
-        let main = drawer(
-            DrawerProps { id: "collection-mods".into(), width: DRAWER_W.min(vw * 0.96) },
-            header.into_any_element(),
-            body.into_any_element(),
-            footer,
-            {
-                let entity = cx.entity().downgrade();
-                move |_, cx| {
-                    entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
-                }
-            },
-        );
-        let menu = view.as_ref().and_then(|v| self.render_row_menu(v, cx));
-        div().absolute().inset_0().child(main).children(menu)
+        // In short windows, the settings menu and both sets of fixed controls
+        // would leave too little room to use the scrollable mod list.
+        let (header, body, footer) = if f32::from(crate::ui::content_size(window).height) < 600. {
+            let body = div().flex().flex_col().gap(px(10.)).child(status).child(tab_bar).children(footer).child(body);
+            (None, body.into_any_element(), None)
+        } else {
+            let header = div().flex().flex_col().child(div().px(px(20.)).pt(px(10.)).child(status)).child(drawer_bar(tab_bar));
+            (Some(header.into_any_element()), body.into_any_element(), footer)
+        };
+        let overlay = self
+            .fluffy_screenshot_dialog(window, cx)
+            .or_else(|| view.as_ref().and_then(|v| self.advanced_order_dialog(v, window, cx)))
+            .or_else(|| view.as_ref().and_then(|v| self.render_row_menu(v, cx)));
+        Parts { header, body, footer, overlay }
     }
-}
 
-impl ModsDialog {
     fn render_loading(&self) -> Div {
         div().py(px(40.)).flex().justify_center().text_size(px(14.)).text_color(theme::text_dim()).child(tr!("Loading…"))
     }

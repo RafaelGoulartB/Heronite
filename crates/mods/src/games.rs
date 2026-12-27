@@ -243,6 +243,10 @@ pub const KNOWN: &[KnownGame] = &[
     generic("Sekiro: Shadows Die Twice", &["814380"], "sekiro", ""),
     with_markers(generic("Monster Hunter: World", &["582010"], "monsterhunterworld", ""), &["nativePC"]),
     with_fit(with_markers(generic("Monster Hunter Rise", &["1446780"], "monsterhunterrise", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
+    with_fit(
+        with_markers(generic("Monster Hunter Wilds", &["2246340"], "monsterhunterwilds", ""), &["natives", "reframework", "pak_mods"]),
+        Fit::Steps(Step::ReFramework),
+    ),
     generic("Mount & Blade II: Bannerlord", &["261550"], "mountandblade2bannerlord", "Modules"),
     generic("Mount & Blade: Warband", &["48700"], "mbwarband", "Modules"),
     generic("Kingdom Come: Deliverance", &["379430"], "kingdomcomedeliverance", "Mods"),
