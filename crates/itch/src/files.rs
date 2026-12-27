@@ -246,8 +246,9 @@ fn scoped_upload_fallback_requires_a_game_view_permission_error() {
 pub fn available(paths: &DataPaths, app_name: &str) -> Result<Vec<GameFile>> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let butler = Butler::locate_or_install(paths)?;
-    let (mut daemon, account) = library::signed_in(paths, &butler)?;
-    Ok(game_files(&candidates(&fetch(paths, &mut daemon, game_id, account.profile_id)?, cfg!(windows))))
+    let _profile = crate::user::profile_lock(paths)?;
+    let (mut daemon, account) = library::signed_in_locked(paths, &butler)?;
+    Ok(game_files(&candidates(&fetch_locked(paths, &mut daemon, game_id, account.profile_id)?, cfg!(windows))))
 }
 
 /// The installed files, the one Play starts first. Reads the database, runs nothing.
