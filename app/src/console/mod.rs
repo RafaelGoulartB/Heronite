@@ -95,15 +95,22 @@ pub enum Btn {
 pub struct Hint {
     pub btn: Btn,
     pub label: SharedString,
+    /// A different keycap when a text field uses the usual shortcut for typing.
+    key: Option<&'static str>,
     /// A small muted second line under the label (what else the button leads to), when a screen wants one.
     pub sub: Option<SharedString>,
 }
 
 pub fn hint(btn: Btn, label: impl Into<SharedString>) -> Hint {
-    Hint { btn, label: label.into(), sub: None }
+    Hint { btn, label: label.into(), key: None, sub: None }
 }
 
 impl Hint {
+    pub fn key(mut self, key: &'static str) -> Self {
+        self.key = Some(key);
+        self
+    }
+
     /// With `text` as a small second line under the label.
     pub fn sub(mut self, text: impl Into<SharedString>) -> Self {
         self.sub = Some(text.into());

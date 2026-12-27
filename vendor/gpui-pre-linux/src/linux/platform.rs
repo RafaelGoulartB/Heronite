@@ -315,6 +315,13 @@ impl LinuxPlatform {
         self.connection.borrow().show_cursor()
     }
 
+    #[cfg(feature = "wayland")]
+    pub(crate) fn set_layer_keyboard_interactivity(&self, handle: gpui::AnyWindowHandle, mode: gpui::layer_shell::KeyboardInteractivity) {
+        if let DisplayConnection::Wayland(connection) = &*self.connection.borrow() {
+            connection.set_layer_keyboard_interactivity(handle, mode);
+        }
+    }
+
     /// Heronite: see [`crate::replace_activation_token`].
     pub(crate) fn replace_activation_token_now(&self, token: Option<String>) -> Option<String> {
         self.connection.borrow().replace_activation_token(token)

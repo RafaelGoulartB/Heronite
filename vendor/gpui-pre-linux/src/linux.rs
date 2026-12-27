@@ -54,9 +54,7 @@ pub fn linux_platform(allowed_modes: WindowingModes) -> Rc<dyn gpui::Platform> {
 }
 
 thread_local! {
-    /// Heronite: the platform made last, for [`show_cursor`],
-    /// [`hide_cursor_until_mouse_moves`], [`replace_activation_token`] and
-    /// [`pressed_chord`] (GPUI has no API for them).
+    /// Heronite: the platform made last, for operations GPUI has no API for.
     static PLATFORM: std::cell::RefCell<std::rc::Weak<LinuxPlatform>> = std::cell::RefCell::new(std::rc::Weak::new());
 }
 
@@ -73,6 +71,15 @@ pub fn hide_cursor_until_mouse_moves() {
 pub fn show_cursor() {
     if let Some(platform) = PLATFORM.with(|p| p.borrow().upgrade()) {
         platform.show_cursor_now();
+    }
+}
+
+/// Heronite: change keyboard focus policy on an existing Wayland layer surface.
+/// Other windows, including those that have closed, are left alone.
+#[cfg(feature = "wayland")]
+pub fn set_layer_keyboard_interactivity(handle: gpui::AnyWindowHandle, mode: gpui::layer_shell::KeyboardInteractivity) {
+    if let Some(platform) = PLATFORM.with(|p| p.borrow().upgrade()) {
+        platform.set_layer_keyboard_interactivity(handle, mode);
     }
 }
 
