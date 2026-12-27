@@ -386,7 +386,7 @@ impl CollectionView {
         if visible > FAVOURITES {
             let on = self.ui.only.favourites;
             track = track.child(
-                icon_segment("quick-favourites", if on { Icon::Star } else { Icon::StarBorder }, on, false)
+                icon_segment("quick-favourites", if on { Only::Favourites.icon() } else { Icon::FavoriteBorder }, on, false)
                     .tooltip(tooltip(Only::Favourites.label()))
                     .on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::Only(Only::Favourites), cx))),
             );

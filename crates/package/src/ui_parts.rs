@@ -98,7 +98,7 @@ parts! {
     CardCaption = "card.caption", Screen, "captions under covers";
     CardStoreBadges = "card.store_badges", Screen, "store badges on covers";
     CardCategoryBadges = "card.category_badges", Screen, "category badges on covers";
-    CardFavouriteStar = "card.favourite_star", Screen, "the favourite star on covers";
+    CardFavouriteStar = "card.favourite_star", Screen, "the favourite badge on covers";
     CardStatusDot = "card.status_dot", Screen, "the status dot on covers";
     CardCopiesBadge = "card.copies_badge", Screen, "the copies badge on covers";
 }

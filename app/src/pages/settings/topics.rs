@@ -47,7 +47,7 @@ impl Topic {
             Self::Files => (tr!("Game files"), Icon::Folder),
             Self::Alerts => (tr!("How they show"), Icon::Visibility),
             Self::Options => (tr!("Options"), Icon::Tune),
-            Self::Favourites => (tr!("Favourites"), Icon::Star),
+            Self::Favourites => (tr!("Favourites"), Icon::Favorite),
             Self::Hidden => (tr!("Hidden games"), Icon::VisibilityOff),
             Self::Panel => (tr!("Panel"), Icon::ViewSidebar),
             Self::Shortcuts => (tr!("Buttons and keys"), Icon::Keyboard),

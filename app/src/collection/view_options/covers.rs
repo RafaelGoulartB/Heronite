@@ -118,7 +118,7 @@ impl CollectionView {
             .justify_end()
             .gap(px(5.))
             .child(
-                badge("cover-badges", Icon::Star, tr!("Favourite"), a.cover_badges)
+                badge("cover-badges", Icon::Favorite, tr!("Favourite"), a.cover_badges)
                     .on_click(cx.listener(|this, _, _, cx| this.set_look(|a| a.cover_badges = !a.cover_badges, cx))),
             )
             .child(

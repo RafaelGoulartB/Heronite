@@ -24,7 +24,7 @@ pub(super) struct CardLook {
     /// Corner radius of the cover, px.
     pub radius: f32,
     pub hover: CoverHover,
-    /// A star on the covers of favourites.
+    /// A heart on the covers of favourites.
     pub badges: bool,
     /// The line under the cover (playtime, sort value, status...).
     pub caption: bool,
@@ -105,8 +105,8 @@ pub fn card(
     let grey = (s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered;
     let title = s.title && !hidden(UiPart::CardTitle);
     let caption = look.caption && !hidden(UiPart::CardCaption);
-    let star = look.badges && vm.favourite && !hidden(UiPart::CardFavouriteStar);
-    // The categories: the circles join the star's row; the corner styles
+    let show_favourite = look.badges && vm.favourite && !hidden(UiPart::CardFavouriteStar);
+    // The categories: the circles join the favourite badge's row; the corner styles
     // give way to the selection's tick and push the copies badge left.
     let style = look.categories.filter(|_| !s.categories.is_empty() && !hidden(UiPart::CardCategoryBadges));
     let area = cats::Area { w: box_w, radius: r, scale: s.scale, unit: 1., play_room: true };
@@ -188,8 +188,8 @@ pub fn card(
                     )
                     .when(glow, |d| d.child(div().absolute().inset_0().rounded(px(r)).bg(theme::white_a(0.07))))
                     .children(s.epic.as_ref().map(|e| super::epic::card_overlay(e, r)))
-                    .children((vm.hidden || star || vm.family.is_some() || copies_left || !circles.is_empty()).then(|| {
-                        top_badges(vm.hidden, star, vm.family.is_some())
+                    .children((vm.hidden || show_favourite || vm.family.is_some() || copies_left || !circles.is_empty()).then(|| {
+                        top_badges(vm.hidden, show_favourite, vm.family.is_some())
                             .when(copies_left, |d| d.child(copies_badge(vm.copies).relative().top_0().right_0()))
                             .children(circles)
                     }))
@@ -456,7 +456,7 @@ pub(super) fn theme_card(
             "card.category_badges" => (look.categories.is_some() && !s.categories.is_empty()).then(|| inline_categories(&s.categories)),
             "card.favourite_star" => vm
                 .favourite
-                .then(|| badge_tag().px(px(4.)).child(icon(Icon::Star, px(12.), theme::rgb_a(255, 209, 102, 1.))).into_any_element()),
+                .then(|| badge_tag().px(px(4.)).child(icon(Icon::Favorite, px(12.), theme::rgb_a(255, 209, 102, 1.))).into_any_element()),
             "card.status_dot" => t.status.map(|c| {
                 div().flex_none().size(px(9.)).rounded_full().bg(c).border_1().border_color(theme::black_a(0.35)).into_any_element()
             }),
@@ -616,7 +616,7 @@ fn top_badges(hidden: bool, favourite: bool, family: bool) -> Div {
         .font_weight(theme::W_BOLD)
         .text_color(theme::white_a(0.9))
         .when(hidden, |d| d.child(tag().child(icon(Icon::VisibilityOff, px(11.), theme::white_a(0.9))).child(tr!("Hidden"))))
-        .when(favourite, |d| d.child(tag().px(px(4.)).child(icon(Icon::Star, px(12.), theme::rgb_a(255, 209, 102, 1.)))))
+        .when(favourite, |d| d.child(tag().px(px(4.)).child(icon(Icon::Favorite, px(12.), theme::rgb_a(255, 209, 102, 1.)))))
         .when(family, |d| d.child(tag().child(icon(Icon::AccountCircle, px(11.), theme::white_a(0.9))).child(tr!("Family"))))
 }
 

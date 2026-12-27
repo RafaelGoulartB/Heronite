@@ -385,7 +385,7 @@ pub(super) fn cover_rows(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Ve
             div().w(px(240.)).child(label_select),
         )
         .into_any_element(),
-        toggle_row("cover-badges", tr!("Favourite star"), Some(tr!("A star on the covers of your favourites.")), badges)
+        toggle_row("cover-badges", tr!("Favourite badge"), Some(tr!("A heart on the covers of your favourites.")), badges)
             .on_click(cx.listener(move |d, _, _, cx| set_look(d, cx, |a| a.cover_badges = !badges)))
             .into_any_element(),
         with_sub_rows(
