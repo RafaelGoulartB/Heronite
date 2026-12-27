@@ -165,6 +165,7 @@ fn finish_login(paths: &DataPaths, mut daemon: Daemon, profile: &Value) -> Resul
     drop(daemon);
     // Without the last account's games and updates, should the refresh that follows fail.
     crate::ops::forget_updates(paths);
+    library::forget_collections(paths, Some(id));
     if let Err(err) = library::write_library(paths) {
         log::warn!("itch: rebuilding the library: {err:#}");
     }
@@ -187,6 +188,7 @@ pub fn logout(paths: &DataPaths) -> Result<()> {
         }
     }
     crate::ops::forget_updates(paths);
+    library::forget_collections(paths, None);
     library::write_library(paths)?;
     Ok(())
 }

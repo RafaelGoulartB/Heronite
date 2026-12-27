@@ -1,7 +1,9 @@
 {
+  "itch.io collections": "Colecciones de itch.io",
   "1. Make an API key": "1. Crea una clave de API",
   "2. Paste the API key": "2. Pega la clave de API",
   "All the installed files of this game are removed. To remove just one, open Files and versions.": "Se eliminan todos los archivos instalados de este juego. Para eliminar solo uno, abre Archivos y versiones.",
+  "Also show the games in your itch.io collections that you have not bought or claimed. A paid game still has to be bought on itch.io before you can install it.": "Muestra también los juegos de tus colecciones de itch.io que no has comprado ni reclamado. Para instalar un juego de pago, antes hay que comprarlo en itch.io.",
   "API key": "Clave de API",
   "Asking itch.io for the game's files…": "Buscando los archivos del juego en itch.io…",
   "butler did not start": "butler no se inició",
@@ -13,6 +15,7 @@
   "Files and versions…": "Archivos y versiones…",
   "Games are downloaded and installed with butler, itch.io's own tool. After you log in, the games your itch.io account bought or claimed show in your Collection, and you install them from there. Web games, which only play in the browser, are left out.": "Los juegos se descargan e instalan con butler, la herramienta propia de itch.io. Cuando inicias sesión, los juegos que tu cuenta de itch.io compró o reclamó aparecen en tu Colección, y los instalas desde ahí. Los juegos web, que solo funcionan en el navegador, quedan fuera.",
   "Generate a key on itch.io's API keys page, then enter it here": "Genera una clave en la página de claves de API de itch.io y escríbela aquí",
+  "Include games from your collections": "Incluir los juegos de tus colecciones",
   "Install with itch.io": "Instalar con itch.io",
   "itch.io did not accept the API key": "itch.io no aceptó la clave de API",
   "itch.io did not complete the sign-in": "itch.io no completó el inicio de sesión",

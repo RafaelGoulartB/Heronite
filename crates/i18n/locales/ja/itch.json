@@ -1,6 +1,8 @@
 {
+  "itch.io collections": "itch.io のコレクション",
   "1. Make an API key": "1. APIキーを作成する",
   "2. Paste the API key": "2. APIキーを貼り付ける",
+  "Also show the games in your itch.io collections that you have not bought or claimed. A paid game still has to be bought on itch.io before you can install it.": "itch.io のコレクションにある、購入も入手もしていないゲームも表示します。有料のゲームは、インストールする前に itch.io で購入する必要があります。",
   "API key": "APIキー",
   "butler did not start": "butlerが起動しませんでした",
   "butler stopped": "butlerが停止しました",
@@ -8,6 +10,7 @@
   "Enter the API key": "APIキーを入力してください",
   "Games are downloaded and installed with butler, itch.io's own tool. After you log in, the games your itch.io account bought or claimed show in your Collection, and you install them from there. Web games, which only play in the browser, are left out.": "ゲームは itch.io 独自のツール butler を使ってダウンロードおよびインストールされます。ログインすると、itch.io アカウントで購入または取得したゲームがコレクションに表示され、そこからインストールできます。ブラウザでしかプレイできないWebゲームは対象外です。",
   "Generate a key on itch.io's API keys page, then enter it here": "itch.io の APIキーページでキーを生成し、ここに入力してください",
+  "Include games from your collections": "コレクションのゲームも含める",
   "Install with itch.io": "itch.io でインストール",
   "itch.io did not accept the API key": "itch.io がAPIキーを承認しませんでした",
   "itch.io did not complete the sign-in": "itch.io のログインが完了しませんでした",
