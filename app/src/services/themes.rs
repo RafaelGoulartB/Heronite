@@ -193,10 +193,14 @@ fn offers_of(copies: &[ThemeListCopy], installed: &[InstalledTheme]) -> Vec<Them
         let Some(index) = &copy.index else { continue };
         for entry in &index.entries {
             let current = installed.iter().find(|t| t.id == entry.id);
-            if current.and_then(InstalledTheme::list).is_some_and(|origin| origin != copy.url) {
-                continue;
-            }
-            let state = if !entry.supported() {
+            let state = if let Some(origin) = current.and_then(InstalledTheme::list).filter(|&url| url != copy.url) {
+                if copies.iter().any(|c| c.url == origin && c.index.as_ref().is_some_and(|i| i.get(&entry.id).is_some())) {
+                    continue;
+                }
+                // The original list or its entry is gone. Still show the
+                // theme, without offering to update it from another list.
+                ThemeOfferState::Installed
+            } else if !entry.supported() {
                 ThemeOfferState::Unsupported
             } else {
                 match current {
@@ -922,7 +926,9 @@ mod tests {
         };
         let first = ThemeListCopy { url: "first".into(), builtin: true, index: Some(index.clone()), error: None, read_at: None };
         let second = ThemeListCopy { url: "second".into(), builtin: false, index: Some(index), error: None, read_at: None };
-        assert!(offers_of(std::slice::from_ref(&first), std::slice::from_ref(&theme)).is_empty());
+        let other_only = offers_of(std::slice::from_ref(&first), std::slice::from_ref(&theme));
+        assert_eq!(other_only.len(), 1);
+        assert_eq!(other_only[0].state, ThemeOfferState::Installed);
         let offers = offers_of(&[first, second], &[theme]);
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].list, "second");
