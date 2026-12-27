@@ -534,8 +534,8 @@ when = "data.ready"       # optional
   as `ctrl+alt+shift+<key>` (`shift+ctrl+e` is `ctrl+shift+e`). It holds
   `ctrl` or `alt`: a key alone, or with `shift` only, types into the search
   field.
-- Heronite's own shortcuts never run an extension's command: those the
-  `?` dialog lists (`ctrl+k`, `ctrl+n`, `ctrl+0` to `ctrl+6`, `ctrl+f`,
+- Heronite reserves its own shortcuts for the app. These include the ones
+  in the `?` dialog (`ctrl+k`, `ctrl+l`, `ctrl+n`, `ctrl+0` to `ctrl+6`, `ctrl+f`,
   `ctrl+a`, `ctrl+z`), the text-editing ones (`ctrl+c`, `ctrl+v`, `ctrl+x`,
   `ctrl+y`, `ctrl+shift+z`) and `alt+f4`. `heronite-rs ext check` refuses a
   manifest that names one, with the error naming the shortcut. Heronite's

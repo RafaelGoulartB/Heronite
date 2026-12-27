@@ -2,7 +2,7 @@
 
 A [widget](extensions.md#surfaces-hui) can add shortcuts near the search
 field, a tracker below the library, or both. The same controls follow the
-user between Focus, Grid and other desktop pages. Settings stays clear so
+user between Focus, Grid, List and other desktop pages. Settings stays clear so
 the user can always reach the switches. These targets never appear in
 console mode.
 
@@ -61,7 +61,7 @@ export async function onSurface({ props, state, msg }, ctx) {
   const { desktopActions } = await ctx.call("app.capabilities", {})
   const buttons = [
     ["view.grid", "Grid", "grid"],
-    ["view.rows", "List", "list"],
+    ["view.list", "List", "list"],
     ["nav.downloads", "Downloads", "download"],
     ["settings.extensions", "Extensions", "puzzle"]
   ].filter(([id]) => desktopActions.includes(id))
