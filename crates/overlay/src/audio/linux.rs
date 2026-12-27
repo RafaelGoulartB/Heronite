@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use heronite_data::proc::Run;
 
-use crate::procs::belongs_to;
+use crate::procs::{belongs_to, ProcCache};
 use serde_json::Value;
 
 use super::{AppAudio, AudioState, Output};
@@ -144,29 +144,39 @@ pub fn set_game_muted(game_pid: u32, muted: bool) {
 /// The names gpu-screen-recorder's `app:` finds the game's playing streams
 /// by (`application.name`, else `node.name`), without repeats.
 pub fn game_stream_names(game_pid: u32, steam_app_id: Option<&str>) -> Vec<String> {
-    let steam = steam_app_id
-        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
-        .map(crate::procs::steam_game_processes)
-        .unwrap_or_default();
-    let mut names: Vec<String> = Vec::new();
     let streams = sink_inputs();
-    let game = streams.into_iter().filter(|s| s.pids.iter().any(|pid| steam.contains(pid) || belongs_to(*pid, game_pid)));
-    for s in game {
-        if let Some(app) = s.app.filter(|a| !names.iter().any(|n| n.eq_ignore_ascii_case(a))) {
-            names.push(app);
+    if streams.is_empty() {
+        return Vec::new();
+    }
+    let mut cache = ProcCache::default();
+    let mut names: Vec<String> = Vec::new();
+    for s in &streams {
+        if s.pids.iter().any(|pid| cache.belongs_to_game(*pid, game_pid, steam_app_id)) {
+            if let Some(app) = s.app.as_ref().filter(|a| !names.iter().any(|n| n.eq_ignore_ascii_case(a))) {
+                names.push(app.clone());
+            }
         }
     }
     names
 }
 
 fn game_streams(game_pid: u32) -> Vec<SinkInput> {
-    sink_inputs().into_iter().filter(|s| s.pids.iter().any(|pid| belongs_to(*pid, game_pid))).collect()
+    let mut cache = ProcCache::default();
+    sink_inputs().into_iter().filter(|s| s.pids.iter().any(|pid| cache.belongs_to(*pid, game_pid))).collect()
 }
 
 fn sink_inputs() -> Vec<SinkInput> {
     let Some(text) = pactl(&["-f", "json", "list", "sink-inputs"]) else { return Vec::new() };
-    let clients = pactl(&["-f", "json", "list", "clients"]).map(|t| parse_clients(&t)).unwrap_or_default();
-    parse_sink_inputs(&text, &clients)
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let clients = if items.iter().any(|s| s.get("client").and_then(as_u32).is_some()) {
+        pactl(&["-f", "json", "list", "clients"]).map(|t| parse_clients(&t)).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
+    parse_sink_inputs_items(&items, &clients)
 }
 
 fn parse_clients(json: &str) -> HashMap<u32, Vec<u32>> {
@@ -240,8 +250,13 @@ struct SinkInput {
     muted: bool,
 }
 
+#[cfg(test)]
 fn parse_sink_inputs(json: &str, clients: &HashMap<u32, Vec<u32>>) -> Vec<SinkInput> {
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json) else { return Vec::new() };
+    parse_sink_inputs_items(&items, clients)
+}
+
+fn parse_sink_inputs_items(items: &[Value], clients: &HashMap<u32, Vec<u32>>) -> Vec<SinkInput> {
     items
         .iter()
         .filter_map(|s| {

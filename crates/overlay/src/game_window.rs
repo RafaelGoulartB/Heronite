@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::procs::belongs_to;
 
+pub(crate) use focus::hyprland_ask;
 pub use focus::{active_pids, tells_focus, window_pids};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

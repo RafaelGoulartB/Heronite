@@ -273,7 +273,14 @@ impl<'a> Run<'a> {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok((is_err, chunk)) => feed(&mut out, &mut split, &mut self.on_line, is_err, &chunk),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(30)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if status.is_none() {
+                        status = child.try_wait()?;
+                    }
+                    if status.is_none() {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
             }
             if status.is_none() {
                 status = child.try_wait()?;
