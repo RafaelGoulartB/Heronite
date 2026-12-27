@@ -17,10 +17,11 @@ use heronite_data::ui_state::EXT_SORT_LISTED;
 
 use super::view_menu::organize::{group_label, sort_icon, sort_label};
 use super::view_menu::Pick;
+use super::vm::GroupFold;
 use super::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::dropdown::{menu_item, menu_panel, Align};
+use crate::ui::dropdown::{menu_item, menu_item_enabled, menu_panel, menu_separator, Align};
 use crate::ui::{icon, tooltip};
 
 pub(super) use layout::GAP;
@@ -504,6 +505,21 @@ impl CollectionView {
                 }
             }
             QuickMenu::Group => {
+                if self.has_group_headers() {
+                    for action in GroupFold::ALL {
+                        let enabled = action.enabled(&self.groups);
+                        let row = menu_item_enabled(("quick-fold", action as usize), false, enabled)
+                            .child(icon(action.icon(), px(15.), theme::text_muted()))
+                            .child(div().flex_1().min_w_0().truncate().child(action.label()));
+                        rows = rows.child(row.when(enabled, |row| {
+                            row.on_click(cx.listener(move |this, _, _, cx| {
+                                this.fold_groups(action, cx);
+                                this.close_quick_menu(cx);
+                            }))
+                        }));
+                    }
+                    rows = rows.child(menu_separator());
+                }
                 for by in GroupBy::ALL {
                     if by == GroupBy::ProtonDb && !self.protondb_library_on() {
                         continue;

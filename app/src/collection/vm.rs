@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui_kit::{Hsla, Pixels, Rgba, SharedString};
-
+use heronite_data::ui_state::UiState;
 use heronite_i18n::tr;
 
 use crate::icons::Icon;
@@ -49,6 +49,53 @@ pub(super) struct GroupVm {
     pub collapsed: bool,
     /// False when the list is not grouped (one flat grid).
     pub show_header: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GroupFold {
+    ExpandAll,
+    CollapseAll,
+}
+
+impl GroupFold {
+    pub const ALL: [Self; 2] = [Self::ExpandAll, Self::CollapseAll];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ExpandAll => tr!("Expand all"),
+            Self::CollapseAll => tr!("Collapse all"),
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::ExpandAll => Icon::ExpandMore,
+            Self::CollapseAll => Icon::ExpandLess,
+        }
+    }
+
+    fn changes(self, g: &GroupVm) -> bool {
+        g.show_header && g.collapsed != (self == Self::CollapseAll)
+    }
+
+    pub(super) fn enabled(self, groups: &[GroupVm]) -> bool {
+        groups.iter().any(|g| self.changes(g))
+    }
+
+    /// Leave other groupings and groups outside the current search or filters alone.
+    pub(super) fn apply(self, groups: &mut [GroupVm], ui: &mut UiState) -> bool {
+        let mut changed = false;
+        for g in groups.iter_mut().filter(|g| self.changes(g)) {
+            g.collapsed = self == Self::CollapseAll;
+            if g.collapsed {
+                ui.collapsed_groups.insert(g.id.to_string());
+            } else {
+                ui.collapsed_groups.remove(g.id.as_ref());
+            }
+            changed = true;
+        }
+        changed
+    }
 }
 
 /// Rows of the virtual list.
@@ -434,6 +481,30 @@ mod tests {
         let groups = [group("x", &["9"], false), group("a", &["1", "2"], true)];
         let items = build_items(&groups, 4);
         assert_eq!(resolve_anchor(&items, &groups, 4, &anchor), Some((2, Pixels::ZERO)));
+    }
+
+    #[test]
+    fn folding_changes_only_the_current_groups_and_keeps_their_headers() {
+        use GroupFold::{CollapseAll, ExpandAll};
+        let mut ui = UiState::default();
+        ui.collapsed_groups.extend(["platform:ps1", "platform:filtered", "genre:rpg"].map(str::to_owned));
+        let mut groups = [group("platform:ps1", &["1"], true), group("platform:snes", &["2", "3"], false)];
+        assert!(ExpandAll.enabled(&groups) && CollapseAll.enabled(&groups));
+        assert!(CollapseAll.apply(&mut groups, &mut ui));
+        assert_eq!(build_items(&groups, 2), [ListItem::Header { group: 0 }, ListItem::Header { group: 1 }, ListItem::End]);
+        assert!(ui.collapsed_groups.contains("platform:snes"));
+        assert!(!CollapseAll.enabled(&groups));
+        assert!(!CollapseAll.apply(&mut groups, &mut ui));
+
+        assert!(ExpandAll.apply(&mut groups, &mut ui));
+        assert!(!ExpandAll.enabled(&groups));
+        assert_eq!(build_items(&groups, 2).len(), 5);
+        assert_eq!(ui.collapsed_groups, ["platform:filtered", "genre:rpg"].map(str::to_owned).into());
+
+        let mut flat = [GroupVm { show_header: false, ..group("all", &["1"], false) }];
+        assert!(!CollapseAll.enabled(&flat));
+        assert!(!CollapseAll.apply(&mut flat, &mut ui));
+        assert!(!ui.collapsed_groups.contains("all"));
     }
 
     #[test]

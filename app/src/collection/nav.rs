@@ -697,12 +697,7 @@ impl CollectionView {
         self.refresh_groups();
         // Every group folded away would leave "See all" with nothing to see.
         if self.groups.iter().all(|g| g.collapsed && g.show_header) {
-            for g in &mut self.groups {
-                g.collapsed = false;
-                self.ui.toggle_group(&g.id);
-            }
-            self.save_ui();
-            self.rebuild_items();
+            self.fold_groups(super::vm::GroupFold::ExpandAll, cx);
         }
         self.scroll_list_to_top();
         cx.notify();

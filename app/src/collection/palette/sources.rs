@@ -10,6 +10,7 @@ use super::matching::{fold, Haystack};
 use super::random::RandomScope;
 use crate::collection::game_actions::{GameAction, GameActionItem};
 use crate::collection::view_filters::{category_label, Only};
+use crate::collection::vm::{GroupFold, GroupVm};
 use crate::icons::Icon;
 use crate::pages::commands::PageCommand;
 use crate::pages::settings::Section;
@@ -112,6 +113,7 @@ pub(crate) enum ViewCmd {
     Sort(SortMode),
     Show(InstallFilter),
     Group(GroupBy),
+    Fold(GroupFold),
     GridView,
     /// The Focus list as rows or as covers (in the grid, Focus with it).
     FocusList,
@@ -573,6 +575,30 @@ fn facet_keywords(k: FacetKind) -> &'static str {
         FacetKind::Tag => "steam tag tags user tags popular etiqueta etiquetas marcador marcadores schlagwort",
         FacetKind::Custom => "custom field own campo personalizado proprio",
     }
+}
+
+pub(super) fn fold_entries(groups: &[GroupVm]) -> [Entry; 2] {
+    GroupFold::ALL.map(|action| {
+        let (id, name, reason, keywords) = match action {
+            GroupFold::ExpandAll => ("expand", tr!("Expand all groups"), tr!("All groups are expanded"), "unfold open expandir abrir"),
+            GroupFold::CollapseAll => {
+                ("collapse", tr!("Collapse all groups"), tr!("All groups are collapsed"), "fold close recolher fechar")
+            }
+        };
+        let mut entry = Entry::new(
+            Kind::Action,
+            Act::View(ViewCmd::Fold(action)),
+            format!("view:groups:{id}"),
+            name,
+            tr!("Collection list"),
+            action.icon(),
+            keywords,
+        );
+        if !action.enabled(groups) {
+            entry.disable(reason);
+        }
+        entry
+    })
 }
 
 pub(super) fn view_entries(
@@ -1121,6 +1147,21 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), v.len());
+    }
+
+    #[test]
+    fn group_commands_offer_only_changes_the_current_groups_can_make() {
+        use crate::collection::vm::test_group;
+        let mut groups = [test_group("one", &["a"], false), test_group("two", &["b"], false)];
+        let [open, close] = fold_entries(&groups);
+        assert_eq!(open.act, Act::View(ViewCmd::Fold(GroupFold::ExpandAll)));
+        assert_eq!(close.act, Act::View(ViewCmd::Fold(GroupFold::CollapseAll)));
+        assert!(open.disabled.is_some() && close.disabled.is_none());
+        groups[0].collapsed = true;
+        assert!(fold_entries(&groups).iter().all(|e| e.disabled.is_none()));
+        groups[1].collapsed = true;
+        let [open, close] = fold_entries(&groups);
+        assert!(open.disabled.is_none() && close.disabled.is_some());
     }
 
     #[test]

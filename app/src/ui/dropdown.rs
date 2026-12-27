@@ -11,6 +11,11 @@ pub fn menu_panel(min_w: f32) -> Div {
 
 /// One menu row: 14px, padding 7/10, radius 10, hover `rgba(255,255,255,.07)`; the active item gets the accent tint.
 pub fn menu_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
+    menu_item_enabled(id, active, true)
+}
+
+/// A disabled row has neither a pointer cursor nor a hover highlight.
+pub fn menu_item_enabled(id: impl Into<ElementId>, active: bool, enabled: bool) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -21,10 +26,13 @@ pub fn menu_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
         .px(px(10.))
         .rounded(px(theme::R_ITEM))
         .text_size(px(14.))
-        .cursor_pointer()
         .text_color(if active { theme::text_bright() } else { theme::text_primary().into() })
         .when(active, |d| d.bg(theme::accent_tint()))
-        .hover(|s| s.bg(if active { theme::accent_tint() } else { theme::menu_item_hover() }).text_color(theme::text_bright()))
+        .when(!enabled, |d| d.opacity(0.45).cursor_not_allowed())
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .hover(|s| s.bg(if active { theme::accent_tint() } else { theme::menu_item_hover() }).text_color(theme::text_bright()))
+        })
 }
 
 pub fn menu_separator() -> Div {

@@ -258,6 +258,9 @@ impl CollectionView {
         v.extend(self.page_commands(cx).iter().map(|(page, c)| sources::page_entry(*page, c)));
         let Some(lib) = self.lib.clone() else { return v };
         v.extend(self.random_entries());
+        if self.has_group_headers() {
+            v.extend(sources::fold_entries(&self.groups));
+        }
         let smart: Vec<(String, String)> = self.smart_groups.groups.iter().map(|g| (g.id.clone(), g.name.clone())).collect();
         v.extend(sources::view_entries(
             &self.ui,
@@ -418,6 +421,8 @@ impl CollectionView {
             ViewCmd::Sort(mode) => self.set_sort(mode, cx),
             ViewCmd::Show(filter) => self.set_install_filter(filter, cx),
             ViewCmd::Group(by) => self.set_group_by(by, cx),
+            // Keep the same group at the top, just like a click in the View menu.
+            ViewCmd::Fold(action) => return self.fold_groups(action, cx),
             ViewCmd::GridView => self.set_grid_view(!self.ui.grid_view, cx),
             ViewCmd::FocusList => {
                 self.set_grid_view(false, cx);

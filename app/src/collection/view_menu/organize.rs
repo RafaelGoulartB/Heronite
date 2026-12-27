@@ -7,12 +7,13 @@ use heronite_data::ui_state::EXT_SORT_LISTED;
 
 use super::super::data::group_icon;
 use super::super::ext_views::ExtOrder;
+use super::super::vm::GroupFold;
 use super::super::CollectionView;
 use super::blocks::{HungList, MORE_W};
 use super::render::{control_hover, line_button, list_item, menu_line, option_icon, Density, CHEVRON, LINE_GAP};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{seg_item, seg_track};
+use crate::ui::controls::{icon_button_sm, seg_item, seg_track, ButtonKind};
 use crate::ui::icon;
 
 /// Which row's "More" list is open.
@@ -229,7 +230,23 @@ impl CollectionView {
             })
         });
         let track = seg_track("vm-group", d.row_h).children(quick).child(more);
-        menu_line(d, Icon::ViewAgenda, tr!("Group by"), None, div().relative().child(track).children(list))
+        let controls = div().flex().flex_col().gap(px(d.head_gap)).child(div().relative().child(track).children(list)).when(
+            self.has_group_headers(),
+            |el| {
+                let buttons = GroupFold::ALL.map(|action| {
+                    icon_button_sm(
+                        ("vm-fold", action as usize),
+                        ButtonKind::Glass,
+                        action.icon(),
+                        action.label(),
+                        action.enabled(&self.groups),
+                        cx.listener(move |this, _, _, cx| this.fold_groups(action, cx)),
+                    )
+                });
+                el.child(div().flex().flex_wrap().gap(px(LINE_GAP)).children(buttons))
+            },
+        );
+        menu_line(d, Icon::ViewAgenda, tr!("Group by"), None, controls)
     }
 
     pub(super) fn vm_sort(&self, d: Density, cx: &mut Context<Self>) -> Div {

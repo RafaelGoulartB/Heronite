@@ -436,11 +436,22 @@ impl CollectionView {
 
     pub(super) fn toggle_group_fold(&mut self, gid: &SharedString, cx: &mut Context<Self>) {
         let Some(g) = self.groups.iter_mut().find(|g| g.id == *gid) else { return };
-        g.collapsed = !g.collapsed;
-        self.ui.toggle_group(gid);
+        g.collapsed = self.ui.toggle_group(gid);
         self.save_ui();
         self.rebuild_items();
         cx.notify();
+    }
+
+    pub(super) fn has_group_headers(&self) -> bool {
+        self.groups.first().is_some_and(|g| g.show_header)
+    }
+
+    pub(super) fn fold_groups(&mut self, action: vm::GroupFold, cx: &mut Context<Self>) {
+        if action.apply(&mut self.groups, &mut self.ui) {
+            self.save_ui();
+            self.rebuild_items();
+            cx.notify();
+        }
     }
 
     pub(super) fn rebuild_items(&mut self) {
