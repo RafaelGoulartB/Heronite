@@ -242,7 +242,7 @@ impl DataPaths {
     pub fn itch_library(&self) -> PathBuf {
         self.j("store_cache/itch_library.json")
     }
-    /// The last complete itch.io collection snapshot.
+    /// The account's itch.io collections and the games in them, as last read.
     pub fn itch_collections(&self) -> PathBuf {
         self.j("store_cache/itch_collections.json")
     }
