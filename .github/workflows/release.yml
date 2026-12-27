@@ -208,18 +208,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
+      - name: Exclude build paths from Windows Defender
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
+          } catch {
+            Write-Warning "Defender exclusion skipped: $_"
+          }
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
-      # x86_64 crates are warmed by release-cache.yml; aarch64 uses rust-cache directly.
+      # Both x86_64 and aarch64 crates are warmed by release-cache.yml.
       - uses: ./.github/actions/release-cache
         id: cache
-        if: matrix.arch == 'x86_64'
       - name: Warn on cache miss
-        if: matrix.arch == 'x86_64' && steps.cache.outputs.hit != 'true'
-        run: Write-Host '::warning::Windows x86_64 release dependency cache did not have an exact hit (possibly evicted or lockfile changed); compiling uncached crates.'
-      - uses: Swatinem/rust-cache@v2
-        if: matrix.arch != 'x86_64'
+        if: steps.cache.outputs.hit != 'true'
+        run: Write-Host "::warning::Windows ${{ matrix.arch }} release dependency cache did not have an exact hit (possibly evicted or lockfile changed); compiling uncached crates."
       - name: Inno Setup
         run: |
           # Use the pinned installer if a runner image drops Inno Setup.

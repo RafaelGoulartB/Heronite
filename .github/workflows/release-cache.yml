@@ -1,13 +1,14 @@
 name: Release cache
 
-# Compiles the crates of Cargo.lock the way a Windows release does and keeps
-# them in GitHub's cache, so that the release only compiles Heronite itself
-# there. Runs on main, whose caches every release can read, when the crates or
-# the release profile change. GitHub drops what nobody read for a week, and
-# Rust's stable moves: the schedule reads the cache again, or makes it again.
-# Publishes nothing. A release without this cache only takes longer.
-# Only Windows, the slowest to compile: a second cache would not make a release
-# shorter, and the 10 GB that GitHub gives are nearly full.
+# Compiles the crates of Cargo.lock the way Windows releases (x86_64 and
+# aarch64) do and keeps them in GitHub's cache, so that a release (and the
+# ARM64 Windows packaging check) only compiles Heronite itself there. Runs on
+# main, whose caches every release and PR can read, when the crates or the
+# release profile change. GitHub drops what nobody read for a week, and Rust's
+# stable moves: the schedule reads the caches again, or makes them again.
+# Publishes nothing. A release without these caches only takes longer.
+# Only Windows (x86_64 and aarch64), the slowest to compile: a Linux cache
+# would not make a release shorter, and the 10 GB that GitHub gives are tight.
 on:
   push:
     branches: [main]
@@ -36,11 +37,31 @@ env:
 
 jobs:
   crates:
-    name: Crates (Windows)
-    runs-on: windows-latest
+    name: Crates (Windows ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+          - arch: aarch64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v7
+      - name: Exclude build paths from Windows Defender
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
+          } catch {
+            Write-Warning "Defender exclusion skipped: $_"
+          }
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
       - uses: ./.github/actions/release-cache
         id: cache
         with:

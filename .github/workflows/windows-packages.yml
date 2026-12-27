@@ -39,10 +39,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
-  CARGO_PROFILE_QUICK_OPT_LEVEL: "0"
-  CARGO_PROFILE_QUICK_DEBUG: "0"
-  CARGO_INCREMENTAL: "0"
 
 jobs:
   package:
@@ -54,7 +50,7 @@ jobs:
           - arch: x86_64
             runner: windows-latest
             profile: quick
-          # Exercise the shipping linker and fat LTO on native ARM hardware
+          # Exercise the shipping linker and thin LTO on native ARM hardware
           # before a tag is pushed.
           - arch: aarch64
             runner: windows-11-arm
@@ -76,10 +72,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
+      # Keep quick/x64-only CARGO_* flags out of the aarch64 release job's
+      # environment so its rust-cache key matches release-cache.yml and
+      # release.yml exactly (avoiding a duplicate ~1 GB ARM64 cache).
+      - name: Configure fast quick-profile build
+        if: matrix.profile == 'quick'
+        run: |
+          'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe' >> $env:GITHUB_ENV
+          'CARGO_PROFILE_QUICK_OPT_LEVEL=0' >> $env:GITHUB_ENV
+          'CARGO_PROFILE_QUICK_DEBUG=0' >> $env:GITHUB_ENV
+          'CARGO_INCREMENTAL=0' >> $env:GITHUB_ENV
       - uses: Swatinem/rust-cache@v2
+        if: matrix.profile == 'quick'
         with:
           # Pull requests read main's cache but do not save their own.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/release-cache
+        if: matrix.profile == 'release'
       - name: Inno Setup
         run: |
           # Use the pinned installer if a runner image drops Inno Setup.
@@ -97,6 +106,10 @@ jobs:
       - name: Package
         run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -CargoProfile ${{ matrix.profile }}
       - name: Test the updater
+        env:
+          CARGO_PROFILE_QUICK_OPT_LEVEL: "0"
+          CARGO_PROFILE_QUICK_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
         run: cargo test --locked --profile quick -p heronite-update --lib
       - name: Check the packages
         # package.ps1 already checks every installer language statically. One
