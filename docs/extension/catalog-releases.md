@@ -22,8 +22,9 @@ for an example. The catalog builds each release independently.
 When a feature requires a newer host **within the same API**, put
 `"minHeronite": "2.6.0"` on that release's **catalog entry**. Use the
 first version that actually supports the required feature. For instance,
-an API 1 extension using a footer widget needs the new desktop controls.
-An optional feature can instead use [capability discovery](desktop-api.md#discover-what-a-build-supports)
+an API 1 extension using a footer widget or requiring the HUI `layout` or
+`disclosure` node needs the newer host. The catalog cannot infer which
+nodes a script will create at runtime. An optional feature can instead use [capability discovery](desktop-api.md#discover-what-a-build-supports)
 and keep its older behavior when the feature is absent.
 
 A minimum in a list governs offers from that list. Someone installing
