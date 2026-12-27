@@ -24,7 +24,7 @@ if [[ ! -f $OUT/libxkbcommon.so.0 || ! -f $OUT/libxkbcommon-x11.so.0 ]]; then
   echo "$SHA256  $WORK/src.tar.gz" | sha256sum -c - >&2
   tar -xzf "$WORK/src.tar.gz" -C "$WORK"
   meson setup "$WORK/build" "$WORK/libxkbcommon-xkbcommon-$VERSION" \
-    --prefix=/usr --libdir=lib --buildtype=release \
+    --prefix=/usr --libdir=lib --buildtype=minsize -Dstrip=true \
     -Dxkb-config-root=/usr/share/X11/xkb -Dx-locale-root=/usr/share/X11/locale \
     -Denable-x11=true -Denable-wayland=false -Denable-xkbregistry=false \
     -Denable-tools=false -Denable-docs=false -Denable-bash-completion=false >&2

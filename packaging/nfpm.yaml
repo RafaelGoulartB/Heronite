@@ -122,8 +122,8 @@ overrides:
 
 rpm:
   group: Amusements/Games
-  compression: zstd
+  compression: xz
 deb:
-  compression: zstd
+  compression: xz
 archlinux:
   packager: RafaGoulartB <rafagoulartb@gmail.com>

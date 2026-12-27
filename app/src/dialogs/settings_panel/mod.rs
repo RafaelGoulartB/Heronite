@@ -39,7 +39,7 @@ pub use mako::quality_label;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_config::{self, Settings};
@@ -254,7 +254,7 @@ pub struct SettingsPanel {
     pub(super) presets: Vec<heronite_data::launch_presets::Preset>,
     pub(super) env_error: String,
     /// The environment variables edited as text (`NAME=value` lines), while open.
-    pub(super) env_text: Option<Entity<gpui_kit::component::input::TextareaState>>,
+    pub(super) env_text: Option<Entity<gpui_kit::base::input::TextareaState>>,
     pub(super) saves: SavesState,
     steam: Option<steam::SteamState>,
     protondb: protondb::ProtonDb,

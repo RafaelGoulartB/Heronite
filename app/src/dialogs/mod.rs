@@ -68,7 +68,7 @@ pub use metadata_update::hub as metadata_wizard;
 
 use std::sync::Arc;
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::*;
 use heronite_data::{AppPaths, DataPaths, Library};
 

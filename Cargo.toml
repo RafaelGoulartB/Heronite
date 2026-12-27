@@ -16,9 +16,9 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 des = "0.8"
 dirs = "6"
 embed-resource = "3"
-flate2 = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 getrandom = "0.3"
-gpui-kit = { version = "=0.7.1" }
+gpui-kit = { version = "=0.7.1", default-features = false }
 image = { version = "0.25", default-features = false }
 indexmap = "2"
 libc = "0.2"
@@ -32,7 +32,7 @@ regex-syntax = "0.8"
 resvg = { version = "0.46.0", default-features = false }
 roxmltree = "0.21"
 ring = { version = "0.17", default-features = false }
-rquickjs = { version = "=0.14.0", default-features = false, features = ["std"] }
+rquickjs = { version = "=0.14.0", default-features = false, features = ["std", "disable-assertions"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
@@ -53,7 +53,7 @@ zbus = { version = "5", default-features = false, features = ["blocking-api", "a
 zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Fast to build, fast to run: for trying the app (`cargo run --profile quick -p heronite`).
-# Same optimisation level as release, without the whole-program LTO and with
+# Same optimisation level as release, without cross-crate LTO and with
 # parallel, incremental codegen, so a change rebuilds in tens of seconds.
 [profile.quick]
 inherits = "release"
@@ -67,68 +67,73 @@ codegen-units = 256
 strip = false
 
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
 
-# The app itself, most of a release build's time, on every core. Fat LTO with 1
-# unit runs on one core: a release takes twice as long, for downloads 1 to 2 MB
-# smaller and the same cost per frame. The other crates stay at 1 unit: with 16
-# they build no faster and a frame costs ~4% more. `strip = true` must be
-# repeated because Cargo package overrides do not inherit `strip`.
+# The app itself, most of a release build's time, on every core. Thin LTO with
+# 16 units cuts release build time roughly in half; `-Os` keeps UI view code
+# fast without the massive code-size blowup of `-O3` across 267k lines of
+# dialogs and settings. `strip = true` must be repeated here because Cargo
+# package overrides do not inherit `strip` from `[profile.release]`.
 [profile.release.package.heronite]
+opt-level = "s"
 codegen-units = 16
 strip = true
 
-# Code that is cold for a launcher (D-Bus, codecs we never decode, TLS,
-# SVG icons rasterised once, markdown) is optimised for size. Rendering,
-# images, JSON and regex stay at -O3.
-[profile.release.package.zbus]
-opt-level = "s"
-[profile.release.package.zvariant]
-opt-level = "s"
-[profile.release.package.zbus_names]
-opt-level = "s"
-[profile.release.package.oo7]
-opt-level = "s"
-[profile.release.package.ashpd]
-opt-level = "s"
-[profile.release.package.accesskit]
-opt-level = "s"
-[profile.release.package.accesskit_unix]
-opt-level = "s"
-[profile.release.package.accesskit_atspi_common]
-opt-level = "s"
-[profile.release.package.accesskit_consumer]
-opt-level = "s"
-[profile.release.package.ksni]
-opt-level = "s"
-[profile.release.package.notify-rust]
-opt-level = "s"
-[profile.release.package.exr]
-opt-level = "s"
-[profile.release.package.tiff]
-opt-level = "s"
-[profile.release.package.gif]
-opt-level = "s"
-[profile.release.package.qoi]
-opt-level = "s"
-[profile.release.package.rustls]
-opt-level = "s"
-[profile.release.package.ring]
-opt-level = "s"
-[profile.release.package.webpki-roots]
-opt-level = "s"
-[profile.release.package.usvg]
-opt-level = "s"
-[profile.release.package.resvg]
-opt-level = "s"
-[profile.release.package.tiny-skia]
-opt-level = "s"
-[profile.release.package.markdown]
-opt-level = "s"
+# Core UI framework, layout, rasterizer, and image-decoding crates stay at -O3
+# so scrolling, animations, and cover/screenshot decoding stay close to a full
+# -O3 build under global `opt-level = "z"`. Lower-level font/GPU backend crates
+# (e.g. wgpu-core, harfrust) and cold crates (D-Bus, TLS, SQLite, XML, scrapers,
+# accessibility, unused codecs) remain at -Oz.
+[profile.release.package.gpui-pre]
+opt-level = 3
+[profile.release.package.gpui-base]
+opt-level = 3
+[profile.release.package.gpui-pre-wgpu]
+opt-level = 3
+[profile.release.package.gpui-pre-linux]
+opt-level = 3
+[profile.release.package.gpui-pre-windows]
+opt-level = 3
+[profile.release.package.gpui-kit]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.cosmic-text]
+opt-level = 3
+[profile.release.package.swash]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.zune-core]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.zlib-rs]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.simd-adler32]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.jpeg-decoder]
+opt-level = 3
+[profile.release.package.fast_image_resize]
+opt-level = 3
+[profile.release.package.rav1d]
+opt-level = 3
+[profile.release.package.heronite-images]
+opt-level = 3
+[profile.release.package.heronite-media]
+opt-level = 3
+[profile.release.package.heronite-themes]
+opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 2
@@ -151,11 +156,11 @@ debug-assertions = false
 type_complexity = "allow"
 too_many_arguments = "allow"
 
-# GPUI's Linux platform with one change: the GPU device is released when the
-# last window closes (see vendor/gpui-pre-linux/PATCHES.md). The Windows one
+# GPUI's Linux platform with GPU release, Wayland frame pacing, and unused
+# plasma-blur removed (see vendor/gpui-pre-linux/PATCHES.md). The Windows one
 # tears a window closed by the user down without leaking it (see
-# vendor/gpui-pre-windows/PATCHES.md). Both open their windows through
-# vendor/gpui-zoom, the interface scale (Settings → Appearance → Zoom).
+# vendor/gpui-pre-windows/PATCHES.md). Both open windows through
+# vendor/gpui-zoom (Settings → Appearance → Zoom).
 [patch.crates-io]
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }

@@ -17,6 +17,7 @@ use crate::ui::controls::{button_sm, kbd, ButtonKind};
 
 pub(super) struct QuickLauncher {
     palette: Entity<PaletteView>,
+    context_menu: Entity<crate::ui::InputContextMenuOverlay>,
     data_paths: DataPaths,
     lib: Option<Arc<Library>>,
     /// The games running when the rows were made (Play or Stop, Enter).
@@ -67,6 +68,7 @@ impl QuickLauncher {
             searches: Rc::default(),
         };
         let palette = cx.new(|cx| PaletteView::new(setup, query, window, cx));
+        let context_menu = cx.new(|cx| crate::ui::InputContextMenuOverlay::new(window, cx));
         let handle = window.window_handle();
         let weak = cx.entity().downgrade();
         let keys_sub = cx.intercept_keystrokes(move |ev, window, cx| {
@@ -93,6 +95,7 @@ impl QuickLauncher {
         ];
         let this = Self {
             palette,
+            context_menu,
             data_paths: data_paths.clone(),
             lib: None,
             running: HashSet::new(),
@@ -196,6 +199,9 @@ impl QuickLauncher {
     }
 
     fn key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.context_menu.read(cx).is_open() {
+            return false;
+        }
         let m = &ks.modifiers;
         if self.lib.is_none() && !self.load_failed && ks.key == "enter" && !(m.control || m.alt || m.platform) {
             self.pending_enter = Some(ks.clone());
@@ -270,7 +276,7 @@ fn game_level(lib: &Library, title: &str, bits: &palette::GameBits) -> Vec<palet
 impl Render for QuickLauncher {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notice = self.load_failed.then(|| load_error_notice(cx));
-        div().relative().size_full().child(self.palette.clone()).children(notice)
+        div().relative().size_full().child(self.palette.clone()).children(notice).child(self.context_menu.clone())
     }
 }
 

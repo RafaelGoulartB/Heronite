@@ -1,6 +1,5 @@
+use crate::ui::input_widget::Textarea;
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
-use gpui_kit::component::input::Textarea;
-use gpui_kit::component::{Sizable, Size};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::format_playtime_minutes;
@@ -656,7 +655,7 @@ fn editor(edit: &Edit, size: f32, cx: &mut Context<CollectionView>) -> Div {
             }
         }))
         // The text area pads its text (8px across, 2px down at this size).
-        .child(div().mx(px(-8.)).my(px(-2.)).child(Textarea::new(&edit.state).appearance(false).with_size(Size::Size(px(size / 0.875)))))
+        .child(div().mx(px(-8.)).my(px(-2.)).child(Textarea::new(&edit.state).paddings(px(8.), px(2.)).text_size(px(size))))
         .child(
             div()
                 .flex()

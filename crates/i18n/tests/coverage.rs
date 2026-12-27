@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use heronite_i18n::{embedded_files, Lang};
+use heronite_i18n::Lang;
 
 #[derive(Debug, Clone)]
 struct Use {
@@ -268,10 +268,29 @@ fn every_plural_pair_has_its_polish_forms() {
     assert!(problems.is_empty(), "{} problem(s):\n{}", problems.len(), problems.join("\n"));
 }
 
+fn locale_files(lang: Lang) -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales").join(lang.code());
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()))
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("reading {}: {e}", p.display()));
+            (name, text)
+        })
+        .collect()
+}
+
 fn check_language(lang: Lang, uses: &[Use], problems: &mut Vec<String>) {
     let code = lang.code();
+    let files = locale_files(lang);
     let mut translations: BTreeMap<String, (String, &str)> = BTreeMap::new();
-    for (file, text) in embedded_files(lang) {
+    for (file, text) in &files {
         let map: serde_json::Map<String, serde_json::Value> = match serde_json::from_str(text) {
             Ok(m) => m,
             Err(e) => {
@@ -294,7 +313,7 @@ fn check_language(lang: Lang, uses: &[Use], problems: &mut Vec<String>) {
                 }
                 continue;
             }
-            translations.insert(k, (v.to_string(), file));
+            translations.insert(k, (v.to_string(), file.as_str()));
         }
     }
 

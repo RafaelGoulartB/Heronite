@@ -16,6 +16,8 @@
   "Continue": "Devam et",
   "Copied!": "Kopyalandı!",
   "Copy": "Kopyala",
+  "Cut": "Kes",
+  "Paste": "Yapıştır",
   "Could not download image: {error}": "Görsel indirilemedi: {error}",
   "Could not enable the EOS Overlay: {error}": "EOS Overlay etkinleştirilemedi: {error}",
   "Could not get the shortcut list from the Steam client": "Steam istemcisinden kısayol listesi alınamadı",

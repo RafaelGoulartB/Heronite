@@ -1,7 +1,7 @@
 //! How the game is told to be running, in Start (`heronite_data::game_actions::Tracking`): for games
 //! whose session ends too early or goes on after them.
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;

@@ -1,4 +1,4 @@
-use gpui_kit::component::input::Input;
+use crate::ui::input_widget::Input;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{InstallFilter, SortMode};
@@ -281,12 +281,7 @@ impl CollectionView {
             .child(icon(Icon::FaSearch, px(13.), theme::text_dim()))
             .children(tokens)
             .child(
-                div()
-                    .flex_1()
-                    .min_w(px(120.))
-                    .text_size(px(14.))
-                    .text_color(theme::text_bright())
-                    .child(Input::new(&self.view_menu.input).appearance(false)),
+                div().flex_1().min_w(px(120.)).text_size(px(14.)).text_color(theme::text_bright()).child(Input::new(&self.view_menu.input)),
             );
         let area = div().flex().flex_col().flex_none().m(px(self.vm_density().pad)).mb_0().child(query);
         crate::ui::with_scrollbar(area, "vm-query-scrollbar", &menu.tokens_scroll, 4., 8.)
@@ -766,7 +761,7 @@ fn hint_text(text: &'static str) -> Div {
 }
 
 /// Rounded name box of a view, followed by the caller's buttons.
-fn name_row(input: &Entity<gpui_kit::component::input::InputState>) -> Div {
+fn name_row(input: &Entity<gpui_kit::base::input::InputState>) -> Div {
     div().flex().items_center().gap(px(6.)).child(
         div()
             .flex()
@@ -779,7 +774,7 @@ fn name_row(input: &Entity<gpui_kit::component::input::InputState>) -> Div {
             .border_1()
             .border_color(theme::input_border_focus())
             .text_size(px(13.5))
-            .child(div().flex_1().child(Input::new(input).appearance(false))),
+            .child(div().flex_1().child(Input::new(input))),
     )
 }
 

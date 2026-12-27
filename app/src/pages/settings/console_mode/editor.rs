@@ -72,7 +72,7 @@ fn typed(d: &SettingsPage, cx: &App) -> (String, String, String, String) {
     d.console_mode
         .as_ref()
         .map(|s| {
-            let v = |i: &Entity<gpui_kit::component::input::InputState>| i.read(cx).value().trim().to_string();
+            let v = |i: &Entity<gpui_kit::base::input::InputState>| i.read(cx).value().trim().to_string();
             (v(&s.name), v(&s.author), v(&s.description), v(&s.version))
         })
         .unwrap_or_default()

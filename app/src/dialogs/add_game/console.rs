@@ -408,7 +408,7 @@ impl AddGameDialog {
     }
 
     fn apply_text(&mut self, field: TextField, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let set = |input: &Entity<gpui_kit::component::input::InputState>, v: String, window: &mut Window, cx: &mut Context<Self>| {
+        let set = |input: &Entity<gpui_kit::base::input::InputState>, v: String, window: &mut Window, cx: &mut Context<Self>| {
             input.update(cx, |s, cx| s.set_value(v, window, cx));
         };
         match field {

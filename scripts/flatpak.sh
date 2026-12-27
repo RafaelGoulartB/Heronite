@@ -72,6 +72,7 @@ if [[ ${HERONITE_FLATPAK_FAST:-0} == 1 ]]; then
 import re
 import sys
 
+import tomlkit
 import yaml
 
 src, dst = sys.argv[1], sys.argv[2]
@@ -93,8 +94,16 @@ text = pattern.sub(
 build = "cargo --offline build --release "
 if text.count(build) != 1:
     sys.exit(f"{src}: expected one `{build}` command")
-# The app has codegen units of its own in Cargo.toml, which no variable changes.
-text = text.replace(build, build + "--config profile.release.package.heronite.codegen-units=256 ")
+# Per-package overrides in Cargo.toml are not changed by CARGO_PROFILE_RELEASE_*
+# env vars, so reset every `[profile.release.package.*]` override explicitly.
+cargo_toml = tomlkit.parse(open("Cargo.toml", encoding="utf-8").read())
+pkg_overrides = sorted(cargo_toml.get("profile", {}).get("release", {}).get("package", {}).keys())
+cfg_flags = [
+    "--config profile.release.package.heronite.codegen-units=256",
+    "--config profile.release.package.heronite.strip=false",
+]
+cfg_flags.extend(f"--config profile.release.package.{pkg}.opt-level=0" for pkg in pkg_overrides)
+text = text.replace(build, build + " ".join(cfg_flags) + " ")
 modules = {m["name"]: m for m in yaml.safe_load(text)["modules"] if isinstance(m, dict)}
 env = modules["heronite"]["build-options"]["env"]
 if env.get("CARGO_NET_OFFLINE") != "true" or any(env.get(k) != v for k, v in overrides.items()):

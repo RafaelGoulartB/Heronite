@@ -1,4 +1,5 @@
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use crate::ui::input_widget::{Input, Textarea};
+use gpui_kit::base::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -101,7 +102,7 @@ fn field_row(input: &Entity<InputState>, disabled: bool, leading: Option<AnyElem
         .px(px(14.))
         .when(disabled, |d| d.opacity(0.5))
         .children(leading)
-        .child(div().flex_1().min_w_0().child(Input::new(input).appearance(false).disabled(disabled)))
+        .child(div().flex_1().min_w_0().child(Input::new(input).disabled(disabled)))
         .children(trailing)
         .child(focus_ring(input))
 }
@@ -110,7 +111,7 @@ fn field_row(input: &Entity<InputState>, disabled: bool, leading: Option<AnyElem
 pub fn duration_field(hours: &Entity<InputState>, minutes: &Entity<InputState>) -> Div {
     let unit = |text: SharedString| div().flex_none().text_size(px(13.)).text_color(theme::text_muted()).child(text);
     // Right-aligned, so the number sits against its unit.
-    let number = |input: &Entity<InputState>, w: f32| div().w(px(w)).flex_none().child(Input::new(input).appearance(false).text_right());
+    let number = |input: &Entity<InputState>, w: f32| div().w(px(w)).flex_none().child(Input::new(input).text_right());
     input_surface()
         .relative()
         .flex()
@@ -137,7 +138,7 @@ pub fn textarea_box(state: &Entity<TextareaState>, rows: usize) -> Div {
         .h(px(rows as f32 * 20. + 22.))
         .px(px(12.))
         .py(px(10.))
-        .child(Textarea::new(state).appearance(false).h_full())
+        .child(Textarea::new(state).h_full())
         .child(focus_ring(state))
 }
 

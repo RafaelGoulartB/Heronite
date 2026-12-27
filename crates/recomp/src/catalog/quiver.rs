@@ -237,7 +237,9 @@ pub(crate) fn release_files(net: &dyn Net, slug: &str, os: Os, programs: &[Strin
         tr!("Could not reach {site}: {error}", site = "quiverlauncher.com", error = why)
     })?;
     let page: Page = serde_json::from_value(body).map_err(|e| e.to_string())?;
-    let Some(release) = page.items.into_iter().next().and_then(|r| serde_json::from_value::<Release>(r).ok()) else { return Ok(None) };
+    let Some(release) = page.items.into_iter().next().and_then(|r| serde_json::from_value::<Release>(r).ok()) else {
+        return Ok(None);
+    };
     let sha256 = |a: &Asset| a.checksum.strip_prefix("sha256:").filter(|h| h.len() == 64).map(str::to_ascii_lowercase);
     let wanted = match os {
         Os::Linux => "linux",

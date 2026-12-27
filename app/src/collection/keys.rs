@@ -1,4 +1,4 @@
-use gpui_kit::component::input::{Enter, Escape, MoveDown};
+use gpui_kit::base::input::{Enter, Escape, MoveDown};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

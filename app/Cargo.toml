@@ -17,7 +17,11 @@ gpui-zoom = { path = "../vendor/gpui-zoom" }
 usvg.workspace = true
 anyhow.workspace = true
 log.workspace = true
-rust-embed = "8"
+# Third-party crates (zbus, ashpd, oo7, wgpu, naga, calloop) are already
+# filtered to Warn at runtime (`main::log_enabled`); compiling out lower
+# tracing levels removes hundreds of dead spans and format strings in release.
+tracing = { version = "0.1", default-features = false, features = ["release_max_level_warn"] }
+rust-embed = { version = "8", features = ["include-exclude"] }
 heronite-achievements = { path = "../crates/achievements" }
 heronite-backup = { path = "../crates/backup" }
 heronite-sync = { path = "../crates/sync" }

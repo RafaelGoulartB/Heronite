@@ -25,36 +25,40 @@ impl Filter {
     }
 }
 
+/// Expands packed RGB8 bytes to RGBA8 in place so large images do not hold
+/// both an RGB and an RGBA copy simultaneously.
+fn rgb_to_rgba_in_place(mut buf: Vec<u8>) -> Vec<u8> {
+    let pixels = buf.len() / 3;
+    buf.resize(pixels * 4, 255);
+    for i in (0..pixels).rev() {
+        let src = i * 3;
+        let dst = i * 4;
+        let [r, g, b] = [buf[src], buf[src + 1], buf[src + 2]];
+        buf[dst] = r;
+        buf[dst + 1] = g;
+        buf[dst + 2] = b;
+        buf[dst + 3] = 255;
+    }
+    buf
+}
+
 pub(crate) fn cover_to_rgba(src: Raster, tw: u32, th: u32, filter: Filter) -> Result<Vec<u8>> {
     if src.w == 0 || src.h == 0 || tw == 0 || th == 0 {
         return Err(ImageError::Decode("empty image".into()));
     }
     let crop = cover_crop(src.w, src.h, tw, th);
-    let (w0, h0, ch, opaque) = (src.w, src.h, src.ch, src.opaque);
-    let pt = match ch {
-        Channels::Rgb => PixelType::U8x3,
-        Channels::Rgba => PixelType::U8x4,
+    let (w0, h0, opaque, data) = match src.ch {
+        Channels::Rgba => (src.w, src.h, src.opaque, src.data),
+        Channels::Rgb => (src.w, src.h, true, rgb_to_rgba_in_place(src.data)),
     };
-    let src_img = Image::from_vec_u8(w0, h0, src.data, pt).map_err(|e| ImageError::Decode(e.to_string()))?;
-    let mut dst = Image::new(tw, th, pt);
+    let src_img = Image::from_vec_u8(w0, h0, data, PixelType::U8x4).map_err(|e| ImageError::Decode(e.to_string()))?;
+    let mut dst = Image::new(tw, th, PixelType::U8x4);
     let opts = ResizeOptions::new().resize_alg(filter.alg()).crop(crop.x, crop.y, crop.w, crop.h).use_alpha(!opaque);
     Resizer::new().resize(&src_img, &mut dst, &opts).map_err(|e| ImageError::Decode(e.to_string()))?;
-    drop(src_img); // free the (possibly large) source before expanding
-    let small = dst.into_vec();
-    Ok(match ch {
-        Channels::Rgba => {
-            let mut v = small;
-            v.shrink_to_fit();
-            v
-        }
-        Channels::Rgb => {
-            let mut out = Vec::with_capacity(tw as usize * th as usize * 4);
-            for p in small.as_chunks::<3>().0 {
-                out.extend_from_slice(&[p[0], p[1], p[2], 255]);
-            }
-            out
-        }
-    })
+    drop(src_img);
+    let mut v = dst.into_vec();
+    v.shrink_to_fit();
+    Ok(v)
 }
 
 /// Fit a title mark by its visible pixels. Store images often have an
@@ -103,13 +107,7 @@ pub(crate) fn fit_to_rgba(src: Raster, tw: u32, th: u32, filter: Filter) -> Resu
     // transparent edge of a logo does not bleed a dark or white halo.
     let rgba = match src.ch {
         Channels::Rgba => src,
-        Channels::Rgb => {
-            let mut data = Vec::with_capacity(src.w as usize * src.h as usize * 4);
-            for p in src.data.as_chunks::<3>().0 {
-                data.extend_from_slice(&[p[0], p[1], p[2], 255]);
-            }
-            Raster { ch: Channels::Rgba, opaque: true, data, ..src }
-        }
+        Channels::Rgb => Raster { ch: Channels::Rgba, opaque: true, data: rgb_to_rgba_in_place(src.data), ..src },
     };
     let (w0, h0, opaque) = (rgba.w, rgba.h, rgba.opaque);
     let src_img = Image::from_vec_u8(w0, h0, rgba.data, PixelType::U8x4).map_err(|e| ImageError::Decode(e.to_string()))?;

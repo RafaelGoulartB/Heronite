@@ -76,7 +76,10 @@ SetupIconFile=heronite.ico
 UninstallDisplayName=Heronite
 UninstallDisplayIcon={app}\{#AppExe}
 WizardStyle=modern
-Compression=lzma2/max
+Compression=lzma2/ultra64
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=65536
+LZMANumFastBytes=273
 SolidCompression=yes
 ; A running Heronite is closed (Restart Manager) before its files are
 ; replaced; the "Launch Heronite" checkbox or /RELAUNCH=1 starts it again.

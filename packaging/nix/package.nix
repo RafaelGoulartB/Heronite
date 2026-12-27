@@ -204,6 +204,13 @@ let
     (lib.getExe nativeRun)
   ];
 
+  # Named `[profile.release.package.*]` entries in Cargo.toml are not reset by
+  # `CARGO_PROFILE_RELEASE_*` environment variables, so `fastBuild` overrides
+  # them explicitly via `--config`.
+  releasePackageOverrides = builtins.attrNames (
+    (builtins.fromTOML (builtins.readFile ../../Cargo.toml)).profile.release.package or { }
+  );
+
   # How Cargo compiles, for the app and for dependencies.nix.
   buildArgs = {
     # Cargo.toml's thin LTO, with 16 codegen units for the dependencies too:
@@ -236,12 +243,18 @@ let
       "-p"
       "heronite-epic-login"
     ]
-    # The app has codegen units of its own in Cargo.toml, which no variable
-    # changes.
-    ++ lib.optionals fastBuild [
-      "--config"
-      "profile.release.package.heronite.codegen-units=256"
-    ];
+    ++ lib.optionals fastBuild (
+      [
+        "--config"
+        "profile.release.package.heronite.codegen-units=256"
+        "--config"
+        "profile.release.package.heronite.strip=false"
+      ]
+      ++ lib.concatMap (pkg: [
+        "--config"
+        "profile.release.package.${pkg}.opt-level=0"
+      ]) releasePackageOverrides
+    );
 
     nativeBuildInputs = [
       pkg-config

@@ -136,7 +136,7 @@ jobs:
           # zsyncmake writes the .zsync of the update information; patchelf
           # points the app at the libraries the AppImage bundles. bison,
           # ninja and meson build its libxkbcommon (scripts/xkbcommon.sh).
-          sudo apt-get install -y --no-install-recommends zsync patchelf bison ninja-build
+          sudo apt-get install -y --no-install-recommends zsync patchelf bison ninja-build xz-utils zstd rpm
           pipx install 'meson>=1.4'
           # nfpm builds the .deb, .rpm and Arch packages (pinned build).
           curl -fsSL -o "$RUNNER_TEMP/nfpm.tar.gz" \

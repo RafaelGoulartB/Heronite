@@ -2,7 +2,7 @@ mod console;
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

@@ -17,7 +17,7 @@ use crate::{
         icon,
     },
 };
-use gpui_kit::component::input::InputEvent;
+use gpui_kit::base::input::InputEvent;
 use gpui_kit::prelude::*;
 pub(in crate::pages::settings::controls::devices) use picker::Kind;
 pub(in crate::pages::settings::controls) use picker::{pick, typed};

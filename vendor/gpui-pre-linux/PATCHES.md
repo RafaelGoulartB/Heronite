@@ -72,5 +72,10 @@ through `[patch.crates-io]` in the workspace `Cargo.toml`. Changes, in
   `prime_vulkan_context` logs why it fell back, under the target `gpui_linux::gpu`,
   which the app's logger keeps at info (`app/src/main.rs`, `log_enabled`).
 
+- Binary size: drops the unused `wayland-protocols-plasma` (KDE window blur,
+  which Heronite never requests) and `ashpd/trash` portal feature (Heronite
+  uses the `trash` crate directly), removing ~453 KB of generated protocol
+  tables from `.rodata`.
+
 To update: copy the new release from `~/.cargo/registry/src/*/` over this
 folder (without its `Cargo.lock`) and apply these changes again.

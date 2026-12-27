@@ -52,7 +52,6 @@ wayland = [
     "wayland-client",
     "wayland-cursor",
     "wayland-protocols",
-    "wayland-protocols-plasma",
     "wayland-protocols-wlr",
     "filedescriptor",
     "xkbcommon/wayland",
@@ -100,7 +99,6 @@ features = [
     "open_uri",
     "file_chooser",
     "settings",
-    "trash",
 ]
 optional = true
 default-features = false
@@ -236,11 +234,6 @@ features = [
     "staging",
     "unstable",
 ]
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-protocols-plasma]
-version = "0.3.9"
-features = ["client"]
 optional = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-protocols-wlr]

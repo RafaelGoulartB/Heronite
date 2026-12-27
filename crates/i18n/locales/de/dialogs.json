@@ -16,6 +16,8 @@
   "Continue": "Fortsetzen",
   "Copied!": "Kopiert!",
   "Copy": "Kopieren",
+  "Cut": "Ausschneiden",
+  "Paste": "Einfügen",
   "Could not download image: {error}": "Bild konnte nicht heruntergeladen werden: {error}",
   "Could not enable the EOS Overlay: {error}": "EOS Overlay konnte nicht aktiviert werden: {error}",
   "Could not get the shortcut list from the Steam client": "Die Verknüpfungsliste konnte nicht vom Steam-Client abgerufen werden",

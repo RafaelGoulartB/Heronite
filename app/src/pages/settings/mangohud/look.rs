@@ -1,6 +1,6 @@
 //! The Look tab: where the HUD sits, its direction, its text and background, and its colours.
 
-use gpui_kit::component::slider::Slider;
+use crate::ui::slider::Slider;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

@@ -189,7 +189,7 @@ impl SettingsPanel {
         }
     }
 
-    fn env_text_editor(&mut self, text: &Entity<gpui_kit::component::input::TextareaState>, cx: &mut Context<Self>) -> (Rows, AnyElement) {
+    fn env_text_editor(&mut self, text: &Entity<gpui_kit::base::input::TextareaState>, cx: &mut Context<Self>) -> (Rows, AnyElement) {
         let box_ = div().flex().flex_col().gap(px(10.)).py(px(12.)).child(crate::ui::fields::textarea_box(text, 8)).child(
             div()
                 .flex()

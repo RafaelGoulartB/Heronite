@@ -1,6 +1,6 @@
 //! The menu's sliders: applied at each step, saved when let go.
 
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
+use crate::ui::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{INTERFACE_BLUR_RANGE, INTERFACE_BLUR_STEP, INTERFACE_OPACITY_RANGE};

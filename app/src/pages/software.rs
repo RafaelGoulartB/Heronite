@@ -1,7 +1,7 @@
 //! The Software page, with the Stores: the tools the user added, whether the
 //! Collection lists them too, and the programs of this computer to add.
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::fuzzy::fold;

@@ -4,7 +4,7 @@ mod run;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_config::{self, Settings};

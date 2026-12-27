@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui_kit::component::input::InputEvent;
+use gpui_kit::base::input::InputEvent;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{config_games, fuzzy, Library};

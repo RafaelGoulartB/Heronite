@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
+use crate::ui::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{
@@ -22,7 +22,7 @@ pub(super) use look::set_look;
 pub(crate) use look::{accent_label, category_style_items, label_items, pick_picture_into, picture_items};
 pub(crate) use sections::{ext_section_labels, section_label};
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use heronite_data::appearance::Profile;
 
 use super::SettingsPage;

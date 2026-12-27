@@ -4,7 +4,7 @@ mod restore;
 pub(super) use console::{console_apply, console_rows};
 pub(super) use restore::open_and_ask;
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_backup::run::{Outcome, Skipped};

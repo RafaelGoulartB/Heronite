@@ -3,7 +3,7 @@ mod render;
 
 use std::sync::Arc;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::field_names::{self, Field, FieldValue, NamesFile, Rule, FIELDS};

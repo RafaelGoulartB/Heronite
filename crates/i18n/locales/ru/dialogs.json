@@ -16,6 +16,8 @@
   "Continue": "Продолжить",
   "Copied!": "Скопировано!",
   "Copy": "Копировать",
+  "Cut": "Вырезать",
+  "Paste": "Вставить",
   "Could not download image: {error}": "Не удалось загрузить изображение: {error}",
   "Could not enable the EOS Overlay: {error}": "Не удалось включить оверлей EOS: {error}",
   "Could not get the shortcut list from the Steam client": "Не удалось получить список ярлыков из клиента Steam",
