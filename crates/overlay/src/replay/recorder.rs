@@ -398,6 +398,13 @@ fn supervise(shared: &Shared, program: &Program, mut plan: Plan) {
         if shared.is_cancelled() {
             break;
         }
+        // An endpoint can disappear after preflight but before GSR opens
+        // it. Exit 50 is a missing audio source, even with Vulkan enabled.
+        if routes.is_some() && matches!(out, Ok(Some(50))) {
+            shared.set(State::WaitingForAudio(routes::unavailable()));
+            shared.pause(AUDIO_CHECK);
+            continue;
+        }
         if let Some(routes) = routes.as_ref().filter(|r| r.lost()) {
             // Never reuse the previous buffer, even after a quick reconnect.
             // Avoid a restart loop on a backend that never exposes our streams.

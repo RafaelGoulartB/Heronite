@@ -68,10 +68,16 @@ impl Routes {
 
     /// Called on the recorder thread and on both sides of a save request.
     pub(super) fn intact(&self) -> bool {
+        self.check(|| list("source-outputs"))
+    }
+
+    fn check(&self, mut read: impl FnMut() -> Option<Vec<Value>>) -> bool {
         if self.lost() {
             return false;
         }
-        if !list("source-outputs").is_some_and(|outputs| self.matches(&outputs)) {
+        // Retry a failed query once. A valid snapshot showing a change
+        // invalidates the buffer immediately, even if the route returns.
+        if !read().or_else(read).is_some_and(|outputs| self.matches(&outputs)) {
             self.lost.store(true, Ordering::Release);
         }
         !self.lost()
@@ -101,6 +107,17 @@ impl Routes {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_failed_query_can_recover_but_a_wrong_route_is_final() {
+        let routes = Routes { tag: "test".into(), sources: vec![4], streams: Mutex::default(), lost: AtomicBool::new(false) };
+        let stream = |source| json!({"index":1,"source":source,"properties":{"heronite.replay.id":"test"}});
+        let mut replies = [None, Some(vec![stream(4)]), Some(vec![stream(5)]), Some(vec![stream(4)])].into_iter();
+        assert!(routes.check(|| replies.next().unwrap()));
+        assert!(!routes.check(|| replies.next().unwrap()));
+        assert!(!routes.check(|| replies.next().unwrap()));
+        assert_eq!(replies.len(), 1);
+    }
 
     #[test]
     fn every_stream_must_stay_on_its_source_even_if_reconnected_between_checks() {
