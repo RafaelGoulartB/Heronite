@@ -1094,6 +1094,7 @@ fn steam_extras_run_around_the_game_steam_starts() {
     assert!(r.spawner.handle(1).unwrap().lock().unwrap().terminated, "the trainer closed with the game");
     assert_eq!(r.spawner.spawned()[2].program, after);
     // Played again from Steam meanwhile: this session does not take it in, the next one can.
+    count_outside(&r, true);
     r.procs.start(7778, "reaper", None);
     let app = RunningApp { app_id: "400".into(), pids: [7778].into(), ..Default::default() };
     let follow = || r.launcher.follow_outside(&outside("steam_400"), &app, &Tracking::default(), &mut |_| {});
@@ -1222,6 +1223,7 @@ fn outside(app_name: &str) -> AdoptedGame {
 #[test]
 fn a_steam_game_started_outside_has_a_session_from_when_it_was_seen() {
     let r = rig();
+    count_outside(&r, true);
     fs::create_dir_all(r.paths.timestamps().parent().unwrap()).unwrap();
     fs::write(r.paths.timestamps(), r#"{"steam_400": {"firstPlayed": "", "lastPlayed": "", "totalPlayed": 90}}"#).unwrap();
     r.procs.start(500, "hl2.exe", None);
@@ -1260,7 +1262,33 @@ fn a_steam_game_started_outside_has_a_session_from_when_it_was_seen() {
 
 fn count_outside(r: &Rig, on: bool) {
     let settings = serde_json::json!({ "defaultSettings": { heronite_launch::KEY_OUTSIDE_GAMES: on } });
-    fs::write(r.paths.global_config(), settings.to_string()).unwrap();
+    json_store::write(&r.paths.global_config(), &settings).unwrap();
+}
+
+#[test]
+fn steam_only_and_per_game_exclusions_are_respected_even_if_a_scan_was_in_progress() {
+    let r = rig();
+    r.procs.start(500, "hl2.exe", None);
+    let app = RunningApp { app_id: "400".into(), pids: [500].into(), ..Default::default() };
+    let follow = || r.launcher.follow_outside(&outside("steam_400"), &app, &Tracking::default(), &mut |_| {});
+    assert!(follow());
+    assert!(!r.launcher.is_running("steam_400"), "off by default");
+    count_outside(&r, true);
+    let exclude = |ignore_outside| {
+        heronite_data::game_actions::set_tracking(&r.paths, "steam_steam_400", &Tracking { ignore_outside, ..Default::default() }).unwrap()
+    };
+    exclude(true);
+    assert!(follow());
+    assert!(!r.launcher.is_running("steam_400"), "opted out since the scan");
+    exclude(false);
+    assert!(follow());
+    assert!(matches!(next(&r.rx), LaunchEvent::Running { pid: 500, .. }));
+    r.launcher.end_outside(None, true);
+    assert!(r.rx.recv_timeout(Duration::from_millis(80)).is_err());
+    r.launcher.end_outside(Some("steam_400"), false);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: true, .. }));
+    assert!(r.procs.is_alive(500));
+    assert!(r.procs.signals().is_empty());
 }
 
 /// The Witcher 3 started from Steam on Windows: what Steam started opened the launcher and ended before
@@ -1268,6 +1296,7 @@ fn count_outside(r: &Rig, on: bool) {
 #[test]
 fn a_game_started_outside_is_followed_from_its_own_launcher() {
     let r = rig();
+    count_outside(&r, true);
     install_witcher(&r);
     let app = RunningApp { app_id: "292030".into(), ended: [4242].into(), since: 100, ..Default::default() };
     let follow = || r.launcher.follow_outside(&outside("steam_292030"), &app, &Tracking::default(), &mut |_| {});
@@ -1310,7 +1339,10 @@ fn stop_leaves_a_browser_the_game_opened_alone_where_steam_does_not_wait_for_it(
         r.procs.start(4300, "chrome.exe", None);
         r.procs.start(4301, "msedge.exe", Some(4242));
         steam_names(&log, 4300);
-        std::thread::sleep(Duration::from_millis(100));
+        wait_until("the session to include the browser Steam named", || {
+            r.launcher.checkpoint_all();
+            running_file(&r.paths)["sessions"]["steam_292030"]["tracked"]["pids"][1][0] == 4300
+        });
         r.launcher.stop_with("steam_292030", StopOptions { kill_steam_processes: true });
         assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
         let signals: std::collections::BTreeSet<u32> = r.procs.signals().into_iter().map(|(pid, _)| pid).collect();
@@ -1419,6 +1451,7 @@ fn a_program_opened_about_when_a_missed_launch_began_is_only_the_game_when_that_
     use heronite_launch::runtime::StopOptions;
     for (pid, name) in [(4300, "REDlauncher.exe"), (4400, "witcher3.exe")] {
         let r = rig();
+        count_outside(&r, true);
         install_witcher(&r);
         open_mod_tool(&r, 145);
         let app = RunningApp { app_id: "292030".into(), ended: [4242].into(), since: 100, named: 150, ..Default::default() };
@@ -1527,7 +1560,7 @@ fn a_steam_game_heronite_started_is_not_followed_a_second_time() {
 }
 
 fn chosen(target: &str) -> Tracking {
-    Tracking { by: TrackBy::Chosen, target: target.into() }
+    Tracking { by: TrackBy::Chosen, target: target.into(), ..Default::default() }
 }
 
 /// A process running from `path`, wherever it came from.
@@ -1645,7 +1678,7 @@ fn only_the_program_started_is_not_what_it_hands_the_game_to() {
     let r = rig();
     let mut plan = process_plan("lutris", &[]);
     plan.handoff = Some(Handoff { folder: Some("/games/G".into()), exit_ignored: true, ..Default::default() });
-    plan.tracking = Tracking { by: TrackBy::Started, target: String::new() };
+    plan.tracking = Tracking { by: TrackBy::Started, ..Default::default() };
     r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
     assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
     assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
@@ -1659,7 +1692,7 @@ fn only_the_program_started_is_followed_after_a_restart_too() {
     let r = rig();
     r.procs.start(40_001, "game.exe", None);
     let mut plan = process_plan("game.exe", &[]);
-    plan.tracking = Tracking { by: TrackBy::Started, target: String::new() };
+    plan.tracking = Tracking { by: TrackBy::Started, ..Default::default() };
     plan.wait_after_exit = Some(process_plan("wineserver", &["--wait"]).command);
     r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
     assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
@@ -1684,7 +1717,7 @@ fn real_program_alone_is_the_session_when_the_user_says_so() {
     let start = format!("'{}' -c 'read x < {}' & sleep 0.3", left.display(), pipe.display());
     let mut plan = process_plan("sh", &["-c", &start]);
     plan.game_folder = Some(dir.path().display().to_string());
-    plan.tracking = Tracking { by: TrackBy::Started, target: String::new() };
+    plan.tracking = Tracking { by: TrackBy::Started, ..Default::default() };
     launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
     assert!(matches!(next(&rx), LaunchEvent::Launching { .. }));
     assert!(matches!(next(&rx), LaunchEvent::Running { .. }));
@@ -2096,3 +2129,5 @@ fn the_gpu_preference_is_set_for_the_game_and_put_back_after_it() {
     assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
     assert_eq!(reg.get(GPU_GAME).as_deref(), Some("AutoHDREnable=1;"));
 }
+
+mod programs;

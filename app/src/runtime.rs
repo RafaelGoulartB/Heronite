@@ -5,6 +5,7 @@ use futures::channel::mpsc::{unbounded, UnboundedReceiver};
 use heronite_data::{CollectionGame, DataPaths};
 use heronite_i18n::tr;
 use heronite_launch::net::SystemNet;
+use heronite_launch::outside::ProgramWatch;
 use heronite_launch::playtime_watch::RunningApp;
 use heronite_launch::prepare::CloudSync;
 use heronite_launch::runtime::PrepServices;
@@ -147,11 +148,19 @@ impl GameRuntime {
 
     /// Picks up the games a previous run of the app left running (see [`Launcher::adopt`]): they show as playing again and their sessions go on.
     pub fn adopt_leftovers(&self) -> usize {
+        self.launcher.adopt(&mut self.register_adopted())
+    }
+
+    pub fn look_for_programs(&self, watch: &mut ProgramWatch) {
+        self.launcher.look_for_programs(watch, &mut self.register_adopted());
+    }
+
+    fn register_adopted(&self) -> impl FnMut(&AdoptedGame) + '_ {
         let mut lib: Option<Option<heronite_data::Library>> = None;
-        self.launcher.adopt(&mut |g| {
+        move |g| {
             let lib = lib.get_or_insert_with(|| heronite_data::Library::load_with(&self.paths, true).ok());
             let game = lib.as_ref().and_then(|l| l.games.iter().find(|c| c.app_name == g.app_name && c.runner == g.runner));
-            let info = game.map(|c| session_info(c, None)).unwrap_or_else(|| SessionInfo {
+            let info = game.map(|c| session_info(c, self.launcher.detected_rom(&g.app_name))).unwrap_or_else(|| SessionInfo {
                 app_name: g.app_name.clone(),
                 runner: g.runner.clone(),
                 title: g.title.clone(),
@@ -168,11 +177,11 @@ impl GameRuntime {
             if let Ok(mut s) = self.sessions.lock() {
                 s.insert(g.app_name.clone(), SessionInfo { outside: g.outside, ..info });
             }
-        })
+        }
     }
 
     pub fn steam_locator(&self) -> SteamLocator {
-        SteamLocator::detect(&PlanContext::load(&self.paths).global, &SystemProbe)
+        SteamLocator::detect(&heronite_launch::settings::GlobalSettings::load(&self.paths), &SystemProbe)
     }
 
     /// Steam runs `app`, which Heronite did not start: its session begins, when it is one of the user's games. False while nothing of it was found (see [`Launcher::follow_outside`]); `waited_for` then keeps its game, for the next time it is asked.
@@ -208,12 +217,8 @@ impl GameRuntime {
         taken
     }
 
-    /// The games started outside Heronite no longer count: what they were played so far is kept, and they go on.
-    pub fn end_outside(&self) {
-        let Ok(sessions) = self.sessions.lock() else { return };
-        for info in sessions.values().filter(|info| info.outside) {
-            self.launcher.force_clear(&info.app_name);
-        }
+    pub fn end_outside(&self, app_name: Option<&str>, programs_only: bool) {
+        self.launcher.end_outside(app_name, programs_only);
     }
 
     pub fn take_session(&self, app_name: &str) -> Option<SessionInfo> {

@@ -1,15 +1,15 @@
-//! Steam games started outside Heronite (from Steam, a shortcut), whose sessions count too when the
-//! user turned it on (Settings → General). Steam's logs say which run
-//! ([`heronite_launch::playtime_watch::SteamGames`]); nothing is looked at while Steam writes nothing.
+//! Optional play time for games opened elsewhere. Steam reports its games through its log.
+//! Checking running programs for other launches needs a separate opt-in.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use heronite_data::DataPaths;
+use heronite_launch::outside::{ProgramWatch, KEY_OUTSIDE_PROGRAMS};
 use heronite_launch::playtime_watch::SteamGames;
 use heronite_launch::procs::{Procs, SystemProcs};
 use heronite_launch::settings::GlobalSettings;
@@ -49,19 +49,40 @@ pub fn apply(cx: &mut App) {
         return;
     }
     let service = cx.global_mut::<Service>();
-    let on = GlobalSettings::load(&service.paths).flag(KEY_OUTSIDE_GAMES);
-    if on == service.watch.is_some() {
+    let settings = GlobalSettings::load(&service.paths);
+    if !settings.flag(KEY_OUTSIDE_GAMES) {
+        service.watch = None;
+        service.runtime.end_outside(None, false);
         return;
     }
-    log::info!("Counting Steam games started outside Heronite: {on}");
-    service.watch = on.then(|| Watch::start(service.runtime.clone()));
-    if !on {
-        service.runtime.end_outside();
+    let programs = settings.flag(KEY_OUTSIDE_PROGRAMS);
+    if let Some(watch) = &service.watch {
+        if watch.programs.swap(programs, Ordering::SeqCst) != programs {
+            let _ = watch.tx.send(Msg::ProgramsChanged);
+        }
+    } else {
+        service.watch = Some(Watch::start(service.runtime.clone(), programs));
+    }
+    if !programs {
+        service.runtime.end_outside(None, true);
+    }
+}
+
+/// Stop counting an excluded game immediately, and reconsider just this game on re-enabling it.
+pub fn tracking_changed(cx: &App, app: String, steam: Option<String>, ignored: bool) {
+    let Some(service) = cx.try_global::<Service>() else { return };
+    if ignored {
+        service.runtime.end_outside(Some(&app), false);
+    }
+    if let Some(watch) = &service.watch {
+        let _ = watch.tx.send(Msg::GameChanged(app, steam));
     }
 }
 
 enum Msg {
     Changed,
+    ProgramsChanged,
+    GameChanged(String, Option<String>),
     Stop,
 }
 
@@ -69,19 +90,22 @@ enum Msg {
 struct Watch {
     tx: mpsc::Sender<Msg>,
     stopped: Arc<AtomicBool>,
+    programs: Arc<AtomicBool>,
 }
 
 impl Watch {
-    fn start(runtime: Arc<GameRuntime>) -> Self {
+    fn start(runtime: Arc<GameRuntime>, scan: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
         let stopped = Arc::new(AtomicBool::new(false));
         let over = stopped.clone();
-        let spawned = std::thread::Builder::new().name("outside-games".into()).spawn(move || run(&rx, events, &runtime, &over));
+        let programs = Arc::new(AtomicBool::new(scan));
+        let enabled = programs.clone();
+        let spawned = std::thread::Builder::new().name("outside-games".into()).spawn(move || run(&rx, events, &runtime, &over, &enabled));
         if let Err(e) = spawned {
             log::warn!("watching Steam's logs: {e}");
         }
-        Self { tx, stopped }
+        Self { tx, stopped, programs }
     }
 }
 
@@ -96,7 +120,7 @@ fn is_log(path: &Path) -> bool {
     path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().starts_with("console") && n.ends_with(".txt"))
 }
 
-fn run(rx: &mpsc::Receiver<Msg>, events: mpsc::Sender<Msg>, runtime: &GameRuntime, stopped: &AtomicBool) {
+fn run(rx: &mpsc::Receiver<Msg>, events: mpsc::Sender<Msg>, runtime: &GameRuntime, stopped: &AtomicBool, enabled: &AtomicBool) {
     let mut locator = runtime.steam_locator();
     let told = move |ev: notify::Result<notify::Event>| {
         if ev.is_ok_and(|ev| !matches!(ev.kind, EventKind::Access(_)) && ev.paths.iter().any(|p| is_log(p))) {
@@ -104,54 +128,81 @@ fn run(rx: &mpsc::Receiver<Msg>, events: mpsc::Sender<Msg>, runtime: &GameRuntim
         }
     };
     let mut watcher = match notify::recommended_watcher(told) {
-        Ok(w) => w,
+        Ok(w) => Some(w),
         Err(e) => {
             log::warn!("watching Steam's logs: {e}");
-            return;
+            None
         }
     };
+    let mut programs = None;
+    let mut next = Instant::now();
     let mut folders: BTreeSet<PathBuf> = BTreeSet::new();
     let mut games = SteamGames::default();
     let mut waited_for = None;
     let mut runs = false;
-    loop {
-        if folders.is_empty() {
+    let mut find_logs = Instant::now() + LOOK_FOR_LOGS;
+    while !stopped.load(Ordering::SeqCst) {
+        if folders.is_empty() && Instant::now() >= find_logs {
             locator = runtime.steam_locator();
+            find_logs = Instant::now() + LOOK_FOR_LOGS;
         }
         let logs = locator.log_files();
         for folder in logs.iter().filter_map(|log| log.parent()) {
             if folders.insert(folder.to_path_buf()) {
-                if let Err(e) = watcher.watch(folder, RecursiveMode::NonRecursive) {
+                if let Some(Err(e)) = watcher.as_mut().map(|w| w.watch(folder, RecursiveMode::NonRecursive)) {
                     log::warn!("watching {}: {e}", folder.display());
+                    watcher = None;
                 }
             }
         }
         let mut again = (!cfg!(windows) && folders.is_empty()).then_some(LOOK_FOR_LOGS);
         for app in games.look(&logs, &SystemProcs) {
+            if stopped.load(Ordering::SeqCst) {
+                return;
+            }
             if runtime.follow_outside(&app, &mut waited_for) {
                 games.settle(&app.app_id);
             } else {
                 again = Some(ASK_AGAIN);
             }
-            // Turned off meanwhile: the sessions there were ended then, not one that began since.
-            if stopped.load(Ordering::SeqCst) {
-                runtime.end_outside();
-                return;
-            }
         }
         if again != Some(ASK_AGAIN) {
             waited_for = None;
         }
-        if !wait(rx, &mut runs, again) {
-            return;
+        if watcher.is_none() {
+            again = Some(ASK_AGAIN);
+        }
+        if enabled.load(Ordering::SeqCst) && !stopped.load(Ordering::SeqCst) {
+            if programs.is_none() || Instant::now() >= next {
+                runtime.look_for_programs(programs.get_or_insert_with(ProgramWatch::default));
+                next = Instant::now() + ASK_AGAIN;
+            }
+            again = Some(next.saturating_duration_since(Instant::now()));
+        } else {
+            programs = None;
+        }
+        match wait(rx, &mut runs, again) {
+            Msg::Stop => return,
+            Msg::Changed => {}
+            Msg::ProgramsChanged => programs = None,
+            Msg::GameChanged(app, steam) => {
+                if let Some(watch) = &mut programs {
+                    watch.reconsider(&app);
+                    next = Instant::now();
+                }
+                if let Some(id) = steam {
+                    games.reconsider(&id);
+                }
+            }
         }
     }
 }
 
 /// Waits until Steam wrote something or `again` went by or, on Windows, while it runs a game and once
-/// more after it (`runs`); false when the watch is over.
-fn wait(rx: &mpsc::Receiver<Msg>, runs: &mut bool, again: Option<Duration>) -> bool {
-    let asks = if cfg!(windows) { Some(ASK_AGAIN) } else { again };
+/// more after it (`runs`). A setting change also wakes the watcher.
+fn wait(rx: &mpsc::Receiver<Msg>, runs: &mut bool, again: Option<Duration>) -> Msg {
+    let asks = again.or_else(|| cfg!(windows).then_some(ASK_AGAIN));
+    let deadline = again.map(|duration| Instant::now() + duration);
     loop {
         let msg = match asks {
             Some(time) => rx.recv_timeout(time),
@@ -162,17 +213,45 @@ fn wait(rx: &mpsc::Receiver<Msg>, runs: &mut bool, again: Option<Duration>) -> b
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let ran = std::mem::replace(runs, SystemProcs.steam_running_app().is_some());
                 if ran || *runs || again.is_some() {
-                    return true;
+                    return Msg::Changed;
                 }
             }
-            Ok(Msg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return false,
+            Ok(change) => return change,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Msg::Stop,
         }
     }
+    let deadline = deadline.unwrap_or_else(|| Instant::now() + ASK_AGAIN);
     loop {
-        match rx.recv_timeout(QUIET) {
-            Ok(Msg::Changed) => {}
-            Ok(Msg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return false,
-            Err(mpsc::RecvTimeoutError::Timeout) => return true,
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Msg::Changed;
         }
+        match rx.recv_timeout(QUIET.min(left)) {
+            Ok(Msg::Changed) => {}
+            Ok(change) => return change,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Msg::Stop,
+            Err(mpsc::RecvTimeoutError::Timeout) => return Msg::Changed,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::{wait, Msg, ASK_AGAIN};
+
+    #[test]
+    fn a_settings_change_is_not_lost_while_waiting_for_steam_to_finish_writing() {
+        let (tx, rx) = mpsc::channel();
+        let mut running = false;
+        tx.send(Msg::Changed).unwrap();
+        tx.send(Msg::ProgramsChanged).unwrap();
+        assert!(matches!(wait(&rx, &mut running, None), Msg::ProgramsChanged));
+        tx.send(Msg::Changed).unwrap();
+        tx.send(Msg::GameChanged("portal".into(), Some("400".into()))).unwrap();
+        assert!(matches!(wait(&rx, &mut running, Some(ASK_AGAIN)), Msg::GameChanged(name, Some(id)) if name == "portal" && id == "400"));
+        tx.send(Msg::Stop).unwrap();
+        assert!(matches!(wait(&rx, &mut running, None), Msg::Stop));
     }
 }

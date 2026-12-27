@@ -1,9 +1,10 @@
 # Windows packages
 
-`heronite.iss` builds Heronite's per-user Windows installer (`dist\Heronite-Setup-x86_64.exe`, Inno Setup 6) and `scripts/windows/package.ps1` builds both the installer and the portable zip (`dist\Heronite-Portable-x86_64.zip`).
+`scripts/windows/package.ps1` builds the per-user installer (`dist\Heronite-Setup-<arch>.exe`, using `heronite.iss`) and portable zip (`dist\Heronite-Portable-<arch>.zip`). The architecture is `x86_64` for Windows 10/11 x64 and `aarch64` for Windows 11 on ARM.
 
 ## Prerequisites
 
+- Use the [Windows build tools](../../CONTRIBUTING.md) and a native MSVC Rust toolchain. On ARM64 include the Visual Studio ARM64 C++ tools and Windows SDK.
 - [Inno Setup](https://jrsoftware.org/isinfo.php) **6.3 or later** (`winget install JRSoftware.InnoSetup`). `heronite.iss` is UTF-8 without a BOM, which versions older than 6.3 misread.
 
 ## Build and test locally
@@ -19,6 +20,15 @@ powershell -NoProfile -File scripts\windows\test-installer-languages.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\smoke.ps1
 ```
 
+On Windows 11 on ARM, select the native toolchain and pass `-Arch aarch64` to both scripts. Packaging checks the PE machine type of the launcher and both helpers before signing them.
+
+```powershell
+rustup toolchain install stable-aarch64-pc-windows-msvc
+$env:RUSTUP_TOOLCHAIN = 'stable-aarch64-pc-windows-msvc'
+./scripts/windows/package.ps1 -Arch aarch64
+./scripts/windows/smoke.ps1 -Arch aarch64
+```
+
 ### Installer languages
 
 The installer supports English, Brazilian Portuguese, Spanish, German, and French using Inno Setup's bundled `.isl` translations; upgrades preserve the language chosen at install.
@@ -28,7 +38,7 @@ The installer supports English, Brazilian Portuguese, Spanish, German, and Frenc
 
 ## CI and signing
 
-- Pull requests touching Windows packaging build unsigned artifacts via [`.github/workflows/windows-packages.yml`](../../.github/workflows/windows-packages.yml) using the `quick` Cargo profile.
+- Pull requests touching Windows packaging build unsigned artifacts via [`.github/workflows/windows-packages.yml`](../../.github/workflows/windows-packages.yml). The x64 job uses the `quick` profile on `windows-latest`. The ARM64 job uses the full `release` profile on `windows-11-arm` to exercise the release linker and LTO before tagging.
 - Packaging CI always validates all five languages statically; `smoke.ps1` runs `brazilianportuguese` on PRs and pushes, and all five languages on manual (`workflow_dispatch`) runs.
 - Releases in [`.github/workflows/release.yml`](../../.github/workflows/release.yml) build with the `release` profile. Authenticode signing via `scripts/windows/sign.ps1` is used when signing secrets (`WINDOWS_SIGN_PFX_BASE64` / `WINDOWS_SIGN_PASSWORD`, or `WINDOWS_SIGN_COMMAND`) are configured.
 

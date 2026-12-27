@@ -16,6 +16,7 @@ pub mod scoop;
 pub mod secret;
 pub mod shell;
 pub mod system_status;
+pub mod winpath;
 
 #[cfg(target_os = "linux")]
 pub mod gamemode;

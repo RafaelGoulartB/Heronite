@@ -12,7 +12,8 @@ use super::{is_steam_program, regexes, sandboxed_log};
 use crate::bystanders::{is_bystander, is_client};
 use crate::procs::{ticks_age, ticks_ago, Procs};
 
-/// Whether Steam games started outside Heronite count too (`config.json`).
+/// Whether games started outside Heronite count too. Checking running programs in addition to
+/// Steam's logs needs [`crate::outside::KEY_OUTSIDE_PROGRAMS`] as well.
 pub const KEY_OUTSIDE_GAMES: &str = "heroniteCountOutsideGames";
 
 /// How much of a log's end the first look reads: a game may run since before Heronite opened.
@@ -114,6 +115,11 @@ impl SteamGames {
     /// `app` needs no more telling for as long as it runs.
     pub fn settle(&mut self, app: &str) {
         self.settled.insert(app.to_string());
+    }
+
+    /// Its per-game tracking rule changed while it was running.
+    pub fn reconsider(&mut self, app: &str) {
+        self.settled.remove(app);
     }
 
     /// The whole lines written to `log` since the last look.

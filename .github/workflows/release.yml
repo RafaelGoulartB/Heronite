@@ -190,11 +190,17 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows installer and portable zip (x86_64)
+    name: Windows installer and portable zip (${{ matrix.arch }})
     needs: version
-    runs-on: windows-latest
-    outputs:
-      signed: ${{ steps.cert.outputs.signed }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+          - arch: aarch64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         shell: pwsh
@@ -203,16 +209,20 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
-      # The crates, compiled by release-cache.yml.
+        with:
+          toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
+      # x86_64 crates are warmed by release-cache.yml; aarch64 uses rust-cache directly.
       - uses: ./.github/actions/release-cache
         id: cache
+        if: matrix.arch == 'x86_64'
       - name: Warn on cache miss
-        if: steps.cache.outputs.hit != 'true'
-        run: Write-Host '::warning::Windows release dependency cache did not have an exact hit (possibly evicted or lockfile changed); compiling uncached crates.'
+        if: matrix.arch == 'x86_64' && steps.cache.outputs.hit != 'true'
+        run: Write-Host '::warning::Windows x86_64 release dependency cache did not have an exact hit (possibly evicted or lockfile changed); compiling uncached crates.'
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.arch != 'x86_64'
       - name: Inno Setup
         run: |
-          # Preinstalled on windows-latest (6.7.1 on the Windows Server 2025
-          # image); the pinned official installer if an image drops it.
+          # Use the pinned installer if a runner image drops Inno Setup.
           $known = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
           if ((Get-Command ISCC.exe -ErrorAction SilentlyContinue) -or ($known | Where-Object { Test-Path $_ })) {
             Write-Host 'Inno Setup is installed'
@@ -233,36 +243,33 @@ jobs:
       # Without them nothing is signed and the release notes warn about
       # SmartScreen.
       - name: Code signing certificate
-        id: cert
         env:
           PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
         run: |
           if (-not $env:PFX_BASE64) {
             Write-Host 'No WINDOWS_SIGN_PFX_BASE64 secret: the Windows files are not Authenticode-signed.'
-            "signed=false" >> $env:GITHUB_OUTPUT
             exit 0
           }
           $pfx = Join-Path $env:RUNNER_TEMP 'heronite-sign.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
           "WINDOWS_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
-          "signed=true" >> $env:GITHUB_OUTPUT
       - name: Package
         env:
           TAG: ${{ needs.version.outputs.tag }}
           WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
-        run: ./scripts/windows/package.ps1 -Version $env:TAG.Substring(1)
+        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:TAG.Substring(1)
       # The zip's layout and its login window (--smoke); a silent install,
       # an update over it with /WAITPID and a silent uninstall on the runner.
       - name: Check the packages
-        run: ./scripts/windows/smoke.ps1
+        run: ./scripts/windows/smoke.ps1 -Arch ${{ matrix.arch }}
       # Not minisign-signed yet: the publish job signs them with the Linux
       # files.
       - uses: actions/upload-artifact@v7
         with:
-          name: Heronite-windows
+          name: Heronite-windows-${{ matrix.arch }}
           path: |
-            dist/Heronite-Setup-x86_64.exe
-            dist/Heronite-Portable-x86_64.zip
+            dist/Heronite-Setup-${{ matrix.arch }}.exe
+            dist/Heronite-Portable-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   publish:
@@ -281,7 +288,8 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v8
         with:
-          name: Heronite-windows
+          pattern: Heronite-windows-*
+          merge-multiple: true
           path: dist
       - name: minisign
         run: |
@@ -299,7 +307,7 @@ jobs:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          for f in Heronite-x86_64.AppImage Heronite-Setup-x86_64.exe Heronite-Portable-x86_64.zip; do
+          for f in Heronite-x86_64.AppImage Heronite-Setup-{x86_64,aarch64}.exe Heronite-Portable-{x86_64,aarch64}.zip; do
             [[ -f dist/$f ]] || { echo "::error::dist/$f is missing"; exit 1; }
           done
           scripts/sign-release.sh "${TAG#v}" dist
@@ -315,7 +323,7 @@ jobs:
       - name: Release notes
         env:
           TAG: ${{ needs.version.outputs.tag }}
-          WINDOWS_SIGNED: ${{ needs.windows.outputs.signed }}
+          WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 != '' }}
         run: |
           # cliff.toml groups the commits since the previous tag by type
           # (feat, fix, perf...). The first release has no previous tag, so it
@@ -325,12 +333,16 @@ jobs:
           cat > notes.md <<'EOF'
           **Linux:** `Heronite-x86_64.AppImage` runs on any distribution (recommended). Or the package for your system: `.deb` (Debian, Ubuntu, Mint), `.rpm` (Fedora, openSUSE), `.pkg.tar.zst` (Arch, CachyOS).
 
-          **Windows 10 and 11:** `Heronite-Setup-x86_64.exe` installs Heronite for your user, no administrator rights needed (recommended). `Heronite-Portable-x86_64.zip` runs from any folder you extract it to and keeps its library and settings in that folder.
+          **Windows:** Choose the installer for a per-user install without administrator rights, or extract the portable ZIP to keep your library and settings in that folder.
+
+          | System | Installer | Portable |
+          | --- | --- | --- |
+          | Windows 10 and 11 (Intel/AMD) | `Heronite-Setup-x86_64.exe` | `Heronite-Portable-x86_64.zip` |
+          | Windows 11 on ARM (Snapdragon) | `Heronite-Setup-aarch64.exe` | `Heronite-Portable-aarch64.zip` |
           EOF
           # Until the Windows files are code-signed (see the windows job).
           if [[ $WINDOWS_SIGNED != true ]]; then
-            truncate -s -1 notes.md
-            printf ' They are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.\n' >> notes.md
+            printf '\nThe Windows downloads are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.\n' >> notes.md
           fi
           printf '\nIf you use a version of Heronite earlier than 1.1.0, download and install this release manually once to resume in-app updates.\n\n`SHA256SUMS.minisig` signs the list of download hashes in `SHA256SUMS`. AppImage update tools use the `.zsync` file.\n\n' >> notes.md
           if [[ $(git tag --list 'v*' | wc -l) -le 1 ]]; then

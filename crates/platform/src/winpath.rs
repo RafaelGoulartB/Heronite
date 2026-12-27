@@ -17,6 +17,11 @@ pub fn to_unix(wine_prefix: &Path, win: &str) -> Option<PathBuf> {
         Err(_) if letter == 'z' => PathBuf::from("/"),
         Err(_) => return None,
     };
+    let rel = win[2..].replace('\\', "/");
+    let exact = root.join(rel.trim_start_matches('/'));
+    if exact.exists() {
+        return Some(normal(&exact));
+    }
     let mut out = root;
     for part in win[2..].split(['\\', '/']).filter(|p| !p.is_empty() && *p != ".") {
         out = if part == ".." { out.parent().map(Path::to_path_buf).unwrap_or(out) } else { child(&out, part) };
@@ -25,7 +30,7 @@ pub fn to_unix(wine_prefix: &Path, win: &str) -> Option<PathBuf> {
 }
 
 /// `rel` (parts separated by `/`) below `dir`, each part with the case the folder has on disk.
-pub(crate) fn join_ci(dir: &Path, rel: &str) -> PathBuf {
+pub fn join_ci(dir: &Path, rel: &str) -> PathBuf {
     rel.split('/').filter(|p| !p.is_empty()).fold(dir.to_path_buf(), |dir, part| child(&dir, part))
 }
 

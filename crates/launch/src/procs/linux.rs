@@ -20,7 +20,7 @@ fn windows_file_name(argv0: &str) -> Option<String> {
 }
 
 /// Whether `argv0` runs scripts: an editor with one open does not.
-fn is_interpreter(argv0: &str) -> bool {
+pub(crate) fn is_interpreter(argv0: &str) -> bool {
     let name = argv0.rsplit('/').next().unwrap_or_default().trim_start_matches('-');
     let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
     ["sh", "bash", "dash", "zsh", "ksh", "fish", "python", "perl", "ruby", "lua", "node", "java", "mono"].contains(&name)

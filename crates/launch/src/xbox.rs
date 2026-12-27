@@ -25,7 +25,7 @@ pub(crate) fn build(probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta) ->
     })
 }
 
-fn valid_aumid(aumid: &str) -> bool {
+pub(crate) fn valid_aumid(aumid: &str) -> bool {
     let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
     matches!(aumid.split_once('!'), Some((family, app)) if ok(family) && ok(app) && family.contains('_'))
 }

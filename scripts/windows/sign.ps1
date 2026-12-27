@@ -32,17 +32,25 @@ function Fail([string]$Message) {
     exit 1
 }
 
-# The newest signtool.exe of the installed Windows SDKs, or the one on PATH.
+# Use PATH first, then the newest native SDK tool. Windows 11 on ARM can
+# also use the x64 tool when the SDK doesn't include the ARM64 one.
 function Find-SignTool {
     $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
     $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
     if (Test-Path $kits) {
-        $found = Get-ChildItem $kits -Directory |
-            Where-Object { Test-Path (Join-Path $_.FullName 'x64\signtool.exe') } |
-            Sort-Object { [version]($_.Name -replace '[^0-9.]', '') } -Descending |
-            Select-Object -First 1
-        if ($found) { return (Join-Path $found.FullName 'x64\signtool.exe') }
+        $archs = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {
+            'arm64', 'x64'
+        } else {
+            'x64'
+        }
+        foreach ($arch in $archs) {
+            $found = Get-ChildItem $kits -Directory |
+                Where-Object { Test-Path (Join-Path $_.FullName "$arch\signtool.exe") -PathType Leaf } |
+                Sort-Object { [version]($_.Name -replace '[^0-9.]', '') } -Descending |
+                Select-Object -First 1
+            if ($found) { return (Join-Path $found.FullName "$arch\signtool.exe") }
+        }
     }
     Fail 'signtool.exe not found (install the Windows SDK or put it on PATH)'
 }

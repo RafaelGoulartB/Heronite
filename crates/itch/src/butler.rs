@@ -18,11 +18,6 @@ use sha2::{Digest, Sha256};
 pub const VERSION: &str = "15.32.0";
 /// A butler to use instead of the downloaded one.
 const ENV_BIN: &str = "HERONITE_BUTLER";
-/// `(os, the archive's channel, its SHA-256)`.
-const ASSETS: [(&str, &str, &str); 2] = [
-    ("linux", "linux-amd64", "2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5"),
-    ("windows", "windows-amd64", "5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878"),
-];
 /// The JSON-RPC error code of a cancelled operation.
 pub const CANCELLED: i64 = 499;
 /// The one of a request that did not reach itch.io.
@@ -44,11 +39,13 @@ fn own_bin(paths: &DataPaths) -> PathBuf {
 }
 
 /// The archive's channel and hash for this system.
-fn asset() -> Option<(&'static str, &'static str)> {
-    if std::env::consts::ARCH != "x86_64" {
-        return None;
+fn asset_for(os: &str, arch: &str) -> Option<(&'static str, &'static str)> {
+    match (os, arch) {
+        ("linux", "x86_64") => Some(("linux-amd64", "2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5")),
+        // Windows 11 on ARM can run the x64 butler and its bundled 7-Zip libraries.
+        ("windows", "x86_64" | "aarch64") => Some(("windows-amd64", "5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878")),
+        _ => None,
     }
-    ASSETS.iter().find(|(os, _, _)| *os == std::env::consts::OS).map(|(_, channel, sha)| (*channel, *sha))
 }
 
 impl Butler {
@@ -68,7 +65,7 @@ impl Butler {
         if let Some(found) = Self::locate(paths) {
             return Ok(found);
         }
-        let Some((channel, sha)) = asset() else {
+        let Some((channel, sha)) = asset_for(std::env::consts::OS, std::env::consts::ARCH) else {
             bail!(tr!("itch.io games cannot be downloaded on this system"));
         };
         let dir = own_dir(paths);
@@ -354,6 +351,14 @@ impl<F: FnMut(&str, &Value)> Listener for OnCancel<'_, F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_on_arm_uses_the_pinned_x64_butler() {
+        let windows = asset_for("windows", "x86_64").unwrap();
+        assert_eq!(windows.0, "windows-amd64");
+        assert_eq!(asset_for("windows", "aarch64"), Some(windows));
+        assert_eq!(asset_for("linux", "aarch64"), None);
+    }
 
     #[test]
     fn a_cancelled_call_is_told_apart() {

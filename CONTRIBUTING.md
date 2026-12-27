@@ -52,7 +52,7 @@ The three release binaries require Rust 1.95.0 or newer. CI checks the [workspac
 - **Linux:** stable Rust, `clang` and `lld` (set in `.cargo/config.toml`), `pkg-config`, `cmake`, `libclang-dev`, and development headers for xkbcommon, xcb, Wayland, udev, fontconfig, freetype, GTK 3, WebKitGTK 4.1, and libsoup 3.
   - On Ubuntu/Debian, [`scripts/ci-deps.sh`](scripts/ci-deps.sh) installs everything CI uses.
   - On Nix/NixOS, run `nix develop` (from [`flake.nix`](flake.nix)).
-- **Windows:** stable Rust (`x86_64-pc-windows-msvc`), Visual Studio Build Tools with "Desktop development with C++" (MSVC + Windows SDK), and [CMake](https://cmake.org) on `PATH` (`heronite-platform` builds SDL statically for console mode controllers). Run tests from PowerShell or `cmd`, not Git Bash (Git Bash adds Unix tools to `PATH` and sets `HOME`, masking Windows-only failures).
+- **Windows:** stable Rust (`x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc` on Windows 11 ARM64), Visual Studio Build Tools with "Desktop development with C++" (MSVC + Windows SDK for your architecture), and [CMake](https://cmake.org) on `PATH` (`heronite-platform` builds SDL statically for console mode controllers). Run tests from PowerShell or `cmd`, not Git Bash (Git Bash adds Unix tools to `PATH` and sets `HOME`, masking Windows-only failures).
 
 ### Trying changes safely
 
