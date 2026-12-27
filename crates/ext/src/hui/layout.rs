@@ -45,6 +45,58 @@ pub enum LayoutBackground {
     Accent,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackgroundFit {
+    #[default]
+    Cover,
+    Contain,
+    Fill,
+}
+
+/// A decorative layer, independent of the container's theme fill and content size.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundImage {
+    pub src: String,
+    pub fit: BackgroundFit,
+    pub opacity: f32,
+    pub position_x: f32,
+    pub position_y: f32,
+}
+
+pub(super) fn background_image(obj: &Map<String, Value>) -> Result<Option<BackgroundImage>, ExtError> {
+    let (src, options) = match obj.get("backgroundImage") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(s)) => (super::clean_text("backgroundImage", s, 2048, false)?, None),
+        Some(Value::Object(o)) => (super::req_text(o, "src", 2048, false)?, Some(o)),
+        _ => return Err(ExtError::Hui("backgroundImage must be a source string or an object with src".into())),
+    };
+    super::validate_image_src(&src, "backgroundImage")?;
+    let fraction = |field: &str, default: f32| match options.and_then(|o| o.get(field)) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => value
+            .as_f64()
+            .filter(|v| (0.0..=1.0).contains(v))
+            .map(|v| v as f32)
+            .ok_or_else(|| ExtError::Hui(format!("backgroundImage.{field} must be a number from 0 to 1"))),
+    };
+    let fit = match options.and_then(|o| o.get("fit")) {
+        None | Some(Value::Null) => BackgroundFit::Cover,
+        Some(v @ Value::String(_)) => {
+            BackgroundFit::deserialize(v).map_err(|_| ExtError::Hui("backgroundImage.fit must be cover, contain, or fill".into()))?
+        }
+        Some(_) => return Err(ExtError::Hui("backgroundImage.fit must be a string".into())),
+    };
+    Ok(Some(BackgroundImage {
+        src,
+        fit,
+        opacity: fraction("opacity", 0.25)?,
+        position_x: fraction("positionX", 0.5)?,
+        position_y: fraction("positionY", 0.5)?,
+    }))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutStyle {
@@ -138,6 +190,86 @@ mod tests {
 
     fn widget(node: Value) -> Result<HuiSurface, ExtError> {
         parse_hui_surface("demo", "stats", json!({ "kind": "widget", "body": [node] }))
+    }
+
+    #[test]
+    fn artwork_round_trips_without_changing_the_layout_fill_or_card_tone() {
+        let surface = widget(json!({
+            "type":"layout", "background":"panel", "backgroundImage":{
+                "src":"game-hero:steam_1", "fit":"contain", "opacity":0.4, "positionX":1, "positionY":0
+            },
+            "children":[
+                {"type":"card", "tone":"accent", "backgroundImage":"game-art:steam_2"},
+                {"type":"card", "title":"Plain"},
+                {"type":"layout", "backgroundImage":null}
+            ]
+        }))
+        .unwrap();
+        let encoded = serde_json::to_value(&surface).unwrap();
+        let layout = &encoded["body"][0];
+        assert_eq!(layout["background"], "panel");
+        assert_eq!(layout["backgroundImage"]["fit"], "contain");
+        assert_eq!(layout["backgroundImage"]["positionX"], 1.);
+        assert_eq!(layout["backgroundImage"]["positionY"], 0.);
+        let card = &layout["children"][0];
+        assert_eq!(card["tone"], "accent");
+        assert_eq!(
+            card["backgroundImage"],
+            json!({
+                "src":"game-art:steam_2", "fit":"cover", "opacity":0.25, "positionX":0.5, "positionY":0.5
+            })
+        );
+        assert!(layout["children"][1].get("backgroundImage").is_none());
+        assert!(layout["children"][2].get("backgroundImage").is_none());
+        assert_eq!(serde_json::from_value::<HuiSurface>(encoded).unwrap(), surface);
+    }
+
+    #[test]
+    fn background_sources_and_options_are_checked_on_both_containers() {
+        let capabilities = crate::desktop::capabilities();
+        let features = capabilities["huiFeatures"].as_array().unwrap();
+        assert!(features.contains(&json!("image.game-hero")));
+        widget(json!({"type":"image", "src":"game-hero:steam_1"})).unwrap();
+        for kind in ["layout", "card"] {
+            assert!(features.contains(&json!(format!("{kind}.backgroundImage"))));
+            let parse = |image: Value| widget(json!({"type":kind, "backgroundImage":image}));
+            let defaults = json!({"src":"game-art:one", "fit":null, "positionX":null, "positionY":null, "opacity":null});
+            assert_eq!(parse(defaults).unwrap(), parse(json!("game-art:one")).unwrap());
+            for src in ["game-hero:steam_1", "game-art:steam_1", "ext-asset:art/tile.webp", "https://example.org/hero.jpg"] {
+                parse(json!(src)).unwrap();
+                parse(json!({"src":src, "fit":"fill", "opacity":1})).unwrap();
+            }
+            for bad in [
+                json!(true),
+                json!([]),
+                json!({}),
+                json!({"src":0}),
+                json!("game-art:"),
+                json!("game-hero: "),
+                json!("ext-asset:../other.png"),
+                json!("ext-asset:movie.mp4"),
+                json!("ext-asset:logo.SVG"),
+                json!("file:///image.png"),
+                json!("http://example.org/hero"),
+                json!("https://user:pass@example.org/a"),
+                json!("game-art:bad\nkey"),
+                json!(format!("game-hero:{}", "x".repeat(2048))),
+            ] {
+                assert!(parse(bad.clone()).is_err(), "{kind}: {bad}");
+            }
+            for (field, value) in [
+                ("fit", json!("zoom")),
+                ("fit", json!({"cover":null})),
+                ("opacity", json!(-0.01)),
+                ("opacity", json!(1.01)),
+                ("positionX", json!("1")),
+                ("positionY", json!(2)),
+            ] {
+                let mut image = json!({"src":"game-art:steam_1"});
+                image[field] = value;
+                assert!(parse(image).is_err(), "{kind}: {field}");
+            }
+        }
     }
 
     #[test]

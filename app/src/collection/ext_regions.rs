@@ -64,9 +64,6 @@ impl CollectionView {
         };
         let toolbar = region(WidgetTarget::Toolbar, "ext.region.toolbar");
         let footer = region(WidgetTarget::Footer, "ext.region.footer");
-        if toolbar.is_some() || footer.is_some() {
-            crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
-        }
         DesktopRegions { toolbar, footer }
     }
 }

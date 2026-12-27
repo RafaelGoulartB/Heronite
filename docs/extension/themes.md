@@ -571,6 +571,11 @@ to the places you name, turn that off in `theme.toml`:
 auto_place = false
 ```
 
+If you also write the extension, you can put [art behind the controls](hui-layout.md#background-images)
+with `backgroundImage` on a HUI `card` or `layout`. Your theme places
+the widget and sets its colours. The extension chooses the image, crop
+and opacity. Check the widget in both the wide game page and the drawer.
+
 In `shell.xml`, `ext.header_actions` (or `ext.region.header_actions`) is the
 extensions' buttons beside the search field, with their header widgets.
 `header.bar` holds it already.

@@ -2257,7 +2257,9 @@ accepted by older releases, where it does nothing.
 ## Surfaces (HUI)
 
 Use [responsive HUI layouts](hui-layout.md) to wrap a row of controls,
-constrain page width or collapse a group of fields.
+constrain page width or collapse a group of fields. A `card` or `layout`
+can show [art behind its contents](hui-layout.md#background-images)
+with `backgroundImage`.
 
 A surface is drawn by Heronite from a JSON frame the script returns; the
 script never touches pixels. `onSurface` answers
@@ -2302,12 +2304,16 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   id>"/>`, in its `focus.xml` or `drawer.xml` (see
   [Using what extensions add](themes.md#using-what-extensions-add)).
 - **Nodes**: `layout`, `disclosure`, `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
-  `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`,
-  `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),
+  `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`, `game-hero:<key>`,
+  public `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),
   `icon`, `badge`, `kv`, `stat`, `banner`, `empty`, `progress`, `list`,
   `table`, `chart`, `diff`, `gameGrid`, `externalGrid`, `textInput`, `search`,
   `number`, `switch`, `select`, `segmented`, `checkbox`, `folderPicker`,
   `filePicker`, `button` (`confirm` asks first), `link`.
+- **Remote pictures** in `image`, `externalGrid` and `backgroundImage`
+  use direct HTTPS connections to public addresses. The image loader
+  bypasses proxies and checks each redirect. Package artwork you need
+  offline under `assets/`.
 - **Messages**: a button sends `{ action, values }` (the text fields'
   values); an input with `onChange` sends `{ action, name, value }`.
 - **Effects**: `close`, `toast`, `navigate`, `openSurface`, `schedule`

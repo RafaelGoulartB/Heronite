@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::ExtError;
 
 mod layout;
-pub use layout::{LayoutAlign, LayoutBackground, LayoutDirection, LayoutJustify, LayoutStyle};
+pub use layout::{BackgroundFit, BackgroundImage, LayoutAlign, LayoutBackground, LayoutDirection, LayoutJustify, LayoutStyle};
 
 /// Vocabulary understood by the document reader, independent of which
 /// packages happen to be installed or running.
@@ -297,6 +297,8 @@ pub enum HuiNode {
         id: String,
         #[serde(flatten)]
         style: LayoutStyle,
+        #[serde(default, rename = "backgroundImage", skip_serializing_if = "Option::is_none")]
+        background_image: Option<BackgroundImage>,
         children: Vec<HuiNode>,
     },
     Disclosure {
@@ -326,6 +328,8 @@ pub enum HuiNode {
         id: String,
         title: Option<String>,
         tone: Tone,
+        #[serde(default, rename = "backgroundImage", skip_serializing_if = "Option::is_none")]
+        background_image: Option<BackgroundImage>,
         children: Vec<HuiNode>,
     },
     Tabs {
@@ -816,9 +820,12 @@ impl<'a> Validator<'a> {
         let id = self.next_id(obj.get("id").and_then(Value::as_str))?;
 
         let node = match raw_type {
-            "layout" => {
-                HuiNode::Layout { id, style: LayoutStyle::parse(obj)?, children: self.parse_nodes(obj.get("children"), depth + 1)? }
-            }
+            "layout" => HuiNode::Layout {
+                id,
+                style: LayoutStyle::parse(obj)?,
+                background_image: layout::background_image(obj)?,
+                children: self.parse_nodes(obj.get("children"), depth + 1)?,
+            },
             "disclosure" => {
                 let title = req_text(obj, "title", MAX_TITLE_CHARS, false)?;
                 if title.trim().is_empty() {
@@ -848,6 +855,7 @@ impl<'a> Validator<'a> {
                 id,
                 title: opt_text(obj, "title", MAX_TITLE_CHARS, false)?,
                 tone: opt_tone(obj.get("tone"))?,
+                background_image: layout::background_image(obj)?,
                 children: self.parse_nodes(obj.get("children"), depth + 1)?,
             },
             "tabs" => {
@@ -876,8 +884,9 @@ impl<'a> Validator<'a> {
             "rich" => HuiNode::Rich { id, markdown: req_text(obj, "markdown", MAX_RICH_CHARS, true)? },
             "image" => {
                 let src = req_text(obj, "src", 2048, false)?;
-                if !(https_url(&src) || src.starts_with("game-art:") || src.starts_with("ext-asset:")) {
-                    return Err(ExtError::Hui("image src must be https://, game-art:, or ext-asset:".into()));
+                // Older image nodes also accept unresolved game keys and package assets as placeholders.
+                if !(src.starts_with("game-art:") || src.starts_with("ext-asset:")) {
+                    validate_image_src(&src, "image src")?;
                 }
                 HuiNode::Image { id, src, alt: opt_text(obj, "alt", MAX_TITLE_CHARS, false)?, size: opt_size(obj.get("size"))? }
             }
@@ -1528,6 +1537,25 @@ fn opt_text(obj: &serde_json::Map<String, Value>, key: &str, max_chars: usize, a
         Some(Value::String(s)) => Ok(Some(clean_text(key, s, max_chars, allow_newlines)?)),
         Some(_) => Err(ExtError::Hui(format!("field \"{key}\" must be a string"))),
     }
+}
+
+fn validate_image_src(src: &str, field: &str) -> Result<(), ExtError> {
+    let valid = if let Some(key) = src.strip_prefix("game-art:").or_else(|| src.strip_prefix("game-hero:")) {
+        !key.trim().is_empty()
+    } else if let Some(name) = src.strip_prefix("ext-asset:") {
+        let name = name.trim_start_matches('/');
+        if name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("svg")) {
+            return Err(ExtError::Hui(format!("{field} requires a raster image, such as PNG or WebP")));
+        }
+        heronite_ext_runtime::loader::check_path(name).is_ok()
+            && crate::package::AssetKind::of(name) == Some(crate::package::AssetKind::Image)
+    } else {
+        https_url(src)
+    };
+    if !valid {
+        return Err(ExtError::Hui(format!("{field} must be https://, game-art:<key>, game-hero:<key>, or ext-asset:<image>")));
+    }
+    Ok(())
 }
 
 fn req_ident(obj: &serde_json::Map<String, Value>, key: &str) -> Result<String, ExtError> {

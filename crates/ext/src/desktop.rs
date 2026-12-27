@@ -134,7 +134,7 @@ pub fn capabilities() -> Value {
         "desktopPermission": "ui.desktop",
         "huiControls": crate::hui::capabilities(),
         "widgetTargets": crate::manifest::WidgetTarget::ALL.map(crate::manifest::WidgetTarget::text),
-        "huiFeatures": ["layout", "disclosure", "page.maxWidth"],
+        "huiFeatures": ["layout", "disclosure", "page.maxWidth", "card.backgroundImage", "layout.backgroundImage", "image.game-hero"],
         "icons": crate::hui::ALLOWED_ICONS,
         "events": crate::events::EVENT_NAMES,
         "actionReplacements": DesktopAction::REPLACEABLE.iter().map(|(id, _)| id).collect::<Vec<_>>(),

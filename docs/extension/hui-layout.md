@@ -107,6 +107,7 @@ the window. Inside the page, put any HUI nodes in a layout's `children`.
 | `maxWidth`, `minHeight` | 32–4096 and 0–1024 respectively. Both optional |
 | `basis`, `grow` | Starting size along the parent's main axis (0–2048, default automatic) and share of extra space (0–12, default 0) |
 | `background` | `"none"` (default), `"panel"`, `"card"` or `"accent"`. All fills follow the current theme |
+| `backgroundImage` | Optional [background image](#background-images) behind the children. Also works on `card` |
 | `border`, `radius` | Optional one-pixel border (`true` or `false`, default `false`) and corner radius (0–64, default card radius). The desktop theme scales the corners |
 
 To give the first panel twice as much extra room, set `basis` and `grow`
@@ -122,6 +123,53 @@ const split = (overview, facts) => ({
   ],
 });
 ```
+
+## Background images
+
+Give each game in a playlist its own artwork. Pass a source string to
+`backgroundImage` for a centred crop at 25% opacity. Only the picture
+fades. The title and controls keep their normal colours and positions.
+
+![A playlist with a panoramic header, two full-width card backgrounds and a third image aligned to the right](../../assets/screenshots/hui-backgrounds.webp)
+
+```js
+const playlistCard = (game, controls) => ({
+  type: "card", title: game.title,
+  backgroundImage: `game-hero:${game.key}`,
+  children: controls,
+});
+```
+
+Use `game-art:<key>` for the library cover or `game-hero:<key>` for the
+wide artwork with the cover as a fallback. Both also work as `image.src`.
+You can also use a public HTTPS image URL or a PNG, JPEG, WebP, GIF or
+AVIF image in your package (`ext-asset:sky.webp` for `assets/sky.webp`).
+For SVG artwork, export a raster copy first.
+
+To control the crop, use an object on either `layout` or `card`. For
+example, keep the top of the artwork visible in a short panel.
+
+```js
+const header = {
+  type: "layout", background: "panel", padding: 16, minHeight: 120,
+  backgroundImage: {
+    src: "ext-asset:sky.webp", fit: "cover", positionY: 0, opacity: 0.3,
+  },
+  children: [{ type: "text", text: "Up next", bold: true }],
+};
+```
+
+| Image property | Behaviour |
+| --- | --- |
+| `src` | Required source string, up to 2048 characters |
+| `fit` | `"cover"` (default) crops to fill the panel. `"contain"` shows the whole image. `"fill"` stretches it to the panel's shape |
+| `positionX`, `positionY` | Numbers from 0 (left or top) to 1 (right or bottom). Each defaults to 0.5. They align the crop or the space around a contained image |
+| `opacity` | Number from 0 (hidden) to 1 (opaque), default 0.25. Check text against both light and dark themes if you raise it |
+
+The picture follows the panel's corners and takes up no layout space.
+The normal theme fill stays visible while the picture loads or if it
+cannot be shown. High contrast and Console mode omit decorative images.
+Keep essential information in the title or children.
 
 ## Opening and closing a section
 
@@ -144,7 +192,8 @@ nodes show an unsupported component in their place.
 ## Supporting older versions
 
 Ask `app.capabilities` for `huiFeatures` and check for `"layout"`,
-`"disclosure"` and `"page.maxWidth"` separately. The call works without
+`"disclosure"`, `"page.maxWidth"`, `"card.backgroundImage"`,
+`"layout.backgroundImage"` and `"image.game-hero"` separately. The call works without
 permissions. In a build that predates the call, catch the error and
 use a `row`, `stack` or `section` so the controls stay available.
 

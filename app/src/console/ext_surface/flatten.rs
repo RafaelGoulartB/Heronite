@@ -262,7 +262,7 @@ fn node_row(out: &mut Out, node: &HuiNode) {
             let label = alt.clone().filter(|a| !a.is_empty()).unwrap_or_else(|| tr!("Picture").to_owned());
             match pic(out.cx, src) {
                 HuiImageSource::File(path) => out.rows.push(Row::info(id.clone(), label, "").icon(Icon::Image).image(Some(path))),
-                HuiImageSource::GameArt(key) => out.info(id.clone(), label, key),
+                HuiImageSource::GameArt(key) | HuiImageSource::GameHero(key) => out.info(id.clone(), label, key),
                 HuiImageSource::Url(_) | HuiImageSource::None => out.rows.push(Row::info(id.clone(), label, "").icon(Icon::Image)),
             }
         }
@@ -535,6 +535,26 @@ mod tests {
     use heronite_ext::hui::parse_hui_surface;
 
     use super::*;
+
+    #[test]
+    fn decorative_art_keeps_the_same_console_rows_and_actions() {
+        let surface = parse_hui_surface(
+            "demo",
+            "playlist",
+            json!({"kind":"page", "title":"Playlist","body":[
+                {"type":"layout","backgroundImage":"ext-asset:sky.png","children":[
+                    {"type":"card","title":"Solar Trail","backgroundImage":"game-hero:one","children":[
+                        {"type":"button","id":"play","label":"Play","action":"play"}
+                    ]}
+                ]}
+            ]}),
+        )
+        .unwrap();
+        let tabs = HashMap::new();
+        let flat = flatten(&surface, None, "Demo", &Ctx { ext_id: "demo", tabs: &tabs, app: None, pics: None });
+        assert_eq!(flat.rows.len(), 2);
+        assert!(matches!(flat.bindings.get("ext:demo:playlist:play"), Some(RowBinding::Button { .. })));
+    }
 
     #[test]
     fn layouts_flatten_and_disclosures_keep_controls_and_picker_validation() {
