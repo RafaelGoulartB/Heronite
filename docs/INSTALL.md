@@ -22,7 +22,9 @@ Choose a file from the [latest release](https://github.com/RafaelGoulartB/Heroni
 
 Check **Settings → System → About → System type**. Choose `aarch64` for an ARM-based processor such as Snapdragon and `x86_64` for an x64-based processor. Both portable ZIPs keep the library, settings and screenshots in the extracted folder. In-app updates keep the architecture you downloaded.
 
-With [Scoop](https://scoop.sh), from the [`scoop-heronite`](https://github.com/RafaelGoulartB/scoop-heronite) bucket:
+Scoop and WinGet currently install the x64 build. For native ARM64, download the `aarch64` installer or ZIP from the [latest release](https://github.com/RafaelGoulartB/Heronite/releases/latest).
+
+To install the x64 build with [Scoop](https://scoop.sh), use the [`scoop-heronite`](https://github.com/RafaelGoulartB/scoop-heronite) bucket.
 
 ```powershell
 scoop bucket add heronite https://github.com/RafaelGoulartB/scoop-heronite
