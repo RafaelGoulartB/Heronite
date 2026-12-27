@@ -52,6 +52,7 @@
   "Copy link": "Kopiuj link",
   "Copying…": "Kopiowanie…",
   "Could not back up {path}: {error}": "Nie udało się utworzyć kopii zapasowej {path}: {error}",
+  "Could not check the install folder.": "Nie udało się sprawdzić folderu instalacji.",
   "Could not copy the prefix: {error}": "Nie udało się skopiować prefiksu: {error}",
   "Could not create {path}: {error}": "Nie udało się utworzyć {path}: {error}",
   "Could not download the checksums: {error}": "Nie udało się pobrać sum kontrolnych: {error}",

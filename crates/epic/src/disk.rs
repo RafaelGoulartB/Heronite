@@ -26,9 +26,12 @@ fn existing_ancestor(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Blocking filesystem queries; `None` when nothing of the path exists.
+/// Blocking filesystem queries for the nearest existing directory of a proposed folder.
 pub fn check(path: &str) -> Option<DiskSpace> {
     let dir = existing_ancestor(Path::new(path))?;
+    if !dir.is_dir() {
+        return None;
+    }
     let (total, free) = heronite_platform::fs::disk_space(&dir)?;
     let writable = heronite_platform::fs::writable_dir(&dir);
     Some(DiskSpace { free, total, writable, message: format!("{} / {}", file_size_local(free as f64), file_size_local(total as f64)) })
@@ -63,5 +66,14 @@ mod tests {
         let there = check(future.to_str().unwrap()).unwrap();
         assert_eq!(there.total, here.total);
         assert!(there.message.contains('/'));
+    }
+
+    #[test]
+    fn a_file_cannot_be_used_as_an_install_folder_or_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "fixture").unwrap();
+        assert!(check(file.to_str().unwrap()).is_none());
+        assert!(check(file.join("child").to_str().unwrap()).is_none());
     }
 }

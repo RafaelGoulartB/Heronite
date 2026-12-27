@@ -24,9 +24,12 @@ base64.workspace = true
 getrandom.workspace = true
 url.workspace = true
 zip = { workspace = true }
+flate2.workspace = true
 
-[dev-dependencies]
 tempfile = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 
 [lints]
 workspace = true
