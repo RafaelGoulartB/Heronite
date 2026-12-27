@@ -248,6 +248,10 @@ fn a_renderer_of_a_force_cleared_game_does_not_restart_its_session() {
     }
     json_store::write(&metadata, &json!({})).unwrap();
     r.launcher.look_for_programs(&mut scan, &mut |_| panic!("restarted after a reload"));
+    fs::write(r.paths.global_config(), b"{").unwrap();
+    r.launcher.look_for_programs(&mut scan, &mut |_| panic!("unreadable settings"));
+    watch(&r.paths, true, true);
+    r.launcher.look_for_programs(&mut scan, &mut |_| panic!("restarted after settings recovered"));
     let _renderer = detected(&r, &tool, Some(first.0.id()));
     r.launcher.look_for_programs(&mut scan, &mut |_| panic!("this process belongs to the cleared game"));
     let another = detected(&r, &tool, None);
@@ -295,6 +299,38 @@ fn an_old_windows_job_does_not_make_a_new_game_an_internal_launch() {
     let (launcher, rx) = runtime(&paths);
     launcher.look_for_programs(&mut ProgramWatch::default(), &mut |_| {});
     assert!(matches!(next(&rx), LaunchEvent::Running { .. }));
+    launcher.end_outside(None, true);
+    assert!(matches!(next(&rx), LaunchEvent::Exited { .. }));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wine_only_resolves_a_bare_name_in_the_game_folder_if_the_program_is_there() {
+    use std::os::unix::process::CommandExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path().join("data"));
+    watch(&paths, true, true);
+    let folder = dir.path().join("prefix/drive_c/Games/Quest");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("Game.exe"), "").unwrap();
+    // A Lutris import can identify the game by its directory alone.
+    let game = json!({"runner":"sideload","title":"Quest","app_name":"quest","is_installed":true,
+        "install":{"executable":"","install_path":folder}});
+    json_store::write(&paths.sideload_library(), &json!({"games":[game]})).unwrap();
+    let meta = json!({"appName":"quest","runner":"sideload","source":"lutris","launchKind":"launcher"});
+    json_store::write(&paths.local_meta(), &json!({"games":{"quest":meta}})).unwrap();
+    let wine = FakeTool::new(&dir.path().join("tools"), "wine64-preloader").otherwise(Reply::new().sleep(Duration::from_secs(60)));
+    let run = |name: &str| {
+        spawn(std::process::Command::new(wine.bin()).arg0(name).current_dir(&folder).env("WINEPREFIX", dir.path().join("prefix")))
+    };
+    let (launcher, rx) = runtime(&paths);
+    let mut scan = ProgramWatch::default();
+    let _config = run("winecfg.exe");
+    launcher.look_for_programs(&mut scan, &mut |_| panic!("Wine configuration is not the game"));
+    let game = run("game.exe");
+    launcher.look_for_programs(&mut scan, &mut |_| {});
+    assert_eq!(next(&rx), LaunchEvent::Running { app_name: "quest".into(), pid: game.0.id() });
     launcher.end_outside(None, true);
     assert!(matches!(next(&rx), LaunchEvent::Exited { .. }));
 }

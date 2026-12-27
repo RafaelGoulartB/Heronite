@@ -301,13 +301,16 @@ pub struct GlobalSettings {
 impl GlobalSettings {
     /// A missing or unreadable file gives empty defaults.
     pub fn load(paths: &DataPaths) -> Self {
-        let path = paths.global_config();
-        let value = heronite_data::json_store::read_value(&path).unwrap_or(Value::Null);
+        Self::try_load(paths).unwrap_or_default()
+    }
+
+    pub(crate) fn try_load(paths: &DataPaths) -> anyhow::Result<Self> {
+        let value = heronite_data::json_store::read_value(&paths.global_config())?;
         let defaults = match value.get("defaultSettings") {
             Some(Value::Object(o)) => o.clone(),
             _ => JsonMap::new(),
         };
-        Self { defaults }
+        Ok(Self { defaults })
     }
 
     pub fn from_defaults(defaults: JsonMap) -> Self {

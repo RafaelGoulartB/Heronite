@@ -85,7 +85,9 @@ impl ProgramWatch {
             .collect();
         // A drive may have mounted or an alias changed without the Collection being edited.
         if self.stamp != stamp || self.next_refresh.is_some_and(|at| at <= Instant::now()) {
-            let settings = crate::settings::GlobalSettings::load(paths);
+            // Suspend discovery on a read error. Retry next time without forgetting
+            // force-cleared games or treating a temporary error as a settings change.
+            let Ok(settings) = crate::settings::GlobalSettings::try_load(paths) else { return Vec::new() };
             if !settings.flag(KEY_OUTSIDE_GAMES) || !settings.flag(KEY_OUTSIDE_PROGRAMS) {
                 *self = Self { stamp, ..Default::default() };
                 return Vec::new();

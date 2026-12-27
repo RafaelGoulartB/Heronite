@@ -66,7 +66,18 @@ fn identify(index: &Index, pid: u32, exe: &Path) -> Option<Hit> {
             .or_else(|| SystemProcs.env_var(pid, "HOME").map(|home| PathBuf::from(home).join(".wine")))
             .filter(|path| path.is_absolute())
             .map(|path| heronite_data::clients::wine_prefix(&path));
-        let file = local(win, prefix.as_deref(), cwd().as_deref())?;
+        let win = win.trim_matches('"');
+        let file = if win.contains(['/', '\\']) {
+            local(win, prefix.as_deref(), cwd().as_deref())?
+        } else {
+            // Proton can start a system tool (e.g. winecfg.exe) by name with
+            // the game's working directory. Only trust a file actually there.
+            let path = heronite_platform::winpath::join_ci(&cwd()?, win);
+            if !path.is_file() {
+                return None;
+            }
+            fs::canonicalize(&path).unwrap_or(path)
+        };
         // An imported game's install path may be the whole prefix. Its Windows
         // utilities (winecfg, regedit, .NET maintenance, etc.) can run on their own.
         if prefix.as_deref().is_some_and(|dir| in_windows(&file, dir)) {
