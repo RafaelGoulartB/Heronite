@@ -44,7 +44,8 @@ pub fn badge(image: Option<ImageSource>, unlocked: bool, grey: bool, size: f32) 
                 .bg(theme::rgb_a(26, 30, 37, 1.))
                 .border_1()
                 .border_color(theme::ink_a(0.12))
-                .child(icon(Icon::Lock, px(lock * 0.6), theme::ink_a(0.7))),
+                // The disc over the artwork stays dark even in light themes.
+                .child(icon(Icon::Lock, px(lock * 0.6), theme::white_a(0.7))),
         );
     }
     d
