@@ -50,5 +50,6 @@
   "Change this if Play comes back while the game is still open, or if the time played is wrong.": "Oyun hâlâ açıkken Oyna geri geliyorsa veya oynama süresi yanlışsa bunu değiştirin.",
   "The session ends when that program closes, even if it left something else open.": "Oturum, başka bir şeyi açık bırakmış olsa bile o program kapanınca biter.",
   "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "Çalıştığı sürece süre sayılır. Oyunun kendi başlatıcısı varsa başlatıcıyı değil, oyunun programını seçin.",
-  "Program or folder": "Program veya klasör"
+  "Program or folder": "Program veya klasör",
+  "Ignore this game when started outside Heronite": "Heronite dışında başlatıldığında bu oyunu yok say"
 }

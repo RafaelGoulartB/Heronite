@@ -9,6 +9,8 @@ use heronite_data::steam_roots::SteamKind;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+pub(crate) use linux::is_interpreter;
+#[cfg(target_os = "linux")]
 pub use linux::{boot_ticks_now, processes_matching, ticks_age, ticks_ago, SystemProcs};
 
 #[cfg(windows)]

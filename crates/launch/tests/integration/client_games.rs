@@ -242,7 +242,7 @@ fn a_linked_game_its_store_starts_again_is_one_session_without_the_wait() {
 fn only_the_first_program_a_client_starts_is_the_game_when_the_user_says_so() {
     let r = rig();
     let mut plan = client_plan();
-    plan.tracking = Tracking { by: TrackBy::Started, target: String::new() };
+    plan.tracking = Tracking { by: TrackBy::Started, ..Default::default() };
     launch(&r, plan);
     running(&r, &[(900, "wow.exe")]);
     assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));

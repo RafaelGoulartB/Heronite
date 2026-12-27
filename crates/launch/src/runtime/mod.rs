@@ -187,6 +187,7 @@ impl Launcher {
             kill: AtomicBool::new(false),
             record: AtomicBool::new(true),
             steam: matches!(req.plan, LaunchPlan::SteamUri { .. }),
+            outside: false,
             steam_app: match &req.plan {
                 LaunchPlan::SteamUri { app_id, .. } => Some(app_id.clone()),
                 _ => None,

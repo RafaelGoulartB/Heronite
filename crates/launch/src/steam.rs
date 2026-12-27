@@ -310,12 +310,15 @@ impl SteamLocator {
     }
 
     fn app_manifests(&self, app_id: &str) -> Vec<(PathBuf, String)> {
+        Self::manifests_in(&self.library_roots(), app_id)
+    }
+
+    fn manifests_in(roots: &[PathBuf], app_id: &str) -> Vec<(PathBuf, String)> {
         if app_id.is_empty() || !app_id.bytes().all(|b| b.is_ascii_digit()) {
             return Vec::new();
         }
-        let mut found: Vec<(PathBuf, String)> = self
-            .library_roots()
-            .into_iter()
+        let mut found: Vec<(PathBuf, String)> = roots
+            .iter()
             .filter_map(|root| {
                 let apps = root.join("steamapps");
                 let text = fs::read_to_string(apps.join(format!("appmanifest_{app_id}.acf"))).ok()?;
@@ -329,7 +332,12 @@ impl SteamLocator {
     /// Folder of an installed Steam game: `steamapps/common/<installdir>` of the first library
     /// whose `appmanifest_<id>.acf` lists it (a fully installed one first).
     pub fn install_dir(&self, app_id: &str) -> Option<PathBuf> {
-        self.app_manifests(app_id).into_iter().find_map(|(apps, text)| {
+        Self::install_dir_in(&self.library_roots(), app_id)
+    }
+
+    /// Indexing the Collection needs to read libraryfolders.vdf only once.
+    pub(crate) fn install_dir_in(roots: &[PathBuf], app_id: &str) -> Option<PathBuf> {
+        Self::manifests_in(roots, app_id).into_iter().find_map(|(apps, text)| {
             let doc = Vdf::parse(&text).ok()?;
             let dir = doc.get("AppState")?.str_of("installdir").filter(|d| !d.is_empty())?;
             Some(apps.join("common").join(dir)).filter(|p| p.is_dir())

@@ -611,5 +611,7 @@
   "The marked settings go back to how Heronite ships them": "İşaretli ayarlar Heronite'ın ilk hâline döner",
   "Try another word: the search looks in every category.": "Başka bir kelime deneyin: arama tüm kategorilere bakar.",
   "Count games started outside Heronite": "Heronite dışında başlatılan oyunları say",
-  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "Koleksiyonunuzdaki bir Steam oyunu Steam'den veya bir kısayoldan başlatıldığında bunu fark eder ve oturumunu ekler. Heronite açıkken veya tepsideyken çalışır."
+  "Tracks Steam games and lets you enable detection for other launchers. Heronite must be open or in the tray.": "Steam oyunlarını takip eder ve diğer başlatıcılar için algılamayı açmanıza olanak tanır. Heronite açık veya sistem tepsisinde olmalıdır.",
+  "Also check running programs": "Çalışan programları da kontrol et",
+  "Every 5 seconds, look for games in your Collection opened from other stores, shortcuts or directly. You can exclude individual games in their settings.": "Her 5 saniyede bir koleksiyonunuzdaki diğer mağazalardan, kısayollardan veya doğrudan açılan oyunları arar. Oyunları kendi ayarlarından tek tek hariç tutabilirsiniz."
 }

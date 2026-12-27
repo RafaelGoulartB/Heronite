@@ -21,6 +21,7 @@ use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::system::settings::{can_close_on_launch, KEY_CLOSE_ON_LAUNCH, KEY_MINIMIZE_ON_LAUNCH, KEY_RESTORE_AFTER_GAME};
 use heronite_i18n::tr;
+use heronite_launch::outside::KEY_OUTSIDE_PROGRAMS;
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
 use heronite_launch::{KEY_FOCUS_ONLY, KEY_OUTSIDE_GAMES};
 
@@ -895,9 +896,18 @@ impl SettingsPanel {
             KEY_OUTSIDE_GAMES,
             false,
             tr!("Count games started outside Heronite"),
-            Some(tr!("Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.")),
+            Some(tr!("Tracks Steam games and lets you enable detection for other launchers. Heronite must be open or in the tray.")),
             false,
         ));
+        if self.flag(KEY_OUTSIDE_GAMES, false) {
+            v.push(self.c_toggle(
+                KEY_OUTSIDE_PROGRAMS,
+                false,
+                tr!("Also check running programs"),
+                Some(tr!("Every 5 seconds, look for games in your Collection opened from other stores, shortcuts or directly. You can exclude individual games in their settings.")),
+                false,
+            ));
+        }
         if supported(Feature::DesktopShortcuts) {
             v.extend([
                 Self::c_header(tr!("Game shortcuts")),

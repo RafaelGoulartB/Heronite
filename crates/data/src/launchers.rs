@@ -94,6 +94,8 @@ pub const PREFIX_KEY: &str = "heroniteLauncherPrefix";
 /// `meta` key: the folder the program that runs such a game is in, when it
 /// is not the game's own (a Playnite game's emulator), to follow it there.
 pub const RUNS_FROM_KEY: &str = "heroniteLauncherRunsFrom";
+/// The game's own executable, when known even though the launcher still starts it.
+pub const PROGRAM_KEY: &str = "heroniteLauncherProgram";
 
 /// When a launcher's games were last brought in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
