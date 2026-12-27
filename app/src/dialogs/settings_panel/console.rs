@@ -19,7 +19,7 @@ use crate::console::osk::{Osk, OskEvent};
 use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
-use crate::system::settings::KEY_RESTORE_AFTER_GAME;
+use crate::system::settings::{can_close_on_launch, KEY_CLOSE_ON_LAUNCH, KEY_MINIMIZE_ON_LAUNCH, KEY_RESTORE_AFTER_GAME};
 use heronite_i18n::tr;
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
 use heronite_launch::{KEY_FOCUS_ONLY, KEY_OUTSIDE_GAMES};
@@ -839,13 +839,22 @@ impl SettingsPanel {
         }
         v.extend([
             Self::c_header(tr!("When a game starts and ends")),
-            self.c_toggle("minimizeOnLaunch", false, tr!("Minimize when a game starts"), None, false),
+            self.c_toggle(KEY_MINIMIZE_ON_LAUNCH, false, tr!("Minimize when a game starts"), None, false),
         ]);
         // Bringing the window back belongs to minimizing it.
         v.push(
             self.c_toggle(KEY_RESTORE_AFTER_GAME, false, tr!("Show Heronite again when the game ends"), None, false)
                 .under("t:minimizeOnLaunch"),
         );
+        if can_close_on_launch() {
+            v.push(self.c_toggle(
+                KEY_CLOSE_ON_LAUNCH,
+                false,
+                tr!("Close Heronite when a game starts"),
+                Some(tr!("While closed, Heronite can't track play time, run in-game features or back up and sync saves.")),
+                false,
+            ));
+        }
         v.extend([
             self.c_toggle("hideWindowOnProtocolLaunch", false, tr!("Hide the window for heronite:// launches"), None, false),
             self.c_toggle(

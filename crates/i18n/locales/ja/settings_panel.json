@@ -30,6 +30,8 @@
   "Folder for new Wine prefixes": "新しい Wine プレフィックス用のフォルダー",
   "Steam folder": "Steam フォルダー",
   "Minimize when a game starts": "ゲーム開始時に最小化",
+  "Close Heronite when a game starts": "ゲーム開始時に Heronite を終了する",
+  "While closed, Heronite can't track play time, run in-game features or back up and sync saves.": "Heronite を閉じると、プレイ時間の記録、ゲーム内機能、セーブデータのバックアップと同期が停止します。",
   "Start minimized": "最小化して起動",
   "Hide the window for heronite:// launches": "heronite:// 起動時のウィンドウを非表示にする",
   "Add desktop shortcuts automatically": "デスクトップのショートカットを自動的に追加",

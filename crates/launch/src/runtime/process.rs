@@ -29,7 +29,9 @@ use crate::record;
 pub(super) fn wait_for_the_prefix(shared: &Shared, control: &Control, wait: Option<&Command>, log: &Arc<GameLog>) {
     let Some(cmd) = wait else { return };
     let left = cmd.env.get("WINEPREFIX").map(|prefix| shared.procs.prefix_programs(prefix, None)).unwrap_or_default();
-    if left.is_empty() || left.iter().any(|p| !is_bystander(&*shared.procs, p.pid)) {
+    let game_left_running = left.iter().any(|p| !is_bystander(&*shared.procs, p.pid));
+    if left.is_empty() || game_left_running {
+        control.finishing.store(!game_left_running, Ordering::SeqCst);
         run_to_completion(shared, control, cmd, Some(log));
     }
 }
@@ -434,6 +436,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
             }
         }
     }
+    control.finishing.store(true, Ordering::SeqCst);
     if aborted {
         companions.leave_running();
     } else {

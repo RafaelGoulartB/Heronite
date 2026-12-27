@@ -191,10 +191,11 @@ fn a_game_another_launcher_hands_to_its_open_window_is_followed() {
     r.spawner.finish(0, 0);
     std::thread::sleep(Duration::from_millis(100));
     assert!(r.launcher.is_running("lutris_12"));
+    assert!(!r.launcher.game_is_playing("lutris_12"));
     r.procs.start(900, "Celeste.exe", None);
     r.procs.set_game_pids(&[900]);
     std::thread::sleep(Duration::from_millis(500));
-    assert!(r.launcher.is_running("lutris_12"), "the game is followed past the wait for it");
+    assert!(r.launcher.game_is_playing("lutris_12"), "the game is followed past the wait for it");
     r.procs.exit(900);
     let LaunchEvent::Exited { elapsed, .. } = next(&r.rx) else { panic!() };
     assert!(elapsed >= Duration::from_millis(450), "without the wait for it: {elapsed:?}");
@@ -217,6 +218,7 @@ fn a_game_another_launcher_hands_to_its_open_window_is_followed() {
     r.spawner.finish(2, 1);
     assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
     assert!(!r.launcher.is_running("lutris_12"));
+    assert!(!r.launcher.game_is_playing("lutris_12"));
 }
 
 /// A program of `folder` that started after the launch.
@@ -253,6 +255,29 @@ fn a_game_its_store_starts_again_is_followed_and_the_wait_is_not_play_time() {
     let LaunchEvent::Exited { elapsed, exit, .. } = next(&r.rx) else { panic!() };
     assert_eq!(exit, None, "the first program's exit code is not the game's");
     assert!(elapsed >= Duration::from_millis(300) && elapsed < Duration::from_millis(900), "{elapsed:?}");
+}
+
+#[test]
+fn waiting_for_wineserver_only_counts_as_playing_with_a_game_in_the_prefix() {
+    for game_running in [false, true] {
+        let r = rig();
+        let mut plan = process_plan("wine", &["launcher.exe"]);
+        let mut wait = process_plan("wineserver", &["--wait"]).command;
+        wait.env.insert("WINEPREFIX".into(), "/pfx".into());
+        plan.wait_after_exit = Some(wait);
+        r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
+        assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+        assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+        if game_running {
+            r.procs.start(900, "game.exe", None);
+            r.procs.set_prefix_programs(&[(900, "game.exe")]);
+        }
+        r.spawner.finish(0, 1);
+        wait_until("wineserver", || r.spawner.spawned().len() == 2);
+        assert_eq!(r.launcher.game_is_playing("g"), game_running);
+        r.spawner.finish(1, 0);
+        assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
+    }
 }
 
 /// Whoever starts the game: what it leaves open beside it does not keep the session, nor makes the

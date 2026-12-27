@@ -644,6 +644,11 @@ impl heronite_launch::galaxy::GalaxyAccount for GogGalaxyAccount {
         if !heronite_achievements::prefs::read(&app).gog_comet || !heronite_gog::user::is_logged_in(&self.0) {
             return Ok(None);
         }
+        // Comet needs Heronite to stop it when the game exits.
+        use crate::system::settings::{OnGameStart, SysSettings};
+        if SysSettings::load(&self.0).on_game_start == OnGameStart::Close {
+            return Ok(None);
+        }
         let Some(account) = heronite_gog::user::account(&self.0) else { return Ok(None) };
         // Signed in, gogdl is there: never a download before a game starts.
         let gogdl = Gogdl::locate(&self.0).map_err(|e| format!("{e:#}"))?;
