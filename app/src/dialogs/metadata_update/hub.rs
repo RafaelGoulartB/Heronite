@@ -62,8 +62,6 @@ pub struct MetadataHub {
     fake: Option<Fake>,
     /// The sources' database downloads (`source_downloads.rs`).
     pub(super) source_downloads: SourceDownloads,
-    /// A loop follows the running downloads.
-    pub(super) following_downloads: bool,
     pub(super) fake_download: Option<FakeDownload>,
     /// The installed extensions and their lists, as last read
     /// (`dialogs/extensions/state.rs`).
@@ -121,7 +119,6 @@ impl MetadataHub {
             nothing_to_download: None,
             fake: Fake::from_env(),
             source_downloads: SourceDownloads::new(),
-            following_downloads: false,
             fake_download: FakeDownload::from_env(),
             extensions: crate::dialogs::extensions::ExtensionsState::from_env(),
             tx: Arc::new(Mutex::new(tx)),
@@ -461,22 +458,11 @@ impl MetadataHub {
         }
         let service = self.service.clone();
         cx.spawn(async move |this, cx| {
-            let refreshed = cx.background_spawn(async move { service.refresh_due_source_downloads() }).await;
-            if refreshed > 0 {
-                log::info!("idle maintenance refreshed {refreshed} source database(s)");
+            let due = cx.background_spawn(async move { service.due_source_downloads() }).await;
+            for id in due {
+                let Ok(download) = this.update(cx, |this, cx| this.download_source(&id, cx)) else { break };
+                download.await;
             }
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
-        // The refresh shows in Settings like a download by hand.
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(500)).await;
-            this.update(cx, |this, cx| {
-                if !this.service.downloading_sources().is_empty() {
-                    this.follow_downloads(cx);
-                }
-            })
-            .ok();
         })
         .detach();
     }
