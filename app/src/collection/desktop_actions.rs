@@ -38,8 +38,9 @@ pub(crate) fn label(action: Action) -> Option<&'static str> {
         Action::Search => tr!("Search games"),
         Action::ClearSearch => tr!("Clear"),
         Action::Grid => tr!("Grid"),
+        Action::List => tr!("List"),
         Action::Focus => tr!("Focus"),
-        Action::Rows => tr!("List"),
+        Action::Rows => tr!("Rows"),
         Action::Covers | Action::GameCovers => tr!("Covers"),
         Action::ToggleDetails => tr!("Details"),
         Action::Reverse => tr!("Sort"),
@@ -91,7 +92,7 @@ impl CollectionView {
     fn change_view(&mut self, patch: ViewPatch, window: &mut Window, cx: &mut Context<Self>) {
         patch.apply_filters(&mut self.ui);
         if let Some(mode) = patch.mode {
-            self.show_grid_view(mode == Mode::Grid, cx);
+            self.show_mode(mode, cx);
         }
         if let Some(list) = patch.list {
             self.ui.focus_list = list == List::Rows;
@@ -113,8 +114,8 @@ impl CollectionView {
     }
 
     fn check_desktop_action(&self, action: Action) -> Result<(), String> {
-        if action == Action::ToggleDetails && (!self.ui.grid_view || self.focus.is_none() || self.sel.active()) {
-            return Err("details need a selected game in grid view".into());
+        if action == Action::ToggleDetails && (!self.ui.mode.uses_drawer() || self.focus.is_none() || self.sel.active()) {
+            return Err("details need a selected game in grid or list view".into());
         }
         if label(action).is_none() {
             return Err("action unavailable on this desktop".into());
@@ -165,9 +166,11 @@ impl CollectionView {
                 match action {
                     Action::Search => self.focus_search(None, window, cx),
                     Action::ClearSearch => self.focus_search(Some(""), window, cx),
-                    Action::Grid | Action::Focus => self.set_grid_view(action == Action::Grid, cx),
+                    Action::Grid => self.set_mode(Mode::Grid, cx),
+                    Action::List => self.set_mode(Mode::List, cx),
+                    Action::Focus => self.set_mode(Mode::Focus, cx),
                     Action::Rows | Action::Covers => {
-                        self.set_grid_view(false, cx);
+                        self.set_mode(Mode::Focus, cx);
                         self.set_focus_list(action == Action::Rows, cx);
                     }
                     Action::ToggleDetails => {

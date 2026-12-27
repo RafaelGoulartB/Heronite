@@ -87,7 +87,11 @@ impl RowHeights {
 
 impl CollectionView {
     fn row_layout(&self) -> RowLayout {
-        RowLayout { focus_rows: self.focus_rows(), columns: self.columns, gap_y: self.list_metrics().gap_y }
+        RowLayout {
+            focus_rows: self.focus_rows() || self.ui.mode == super::CollectionMode::List,
+            columns: self.columns,
+            gap_y: self.list_metrics().gap_y,
+        }
     }
 
     /// Padding above and below the row of `group` that starts at its game `start`.
@@ -108,7 +112,15 @@ impl CollectionView {
     /// The height an item not drawn yet counts as (see the module).
     fn row_hint(&self) -> f32 {
         // Before a row is drawn: the cover and the lines under it.
-        let estimate = || if self.focus_rows() { list_row::ROW_H } else { self.cover_h() + 44. };
+        let estimate = || {
+            if self.ui.mode == super::CollectionMode::List {
+                super::table::row_height()
+            } else if self.focus_rows() {
+                list_row::ROW_H
+            } else {
+                self.cover_h() + 44.
+            }
+        };
         average_height(self.row_layout(), &self.items, &self.groups, self.row_heights.core.unwrap_or_else(estimate))
     }
 

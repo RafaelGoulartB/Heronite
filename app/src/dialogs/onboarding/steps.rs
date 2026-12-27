@@ -217,8 +217,8 @@ pub struct Facts {
     /// Whether Ludusavi is installed (`None` while looking).
     pub ludusavi: Option<bool>,
     pub tray: bool,
-    /// The Collection shows the Grid view (else the Focus view).
-    pub grid_view: bool,
+    /// Layout currently used in the Collection.
+    pub mode: heronite_data::ui_state::CollectionMode,
     pub done: BTreeSet<String>,
     pub skipped: BTreeSet<String>,
 }
@@ -248,7 +248,7 @@ impl Facts {
             saves: lib.settings.ludusavi.enabled,
             ludusavi: None,
             tray: crate::system::settings::SysSettings::load(data_paths).exit_to_tray,
-            grid_view: heronite_data::ui_state::UiState::load(app).grid_view,
+            mode: heronite_data::ui_state::UiState::load(app).mode,
             done,
             skipped,
         }

@@ -4,7 +4,7 @@ use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridPolicy, GRID_COVER
 
 use super::grid_policy;
 use super::vm::ListItem;
-use super::CollectionView;
+use super::{CollectionMode, CollectionView};
 use crate::theme;
 
 const GRID_PAD: f32 = 22.;
@@ -68,7 +68,9 @@ pub(super) fn drawer_min_width(viewport_w: f32) -> f32 {
 impl CollectionView {
     pub(super) fn list_metrics(&self) -> ListMetrics {
         let k = if theme::appearance().density == heronite_data::appearance::Density::Compact { 0.5 } else { 1. };
-        if self.ui.grid_view {
+        if self.ui.mode == CollectionMode::List {
+            ListMetrics { pad_l: 12., pad_r: 12., gap_x: 0., gap_y: 0. }
+        } else if self.ui.mode.uses_drawer() {
             let k = k * grid_policy::gap_factor(self.grid_policy().gap);
             ListMetrics { pad_l: GRID_PAD, pad_r: GRID_PAD, gap_x: GRID_GAP_X * k, gap_y: GRID_GAP_Y * k }
         } else {
@@ -93,11 +95,11 @@ impl CollectionView {
 
     pub(super) fn drawer_open(&self) -> bool {
         // While selecting several games the dock acts on them: the grid takes the whole width.
-        self.ui.grid_view && self.focus.is_some() && !self.grid.drawer_closed && !self.sel.active()
+        self.ui.mode.uses_drawer() && self.focus.is_some() && !self.grid.drawer_closed && !self.sel.active()
     }
 
     pub(super) fn list_layout(&mut self, viewport_w: f32) -> (f32, usize) {
-        if !self.ui.grid_view {
+        if !self.ui.mode.uses_drawer() {
             let (w, cols) = self.focus_list_layout(viewport_w);
             let m = self.list_metrics();
             if self.ui.focus_list {
@@ -115,6 +117,10 @@ impl CollectionView {
         } else {
             viewport_w
         };
+        if self.ui.mode == CollectionMode::List {
+            self.card_w = w;
+            return (w, 1);
+        }
         let gap = self.list_metrics().gap_x;
         let widen = self.card_widen();
         let fixed = policy.columns.and_then(|n| {
@@ -143,19 +149,21 @@ impl CollectionView {
         (cols, ((room - m.gap_x * (cols - 1) as f32) / cols as f32).floor())
     }
 
-    /// Focus (list + details) or Grid.
-    pub(super) fn set_grid_view(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.show_grid_view(on, cx) {
+    pub(super) fn set_mode(&mut self, mode: CollectionMode, cx: &mut Context<Self>) {
+        if self.show_mode(mode, cx) {
             self.save_ui();
         }
     }
 
-    pub(super) fn show_grid_view(&mut self, on: bool, cx: &mut Context<Self>) -> bool {
-        if self.ui.grid_view == on {
+    pub(super) fn show_mode(&mut self, mode: CollectionMode, cx: &mut Context<Self>) -> bool {
+        if self.ui.mode == mode {
             return false;
         }
-        self.ui.grid_view = on;
-        self.grid.drawer_closed = !self.ui.grid_open_on_select;
+        self.ui.mode = mode;
+        self.table.clear_cursor();
+        // Enter List with the columns in view. Selecting a row opens the drawer.
+        self.grid.drawer_closed = mode == CollectionMode::List || !self.ui.grid_open_on_select;
+        self.row_heights.clear_core();
         self.grid.bar_expanded = false;
         self.grid.reveal = true;
         self.focus_scroll.set_offset(point(px(0.), px(0.)));
@@ -164,12 +172,12 @@ impl CollectionView {
     }
 
     pub(super) fn start_theme(&mut self, start: heronite_themes::manifest::StartView, cx: &mut Context<Self>) {
-        let (grid, rows) = (self.ui.grid_view, self.ui.focus_list);
-        self.ui.start_theme(start.grid, start.rows);
-        let (to_grid, to_rows) = (self.ui.grid_view, self.ui.focus_list);
-        if to_grid != grid {
-            self.ui.grid_view = grid;
-            self.show_grid_view(to_grid, cx);
+        let (mode, rows) = (self.ui.mode, self.ui.focus_list);
+        self.ui.start_theme(start.mode, start.rows);
+        let (to_mode, to_rows) = (self.ui.mode, self.ui.focus_list);
+        if to_mode != mode {
+            self.ui.mode = mode;
+            self.show_mode(to_mode, cx);
         }
         if to_rows != rows {
             // The rows change height even when the columns stay the same.
@@ -201,7 +209,7 @@ impl CollectionView {
             "enter" => {
                 let Some(key) = self.selected.clone() else { return false };
                 // In the grid the drawer shows the game the key acts on.
-                if self.ui.grid_view {
+                if self.ui.mode.uses_drawer() {
                     self.grid.drawer_closed = false;
                 }
                 self.enter_primary(&key, window, cx);

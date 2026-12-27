@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::appearance::{Appearance, StartView};
+use heronite_data::appearance::Appearance;
 use heronite_data::{art as game_art, ArtContext};
 use heronite_emulation::ludusavi::{detect_ludusavi, SystemRunner};
 use heronite_emulation::settings_ext::{set_ludusavi_settings, LudusaviSettingsPatch};
@@ -187,11 +187,7 @@ impl OnboardingDialog {
         theme::set_appearance(look);
         let look = theme::appearance();
         // The Collection switches to the chosen view now (`apply_start_view`).
-        match look.start_view {
-            StartView::Last => {}
-            StartView::Focus => self.facts.grid_view = false,
-            StartView::Grid => self.facts.grid_view = true,
-        }
+        self.facts.mode = look.start_view.resolve(self.facts.mode);
         let app = self.ctx.app.clone();
         cx.background_spawn(async move {
             if let Err(err) = look.save(&app) {
@@ -204,11 +200,7 @@ impl OnboardingDialog {
     }
 
     fn preview_grid(&self) -> bool {
-        match theme::appearance().start_view {
-            StartView::Last => self.facts.grid_view,
-            StartView::Focus => false,
-            StartView::Grid => true,
-        }
+        theme::appearance().start_view.resolve(self.facts.mode).uses_drawer()
     }
 
     fn art(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Art {

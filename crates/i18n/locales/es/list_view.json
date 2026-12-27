@@ -1,6 +1,7 @@
 {
   "App name": "Nombre de la aplicación",
   "Ascending": "Ascendente",
+  "Compare games in columns": "Comparar juegos en columnas",
   "Date acquired": "Fecha de adquisición",
   "Descending": "Descendente",
   "Emulator ID": "ID del emulador",
@@ -27,7 +28,9 @@
   "Platform ID": "ID de la plataforma",
   "Plugin ID": "ID del plugin",
   "ROM path": "Ruta de la ROM",
+  "Rows": "Filas",
   "Runner": "Runner",
+  "Show as list": "Mostrar como lista",
   "Sort name": "Nombre de ordenación",
   "Steam launch ID": "ID de inicio de Steam",
   "Store ID": "ID de la tienda"

@@ -9,12 +9,7 @@ use serde_json::{json, Value};
 
 const SEARCH_CHARS: usize = 256;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Grid,
-    Focus,
-}
+pub use heronite_data::ui_state::CollectionMode as Mode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,7 +34,7 @@ pub struct DesktopView {
 impl From<&UiState> for DesktopView {
     fn from(ui: &UiState) -> Self {
         Self {
-            mode: if ui.grid_view { Mode::Grid } else { Mode::Focus },
+            mode: ui.mode,
             list: if ui.focus_list { List::Rows } else { List::Covers },
             sort: ui.builtin_sort(),
             descending: ui.sort_descending,
@@ -142,7 +137,7 @@ pub fn capabilities() -> Value {
         "hide": heronite_package::ui_parts::UiPart::ALL.iter().map(|p| p.id()).collect::<Vec<_>>(),
         "desktopActions": DesktopAction::ids().into_iter().filter(|id| action(id).is_ok()).collect::<Vec<_>>(),
         "view": {
-            "mode": ["grid", "focus"], "list": ["covers", "rows"],
+            "mode": ["grid", "focus", "list"], "list": ["covers", "rows"],
             "group": GroupBy::ALL.map(GroupBy::as_str),
             "sort": SortMode::ALL.map(SortMode::as_str),
             "install": ["all", "installed", "uninstalled"],
@@ -174,6 +169,25 @@ mod tests {
         let after = serde_json::to_value(DesktopView::from(&ui)).unwrap();
         assert_eq!(after["sort"], "lastPlayed");
         assert!(after.get("search").is_none() && after.get("showHidden").is_none());
+    }
+
+    #[test]
+    fn list_is_an_independent_mode_and_does_not_publish_custom_columns() {
+        use heronite_data::table::Column;
+        let patch = ViewPatch::parse(json!({"mode": "list", "list": "rows"})).unwrap();
+        assert_eq!((patch.mode, patch.list), (Some(Mode::List), Some(List::Rows)));
+        assert_eq!(action("view.list"), Ok(DesktopAction::List));
+        let mut ui = UiState { mode: Mode::List, focus_list: true, ..UiState::default() };
+        let field = Column::Custom("private-field".into());
+        ui.list_columns.toggle(field.clone());
+        ui.sort_by_column(field);
+        let view = serde_json::to_value(DesktopView::from(&ui)).unwrap();
+        assert_eq!((view["mode"].as_str(), view["list"].as_str()), (Some("list"), Some("rows")));
+        assert!(view["sort"].is_null());
+        assert!(!view.to_string().contains("private-field"));
+        ViewPatch::parse(json!({"sort":"title"})).unwrap().apply_filters(&mut ui);
+        assert_eq!(DesktopView::from(&ui).sort, Some(SortMode::Title));
+        assert_eq!(ui.column_sort, None);
     }
 
     #[test]

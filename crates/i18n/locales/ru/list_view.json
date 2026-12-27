@@ -1,6 +1,7 @@
 {
   "App name": "Название приложения",
   "Ascending": "По возрастанию",
+  "Compare games in columns": "Сравнить игры по столбцам",
   "Date acquired": "Дата получения",
   "Descending": "По убыванию",
   "Emulator ID": "ID эмулятора",
@@ -27,7 +28,9 @@
   "Platform ID": "ID платформы",
   "Plugin ID": "ID плагина",
   "ROM path": "Путь к ROM",
+  "Rows": "Строки",
   "Runner": "Runner",
+  "Show as list": "Показать списком",
   "Sort name": "Имя для сортировки",
   "Steam launch ID": "ID запуска Steam",
   "Store ID": "ID в магазине"

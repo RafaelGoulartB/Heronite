@@ -423,9 +423,9 @@ impl CollectionView {
             ViewCmd::Group(by) => self.set_group_by(by, cx),
             // Keep the same group at the top, just like a click in the View menu.
             ViewCmd::Fold(action) => return self.fold_groups(action, cx),
-            ViewCmd::GridView => self.set_grid_view(!self.ui.grid_view, cx),
+            ViewCmd::Mode(mode) => self.set_mode(mode, cx),
             ViewCmd::FocusList => {
-                self.set_grid_view(false, cx);
+                self.set_mode(super::CollectionMode::Focus, cx);
                 self.set_focus_list(!self.ui.focus_list, cx);
             }
             ViewCmd::ShowHidden => self.set_show_hidden(!self.ui.show_hidden, cx),

@@ -1,6 +1,7 @@
 {
   "App name": "アプリ名",
   "Ascending": "昇順",
+  "Compare games in columns": "列ごとにゲームを比較",
   "Date acquired": "入手日",
   "Descending": "降順",
   "Emulator ID": "エミュレーター ID",
@@ -27,7 +28,9 @@
   "Platform ID": "プラットフォーム ID",
   "Plugin ID": "プラグイン ID",
   "ROM path": "ROM のパス",
+  "Rows": "行",
   "Runner": "Runner",
+  "Show as list": "リストで表示",
   "Sort name": "並べ替え用の名前",
   "Steam launch ID": "Steam 起動 ID",
   "Store ID": "ストア ID"

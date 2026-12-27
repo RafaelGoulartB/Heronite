@@ -127,7 +127,7 @@ impl CollectionView {
     }
 
     pub(super) fn focus_tab_for_widget(&mut self, widget_id: &str) {
-        let target = if self.ui.grid_view { LayoutTarget::Drawer } else { LayoutTarget::Focus };
+        let target = if self.ui.mode.uses_drawer() { LayoutTarget::Drawer } else { LayoutTarget::Focus };
         let Some((_, tree)) = super::theme_layout::layout_of(target) else { return };
         if let Some((key, tab)) = find_tab_for_widget(&tree.root, target, widget_id) {
             self.theme_tabs.insert(key, tab);
@@ -151,7 +151,7 @@ impl CollectionView {
         let logo = if tree.uses_logo() { self.theme_logo(drawn, &vm.key, LOGO_W, LOGO_H, scale) } else { None };
         let values = self.theme_values(tree, Some(&vm));
         let mut ctx = drawn.eval_ctx((vw, vh), panel_w);
-        ctx.is_grid = self.ui.grid_view;
+        ctx.is_grid = self.ui.mode.uses_drawer();
         ctx.values = Some(&values);
         ctx.game_selected = true;
         ctx.game_installed = vm.installed;
@@ -351,7 +351,7 @@ impl CollectionView {
                         .justify_center()
                         .child(
                             button("theme-open-page", ButtonKind::Glass, tr!("Open game page"))
-                                .on_click(cx.listener(|this, _, _, cx| this.set_grid_view(false, cx))),
+                                .on_click(cx.listener(|this, _, _, cx| this.set_mode(super::CollectionMode::Focus, cx))),
                         )
                         .into_any_element(),
                 ),

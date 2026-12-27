@@ -1,6 +1,7 @@
 {
   "App name": "App-Name",
   "Ascending": "Aufsteigend",
+  "Compare games in columns": "Spiele in Spalten vergleichen",
   "Date acquired": "Erwerbsdatum",
   "Descending": "Absteigend",
   "Emulator ID": "Emulator-ID",
@@ -27,7 +28,9 @@
   "Platform ID": "Plattform-ID",
   "Plugin ID": "Plugin-ID",
   "ROM path": "ROM-Pfad",
+  "Rows": "Zeilen",
   "Runner": "Runner",
+  "Show as list": "Als Liste anzeigen",
   "Sort name": "Sortiername",
   "Steam launch ID": "Steam-Start-ID",
   "Store ID": "Shop-ID"

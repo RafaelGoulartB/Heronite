@@ -331,7 +331,7 @@ impl CollectionView {
         use heronite_ext::manifest::GameFieldTarget;
 
         Rc::new(cx.listener(|this, action: &GameFieldAction, _, cx| {
-            if !this.list_free() || (this.ui.grid_view && !this.drawer_open()) {
+            if !this.list_free() || (this.ui.mode.uses_drawer() && !this.drawer_open()) {
                 return;
             }
             let shown = match action.target {

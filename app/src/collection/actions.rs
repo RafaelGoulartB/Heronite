@@ -480,6 +480,11 @@ impl CollectionView {
 
     fn scroll_anchor(&self) -> Option<vm::ScrollAnchor> {
         let top = self.list_state.logical_scroll_top();
+        // Stay at the top when a value such as the user's rating arrives
+        // asynchronously and the provisional first row moves down the table.
+        if self.ui.mode == super::CollectionMode::List && top.item_ix == 0 && top.offset_in_item == px(0.) {
+            return None;
+        }
         vm::scroll_anchor(&self.items, &self.groups, top.item_ix, top.offset_in_item)
     }
 
@@ -538,7 +543,7 @@ impl CollectionView {
             if let Some(row) = self.list_state.bounds_for_item(ix).filter(|_| h > 0.) {
                 // A cover can be taller than the strip above the expanded
                 // panel. Show the top of that row, including its selection.
-                if self.ui.grid_view && self.grid.bar_expanded && row.size.height > px(h) {
+                if self.ui.mode.uses_drawer() && self.grid.bar_expanded && row.size.height > px(h) {
                     self.list_state.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
                 } else {
                     self.list_state.scroll_to_reveal_item(ix);
@@ -562,10 +567,11 @@ impl CollectionView {
         crate::services::extensions::selection_changed(&key);
         self.selected = Some(key.clone());
         // Off, the drawer stays as it is: closed until a double click opens it.
-        if self.ui.grid_open_on_select {
+        if self.ui.grid_open_on_select && (persist || self.ui.mode != super::CollectionMode::List) {
             self.grid.drawer_closed = false;
         }
         if persist {
+            self.table.clear_cursor();
             self.ui.focused_game = Some(key.to_string());
             self.ui_focus_dirty = true;
         }

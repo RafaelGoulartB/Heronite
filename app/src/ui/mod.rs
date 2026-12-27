@@ -23,7 +23,7 @@ pub mod video;
 mod window_area;
 pub mod window_controls;
 
-pub use scrollbar::{scroll_of, scrollbar_draggable, with_scrollbar, NoDragView, SHEET_BAR_INSET};
+pub use scrollbar::{horizontal_scrollbar, scroll_of, scrollbar_draggable, with_scrollbar, NoDragView, SHEET_BAR_INSET};
 pub use window_area::{content_bounds, content_size, init_window_chrome};
 pub(crate) use window_area::{input_context_menu_open, InputContextMenuOverlay};
 

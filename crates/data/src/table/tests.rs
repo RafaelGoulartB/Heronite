@@ -4,7 +4,7 @@ use crate::custom_fields;
 use crate::library::tests_support::{game, game_with};
 use crate::organize::{group_games, GroupBy, Organize, SortValue};
 use crate::text::DateLocale;
-use crate::ui_state::{SavedView, UiState};
+use crate::ui_state::{CollectionMode, SavedView, UiState};
 use crate::{DataPaths, InstallFilter, Library, ViewQuery};
 use serde_json::json;
 
@@ -58,6 +58,34 @@ fn a_draft_moves_widths_with_their_fields_and_keeps_one_visible_column() {
     assert_eq!(draft.0[0].width, Some(310));
     draft.toggle(Column::Store);
     assert_eq!(draft.index(&Column::Store), Some(1));
+}
+
+#[test]
+fn old_preferences_and_a_themes_temporary_override_preserve_the_list() {
+    let mut ui = UiState::from_value(&json!({"gridView":false,"focusList":true}));
+    assert_eq!(ui.mode, CollectionMode::Focus);
+    assert!(ui.focus_list);
+    assert_eq!(UiState::from_value(&json!({"gridView":true})).mode, CollectionMode::Grid);
+    ui.mode = CollectionMode::List;
+    ui.list_columns.move_to(4, 2);
+    ui.list_columns.0[1].width = Some(333);
+    ui.start_theme(Some(CollectionMode::Grid), Some(false));
+    assert_eq!(ui.mode, CollectionMode::Grid);
+    let mut loaded = UiState::from_value(&ui.to_value());
+    loaded.start_theme(None, None);
+    assert_eq!(loaded.mode, CollectionMode::List);
+    assert!(loaded.focus_list);
+    assert_eq!(loaded.list_columns, ui.list_columns);
+    assert_eq!(UiState::from_value(&loaded.to_value()).mode, CollectionMode::List);
+    loaded.mode = CollectionMode::Focus;
+    loaded.start_theme(Some(CollectionMode::List), None);
+    assert_eq!(loaded.mode, CollectionMode::List);
+    let mut restored = UiState::from_value(&loaded.to_value());
+    restored.start_theme(None, None);
+    assert_eq!(restored.mode, CollectionMode::Focus);
+    loaded.mode = CollectionMode::Grid;
+    loaded.start_theme(None, None);
+    assert_eq!(loaded.mode, CollectionMode::Grid);
 }
 
 #[test]

@@ -26,7 +26,7 @@ use crate::ui::{icon, tooltip};
 
 pub(super) use layout::GAP;
 
-/// The track and its segments, as in the Focus / Grid switch.
+/// The track and its segments.
 const TRACK_PAD: f32 = 3.;
 const SEG_GAP: f32 = 2.;
 const SEG_H: f32 = 26.;
@@ -318,7 +318,9 @@ impl CollectionView {
 
     pub(super) fn header_left(&self, fixed: f32, build: impl FnOnce(Stateful<Div>, f32) -> Stateful<Div> + 'static) -> AnyElement {
         let shown = self.toolbar.view_hovered || self.open_menu == Some(Menu::View);
-        let left = div().id("hdr-left").flex().flex_none().items_center().gap(px(6.));
+        // Give the search box the remaining space if the three view names
+        // and window buttons need more room than the middle lane can give.
+        let left = div().id("hdr-left").flex().flex_shrink_1().min_w_0().items_center().gap(px(6.));
         let out = self.toolbar.toggle_out.clone();
         let place = move |el: Stateful<Div>, t: f32| {
             out.set(t.clamp(0., 1.));

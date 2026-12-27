@@ -13,6 +13,7 @@ pub type Values = BTreeMap<String, Value>;
 pub const VIEW_FIELDS: &[&str] = &[
     "page.route",
     "page.title",
+    "view.table",
     "view.list",
     "view.sort",
     "view.group",

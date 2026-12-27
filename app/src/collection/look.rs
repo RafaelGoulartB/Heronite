@@ -128,12 +128,8 @@ impl CollectionView {
 
     /// Settings → Appearance → "Open the Collection in".
     pub(super) fn apply_start_view(&mut self) {
-        use heronite_data::appearance::StartView;
-        match theme::appearance().start_view {
-            StartView::Last => {}
-            StartView::Focus => self.ui.grid_view = false,
-            StartView::Grid => self.ui.grid_view = true,
-        }
+        self.ui.mode = theme::appearance().start_view.resolve(self.ui.mode);
+        self.grid.drawer_closed = self.ui.mode == super::CollectionMode::List || !self.ui.grid_open_on_select;
     }
 
     /// Settings → Appearance → "Switch with the window's width".
@@ -141,7 +137,7 @@ impl CollectionView {
         let wanted = theme::appearance().auto_view.grid_for(viewport_w);
         if std::mem::replace(&mut self.look.auto_grid, wanted) != wanted {
             if let Some(grid) = wanted {
-                self.show_grid_view(grid, cx);
+                self.show_mode(super::CollectionMode::from_grid(grid), cx);
             }
         }
     }

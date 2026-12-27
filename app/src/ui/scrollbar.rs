@@ -57,12 +57,41 @@ pub fn scrollbar_draggable(
     scroll_to: impl Fn(f32, &mut Window, &mut App) + 'static,
     dragging: Option<std::rc::Rc<dyn Fn(bool)>>,
 ) -> Option<Stateful<Div>> {
+    scrollbar(id, Axis::Vertical, offset, max, viewport, scroll_to, dragging)
+}
+
+/// Horizontal counterpart, over the bottom of the containing track.
+pub fn horizontal_scrollbar(
+    id: &'static str,
+    offset: Pixels,
+    max: Pixels,
+    viewport: Pixels,
+    scroll_to: impl Fn(f32, &mut Window, &mut App) + 'static,
+) -> Option<Stateful<Div>> {
+    scrollbar(id, Axis::Horizontal, offset, max, viewport, scroll_to, None)
+}
+
+fn scrollbar(
+    id: &'static str,
+    axis: Axis,
+    offset: Pixels,
+    max: Pixels,
+    viewport: Pixels,
+    scroll_to: impl Fn(f32, &mut Window, &mut App) + 'static,
+    dragging: Option<std::rc::Rc<dyn Fn(bool)>>,
+) -> Option<Stateful<Div>> {
     use std::cell::Cell;
     use std::rc::Rc;
 
     let (offset, max_px, viewport_px) = (f32::from(-offset), f32::from(max), f32::from(viewport));
     let (thumb, top) = thumb_geometry(offset, max_px, viewport_px)?;
 
+    let along = move |p: Point<Pixels>| {
+        f32::from(match axis {
+            Axis::Vertical => p.y,
+            Axis::Horizontal => p.x,
+        })
+    };
     let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     // Pointer-to-thumb-top distance while dragging.
     let grab = grab_cell(id);
@@ -72,7 +101,7 @@ pub fn scrollbar_draggable(
         let (bounds, grab, scroll_to, dragging) = (bounds.clone(), grab.clone(), scroll_to.clone(), dragging.clone());
         move |ev: &MouseDownEvent, window: &mut Window, cx: &mut App| {
             cx.stop_propagation();
-            let y = f32::from(ev.position.y - bounds.get().origin.y);
+            let y = along(ev.position - bounds.get().origin);
             let on_thumb = y >= top && y <= top + thumb;
             grab.set(if on_thumb { y - top } else { thumb / 2. });
             if let Some(d) = &dragging {
@@ -97,7 +126,7 @@ pub fn scrollbar_draggable(
             if ev.drag(cx).id != own {
                 return;
             }
-            let y = f32::from(ev.event.position.y - bounds.get().origin.y) - grab.get();
+            let y = along(ev.event.position - bounds.get().origin) - grab.get();
             scroll_to(scroll_for_thumb_top(y, thumb, max_px, viewport_px), window, cx);
         }
     };
@@ -106,10 +135,12 @@ pub fn scrollbar_draggable(
         div()
             .id(id)
             .absolute()
-            .top_0()
             .bottom_0()
             .right_0()
-            .w(px(SCROLLBAR_HIT_W))
+            .map(|d| match axis {
+                Axis::Vertical => d.top_0().w(px(SCROLLBAR_HIT_W)),
+                Axis::Horizontal => d.left_0().h(px(SCROLLBAR_HIT_W)),
+            })
             .block_mouse_except_scroll()
             .on_mouse_down(MouseButton::Left, on_down)
             .on_mouse_up(MouseButton::Left, on_up.clone())
@@ -127,7 +158,10 @@ pub fn scrollbar_draggable(
                 .absolute()
                 .size_full(),
             )
-            .child(div().absolute().top(px(top)).right(px(1.)).w(px(3.)).h(px(thumb)).rounded_full().bg(theme::ink_a(0.16))),
+            .child(div().absolute().rounded_full().map(|d| match axis {
+                Axis::Vertical => d.top(px(top)).right(px(1.)).w(px(3.)).h(px(thumb)).bg(theme::ink_a(0.16)),
+                Axis::Horizontal => d.left(px(top)).bottom(px(3.)).w(px(thumb)).h(px(5.)).bg(theme::ink_a(0.25)),
+            })),
     )
 }
 

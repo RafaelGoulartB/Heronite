@@ -234,6 +234,17 @@ choice! {
     } default Last
 }
 
+impl StartView {
+    pub fn resolve(self, last: crate::ui_state::CollectionMode) -> crate::ui_state::CollectionMode {
+        use crate::ui_state::CollectionMode;
+        match self {
+            Self::Last => last,
+            Self::Focus => CollectionMode::Focus,
+            Self::Grid => CollectionMode::Grid,
+        }
+    }
+}
+
 choice! {
     /// The blocks of a game's details (Focus panel and grid drawer).
     Section {

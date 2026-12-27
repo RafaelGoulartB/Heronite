@@ -670,7 +670,7 @@ mod tests {
         let mut ui = heronite_data::ui_state::UiState::default();
         let bus = EventBus::new();
         bus.push(ExtEvent::ViewChanged((&ui).into()));
-        ui.grid_view = !ui.grid_view;
+        ui.mode = crate::desktop::Mode::List;
         let event = ExtEvent::ViewChanged((&ui).into());
         bus.push(event.clone());
         assert_eq!(bus.drain().as_slice(), std::slice::from_ref(&event));
@@ -678,7 +678,7 @@ mod tests {
         assert!(!event.carries_games() && !event.should_deliver_to(&m));
         m.permissions.ui.desktop = true;
         assert!(event.should_deliver_to(&m));
-        assert_eq!(event.payload()["mode"], if ui.grid_view { "grid" } else { "focus" });
+        assert_eq!(event.payload()["mode"], "list");
     }
 
     #[test]

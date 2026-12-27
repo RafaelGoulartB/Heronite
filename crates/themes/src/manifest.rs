@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use heronite_data::appearance::{Corners, CoverHover, CoverLabel, Density};
-use heronite_data::ui_state::{DrawerMode, GridGap, GRID_COLUMNS};
+use heronite_data::ui_state::{CollectionMode, DrawerMode, GridGap, GRID_COLUMNS};
 use heronite_package::id::{check_text, https_url, valid_id};
 use heronite_package::ui_parts::{self, Route, UiPart};
 use serde_json::Value as Json;
@@ -325,8 +325,8 @@ pub struct LookPreset {
 /// once, then the user's own choices stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct StartView {
-    /// `view`: `"grid"` (`true`) or `"focus"` (`false`).
-    pub grid: Option<bool>,
+    /// The Collection mode, independent of the layout inside Focus.
+    pub mode: Option<CollectionMode>,
     /// `list`: the Focus list as `"rows"` (`true`) or `"covers"` (`false`).
     pub rows: Option<bool>,
 }
@@ -1118,16 +1118,20 @@ impl Reader {
 
     fn start(&mut self, t: &Table) -> Result<StartView, ThemeError> {
         self.unknown(t, "start", &["view", "list"]);
-        // `no` is `false`, `yes` is `true`.
-        let pick = |key: &str, no: &str, yes: &str| -> Result<Option<bool>, ThemeError> {
-            let Some(v) = t.get(key) else { return Ok(None) };
-            match as_str(v, &format!("start.{key}"))? {
-                s if s == no => Ok(Some(false)),
-                s if s == yes => Ok(Some(true)),
-                s => Err(bad(format!("start.{key} = \"{s}\"; one of {no}, {yes}"))),
-            }
+        let mode = match t.get("view").map(|v| as_str(v, "start.view")).transpose()? {
+            None => None,
+            Some("focus") => Some(CollectionMode::Focus),
+            Some("grid") => Some(CollectionMode::Grid),
+            Some("list") => Some(CollectionMode::List),
+            Some(s) => return Err(bad(format!("invalid start.view \"{s}\" (expected focus, grid or list)"))),
         };
-        Ok(StartView { grid: pick("view", "focus", "grid")?, rows: pick("list", "covers", "rows")? })
+        let rows = match t.get("list").map(|v| as_str(v, "start.list")).transpose()? {
+            None => None,
+            Some("covers") => Some(false),
+            Some("rows") => Some(true),
+            Some(s) => return Err(bad(format!("invalid start.list \"{s}\" (expected covers or rows)"))),
+        };
+        Ok(StartView { mode, rows })
     }
 
     fn grid(&mut self, t: &Table, api: u32) -> Result<ThemeGridConfig, ThemeError> {
@@ -1331,6 +1335,17 @@ accent = "#a5dceb"
         assert!(parse(&MINIMAL.replace("#a5dceb", "blue")).is_err());
         assert!(parse(&MINIMAL.replace("accent = \"#a5dceb\"", "")).unwrap_err().to_string().contains("accent"));
         assert!(parse("not toml = = =").is_err());
+    }
+
+    #[test]
+    fn start_view_is_independent_of_the_focus_sidebar() {
+        assert_eq!(parse(MINIMAL).unwrap().start, StartView::default());
+        for (name, mode) in [("focus", CollectionMode::Focus), ("grid", CollectionMode::Grid), ("list", CollectionMode::List)] {
+            let theme = with(&format!("[start]\nview = '{name}'\nlist = 'rows'"));
+            assert_eq!(parse(&theme).unwrap().start, StartView { mode: Some(mode), rows: Some(true) });
+        }
+        assert!(parse(&with("[start]\nview = 'rows'")).is_err());
+        assert!(parse(&with("[start]\nlist = 'list'")).is_err());
     }
 
     #[test]

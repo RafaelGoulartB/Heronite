@@ -23,7 +23,7 @@ type OnHover = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 /// Backdrop style of the list column.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ListSurface {
-    /// Built-in Focus / Grid list column (paints the default stage gradient in Focus).
+    /// Built-in Focus, Grid or List surface (paints the default stage gradient in Focus).
     Default,
     /// Placed inside a desktop theme's opaque `<panel>` (`library.panel`).
     ThemedSolid,
@@ -61,7 +61,7 @@ impl CollectionView {
 
     /// The Focus list shows one game per row (`focusList`), not covers.
     pub(super) fn focus_rows(&self) -> bool {
-        !self.ui.grid_view && self.ui.focus_list
+        !self.ui.mode.uses_drawer() && self.ui.focus_list
     }
 
     pub(super) fn cover_h(&self) -> f32 {
@@ -83,7 +83,7 @@ impl CollectionView {
         if self.focus_rows() {
             return (list_row::THUMB_W, list_row::THUMB_W * self.cover_aspect);
         }
-        if !self.ui.grid_view {
+        if !self.ui.mode.uses_drawer() {
             return (self.card_w, self.cover_h());
         }
         let w = (self.card_w / 16.).ceil() * 16.;
@@ -136,6 +136,16 @@ impl CollectionView {
                 let stuck = self.stuck_group == Some(group);
                 div().pl(px(m.pad_l)).pr(px(m.pad_r)).when(stuck, |d| d.opacity(0.)).child(header).into_any_element()
             }
+            ListItem::Row { group, start } if self.ui.mode == super::CollectionMode::List => {
+                let g = &self.groups[group];
+                let c = g.cards[start].clone();
+                let spot = CardSpot { group: g.id.clone(), key: c.key.clone() };
+                let (pt, pb) = self.row_padding(group, start);
+                let (on_select, on_hover, _) = self.card_listeners(&spot, cx);
+                let row = self.table_row(&c, window.scale_factor()).id(("table-row", ix)).on_click(on_select).on_hover(on_hover);
+                let el = self.with_context_menu(spot, row.into_any_element(), cx);
+                div().pt(px(pt)).pb(px(pb)).child(el).into_any_element()
+            }
             ListItem::Row { group, start } if self.focus_rows() => {
                 let g = &self.groups[group];
                 let c = g.cards[start].clone();
@@ -170,7 +180,7 @@ impl CollectionView {
                 // layout that reads extension data, the game's signature).
                 let area = crate::ui::content_size(window);
                 let viewport = (f32::from(area.width), f32::from(area.height));
-                let has_theme_card = self.theme_card_cache.sync(self.card_w, viewport, self.ui.grid_view, card_look().radius);
+                let has_theme_card = self.theme_card_cache.sync(self.card_w, viewport, self.ui.mode.uses_drawer(), card_look().radius);
                 for (c, (cover, no_art)) in cards.into_iter().zip(arts) {
                     let cover_box = shelf.map_or((self.card_w, self.cover_h()), |s| s.cover_box(cover.as_ref()));
                     let spot = CardSpot { group: gid.clone(), key: c.key.clone() };
@@ -211,7 +221,7 @@ impl CollectionView {
         let mut look = card_look();
         let a = theme::appearance();
         // The grid's own choice of what goes under the covers.
-        let title = if self.ui.grid_view {
+        let title = if self.ui.mode.uses_drawer() {
             look.caption = self.ui.grid_label.info();
             self.ui.grid_label.title()
         } else {
@@ -244,7 +254,7 @@ impl CollectionView {
                 &key,
                 self.card_w,
                 viewport,
-                self.ui.grid_view,
+                self.ui.mode.uses_drawer(),
                 look.radius,
                 selected,
                 c.installed,
@@ -429,7 +439,7 @@ impl CollectionView {
         // Games exist, but the search and the filters leave none.
         let no_match = self.lib.as_ref().is_some_and(|lib| !lib.games.is_empty()) && self.groups.iter().all(|g| g.cards.is_empty());
         let m = self.list_metrics();
-        let grid = self.ui.grid_view;
+        let grid = self.ui.mode.uses_drawer();
         let rows = self.focus_rows();
         let sticky = self.sticky();
         self.stuck_group = sticky.map(|(g, _)| g);
@@ -450,7 +460,9 @@ impl CollectionView {
                 .right_0()
                 .pl(px(m.pad_l))
                 .pr(px(m.pad_r))
-                .child(if surface == ListSurface::ThemedGlass && !grid {
+                .child(if self.ui.mode == super::CollectionMode::List {
+                    div().absolute().inset_0().bg(theme::glass_fill_solid())
+                } else if surface == ListSurface::ThemedGlass && !grid {
                     list::stuck_scrim_glass()
                 } else if surface == ListSurface::ThemedSolid && !grid {
                     list::stuck_scrim_themed()

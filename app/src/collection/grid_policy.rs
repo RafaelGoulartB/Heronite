@@ -1,4 +1,4 @@
-use heronite_data::ui_state::{DrawerMode, GridAlign, GridGap, GridPolicy, UiState};
+use heronite_data::ui_state::{CollectionMode, DrawerMode, GridAlign, GridGap, GridPolicy, UiState};
 use heronite_themes::ThemeGridConfig;
 
 use crate::services::extensions::GridProposal;
@@ -24,7 +24,7 @@ pub(super) fn effective(ui: &UiState, theme: Option<&ThemeGridConfig>, ext: &Gri
 
 /// Focus shares the grid's row renderer and keyboard navigation.
 pub(super) fn centred(ui: &UiState) -> bool {
-    ui.grid_view && ui.grid_align == GridAlign::Centre
+    ui.mode == CollectionMode::Grid && ui.grid_align == GridAlign::Centre
 }
 
 /// The nearest card in another non-empty row. Centred rows shift by half
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn vertical_steps_follow_centred_cards_in_every_drawer_mode() {
         for mode in DrawerMode::ALL {
-            let mut ui = UiState { grid_view: true, grid_drawer_mode: Some(mode), grid_align: GridAlign::Centre, ..Default::default() };
+            let mut ui = UiState { grid_drawer_mode: Some(mode), grid_align: GridAlign::Centre, ..Default::default() };
             assert_eq!(vertical_column(&ui, 3, 7, 3), 1);
             assert_eq!(vertical_column(&ui, 1, 3, 7), 3);
             assert_eq!(vertical_column(&ui, 0, 7, 3), 0);
@@ -90,9 +90,9 @@ mod tests {
             assert_eq!(vertical_column(&ui, 2, 6, 3), 1);
             assert_eq!(vertical_column(&ui, 1, 3, 6), 2);
 
-            ui.grid_view = false;
+            ui.mode = CollectionMode::Focus;
             assert_eq!(vertical_column(&ui, 1, 3, 7), 1);
-            ui.grid_view = true;
+            ui.mode = CollectionMode::Grid;
             ui.grid_align = GridAlign::Start;
             assert_eq!(vertical_column(&ui, 3, 7, 3), 2);
             assert_eq!(vertical_column(&ui, 1, 3, 7), 1);

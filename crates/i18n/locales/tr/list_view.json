@@ -1,6 +1,7 @@
 {
   "App name": "Uygulama adı",
   "Ascending": "Artan",
+  "Compare games in columns": "Oyunları sütunlarda karşılaştır",
   "Date acquired": "Edinme tarihi",
   "Descending": "Azalan",
   "Emulator ID": "Emülatör kimliği",
@@ -27,7 +28,9 @@
   "Platform ID": "Platform kimliği",
   "Plugin ID": "Eklenti kimliği",
   "ROM path": "ROM yolu",
+  "Rows": "Satırlar",
   "Runner": "Runner",
+  "Show as list": "Liste olarak göster",
   "Sort name": "Sıralama adı",
   "Steam launch ID": "Steam başlatma kimliği",
   "Store ID": "Mağaza kimliği"

@@ -32,7 +32,17 @@ impl CollectionView {
     }
 
     /// Mouse wheel over the list.
-    fn on_wheel(&mut self, delta: ScrollDelta, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_wheel(&mut self, delta: ScrollDelta, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ui.mode == super::CollectionMode::List {
+            let (x, y) = match delta {
+                ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+                ScrollDelta::Lines(l) => (l.x * WHEEL_PX_PER_LINE, l.y * WHEEL_PX_PER_LINE),
+            };
+            if shift || x.abs() > y.abs() {
+                self.scroll_columns(if x.abs() > y.abs() { -x } else { -y }, cx);
+                return;
+            }
+        }
         match delta {
             ScrollDelta::Pixels(p) => {
                 self.list_state.scroll_by(-p.y);
@@ -84,7 +94,7 @@ impl CollectionView {
                     if phase == DispatchPhase::Capture && hitbox.is_hovered(window) {
                         cx.stop_propagation();
                         let delta = ev.delta;
-                        weak_wheel.update(cx, |this, cx| this.on_wheel(delta, window, cx)).ok();
+                        weak_wheel.update(cx, |this, cx| this.on_wheel(delta, ev.modifiers.shift, window, cx)).ok();
                     }
                 });
             },

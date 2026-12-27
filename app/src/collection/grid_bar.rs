@@ -65,7 +65,7 @@ impl BarSize {
 
 impl CollectionView {
     pub(super) fn grid_bar_overlap(&self) -> Pixels {
-        if self.ui.grid_view && self.grid.bar_expanded {
+        if self.ui.mode.uses_drawer() && self.grid.bar_expanded {
             self.grid.bar_size.overlap()
         } else {
             px(0.)

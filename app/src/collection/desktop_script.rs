@@ -4,7 +4,7 @@
 //! `HERONITE_FRAME_STATS_SECS`) on a hidden workspace, without a mouse.
 //!
 //! Steps, each 400 ms after the last (`wait:<ms>` adds to the next one):
-//! `theme:<id>` / `theme:none`, `grid`, `focus`, `next` (the next game in
+//! `theme:<id>` / `theme:none`, `grid`, `focus`, `list`, `next` (the next game in
 //! the list), `move:<x>:<y>`, `click:<x>:<y>` (fractions of the window),
 //! `wheel:<lines>` (positive = up), `press:<x>:<y>`, `dragto:<x>:<y>` and
 //! `release:<x>:<y>` (the left button held: a drag), `mark:<text>` (a line
@@ -14,13 +14,13 @@ use std::time::Duration;
 
 use gpui_kit::*;
 
-use super::CollectionView;
+use super::{CollectionMode, CollectionView};
 use crate::console::pointer;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Theme(Option<String>),
-    Grid(bool),
+    Mode(CollectionMode),
     Next,
     Pointer(pointer::Step),
     Button(Option<bool>, f32, f32),
@@ -40,8 +40,9 @@ fn parse(text: &str) -> Vec<(Duration, Step)> {
                 continue;
             }
             ("theme", 2) => Step::Theme(Some(parts[1].to_owned()).filter(|id| id != "none")),
-            ("grid", _) => Step::Grid(true),
-            ("focus", _) => Step::Grid(false),
+            ("grid", _) => Step::Mode(CollectionMode::Grid),
+            ("focus", _) => Step::Mode(CollectionMode::Focus),
+            ("list", _) => Step::Mode(CollectionMode::List),
             ("next", _) => Step::Next,
             ("mark", _) => Step::Mark(raw.trim_start_matches("mark:").to_owned()),
             ("quit", _) => Step::Quit,
@@ -110,7 +111,7 @@ impl CollectionView {
         log::info!("desktop script: {step:?}");
         match step {
             Step::Theme(id) => crate::services::themes(cx).update(cx, |s, cx| s.activate_theme(id, cx)),
-            Step::Grid(on) => self.set_grid_view(on, cx),
+            Step::Mode(mode) => self.set_mode(mode, cx),
             Step::Next => {
                 let keys: Vec<SharedString> = self.groups.iter().flat_map(|g| g.cards.iter().map(|c| c.key.clone())).collect();
                 let at = self.selected.as_ref().and_then(|s| keys.iter().position(|k| k == s));

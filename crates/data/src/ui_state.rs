@@ -14,6 +14,30 @@ use crate::organize::GroupBy;
 use crate::paths::AppPaths;
 use crate::table::{Column, ListColumns};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CollectionMode {
+    Focus,
+    #[default]
+    Grid,
+    List,
+}
+
+impl CollectionMode {
+    pub fn from_grid(grid: bool) -> Self {
+        if grid {
+            Self::Grid
+        } else {
+            Self::Focus
+        }
+    }
+
+    /// Grid and List share the full-width library and the game's drawer.
+    pub fn uses_drawer(self) -> bool {
+        self != Self::Focus
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiState {
     pub install_filter: InstallFilter,
@@ -66,7 +90,7 @@ pub struct UiState {
     /// `ext:<extension id>/<page id>`), `stores` for the store pages, and
     /// the actions' (`add-game`, `add-folder`, `console`, `palette`).
     pub pinned_tabs: Vec<String>,
-    pub grid_view: bool,
+    pub mode: CollectionMode,
     pub list_columns: ListColumns,
     /// Smallest cover width of the grid, in logical px ([`GRID_COVER_W`]).
     pub grid_cover_w: f32,
@@ -100,31 +124,39 @@ pub struct UiState {
 /// A view a desktop theme set when it was turned on: the user's value
 /// before, and the theme's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReplacedView {
-    pub before: bool,
-    pub theme: bool,
+pub struct ReplacedView<T> {
+    pub before: T,
+    pub theme: T,
 }
 
 /// The views the desktop theme in use set with its `[start]`
 /// ([`UiState::view_before_theme`]); `None`: it left that one alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ViewBeforeTheme {
-    pub grid_view: Option<ReplacedView>,
-    pub focus_list: Option<ReplacedView>,
+    pub mode: Option<ReplacedView<CollectionMode>>,
+    pub focus_list: Option<ReplacedView<bool>>,
 }
 
 impl ViewBeforeTheme {
     fn from_value(v: Option<&Value>) -> Self {
-        let one = |key: &str| {
-            let o = v?.get(key)?;
-            Some(ReplacedView { before: o.get("before")?.as_bool()?, theme: o.get("theme")?.as_bool()? })
-        };
-        Self { grid_view: one("gridView"), focus_list: one("focusList") }
+        let mode = v.and_then(|v| v.get("gridView")).and_then(|o| {
+            let read = |value: &Value| match value.as_str() {
+                Some("list") => Some(CollectionMode::List),
+                _ => value.as_bool().map(CollectionMode::from_grid),
+            };
+            Some(ReplacedView { before: read(o.get("before")?)?, theme: read(o.get("theme")?)? })
+        });
+        let focus_list = v
+            .and_then(|v| v.get("focusList"))
+            .and_then(|o| Some(ReplacedView { before: o.get("before")?.as_bool()?, theme: o.get("theme")?.as_bool()? }));
+        Self { mode, focus_list }
     }
 
     fn to_value(self) -> Value {
-        let one = |r: Option<ReplacedView>| r.map(|r| json!({"before": r.before, "theme": r.theme}));
-        json!({"gridView": one(self.grid_view), "focusList": one(self.focus_list)})
+        let encode = |mode: CollectionMode| if mode == CollectionMode::List { json!("list") } else { json!(mode == CollectionMode::Grid) };
+        let grid = self.mode.map(|r| json!({"before": encode(r.before), "theme": encode(r.theme)}));
+        let rows = self.focus_list.map(|r| json!({"before": r.before, "theme": r.theme}));
+        json!({"gridView": grid, "focusList": rows})
     }
 }
 
@@ -436,7 +468,7 @@ impl Default for UiState {
             console_mode: false,
             palette_recent: Vec::new(),
             pinned_tabs: Vec::new(),
-            grid_view: true,
+            mode: CollectionMode::default(),
             list_columns: ListColumns::default(),
             grid_cover_w: GRID_COVER_W.2,
             grid_label: GridLabel::default(),
@@ -507,8 +539,11 @@ impl UiState {
                 }
             }
         }
-        // The grid until the user picks the Focus view.
-        state.grid_view = value.get("gridView").and_then(Value::as_bool).unwrap_or(true);
+        state.mode = if flag("listView") {
+            CollectionMode::List
+        } else {
+            CollectionMode::from_grid(value.get("gridView").and_then(Value::as_bool).unwrap_or(true))
+        };
         if let Some(columns) = value.get("listColumns") {
             state.list_columns = ListColumns::from_value(columns);
         }
@@ -568,7 +603,8 @@ impl UiState {
             "groupCopies": self.group_copies,
             "consoleMode": self.console_mode,
             "paletteRecent": self.palette_recent,
-            "gridView": self.grid_view,
+            "gridView": self.mode.uses_drawer(),
+            "listView": self.mode == CollectionMode::List,
             "listColumns": self.list_columns,
             "gridCoverWidth": self.grid_cover_w,
             "gridLabel": self.grid_label.as_str(),
@@ -651,27 +687,20 @@ impl UiState {
         GridPolicy::new(self.grid_columns, self.grid_gap, self.grid_drawer_mode.unwrap_or_default())
     }
 
-    /// A desktop theme was turned on, with the views of its `[start]`
-    /// (`grid`: the grid or the Focus view; `rows`: the Focus list as rows
-    /// or covers; `None` for one it leaves, and for Heronite's own look).
-    pub fn start_theme(&mut self, grid: Option<bool>, rows: Option<bool>) {
+    /// Apply a desktop theme's `[start]` defaults. Each omitted option
+    /// restores the user's previous choice, unless they changed it since.
+    pub fn start_theme(&mut self, mode: Option<CollectionMode>, rows: Option<bool>) {
         let earlier = std::mem::take(&mut self.view_before_theme);
-        let give_back = |now: &mut bool, set: Option<ReplacedView>| {
-            if let Some(r) = set.filter(|r| *now == r.theme) {
+        fn replace<T: Copy + Eq>(now: &mut T, previous: Option<ReplacedView<T>>, theme: Option<T>) -> Option<ReplacedView<T>> {
+            if let Some(r) = previous.filter(|r| *now == r.theme) {
                 *now = r.before;
             }
+            theme.map(|theme| ReplacedView { before: std::mem::replace(now, theme), theme })
+        }
+        self.view_before_theme = ViewBeforeTheme {
+            mode: replace(&mut self.mode, earlier.mode, mode),
+            focus_list: replace(&mut self.focus_list, earlier.focus_list, rows),
         };
-        give_back(&mut self.grid_view, earlier.grid_view);
-        give_back(&mut self.focus_list, earlier.focus_list);
-        let take = |now: &mut bool, theme: Option<bool>| {
-            theme.map(|theme| {
-                let replaced = ReplacedView { before: *now, theme };
-                *now = theme;
-                replaced
-            })
-        };
-        self.view_before_theme =
-            ViewBeforeTheme { grid_view: take(&mut self.grid_view, grid), focus_list: take(&mut self.focus_list, rows) };
     }
 
     /// Loads the state; a missing or unreadable file gives the defaults.
@@ -1634,7 +1663,7 @@ mod tests {
             sort_descending: true,
             only: OnlyFilters { favourites: true, updates: false, offline: true },
             age: AgeFilter { max: Some(12), unrated: true },
-            grid_view: false,
+            mode: CollectionMode::Focus,
             grid_cover_w: 180.,
             grid_label: GridLabel::Title,
             grid_open_on_select: false,

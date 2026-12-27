@@ -1,6 +1,7 @@
 {
   "App name": "应用名称",
   "Ascending": "升序",
+  "Compare games in columns": "按列比较游戏",
   "Date acquired": "获取日期",
   "Descending": "降序",
   "Emulator ID": "模拟器 ID",
@@ -27,7 +28,9 @@
   "Platform ID": "平台 ID",
   "Plugin ID": "插件 ID",
   "ROM path": "ROM 路径",
+  "Rows": "行",
   "Runner": "Runner",
+  "Show as list": "以列表显示",
   "Sort name": "排序名称",
   "Steam launch ID": "Steam 启动 ID",
   "Store ID": "商店 ID"

@@ -11,7 +11,7 @@ use heronite_i18n::{tr, trc};
 use super::sliders::LookField;
 use super::widgets::{option_row, over, segments, select_button, tile, Pick};
 use super::Dropdown;
-use crate::collection::CollectionView;
+use crate::collection::{CollectionMode, CollectionView};
 use crate::pages::settings::appearance::label_items;
 use crate::theme;
 use crate::ui::controls::toggle;
@@ -19,10 +19,14 @@ use crate::ui::dropdown::menu_separator;
 
 impl CollectionView {
     pub(super) fn layout_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if self.ui.grid_view {
-            self.grid_layout_tab(window, cx)
-        } else {
-            self.focus_layout_tab(cx)
+        match self.ui.mode {
+            CollectionMode::Focus => self.focus_layout_tab(cx),
+            CollectionMode::Grid => self.grid_layout_tab(window, cx),
+            CollectionMode::List => {
+                let mut out = vec![self.density_row(cx)];
+                out.extend(self.drawer_rows(cx));
+                out
+            }
         }
     }
 
@@ -36,7 +40,7 @@ impl CollectionView {
                 list_option("list-covers", tr!("Covers"), false, !rows)
                     .on_click(cx.listener(|this, _, _, cx| this.set_focus_list(false, cx))),
             )
-            .child(list_option("list-rows", tr!("List"), true, rows).on_click(cx.listener(|this, _, _, cx| this.set_focus_list(true, cx))));
+            .child(list_option("list-rows", tr!("Rows"), true, rows).on_click(cx.listener(|this, _, _, cx| this.set_focus_list(true, cx))));
         let mut out = vec![self.look_row("list-kicker", None, over(tr!("Game list"), None)), self.look_row("list-kinds", None, kinds)];
         if !rows {
             let size = segments("focus-size", &sizes, self.ui.focus_cover_size, false, cx, |this, size, cx| {
@@ -71,7 +75,6 @@ impl CollectionView {
             (GridLabel::Info, tr!("Info")),
             (GridLabel::TitleInfo, tr!("Title and info")),
         ];
-        let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay")), (DrawerMode::Bar, tr!("Bar"))];
         let size = self.slider_row(LookField::GridCover, tr!("Cover size"), window, cx);
         let columns = segments("grid-columns", &columns, self.ui.grid_columns, false, cx, |this, n, cx| {
             this.ui.grid_columns = n;
@@ -93,6 +96,24 @@ impl CollectionView {
             this.save_ui();
             this.relayout_cards(cx);
         });
+        let mut out = vec![
+            size,
+            self.look_row("columns", None, option_row(tr!("Columns"), columns)),
+            self.look_row("gap", None, option_row(tr!("Spacing"), gap)),
+            self.density_row(cx),
+            self.look_row("line-1", None, menu_separator().my_0()),
+            self.look_row("label", None, option_row(tr!("Under the cover"), label)),
+        ];
+        if self.ui.grid_label.info() {
+            out.push(self.cover_label_row(tr!("Info shows"), cx));
+        }
+        out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
+        out.extend(self.drawer_rows(cx));
+        out
+    }
+
+    fn drawer_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay")), (DrawerMode::Bar, tr!("Bar"))];
         let drawer = segments("grid-drawer", &drawers, self.grid_policy().drawer, false, cx, |this, mode, cx| {
             this.ui.grid_drawer_mode = Some(mode);
             this.save_ui();
@@ -118,24 +139,13 @@ impl CollectionView {
                 this.save_ui();
                 cx.notify();
             }));
-        let mut out = vec![
-            size,
-            self.look_row("columns", None, option_row(tr!("Columns"), columns)),
-            self.look_row("gap", None, option_row(tr!("Spacing"), gap)),
-            self.density_row(cx),
-            self.look_row("line-1", None, menu_separator().my_0()),
-            self.look_row("label", None, option_row(tr!("Under the cover"), label)),
-        ];
-        if self.ui.grid_label.info() {
-            out.push(self.cover_label_row(tr!("Info shows"), cx));
-        }
-        out.push(self.look_row("line-2", None, menu_separator().my_0()));
-        out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
-        out.push(self.look_row("art", None, option_row(tr!("Details picture"), art)));
-        out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
-        out.push(self.look_row("open", None, open));
-        out.push(self.group_copies_row(cx));
-        out
+        vec![
+            self.look_row("line-2", None, menu_separator().my_0()),
+            self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)),
+            self.look_row("art", None, option_row(tr!("Details picture"), art)),
+            self.look_row("open", None, open),
+            self.group_copies_row(cx),
+        ]
     }
 
     fn density_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -149,7 +159,7 @@ impl CollectionView {
 
     /// The line under the covers. The grid says apart whether its titles show.
     fn cover_label_row(&mut self, label: &'static str, cx: &mut Context<Self>) -> AnyElement {
-        let grid = self.ui.grid_view;
+        let grid = self.ui.mode == CollectionMode::Grid;
         let mut current = theme::appearance().cover_label;
         if grid && matches!(current, CoverLabel::Title | CoverLabel::Nothing) {
             current = CoverLabel::Playtime;
