@@ -251,7 +251,7 @@ impl<K: StoreKind> PadTarget for StorePage<K> {
         }
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
-            Outcome::Activate(id) => {
+            Outcome::Activate(id) | Outcome::Changed(id, _) => {
                 self.console_activate(&id, window, cx);
                 true
             }
