@@ -6,7 +6,7 @@ use heronite_i18n::{tr, trn};
 use heronite_mods::fluffy::{self, InstalledGroup};
 use heronite_mods::order::BasicRow;
 
-use super::super::render_conflicts::mod_conflict_list;
+use super::super::render_conflicts::{mod_conflict_list, title_with_conflicts};
 use super::super::render_fluffy::paused_group_message;
 use super::super::{format, Confirm, ConflictRow, ModsPanel, View};
 use super::{
@@ -105,9 +105,8 @@ impl ModsPanel {
         if let Some(author) = author {
             meta = meta.child(div().min_w_0().max_w(px(150.)).truncate().child(author.to_string()));
         }
-        if let Some(c) = conflicts {
-            meta = meta.children(self.conflict_badges(&id, &conflict_row, c, true, cx));
-        }
+        let badges = conflicts.map(|c| self.conflict_badges(&id, &conflict_row, c, true, cx)).unwrap_or_default();
+        let heading = title_with_conflicts(row_title(title.to_owned(), None).min_w_0(), badges);
         row = row.child(
             div()
                 .flex()
@@ -117,7 +116,7 @@ impl ModsPanel {
                 .py(px(8.))
                 .child(drag_handle(&id, drag))
                 .child(switch)
-                .child(row_details(thumb, row_title(title.to_string(), None), meta, false))
+                .child(row_details(thumb, heading, meta, false))
                 .child(self.configure_button(id.clone(), configuring, cx))
                 .child(self.more_button(&id, true, cx)),
         );

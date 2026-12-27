@@ -8,6 +8,19 @@ use crate::pages::status_pill;
 use crate::services::mods::GameMods;
 use crate::theme;
 
+pub(super) fn title_with_conflicts(title: impl IntoElement, badges: Vec<AnyElement>) -> Div {
+    div().flex().items_center().min_w_0().gap(px(6.)).child(title).when(!badges.is_empty(), |row| {
+        row.child(
+            div()
+                .id("inline-conflict-badges")
+                .flex_none()
+                .max_w(relative(0.72))
+                .overflow_x_scroll()
+                .child(div().flex().gap(px(5.)).children(badges)),
+        )
+    })
+}
+
 fn conflict_badge_labels<Id>(c: &ModConflicts<Id>, show_both: bool) -> impl Iterator<Item = (&'static str, String, Rgba)> {
     let warning = if c.fully_overridden {
         Some(tr!("Fully overridden").to_string())

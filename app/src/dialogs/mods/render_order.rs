@@ -9,16 +9,14 @@ use heronite_mods::fluffy::{self, InstalledGroup, Layer};
 use heronite_mods::order::LayerId;
 use heronite_mods::{ModList, ModSource};
 
-use super::render_conflicts::conflict_list;
+use super::render_conflicts::{conflict_list, title_with_conflicts};
 use super::render_row::{drag_handle, LayerDrag};
 use super::{ConflictRow, ModsPanel, View};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{card_box, panel_button};
+use crate::ui::controls::card_box;
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::{scroll_of, tooltip, tooltip_titled};
-
-const LAYER_CONTROL_SIZE: f32 = 24.;
 
 fn breadcrumbs(list: &ModList) -> HashMap<LayerId, String> {
     let mut result = HashMap::new();
@@ -99,11 +97,11 @@ impl ModsPanel {
             body = body.child(card_box().py(px(24.)).items_center().text_size(px(14.)).child(tr!("No enabled layers")));
         } else {
             let mut rows = card_box().p(px(5.));
-            for i in 0..layers.len() {
+            for (i, layer) in layers.into_iter().enumerate() {
                 if i > 0 {
                     rows = rows.child(div().h(px(1.)).mx(px(8.)).bg(theme::row_separator()));
                 }
-                rows = rows.child(self.advanced_layer(&layers, i, &labels, v.g.conflicts.as_deref(), cx));
+                rows = rows.child(self.advanced_layer(layer, i, &labels, v.g.conflicts.as_deref(), cx));
             }
             body = body.child(rows);
         }
@@ -130,13 +128,12 @@ impl ModsPanel {
 
     fn advanced_layer(
         &self,
-        layers: &[Layer<'_>],
+        layer: Layer<'_>,
         position: usize,
         labels: &HashMap<LayerId, String>,
         conflicts: Option<&Conflicts>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let layer = layers[position];
         let layer_id = layer.id();
         let id = format!("advanced-{}-{}", layer.entry.id, layer.part.map_or_else(|| "mod".into(), |(i, _)| i.to_string()));
         let label = &labels[&layer_id];
@@ -162,23 +159,13 @@ impl ModsPanel {
         } else {
             title.tooltip(tooltip_titled(label.clone(), details.trim().to_owned()))
         };
-        let name_and_badges = div().flex().flex_1().items_center().min_w_0().gap(px(6.)).child(title).when(!badges.is_empty(), |row| {
-            row.child(
-                div()
-                    .id("layer-badges")
-                    .flex_none()
-                    .max_w(relative(0.72))
-                    .overflow_x_scroll()
-                    .child(div().flex().gap(px(5.)).children(badges)),
-            )
-        });
         let header = div()
             .flex()
             .items_center()
             .gap(px(6.))
             .px(px(5.))
             .py(px(1.))
-            .child(drag_handle(&id, drag).w(px(16.)).h(px(LAYER_CONTROL_SIZE)))
+            .child(drag_handle(&id, drag).w(px(16.)).h(px(24.)))
             .child(
                 div()
                     .flex_none()
@@ -188,36 +175,11 @@ impl ModsPanel {
                     .text_color(theme::text_dim())
                     .child((position + 1).to_string()),
             )
-            .child(name_and_badges)
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(px(3.))
-                    .child(self.layer_step(&id, &layer_id, position.checked_sub(1).map(|i| layers[i].id()), false, cx))
-                    .child(self.layer_step(&id, &layer_id, layers.get(position + 1).map(Layer::id), true, cx)),
-            );
+            .child(title_with_conflicts(title, badges).flex_1());
         let mut row = div().id(id).flex().flex_col().rounded(px(theme::R_ITEM)).child(header);
         if let Some(conflicts) = conflicts.filter(|_| self.expanded.contains(&conflict_row)) {
             row = row.child(conflict_list(conflicts, true, |peer| labels.get(peer).cloned()));
         }
         self.layer_drop_target(row, position, vec![layer_id], cx)
-    }
-
-    fn layer_step(&self, id: &str, layer: &LayerId, target: Option<LayerId>, after: bool, cx: &mut Context<Self>) -> AnyElement {
-        let Some(target) = target else { return div().size(px(LAYER_CONTROL_SIZE)).into_any_element() };
-        let (direction, icon, label) =
-            if after { ("down", Icon::ArrowDownward, tr!("Move down")) } else { ("up", Icon::ArrowUpward, tr!("Move up")) };
-        let layer = layer.clone();
-        panel_button(format!("{id}-{direction}"), icon, 13.)
-            .size(px(LAYER_CONTROL_SIZE))
-            .tooltip(tooltip(label))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let key = this.key.clone();
-                this.service.update(cx, |service, cx| {
-                    service.move_layers(&key, std::slice::from_ref(&layer), std::slice::from_ref(&target), after, cx);
-                });
-            }))
-            .into_any_element()
     }
 }
