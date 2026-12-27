@@ -1339,7 +1339,10 @@ fn stop_leaves_a_browser_the_game_opened_alone_where_steam_does_not_wait_for_it(
         r.procs.start(4300, "chrome.exe", None);
         r.procs.start(4301, "msedge.exe", Some(4242));
         steam_names(&log, 4300);
-        std::thread::sleep(Duration::from_millis(100));
+        wait_until("the session to include the browser Steam named", || {
+            r.launcher.checkpoint_all();
+            running_file(&r.paths)["sessions"]["steam_292030"]["tracked"]["pids"][1][0] == 4300
+        });
         r.launcher.stop_with("steam_292030", StopOptions { kill_steam_processes: true });
         assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
         let signals: std::collections::BTreeSet<u32> = r.procs.signals().into_iter().map(|(pid, _)| pid).collect();
