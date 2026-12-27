@@ -12,6 +12,7 @@ on:
       - "app/build.rs"
       - "crates/epic-login/**"
       - "crates/ext-host/**"
+      - ".github/actions/release-cache/**"
       - ".github/workflows/windows-packages.yml"
   # Pushes to main warm the caches that pull requests read
   # (caches saved on a pull request branch are not visible to other PRs).
@@ -24,6 +25,7 @@ on:
       - "app/build.rs"
       - "crates/epic-login/**"
       - "crates/ext-host/**"
+      - ".github/actions/release-cache/**"
       - ".github/workflows/windows-packages.yml"
       - "Cargo.toml"
       - "Cargo.lock"

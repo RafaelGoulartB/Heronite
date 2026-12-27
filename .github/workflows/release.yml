@@ -176,7 +176,8 @@ jobs:
       - name: flatpak-builder
         run: scripts/ci-flatpak-deps.sh
       # The downloads (crates, the tools' sources) and the tools' builds.
-      - uses: actions/cache@v6
+      # Restore only: tag-scoped caches cannot be read by later releases or PRs.
+      - uses: actions/cache/restore@v6
         with:
           path: target/flatpak/state
           key: flatpak-${{ hashFiles('packaging/flatpak/app.heronite.Heronite.yml', 'Cargo.lock') }}
