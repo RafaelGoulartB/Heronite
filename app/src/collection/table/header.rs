@@ -5,6 +5,8 @@ use heronite_i18n::tr;
 
 use super::layout::{clamp_width, Slot};
 use super::{CollectionView, OPTIONS_W};
+use crate::collection::header::Menu;
+use crate::collection::view_mode::{focus_ring, SwitchTarget};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::{icon, tooltip, NoDragView};
@@ -141,6 +143,7 @@ impl CollectionView {
             .hover(|s| s.bg(theme::ink_a(0.07)))
             .tooltip(tooltip(tr!("Choose columns…")))
             .child(icon(Icon::Tune, px(17.), theme::text_primary()))
+            .when(self.open_menu == Some(Menu::Switch(SwitchTarget::Columns)), |d| d.child(focus_ring()))
             .on_click(cx.listener(|this, _, window, cx| this.open_list_columns(window, cx)));
         div()
             .flex()

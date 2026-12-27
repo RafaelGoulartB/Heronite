@@ -32,12 +32,17 @@
   "Platform ID": "プラットフォーム ID",
   "Plugin ID": "プラグイン ID",
   "ROM path": "ROM のパス",
+  "Reset column width": "列の幅をリセット",
+  "Resize the selected column": "選択した列の幅を変更",
   "Rows": "行",
   "Runner": "Runner",
   "Search columns": "列を検索",
+  "Select a list column": "リストの列を選択",
   "Show as list": "リストで表示",
+  "Sort by the selected column": "選択した列で並べ替え",
   "Sort name": "並べ替え用の名前",
   "Steam launch ID": "Steam 起動 ID",
   "Store ID": "ストア ID",
+  "Switch view": "表示を切り替え",
   "Visible columns": "表示する列"
 }

@@ -32,12 +32,17 @@
   "Platform ID": "Platform kimliği",
   "Plugin ID": "Eklenti kimliği",
   "ROM path": "ROM yolu",
+  "Reset column width": "Sütun genişliğini sıfırla",
+  "Resize the selected column": "Seçili sütunu yeniden boyutlandır",
   "Rows": "Satırlar",
   "Runner": "Runner",
   "Search columns": "Sütunlarda ara",
+  "Select a list column": "Liste sütunu seç",
   "Show as list": "Liste olarak göster",
+  "Sort by the selected column": "Seçili sütuna göre sırala",
   "Sort name": "Sıralama adı",
   "Steam launch ID": "Steam başlatma kimliği",
   "Store ID": "Mağaza kimliği",
+  "Switch view": "Görünümü değiştir",
   "Visible columns": "Görünür sütunlar"
 }

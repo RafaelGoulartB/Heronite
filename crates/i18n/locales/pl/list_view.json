@@ -32,12 +32,17 @@
   "Platform ID": "ID platformy",
   "Plugin ID": "ID wtyczki",
   "ROM path": "Ścieżka ROM-u",
+  "Reset column width": "Przywróć szerokość kolumny",
+  "Resize the selected column": "Zmień szerokość wybranej kolumny",
   "Rows": "Wiersze",
   "Runner": "Runner",
   "Search columns": "Szukaj kolumn",
+  "Select a list column": "Wybierz kolumnę listy",
   "Show as list": "Pokaż jako listę",
+  "Sort by the selected column": "Sortuj według wybranej kolumny",
   "Sort name": "Nazwa do sortowania",
   "Steam launch ID": "Identyfikator uruchamiania Steam",
   "Store ID": "ID w sklepie",
+  "Switch view": "Zmień widok",
   "Visible columns": "Widoczne kolumny"
 }

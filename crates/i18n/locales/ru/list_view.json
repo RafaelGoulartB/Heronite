@@ -32,12 +32,17 @@
   "Platform ID": "ID платформы",
   "Plugin ID": "ID плагина",
   "ROM path": "Путь к ROM",
+  "Reset column width": "Сбросить ширину столбца",
+  "Resize the selected column": "Изменить ширину выбранного столбца",
   "Rows": "Строки",
   "Runner": "Runner",
   "Search columns": "Поиск столбцов",
+  "Select a list column": "Выбрать столбец списка",
   "Show as list": "Показать списком",
+  "Sort by the selected column": "Сортировать по выбранному столбцу",
   "Sort name": "Имя для сортировки",
   "Steam launch ID": "ID запуска Steam",
   "Store ID": "ID в магазине",
+  "Switch view": "Сменить вид",
   "Visible columns": "Видимые столбцы"
 }

@@ -32,12 +32,17 @@
   "Platform ID": "Plattform-ID",
   "Plugin ID": "Plugin-ID",
   "ROM path": "ROM-Pfad",
+  "Reset column width": "Spaltenbreite zurücksetzen",
+  "Resize the selected column": "Breite der gewählten Spalte ändern",
   "Rows": "Zeilen",
   "Runner": "Runner",
   "Search columns": "Spalten suchen",
+  "Select a list column": "Listenspalte auswählen",
   "Show as list": "Als Liste anzeigen",
+  "Sort by the selected column": "Nach ausgewählter Spalte sortieren",
   "Sort name": "Sortiername",
   "Steam launch ID": "Steam-Start-ID",
   "Store ID": "Shop-ID",
+  "Switch view": "Ansicht wechseln",
   "Visible columns": "Sichtbare Spalten"
 }

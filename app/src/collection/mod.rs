@@ -795,7 +795,8 @@ impl CollectionView {
         if self.shortcuts_key(ev, window, cx) {
             return;
         }
-        if self.shots_key(ev, cx)
+        if self.view_mode_shortcut(ev, window, cx)
+            || self.shots_key(ev, cx)
             || self.search_key(ev, window, cx)
             || self.selection_key(ev, window, cx)
             || self.table_key(ev, window, cx)

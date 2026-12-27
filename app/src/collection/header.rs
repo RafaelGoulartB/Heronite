@@ -29,6 +29,8 @@ pub(super) enum Menu {
     Ffmpeg,
     /// The metadata pill's update (`metadata_pill.rs`).
     Metadata,
+    /// Keyboard focus on the Collection switch or the table's column picker.
+    Switch(super::view_mode::SwitchTarget),
     /// Options for the active view.
     Display,
     /// The Software tab's tools (`nav_tabs.rs`); opens on click only.

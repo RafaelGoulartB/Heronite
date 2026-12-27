@@ -315,7 +315,7 @@ impl CollectionView {
         if self.modal_open(cx) {
             return false;
         }
-        if self.view_menu_key(ks, window, cx) {
+        if self.view_mode_key(ks, window, cx) || self.view_menu_key(ks, window, cx) {
             return true;
         }
         if ctrl {

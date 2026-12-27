@@ -32,12 +32,17 @@
   "Platform ID": "平台 ID",
   "Plugin ID": "插件 ID",
   "ROM path": "ROM 路径",
+  "Reset column width": "重置列宽",
+  "Resize the selected column": "调整所选列的宽度",
   "Rows": "行",
   "Runner": "Runner",
   "Search columns": "搜索列",
+  "Select a list column": "选择列表中的列",
   "Show as list": "以列表显示",
+  "Sort by the selected column": "按选中列排序",
   "Sort name": "排序名称",
   "Steam launch ID": "Steam 启动 ID",
   "Store ID": "商店 ID",
+  "Switch view": "切换视图",
   "Visible columns": "可见列"
 }

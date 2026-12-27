@@ -10,8 +10,10 @@ use super::{CollectionMode, CollectionView};
 use crate::console::motion::mix;
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::hidden_parts::hidden;
 use crate::ui::icon;
 use heronite_i18n::tr;
+use heronite_package::ui_parts::UiPart;
 
 const SLIDE: SpringConfig = SpringConfig::new(520., 40., 1.);
 /// Critically damped turn of the chevron (about 150ms).
@@ -36,6 +38,38 @@ pub(super) fn mode_label(mode: CollectionMode) -> (Icon, &'static str) {
         CollectionMode::Focus => (Icon::ViewSidebar, tr!("Focus")),
         CollectionMode::Grid => (Icon::GridView, tr!("Grid")),
         CollectionMode::List => (Icon::ViewList, tr!("List")),
+    }
+}
+
+/// Ctrl+L moves focus into the switch. Tab reaches the table's column picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SwitchTarget {
+    Mode(CollectionMode),
+    Columns,
+}
+
+impl SwitchTarget {
+    fn navigate(self, key: &str, has_table: bool) -> Option<Self> {
+        let at = match self {
+            Self::Mode(mode) => index(mode),
+            Self::Columns => index(CollectionMode::List),
+        };
+        let next = match key {
+            "tab" | "shift-tab" if has_table => {
+                return Some(match self {
+                    Self::Columns => Self::Mode(CollectionMode::List),
+                    Self::Mode(_) => Self::Columns,
+                });
+            }
+            // Keep a visible target even without a table. The next Enter
+            // belongs to the switch, never the selected game's Play action.
+            "left" | "up" | "shift-tab" => (at + MODES.len() - 1) % MODES.len(),
+            "right" | "down" | "tab" => (at + 1) % MODES.len(),
+            "home" => 0,
+            "end" => MODES.len() - 1,
+            _ => return None,
+        };
+        Some(Self::Mode(MODES[next]))
     }
 }
 
@@ -145,6 +179,10 @@ impl CollectionView {
             deferred(div().absolute().top(px(SEG_H + 2. * TRACK_PAD + 6.)).right(px(right)).child(panel)).with_priority(10)
         });
 
+        let focus = match self.open_menu {
+            Some(Menu::Switch(target)) => Some(target),
+            _ => None,
+        };
         let clicks = MODES.map(|m| cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_view_mode(m, cx)));
         let track = div()
             .id("view-mode")
@@ -155,7 +193,15 @@ impl CollectionView {
             .p(px(TRACK_PAD))
             .map(theme::control_corners)
             .bg(theme::ink_a(0.06))
-            .capture_any_mouse_down(cx.listener(move |this, _, _, _| this.grid.menu_press = open));
+            .capture_any_mouse_down(cx.listener(move |this, _, _, _| this.grid.menu_press = open))
+            .when(focus.is_some(), |d| {
+                d.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    if matches!(this.open_menu, Some(Menu::Switch(_))) {
+                        this.open_menu = None;
+                        cx.notify();
+                    }
+                }))
+            });
         let bases = modes.each_ref().map(|m| m.base);
         let build = move |track: Stateful<Div>, position: f32| {
             let layout = Track::at(bases, position);
@@ -169,7 +215,10 @@ impl CollectionView {
                 .bg(theme::solid_pill());
             let mut track = track.child(pill);
             for (i, (mode, click)) in modes.iter().zip(clicks).enumerate() {
-                let segment = mode_segment(mode, layout.weights[i], layout.widths[i], contents, active == mode.kind, open).on_click(click);
+                let focused = focus == Some(SwitchTarget::Mode(mode.kind));
+                let segment = mode_segment(mode, layout.weights[i], layout.widths[i], contents, active == mode.kind, open)
+                    .when(focused, |d| d.child(focus_ring()))
+                    .on_click(click);
                 track = track.child(segment);
             }
             track
@@ -196,6 +245,55 @@ impl CollectionView {
         }
         self.set_mode(mode, cx);
     }
+
+    pub(super) fn view_mode_shortcut(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = ev.keystroke.modifiers;
+        if ev.keystroke.key != "l" || !m.control || m.alt || m.shift || m.platform || ev.is_held {
+            return false;
+        }
+        if matches!(self.open_menu, Some(Menu::Switch(_))) {
+            self.open_menu = None;
+        } else if self.list_free() && !hidden(UiPart::ModeSwitch) {
+            window.focus(&self.focus_handle, cx);
+            self.table.clear_cursor();
+            self.open_menu = Some(Menu::Switch(SwitchTarget::Mode(self.ui.mode)));
+        } else {
+            return false;
+        }
+        cx.stop_propagation();
+        true
+    }
+
+    /// While the switch has focus, handle navigation before the window's
+    /// default Tab binding can transfer focus to the search field.
+    pub(super) fn view_mode_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(Menu::Switch(target)) = self.open_menu else { return false };
+        if ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform {
+            return false;
+        }
+        match ks.key.as_str() {
+            "escape" => self.open_menu = None,
+            "enter" | "space" => match target {
+                SwitchTarget::Mode(mode) => self.pick_view_mode(mode, cx),
+                SwitchTarget::Columns => {
+                    self.open_menu = None;
+                    self.open_list_columns(window, cx);
+                }
+            },
+            key => {
+                let has_table = self.ui.mode == CollectionMode::List && self.lib.as_ref().is_some_and(|lib| !lib.games.is_empty());
+                let key = if key == "tab" && ks.modifiers.shift { "shift-tab" } else { key };
+                let Some(next) = target.navigate(key, has_table) else { return false };
+                self.open_menu = Some(Menu::Switch(next));
+            }
+        }
+        cx.notify();
+        true
+    }
+}
+
+pub(super) fn focus_ring() -> Div {
+    div().absolute().inset_0().map(theme::control_corners).border_2().border_color(theme::accent())
 }
 
 /// A menu's chevron: down, and turned up while the menu is `open`.
@@ -259,7 +357,7 @@ fn mode_segment(mode: &Mode, a: f32, w: f32, contents: Contents, active: bool, o
 
 #[cfg(test)]
 mod tests {
-    use super::{index, CollectionMode, Contents, Icon, Mode, Track, CARET_EXTRA, ICON, MODES, SEG_GAP, TRACK_PAD};
+    use super::{index, CollectionMode, Contents, Icon, Mode, SwitchTarget, Track, CARET_EXTRA, ICON, MODES, SEG_GAP, TRACK_PAD};
     use CollectionMode::{Focus, Grid, List};
 
     #[test]
@@ -302,5 +400,21 @@ mod tests {
             assert!(track.widths.iter().all(|w| *w >= ICON));
             assert!(track.widths.into_iter().sum::<f32>() + 2. * (TRACK_PAD + SEG_GAP) <= 120.);
         }
+    }
+
+    #[test]
+    fn keyboard_switch_wraps_and_tab_only_reaches_an_existing_table() {
+        use SwitchTarget::{Columns, Mode};
+        assert_eq!(Mode(Focus).navigate("left", false), Some(Mode(List)));
+        assert_eq!(Mode(List).navigate("right", true), Some(Mode(Focus)));
+        assert_eq!(Mode(Focus).navigate("right", false), Some(Mode(Grid)));
+        assert_eq!(Mode(Grid).navigate("down", false), Some(Mode(List)));
+        assert_eq!(Mode(Grid).navigate("tab", false), Some(Mode(List)));
+        assert_eq!(Mode(Grid).navigate("shift-tab", false), Some(Mode(Focus)));
+        assert_eq!(Mode(Focus).navigate("shift-tab", false), Some(Mode(List)));
+        assert_eq!(Mode(List).navigate("tab", true), Some(Columns));
+        assert_eq!(Columns.navigate("tab", true), Some(Mode(List)));
+        assert_eq!(Columns.navigate("home", true), Some(Mode(Focus)));
+        assert_eq!(Mode(Grid).navigate("end", false), Some(Mode(List)));
     }
 }
