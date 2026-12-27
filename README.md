@@ -126,9 +126,9 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ### Games started outside Heronite
 
-Under **Settings → General → Games**, turn on **Count games started outside Heronite** to follow Steam. Turn on **Also check running programs** for other ways of starting a game. Both switches start off. If you already enabled Steam tracking, the second switch stays off until you choose it.
+Under [**Settings → General → Games**](assets/screenshots/outside-games.webp), turn on **Count games started outside Heronite** to follow Steam. Turn on **Also check running programs** for other ways of starting a game. Both switches start off. If you already enabled Steam tracking, the second switch stays off until you choose it.
 
-Every five seconds, Heronite looks for games installed in your Collection. Time starts when it recognizes a game. You can start it from a store, a desktop shortcut, a terminal, a mod manager or the executable itself.
+Keep Heronite open or in the tray. Every five seconds, it looks for installed games in your Collection. You can start a game from a store, a desktop shortcut, a terminal, a mod manager or the executable itself. Time starts when Heronite recognizes the game. As with games started from Heronite, the timeline and statistics skip sessions shorter than two minutes.
 
 - On Linux and Windows, Heronite matches the game program or its installation folder. This works with Battle.net, the EA app, Ubisoft Connect, Rockstar, Epic, GOG, Amazon, itch.io, Zoom, Steam and games you added or imported from other launchers.
 - On Linux, it also recognizes Wine and Proton paths, AppImages, Flatpak app IDs and Snap games. On Windows, it can identify Microsoft Store and Xbox games by application or package ID.
