@@ -3,6 +3,8 @@
 //! streams (nothing is encoded again) on a thread with idle priority, so the
 //! game never waits for it.
 
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -30,7 +32,7 @@ pub fn cut_end_later(path: PathBuf, seconds: f64) {
 }
 
 fn cut_end(path: &Path, seconds: f64) -> Result<(), String> {
-    let duration = duration(path)?;
+    let duration = mp4_duration(path).or_else(|| duration_ffprobe(path).ok()).ok_or_else(|| "could not read duration".to_string())?;
     let keep = duration - seconds;
     if keep < 1. {
         return Err(format!("only {duration:.1} s long"));
@@ -38,7 +40,7 @@ fn cut_end(path: &Path, seconds: f64) -> Result<(), String> {
     let name = path.file_name().and_then(|n| n.to_str()).ok_or("bad file name")?;
     let tmp = path.with_file_name(format!(".{name}.cut.mp4"));
     let mut cmd = command(Tool::Ffmpeg);
-    cmd.args(["-v", "error", "-y", "-i"]).arg(path);
+    cmd.args(["-v", "error", "-nostdin", "-threads", "1", "-y", "-i"]).arg(path);
     cmd.args(["-t", &format!("{keep:.3}"), "-map", "0", "-c", "copy", "-movflags", "+faststart"]).arg(&tmp);
     let out = Run::new().timeout(Duration::from_secs(120)).run(&mut cmd).map_err(|e| e.to_string())?;
     if !out.success() {
@@ -56,9 +58,134 @@ fn cut_end(path: &Path, seconds: f64) -> Result<(), String> {
     Ok(())
 }
 
-fn duration(path: &Path) -> Result<f64, String> {
+/// Reads an MP4's duration straight from its `moov/mvhd` atom (zero subprocesses,
+/// seeks past `mdat`). Returns `None` for non-MP4 or fragmented files without
+/// a positive movie duration, letting `duration_ffprobe` handle them.
+fn mp4_duration(path: &Path) -> Option<f64> {
+    let mut file = File::open(path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    let mut pos = 0u64;
+    while pos + 8 <= file_len {
+        let (kind, payload_start, box_end) = read_box_header(&mut file, pos, file_len)?;
+        if &kind == b"moov" {
+            let mut inner = payload_start;
+            while inner + 8 <= box_end {
+                let (sub_kind, sub_payload, sub_end) = read_box_header(&mut file, inner, box_end)?;
+                if &sub_kind == b"mvhd" {
+                    return parse_mvhd(&mut file, sub_payload, sub_end);
+                }
+                inner = sub_end;
+            }
+            return None;
+        }
+        pos = box_end;
+    }
+    None
+}
+
+fn read_box_header(file: &mut File, pos: u64, limit: u64) -> Option<([u8; 4], u64, u64)> {
+    file.seek(SeekFrom::Start(pos)).ok()?;
+    let mut hdr = [0u8; 8];
+    file.read_exact(&mut hdr).ok()?;
+    let size32 = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+    let kind = [hdr[4], hdr[5], hdr[6], hdr[7]];
+    let (size, header_len) = match size32 {
+        0 => (limit.checked_sub(pos)?, 8u64),
+        1 => {
+            let mut ext = [0u8; 8];
+            file.read_exact(&mut ext).ok()?;
+            (u64::from_be_bytes(ext), 16u64)
+        }
+        n => (u64::from(n), 8u64),
+    };
+    if size < header_len {
+        return None;
+    }
+    let end = pos.checked_add(size)?.min(limit);
+    let payload = pos.checked_add(header_len)?;
+    (payload <= end).then_some((kind, payload, end))
+}
+
+fn parse_mvhd(file: &mut File, payload_start: u64, end: u64) -> Option<f64> {
+    let len = end.checked_sub(payload_start)?;
+    if len < 20 {
+        return None;
+    }
+    file.seek(SeekFrom::Start(payload_start)).ok()?;
+    let mut buf = [0u8; 32];
+    let to_read = (len as usize).min(buf.len());
+    file.read_exact(&mut buf[..to_read]).ok()?;
+    let (timescale, duration) = match buf[0] {
+        0 if to_read >= 20 => {
+            let ts = u32::from_be_bytes([buf[12], buf[13], buf[14], buf[15]]);
+            let dur = u32::from_be_bytes([buf[16], buf[17], buf[18], buf[19]]);
+            if dur == u32::MAX {
+                return None;
+            }
+            (u64::from(ts), u64::from(dur))
+        }
+        1 if to_read >= 32 => {
+            let ts = u32::from_be_bytes([buf[20], buf[21], buf[22], buf[23]]);
+            let dur = u64::from_be_bytes([buf[24], buf[25], buf[26], buf[27], buf[28], buf[29], buf[30], buf[31]]);
+            if dur == u64::MAX {
+                return None;
+            }
+            (u64::from(ts), dur)
+        }
+        _ => return None,
+    };
+    if timescale == 0 || duration == 0 {
+        return None;
+    }
+    Some(duration as f64 / timescale as f64)
+}
+
+fn duration_ffprobe(path: &Path) -> Result<f64, String> {
     let mut cmd = command(Tool::Ffprobe);
     cmd.args(["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"]).arg(path);
     let out = Run::new().timeout(Duration::from_secs(20)).run(&mut cmd).map_err(|e| e.to_string())?;
     out.stdout_text().trim().parse::<f64>().map_err(|_| format!("ffprobe: {}", out.stderr_text().trim()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn reads_mp4_mvhd_duration_v0_and_v1() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // Version 0 mvhd placed after mdat (faststart not yet applied).
+        let mut mvhd0 = vec![0u8; 20];
+        mvhd0[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        mvhd0[16..20].copy_from_slice(&34500u32.to_be_bytes());
+        let mut mp4 = atom(b"ftyp", b"isom");
+        mp4.extend(atom(b"mdat", &[0u8; 64]));
+        mp4.extend(atom(b"moov", &atom(b"mvhd", &mvhd0)));
+        let p0 = dir.path().join("v0.mp4");
+        std::fs::write(&p0, mp4).unwrap();
+        assert!((mp4_duration(&p0).unwrap() - 34.5).abs() < 1e-6);
+
+        // Version 1 mvhd.
+        let mut mvhd1 = vec![0u8; 32];
+        mvhd1[0] = 1;
+        mvhd1[20..24].copy_from_slice(&90_000u32.to_be_bytes());
+        mvhd1[24..32].copy_from_slice(&2_700_000u64.to_be_bytes());
+        let p1 = dir.path().join("v1.mp4");
+        std::fs::write(&p1, atom(b"moov", &atom(b"mvhd", &mvhd1))).unwrap();
+        assert!((mp4_duration(&p1).unwrap() - 30.0).abs() < 1e-6);
+
+        // Undetermined duration (all-ones per ISO BMFF) must fall back to ffprobe.
+        mvhd0[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
+        let p_unk = dir.path().join("unk.mp4");
+        std::fs::write(&p_unk, atom(b"moov", &atom(b"mvhd", &mvhd0))).unwrap();
+        assert_eq!(mp4_duration(&p_unk), None);
+    }
 }

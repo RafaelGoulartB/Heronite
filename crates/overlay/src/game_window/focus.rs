@@ -118,6 +118,12 @@ fn sway_windows(tree: &str) -> Option<Vec<u32>> {
     Some(nodes.iter().filter_map(pid_of).collect())
 }
 
+/// Sends a read-only JSON/text request to Hyprland's IPC socket, falling back
+/// to `hyprctl` if the socket is unavailable.
+pub(crate) fn hyprland_ask(request: &str) -> Option<String> {
+    hyprland::ask(request)
+}
+
 #[cfg(target_os = "linux")]
 mod hyprland {
     use std::io::{Read, Write};

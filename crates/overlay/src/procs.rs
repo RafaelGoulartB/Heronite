@@ -1,21 +1,78 @@
 //! The game's processes, from `/proc`.
 
-pub(crate) fn belongs_to(pid: u32, game_pid: u32) -> bool {
-    let mut current = pid;
-    for _ in 0..64 {
-        if current == game_pid {
-            return true;
-        }
-        let Some((ppid, pgrp)) = proc_stat(current) else { return false };
-        if pgrp == game_pid {
-            return true;
-        }
-        if ppid <= 1 {
-            return false;
-        }
-        current = ppid;
+use std::collections::HashMap;
+
+/// Caches `/proc/<pid>/stat` and reaper checks across multiple lookups so a
+/// batch of PIDs never re-reads the same ancestor chain.
+#[derive(Default)]
+pub(crate) struct ProcCache {
+    stats: HashMap<u32, Option<(u32, u32)>>,
+    reapers: HashMap<u32, bool>,
+}
+
+impl ProcCache {
+    fn stat(&mut self, pid: u32) -> Option<(u32, u32)> {
+        *self.stats.entry(pid).or_insert_with(|| proc_stat(pid))
     }
-    false
+
+    pub(crate) fn belongs_to(&mut self, pid: u32, game_pid: u32) -> bool {
+        let mut current = pid;
+        for _ in 0..64 {
+            if current == game_pid {
+                return true;
+            }
+            let Some((ppid, pgrp)) = self.stat(current) else { return false };
+            if pgrp == game_pid {
+                return true;
+            }
+            if ppid <= 1 || ppid == current {
+                return false;
+            }
+            current = ppid;
+        }
+        false
+    }
+
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn is_reaper(&mut self, pid: u32, app_id: &str) -> bool {
+        *self.reapers.entry(pid).or_insert_with(|| std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| is_steam_reaper(&c, app_id)))
+    }
+
+    /// Whether `pid` belongs to `game_pid` or to the Steam game `steam_app_id`:
+    /// walks only `pid`'s own ancestors instead of scanning all of `/proc`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn belongs_to_game(&mut self, pid: u32, game_pid: u32, steam_app_id: Option<&str>) -> bool {
+        let steam = steam_app_id.filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+        let mut current = pid;
+        for _ in 0..64 {
+            if current == game_pid {
+                return true;
+            }
+            if let Some(id) = steam {
+                if self.is_reaper(current, id) {
+                    return true;
+                }
+            }
+            let Some((ppid, pgrp)) = self.stat(current) else { break };
+            if pgrp == game_pid {
+                return true;
+            }
+            if let Some(id) = steam {
+                if pgrp > 1 && pgrp != current && self.is_reaper(pgrp, id) {
+                    return true;
+                }
+            }
+            if ppid <= 1 || ppid == current {
+                break;
+            }
+            current = ppid;
+        }
+        steam.is_some_and(|id| is_flatpak_steam_game(pid, id))
+    }
+}
+
+pub(crate) fn belongs_to(pid: u32, game_pid: u32) -> bool {
+    ProcCache::default().belongs_to(pid, game_pid)
 }
 
 fn proc_stat(pid: u32) -> Option<(u32, u32)> {
@@ -33,7 +90,8 @@ fn parse_stat(text: &str) -> Option<(u32, u32)> {
 
 pub(crate) fn game_processes(game_pid: u32) -> Vec<u32> {
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
-    dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).filter(|p| belongs_to(*p, game_pid)).collect()
+    let mut cache = ProcCache::default();
+    dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).filter(|p| cache.belongs_to(*p, game_pid)).collect()
 }
 
 /// [`game_processes`], and those of the Steam game `steam_app_id` (the pid Steam names is its
@@ -57,7 +115,8 @@ pub(crate) fn steam_game_processes(app_id: &str) -> Vec<u32> {
     let pids: Vec<u32> = dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).collect();
     let reapers: Vec<u32> =
         pids.iter().copied().filter(|p| std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| is_steam_reaper(&c, app_id))).collect();
-    pids.into_iter().filter(|p| reapers.iter().any(|r| belongs_to(*p, *r)) || is_flatpak_steam_game(*p, app_id)).collect()
+    let mut cache = ProcCache::default();
+    pids.into_iter().filter(|p| reapers.iter().any(|r| cache.belongs_to(*p, *r)) || is_flatpak_steam_game(*p, app_id)).collect()
 }
 
 /// Whether a Flatpak Steam started `pid` as `app_id`: its games run in a sandbox beside Steam's, so

@@ -43,15 +43,26 @@ impl Info {
                 "gpu_info" if key == "vendor" => info.vendor = value.to_string(),
                 "video_codecs" => info.codecs.push(key.to_string()),
                 // Monitors only: not the region, the portal nor cameras (`/dev/video0`).
-                "capture_options" if !key.starts_with('/') => {
-                    if let Some((w, h)) = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))) {
-                        info.screens.push(Screen { name: key.to_string(), width: w, height: h });
+                "capture_options" => {
+                    if let Some(screen) = parse_screen_line(key, value) {
+                        info.screens.push(screen);
                     }
                 }
                 _ => {}
             }
         }
         info
+    }
+
+    /// Parses the output of `gpu-screen-recorder --list-monitors` (`DP-1|3440x1440`).
+    pub fn parse_monitors(text: &str) -> Vec<Screen> {
+        text.lines()
+            .map(str::trim)
+            .filter_map(|line| {
+                let (key, value) = line.split_once('|')?;
+                parse_screen_line(key, value)
+            })
+            .collect()
     }
 
     /// Whether this version can be driven (it has the `-ipc` socket).
@@ -96,6 +107,14 @@ impl Info {
     }
 }
 
+fn parse_screen_line(key: &str, value: &str) -> Option<Screen> {
+    if key.is_empty() || key.starts_with('/') {
+        return None;
+    }
+    let (w, h) = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))?;
+    Some(Screen { name: key.to_string(), width: w, height: h })
+}
+
 fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     let mut parts = text.trim().split(['.', '-']).map(|p| p.parse::<u32>().ok());
     let major = parts.next()??;
@@ -129,5 +148,9 @@ section=image_formats\njpeg\nsection=containers\nmp4\nsection=capture_options\nD
         assert!(!info.encodes(Codec::Av1), "only the 10-bit AV1 is there");
         assert_eq!(info.codec_for(Codec::Av1), Some(Codec::H264));
         assert_eq!(info.version_text(), "6.1.4");
+        assert_eq!(
+            Info::parse_monitors("DP-1|3440x1440\nHDMI-A-1|1920x1080\n/dev/video0|640x480\n"),
+            [Screen { name: "DP-1".into(), width: 3440, height: 1440 }, Screen { name: "HDMI-A-1".into(), width: 1920, height: 1080 }]
+        );
     }
 }
