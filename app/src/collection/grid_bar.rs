@@ -4,6 +4,8 @@
 //! its numbers. Its width is the same for every game, so it does not jump
 //! as the selection moves.
 
+use std::cell::Cell;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_package::ui_parts::UiPart;
@@ -39,16 +41,32 @@ pub(super) fn expanded_h(body: f32) -> f32 {
     (body * EXPANDED).min(EXPANDED_MAX_H)
 }
 
-/// Only the part of the panel above the reserved footer covers the list.
-/// The actual viewport accounts for a theme's header, padding and borders.
-fn overlap(list: Pixels, footer: Pixels) -> Pixels {
-    (px(expanded_h((list + footer).into())) - footer).max(px(0.))
+/// Measure the outer body independently of the list's scroll padding.
+#[derive(Default)]
+pub(super) struct BarSize {
+    pub footer: Cell<Pixels>,
+    pub body: Cell<Pixels>,
+    window: Cell<Pixels>,
+}
+
+impl BarSize {
+    /// Account for the resize before laying out the next frame. Otherwise
+    /// the old padding alone can exceed the new height when unmaximizing.
+    pub fn resize(&self, height: Pixels) {
+        let delta = height - self.window.replace(height);
+        self.body.set((self.body.get() + delta).max(px(0.)));
+    }
+
+    /// Only the part above the reserved footer covers the list.
+    fn overlap(&self) -> Pixels {
+        (px(expanded_h(self.body.get().into())) - self.footer.get()).max(px(0.))
+    }
 }
 
 impl CollectionView {
     pub(super) fn grid_bar_overlap(&self) -> Pixels {
         if self.ui.grid_view && self.grid.bar_expanded {
-            overlap(self.list_state.viewport_bounds().size.height, self.grid.bar_height.get())
+            self.grid.bar_size.overlap()
         } else {
             px(0.)
         }
@@ -145,7 +163,7 @@ impl CollectionView {
         } else {
             card.into_any_element()
         };
-        let height = self.grid.bar_height.clone();
+        let size = self.grid.bar_size.clone();
         Some(
             div()
                 .relative()
@@ -156,7 +174,7 @@ impl CollectionView {
                 .px(px(DRAWER_INSET))
                 .pb(px(DRAWER_INSET))
                 .child(card)
-                .child(canvas(move |bounds, _, _| height.set(bounds.size.height), |_, _, _, _| {}).absolute().inset_0())
+                .child(canvas(move |bounds, _, _| size.footer.set(bounds.size.height), |_, _, _, _| {}).absolute().inset_0())
                 .into_any_element(),
         )
     }
@@ -229,16 +247,25 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use super::{overlap, px};
+    use super::{px, BarSize};
 
     #[test]
     fn only_the_part_of_the_panel_above_the_compact_footer_covers_rows() {
+        let size = BarSize::default();
+        size.resize(px(1000.));
+        size.body.set(px(950.));
+        size.footer.set(px(110.));
         // 72% of the 950 px body includes the 110 px footer once.
-        assert_eq!(overlap(px(840.), px(110.)), px(574.));
-        assert_eq!(overlap(px(830.), px(120.)), px(564.));
-        // A tall window caps the panel at 780, and a very short list
-        // can have the whole panel inside the footer.
-        assert_eq!(overlap(px(1250.), px(110.)), px(670.));
-        assert_eq!(overlap(px(25.), px(110.)), px(0.));
+        assert_eq!(size.overlap(), px(574.));
+        size.footer.set(px(120.));
+        assert_eq!(size.overlap(), px(564.));
+        // The panel is capped at 780. A large resize must not carry
+        // that padding into the shorter list, even for one frame.
+        size.resize(px(1440.));
+        assert_eq!(size.overlap(), px(660.));
+        size.resize(px(800.));
+        assert_eq!(size.overlap(), px(420.));
+        size.resize(px(200.));
+        assert_eq!(size.overlap(), px(0.));
     }
 }

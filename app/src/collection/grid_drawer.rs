@@ -33,18 +33,33 @@ impl CollectionView {
         if !bar_mode || !self.drawer_open() {
             self.grid.bar_expanded = false;
         }
+        if bar_mode {
+            self.grid.bar_size.resize(px(vh));
+        }
         let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
         if bar_mode {
             // Keep the compact bar's row even while its panel is absolute.
             // The sides of the footer and the grid's clip never change.
             let bar = if self.drawer_open() { self.render_grid_bar(vw, vh, scale, cx) } else { None };
+            let size = self.grid.bar_size.clone();
+            let expanded = self.grid.bar_expanded;
+            let measure = canvas(
+                move |bounds, window, _| {
+                    // A theme can change the header height at a breakpoint.
+                    if size.body.replace(bounds.size.height) != bounds.size.height && expanded {
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            );
             return div()
                 .relative()
                 .size_full()
                 .flex()
                 .flex_col()
                 .child(div().flex_1().min_h_0().flex().child(list))
-                .when(self.grid.bar_expanded, |d| d.child(div().flex_none().h(self.grid.bar_height.get())))
+                .when(expanded, |d| d.child(div().flex_none().h(self.grid.bar_size.footer.get())))
+                .child(measure.absolute().inset_0())
                 .children(bar)
                 .into_any_element();
         }
@@ -126,8 +141,11 @@ impl CollectionView {
     /// How tall the art may be: the panel keeps [`BODY_MIN`] under it, and
     /// the banner fits any panel.
     fn art_max_h(&self, vh: f32) -> f32 {
-        let body = vh - f32::from(theme::HEADER_H);
-        let panel = if self.grid.bar_expanded { super::grid_bar::expanded_h(body) } else { body } - DRAWER_INSET;
+        let panel = if self.grid.bar_expanded {
+            super::grid_bar::expanded_h(self.grid.bar_size.body.get().into())
+        } else {
+            vh - f32::from(theme::HEADER_H)
+        } - DRAWER_INSET;
         let cover = COVER_W * self.cover_aspect - COVER_OVERLAP;
         (panel - cover - BODY_MIN).max(self.banner_h(vh))
     }
