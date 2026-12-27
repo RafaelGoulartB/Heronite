@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds Heronite's Windows release files in dist\:
-    Heronite-Portable-x86_64.zip  one Heronite\ folder: heronite.exe (the cargo build's heronite-rs.exe),
+    Heronite-Portable-<arch>.zip  one Heronite\ folder: heronite.exe (the cargo build's heronite-rs.exe),
                                   helpers\heronite-epic-login.exe (the
                                   stores' login window) and
                                   helpers\heronite-ext-host.exe (the
@@ -9,7 +9,7 @@
                                   program the user starts,
                                   portable.txt (keeps the data in that folder)
                                   and LICENSE
-    Heronite-Setup-x86_64.exe     the per-user installer (Inno Setup 6,
+    Heronite-Setup-<arch>.exe     the per-user installer (Inno Setup 6,
                                   packaging\windows\heronite.iss)
   The minisign signatures for the in-app updater are made afterwards by
   scripts/sign-release.sh, with the Linux files.
@@ -31,9 +31,12 @@
 .PARAMETER CargoProfile
   The Cargo profile to build and package: release (the default, what
   releases ship) or quick (release without fat LTO, much faster to build;
-  the packaging CI of pull requests uses it).
+  the x64 packaging CI of pull requests uses it).
 .PARAMETER Iscc
   Path to ISCC.exe.
+.PARAMETER Arch
+  Expected architecture of the native MSVC build (x86_64 or aarch64).
+  Select the matching Rust toolchain before running this script.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\windows\package.ps1
@@ -43,7 +46,9 @@ param(
     [switch]$NoBuild,
     [string]$Iscc,
     [ValidateSet('release', 'quick')]
-    [string]$CargoProfile = 'release'
+    [string]$CargoProfile = 'release',
+    [ValidateSet('x86_64', 'aarch64')]
+    [string]$Arch = 'x86_64'
 )
 
 Set-StrictMode -Version Latest
@@ -57,8 +62,9 @@ function Fail([string]$Message) {
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Packaging = Join-Path $Root 'packaging\windows'
 $Dist = Join-Path $Root 'dist'
-$ZipName = 'Heronite-Portable-x86_64.zip'
-$SetupName = 'Heronite-Setup-x86_64.exe'
+$Arch = $Arch.ToLowerInvariant()
+$ZipName = "Heronite-Portable-$Arch.zip"
+$SetupName = "Heronite-Setup-$Arch.exe"
 
 & (Join-Path $PSScriptRoot 'test-installer-languages.ps1')
 
@@ -117,8 +123,23 @@ $BinDir = Join-Path $meta.target_directory $CargoProfile
 $Exe = Join-Path $BinDir 'heronite-rs.exe'
 $LoginExe = Join-Path $BinDir 'heronite-epic-login.exe'
 $ExtHostExe = Join-Path $BinDir 'heronite-ext-host.exe'
+# Windows on ARM can run x64 binaries under emulation, so a successful
+# smoke test alone cannot establish that the payload is native.
+$expectedMachine = if ($Arch -eq 'aarch64') { 0xAA64 } else { 0x8664 }
 foreach ($f in @($Exe, $LoginExe, $ExtHostExe)) {
     if (-not (Test-Path -LiteralPath $f)) { Fail "$f not found (build it, or drop -NoBuild)" }
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($f))
+    try {
+        $reader.BaseStream.Position = 0x3c
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550) { Fail "$f has no PE signature" }
+        $machine = $reader.ReadUInt16()
+        if ($machine -ne $expectedMachine) {
+            Fail ("$f has PE machine 0x{0:X4}, expected $Arch (0x{1:X4})" -f $machine, $expectedMachine)
+        }
+    } finally {
+        $reader.Dispose()
+    }
 }
 
 $Signing = Test-Signing
@@ -164,7 +185,7 @@ try {
 Write-Host "wrote $ZipPath"
 
 # Installer.
-$isccArgs = @('/Q', "/DAppVersion=$Version", "/DBinDir=$BinDir", "/DOutputDir=$Dist")
+$isccArgs = @('/Q', "/DAppVersion=$Version", "/DAppArch=$Arch", "/DBinDir=$BinDir", "/DOutputDir=$Dist")
 if ($Signing) {
     # Inno Setup runs this for the setup and the uninstaller; $f is the file,
     # $q a quote. The certificate settings reach sign.ps1 through the
