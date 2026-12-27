@@ -90,8 +90,8 @@ pub(super) fn tab_style_items() -> [(TabStyle, &'static str); 2] {
     [(TabStyle::Labels, tr!("Icon and name")), (TabStyle::Icons, tr!("Icons only"))]
 }
 
-pub(super) fn start_items() -> [(StartView, &'static str); 3] {
-    [(StartView::Last, tr!("Last used")), (StartView::Focus, tr!("Focus")), (StartView::Grid, tr!("Grid"))]
+pub(super) fn start_items() -> [(StartView, &'static str); 4] {
+    [(StartView::Last, tr!("Last used")), (StartView::Focus, tr!("Focus")), (StartView::Grid, tr!("Grid")), (StartView::List, tr!("List"))]
 }
 
 pub(crate) fn label_items() -> [(CoverLabel, &'static str); 6] {

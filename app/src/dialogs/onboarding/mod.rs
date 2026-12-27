@@ -29,6 +29,7 @@ use crate::ui::controls::{button, close_button, error_box, kbd, kicker, ButtonKi
 use crate::ui::{glass, icon};
 
 const CARD_W: f32 = 1180.;
+const CARD_PAD: f32 = 38.;
 const COVERS: usize = 9;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,6 +42,7 @@ enum View {
 struct Game {
     key: String,
     title: SharedString,
+    columns: [SharedString; 3],
     cover: Vec<ImageRef>,
     stage: Vec<ImageRef>,
 }
@@ -199,8 +201,8 @@ impl OnboardingDialog {
         self.go(Step::Appearance, Action::LookChanged, cx);
     }
 
-    fn preview_grid(&self) -> bool {
-        theme::appearance().start_view.resolve(self.facts.mode).uses_drawer()
+    fn preview_mode(&self) -> heronite_data::ui_state::CollectionMode {
+        theme::appearance().start_view.resolve(self.facts.mode)
     }
 
     fn art(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Art {
@@ -211,7 +213,12 @@ impl OnboardingDialog {
             let stage = games.first().and_then(|g| im.get(&format!("onb-s-{}", g.key), g.stage.clone(), 640., 400.));
             (covers, stage)
         });
-        Art { covers, stage, titles: self.games.iter().map(|g| g.title.clone()).collect() }
+        Art {
+            covers,
+            stage,
+            titles: games.iter().map(|g| g.title.clone()).collect(),
+            columns: games.iter().map(|g| g.columns.clone()).collect(),
+        }
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
@@ -320,7 +327,10 @@ impl Render for OnboardingDialog {
         let body = match self.view {
             View::Hub => self.render_hub(&art, cx),
             View::Games => self.render_games(&art, cx),
-            View::Look => self.render_look(&art, cx),
+            View::Look => {
+                let width = (f32::from(crate::ui::content_size(window).width) * 0.96).min(CARD_W);
+                self.render_look(&art, width - 2. * (CARD_PAD + 1.), cx)
+            }
         };
         let card = glass::glass_panel(theme::R_SHEET)
             .id("onboarding")
@@ -331,7 +341,7 @@ impl Render for OnboardingDialog {
             .w(px(CARD_W))
             .max_w(relative(0.96))
             .max_h(relative(0.95))
-            .px(px(38.))
+            .px(px(CARD_PAD))
             .pt(px(32.))
             .pb(px(24.))
             .text_color(theme::text_primary())
@@ -408,6 +418,9 @@ fn done_label(text: impl Into<SharedString>) -> Div {
 }
 
 fn pick_games(ctx: &DialogCtx) -> Vec<Game> {
+    use heronite_data::table::{Column, TableGame};
+    let organize = heronite_data::organize::Organize::default();
+    let locale = heronite_data::text::DateLocale::current();
     let settings = &ctx.lib.settings;
     let shots = (!settings.screenshots.folder.is_empty()).then(|| std::path::PathBuf::from(&settings.screenshots.folder));
     let art_ctx = ArtContext::new(&ctx.data_paths, shots.as_deref());
@@ -420,6 +433,10 @@ fn pick_games(ctx: &DialogCtx) -> Vec<Game> {
             (!cover.is_empty()).then(|| Game {
                 key: g.key.clone(),
                 title: g.title.clone().into(),
+                columns: [Column::Store, Column::Playtime, Column::LastPlayed].map(|field| {
+                    let row = TableGame { game: g, lib: &ctx.lib, organize: &organize };
+                    row.text(&field, locale).map_or_else(|| "—".into(), SharedString::from)
+                }),
                 stage: crate::images::to_chain(&game_art::stage_art(&art_ctx, g)),
                 cover,
             })

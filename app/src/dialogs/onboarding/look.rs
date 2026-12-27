@@ -10,7 +10,7 @@ use crate::icons::Icon;
 use crate::pages::settings::Section;
 use crate::theme;
 use crate::ui::controls::{button_sm, mini_checkbox, tabs, ButtonKind};
-use crate::ui::icon;
+use crate::ui::{icon, tooltip};
 
 const PICKER_W: f32 = 430.;
 const PREVIEW_W: f32 = 600.;
@@ -86,7 +86,9 @@ fn caption(text: &'static str) -> Div {
 }
 
 impl OnboardingDialog {
-    pub(super) fn render_look(&self, art: &Art, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_look(&self, art: &Art, width: f32, cx: &mut Context<Self>) -> Div {
+        let stacked = width < PICKER_W + 36. + 400.;
+        let preview_w = if stacked { width } else { width - PICKER_W - 36. }.clamp(1., PREVIEW_W);
         let a = theme::appearance();
         let profiles = presets().into_iter().map(|p| {
             let on = is_preset(a, p.look);
@@ -174,7 +176,7 @@ impl OnboardingDialog {
             .flex()
             .flex_col()
             .flex_none()
-            .w(px(PICKER_W))
+            .w(px(if stacked { preview_w } else { PICKER_W }))
             .child(caption(tr!("Profile")).mt_0())
             .child(div().flex().flex_wrap().justify_between().gap_y(px(8.)).children(profiles))
             .child(caption(tr!("Theme")))
@@ -190,32 +192,40 @@ impl OnboardingDialog {
                 ),
             );
         let note = if art.has_games() { tr!("Preview with your Collection") } else { tr!("Your games will show here") };
-        div().flex().gap(px(36.)).child(picker).child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(px(12.))
-                .child(self.render_views(cx))
-                .child(art::collection_preview(art, PREVIEW_W, self.preview_grid()))
-                .child(
-                    div()
-                        .flex()
-                        .justify_center()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(12.5))
-                        .text_color(theme::text_dim())
-                        .child(icon(Icon::Visibility, px(14.), theme::text_dim()))
-                        .child(note),
-                ),
-        )
+        let preview = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(preview_w))
+            .gap(px(12.))
+            .child(self.render_views(cx))
+            .child(art::collection_preview(art, preview_w, self.preview_mode()))
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.5))
+                    .text_color(theme::text_dim())
+                    .child(icon(Icon::Visibility, px(14.), theme::text_dim()))
+                    .child(note),
+            );
+        if stacked {
+            div().flex().flex_col().items_center().gap(px(24.)).child(preview).child(picker)
+        } else {
+            div().flex().justify_between().gap(px(36.)).child(picker).child(preview)
+        }
     }
 
     fn render_views(&self, cx: &mut Context<Self>) -> Div {
         let last = theme::appearance().start_view == StartView::Last;
-        let grid = self.preview_grid();
+        use heronite_data::ui_state::CollectionMode;
+        let current = match self.preview_mode() {
+            CollectionMode::Focus => StartView::Focus,
+            CollectionMode::Grid => StartView::Grid,
+            CollectionMode::List => StartView::List,
+        };
         let view = |id: &'static str, ic: Icon, title: &'static str, desc: &'static str, value: StartView, on: bool| {
             div()
                 .id(id)
@@ -223,9 +233,10 @@ impl OnboardingDialog {
                 .flex_1()
                 .min_w_0()
                 .items_center()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(8.))
+                .justify_center()
+                .gap(px(8.))
+                .px(px(6.))
+                .h(px(46.))
                 .rounded(px(14.))
                 .bg(if on { theme::accent_alpha(0.1).into() } else { theme::ink_a(0.04) })
                 .border_2()
@@ -233,35 +244,18 @@ impl OnboardingDialog {
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::ink_a(0.07)))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_look(|l| l.start_view = value, cx)))
+                .tooltip(tooltip(desc))
+                .child(icon(ic, px(17.), if on { theme::accent() } else { theme::text_muted() }))
                 .child(
                     div()
-                        .flex_none()
-                        .size(px(32.))
-                        .rounded(px(10.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(if on { theme::accent_alpha(0.2) } else { theme::accent_alpha(0.1) })
-                        .child(icon(ic, px(17.), theme::accent())),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
                         .min_w_0()
-                        .child(div().font_family(theme::font_heading()).font_weight(theme::W_BOLD).text_size(px(14.)).child(title))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(theme::text_muted())
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(desc),
-                        ),
+                        .truncate()
+                        .font_family(theme::font_heading())
+                        .font_weight(theme::W_BOLD)
+                        .text_size(px(14.))
+                        .child(title),
                 )
         };
-        let current = if grid { StartView::Grid } else { StartView::Focus };
         div()
             .flex()
             .flex_col()
@@ -270,13 +264,10 @@ impl OnboardingDialog {
                 div()
                     .flex()
                     .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(11.5))
-                            .text_color(theme::text_dim())
-                            .child(tr!("Open the Collection in").to_uppercase()),
-                    )
+                    .justify_between()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(div().text_size(px(11.5)).text_color(theme::text_dim()).child(tr!("Open the Collection in").to_uppercase()))
                     .child(
                         div()
                             .id("onb-view-last")
@@ -304,7 +295,7 @@ impl OnboardingDialog {
                         tr!("Focus"),
                         tr!("A list beside the selected game's page"),
                         StartView::Focus,
-                        !grid,
+                        current == StartView::Focus,
                     ))
                     .child(view(
                         "onb-view-grid",
@@ -312,7 +303,15 @@ impl OnboardingDialog {
                         tr!("Grid"),
                         tr!("Covers across the window, the game in a drawer"),
                         StartView::Grid,
-                        grid,
+                        current == StartView::Grid,
+                    ))
+                    .child(view(
+                        "onb-view-list",
+                        Icon::ViewList,
+                        tr!("List"),
+                        tr!("Compare games in columns"),
+                        StartView::List,
+                        current == StartView::List,
                     )),
             )
     }

@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{BackgroundSource, InterfaceMode};
+use heronite_data::ui_state::CollectionMode;
 use heronite_i18n::tr;
 
 use crate::icons::Icon;
@@ -14,6 +15,7 @@ pub struct Art {
     /// `None` while loading or missing.
     pub covers: Vec<Option<ImageSource>>,
     pub titles: Vec<SharedString>,
+    pub columns: Vec<[SharedString; 3]>,
     /// Background art of the most played game.
     pub stage: Option<ImageSource>,
 }
@@ -180,9 +182,8 @@ pub fn fan(art: &Art, h: f32) -> Div {
 }
 
 /// The Collection as the current appearance draws it, `w` wide on a 600x380
-/// board: the art (or a landscape) behind the Focus list and the selected
-/// game, or, with `grid`, the covers across it and the game in a drawer.
-pub fn collection_preview(art: &Art, w: f32, grid: bool) -> Div {
+/// board, with a landscape when the game has no art.
+pub fn collection_preview(art: &Art, w: f32, mode: CollectionMode) -> Div {
     let b = Board { k: w / 600. };
     let a = theme::appearance();
     let solid = a.interface_mode == InterfaceMode::Solid;
@@ -214,11 +215,43 @@ pub fn collection_preview(art: &Art, w: f32, grid: bool) -> Div {
         .border_1()
         .border_color(theme::ink_a(0.08))
         .child(backdrop);
-    if grid {
-        grid_layout(board, art, b, panel)
-    } else {
-        focus_layout(board, art, b, panel)
+    match mode {
+        CollectionMode::Focus => focus_layout(board, art, b, panel),
+        CollectionMode::Grid => grid_layout(board, art, b, panel),
+        CollectionMode::List => list_layout(board, art, b),
     }
+}
+
+fn list_layout(mut board: Div, art: &Art, b: Board) -> Div {
+    let headers = [(58., 198., tr!("Title")), (268., 94., tr!("Store")), (375., 85., tr!("Playtime")), (472., 106., tr!("Last played"))];
+    board = board
+        .child(search_pill(b, 16., 10., 175.))
+        .child(b.rect(12., 46., 576., 322.).rounded(b.p(12.)).bg(theme::glass_fill_solid()))
+        .child(b.at(27., 55.).child(icon(Icon::Image, b.p(13.), theme::text_muted())))
+        .child(b.rect(12., 77., 576., 1.).bg(theme::row_separator()));
+    for (i, (x, width, label)) in headers.iter().copied().enumerate() {
+        let color: Hsla = if i == 2 { theme::accent().into() } else { theme::text_muted().into() };
+        let cell = b.rect(x, 46., width, 31.).flex().items_center().gap(b.p(4.)).child(b.text(12., color, label).min_w_0());
+        board = board.child(cell.when(i == 2, |d| d.child(icon(Icon::ArrowDownward, b.p(12.), color))));
+    }
+    let count = if art.has_games() { art.titles.len().min(7) } else { 7 };
+    for i in 0..count {
+        let y = 79. + i as f32 * 41.;
+        board = board
+            .when(i == 0 && art.has_games(), |d| d.child(b.rect(12., y, 576., 41.).bg(theme::accent_tint())))
+            .when(i > 0, |d| d.child(b.rect(22., y, 556., 1.).bg(theme::ink_a(0.06))))
+            .child(b.at(24., y + 5.).child(cover(art, i, f32::from(b.p(22.)), f32::from(b.p(31.)), 3.)));
+        for (j, (x, width, _)) in headers.iter().copied().enumerate() {
+            let value = if j == 0 { art.titles.get(i) } else { art.columns.get(i).map(|row| &row[j - 1]) };
+            board = board.child(match value {
+                Some(name) => {
+                    b.rect(x, y, width, 41.).flex().items_center().child(b.text(13., theme::text_primary(), name.clone()).min_w_0())
+                }
+                None => b.rect(x, y + 16., width * 0.63, 8.).rounded_full().bg(theme::ink_a(0.16)),
+            });
+        }
+    }
+    board
 }
 
 fn stage(art: &Art) -> Div {

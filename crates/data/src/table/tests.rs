@@ -77,6 +77,8 @@ fn old_preferences_and_a_themes_temporary_override_preserve_the_list() {
     assert!(loaded.focus_list);
     assert_eq!(loaded.list_columns, ui.list_columns);
     assert_eq!(UiState::from_value(&loaded.to_value()).mode, CollectionMode::List);
+    assert_eq!(crate::appearance::StartView::Last.resolve(loaded.mode), CollectionMode::List);
+    assert_eq!(crate::appearance::StartView::List.resolve(CollectionMode::Focus), CollectionMode::List);
     loaded.mode = CollectionMode::Focus;
     loaded.start_theme(Some(CollectionMode::List), None);
     assert_eq!(loaded.mode, CollectionMode::List);

@@ -231,6 +231,7 @@ choice! {
         Last = "last",
         Focus = "focus",
         Grid = "grid",
+        List = "list",
     } default Last
 }
 
@@ -241,6 +242,7 @@ impl StartView {
             Self::Last => last,
             Self::Focus => CollectionMode::Focus,
             Self::Grid => CollectionMode::Grid,
+            Self::List => CollectionMode::List,
         }
     }
 }
