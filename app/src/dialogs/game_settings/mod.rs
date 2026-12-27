@@ -174,7 +174,7 @@ impl GameSettingsDialog {
             drawer_to_top(DRAWER_ID);
             return true;
         }
-        if self.showing_mods(cx) && self.mods.as_ref().is_some_and(|mods| mods.update(cx, |mods, cx| mods.on_escape(cx))) {
+        if self.showing_mods(cx) && self.mods.as_ref().is_some_and(|mods| mods.update(cx, |mods, cx| mods.on_escape(window, cx))) {
             return true;
         }
         self.close(cx);
@@ -381,11 +381,11 @@ impl Render for GameSettingsDialog {
         let column = width >= MENU_MIN_W;
         let column_content_w = width - menu::W;
         self.content_w = if column { column_content_w } else { width };
-        let mods = self
-            .mods
-            .as_ref()
-            .filter(|_| self.showing_mods(cx))
-            .map(|mods| mods.update(cx, |mods, cx| mods.render_parts(self.content_w, column_content_w, window, cx)));
+        let mods = self.mods.as_ref().filter(|_| self.showing_mods(cx)).map(|mods| {
+            mods.update(cx, |mods, cx| {
+                mods.render_parts(self.content_w, column_content_w, crate::ui::dialog::drawer_scroll(&DRAWER_ID.into()), window, cx)
+            })
+        });
         let (mods_header, mods_body, mods_footer, mods_overlay) =
             mods.map_or((None, None, None, None), |parts| (parts.header, Some(parts.body), parts.footer, parts.overlay));
         let showing_mods = mods_body.is_some();

@@ -237,7 +237,7 @@ thread_local! {
     static DRAWER_SCROLLS: std::cell::RefCell<std::collections::HashMap<SharedString, ScrollHandle>> = Default::default();
 }
 
-fn drawer_scroll(id: &SharedString) -> ScrollHandle {
+pub(crate) fn drawer_scroll(id: &SharedString) -> ScrollHandle {
     DRAWER_SCROLLS.with(|s| s.borrow_mut().entry(id.clone()).or_insert_with(ScrollHandle::new).clone())
 }
 

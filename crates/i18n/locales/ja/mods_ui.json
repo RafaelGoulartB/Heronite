@@ -30,6 +30,7 @@
   "Download version: {version}": "ダウンロードのバージョン：{version}",
   "Download: {name}": "ダウンロード：{name}",
   "Downloading · {done} of {total}": "ダウンロード中 · {total} 件中 {done} 件",
+  "Ctrl-click to select several rows. Shift-click to select a range.": "Ctrl+クリックで複数の行を選択します。Shift+クリックで範囲を選択します。",
   "Drag to change the order": "ドラッグして並び順を変更",
   "Enable option": "オプションを有効にする",
   "File": "ファイル",

@@ -30,6 +30,7 @@
   "Download version: {version}": "下载版本：{version}",
   "Download: {name}": "下载项：{name}",
   "Downloading · {done} of {total}": "正在下载 · {done}/{total}",
+  "Ctrl-click to select several rows. Shift-click to select a range.": "按住 Ctrl 单击可选择多行，按住 Shift 单击可选择连续范围。",
   "Drag to change the order": "拖动以重新排序",
   "Enable option": "启用选项",
   "File": "文件",

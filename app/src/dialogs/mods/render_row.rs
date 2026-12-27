@@ -4,11 +4,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_images::ImageRef;
-use heronite_mods::order::{BasicRow, LayerId};
 use heronite_mods::{ModEntry, ModSource};
 
 use super::render_conflicts::mod_conflict_list;
 use super::render_fluffy::paused_group_message;
+use super::reorder::OrderView;
 use super::{format, Confirm, ConflictRow, ModsPanel, View};
 use crate::dialogs::art_images::picture;
 use crate::icons::Icon;
@@ -24,58 +24,11 @@ mod group;
 const MOD_THUMB_SIZE: f32 = 44.;
 const FILE_THUMB_SIZE: f32 = 26.;
 
-#[derive(Clone)]
-pub(super) struct LayerDrag {
-    pub ids: Vec<LayerId>,
-    pub name: SharedString,
-    pub from: usize,
-}
-
-impl LayerDrag {
-    fn placement(&self, index: usize, target: &[LayerId]) -> Option<bool> {
-        (self.from != index && target.iter().any(|id| !self.ids.contains(id))).then_some(self.from < index)
-    }
-}
-
-struct DragChip(SharedString);
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ModRowKind {
     Standalone,
     Download,
     ManagedDownload,
-}
-
-impl Render for DragChip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        crate::ui::glass::glass_menu_surface(theme::R_ITEM)
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(12.))
-            .py(px(8.))
-            .text_size(px(13.5))
-            .text_color(theme::text_primary())
-            .child(icon(Icon::DragIndicator, px(16.), theme::text_dim()))
-            .child(self.0.clone())
-    }
-}
-
-pub(super) fn drag_handle(id: &str, drag: LayerDrag) -> Stateful<Div> {
-    div()
-        .id(format!("mods-drag-{id}"))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .w(px(20.))
-        .h(px(40.))
-        .rounded(px(6.))
-        .cursor(CursorStyle::OpenHand)
-        .hover(|s| s.bg(theme::white_a(0.06)))
-        .tooltip(crate::ui::tooltip(tr!("Drag to change the order")))
-        .on_drag(drag, |d, _, _, cx| cx.new(|_| DragChip(d.name.clone())))
-        .child(icon(Icon::DragIndicator, px(18.), theme::text_dim()))
 }
 
 fn metadata_badge(id: String, label: &'static str, hint: &'static str) -> Stateful<Div> {
@@ -147,28 +100,6 @@ impl ModsPanel {
         div().id(format!("mods-row-{id}")).flex().flex_col().rounded(px(theme::R_ITEM))
     }
 
-    pub(super) fn layer_drop_target(
-        &self,
-        row: Stateful<Div>,
-        position: usize,
-        ids: Vec<LayerId>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let anchors = ids.clone();
-        row.drag_over::<LayerDrag>(move |s, drag, _, _| match drag.placement(position, &anchors) {
-            Some(true) => s.border_b_2().border_color(theme::accent()),
-            Some(false) => s.border_t_2().border_color(theme::accent()),
-            None => s,
-        })
-        .on_drop::<LayerDrag>(cx.listener(move |this, drag: &LayerDrag, _, cx| {
-            cx.stop_propagation();
-            if let Some(after) = drag.placement(position, &ids) {
-                let key = this.key.clone();
-                this.service.update(cx, |service, cx| service.move_layers(&key, &drag.ids, &ids, after, cx));
-            }
-        }))
-    }
-
     fn configure_button(&self, id: String, configuring: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let label = if configuring { tr!("Hide options") } else { tr!("Configure") };
         let kind = if configuring { ButtonKind::Glass } else { ButtonKind::Ghost };
@@ -220,7 +151,7 @@ impl ModsPanel {
         m: &ModEntry,
         needed: &[String],
         kind: ModRowKind,
-        basic: Option<(usize, BasicRow<'_>)>,
+        basic: Option<(&OrderView, usize, bool)>,
         collection: Option<&str>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -237,13 +168,8 @@ impl ModsPanel {
         let enabled = m.enabled && has_selected_parts;
 
         let mut row = self.row_frame(&id);
-        let split = basic.as_ref().is_some_and(|(_, basic)| basic.split);
-        let handle = if let Some((position, basic)) = basic {
-            row = self.layer_drop_target(row, position, basic.anchors, cx);
-            Some(LayerDrag { ids: basic.layers, name: name.clone(), from: position })
-        } else {
-            None
-        };
+        let split = basic.is_some_and(|(_, _, split)| split);
+        let handle = basic.map(|(view, index, _)| self.reorder_handle(&id, view, index, name.clone(), cx));
 
         if !paused && self.confirm == Some(Confirm::Remove(id.clone())) {
             let rid = id.clone();
@@ -392,7 +318,7 @@ impl ModsPanel {
                 .gap(px(if download { 6. } else { 10. }))
                 .px(px(if download { 4. } else { 6. }))
                 .py(px(if download { 2. } else { 8. }))
-                .children(handle.map(|drag| drag_handle(&id, drag)))
+                .children(handle)
                 .children(sw)
                 .child(row_details(thumb, title, meta, download).when(!m.enabled || paused, |d| d.opacity(0.55)))
                 .children(update)

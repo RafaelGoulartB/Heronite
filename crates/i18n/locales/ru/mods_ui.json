@@ -30,6 +30,7 @@
   "Download version: {version}": "Версия загрузки: {version}",
   "Download: {name}": "Загрузка: {name}",
   "Downloading · {done} of {total}": "Загрузка · {done} из {total}",
+  "Ctrl-click to select several rows. Shift-click to select a range.": "Нажмите Ctrl и щёлкните, чтобы выбрать несколько строк. Нажмите Shift и щёлкните, чтобы выбрать диапазон.",
   "Drag to change the order": "Перетащите, чтобы изменить порядок",
   "Enable option": "Включить параметр",
   "File": "Файл",

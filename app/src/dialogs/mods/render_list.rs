@@ -6,6 +6,7 @@ use heronite_mods::order;
 
 use super::browse::Source;
 use super::render_row::ModRowKind;
+use super::reorder::{OrderList, OrderRow};
 use super::{format, Confirm, ModsPanel, Tab, View};
 use crate::icons::Icon;
 use crate::theme;
@@ -15,7 +16,7 @@ use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 impl ModsPanel {
-    pub(super) fn render_installed(&mut self, v: &View, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_installed(&mut self, v: &View, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap(px(12.));
         for n in self.notices(v, cx) {
             col = col.child(n);
@@ -57,7 +58,7 @@ impl ModsPanel {
                     ))
                 }),
         );
-        col.child(self.mod_list(v, rows, cx)).child(self.saved_loadouts(v, cx)).child(self.overwrite_card(v, window, cx))
+        col.child(self.mod_list(v, rows, scroll, cx)).child(self.saved_loadouts(v, cx)).child(self.overwrite_card(v, window, cx))
     }
 
     fn saved_loadouts(&self, v: &View, cx: &mut Context<Self>) -> Div {
@@ -110,23 +111,28 @@ impl ModsPanel {
         )
     }
 
-    fn mod_list(&mut self, v: &View, rows: Vec<order::BasicRow<'_>>, cx: &mut Context<Self>) -> Div {
+    fn mod_list(&mut self, v: &View, rows: Vec<order::BasicRow<'_>>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Stateful<Div> {
         let needed = super::render_row::needed_by(&v.g);
         let mut card = card_box().px(px(6.)).py(px(4.));
-        for (i, row) in rows.into_iter().enumerate() {
-            if i > 0 {
-                card = card.child(div().h(px(1.)).mx(px(8.)).bg(theme::row_separator()));
-            }
-            card = match &row.group {
+        let view = self.order_view(
+            OrderList::Basic,
+            rows.iter().map(|row| OrderRow { key: row.group.id(), layers: row.layers.clone(), anchors: row.anchors.clone() }).collect(),
+            scroll,
+        );
+        let mut rows: Vec<_> = rows.into_iter().map(Some).collect();
+        for (position, &index) in view.order.iter().enumerate() {
+            let row = rows[index].take().expect("each reorder row appears once");
+            let item = match &row.group {
                 InstalledGroup::Downloads(files) if row.group.is_standalone(&v.g.list) => {
                     let (_, m) = files[0];
                     let by = needed.get(&m.id).map(Vec::as_slice).unwrap_or(&[]);
-                    card.child(self.mod_row(v, m, by, ModRowKind::Standalone, Some((i, row)), None, cx))
+                    self.mod_row(v, m, by, ModRowKind::Standalone, Some((&view, index, row.split)), None, cx)
                 }
-                _ => card.child(self.group_row(v, row, i, &needed, cx)),
+                _ => self.group_row(v, row, &view, index, &needed, cx).into_any_element(),
             };
+            card = card.child(self.order_row(&view, index, position, item, cx));
         }
-        card
+        self.order_drop_area(card, &view, cx)
     }
 
     fn empty_state(&mut self, v: &View, cx: &mut Context<Self>) -> Div {

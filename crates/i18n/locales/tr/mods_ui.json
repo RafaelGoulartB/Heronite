@@ -30,6 +30,7 @@
   "Download version: {version}": "İndirme sürümü: {version}",
   "Download: {name}": "İndirme: {name}",
   "Downloading · {done} of {total}": "İndiriliyor · {done} / {total}",
+  "Ctrl-click to select several rows. Shift-click to select a range.": "Birden çok satır seçmek için Ctrl tuşuyla tıklayın. Bir aralık seçmek için Shift tuşuyla tıklayın.",
   "Drag to change the order": "Sıralamayı değiştirmek için sürükleyin",
   "Enable option": "Seçeneği etkinleştir",
   "File": "Dosya",

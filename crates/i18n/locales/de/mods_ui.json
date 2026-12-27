@@ -30,6 +30,7 @@
   "Download version: {version}": "Download-Version: {version}",
   "Download: {name}": "Download: {name}",
   "Downloading · {done} of {total}": "Wird heruntergeladen · {done} von {total}",
+  "Ctrl-click to select several rows. Shift-click to select a range.": "Mit Strg-Klick mehrere Zeilen auswählen. Mit Umschalt-Klick einen Bereich auswählen.",
   "Drag to change the order": "Ziehen, um die Reihenfolge zu ändern",
   "Enable option": "Option aktivieren",
   "File": "Datei",

@@ -17,6 +17,7 @@ mod render_order;
 mod render_plugins;
 mod render_row;
 mod render_support;
+mod reorder;
 
 pub use render_support::experimental_pill;
 
@@ -160,6 +161,7 @@ pub struct ModsPanel {
     browse: browse::Browse,
     links: game_tab::LinksForm,
     placement: Option<placement::Placement>,
+    reorder: reorder::Reorder,
     fixture: Option<fixture::Fixture>,
 }
 
@@ -220,6 +222,7 @@ impl ModsPanel {
             browse,
             links,
             placement: None,
+            reorder: Default::default(),
             fixture,
         };
         this.sync_links_form(window, cx);
@@ -238,7 +241,12 @@ impl ModsPanel {
     }
 
     /// Esc closes what is open inside the drawer first. True when it did.
-    pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.reorder.cancel() {
+            cx.stop_active_drag(window);
+            cx.notify();
+            return true;
+        }
         let used = self.placement.take().is_some()
             || self.fluffy_screenshot.take().is_some()
             || std::mem::take(&mut self.advanced_order)
@@ -286,6 +294,7 @@ impl ModsPanel {
     }
 
     pub(in crate::dialogs) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.reorder.cancel();
         self.tab = tab;
         self.menu = None;
         self.confirm = None;
@@ -336,6 +345,7 @@ impl ModsPanel {
         &mut self,
         content_width: f32,
         column_content_width: f32,
+        drawer_scroll: ScrollHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Parts {
@@ -358,7 +368,7 @@ impl ModsPanel {
         let body = match (&view, self.tab) {
             (_, Tab::Browse) => self.render_browse(view.as_ref(), window, cx),
             (None, _) => self.render_loading(),
-            (Some(v), Tab::Installed) => self.render_installed(v, window, cx),
+            (Some(v), Tab::Installed) => self.render_installed(v, drawer_scroll, window, cx),
             (Some(v), Tab::Game) => self.render_game(v, window, cx),
             (Some(v), Tab::Plugins) => self.render_plugins(v, cx),
         };

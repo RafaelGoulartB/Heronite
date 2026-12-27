@@ -8,11 +8,9 @@ use heronite_mods::order::BasicRow;
 
 use super::super::render_conflicts::{mod_conflict_list, title_with_conflicts};
 use super::super::render_fluffy::paused_group_message;
+use super::super::reorder::OrderView;
 use super::super::{format, Confirm, ConflictRow, ModsPanel, View};
-use super::{
-    drag_handle, metadata_badge, row_details, row_meta, row_title, split_order_badge, LayerDrag, ModRowKind, FILE_THUMB_SIZE,
-    MOD_THUMB_SIZE,
-};
+use super::{metadata_badge, row_details, row_meta, row_title, split_order_badge, ModRowKind, FILE_THUMB_SIZE, MOD_THUMB_SIZE};
 use crate::theme;
 use crate::ui::controls::{button_sm, caption, toggle, ButtonKind};
 
@@ -21,11 +19,12 @@ impl ModsPanel {
         &mut self,
         v: &View,
         basic: BasicRow<'_>,
-        position: usize,
+        view: &OrderView,
+        index: usize,
         needed: &HashMap<String, Vec<String>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let BasicRow { group, layers, anchors, split } = basic;
+        let BasicRow { group, split, .. } = basic;
         let id = group.id();
         let title = group.name();
         let members = group.members();
@@ -42,8 +41,7 @@ impl ModsPanel {
             InstalledGroup::Downloads(files) => (files[0].1, files, ModRowKind::Download, None),
             InstalledGroup::Fluffy { options, downloads } => (options.rows[0].entry, downloads, ModRowKind::ManagedDownload, Some(options)),
         };
-        let drag = LayerDrag { ids: layers, name: title.to_string().into(), from: position };
-        let mut row = self.layer_drop_target(self.row_frame(&id), position, anchors, cx);
+        let mut row = self.row_frame(&id);
         if self.confirm == Some(Confirm::RemoveGroup(id.clone())) {
             let ids: Vec<_> = members.iter().map(|(_, entry)| entry.id.clone()).collect();
             let shared = fluffy::installed_groups(&v.g.list, true)
@@ -114,7 +112,7 @@ impl ModsPanel {
                 .gap(px(10.))
                 .px(px(6.))
                 .py(px(8.))
-                .child(drag_handle(&id, drag))
+                .child(self.reorder_handle(&id, view, index, title.to_string().into(), cx))
                 .child(switch)
                 .child(row_details(thumb, heading, meta, false))
                 .child(self.configure_button(id.clone(), configuring, cx))

@@ -30,6 +30,7 @@
   "Download version: {version}": "Versión de la descarga: {version}",
   "Download: {name}": "Descarga: {name}",
   "Downloading · {done} of {total}": "Descargando · {done} de {total}",
+  "Ctrl-click to select several rows. Shift-click to select a range.": "Pulsa Ctrl y haz clic para seleccionar varias filas. Pulsa Mayús y haz clic para seleccionar un intervalo.",
   "Drag to change the order": "Arrastra para cambiar el orden",
   "Enable option": "Activar opción",
   "File": "Archivo",

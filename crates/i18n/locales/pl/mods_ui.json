@@ -30,6 +30,7 @@
   "Download version: {version}": "Wersja pobranego pliku: {version}",
   "Download: {name}": "Pobrany plik: {name}",
   "Downloading · {done} of {total}": "Pobieranie · {done} z {total}",
+  "Ctrl-click to select several rows. Shift-click to select a range.": "Kliknij z Ctrl, aby zaznaczyć kilka wierszy. Kliknij z Shift, aby zaznaczyć zakres.",
   "Drag to change the order": "Przeciągnij, aby zmienić kolejność",
   "Enable option": "Włącz opcję",
   "File": "Plik",
