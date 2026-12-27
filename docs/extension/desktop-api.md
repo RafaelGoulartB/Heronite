@@ -37,6 +37,12 @@ other keys describe elements, dimensions, styles, colours, icons and limits.
 For the extension manifest keep `api = 1`. Its capability list describes
 operations, events, view choices, icons, HUI features and replacement points.
 
+Look in `conditions` and `choices` for XML expressions and attribute values.
+The extension response lists surface kinds, nodes, effects and limits in
+`huiControls`. `gestureOperations` names operations that always require a user
+action. Some calls add a check for particular arguments such as overwriting
+a file. Check each operation's permissions before using it.
+
 The commands describe features in this particular build. An older build
 can understand the same manifest version and still lack a new control.
 Validate with the oldest build you intend to support. The release of

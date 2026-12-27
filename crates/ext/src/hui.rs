@@ -11,6 +11,31 @@ use crate::ExtError;
 mod layout;
 pub use layout::{LayoutAlign, LayoutBackground, LayoutDirection, LayoutJustify, LayoutStyle};
 
+/// Vocabulary understood by the document reader, independent of which
+/// packages happen to be installed or running.
+pub(crate) fn capabilities() -> Value {
+    serde_json::json!({
+        "surfaces": ["dialog", "wizard", "page", "sheet", "widget", "overlay"],
+        "nodes": [
+            "layout", "disclosure", "stack", "row", "section", "card", "tabs", "divider", "spacer",
+            "text", "rich", "image", "video", "icon", "badge", "kv", "stat", "banner", "empty", "progress",
+            "list", "table", "gameGrid", "externalGrid", "chart", "diff",
+            "textInput", "search", "number", "switch", "select", "segmented", "checkbox",
+            "folderPicker", "filePicker", "button", "link"
+        ],
+        "effects": [
+            "http", "pickFolder", "pickFile", "schedule", "startJob", "toast", "close", "navigate",
+            "openMetadataEditor", "openCovers", "openGameSettings", "openSurface", "authWebSignIn", "moveDir"
+        ],
+        "limits": {
+            "depth": MAX_HUI_DEPTH, "nodes": MAX_HUI_NODES, "stateBytes": MAX_HUI_STATE_BYTES,
+            "wizardSteps": MAX_WIZARD_STEPS, "widgetActions": MAX_WIDGET_ACTIONS,
+            "effects": MAX_EFFECTS, "titleChars": MAX_TITLE_CHARS, "textChars": MAX_TEXT_CHARS,
+            "richChars": MAX_RICH_CHARS
+        }
+    })
+}
+
 /// Current HUI schema version.
 pub const HUI_VERSION: u32 = 1;
 /// Maximum nesting depth of a HUI node tree.
@@ -1633,6 +1658,28 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn advertised_surfaces_and_nodes_are_understood_by_the_reader() {
+        let caps = capabilities();
+        for kind in caps["surfaces"].as_array().unwrap() {
+            let frame = json!({"kind":kind,"title":"Example","steps":[{"id":"step","title":"One"}]});
+            parse_hui_surface("demo", "test", frame).unwrap();
+        }
+        for kind in caps["nodes"].as_array().unwrap() {
+            let mut node = json!({
+                "type":kind, "label":"Example", "text":"Sample", "title":"Title", "name":"star",
+                "tabs":[], "markdown":"Hello", "action":"click", "items":[], "gameKeys":[],
+                "columns":[], "series":[], "options":["one","two"], "pickId":"folder",
+                "url":"https://example.org", "src":"ext-asset:assets/demo.mp4"
+            });
+            if kind == "stat" {
+                node["value"] = json!("10");
+            }
+            let parsed = Validator::new("demo", "test").parse_node(&node, 1).unwrap_or_else(|e| panic!("{kind}: {e}"));
+            assert!(!matches!(parsed, HuiNode::Unsupported { .. }), "{kind}");
+        }
+    }
 
     #[test]
     fn scale_options_and_previews_are_validated() {

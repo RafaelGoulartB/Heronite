@@ -30,13 +30,29 @@ pub fn capabilities() -> serde_json::Value {
         "api": crate::API_VERSION,
         "targets": targets, "elements": elements, "styles": STYLE,
         "components": ["defs", "component", "use", "slot"],
+        "conditions": [
+            "window.width", "window.height", "panel.width", "scheme", "view.mode", "variant",
+            "game.selected", "game.installed", "game.has_logo", "game.has_hero", "game.has_cover",
+            "game.playing", "game.favourite"
+        ],
+        "choices": {
+            "align": Align::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+            "justify": Justify::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+            "shadow": ShadowLevel::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+            "font": ["ui", "display", "mono"], "weight": ["normal", "bold"], "fit": ["cover", "contain"],
+            "tabLabels": TAB_LABELS.iter().map(|s| format!("@{s}")).collect::<Vec<_>>()
+        },
         "translations": crate::translations::capabilities(),
         "colors": ColorVar::ALL.map(ColorVar::as_str),
         "tokens": crate::TokenId::ALL.iter().map(|t| t.as_str()).collect::<Vec<_>>(),
         "hide": UiPart::ALL.iter().map(|p| p.id()).collect::<Vec<_>>(),
         "formats": ["number","hours","percent","date","relative"],
         "dimensions": ["px","%","full"],
-        "limits": {"depth":MAX_DEPTH, "nodes":MAX_NODES, "bytes":MAX_LAYOUT_BYTES},
+        "limits": {
+            "depth": MAX_DEPTH, "nodes": MAX_NODES, "bytes": MAX_LAYOUT_BYTES,
+            "expressionDepth": expr::MAX_EXPR_DEPTH, "expressionBytes": expr::MAX_EXPR_LEN,
+            "cardExtensionConditions": MAX_CARD_EXT_CONDITIONS
+        },
     })
 }
 
@@ -454,6 +470,19 @@ impl Reader<'_> {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn advertised_conditions_and_tab_labels_match_layout_syntax() {
+        let caps = capabilities();
+        for name in caps["conditions"].as_array().unwrap() {
+            let key = name.as_str().unwrap();
+            assert!(WhenExpr::parse(key, &[]).is_ok(), "{key}");
+        }
+        for label in caps["choices"]["tabLabels"].as_array().unwrap() {
+            let xml = format!(r#"<col><tabs><tab id="one" label={label}><widget id="game.details"/></tab></tabs></col>"#);
+            parse(LayoutTarget::Focus, &xml).unwrap();
+        }
+    }
 
     #[test]
     fn only_the_game_title_supports_a_type_size() {

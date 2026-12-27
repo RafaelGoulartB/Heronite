@@ -1774,7 +1774,7 @@ fn shown_title(game: &GameRecord) -> &str {
     }
 }
 
-fn needs_gesture(op: &str) -> bool {
+pub(crate) fn needs_gesture(op: &str) -> bool {
     matches!(
         op,
         "app.openMetadataEditor"

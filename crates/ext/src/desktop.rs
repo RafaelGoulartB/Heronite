@@ -7,6 +7,8 @@ use heronite_package::desktop_action::DesktopAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+const SEARCH_CHARS: usize = 256;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
@@ -79,7 +81,7 @@ impl ViewPatch {
         }
         let patch: Self = serde_json::from_value(value).map_err(|e| format!("invalid view: {e}"))?;
         if let Some(text) = patch.search.as_deref().filter(|t| !t.is_empty()) {
-            heronite_package::id::check_text("search", text, 256, false)?;
+            heronite_package::id::check_text("search", text, SEARCH_CHARS, false)?;
         }
         Ok(patch)
     }
@@ -120,10 +122,17 @@ pub fn action(id: &str) -> Result<DesktopAction, String> {
 /// Supported features, independent of the user's library and installed
 /// add-ons. Availability never grants the permissions required to use one.
 pub fn capabilities() -> Value {
+    let gesture_ops: Vec<_> = crate::ops::OPS
+        .iter()
+        .copied()
+        .filter(|op| crate::broker::needs_gesture(op) || matches!(*op, "games.addLocal" | "library.addLocal"))
+        .collect();
     json!({
         "api": crate::API_VERSION,
         "hui": crate::HUI_VERSION,
-        "operations": crate::ops::OPS,
+        "operations": crate::ops::OPS, "gestureOperations": gesture_ops,
+        "desktopPermission": "ui.desktop",
+        "huiControls": crate::hui::capabilities(),
         "widgetTargets": crate::manifest::WidgetTarget::ALL.map(crate::manifest::WidgetTarget::text),
         "huiFeatures": ["layout", "disclosure", "page.maxWidth"],
         "icons": crate::hui::ALLOWED_ICONS,
@@ -137,8 +146,11 @@ pub fn capabilities() -> Value {
             "mode": ["grid", "focus"], "list": ["covers", "rows"],
             "group": GroupBy::ALL.map(GroupBy::as_str),
             "sort": SortMode::ALL.map(SortMode::as_str),
-            "install": ["all", "installed", "uninstalled"]
-        }
+            "install": ["all", "installed", "uninstalled"],
+            "descending": [false, true], "favourites": [false, true],
+            "updates": [false, true], "offline": [false, true]
+        },
+        "viewWriteOnly": {"search": {"maxChars": SEARCH_CHARS}}
     })
 }
 
@@ -163,6 +175,23 @@ mod tests {
         let after = serde_json::to_value(DesktopView::from(&ui)).unwrap();
         assert_eq!(after["sort"], "lastPlayed");
         assert!(after.get("search").is_none() && after.get("showHidden").is_none());
+    }
+
+    #[test]
+    fn the_published_view_choices_round_trip_and_separate_the_write_only_search() {
+        let api = capabilities();
+        let view = serde_json::to_value(DesktopView::from(&UiState::default())).unwrap();
+        for (field, choices) in api["view"].as_object().unwrap() {
+            assert!(choices.as_array().unwrap().contains(&view[field]));
+            for value in choices.as_array().unwrap() {
+                ViewPatch::parse(json!({(field): value})).unwrap();
+            }
+        }
+        assert_eq!(view.as_object().unwrap().len(), api["view"].as_object().unwrap().len());
+        assert_eq!(api["viewWriteOnly"]["search"]["maxChars"], SEARCH_CHARS);
+        let gesture = api["gestureOperations"].as_array().unwrap();
+        assert!(gesture.contains(&json!("app.runAction")) && gesture.contains(&json!("app.setView")));
+        assert!(!gesture.contains(&json!("app.view")) && !gesture.contains(&json!("app.capabilities")));
     }
 
     #[test]
