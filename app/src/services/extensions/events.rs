@@ -106,7 +106,13 @@ pub fn view_changed(cx: &mut App, view: heronite_ext::desktop::DesktopView) {
         return;
     }
     let Some(service) = extensions_started(cx) else { return };
-    service.update(cx, |s, cx| s.dispatch_event(ExtEvent::ViewChanged(view), cx));
+    // The first frame can precede registration. The loader publishes
+    // the latest snapshot once every enabled extension can receive it.
+    service.update(cx, |s, cx| {
+        if !s.loading {
+            s.dispatch_event(ExtEvent::ViewChanged(view), cx);
+        }
+    });
 }
 
 /// The desktop now shows the page of `route` (`page.changed`, when it is another page).

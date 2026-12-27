@@ -35,48 +35,50 @@ fn handled(response: &Result<Value, String>) -> bool {
     matches!(response, Ok(v) if v.get("handled").and_then(Value::as_bool) == Some(true))
 }
 
-/// A repeated shortcut joins the pending action. Only the most recent
-/// distinct request can open a fallback dialog once the extension answers.
+struct Request {
+    page: Page,
+    waiting: Option<SharedString>,
+}
+
+/// A repeated shortcut joins the pending action and makes it current
+/// again. Only the last action the user asked for can open a fallback.
 #[derive(Default)]
 pub(super) struct Pending {
-    serial: u64,
-    requests: HashMap<&'static str, u64>,
-    waiting: Option<(Page, SharedString)>,
+    latest: Option<&'static str>,
+    requests: HashMap<&'static str, Request>,
 }
 
 impl Pending {
-    fn begin(&mut self, id: &'static str) -> Option<u64> {
-        if self.requests.contains_key(id) {
+    fn begin(&mut self, id: &'static str, page: Page) -> bool {
+        self.latest = Some(id);
+        if let Some(active) = self.requests.get_mut(id) {
+            active.page = page;
+            return false;
+        }
+        self.requests.insert(id, Request { page, waiting: None });
+        true
+    }
+
+    fn waiting(&self) -> Option<(Page, &SharedString)> {
+        let request = self.requests.get(self.latest?)?;
+        Some((request.page, request.waiting.as_ref()?))
+    }
+
+    fn finish(&mut self, id: &str, result: &Result<Value, String>) -> Option<Page> {
+        let request = self.requests.remove(id)?;
+        if self.latest != Some(id) {
             return None;
         }
-        self.serial = self.serial.wrapping_add(1);
-        self.waiting = None;
-        self.requests.insert(id, self.serial);
-        Some(self.serial)
-    }
-
-    fn current(&self, id: &str, request: u64) -> bool {
-        self.serial == request && self.requests.get(id) == Some(&request)
-    }
-
-    fn finish(&mut self, id: &str, request: u64, result: &Result<Value, String>) -> bool {
-        if self.requests.get(id) != Some(&request) {
-            return false;
-        }
-        self.requests.remove(id);
-        if self.serial != request {
-            return false;
-        }
-        self.waiting = None;
-        !handled(result)
+        self.latest = None;
+        (!handled(result)).then_some(request.page)
     }
 }
 
 impl CollectionView {
     /// Never replace an existing notification, especially one offering Undo.
     pub(super) fn workflow_notice(&self, cx: &App) -> Option<(SharedString, bool)> {
-        let (page, text) = self.workflows.waiting.as_ref()?;
-        (*page == self.page && !crate::console::active() && !self.modal_open(cx) && !self.palette_open()).then(|| (text.clone(), false))
+        let (page, text) = self.workflows.waiting()?;
+        (page == self.page && !crate::console::active() && !self.modal_open(cx) && !self.palette_open()).then(|| (text.clone(), false))
     }
 
     pub(super) fn open_add_game(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -118,32 +120,33 @@ impl CollectionView {
         };
         self.open_menu = None;
         self.context_menu = None;
-        let page = self.page;
-        let Some(request) = self.workflows.begin(id) else {
+        if !self.workflows.begin(id, self.page) {
             cx.notify();
             return true;
-        };
+        }
         let task = service.update(cx, |s, cx| s.invoke_command(&ext, &command, json!({"action": id}), true, cx));
         let name = hui::ext_display_name(&ext);
-        cx.spawn(async move |this, cx| {
+        // Keep the timer tied to this invocation. Finishing early drops
+        // it, so an old timer cannot mark a new command as slow.
+        let timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(650)).await;
             this.update(cx, |this, cx| {
-                if this.workflows.current(id, request) {
+                if let Some(request) = this.workflows.requests.get_mut(id) {
                     let text = format!("{} · {}", name, heronite_i18n::tr!("Waiting…"));
-                    this.workflows.waiting = Some((page, text.into()));
+                    request.waiting = Some(text.into());
                     cx.notify();
                 }
             })
             .ok();
-        })
-        .detach();
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
+            drop(timer);
             if let Err(reason) = &result {
                 log::warn!("extension {ext} could not handle {id}: {reason}");
             }
             this.update_in(cx, |this, window, cx| {
-                if this.workflows.finish(id, request, &result) && page == this.page {
+                if this.workflows.finish(id, &result) == Some(this.page) {
                     let _ = this.desktop_request(None, DesktopRequest::Run(action), window, cx);
                 }
                 cx.notify();
@@ -163,30 +166,49 @@ mod tests {
     use heronite_ext::manifest::Manifest;
     use serde_json::{json, Value};
 
-    use super::{handled, provider, Pending};
+    use super::{handled, provider, Page, Pending};
 
     #[test]
     fn repeated_shortcuts_keep_one_request_and_one_fallback() {
         let mut pending = Pending::default();
         for result in [Ok(json!({"handled":false})), Err("timeout".into())] {
-            let first = pending.begin("library.add").unwrap();
-            assert!(pending.begin("library.add").is_none());
-            assert!(pending.current("library.add", first));
-            assert!(pending.finish("library.add", first, &result));
-            assert!(!pending.current("library.add", first));
-            assert!(!pending.finish("library.add", first, &result));
+            assert!(pending.begin("library.add", Page::Collection));
+            assert!(!pending.begin("library.add", Page::Collection));
+            assert_eq!(pending.finish("library.add", &result), Some(Page::Collection));
+            assert_eq!(pending.finish("library.add", &result), None);
         }
     }
 
     #[test]
     fn a_late_or_handled_workflow_never_opens_a_second_dialog() {
         let mut pending = Pending::default();
-        let first = pending.begin("library.add").unwrap();
-        let second = pending.begin("library.fields").unwrap();
-        assert!(!pending.finish("library.add", first, &Ok(Value::Null)));
-        assert!(pending.current("library.fields", second));
-        assert!(!pending.finish("library.fields", second, &Ok(json!({"handled":true}))));
-        assert!(pending.begin("library.fields").is_some());
+        assert!(pending.begin("library.add", Page::Collection));
+        assert!(pending.begin("library.fields", Page::Collection));
+        assert_eq!(pending.finish("library.add", &Ok(Value::Null)), None);
+        assert_eq!(pending.finish("library.fields", &Ok(json!({"handled":true}))), None);
+        assert!(pending.begin("library.fields", Page::Collection));
+    }
+
+    #[test]
+    fn rejoining_an_older_request_restores_its_notice_and_fallback_on_the_latest_page() {
+        for earlier_finishes_first in [true, false] {
+            let mut pending = Pending::default();
+            let (add, categories) = ("library.add", "library.categories");
+            assert!(pending.begin(add, Page::Collection));
+            assert!(pending.begin(categories, Page::Collection));
+            pending.requests.get_mut(add).unwrap().waiting = Some("slow".into());
+            assert!(pending.waiting().is_none());
+            assert!(!pending.begin(add, Page::Downloads));
+            assert_eq!(pending.waiting(), Some((Page::Downloads, &"slow".into())));
+            if !earlier_finishes_first {
+                assert_eq!(pending.finish(categories, &Ok(Value::Null)), None);
+            }
+            assert_eq!(pending.finish(add, &Err("timeout".into())), Some(Page::Downloads));
+            assert!(pending.waiting().is_none());
+            if earlier_finishes_first {
+                assert_eq!(pending.finish(categories, &Ok(Value::Null)), None);
+            }
+        }
     }
 
     fn extension(id: &str, action: &str) -> Arc<Manifest> {

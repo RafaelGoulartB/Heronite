@@ -626,6 +626,9 @@ impl ExtensionsService {
                 if std::mem::take(&mut s.library_pending) {
                     s.announce_library(cx);
                 }
+                if let Some(view) = events::desktop_view() {
+                    s.dispatch_event(heronite_ext::ExtEvent::ViewChanged(view), cx);
+                }
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
             })

@@ -1,12 +1,12 @@
 //! API 2 controls read the same localized display values that native
 //! panels use. Only a click on a checked, static action can change the app.
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
-use heronite_themes::layout::{Button, ButtonAction, ImageSourceSpec, LayoutTarget, LayoutTree, Values};
+use heronite_themes::layout::{Button, ButtonAction, ImageSourceSpec, LayoutTarget, LayoutTree, Values, WhenVar};
 use serde_json::{json, Value};
 
 use super::{
@@ -35,6 +35,58 @@ impl State {
             self.epoch = epoch;
             self.enabled.clear();
         }
+    }
+
+    /// A branch can hide the very control needed to get back. Try the
+    /// shell defaults in the same frame, keeping unrelated tabs and flags.
+    /// A genuinely unavailable shell must not erase the user's choices.
+    pub(super) fn resolve_shell<T>(
+        &mut self,
+        tree: &LayoutTree,
+        values: &mut Values,
+        tabs: &mut HashMap<String, String>,
+        render: impl Fn(&Values, &HashMap<String, String>) -> Option<T>,
+    ) -> Option<T> {
+        if let Some(shell) = render(values, tabs) {
+            return Some(shell);
+        }
+        let has_tabs = tabs.keys().any(|k| k.starts_with("shell:"));
+        let reset_tabs = |tabs: &mut HashMap<String, String>| tabs.retain(|k, _| !k.starts_with("shell:"));
+        if has_tabs {
+            if let Some(shell) = render(values, &HashMap::new()) {
+                reset_tabs(tabs);
+                return Some(shell);
+            }
+        }
+        if self.enabled.is_empty() {
+            return None;
+        }
+        let mut defaults = values.clone();
+        tree.root.visit(&mut |node| {
+            if let heronite_themes::LayoutNode::When { expr, .. } = node {
+                expr.visit_vars(&mut |var| {
+                    if let WhenVar::Field(key) = var {
+                        if self.enabled.contains(key) {
+                            defaults.remove(key);
+                        }
+                    }
+                });
+            }
+        });
+        if defaults.len() == values.len() {
+            return None;
+        }
+        let shell = render(&defaults, tabs).or_else(|| {
+            if !has_tabs {
+                return None;
+            }
+            let shell = render(&defaults, &HashMap::new())?;
+            reset_tabs(tabs);
+            Some(shell)
+        })?;
+        self.enabled.retain(|key| defaults.contains_key(key));
+        *values = defaults;
+        Some(shell)
     }
 
     fn toggle(&mut self, key: &str) {
@@ -211,7 +263,48 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use super::State;
+    use super::{json, HashMap, LayoutTarget, State, Values};
+    use heronite_themes::layout::{parse_layout, EvalCtx};
+
+    #[test]
+    fn a_tab_or_toggle_cannot_make_the_shell_permanently_unreachable() {
+        let xml = r#"<col>
+            <when expr="!state.zen"><widget id="header.bar"/></when>
+            <tabs default="library">
+              <tab id="library" label="Library"><widget id="library.body"/></tab>
+              <tab id="empty" label="Empty"><text value="No panels"/></tab>
+            </tabs>
+            <button action="toggle.zen" label="Zen"/>
+        </col>"#;
+        let target = LayoutTarget::Shell;
+        let tree = parse_layout(target, xml, &[]).unwrap().0;
+        let options = Default::default();
+        let render = |values: &Values, tabs: &HashMap<String, String>| {
+            let mut ctx = EvalCtx::new(&options);
+            ctx.values = Some(values);
+            super::theme_layout::collect(&tree.evaluate(&ctx), target, tabs).usable_shell().then_some(())
+        };
+        for (zen, tab) in [(true, false), (false, true), (true, true)] {
+            let mut state = State::default();
+            let mut tabs = HashMap::from([("focus:one,two".into(), "two".into())]);
+            state.toggle("state.notes");
+            if zen {
+                state.toggle("state.zen");
+            }
+            if tab {
+                tabs.insert("shell:library,empty".into(), "empty".into());
+            }
+            let mut values = state.enabled.iter().map(|key| (key.clone(), json!(true))).collect::<Values>();
+            assert!(render(&values, &tabs).is_none());
+            let original = (values.clone(), tabs.clone(), state.enabled.clone());
+            assert_eq!(state.resolve_shell(&tree, &mut values, &mut tabs, |_, _| None::<()>), None);
+            assert_eq!(original, (values.clone(), tabs.clone(), state.enabled.clone()));
+            assert_eq!(state.resolve_shell(&tree, &mut values, &mut tabs, render), Some(()));
+            assert_eq!(render(&values, &tabs), Some(()));
+            assert!(state.enabled.contains("state.notes"));
+            assert_eq!(tabs["focus:one,two"], "two");
+        }
+    }
 
     #[test]
     fn flags_are_local_to_one_load_and_survive_redraws() {

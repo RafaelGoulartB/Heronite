@@ -124,6 +124,21 @@ drawer. Put the theme's own words in [translation tables](theme-translations.md)
   with no arguments. Data such as `{ext.shelves.grid}` can also drive a
   [condition](themes.md#conditions).
 
+### Keep the library reachable
+
+Each visible branch of `layouts/shell.xml` needs both of these:
+
+- `header.bar`, or both `nav.menu_button` and `search.box`
+- `library.body`, `library.panel` or `focus.panel`
+
+The package as a whole must provide the combined library body or both
+individual panels. You can show the individual panels one at a time.
+Keep navigation outside tabs and conditions when it should always be
+visible. If a tab or flag hides the last way back, Heronite retries the
+shell with its defaults. It keeps unrelated tabs and flags. When even
+the defaults cannot serve this window, the built-in layout takes over
+without erasing the choices.
+
 ### Frame another page
 
 Keep the original page in a flexible `page.content` widget. Its navigation
@@ -175,7 +190,7 @@ export async function onCommand({ command }, ctx) {
 | `app.view` | Returns `mode`, `list`, `sort`, `descending`, `group`, `install`, `favourites`, `updates` and `offline`. A custom extension sort yields `null`. |
 | `app.setView` | Supply one or more of those fields, or write `search` (up to 256 characters, empty to clear). Omitted fields keep their values. Unknown fields, nulls and invalid choices reject the entire patch. Applying a preset returns to the library. |
 | `app.runAction` | Supply an `id` from `desktopActions`. Opens the native control directly. Game-specific actions use the existing explicit game operations with their own permission checks. |
-| `view.changed` | Subscribe to `event:view.changed` in `[activation].on` or use `ctx.on`. The payload matches `app.view`. The first desktop frame publishes a value. Rapid changes can coalesce. Reading it requires the desktop permission. |
+| `view.changed` | Subscribe to `event:view.changed` in `[activation].on` or use `ctx.on`. The payload matches `app.view`. The first desktop frame publishes a value. If extensions are still loading, the latest view is delivered after registration. Rapid changes can coalesce. Reading it requires the desktop permission. |
 
 Both write calls return `true` on success. A button inside your own open
 HUI dialog, sheet or wizard can call either operation to hand off to the
@@ -207,7 +222,9 @@ for a direct Add game request. Return `{ handled: true }` when done,
 including a deliberate cancellation. Return `{ handled: false }` to open
 the built-in form. A missing answer, error or timeout gives control back to
 Heronite when the original request is still current. Repeated shortcuts
-for the same pending action reuse the first request. A waiting indicator
+for the same pending action reuse the first request. If the user asks for
+Add game, Categories and then Add game again, only Add game may open a
+built-in fallback, in either order of completion. A waiting indicator
 appears for slow commands. A standalone invocation
 from the palette may have no `args.action` and has no automatic fallback.
 

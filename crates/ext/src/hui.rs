@@ -1723,12 +1723,19 @@ mod tests {
             { "effect": "toast", "message": "Done", "tone": "success" },
             { "effect": "navigate", "route": "/library" },
             { "effect": "openMetadataEditor", "game_key": "steam:1" },
+            { "effect": "openCovers", "game_key": "steam:1" },
+            { "effect": "openGameSettings", "game_key": "steam:1" },
             { "effect": "openSurface", "surface": "details", "args": { "a": 1 } },
             { "effect": "authWebSignIn", "login_id": "backloggd", "on_complete": "signedIn" },
             { "effect": "moveDir", "move_id": "m1", "src_handle": "h0123", "src_rel": "Game", "dest_handle": "h4567", "dest_name": "Games/Game", "on_progress": "moving", "on_done": "moved" },
             { "effect": "close" },
         ]);
-        assert_eq!(frame_with(good).unwrap().effects.len(), 14);
+        let advertised = capabilities();
+        let effects = advertised["effects"].as_array().unwrap();
+        let names: std::collections::BTreeSet<_> = effects.iter().map(|e| e.as_str().unwrap()).collect();
+        assert_eq!(names.len(), effects.len());
+        assert_eq!(names, good.as_array().unwrap().iter().map(|e| e["effect"].as_str().unwrap()).collect());
+        assert_eq!(frame_with(good).unwrap().effects.len(), 16);
         let refused = |effect: Value, why: &str| {
             let e = frame_with(json!([effect.clone()])).unwrap_err().to_string();
             assert!(e.contains(why), "{effect}: expected \"{why}\" in {e}");

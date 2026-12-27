@@ -1063,7 +1063,7 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    fn theme_shell(&self, vw: f32, vh: f32, scale: f32) -> Option<ThemeShell> {
+    fn theme_shell(&mut self, vw: f32, vh: f32, scale: f32) -> Option<ThemeShell> {
         use heronite_themes::LayoutTarget;
         if !self.lib.as_ref().is_some_and(|lib| !lib.games.is_empty()) {
             return None;
@@ -1073,10 +1073,11 @@ impl CollectionView {
             Some(f) => drawn.for_game(&f.key),
             None => drawn,
         };
-        let values = self.theme_values(&tree, self.focus.as_ref());
-        let mut root = {
+        let mut values = self.theme_values(&tree, self.focus.as_ref());
+        let has_cover = self.focus.as_ref().is_some_and(|f| self.theme_has_cover(&tree, f, scale));
+        let (root, contents, library) = self.theme_state.resolve_shell(&tree, &mut values, &mut self.theme_tabs, |values, tabs| {
             let mut ctx = drawn.eval_ctx((vw, vh), vw);
-            ctx.values = Some(&values);
+            ctx.values = Some(values);
             ctx.is_grid = self.ui.grid_view;
             ctx.game_selected = self.focus.is_some();
             if let Some(f) = &self.focus {
@@ -1084,22 +1085,19 @@ impl CollectionView {
                 ctx.game_playing = f.playing;
                 ctx.game_favourite = f.favourite;
                 ctx.game_has_hero = self.art.has_stage(&f.key);
-                ctx.game_has_cover = self.theme_has_cover(&tree, f, scale);
+                ctx.game_has_cover = has_cover;
             }
-            tree.evaluate(&ctx)
-        };
-        // The library's column at the width the user dragged it to, as the
-        // app's own list (one width for both, `ui-state.json`).
-        let library = if self.ui.grid_view {
-            theme_layout::grid_body(&mut root);
-            None
-        } else {
-            theme_layout::size_library_column(&mut root, self.ui.list_column_w, resize::list_max_width(vw))
-        };
-        let contents = theme_layout::collect(&root, LayoutTarget::Shell, &self.theme_tabs);
-        if !contents.usable_shell() {
-            return None;
-        }
+            let mut root = tree.evaluate(&ctx);
+            // The native and themed library share the user's column width.
+            let library = if self.ui.grid_view {
+                theme_layout::grid_body(&mut root);
+                None
+            } else {
+                theme_layout::size_library_column(&mut root, self.ui.list_column_w, resize::list_max_width(vw))
+            };
+            let contents = theme_layout::collect(&root, LayoutTarget::Shell, tabs);
+            contents.usable_shell().then_some((root, contents, library))
+        })?;
         let slots = theme_layout::measure(&root, vw, LayoutTarget::Shell, &self.theme_tabs);
         Some(ThemeShell { values, drawn, root, contents, slots, library })
     }
