@@ -84,7 +84,7 @@ impl CollectionView {
     }
 
     /// The custom fields removed since the library was loaded last (`before`)
-    /// leave the filters, the saved views, the smart categories and the hidden rows.
+    /// leave the table, filters, saved views, smart categories and hidden rows.
     pub(super) fn forget_removed_fields(&mut self, before: &CustomFields, now: &CustomFields) {
         let removed = now.removed_since(before);
         if removed.is_empty() {
@@ -94,6 +94,7 @@ impl CollectionView {
         let mut changed = self.ui.forget_facet_values(FacetKind::Custom, &gone);
         for id in &removed {
             changed |= self.ui.detail_rows_hidden.remove(&vm::custom_row_key(id));
+            changed |= self.ui.forget_column(id);
         }
         if changed {
             self.save_ui();

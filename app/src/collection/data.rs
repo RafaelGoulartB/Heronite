@@ -167,7 +167,14 @@ pub(super) fn build_groups(
     smart: &[organize::SmartSection],
     order: Option<&collection::RankedOrder<'_>>,
 ) -> Vec<GroupVm> {
-    let mut filtered = collection::filter_games_in_order(&lib.games, &view_query(ui, search), keep, organize, order);
+    let query = view_query(ui, search);
+    let mut filtered = if let Some(field) = ui.column_sort.as_ref().filter(|c| order.is_none() && c.available(&lib.custom_fields)) {
+        let rank = |g: &CollectionGame| heronite_data::table::TableGame { game: g, lib, organize }.sort_key(field);
+        let order = collection::RankedOrder { rank: &rank, descending: field.descending(ui.sort_descending) };
+        collection::filter_games_in_order(&lib.games, &query, keep, organize, Some(&order))
+    } else {
+        collection::filter_games_in_order(&lib.games, &query, keep, organize, order)
+    };
     if ui.group_copies {
         filtered = lib.copies.collapse(filtered);
     }

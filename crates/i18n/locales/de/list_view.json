@@ -1,6 +1,8 @@
 {
   "App name": "App-Name",
+  "Ascending": "Aufsteigend",
   "Date acquired": "Erwerbsdatum",
+  "Descending": "Absteigend",
   "Emulator ID": "Emulator-ID",
   "Emulator profile ID": "Emulatorprofil-ID",
   "Folder name": "Ordnername",

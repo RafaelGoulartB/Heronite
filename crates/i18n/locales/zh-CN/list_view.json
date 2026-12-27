@@ -1,6 +1,8 @@
 {
   "App name": "应用名称",
+  "Ascending": "升序",
   "Date acquired": "获取日期",
+  "Descending": "降序",
   "Emulator ID": "模拟器 ID",
   "Emulator profile ID": "模拟器配置 ID",
   "Folder name": "文件夹名称",

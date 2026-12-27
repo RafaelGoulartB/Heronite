@@ -99,6 +99,7 @@ mod steam_pill;
 mod store_badges;
 pub(crate) mod store_media;
 mod system_glue;
+mod table;
 mod theme_controls;
 mod theme_layout;
 mod timeline;

@@ -502,7 +502,7 @@ impl CollectionView {
                         ("quick-sort-opt", mode as usize),
                         Some(Lead::Icon(sort_icon(mode))),
                         sort_label(mode),
-                        self.ui.sort == mode && ext.is_none(),
+                        self.ui.sort == mode && ext.is_none() && self.active_column_sort().is_none(),
                     );
                     rows = rows.child(row.on_click(cx.listener(move |this, _, _, cx| {
                         this.set_sort(mode, cx);

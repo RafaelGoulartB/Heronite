@@ -41,7 +41,7 @@ impl From<&UiState> for DesktopView {
         Self {
             mode: if ui.grid_view { Mode::Grid } else { Mode::Focus },
             list: if ui.focus_list { List::Rows } else { List::Covers },
-            sort: ui.ext_sort.is_none().then_some(ui.sort),
+            sort: ui.builtin_sort(),
             descending: ui.sort_descending,
             group: ui.group_by.as_str(),
             install: ui.install_filter,
@@ -89,8 +89,7 @@ impl ViewPatch {
     /// The view host updates its list metrics and search input separately.
     pub fn apply_filters(&self, ui: &mut UiState) {
         if let Some(sort) = self.sort {
-            ui.set_ext_sort(None);
-            ui.sort = sort;
+            ui.set_sort(sort);
         }
         if let Some(group) = self.group {
             ui.group_by = group;

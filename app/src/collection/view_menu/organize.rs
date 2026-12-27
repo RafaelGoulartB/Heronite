@@ -153,9 +153,8 @@ impl CollectionView {
     /// is dropped).
     pub(in crate::collection) fn set_sort(&mut self, mode: SortMode, cx: &mut Context<Self>) {
         self.view_menu.more = None;
-        if self.ui.sort != mode || self.ui.ext_sort.is_some() {
-            self.ui.sort = mode;
-            self.ui.set_ext_sort(None);
+        if self.ui.sort != mode || self.ui.ext_sort.is_some() || self.ui.column_sort.is_some() {
+            self.ui.set_sort(mode);
             self.save_ui();
             self.refresh_groups();
         }
@@ -249,8 +248,9 @@ impl CollectionView {
         let current = self.ui.sort;
         let views = self.ext_views.clone();
         let ext = views.order(&self.ui);
+        let builtin = ext.is_none() && self.active_column_sort().is_none();
         let quick = QUICK_SORTS.into_iter().map(|mode| {
-            let on = current == mode && ext.is_none();
+            let on = current == mode && builtin;
             seg_item(("vm-sort", mode as usize), on)
                 .px(px(d.seg_px))
                 .text_size(px(d.text))
@@ -261,12 +261,11 @@ impl CollectionView {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sort(mode, cx)))
         });
         let quick: Vec<_> = quick.collect();
-        let extra = match &ext {
-            Some(_) => {
-                let (ic, label) = self.sort_shown();
-                Some((Some(ic), label))
-            }
-            None => (!QUICK_SORTS.contains(&current)).then(|| (Some(sort_icon(current)), sort_short(current).into())),
+        let extra = if builtin {
+            (!QUICK_SORTS.contains(&current)).then(|| (Some(sort_icon(current)), sort_short(current).into()))
+        } else {
+            let (ic, label) = self.sort_shown();
+            Some((Some(ic), label))
         };
         let more = self.more_segment("vm-sort-more", More::Sort, extra, d, cx);
         let mut options: Vec<MoreOption> = SortMode::ALL
@@ -278,7 +277,7 @@ impl CollectionView {
                 label: sort_label(m).into(),
                 icon: sort_icon(m),
                 section: sort_section(m).into(),
-                on: current == m && ext.is_none(),
+                on: current == m && builtin,
             })
             .collect();
         // The extensions' orders, under each extension's name: "As listed"

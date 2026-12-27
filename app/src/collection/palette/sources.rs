@@ -640,17 +640,26 @@ pub(super) fn view_entries(
                 "order view list sort ordenar visualizacao lista"
             },
         );
-        if ui.sort == mode {
+        if ui.builtin_sort() == Some(mode) {
             e.disable(tr!("Current order"));
         }
         v.push(e);
     }
+    // The saved flag reverses the natural order. Dates and scores start
+    // high-to-low, while titles, text columns and extension ranks start low.
+    let descending = if ui.ext_sort.is_some() {
+        ui.sort_descending
+    } else if let Some(field) = ui.column_sort.as_ref().filter(|field| field.available(custom)) {
+        field.descending(ui.sort_descending)
+    } else {
+        (ui.sort != SortMode::Title) != ui.sort_descending
+    };
     v.push(cmd(
         ViewCmd::SortDirection,
         "view:sort:direction".into(),
-        if ui.sort_descending { tr!("Sort ascending") } else { tr!("Sort descending") },
+        if descending { tr!("Sort ascending") } else { tr!("Sort descending") },
         tr!("Order of the Collection list"),
-        if ui.sort_descending { Icon::ArrowUpward } else { Icon::ArrowDownward },
+        if descending { Icon::ArrowUpward } else { Icon::ArrowDownward },
         "order reverse direction ascending descending ordem inverter crescente decrescente",
     ));
     for (only, on_title, off_title, kw) in [

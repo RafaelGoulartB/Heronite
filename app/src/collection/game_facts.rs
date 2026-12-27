@@ -318,7 +318,11 @@ impl CollectionView {
     /// The list again, when ratings order it, split it or decide a smart category.
     fn ratings_changed(&mut self) {
         let in_rules = self.smart_groups.groups.iter().any(|g| g.rule.uses(heronite_data::smart_groups::Field::Rating));
-        if self.ui.sort == SortMode::Rating || self.ui.group_by == GroupBy::Rating || in_rules {
+        if self.ui.sort == SortMode::Rating
+            || self.ui.column_sort == Some(heronite_data::table::Column::NoRating)
+            || self.ui.group_by == GroupBy::Rating
+            || in_rules
+        {
             self.refresh_groups();
         }
     }

@@ -143,7 +143,7 @@ impl CollectionView {
             ("page.route".into(), json!(self.page.route())),
             ("page.title".into(), json!(self.page.title())),
             ("view.list".into(), json!(if ui.focus_list { "rows" } else { "covers" })),
-            ("view.sort".into(), json!(ui.ext_sort.is_none().then_some(ui.sort))),
+            ("view.sort".into(), json!(ui.builtin_sort())),
             ("view.group".into(), json!(ui.group_by.as_str())),
             ("view.descending".into(), json!(ui.sort_descending)),
             ("view.install".into(), json!(ui.install_filter)),

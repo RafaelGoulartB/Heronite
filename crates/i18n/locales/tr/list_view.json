@@ -1,6 +1,8 @@
 {
   "App name": "Uygulama adı",
+  "Ascending": "Artan",
   "Date acquired": "Edinme tarihi",
+  "Descending": "Azalan",
   "Emulator ID": "Emülatör kimliği",
   "Emulator profile ID": "Emülatör profili kimliği",
   "Folder name": "Klasör adı",
