@@ -1,25 +1,26 @@
 name: Windows packages
 
-# Builds the Windows installer and portable zip the way a release does
-# (scripts/windows/package.ps1, with a faster Cargo profile), checks them
-# (scripts/windows/smoke.ps1) and keeps them as workflow artifacts for trying
-# out. Never signed, never published: releases are made by release.yml.
+# Build and check the Windows installer and portable zip on each architecture.
+# The unsigned packages stay in the workflow artifacts for testing.
+# release.yml signs and publishes the official downloads.
 on:
   pull_request:
     paths:
       - "packaging/windows/**"
       - "scripts/windows/**"
+      - "crates/update/src/release.rs"
       - "app/build.rs"
       - "crates/epic-login/**"
       - "crates/ext-host/**"
       - ".github/workflows/windows-packages.yml"
-  # Pushes to main warm the `quick` profile cache that pull requests read
+  # Pushes to main warm the caches that pull requests read
   # (caches saved on a pull request branch are not visible to other PRs).
   push:
     branches: [main]
     paths:
       - "packaging/windows/**"
       - "scripts/windows/**"
+      - "crates/update/src/release.rs"
       - "app/build.rs"
       - "crates/epic-login/**"
       - "crates/ext-host/**"
@@ -45,8 +46,20 @@ env:
 
 jobs:
   package:
-    name: Installer and portable zip (x86_64)
-    runs-on: windows-latest
+    name: Installer and portable zip (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+            profile: quick
+          # Exercise the shipping linker and fat LTO on native ARM hardware
+          # before a tag is pushed.
+          - arch: aarch64
+            runner: windows-11-arm
+            profile: release
+    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         shell: pwsh
@@ -61,14 +74,15 @@ jobs:
             Write-Warning "Defender exclusion skipped: $_"
           }
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
           # Pull requests read main's cache but do not save their own.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Inno Setup
         run: |
-          # Preinstalled on windows-latest (6.7.1 on the Windows Server 2025
-          # image); the pinned official installer if an image drops it.
+          # Use the pinned installer if a runner image drops Inno Setup.
           $known = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
           if ((Get-Command ISCC.exe -ErrorAction SilentlyContinue) -or ($known | Where-Object { Test-Path $_ })) {
             Write-Host 'Inno Setup is installed'
@@ -81,10 +95,9 @@ jobs:
           $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/ALLUSERS' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Inno Setup installer failed ($($p.ExitCode))" }
       - name: Package
-        # The `quick` profile: the release build without fat LTO and with
-        # many codegen units, the same program for checking the packages in a
-        # fraction of the time. Releases (release.yml) build with `release`.
-        run: ./scripts/windows/package.ps1 -CargoProfile quick
+        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -CargoProfile ${{ matrix.profile }}
+      - name: Test the updater
+        run: cargo test --locked --profile quick -p heronite-update --lib
       - name: Check the packages
         # package.ps1 already checks every installer language statically. One
         # non-English language covers the whole install, upgrade and uninstall
@@ -98,15 +111,15 @@ jobs:
             @('brazilianportuguese')
           }
           foreach ($language in $languages) {
-            ./scripts/windows/smoke.ps1 -Language $language
+            ./scripts/windows/smoke.ps1 -Arch ${{ matrix.arch }} -Language $language
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'push'
         with:
-          name: Heronite-windows-unsigned
+          name: Heronite-windows-unsigned-${{ matrix.arch }}
           path: |
-            dist/Heronite-Setup-x86_64.exe
-            dist/Heronite-Portable-x86_64.zip
+            dist/Heronite-Setup-${{ matrix.arch }}.exe
+            dist/Heronite-Portable-${{ matrix.arch }}.zip
           if-no-files-found: error
           retention-days: 14

@@ -26,11 +26,15 @@
 .PARAMETER Language
   Inno language selected on the first install; the update must retain it
   without /LANG. Defaults to Brazilian Portuguese to test a non-English choice.
+.PARAMETER Arch
+  Architecture of the packages to check (x86_64 or aarch64).
 #>
 param(
     [string]$Dist,
     [ValidateSet('english', 'brazilianportuguese', 'spanish', 'german', 'french')]
-    [string]$Language = 'brazilianportuguese'
+    [string]$Language = 'brazilianportuguese',
+    [ValidateSet('x86_64', 'aarch64')]
+    [string]$Arch = 'x86_64'
 )
 
 Set-StrictMode -Version Latest
@@ -39,8 +43,8 @@ $Language = $Language.ToLowerInvariant()
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Dist) { $Dist = Join-Path $Root 'dist' }
-$Zip = Join-Path $Dist 'Heronite-Portable-x86_64.zip'
-$Setup = Join-Path $Dist 'Heronite-Setup-x86_64.exe'
+$Zip = Join-Path $Dist "Heronite-Portable-$Arch.zip"
+$Setup = Join-Path $Dist "Heronite-Setup-$Arch.exe"
 # The AppId of packaging\windows\heronite.iss.
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{104041C7-B50B-4E70-8560-A6CFF660777E}_is1'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'

@@ -35,8 +35,8 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 | Download | Details |
 |:---|:---|
 | **🐧 [Linux AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage)** | Any distro · Self-updating |
-| **🪟 [Windows Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe)** | Windows 10/11 · No admin required |
-| **🪟 [Windows Portable](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip)** | Extract the ZIP and run |
+| **🪟 Windows x64** · [Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe) · [Portable ZIP](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip) | Windows 10/11 · Intel and AMD |
+| **🪟 Windows ARM64** · [Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-aarch64.exe) · [Portable ZIP](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-aarch64.zip) | Windows 11 on ARM · Snapdragon |
 
 **Other installation options**
 

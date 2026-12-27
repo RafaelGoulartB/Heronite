@@ -1,6 +1,5 @@
-; Heronite's Windows installer (Inno Setup 6): Heronite-Setup-x86_64.exe.
-; Built by scripts/windows/package.ps1, which passes the version:
-;   ISCC /DAppVersion=X.Y.Z [/DBinDir=...] [/DOutputDir=...] heronite.iss
+; Heronite's Windows installer (Inno Setup 6), built by scripts/windows/package.ps1:
+;   ISCC /DAppVersion=X.Y.Z [/DAppArch=aarch64] [/DBinDir=...] [/DOutputDir=...] heronite.iss
 ;
 ; Per user, no administrator rights: %LOCALAPPDATA%\Programs\Heronite, a Start
 ; menu shortcut, an optional desktop shortcut and an uninstaller. An installed
@@ -28,6 +27,9 @@
 #endif
 #ifndef AppVersion
   #error Pass the version: ISCC /DAppVersion=X.Y.Z heronite.iss
+#endif
+#ifndef AppArch
+  #define AppArch "x86_64"
 #endif
 #ifndef BinDir
   #define BinDir "..\..\target\release"
@@ -57,11 +59,19 @@ PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Heronite
 DisableDirPage=auto
 DisableProgramGroupPage=yes
+#if AppArch == "aarch64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+MinVersion=10.0.22000
+#elif AppArch == "x86_64"
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
+#else
+  #error Unsupported AppArch
+#endif
 OutputDir={#OutputDir}
-OutputBaseFilename=Heronite-Setup-x86_64
+OutputBaseFilename=Heronite-Setup-{#AppArch}
 SetupIconFile=heronite.ico
 UninstallDisplayName=Heronite
 UninstallDisplayIcon={app}\{#AppExe}

@@ -11,14 +11,20 @@ Choose a file from the [latest release](https://github.com/RafaelGoulartB/Heroni
 | Any Linux distribution | `Heronite-x86_64.AppImage` | `chmod +x Heronite-x86_64.AppImage && ./Heronite-x86_64.AppImage` |
 | Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `heronite_<version>-1_amd64.deb` | `sudo apt install ./heronite_*_amd64.deb` |
 | Fedora 36+, openSUSE | `heronite-<version>-1.x86_64.rpm` | `sudo dnf install ./heronite-*.x86_64.rpm` |
-| Windows 10 and 11 (**recommended**) | `Heronite-Setup-x86_64.exe` | Run it: it installs for your user, no administrator rights needed |
-| Windows 10 and 11, portable | `Heronite-Portable-x86_64.zip` | Extract it anywhere and run `Heronite\heronite.exe`; the library, settings, and screenshots stay in that folder |
+| Windows 10 and 11 (x64) | `Heronite-Setup-x86_64.exe` | Run the installer for your user without administrator rights |
+| Windows 10 and 11 (x64), portable | `Heronite-Portable-x86_64.zip` | Extract it anywhere and run `Heronite\heronite.exe` |
+| Windows 11 on ARM (ARM64) | `Heronite-Setup-aarch64.exe` | Run the installer for your user without administrator rights |
+| Windows 11 on ARM (ARM64), portable | `Heronite-Portable-aarch64.zip` | Extract it anywhere and run `Heronite\heronite.exe` |
 
 [Install a standalone Arch package](#standalone-arch-package) without adding a repository.
 
 ## Windows
 
-With [Scoop](https://scoop.sh), from the [`scoop-heronite`](https://github.com/RafaelGoulartB/scoop-heronite) bucket:
+Check **Settings → System → About → System type**. Choose `aarch64` for an ARM-based processor such as Snapdragon and `x86_64` for an x64-based processor. Both portable ZIPs keep the library, settings and screenshots in the extracted folder. In-app updates keep the architecture you downloaded.
+
+Scoop and WinGet currently install the x64 build. For native ARM64, download the `aarch64` installer or ZIP from the [latest release](https://github.com/RafaelGoulartB/Heronite/releases/latest).
+
+To install the x64 build with [Scoop](https://scoop.sh), use the [`scoop-heronite`](https://github.com/RafaelGoulartB/scoop-heronite) bucket.
 
 ```powershell
 scoop bucket add heronite https://github.com/RafaelGoulartB/scoop-heronite

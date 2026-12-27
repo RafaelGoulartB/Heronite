@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::package::Package;
 use crate::version::Version;
 
-/// Architecture part of the AppImage names (`appimagetool`'s `ARCH`).
+/// Architecture part of AppImage and Windows release filenames.
 pub const ARCH: &str = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
 
 const MAX_API_BYTES: u64 = 1024 * 1024;
@@ -320,6 +320,20 @@ mod tests {
         }
         assert!(r.is_newer_than(&Version::parse("0.1.3").unwrap()));
         assert!(!r.is_newer_than(&Version::parse("0.1.4").unwrap()));
+    }
+
+    #[test]
+    fn windows_updates_match_the_running_architecture() {
+        let x64 = ("Heronite-Setup-x86_64.exe", "Heronite-Portable-x86_64.zip");
+        let arm64 = ("Heronite-Setup-aarch64.exe", "Heronite-Portable-aarch64.zip");
+        let assets = [x64.0, x64.1, arm64.0, arm64.1, CHECKSUMS, CHECKSUMS_SIGNATURE];
+        let release = parse_latest(&gh("v2.5.0", &assets)).unwrap();
+        let (setup, portable) = if cfg!(target_arch = "aarch64") { arm64 } else { x64 };
+        assert_eq!(release.windows.len(), 2);
+        for (kind, name) in [(WindowsAsset::Setup, setup), (WindowsAsset::Portable, portable)] {
+            assert_eq!(release.windows_asset(kind).unwrap().name, name);
+            assert!(matches!(release.windows_proof(kind), Some(Proof::Checksums(_))));
+        }
     }
 
     #[test]
