@@ -516,6 +516,7 @@ fn run_recorder(shared: &Shared, mut cmd: Command, vulkan: bool, last_error: &mu
 
     let routes = shared.routes.lock().unwrap().clone();
     let mut next_check = Some(Instant::now() + READY_AFTER);
+    let mut first_probe = true;
     let mut ready = false;
     let mut term_sent_at: Option<Instant> = None;
     let mut pipe_open = true;
@@ -527,7 +528,7 @@ fn run_recorder(shared: &Shared, mut cmd: Command, vulkan: bool, last_error: &mu
             // GSR may still be waiting for the user's portal permission.
             let verified = match &routes {
                 Some(_) if !ready && !shared.socket.exists() => false,
-                Some(routes) => routes.intact(),
+                Some(routes) => routes.probe(std::mem::take(&mut first_probe)),
                 None => true,
             };
             if verified && !ready && !shared.is_cancelled() {

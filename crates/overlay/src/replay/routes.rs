@@ -66,26 +66,43 @@ impl Routes {
         self.lost.load(Ordering::Acquire)
     }
 
-    /// Called on the recorder thread and on both sides of a save request.
+    /// A save always requires a complete, verified route.
     pub(super) fn intact(&self) -> bool {
-        self.check(|| list("source-outputs"))
+        self.probe(false)
     }
 
-    fn check(&self, mut read: impl FnMut() -> Option<Vec<Value>>) -> bool {
+    pub(super) fn probe(&self, first: bool) -> bool {
+        self.check(first, || list("source-outputs"))
+    }
+
+    fn check(&self, first: bool, mut read: impl FnMut() -> Option<Vec<Value>>) -> bool {
         if self.lost() {
             return false;
         }
         // Retry a failed query once. A valid snapshot showing a change
         // invalidates the buffer immediately, even if the route returns.
-        if !read().or_else(read).is_some_and(|outputs| self.matches(&outputs)) {
-            self.lost.store(true, Ordering::Release);
+        if let Some(outputs) = read().or_else(read) {
+            // GSR can open its socket before PipeWire links the streams.
+            // Allow one initial snapshot with no links (PA_INVALID_INDEX).
+            // Stay in Starting and verify again at the next audio deadline.
+            if first && self.ours(&outputs).all(|o| o["source"] == u32::MAX) {
+                return false;
+            }
+            if self.matches(&outputs) {
+                return !self.lost();
+            }
         }
-        !self.lost()
+        self.lost.store(true, Ordering::Release);
+        false
+    }
+
+    fn ours<'a>(&'a self, outputs: &'a [Value]) -> impl Iterator<Item = &'a Value> {
+        outputs.iter().filter(|o| o["properties"]["heronite.replay.id"] == self.tag)
     }
 
     fn matches(&self, outputs: &[Value]) -> bool {
         let mut streams = Vec::new();
-        for o in outputs.iter().filter(|o| o["properties"]["heronite.replay.id"] == self.tag) {
+        for o in self.ours(outputs) {
             let (Some(source), Some(index)) = (o["source"].as_u64(), o["index"].as_u64()) else { return false };
             streams.push((source, index));
         }
@@ -113,10 +130,31 @@ mod tests {
         let routes = Routes { tag: "test".into(), sources: vec![4], streams: Mutex::default(), lost: AtomicBool::new(false) };
         let stream = |source| json!({"index":1,"source":source,"properties":{"heronite.replay.id":"test"}});
         let mut replies = [None, Some(vec![stream(4)]), Some(vec![stream(5)]), Some(vec![stream(4)])].into_iter();
-        assert!(routes.check(|| replies.next().unwrap()));
-        assert!(!routes.check(|| replies.next().unwrap()));
-        assert!(!routes.check(|| replies.next().unwrap()));
+        assert!(routes.check(true, || replies.next().unwrap()));
+        assert!(!routes.check(false, || replies.next().unwrap()));
+        assert!(!routes.check(false, || replies.next().unwrap()));
         assert_eq!(replies.len(), 1);
+    }
+
+    #[test]
+    fn unlinked_streams_can_wait_once_at_startup_but_never_during_recording() {
+        let new = || Routes { tag: "test".into(), sources: vec![4], streams: Mutex::default(), lost: AtomicBool::new(false) };
+        let stream = |source: u32| Some(vec![json!({"index":1,"source":source,"properties":{"heronite.replay.id":"test"}})]);
+        let routes = new();
+        assert!(!routes.check(true, || stream(u32::MAX)));
+        assert!(!routes.lost() && !routes.verified());
+        assert!(routes.check(false, || stream(4)));
+        assert!(routes.verified());
+        assert!(!routes.check(false, || stream(u32::MAX)));
+        assert!(routes.lost());
+
+        let missing = new();
+        assert!(!missing.check(true, || Some(vec![])));
+        assert!(!missing.check(false, || Some(vec![])));
+        assert!(missing.lost());
+        let wrong = new();
+        assert!(!wrong.check(true, || stream(5)));
+        assert!(wrong.lost());
     }
 
     #[test]
