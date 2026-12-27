@@ -526,7 +526,7 @@ fn offer_of(entry: &ConsoleIndexEntry, installed: &[theme_rows::InstalledLook], 
     }
     let Some(look) = installed.iter().find(|l| l.theme.id == entry.id) else { return Offer::New };
     match semver::Version::parse(&look.version) {
-        Ok(have) if have >= entry.version => {
+        Ok(have) if !entry.version.cmp_precedence(&have).is_gt() => {
             if based_on == theme_rows::package_key(look) {
                 Offer::InUse
             } else {

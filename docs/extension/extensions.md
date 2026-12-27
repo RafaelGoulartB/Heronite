@@ -2668,6 +2668,9 @@ saved stay in the system's keyring.
 
 ## Sharing it
 
+[Publish compatible releases](catalog-releases.md) to keep earlier versions
+installable when a new release needs a newer Heronite.
+
 ```sh
 heronite-rs ext pack my-extension dist                      # dist/my-extension-1.0.0.heronite-ext
 heronite-rs ext list /tmp/my-list my-extension other-extension

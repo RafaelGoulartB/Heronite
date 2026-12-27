@@ -197,7 +197,7 @@ fn offers_of(copies: &[ThemeListCopy], installed: &[InstalledTheme]) -> Vec<Them
                 match installed.iter().find(|t| t.id == entry.id) {
                     None => ThemeOfferState::New,
                     Some(t) => match semver::Version::parse(&t.version) {
-                        Ok(have) if have < entry.version => ThemeOfferState::Update(t.version.clone()),
+                        Ok(have) if entry.version.cmp_precedence(&have).is_gt() => ThemeOfferState::Update(t.version.clone()),
                         Ok(_) => ThemeOfferState::Installed,
                         // Damaged or unversioned: offering it again repairs it.
                         Err(_) => ThemeOfferState::Update(t.version.clone()),

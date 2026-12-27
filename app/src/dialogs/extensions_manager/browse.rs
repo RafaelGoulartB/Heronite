@@ -81,12 +81,13 @@ impl ExtensionsManagerDialog {
                 if !seen.insert(entry.id.clone()) {
                     continue;
                 }
+                let entry = index.offered(entry, s.revocations()).unwrap_or(entry);
                 let installed_version = installed.iter().find(|i| i.id == entry.id).and_then(|i| {
                     i.manifest.as_ref().map(|m| m.version.to_string()).or_else(|| i.record.as_ref().map(|r| r.version.clone()))
                 });
                 let has_update = updates.iter().any(|u| u.id == entry.id);
                 let runs_here = entry.runs_here();
-                let revoked = index.revocation(&entry.id, &entry.version.to_string()).map(|r| {
+                let revoked = heronite_package::revocation::revoked(s.revocations(), &entry.id, &entry.version.to_string()).map(|r| {
                     let reason = heronite_package::id::one_line(&r.reason);
                     if reason.is_empty() {
                         tr!("withdrawn by its list").to_owned()
