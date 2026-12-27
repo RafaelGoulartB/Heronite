@@ -61,6 +61,12 @@ impl DialogImages {
         self.request(id, chain, w, h, Variant::Cover)
     }
 
+    /// A cover with separate textures for the two fit choices.
+    pub fn get_cover(&mut self, id: &str, chain: Vec<ImageRef>, w: f32, h: f32, whole: bool) -> Option<ImageSource> {
+        let (variant, suffix) = crate::collection::whole_cover::variant(whole);
+        self.request(&format!("{id}{suffix}"), chain, w, h, variant)
+    }
+
     /// Texture of a logo of `chain` inside `w`×`h` logical px, whole and
     /// transparent around it (draw it with [`logo_picture`]).
     pub fn get_logo(&mut self, id: &str, chain: Vec<ImageRef>, w: f32, h: f32) -> Option<ImageSource> {

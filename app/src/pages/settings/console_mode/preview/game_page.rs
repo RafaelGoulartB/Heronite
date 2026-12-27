@@ -1,10 +1,12 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{Clock, GamePage, HeroTitle};
+use heronite_data::console_theme::{Clock, GamePage, HeroTitle, TileShape};
 use heronite_i18n::tr;
 
 use super::layouts;
 use super::{Pic, CANVAS_H};
+use crate::collection::whole_cover;
+use crate::console::look;
 use crate::icons::Icon;
 use crate::theme::{self, W_BOLD};
 use crate::ui::icon;
@@ -17,6 +19,24 @@ enum Val {
 
 const SHEET_W: f32 = 220.;
 const MARGIN: f32 = 9.;
+
+/// The page reserves the same slot for a cover of any shape.
+fn page_cover(p: &mut Pic, w: f32, h: f32, r: f32, shadow: Option<(f32, f32, f32)>) -> Div {
+    let whole = p.t.tiles.whole_covers();
+    let src = p.image(0, Some(TileShape::Portrait), w, h, whole);
+    let (cw, ch) = whole_cover::frame_size(src.as_ref(), w, h, whole);
+    let mut frame = p.picture_frame(0, src, cw, ch, r, (true, true), false, look::cover_fit(whole));
+    if let Some((alpha, y, blur)) = shadow {
+        frame = frame.shadow(vec![BoxShadow {
+            color: theme::black_a(alpha),
+            offset: point(px(0.), p.u(y)),
+            blur_radius: p.u(blur),
+            spread_radius: px(0.),
+            inset: false,
+        }]);
+    }
+    div().flex_none().w(p.u(w)).h(p.u(h)).flex().items_center().justify_center().child(frame)
+}
 
 /// The page behind the page's own parts: the tab under the Sheet, else the
 /// art with the style's shading.
@@ -36,13 +56,7 @@ pub(super) fn sheet(p: &mut Pic) -> Option<Div> {
     if p.t.game_page != GamePage::Sheet {
         return None;
     }
-    let cover = p.picture_box(0, false, 46., 66., 6.).shadow(vec![BoxShadow {
-        color: theme::black_a(0.5),
-        offset: point(px(0.), p.u(3.)),
-        blur_radius: p.u(8.),
-        spread_radius: px(0.),
-        inset: false,
-    }]);
+    let cover = page_cover(p, 46., 66., 6., Some((0.5, 3., 8.)));
     let badge = div()
         .flex()
         .items_center()
@@ -191,13 +205,7 @@ impl Pic<'_, '_> {
 /// The game large over its art, the actions on the left and a card with the
 /// numbers, the description and the facts on the right.
 fn classic(p: &mut Pic, layer: Div) -> Div {
-    let cover = p.picture_box(0, false, 62., 90., 6.).shadow(vec![BoxShadow {
-        color: theme::black_a(0.6),
-        offset: point(px(0.), p.u(5.)),
-        blur_radius: p.u(14.),
-        spread_radius: px(0.),
-        inset: false,
-    }]);
+    let cover = page_cover(p, 62., 90., 6., Some((0.6, 5., 14.)));
     let head = div().flex().items_end().gap(p.u(14.)).child(cover).child(
         div().flex().flex_col().gap(p.u(5.)).pb(p.u(3.)).child(p.game_name(0, 24., 360.)).child(p.facts()).child(p.line(110., 3.5, 0.4)),
     );
@@ -299,7 +307,7 @@ fn hero(p: &mut Pic, layer: Div) -> Div {
 /// A bar with the small cover, the name, the page's tabs and the clock; Play
 /// shows the big cover and the actions.
 fn tabs(p: &mut Pic, layer: Div) -> Div {
-    let small = p.picture_box(0, false, 15., 22., 3.);
+    let small = page_cover(p, 15., 22., 3., None);
     let clock = (p.t.interface.clock == Clock::On).then(|| heronite_data::sessions::time_text(21, 30));
     let bar = div()
         .absolute()
@@ -315,13 +323,7 @@ fn tabs(p: &mut Pic, layer: Div) -> Div {
         .child(p.page_tabs(&[tr!("Play"), tr!("About"), tr!("Manage")], 0))
         .child(div().flex_1())
         .children(clock.map(|c| p.label(c, 10., p.text)));
-    let big = p.picture_box(0, false, 100., 146., 8.).shadow(vec![BoxShadow {
-        color: theme::black_a(0.55),
-        offset: point(px(0.), p.u(6.)),
-        blur_radius: p.u(16.),
-        spread_radius: px(0.),
-        inset: false,
-    }]);
+    let big = page_cover(p, 100., 146., 8., Some((0.55, 6., 16.))).h_auto();
     let left =
         div().flex().flex_col().gap(p.u(6.)).child(big).child(
             div().flex().items_center().gap(p.u(4.)).child(div().size(p.u(5.)).rounded_full().bg(p.on)).child(p.line(40., 3.5, 0.5)),

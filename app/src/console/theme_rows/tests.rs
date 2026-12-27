@@ -50,6 +50,20 @@ fn toggles_choices_and_numbers_write_the_theme() {
 }
 
 #[test]
+fn cover_fit_can_be_changed_and_reset_independently_of_shape() {
+    let mut prefs = classic();
+    let base = presets::classic();
+    assert!(rows_of(&prefs, Card::Covers).iter().any(|r| r.id.as_ref() == "tiles.fit"));
+    assert!(change(&mut prefs, "tiles.fit", choice(1)));
+    assert!(prefs.theme.tiles.whole_covers());
+    assert_eq!(prefs.theme.tiles.shape, base.tiles.shape);
+    assert!(differs("tiles.fit", &prefs, &base));
+    let reset = reset_command("tiles.fit", &prefs, &base).unwrap();
+    assert!(run(&mut prefs, &reset, &data()));
+    assert_eq!(prefs.theme, base);
+}
+
+#[test]
 fn tabs_stay_between_one_and_four() {
     let mut p = ConsolePrefs::default();
     let add = Command::new("tab.add", Arg::Press);

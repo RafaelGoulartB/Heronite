@@ -51,7 +51,7 @@ pub fn users(state: &FamilyState) -> String {
         .map(|u| match u {
             FamilyUser::DesktopCovers => tr!("Grid and Focus covers").to_string(),
             FamilyUser::DesktopDetails => tr!("Game page and lists").to_string(),
-            FamilyUser::Console { theme } => tr!("Console mode ({theme})", theme = heronite_i18n::tr(theme)),
+            FamilyUser::Console { theme, .. } => tr!("Console mode ({theme})", theme = heronite_i18n::tr(theme)),
         })
         .collect::<Vec<_>>()
         .join(" \u{b7} ")
@@ -131,8 +131,7 @@ pub fn whole_covers() -> bool {
     crate::theme::appearance().whole_covers()
 }
 
-/// The covers of `state`'s family are shown whole: "Whole cover" is on and
-/// only the desktop draws them (Console mode's tiles always crop).
+/// Whether every view using the family shows fallback pictures whole.
 pub fn shown_whole(state: &FamilyState) -> bool {
-    whole_covers() && state.in_use() && !state.used_by.iter().any(|u| matches!(u, FamilyUser::Console { .. }))
+    state.shown_whole(whole_covers())
 }

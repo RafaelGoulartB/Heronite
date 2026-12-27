@@ -81,6 +81,20 @@ pub fn u(v: f32) -> Pixels {
     px(v * scale())
 }
 
+/// Keep the space reserved for a cover, but draw its frame and shadow against the picture.
+pub fn cover_frame(src: Option<ImageSource>, w: f32, h: f32, radius: f32, decorate: impl FnOnce(Div) -> Div) -> Div {
+    let whole = look::whole_covers();
+    let (cw, ch) = crate::collection::whole_cover::frame_size(src.as_ref(), w, h, whole);
+    let frame = div()
+        .flex_none()
+        .w(u(cw))
+        .h(u(ch))
+        .rounded(u(radius))
+        .overflow_hidden()
+        .children(src.map(|s| look::cover_image(s, whole).size_full().rounded(u(radius))));
+    div().flex_none().w(u(w)).h(u(h)).flex().items_center().justify_center().child(decorate(frame))
+}
+
 /// A light console theme is on (dark text over washed-out art): the surfaces and tints below flip their ink.
 pub fn light() -> bool {
     look::light()

@@ -226,23 +226,14 @@ impl CollectionView {
                 )
                 .into_any_element(),
             None => {
-                let cover = self.cover(key, 30. * kit::scale(), 42. * kit::scale(), window.scale_factor(), if focused { 120 } else { 40 });
+                let cover = self.console_cover(key, 30., 42., if focused { 120 } else { 40 }, window);
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .items_center()
                     .gap(u(14.))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(u(30.))
-                            .h(u(42.))
-                            .rounded(u(4.))
-                            .overflow_hidden()
-                            .bg(kit::ink(0.1))
-                            .children(cover.map(|s| img(s).size_full().rounded(u(4.)).object_fit(ObjectFit::Cover))),
-                    )
+                    .child(kit::cover_frame(cover, 30., 42., 4., |d| d.bg(kit::ink(0.1))))
                     .child(
                         div()
                             .flex_1()
@@ -334,7 +325,7 @@ impl CollectionView {
             .border_color(kit::ink(0.08))
             .bg(kit::ink(0.07))
             .shadow(kit::shadow(0.55, 18., 44.))
-            .children(art.map(|s| img(s).size_full().rounded(u(15.)).object_fit(ObjectFit::Cover)))
+            .children(art.map(|s| s.absolute().inset_0().size_full().rounded(u(15.))))
             .child(div().absolute().inset_0().rounded(u(15.)).bg(linear_gradient(
                 0.,
                 linear_color_stop(theme::black_a(0.55), 0.),

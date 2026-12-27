@@ -14,7 +14,7 @@ pub(super) fn on() -> bool {
 }
 
 /// The texture variant and id suffix of a cover drawn whole (`whole`) or cropped.
-pub(super) fn variant(whole: bool) -> (Variant, &'static str) {
+pub(crate) fn variant(whole: bool) -> (Variant, &'static str) {
     if whole {
         (Variant::Fit { ink: None }, ID_SUFFIX)
     } else {
@@ -64,8 +64,17 @@ impl Shelf {
 }
 
 /// The box of `src` alone in a place of `w`×`h`: as large as it fits.
-pub(super) fn whole_box(src: Option<&ImageSource>, w: f32, h: f32) -> (f32, f32) {
+pub(crate) fn whole_box(src: Option<&ImageSource>, w: f32, h: f32) -> (f32, f32) {
     Shelf::of([src], w, h).cover_box(src)
+}
+
+/// The frame stays at the slot size until a whole cover has loaded.
+pub(crate) fn frame_size(src: Option<&ImageSource>, w: f32, h: f32, whole: bool) -> (f32, f32) {
+    if whole {
+        whole_box(src, w, h)
+    } else {
+        (w, h)
+    }
 }
 
 /// A decoded picture's size, px.
@@ -90,4 +99,32 @@ fn family_ix(iw: u32, ih: u32) -> usize {
 /// The height of a picture of `iw`×`ih` px as large as it fits in `w`×`h`.
 fn fit_height((iw, ih): (u32, u32), w: f32, h: f32) -> f32 {
     h.min(w * ih as f32 / iw as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{frame_size, variant};
+    use gpui_kit::{ImageSource, RenderImage};
+    use heronite_images::Variant;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_portrait_slot_fits_mixed_box_art_only_in_whole_cover_mode() {
+        assert_eq!(frame_size(None, 120., 180., true), (120., 180.));
+        for (width, height, expected) in [(1, 2, (90., 180.)), (1, 1, (120., 120.)), (3, 2, (120., 80.))] {
+            let frame = image::Frame::new(image::RgbaImage::new(width, height));
+            let src = ImageSource::Render(Arc::new(RenderImage::new(smallvec::smallvec![frame])));
+            assert_eq!(frame_size(Some(&src), 120., 180., true), expected);
+            assert_eq!(frame_size(Some(&src), 120., 180., false), (120., 180.));
+        }
+    }
+
+    #[test]
+    fn switching_fit_requests_a_different_texture_for_the_same_slot() {
+        let (crop, crop_key) = variant(false);
+        let (whole, whole_key) = variant(true);
+        assert_eq!(crop, Variant::Cover);
+        assert_eq!(whole, Variant::Fit { ink: None });
+        assert_ne!(crop_key, whole_key);
+    }
 }

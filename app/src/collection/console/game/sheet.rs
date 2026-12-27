@@ -131,9 +131,8 @@ impl CollectionView {
         let rows = sheet_rows(self.game_rows(&g, cx), self.game_shot_count(key));
         let list = self.console.game.sheet.list.render("console-game-sheet", &rows, true);
 
-        let s = kit::scale();
         let (cw, ch) = (96., 96. * self.cover_aspect);
-        let cover = self.cover(key, cw * s, ch * s, window.scale_factor(), 300);
+        let cover = self.console_cover(key, cw, ch, 300, window);
         let size = HeroSize { title: 24., logo: (240., 70.), max_w: 280., overview: 0 };
         let name = self.console_name(&g, size, window);
         let head = div()
@@ -143,17 +142,7 @@ impl CollectionView {
             .px(u(22.))
             .pt(u(24.))
             .pb(u(14.))
-            .child(
-                div()
-                    .flex_none()
-                    .w(u(cw))
-                    .h(u(ch))
-                    .rounded(u(12.))
-                    .overflow_hidden()
-                    .bg(kit::ink(0.08))
-                    .shadow(kit::shadow(0.5, 10., 26.))
-                    .children(cover.map(|c| img(c).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover))),
-            )
+            .child(kit::cover_frame(cover, cw, ch, 12., |d| d.bg(kit::ink(0.08)).shadow(kit::shadow(0.5, 10., 26.))))
             .child(
                 div()
                     .flex()

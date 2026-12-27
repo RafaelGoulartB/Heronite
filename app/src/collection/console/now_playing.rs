@@ -246,7 +246,7 @@ impl CollectionView {
         let win_w = f32::from(crate::ui::content_size(window).width) / f32::from(u(1.));
         let f = fit(win_w);
         let (cover_w, cover_h) = (f.cover_w, f.cover_w * 1.5);
-        let cover = self.cover(key, cover_w * kit::scale(), cover_h * kit::scale(), window.scale_factor(), 900);
+        let cover = self.console_cover(key, cover_w, cover_h, 900, window);
         let logo = self.console_logo(key, LOGO_W, LOGO_H, true, window);
         let glass = self.now_playing_glass(key, window);
         let total = format_playtime_minutes(game.playtime_minutes.max(secs / 60));
@@ -322,15 +322,7 @@ impl CollectionView {
             .child(name_or_logo)
             .when(!about.is_empty(), |d| d.child(div().w_full().text_size(u(16.)).text_color(white(0.72)).truncate().child(about)))
             .child(div().mt(u(16.)).flex().flex_col().gap(u(18.)).child(playing).child(row));
-        let cover_el = div()
-            .flex_none()
-            .w(u(cover_w))
-            .h(u(cover_h))
-            .rounded(u(12.))
-            .overflow_hidden()
-            .bg(white(0.08))
-            .shadow(kit::shadow(0.5, 10., 30.))
-            .children(cover.map(|src| img(src).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover)));
+        let cover_el = kit::cover_frame(cover, cover_w, cover_h, 12., |d| d.bg(white(0.08)).shadow(kit::shadow(0.5, 10., 30.)));
         // Frosted: the art blurred, aligned with the window, clipped to the
         // card's rounded corners, under a dark wash and a thin light edge.
         let frost = glass.map(|img_| {

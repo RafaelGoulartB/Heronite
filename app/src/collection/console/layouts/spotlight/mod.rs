@@ -1042,14 +1042,14 @@ impl CollectionView {
             let w = page::COVER_W;
             let h = w * self.cover_aspect;
             let step = w + page::STRIP_GAP;
-            let dpr = window.scale_factor();
-            let k = kit::scale();
+            let whole = look::whole_covers();
             let tiles: Vec<Div> = shape
                 .related
                 .iter()
                 .enumerate()
                 .map(|(i, key)| {
-                    let src = self.cover(key, w * k, h * k, dpr, 110 - i as i32);
+                    let src = self.console_cover(key, w, h, 110 - i as i32, window);
+                    let (cw, ch) = crate::collection::whole_cover::frame_size(src.as_ref(), w, h, whole);
                     let title = self.lib.as_ref().and_then(|l| l.get(key)).map_or(String::new(), |g| g.title.clone());
                     let face = div()
                         .size_full()
@@ -1057,7 +1057,7 @@ impl CollectionView {
                         .overflow_hidden()
                         .bg(kit::ink(0.08))
                         .child(match src {
-                            Some(s) => img(s).size_full().rounded(u(10.)).object_fit(ObjectFit::Cover).into_any_element(),
+                            Some(s) => look::cover_image(s, whole).size_full().rounded(u(10.)).into_any_element(),
                             None => div()
                                 .size_full()
                                 .p(u(8.))
@@ -1069,7 +1069,9 @@ impl CollectionView {
                                 .into_any_element(),
                         })
                         .into_any_element();
-                    page_tile(("spot-related", i), i as f32 * step, w, h, 10., f.zone == Zone::Related && f.related == i, face)
+                    let x = i as f32 * step + (w - cw) / 2.;
+                    page_tile(("spot-related", i), x, cw, ch, 10., f.zone == Zone::Related && f.related == i, face)
+                        .top(u((h - ch) / 2.))
                         .on_mouse_down(MouseButton::Left, self.spot_click(Spot::Related(i)))
                 })
                 .collect();

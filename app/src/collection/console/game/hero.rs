@@ -434,9 +434,8 @@ impl CollectionView {
         let last = f.map_or_else(dash, |f| f.last_played.as_ref().map_or_else(|| tr!("Never").to_string(), |l| l.to_string()));
         let beat = f.and_then(|f| f.hltb.as_ref()?.main).map_or_else(dash, |h| format!("~{h:.0}h"));
 
-        let s = kit::scale();
         let (cover_w, cover_h) = (CONTENT_H / self.cover_aspect, CONTENT_H);
-        let cover = self.cover(key, cover_w * s, cover_h * s, window.scale_factor(), 300);
+        let cover = self.console_cover(key, cover_w, cover_h, 300, window);
         // The page's width (the body's: less the window frame and the menu's
         // rail) less its sides, the cover and the gap after it.
         let room = body_width(window) - 2. * PAGE_X - cover_w - COVER_GAP;
@@ -445,35 +444,22 @@ impl CollectionView {
             let text = fit_words(&o, OVERVIEW_LINES, u(text_w), u(15.), look::fonts().1, window);
             kit::body_text(text).w(u(text_w)).line_clamp(OVERVIEW_LINES)
         });
-        div()
-            .flex()
-            .gap(u(COVER_GAP))
-            .child(
-                div()
-                    .flex_none()
-                    .w(u(cover_w))
-                    .h(u(cover_h))
-                    .rounded(u(12.))
-                    .overflow_hidden()
-                    .bg(kit::ink(0.08))
-                    .children(cover.map(|c| img(c).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .gap(u(14.))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(u(14.))
-                            .child(stat_card(tr!("Playtime"), played))
-                            .child(stat_card(tr!("Last played"), last))
-                            .child(stat_card(tr!("Time to beat"), beat)),
-                    )
-                    .children(overview),
-            )
+        div().flex().gap(u(COVER_GAP)).child(kit::cover_frame(cover, cover_w, cover_h, 12., |d| d.bg(kit::ink(0.08)))).child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap(u(14.))
+                .child(
+                    div()
+                        .flex()
+                        .gap(u(14.))
+                        .child(stat_card(tr!("Playtime"), played))
+                        .child(stat_card(tr!("Last played"), last))
+                        .child(stat_card(tr!("Time to beat"), beat)),
+                )
+                .children(overview),
+        )
     }
 
     pub(super) fn game_pad_hero(&mut self, key: &SharedString, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {

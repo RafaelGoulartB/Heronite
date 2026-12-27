@@ -11,7 +11,9 @@ use heronite_images::Variant;
 
 use super::super::category_badges::{self as cats, CategoryBadge};
 use super::super::data::parse_day;
+use super::super::family_art::FamilyPick;
 use super::super::focus_left::STAR;
+use super::super::whole_cover;
 use super::super::CollectionView;
 use crate::console::kit::{self, u};
 use crate::console::look;
@@ -84,6 +86,13 @@ impl CollectionView {
         look::tile_size(t.tiles.shape, t.tiles.size, self.cover_aspect)
     }
 
+    /// A tall cover for a game page or a thumbnail, in design pixels.
+    pub(super) fn console_cover(&mut self, key: &SharedString, w: f32, h: f32, priority: i32, window: &Window) -> Option<ImageSource> {
+        let whole = look::theme().tiles.whole_covers();
+        let k = kit::scale();
+        self.tall_cover(key, w * k, h * k, window.scale_factor(), priority, whole)
+    }
+
     pub(super) fn console_shaped_art(
         &mut self,
         key: &SharedString,
@@ -92,37 +101,32 @@ impl CollectionView {
         h: f32,
         priority: i32,
         window: &Window,
-    ) -> (Option<ImageSource>, bool) {
-        let family = shape.family();
-        let origin = self.family_origin(key, key, family);
-        let (k, sf) = (kit::scale(), window.scale_factor());
-        let tall = |this: &mut Self| this.cover(key, w * k, h * k, sf, priority);
-        match origin {
-            CoverOrigin::Tall => (tall(self), family == CoverFamily::Tall),
-            // The sizes each request had before families, so cached art is found.
-            CoverOrigin::Background => (self.console_wide_art(key, w, h, priority, window), false),
-            CoverOrigin::Own if family == CoverFamily::Tall => (tall(self), true),
-            CoverOrigin::Own => {
-                let s = k * sf;
-                let size = ((w * s).round() as u32, (h * s).round() as u32);
-                let pick = self.family_art(key, key, family, size, priority, "cw", false);
-                if pick.failed {
-                    return (tall(self), false);
-                }
-                (pick.src, true)
-            }
+    ) -> FamilyPick {
+        let whole = look::theme().tiles.whole_covers();
+        let s = kit::scale() * window.scale_factor();
+        let size = ((w * s).round() as u32, (h * s).round() as u32);
+        let mut pick = self.family_art(key, key, shape.family(), size, priority, "cw", whole);
+        // The background at the end of a wide cover's chain may itself fail.
+        if pick.failed && shape == TileShape::Landscape && pick.origin != CoverOrigin::Tall {
+            pick = self.family_art(key, key, CoverFamily::Tall, size, priority, "cw", whole);
+            pick.origin = CoverOrigin::Tall;
         }
+        pick
     }
 
-    pub(super) fn console_wide_art(&mut self, key: &SharedString, w: f32, h: f32, priority: i32, window: &Window) -> Option<ImageSource> {
+    /// Backgrounds fill the frame. A cover standing in for one follows Cover fit.
+    pub(super) fn console_wide_art(&mut self, key: &SharedString, w: f32, h: f32, priority: i32, window: &Window) -> Option<Img> {
         let s = kit::scale() * window.scale_factor();
         let (pw, ph) = ((w * s).round() as u32, (h * s).round() as u32);
         let id: SharedString = format!("cw:{key}:{pw}x{ph}").into();
         if self.art.has_stage(key) && !self.images.is_failed(&id) {
             let art = &self.art;
-            return self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Cover, priority).map(ImageSource::Render);
+            return self
+                .images
+                .get_or_request(&id, || art.stage(key), pw, ph, Variant::Cover, priority)
+                .map(|i| img(ImageSource::Render(i)).object_fit(ObjectFit::Cover));
         }
-        self.cover(key, w * kit::scale(), h * kit::scale(), window.scale_factor(), priority)
+        self.console_cover(key, w, h, priority, window).map(|s| look::cover_image(s, look::whole_covers()))
     }
 
     /// A cover tile of the theme's shape.
@@ -148,9 +152,17 @@ impl CollectionView {
         let (has_header, has_bar) = (theme.tiles.header, theme.tiles.titles == TileTitles::Bar);
         // The strip and the bar are part of the tile: the art takes what is left.
         let art_h = h - if has_header { HEADER_H } else { 0. } - if has_bar { BAR_H } else { 0. };
-        let (src, own) = self.console_shaped_art(key, shape, w, art_h, priority, window);
-        // A wide cover of its own already shows the game's name.
-        let landscape_art = shape == TileShape::Landscape && theme.tiles.titles == TileTitles::Never && !own;
+        let FamilyPick { src, origin, .. } = self.console_shaped_art(key, shape, w, art_h, priority, window);
+        let whole = theme.tiles.whole_covers();
+        // Keep the grid's pitch stable. The focus ring, badges and strips follow the actual box.
+        let (slot_w, slot_h) = (w, h);
+        let (w, fitted_h) = whole_cover::frame_size(src.as_ref(), w, art_h, whole);
+        let h = h - art_h + fitted_h;
+        let art_h = fitted_h;
+        // A cover of its own or a whole box already shows the game's name.
+        let landscape_art = shape == TileShape::Landscape
+            && theme.tiles.titles == TileTitles::Never
+            && (origin == CoverOrigin::Background || (!whole && origin == CoverOrigin::Tall));
         let logo = landscape_art.then(|| self.console_logo(key, w * 0.62, art_h * 0.36, true, window)).flatten();
         let game = self.lib.as_ref().and_then(|l| l.get(key)).cloned();
         let title = game.as_ref().map_or(String::new(), |g| g.title.clone());
@@ -170,6 +182,7 @@ impl CollectionView {
             // Over the art only: without one the tile shows the name itself.
             wide_title: (landscape_art && logo.is_none() && src.is_some()).then(|| title.clone()),
             src,
+            whole,
             logo,
             grey: theme.tiles.grey_uninstalled && missing,
             badge: if theme.tiles.badges == Badges::Off { None } else { running },
@@ -210,6 +223,8 @@ impl CollectionView {
                 .child(art.view(inner))
                 .children(bar)
         };
+        let left = u((slot_w - w) / 2.);
+        let top = u((slot_h - h) * if label_room() > 0. { 1. } else { 0.5 });
         let underline = (style == FocusStyle::Underline && focused)
             .then(|| div().absolute().left(wpx * 0.18).right(wpx * 0.18).bottom(-u(9.)).h(u(4.)).rounded_full().bg(theme::console_focus()));
         let label = name_under.then(|| {
@@ -217,7 +232,7 @@ impl CollectionView {
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(hpx + u(if focused { 12. } else { 8. }))
+                .top(u(slot_h + if focused { 12. } else { 8. }))
                 .truncate()
                 .text_size(u(14.))
                 .when(focused, |d| d.font_weight(theme::W_BOLD).text_color(theme::text_primary()))
@@ -229,12 +244,15 @@ impl CollectionView {
         div()
             .flex_none()
             .relative()
-            .w(wpx)
-            .h(hpx)
-            .child(motion::spring(id, div().absolute().inset_0(), motion::LIFT, focused && style != FocusStyle::Underline, move |d, t| {
-                d.child(face(t))
-            }))
-            .children(underline)
+            .w(u(slot_w))
+            .h(u(slot_h))
+            .child(motion::spring(
+                id,
+                div().absolute().left(left).top(top).w(wpx).h(hpx).children(underline),
+                motion::LIFT,
+                focused && style != FocusStyle::Underline,
+                move |d, t| d.child(face(t)),
+            ))
             .children(label)
     }
 }
@@ -243,6 +261,7 @@ impl CollectionView {
 #[derive(Clone)]
 struct TileArt {
     src: Option<ImageSource>,
+    whole: bool,
     logo: Option<ImageSource>,
     /// The name over the art (a wide tile without a logo).
     wide_title: Option<String>,
@@ -321,9 +340,7 @@ impl TileArt {
                 .when(!circles.is_empty(), |d| d.child(div().flex().gap(u(4.)).children(circles)))
         });
         let picture = match self.src.clone() {
-            Some(s) => {
-                round(img(s).size_full().object_fit(ObjectFit::Cover).grayscale(self.grey), top_r, bottom_r, inner).into_any_element()
-            }
+            Some(s) => round(look::cover_image(s, self.whole).size_full().grayscale(self.grey), top_r, bottom_r, inner).into_any_element(),
             // Without a picture the tile shows the name itself.
             None => round(
                 div()

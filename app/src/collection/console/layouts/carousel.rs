@@ -2,9 +2,11 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::art::CoverOrigin;
 use heronite_data::console_theme::{
     CarouselStyle, HeroTitle, KeptFilters, Layout, TabBar, TabSpec, TileShape, TileSize, CAROUSEL_INSTALLED,
 };
+use heronite_data::cover_family::CoverFamily;
 use heronite_data::CollectionGame;
 use heronite_i18n::{n_, tr};
 use heronite_images::{Variant, REFLECTION_PART};
@@ -15,8 +17,9 @@ use super::super::sources::{by_title, keys};
 use super::super::tile;
 use super::grid::{jump_letter, letter_of};
 use crate::collection::data::played_ago;
+use crate::collection::whole_cover;
 use crate::console::kit::{self, u};
-use crate::console::look;
+use crate::console::look::{self, case_size, CASE_FRAME, CASE_STRIP};
 use crate::console::motion;
 use crate::console::pointer::{self, Clickable};
 use crate::console::{hint, Btn, Hint, Pad};
@@ -93,8 +96,6 @@ const ARC_MAX_W: f32 = 0.19;
 const ARC_EDGE: f32 = 0.34;
 /// Opacity of the arc's reflections: a glossy floor.
 const ARC_FLOOR: f32 = 0.62;
-const CASE_STRIP: f32 = 0.072;
-const CASE_FRAME: f32 = 0.016;
 /// The title plate under the arc's focused cover, design px.
 const PLATE_H: f32 = 62.;
 const PLATE_GAP: f32 = 14.;
@@ -531,13 +532,10 @@ impl CollectionView {
         self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| letter_of(&g.sort_key))
     }
 
-    fn carousel_floor(&mut self, key: &SharedString, wide: bool, pw: u32, ph: u32, priority: i32) -> Option<ImageSource> {
-        let id: SharedString = format!("cr:{key}:{pw}x{ph}").into();
-        let wide = wide && self.art.has_stage(key);
+    fn carousel_floor(&mut self, key: &SharedString, family: CoverFamily, pw: u32, ph: u32, priority: i32) -> Option<ImageSource> {
+        let id: SharedString = format!("cr:{key}:{}:{pw}x{ph}", family.id()).into();
         let art = &self.art;
-        self.images
-            .get_or_request(&id, || if wide { art.stage(key) } else { art.cover(key) }, pw, ph, Variant::Reflection, priority)
-            .map(ImageSource::Render)
+        self.images.get_or_request(&id, || art.family(family, key, key), pw, ph, Variant::Reflection, priority).map(ImageSource::Render)
     }
 
     pub(super) fn render_carousel(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -595,8 +593,7 @@ impl CollectionView {
         let (cw, ch) = cover_size(theme.tiles.shape, theme.tiles.size, self.cover_aspect, max_w, room);
         let (reach, anchor) = reach_and_anchor(style);
         let (cwp, chp) = (cw * k, ch * k);
-        let (pw, ph) = ((cwp * dpr).round() as u32, (chp * dpr).round() as u32);
-        let landscape = theme.tiles.shape == TileShape::Landscape;
+        let whole = theme.tiles.whole_covers();
         let radius = look::tile_radius() * k;
         let grey = theme.tiles.grey_uninstalled;
         let reflect = theme.layouts.carousel_reflect;
@@ -621,10 +618,20 @@ impl CollectionView {
             let p = pose(d, style);
             let x = centre + p.offset * cwp * fan_k;
             let half = p.width * cwp / 2.;
-            let art = |this: &mut Self| this.console_shaped_art(&key, theme.tiles.shape, cw, ch, priority, window).0;
-            let src = if p.opacity > 0. && x + half > 0. && x - half < vw { art(self) } else { self.preload_cover(art) };
-            // The arc's floor shows every cover; the flat row only the near ones.
-            let floor = (reflect && (arc || near <= 3)).then(|| self.carousel_floor(&key, landscape, pw, ph, priority - 30)).flatten();
+            let art = |this: &mut Self| this.console_shaped_art(&key, theme.tiles.shape, cw, ch, priority, window);
+            let pick = if p.opacity > 0. && x + half > 0. && x - half < vw { art(self) } else { self.preload_cover(art) };
+            let src = pick.src;
+            // Fit before turning: the case and its reflection keep the same proportions as the box.
+            let (face_w, face_h) = whole_cover::frame_size(src.as_ref(), cwp, chp, whole);
+            let floor = if reflect && (arc || near <= 3) && src.is_some() {
+                let family = if pick.origin == CoverOrigin::Tall { CoverFamily::Tall } else { theme.tiles.shape.family() };
+                let (pw, ph) = ((face_w * dpr).round().max(1.) as u32, (face_h * dpr).round().max(1.) as u32);
+                self.carousel_floor(&key, family, pw, ph, priority - 30)
+            } else {
+                None
+            };
+            let fitted_case = whole && case && src.is_some();
+            let (face_w, face_h) = if fitted_case { case_size(face_w / face_h, cwp, chp) } else { (face_w, face_h) };
             // The arc marks the focus by its size and its plate.
             let ring = i == index && !pills_focus && !arc;
             let store = case.then(|| self.console_origin(&g).to_uppercase());
@@ -638,11 +645,17 @@ impl CollectionView {
             let pads = if pills_focus { pads } else { pointer::focus_or_activate(pads) };
             let cover = turn(SharedString::from(format!("cr-{tab}-{key}")), div().absolute().on_pads(pads), d, move |el, d| {
                 let p = pose(d, style);
-                let (w, h) = (cwp * p.width, chp * p.scale);
+                let (w, h) = (face_w * p.width, face_h * p.scale);
                 let top = (chp - h) * anchor;
                 let near = (1. - d.abs()).clamp(0., 1.);
                 // The arc squeezes the art of a turned cover rather than crop it.
-                let fit = if arc { ObjectFit::Fill } else { ObjectFit::Cover };
+                let fit = if arc {
+                    ObjectFit::Fill
+                } else if whole {
+                    ObjectFit::Contain
+                } else {
+                    ObjectFit::Cover
+                };
                 // Turned away from the light: the side cover's outer edge darkens.
                 let edge = (arc && d.abs() > 0.01).then(|| {
                     let dark = Hsla { h: 0., s: 0., l: 0., a: ARC_EDGE * d.abs().min(1.) };
@@ -675,7 +688,7 @@ impl CollectionView {
                             .into_any_element(),
                     })
                     .children(categories.as_ref().and_then(|(style, list)| {
-                        crate::collection::category_badges::overlay(*style, list, tile::category_area(cw, k * p.scale, dpr), false)
+                        crate::collection::category_badges::overlay(*style, list, tile::category_area(face_w / k, k * p.scale, dpr), false)
                     }))
                     .children(copies.map(|c| tile::copies_corner_at(c, k * p.scale)))
                     .children(edge)
@@ -685,7 +698,9 @@ impl CollectionView {
                 // store's name on the strip along its top.
                 let face = match store {
                     Some(name) => {
-                        let (strip, frame) = (h * CASE_STRIP, (h * CASE_FRAME).max(1.5));
+                        let strip = h * CASE_STRIP;
+                        let frame = if fitted_case { h * CASE_FRAME } else { (h * CASE_FRAME).max(1.5) };
+                        let side = if fitted_case { face_h * CASE_FRAME * p.width } else { frame };
                         // The strip in the focus colour, the frame below it deeper.
                         let deep = Hsla { l: accent.l * 0.7, ..accent };
                         let label = (w > 70. * k).then(|| {
@@ -707,7 +722,7 @@ impl CollectionView {
                             .relative()
                             .size_full()
                             .pt(px(strip))
-                            .px(px(frame))
+                            .px(px(side))
                             .pb(px(frame))
                             .rounded(px(radius.max(3. * k)))
                             .bg(linear_gradient(180., linear_color_stop(accent, CASE_STRIP), linear_color_stop(deep, CASE_STRIP + 0.08)))
@@ -939,6 +954,16 @@ mod tests {
     use super::*;
     // `gpui_kit::*` above brings gpui's own `test` macro.
     use core::prelude::v1::test;
+
+    #[test]
+    fn whole_art_keeps_its_aspect_inside_an_arc_case() {
+        for aspect in [2. / 3., 1., 1.4, 16. / 9.] {
+            let (w, h) = case_size(aspect, 230., 345.);
+            assert!(w <= 230.001 && h <= 345.001);
+            let inner = (w - 2. * h * CASE_FRAME) / (h * (1. - CASE_STRIP - CASE_FRAME));
+            assert!((inner - aspect).abs() < 0.001);
+        }
+    }
 
     #[test]
     fn only_a_loaded_empty_list_puts_the_focus_on_the_filters() {

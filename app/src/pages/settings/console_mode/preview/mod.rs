@@ -13,7 +13,7 @@ use heronite_data::cover_family::CoverFamily;
 use heronite_data::Library;
 use heronite_images::ImageRef;
 
-use crate::console::look::{ACCENTS, INK};
+use crate::console::look::{self, ACCENTS, INK};
 use crate::images::ArtChains;
 use crate::services::widgets::Covers;
 use crate::theme;
@@ -29,6 +29,7 @@ pub(super) struct Sample {
     title: SharedString,
     cover: Vec<ImageRef>,
     art: Vec<ImageRef>,
+    square: Vec<ImageRef>,
     wide: Vec<ImageRef>,
 }
 
@@ -47,11 +48,10 @@ pub(super) fn samples(lib: &Library, chains: &ArtChains) -> Vec<Sample> {
         if cover.is_empty() {
             continue;
         }
-        let stage = chains.stage(&g.key);
-        let art = if !stage.is_empty() { stage } else { cover.clone() };
-        let own_wide = chains.family_own(CoverFamily::Wide, &g.key);
-        let wide = if !own_wide.is_empty() { own_wide.into_iter().chain(art.iter().cloned()).collect() } else { Vec::new() };
-        out.push(Sample { key: g.key.clone().into(), title: g.title.clone().into(), cover, art, wide });
+        let art = chains.stage(&g.key);
+        let square = chains.family(CoverFamily::Square, &g.key, &g.key);
+        let wide = chains.family(CoverFamily::Wide, &g.key, &g.key);
+        out.push(Sample { key: g.key.clone().into(), title: g.title.clone().into(), cover, art, square, wide });
     }
     out
 }
@@ -140,13 +140,6 @@ fn round_sides<E: Styled>(e: E, top: bool, bottom: bool, r: Pixels) -> E {
     } else {
         e
     }
-}
-
-#[derive(Clone, Copy)]
-enum SampleArt {
-    Cover,
-    Background,
-    WideCover,
 }
 
 pub(super) struct Pic<'a, 'b> {
@@ -340,12 +333,8 @@ impl<'a, 'b> Pic<'a, 'b> {
         (up(w), up(h))
     }
 
-    /// The cover (portrait, square) or background art of game `i`.
-    fn image(&mut self, i: usize, wide: bool, w: f32, h: f32) -> Option<ImageSource> {
-        self.image_with(i, if wide { SampleArt::Background } else { SampleArt::Cover }, w, h)
-    }
-
-    fn image_with(&mut self, i: usize, kind: SampleArt, w: f32, h: f32) -> Option<ImageSource> {
+    /// A shape requests the corresponding cover family. Without one the background fills its box.
+    fn image(&mut self, i: usize, shape: Option<TileShape>, w: f32, h: f32, whole: bool) -> Option<ImageSource> {
         if self.n == 0 {
             return None;
         }
@@ -353,34 +342,32 @@ impl<'a, 'b> Pic<'a, 'b> {
         let scale = self.art.scale;
         let s = &self.art.samples[i % self.n];
         let covers = self.art.covers.as_mut()?;
-        match kind {
-            SampleArt::Cover => covers.get_chain(&s.key, &s.cover, tw, th, scale),
-            SampleArt::Background => covers.get_art(&s.key, &s.art, tw, th, scale),
-            SampleArt::WideCover if !s.wide.is_empty() => covers.get_art(&format!("{}:w", s.key), &s.wide, tw, th, scale),
-            SampleArt::WideCover => covers.get_art(&s.key, &s.art, tw, th, scale),
+        match shape {
+            Some(TileShape::Square) => covers.get_cover(&format!("{}:q", s.key), &s.square, tw, th, scale, whole),
+            Some(TileShape::Landscape) => covers.get_cover(&format!("{}:w", s.key), &s.wide, tw, th, scale, whole),
+            None if !s.art.is_empty() => covers.get_art(&s.key, &s.art, tw, th, scale),
+            _ => covers.get_cover(&s.key, &s.cover, tw, th, scale, whole),
         }
     }
 
-    /// Game `i`'s picture filling a box `w` x `h` with corners `r`.
-    pub fn picture_box(&mut self, i: usize, wide: bool, w: f32, h: f32, r: f32) -> Div {
-        self.picture_part(i, wide, w, h, r, (true, true), false)
+    /// Game `i`'s picture in a box `w` x `h` with corners `r`.
+    pub fn picture_box(&mut self, i: usize, shape: Option<TileShape>, w: f32, h: f32, r: f32) -> Div {
+        let whole = self.t.tiles.whole_covers() && (shape.is_some() || (self.n > 0 && self.art.samples[i % self.n].art.is_empty()));
+        let src = self.image(i, shape, w, h, whole);
+        self.picture_frame(i, src, w, h, r, (true, true), false, look::cover_fit(whole))
     }
 
-    /// Game `i`'s wide cover (falling back to its background) in a `w` x `h`
-    /// box with corners `r`.
-    pub fn wide_cover_box(&mut self, i: usize, w: f32, h: f32, r: f32) -> Div {
-        let src = self.image_with(i, SampleArt::WideCover, w, h);
-        self.picture_frame(i, src, w, h, r, (true, true), false)
-    }
-
-    /// [`Self::picture_box`] rounding only the top and/or the bottom corners
-    /// (a strip joins the other side), in greys when `grey`.
-    pub fn picture_part(&mut self, i: usize, wide: bool, w: f32, h: f32, r: f32, sides: (bool, bool), grey: bool) -> Div {
-        let src = self.image(i, wide, w, h);
-        self.picture_frame(i, src, w, h, r, sides, grey)
-    }
-
-    fn picture_frame(&self, i: usize, src: Option<ImageSource>, w: f32, h: f32, r: f32, sides: (bool, bool), grey: bool) -> Div {
+    fn picture_frame(
+        &self,
+        i: usize,
+        src: Option<ImageSource>,
+        w: f32,
+        h: f32,
+        r: f32,
+        sides: (bool, bool),
+        grey: bool,
+        fit: ObjectFit,
+    ) -> Div {
         let tint = rgb(TINTS[i % TINTS.len()]);
         let tint = if grey {
             let l = 0.3 * tint.r + 0.59 * tint.g + 0.11 * tint.b;
@@ -394,10 +381,10 @@ impl<'a, 'b> Pic<'a, 'b> {
             linear_color_stop(Rgba { a: 1., r: tint.r * 0.45, g: tint.g * 0.45, b: tint.b * 0.45 }, 1.),
         );
         let r = self.u(r);
-        let image = src.map(|s| {
-            round_sides(img(s).grayscale(grey).absolute().inset_0().size_full().object_fit(ObjectFit::Cover), sides.0, sides.1, r)
-        });
-        round_sides(div().flex_none().relative().w(self.u(w)).h(self.u(h)).overflow_hidden().bg(fill), sides.0, sides.1, r).children(image)
+        let image = src.map(|s| round_sides(img(s).object_fit(fit).grayscale(grey).absolute().inset_0().size_full(), sides.0, sides.1, r));
+        let frame = div().flex_none().relative().w(self.u(w)).h(self.u(h)).overflow_hidden();
+        let frame = if image.is_none() { frame.bg(fill) } else { frame.bg(self.panel) };
+        round_sides(frame, sides.0, sides.1, r).children(image)
     }
 
     /// The background: the art the theme asks for, its blur and darkening.
@@ -411,7 +398,8 @@ impl<'a, 'b> Pic<'a, 'b> {
                 if bgd.blur > 0 {
                     self.blurred(0, true, f32::from(bgd.blur))
                 } else {
-                    self.image(0, true, w, h)
+                    // A cover standing in for missing stage art also fills the entire backdrop.
+                    self.image(0, None, w, h, false)
                 }
             }
             BackgroundSource::Cover if self.n > 0 => self.blurred(0, false, 40.),
@@ -472,7 +460,7 @@ impl<'a, 'b> Pic<'a, 'b> {
     /// Game `i`'s art (or cover) blurred by `blur` console px.
     fn blurred(&mut self, i: usize, wide: bool, blur: f32) -> Option<ImageSource> {
         let s = &self.art.samples[i % self.n];
-        let chain = if wide { &s.art } else { &s.cover };
+        let chain = if wide && !s.art.is_empty() { &s.art } else { &s.cover };
         // The cache id carries the blur, so pictures with another blur do not share it.
         let key = format!("{}:{}:{}", s.key, if wide { "a" } else { "c" }, blur as u32);
         // Small: the blur hides the detail and the GPU scales it up.

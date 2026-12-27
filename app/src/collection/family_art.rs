@@ -7,17 +7,12 @@ use super::CollectionView;
 /// A view's picture of a family.
 pub(super) struct FamilyPick {
     pub src: Option<ImageSource>,
+    pub origin: CoverOrigin,
     /// Every picture of the chain failed to load.
     pub failed: bool,
 }
 
 impl CollectionView {
-    /// Where the picture of `family` for `key` comes from (see [`Self::family_art`]).
-    pub(super) fn family_origin(&self, key: &str, cover_key: &str, family: CoverFamily) -> CoverOrigin {
-        let has_stage = family == CoverFamily::Wide && self.art.has_stage(key);
-        art::family_origin(family, self.art.has_family_own(family, cover_key), has_stage)
-    }
-
     /// The picture of `family` for the game `key` at `pw`×`ph` physical px.
     pub(super) fn family_art(
         &mut self,
@@ -40,12 +35,7 @@ impl CollectionView {
         };
         let (variant, suffix) = super::whole_cover::variant(whole);
         let id: SharedString = format!("{id}{suffix}").into();
-        let chain = |art_chains: &crate::images::ArtChains| {
-            let own = art_chains.family_own(family, cover_key);
-            let stage = if family == CoverFamily::Wide { art_chains.stage(key) } else { Vec::new() };
-            let tall = art_chains.cover(cover_key);
-            art::pick_family(family, &own, &stage, &tall).0
-        };
+        let chain = |chains: &crate::images::ArtChains| chains.family(family, key, cover_key);
         let art_chains = &self.art;
         let still = self.images.get_or_request(&id, || chain(art_chains), pw, ph, variant, priority);
         let src = match still {
@@ -55,6 +45,6 @@ impl CollectionView {
         }
         .map(ImageSource::Render);
         let failed = src.is_none() && self.images.is_failed(&id);
-        FamilyPick { src, failed }
+        FamilyPick { src, origin, failed }
     }
 }

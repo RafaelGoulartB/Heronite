@@ -574,7 +574,7 @@
   "Cover fit": "Ajustement des jaquettes",
   "Crop": "Rogner",
   "Whole cover": "Jaquette entière",
-  "Whole cover shows each cover in its own shape, never cut: console box art stays whole.": "Jaquette entière affiche chaque jaquette dans sa propre forme, sans rognage : les boîtes des jeux de console restent entières.",
+  "Whole cover fits without cropping.": "« Jaquette entière » évite le recadrage.",
   "{real} with their own · {other} borrowed": "{real} avec leur propre image · {other} empruntées",
   "Logos": "Logos",
   "Animated": "Animé",
