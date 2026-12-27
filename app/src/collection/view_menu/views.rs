@@ -104,6 +104,7 @@ impl CollectionView {
     pub(in crate::collection) fn apply_view_filters(&mut self, filters: &ViewFilters, cx: &mut Context<Self>) {
         let hidden = self.ui.show_hidden;
         self.ui.apply_view(filters);
+        self.prune_protondb_view();
         let want_hidden = std::mem::replace(&mut self.ui.show_hidden, hidden);
         if self.ui.only.updates {
             self.update_apps = crate::services::downloads(cx).read(cx).update_apps();

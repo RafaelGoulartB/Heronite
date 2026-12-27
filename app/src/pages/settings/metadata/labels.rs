@@ -37,6 +37,7 @@ fn logo(id: &str) -> Option<Logo> {
         "steam" | ids::STEAM_TAGS => Logo::Icon(Icon::BrandSteam),
         "store" => Logo::Icon(Icon::Storefront),
         ids::WEB_IMAGES => Logo::Icon(Icon::Language),
+        ids::PROTONDB => Logo::Icon(Icon::BrandProtonDb),
         ids::GAMEDB => Logo::LizardByte,
         _ => return None,
     })
@@ -258,6 +259,7 @@ pub(crate) fn when_asked(d: &SourceDescriptor) -> Option<String> {
         match d.id.as_str() {
             ids::HOW_LONG_TO_BEAT => tr!("Asks HowLongToBeat about the game you select, then again after a month."),
             ids::STEAM_TAGS => tr!("Asks Steam for the tags of your games now and then."),
+            ids::PROTONDB => tr!("Asks ProtonDB about the game you select, or your whole library when enabled below."),
             _ => return None,
         }
         .into(),

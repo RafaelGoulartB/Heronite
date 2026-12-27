@@ -57,6 +57,7 @@ pub mod organize;
 pub mod overlay_prefs;
 pub mod playtime;
 pub mod prefix_programs;
+pub mod protondb;
 pub mod quick_launch_prefs;
 pub mod ratings;
 pub mod removed_games;

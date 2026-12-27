@@ -64,7 +64,7 @@ fn progress_text(p: &ProgressSnapshot) -> String {
     }
 }
 
-fn bar(fraction: Option<f32>) -> Div {
+pub(super) fn bar(fraction: Option<f32>) -> Div {
     div()
         .w_full()
         .max_w(px(BAR_W))
@@ -73,6 +73,17 @@ fn bar(fraction: Option<f32>) -> Div {
         .overflow_hidden()
         .bg(theme::ink_a(0.08))
         .child(div().h_full().w(relative(fraction.unwrap_or(0.04))).rounded_full().bg(theme::accent()))
+}
+
+pub(super) fn ready_line(text: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(12.5))
+        .text_color(theme::text_muted())
+        .child(icon(Icon::Check, px(14.), theme::readable(Hsla::from(theme::success()))))
+        .child(text)
 }
 
 pub(super) fn block(id: &str, row: &DownloadRow, cx: &mut Context<SettingsPage>) -> Div {
@@ -116,18 +127,7 @@ pub(super) fn block(id: &str, row: &DownloadRow, cx: &mut Context<SettingsPage>)
                 true,
                 cx.listener(move |_, _, _, cx| hub(cx).update(cx, |h, cx| h.remove_source_download(&remove_id, cx))),
             ));
-        col = col
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.5))
-                    .text_color(theme::text_muted())
-                    .child(icon(Icon::Check, px(14.), theme::readable(Hsla::from(theme::success()))))
-                    .child(facts.join(" \u{b7} ")),
-            )
-            .child(buttons);
+        col = col.child(ready_line(facts.join(" \u{b7} "))).child(buttons);
     } else {
         let sid = id.to_string();
         let size = mb(u64::from(row.download.size_mb) * 1_000_000);

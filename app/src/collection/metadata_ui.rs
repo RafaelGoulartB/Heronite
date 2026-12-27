@@ -26,6 +26,7 @@ impl CollectionView {
         cx.observe(&console, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&hub_entity, window, |this, _, ev: &HubEvent, window, cx| match ev {
             HubEvent::DataChanged => this.reload(cx),
+            HubEvent::ProtonDbChanged => this.reload_protondb(cx),
             HubEvent::OpenUpdate => {
                 this.dialog = None;
                 this.dialog_sub = None;

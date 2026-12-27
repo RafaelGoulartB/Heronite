@@ -8,6 +8,7 @@ use crate::age_rating::AgeFilter;
 use crate::library::CollectionGame;
 use crate::models::{CollectionGameMetadata, CompletionStatus, GameInfo};
 use crate::organize::{compare_keyed, Keyed, Organize};
+use crate::protondb::ProtonDbTier;
 use crate::status::{resolve_status_id, status_color, status_label, UNKNOWN_GROUP_ID};
 use crate::text::{facet_key, locale_cmp, split_names, unique_names};
 
@@ -65,13 +66,15 @@ pub enum SortMode {
     Rating,
     #[serde(rename = "criticScore")]
     CriticScore,
+    #[serde(rename = "protonDb")]
+    ProtonDb,
     /// The latest of the last play and the day the game was added.
     #[serde(rename = "recentActivity")]
     RecentActivity,
 }
 
 impl SortMode {
-    pub const ALL: [SortMode; 10] = [
+    pub const ALL: [SortMode; 11] = [
         SortMode::Title,
         SortMode::LastPlayed,
         SortMode::RecentActivity,
@@ -82,6 +85,7 @@ impl SortMode {
         SortMode::ReleaseDate,
         SortMode::Rating,
         SortMode::CriticScore,
+        SortMode::ProtonDb,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -95,6 +99,7 @@ impl SortMode {
             Self::ReleaseDate => "releaseDate",
             Self::Rating => "rating",
             Self::CriticScore => "criticScore",
+            Self::ProtonDb => "protonDb",
             Self::RecentActivity => "recentActivity",
         }
     }
@@ -307,6 +312,15 @@ pub fn matches_name(selected: &[String], value: Option<&str>) -> bool {
         return true;
     }
     value.is_some_and(|v| contains_name(selected, v))
+}
+
+/// Only the explicit "unrated" selection matches a missing tier when filtering.
+pub fn matches_protondb(selected: &[String], tier: Option<ProtonDbTier>) -> bool {
+    selected.is_empty()
+        || selected.iter().any(|s| match tier {
+            Some(t) => ProtonDbTier::parse(s) == Some(t),
+            None => s.trim().eq_ignore_ascii_case("unrated"),
+        })
 }
 
 /// One facet value of a game with its normalised key, interned across games
@@ -640,6 +654,7 @@ pub struct ViewQuery {
     pub age: AgeFilter,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
+    pub protondb: Vec<String>,
 }
 
 /// Whether the game plays without a connection: the library's
@@ -726,6 +741,7 @@ pub fn filter_games_in_order(
                 && matches_facets(g, &query.facets)
                 && matches_name(&query.systems, extras.and_then(|e| e.systems.get(&g.key)).map(String::as_str))
                 && matches_name(&query.emulators, extras.and_then(|e| e.emulators.get(&g.key)).map(String::as_str))
+                && matches_protondb(&query.protondb, organize.protondb(g))
                 && keep(g)
         })
         .filter_map(|g| {
@@ -918,6 +934,35 @@ mod tests {
 
     fn g(app: &str, title: &str, f: impl FnOnce(&mut crate::library::tests_support::Spec)) -> Game {
         game(app, title, f)
+    }
+
+    #[test]
+    fn protondb_filters_by_any_selected_tier_and_sorts_unrated_last_both_ways() {
+        use crate::organize::GameExtras;
+        use crate::protondb::ProtonDbRatings;
+
+        let games = ["1", "2", "3", "4"].map(|id| game(id, id, |s| s.steam_launch = Some(id.into())));
+        let extras = GameExtras {
+            protondb: ProtonDbRatings::from_map([(2, ProtonDbTier::Borked), (3, ProtonDbTier::Native), (4, ProtonDbTier::Gold)].into()),
+            ..Default::default()
+        };
+        let organize = Organize { extras: Some(&extras), ..Default::default() };
+        let run = |descending, selected: &[&str]| {
+            let query = ViewQuery {
+                sort: SortMode::ProtonDb,
+                descending,
+                protondb: selected.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            };
+            filter_games_organized(&games, &query, &|_| true, &organize).iter().map(|g| g.title.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(run(false, &[]), ["3", "4", "2", "1"]);
+        assert_eq!(run(true, &[]), ["2", "4", "3", "1"]);
+        assert_eq!(run(false, &[" GOLD ", "native"]), ["3", "4"]);
+        assert_eq!(run(false, &["borked", "Unrated"]), ["2", "1"]);
+        assert_eq!(run(false, &["unrated"]), ["1"]);
+        assert!(run(false, &["unknown"]).is_empty());
+        assert_eq!(serde_json::to_value(SortMode::ProtonDb).unwrap(), "protonDb");
     }
 
     #[test]

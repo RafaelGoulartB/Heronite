@@ -14,6 +14,7 @@ use heronite_data::categories::UNCATEGORIZED;
 use heronite_data::collection::{
     collect_facet_options, collect_name_options, contains_name, runs_offline, FacetKind, FacetOption, FACET_KINDS,
 };
+use heronite_data::protondb::ProtonDbTier;
 use heronite_data::status::{resolve_status_id, status_label};
 use heronite_data::{InstallFilter, Library};
 use heronite_i18n::tr;
@@ -21,6 +22,7 @@ use heronite_i18n::tr;
 pub(super) use choices::Pick;
 use choices::{Choice, Kind, Row, Section};
 
+use super::data::parse_hex;
 use super::header::{facet_label, Menu};
 use super::view_filters::{category_label, Only};
 use super::CollectionView;
@@ -265,10 +267,25 @@ impl CollectionView {
                 Kind::Emulator => {
                     emulators.iter().map(|o| choice(Pick::Emulator(o.value.clone()), o, contains_name(&ui.emulators, &o.value))).collect()
                 }
-                Kind::Only | Kind::Status | Kind::Group | Kind::Category | Kind::Ext => continue,
+                Kind::Only | Kind::Status | Kind::Group | Kind::Category | Kind::ProtonDb | Kind::Ext => continue,
             };
             choices.sort_by_key(|c| std::cmp::Reverse(c.count));
             out.push(Section { kind, choices });
+        }
+        if self.protondb_library_on() {
+            let choices = super::organize::protondb_counts(lib, &self.organize())
+                .map(|(tier, count)| {
+                    let value = tier.map_or("unrated", ProtonDbTier::as_str);
+                    Choice {
+                        pick: Pick::ProtonDb(value.to_owned()),
+                        label: tier.map_or_else(|| tr!("No ProtonDB rating"), ProtonDbTier::label).into(),
+                        count: Some(count),
+                        on: contains_name(&ui.protondb, value),
+                        color: tier.map(|t| parse_hex(t.color_hex())),
+                    }
+                })
+                .collect();
+            out.push(Section { kind: Kind::ProtonDb, choices });
         }
         let ext = self.ext_choices();
         if !ext.is_empty() {
@@ -380,6 +397,12 @@ impl CollectionView {
         for name in &ui.emulators {
             out.push((Some(Kind::Emulator.label()), token(Pick::Emulator(name.clone()), name.clone(), None)));
         }
+        for value in &ui.protondb {
+            let tier = ProtonDbTier::parse(value);
+            let label = tier.map_or_else(|| tr!("No ProtonDB rating"), ProtonDbTier::label);
+            let color = tier.map(|t| parse_hex(t.color_hex()));
+            out.push((Some(Kind::ProtonDb.label()), token(Pick::ProtonDb(value.clone()), label.into(), color)));
+        }
         out
     }
 
@@ -408,6 +431,11 @@ impl CollectionView {
             }
             Pick::Emulator(name) => {
                 self.ui.toggle_emulator(name);
+                self.save_ui();
+                self.refresh_groups();
+            }
+            Pick::ProtonDb(value) => {
+                self.ui.toggle_protondb(value);
                 self.save_ui();
                 self.refresh_groups();
             }

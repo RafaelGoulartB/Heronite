@@ -183,6 +183,7 @@ impl CollectionView {
     /// `hover` shows or hides the View button's arrow as a pointer would;
     /// `age` sets "Ages up to" (`unrated` also shows the unrated games);
     /// `system` / `emulator` switch that filter of emulated games.
+    /// `protondb:borked` toggles the Borked tier.
     fn debug_toolbar(&mut self, steps: String, cx: &mut Context<Self>) {
         let steps: Vec<String> = steps.split(',').map(str::to_owned).collect();
         cx.spawn(async move |this, cx| {
@@ -230,6 +231,7 @@ impl CollectionView {
                             }
                             Some(("system", value)) => this.apply_pick(&super::view_menu::Pick::System(value.to_owned()), cx),
                             Some(("emulator", value)) => this.apply_pick(&super::view_menu::Pick::Emulator(value.to_owned()), cx),
+                            Some(("protondb", value)) => this.apply_pick(&super::view_menu::Pick::ProtonDb(value.to_owned()), cx),
                             Some(("toolbar", value @ ("on" | "off"))) => {
                                 this.set_look(|a| a.quick_toolbar_controls = value == "on", cx);
                             }

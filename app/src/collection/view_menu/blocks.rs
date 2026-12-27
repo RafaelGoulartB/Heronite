@@ -230,8 +230,10 @@ impl CollectionView {
 
     fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Div {
         let pills = self.filter_by_kinds();
-        let kinds =
-            Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !pills.contains(k));
+        let kinds = Kind::ALL
+            .into_iter()
+            .filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !pills.contains(k))
+            .filter(|k| *k != Kind::ProtonDb || self.protondb_library_on());
         let mut list = div().flex().flex_col().gap(px(2.));
         for (i, kind) in kinds.enumerate() {
             list = list.child(

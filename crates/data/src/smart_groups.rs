@@ -38,6 +38,7 @@ pub enum Field {
     System,
     /// The emulator an emulated game is played with ([`crate::organize::GameExtras::emulators`]).
     Emulator,
+    ProtonDb,
     Facet(FacetKind),
     Playtime,
     LastPlayed,
@@ -95,6 +96,7 @@ impl Field {
             Field::ReleaseYear,
             Field::Rating,
             Field::CriticScore,
+            Field::ProtonDb,
             Field::AgeRating,
             Field::InstallSize,
             Field::System,
@@ -117,6 +119,7 @@ impl Field {
             Field::FamilyShared => "familyShared",
             Field::System => "system",
             Field::Emulator => "emulator",
+            Field::ProtonDb => "protonDb",
             Field::FirstPlayed => "firstPlayed",
             Field::TimesPlayed => "timesPlayed",
             Field::SessionLength => "sessionLength",
@@ -152,7 +155,7 @@ impl Field {
             | Field::HasNotes
             | Field::AlsoOnSteam
             | Field::FamilyShared => ValueKind::Flag,
-            Field::Status | Field::Category | Field::System | Field::Emulator | Field::Facet(_) => ValueKind::Names,
+            Field::Status | Field::Category | Field::System | Field::Emulator | Field::ProtonDb | Field::Facet(_) => ValueKind::Names,
             _ => ValueKind::Number,
         }
     }
@@ -287,6 +290,7 @@ fn names_match(field: Field, names: &[String], g: &CollectionGame, facts: &Facts
             let Some(system) = facts.organize.extras.and_then(|e| e.systems.get(&g.key)).map(|s| facet_key(s)) else { return false };
             names.iter().any(|n| facet_key(n) == system)
         }
+        Field::ProtonDb => !names.is_empty() && crate::collection::matches_protondb(names, facts.organize.protondb(g)),
         Field::Emulator => {
             let Some(emulator) = facts.organize.extras.and_then(|e| e.emulators.get(&g.key)).map(|s| facet_key(s)) else { return false };
             names.iter().any(|n| facet_key(n) == emulator)
@@ -443,7 +447,7 @@ impl Rule {
         if !v.categories.is_empty() {
             all.push(Cond::new(Field::Category, Op::In(v.categories.iter().cloned().collect())));
         }
-        for (field, names) in [(Field::System, &v.systems), (Field::Emulator, &v.emulators)] {
+        for (field, names) in [(Field::System, &v.systems), (Field::Emulator, &v.emulators), (Field::ProtonDb, &v.protondb)] {
             if !names.is_empty() {
                 all.push(Cond::new(field, Op::In(names.clone())));
             }
@@ -770,6 +774,31 @@ mod tests {
             updates: None,
             today: today(),
         }
+    }
+
+    #[test]
+    fn protondb_rules_include_unrated_only_when_selected_and_empty_lists_match_nothing() {
+        use crate::protondb::{ProtonDbRatings, ProtonDbTier};
+
+        let rated = game("a", "Rated", |s| s.steam_launch = Some("42".into()));
+        let unrated = game("b", "Unrated", |_| {});
+        let extras = GameExtras { protondb: ProtonDbRatings::from_map([(42, ProtonDbTier::Gold)].into()), ..Default::default() };
+        let ratings = HashMap::new();
+        let facts = with(&extras, &ratings, &[]);
+        let empty = cond(Field::ProtonDb, Op::In(vec![]));
+        assert!(!empty.matches(&rated, &facts));
+        assert!(!empty.matches(&unrated, &facts));
+        let missing = cond(Field::ProtonDb, Op::In(vec!["unrated".into()]));
+        assert!(missing.matches(&unrated, &facts));
+        assert!(!missing.matches(&rated, &facts));
+        let view = ViewFilters { protondb: vec!["gold".into(), "native".into()], ..Default::default() };
+        let rule = Rule::from_view(&view);
+        assert_eq!(rule, Rule::All(vec![cond(Field::ProtonDb, Op::In(view.protondb))]));
+        assert_eq!(rule.to_value()["all"][0]["field"], "protonDb");
+        assert_eq!(Rule::from_value(&rule.to_value()), rule);
+        assert!(rule.matches(&rated, &facts));
+        assert!(!rule.matches(&unrated, &facts));
+        assert!(!Rule::from_view(&ViewFilters::default()).uses(Field::ProtonDb));
     }
 
     #[test]

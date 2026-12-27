@@ -373,6 +373,9 @@ impl DataPaths {
     pub fn steam_tags(&self) -> PathBuf {
         self.j("store_cache/steam_tags.json")
     }
+    pub fn protondb(&self) -> PathBuf {
+        self.j("store_cache/protondb.json")
+    }
     pub fn wiki_game_info(&self) -> PathBuf {
         self.j("store_cache/wikigameinfo.json")
     }

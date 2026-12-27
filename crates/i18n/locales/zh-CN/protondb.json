@@ -1,0 +1,18 @@
+{
+  "Asks ProtonDB about the game you select, or your whole library when enabled below.": "在 ProtonDB 上查询你选中的游戏。启用下方选项后，会查询整个游戏库中的所有游戏。",
+  "Checking your library…": "正在检查你的游戏库…",
+  "Could not reach ProtonDB. Remaining games will be fetched later.": "无法连接到 ProtonDB。稍后将获取其余游戏的评级。",
+  "Download ratings for the whole library": "下载整个游戏库的评级",
+  "Downloading ratings… {done} of {total}": "正在下载评级… 已完成 {done} 项，共 {total} 项",
+  "Group by ProtonDB": "按 ProtonDB 评级分组",
+  "Lets you filter, sort, group and build smart categories by ProtonDB rating. Ratings are fetched gradually in the background and cached for a week.": "你可以根据 ProtonDB 评级筛选游戏、排序、分组和创建智能分类。评级会在后台逐步下载，并缓存一周。",
+  "No ProtonDB rating": "无 ProtonDB 评级",
+  "No rating": "无评级",
+  "Pending": "待查询",
+  "ProtonDB": "ProtonDB",
+  "ProtonDB was busy. Remaining games will be fetched later.": "ProtonDB 繁忙。稍后将获取其余游戏的评级。",
+  "Sort by ProtonDB": "按 ProtonDB 评级排序",
+  "{n} game rated": "{n} 款游戏有评级",
+  "{n} games rated": "{n} 款游戏有评级",
+  "{rated} rated · {checked} checked": "{rated} 款有评级 · 已检查 {checked} 款"
+}
