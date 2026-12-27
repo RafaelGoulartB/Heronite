@@ -248,14 +248,24 @@ pub enum SortValue {
     Text(String),
 }
 
+/// Played timestamps can have different UTC offsets, or just a calendar date.
+pub(crate) fn played_time(raw: &str) -> Option<SortValue> {
+    if let Ok(t) = DateTime::parse_from_rfc3339(raw.trim()) {
+        return Some(SortValue::Num(t.timestamp_millis()));
+    }
+    let (y, m, d) = parse_calendar_date(raw)?;
+    let day = NaiveDate::from_ymd_opt(y, m, d)?;
+    Some(SortValue::Num(day.and_time(NaiveTime::MIN).and_utc().timestamp_millis()))
+}
+
 /// The value `sort` orders `g` by (bigger and newer first); `None` when the
 /// game has none (never played, no rating...). Not used for the title.
 pub fn sort_value(g: &CollectionGame, sort: SortMode, o: &Organize) -> Option<SortValue> {
     use SortValue::{Num, Text};
     match sort {
         SortMode::Title => None,
-        SortMode::Playtime => Some(Num(g.playtime_minutes as i64)),
-        SortMode::LastPlayed => g.last_played.clone().filter(|s| !s.is_empty()).map(Text),
+        SortMode::Playtime => (g.playtime_minutes > 0).then_some(Num(g.playtime_minutes as i64)),
+        SortMode::LastPlayed => g.last_played.as_deref().and_then(played_time),
         SortMode::DateAdded => o.added(g).map(|d| Text(d.to_owned())),
         SortMode::TimesPlayed => Some(times_played(g)).filter(|n| *n > 0).map(|n| Num(n as i64)),
         SortMode::InstallSize => o.size(g).filter(|_| g.installed).map(|b| Num(b as i64)),

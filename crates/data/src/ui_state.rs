@@ -12,6 +12,7 @@ use crate::console_theme::{AutoConsole, ConfirmButton, ConsoleButton, Controller
 use crate::json_store;
 use crate::organize::GroupBy;
 use crate::paths::AppPaths;
+use crate::table::{Column, ListColumns};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiState {
@@ -20,6 +21,8 @@ pub struct UiState {
     /// Facet kinds of `facetFilters` this version does not know, kept as read.
     pub unknown_facets: Map<String, Value>,
     pub sort: SortMode,
+    /// An order picked in a List column with no equivalent in the Sort menu.
+    pub column_sort: Option<Column>,
     pub sort_descending: bool,
     pub only: OnlyFilters,
     pub age: AgeFilter,
@@ -64,6 +67,7 @@ pub struct UiState {
     /// the actions' (`add-game`, `add-folder`, `console`, `palette`).
     pub pinned_tabs: Vec<String>,
     pub grid_view: bool,
+    pub list_columns: ListColumns,
     /// Smallest cover width of the grid, in logical px ([`GRID_COVER_W`]).
     pub grid_cover_w: f32,
     pub grid_label: GridLabel,
@@ -407,6 +411,7 @@ impl Default for UiState {
             facet_filters: FacetFilters::default(),
             unknown_facets: Map::new(),
             sort: SortMode::Title,
+            column_sort: None,
             sort_descending: false,
             only: OnlyFilters::default(),
             age: AgeFilter::default(),
@@ -432,6 +437,7 @@ impl Default for UiState {
             palette_recent: Vec::new(),
             pinned_tabs: Vec::new(),
             grid_view: true,
+            list_columns: ListColumns::default(),
             grid_cover_w: GRID_COVER_W.2,
             grid_label: GridLabel::default(),
             grid_open_on_select: true,
@@ -503,6 +509,9 @@ impl UiState {
         }
         // The grid until the user picks the Focus view.
         state.grid_view = value.get("gridView").and_then(Value::as_bool).unwrap_or(true);
+        if let Some(columns) = value.get("listColumns") {
+            state.list_columns = ListColumns::from_value(columns);
+        }
         if let Some(w) = value.get("gridCoverWidth").and_then(Value::as_f64).filter(|w| w.is_finite()) {
             state.grid_cover_w = (w as f32).clamp(GRID_COVER_W.0, GRID_COVER_W.1);
         }
@@ -560,6 +569,7 @@ impl UiState {
             "consoleMode": self.console_mode,
             "paletteRecent": self.palette_recent,
             "gridView": self.grid_view,
+            "listColumns": self.list_columns,
             "gridCoverWidth": self.grid_cover_w,
             "gridLabel": self.grid_label.as_str(),
             "gridOpenOnSelect": self.grid_open_on_select,
@@ -683,7 +693,7 @@ impl UiState {
             let obj = doc.as_object_mut().expect("object");
             // Not written when no group is picked (see `ViewFilters::to_value`):
             // the groups picked before would come back on the next start.
-            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, PROTONDB_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY] {
+            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, PROTONDB_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY, COLUMN_SORT_KEY] {
                 if !known.contains_key(key) {
                     obj.remove(key);
                 }
@@ -882,6 +892,53 @@ impl UiState {
         changed
     }
 
+    /// A public sort id, if one exists. Custom fields and extension names
+    /// stay private when a theme or another extension reads the desktop view.
+    pub fn builtin_sort(&self) -> Option<SortMode> {
+        (self.ext_sort.is_none() && self.column_sort.is_none()).then_some(self.sort)
+    }
+
+    /// Shared by the Sort menu, header, palette and desktop integrations.
+    pub fn set_sort(&mut self, sort: SortMode) {
+        self.set_ext_sort(None);
+        self.column_sort = None;
+        self.sort = sort;
+    }
+
+    /// A header click starts a new order in its natural direction or reverses it.
+    pub fn sort_by_column(&mut self, field: Column) {
+        if !field.sortable() {
+            return;
+        }
+        let same = self.ext_sort.is_none()
+            && match field.sort_mode() {
+                Some(mode) => self.column_sort.is_none() && self.sort == mode,
+                None => self.column_sort.as_ref() == Some(&field),
+            };
+        self.sort_descending = same && !self.sort_descending;
+        self.set_sort(field.sort_mode().unwrap_or(SortMode::Title));
+        if field.sort_mode().is_none() {
+            self.column_sort = Some(field);
+        }
+    }
+
+    pub fn forget_column(&mut self, id: &str) -> bool {
+        let field = Column::Custom(id.to_owned());
+        let before = self.list_columns.0.len();
+        self.list_columns.0.retain(|c| c.field != field);
+        let mut changed = self.list_columns.0.len() != before;
+        if self.list_columns.0.is_empty() {
+            self.list_columns = ListColumns::default();
+        }
+        for sort in std::iter::once(&mut self.column_sort).chain(self.saved_views.iter_mut().map(|v| &mut v.filters.column_sort)) {
+            if sort.as_ref() == Some(&field) {
+                *sort = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Sets the extension's sort order `id` (`None`: the built-in sort,
     /// [`Self::sort`]). "As listed" keeps the one it takes the place of
     /// ([`Self::sort_as_listed`]); another forgets it.
@@ -951,6 +1008,7 @@ impl UiState {
         ViewFilters {
             install_filter: self.install_filter,
             sort: self.sort,
+            column_sort: self.column_sort.clone(),
             sort_descending: self.sort_descending,
             only: self.only,
             age: self.age,
@@ -974,6 +1032,7 @@ impl UiState {
     pub fn apply_view(&mut self, view: &ViewFilters) {
         self.install_filter = view.install_filter;
         self.sort = view.sort;
+        self.column_sort = view.column_sort.clone();
         self.sort_descending = view.sort_descending;
         self.only = view.only;
         self.age = view.age;
@@ -1000,6 +1059,7 @@ impl UiState {
     pub fn shows_view(&self, view: &ViewFilters) -> bool {
         self.install_filter == view.install_filter
             && self.sort == view.sort
+            && self.column_sort == view.column_sort
             && self.sort_descending == view.sort_descending
             && self.only == view.only
             && self.age == view.age
@@ -1058,6 +1118,8 @@ impl UiState {
 pub struct ViewFilters {
     pub install_filter: InstallFilter,
     pub sort: SortMode,
+    /// An order picked in a List column with no equivalent in the Sort menu.
+    pub column_sort: Option<Column>,
     pub sort_descending: bool,
     pub only: OnlyFilters,
     pub age: AgeFilter,
@@ -1104,6 +1166,7 @@ impl ViewFilters {
             }
         }
         let flag = |key: &str| value.get(key).and_then(Value::as_bool).unwrap_or(false);
+        v.column_sort = value.get(COLUMN_SORT_KEY).and_then(Column::extra_sort);
         v.sort_descending = flag("sortDescending");
         v.only = OnlyFilters { favourites: flag("onlyFavourites"), updates: flag("onlyUpdates"), offline: flag("onlyOffline") };
         v.age =
@@ -1184,6 +1247,9 @@ impl ViewFilters {
         if !self.ext_filters.is_empty() {
             doc[EXT_FILTERS_KEY] = json!(self.ext_filters);
         }
+        if let Some(column) = &self.column_sort {
+            doc[COLUMN_SORT_KEY] = json!(column);
+        }
         if let Some(sort) = &self.ext_sort {
             doc[EXT_SORT_KEY] = json!(sort);
         }
@@ -1196,6 +1262,7 @@ const SYSTEMS_KEY: &str = "systems";
 const EMULATORS_KEY: &str = "emulators";
 const PROTONDB_KEY: &str = "protonDb";
 const EXT_FILTERS_KEY: &str = "extFilters";
+const COLUMN_SORT_KEY: &str = "columnSort";
 const EXT_SORT_KEY: &str = "extSort";
 const EXT_SORT_BEFORE_LISTED_KEY: &str = "extSortBeforeListed";
 /// [`UiState::ext_sort`] of "As listed": the order of the list of the one
@@ -1255,11 +1322,12 @@ pub struct SavedView {
     pub extra: Map<String, Value>,
 }
 
-const VIEW_KEYS: [&str; 21] = [
+const VIEW_KEYS: [&str; 22] = [
     "name",
     "installFilter",
     "facetFilters",
     "sort",
+    COLUMN_SORT_KEY,
     "sortDescending",
     "onlyFavourites",
     "onlyUpdates",

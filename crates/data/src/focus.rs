@@ -144,6 +144,29 @@ fn extra_about<'a>(extra: Option<&'a Value>, key: &str) -> Option<&'a str> {
     extra?.get("about")?.get(key)?.as_str()
 }
 
+/// The table can check the same sources as Focus without building all of
+/// Details (or parsing rich text) for each game in a missing-description sort.
+pub(crate) fn description_source<'a>(
+    game: &'a GameInfo,
+    metadata: Option<&'a CollectionGameMetadata>,
+    steam: Option<&'a SteamDetails>,
+) -> Option<&'a str> {
+    let extra = game.extra.as_ref();
+    non_empty(metadata.and_then(|m| m.description.as_deref()))
+        .or_else(|| non_empty(extra_about(extra, "shortDescription")))
+        .or_else(|| non_empty(extra_about(extra, "description")))
+        .or_else(|| non_empty(steam.map(|s| s.short_description.as_str())))
+        .or_else(|| non_empty(game.description.as_deref()))
+}
+
+pub(crate) fn itch_collections(game: &GameInfo) -> Vec<String> {
+    if game.runner != "itch" {
+        return Vec::new();
+    }
+    let names = game.extra.as_ref().and_then(|e| e.get("itchCollections")).and_then(Value::as_array);
+    crate::text::unique_names(names.into_iter().flatten().filter_map(Value::as_str))
+}
+
 impl Details {
     /// Computes the Focus values from the sources that are always available
     /// (`steam` and `wiki` default to none).
@@ -156,11 +179,7 @@ impl Details {
     ) -> Details {
         let extra = game.extra.as_ref();
 
-        let description_source = non_empty(metadata.and_then(|m| m.description.as_deref()))
-            .or_else(|| non_empty(extra_about(extra, "shortDescription")))
-            .or_else(|| non_empty(extra_about(extra, "description")))
-            .or_else(|| non_empty(steam.map(|s| s.short_description.as_str())))
-            .or_else(|| non_empty(game.description.as_deref()));
+        let description_source = description_source(game, metadata, steam);
 
         let metadata_description = metadata.and_then(|m| m.description.as_deref()).unwrap_or("");
         let uses_steam_html = metadata.map(|m| m.field_sources.get("description").map(String::as_str) == Some("steam")).unwrap_or(false)
@@ -234,13 +253,7 @@ impl Details {
             .map(str::to_owned);
         let install_path = effective_install_path(game, meta).map(str::to_owned);
         let install_size = non_empty(game.install.install_size.as_deref()).filter(|s| *s != "0").map(str::to_owned);
-        let itch_collections = if game.runner == "itch" {
-            extra_strings(extra, "itchCollections")
-                .map(|values| crate::text::unique_names(values.iter().map(String::as_str)))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let itch_collections = itch_collections(game);
 
         Details {
             release_date,
