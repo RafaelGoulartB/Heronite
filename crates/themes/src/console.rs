@@ -618,17 +618,15 @@ pub fn parse_index(bytes: &[u8]) -> Result<ConsoleIndex, IndexError> {
     }
     let name = top.get("name").and_then(Value::as_str).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let items = top.get("themes").and_then(Value::as_array).ok_or_else(|| IndexError::Invalid("themes is missing".into()))?;
-    if items.len() > MAX_ENTRIES {
-        return Err(IndexError::Invalid(format!("more than {MAX_ENTRIES} themes")));
+    let entries = heronite_package::releases::Catalog {
+        primary: items,
+        releases: top.get("releases"),
+        limit: MAX_ENTRIES,
+        contract: ("format", console_theme::FORMAT),
     }
-    let mut entries: Vec<ConsoleIndexEntry> = Vec::with_capacity(items.len());
-    for item in items {
-        let entry = entry_of(item)?;
-        if entries.iter().any(|e| e.id == entry.id) {
-            return Err(IndexError::Invalid(format!("console theme {} is listed twice", entry.id)));
-        }
-        entries.push(entry);
-    }
+    .select(|row, _| entry_of(row), |e| (&e.id, &e.version, e.supported()), None)
+    .map_err(IndexError::Invalid)?
+    .entries;
     Ok(ConsoleIndex { name, entries })
 }
 
@@ -810,7 +808,8 @@ impl ConsoleLists {
         let file = &entry.preview;
         if let ListLocation::File(index) = ListLocation::of(&self.list) {
             let root = list_root(&index)?;
-            let real = inside(&root, &format!("{}/{PREVIEW}", entry.id))?
+            let real = inside(&root, &format!("releases/{}/{}/{PREVIEW}", entry.id, entry.version))?
+                .or(inside(&root, &format!("{}/{PREVIEW}", entry.id))?)
                 .ok_or_else(|| ThemeError::MissingFile(format!("{}/{PREVIEW}", entry.id)))?;
             read_checked(&real, file, PREVIEW)?;
             return Ok(real);
@@ -841,7 +840,7 @@ pub fn updates(copy: &ConsoleListCopy, installed: &[InstalledConsoleTheme]) -> V
         .filter_map(|t| {
             let entry = index.get(&t.id)?;
             let have = semver::Version::parse(&t.version).ok()?;
-            (entry.version > have && entry.supported()).then(|| ConsoleThemeUpdate {
+            (entry.version.cmp_precedence(&have).is_gt() && entry.supported()).then(|| ConsoleThemeUpdate {
                 id: t.id.clone(),
                 installed: t.version.clone(),
                 offered: entry.version.clone(),
@@ -872,6 +871,21 @@ mod tests {
             std::fs::write(path, bytes).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn console_releases_use_the_theme_format() {
+        let mut first: Value = serde_json::from_str(&manifest("")).unwrap();
+        first["preview"] = serde_json::json!({"url":"https://example.org/p.webp","sha256":"a".repeat(64),"size":50});
+        first["package"] = serde_json::json!({"url":"https://example.org/t.zip","sha256":"b".repeat(64),"size":500});
+        let mut next = first.clone();
+        next["version"] = serde_json::json!("1.1.0");
+        let value = serde_json::json!({
+            "type": INDEX_TYPE, "index": 1, "themes": [first],
+            "releases": [next, {"id":"night-shelf", "version":"2.0.0", "format":console_theme::FORMAT+1}]
+        });
+        let index = parse_index(&serde_json::to_vec(&value).unwrap()).unwrap();
+        assert_eq!(index.entries, [entry_of(&next).unwrap()]);
     }
 
     #[test]

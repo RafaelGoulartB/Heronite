@@ -102,9 +102,10 @@ impl ListsState {
     }
 
     /// The list known by `key` and its entry `id`, as last read.
-    pub fn entry(&self, key: &str, id: &str) -> Option<(ListLocation, IndexEntry)> {
+    fn entry(&self, key: &str, id: &str, revoked: &[RevokedEntry]) -> Option<(ListLocation, IndexEntry)> {
         let copy = self.copies.iter().find(|c| c.key == key)?;
-        Some((ListLocation::of(key), copy.index.as_ref()?.get(id)?.clone()))
+        let index = copy.index.as_ref()?;
+        Some((ListLocation::of(key), index.offered(index.get(id)?, revoked)?.clone()))
     }
 
     /// The same validated indexes supply startup revocations and update
@@ -201,6 +202,11 @@ impl ExtensionsService {
         &self.lists
     }
 
+    /// Includes withdrawals retained when a list could not be refreshed.
+    pub fn revocations(&self) -> &[RevokedEntry] {
+        &self.revoked
+    }
+
     /// Newer versions the lists offer, as last read.
     pub fn updates(&self) -> &[Available] {
         &self.lists.available
@@ -237,7 +243,7 @@ impl ExtensionsService {
                         .collect();
                     let revoked = merge_revoked(&before, &copies);
                     let installed = installed_versions(&manager, &own_key, &[]);
-                    let available = lists::updates(&copies, &installed);
+                    let available = lists::updates_with_revocations(&copies, &installed, &revoked);
                     (copies, revoked, available)
                 })
                 .await;
@@ -319,7 +325,9 @@ impl ExtensionsService {
     /// Downloads the entry `id` of the list `key` (every file checked against the list) and describes it for the install prompt.
     pub fn download_entry(&mut self, key: &str, id: &str, cx: &mut Context<Self>) -> Task<Result<Inspected, String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
-        let Some((location, entry)) = self.lists.entry(key, id) else { return Task::ready(Err(format!("{id} is not in the list {key}"))) };
+        let Some((location, entry)) = self.lists.entry(key, id, &self.revoked) else {
+            return Task::ready(Err(format!("{id} is not in the list {key}")));
+        };
         let (origin, from) = origin_of_list(&location, &self.lists.own_key());
         cx.background_spawn(async move {
             let pkg = lists::download(&UreqListFetcher::default(), &location, &entry).map_err(|e| e.to_string())?;
@@ -389,7 +397,9 @@ impl ExtensionsService {
                 let revoked = self.revoked.clone();
                 cx.spawn(async move |this, cx| {
                     let available = cx
-                        .background_spawn(async move { lists::updates(&copies, &installed_versions(&manager, &own_key, &revoked)) })
+                        .background_spawn(async move {
+                            lists::updates_with_revocations(&copies, &installed_versions(&manager, &own_key, &revoked), &revoked)
+                        })
                         .await;
                     this.update(cx, |s, cx| {
                         s.lists.available = available;

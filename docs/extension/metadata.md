@@ -414,6 +414,9 @@ gallery of the lists.
 
 ## Sharing
 
+[Publish compatible releases](catalog-releases.md) to keep earlier versions
+installable when a new release needs a newer Heronite.
+
 - **A file**: zip the folder. Users install the zip (or the folder's
   `source.toml`) with **Install from a file…**.
 - **The Heronite list**: keep the source in your own repository and open a

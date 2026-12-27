@@ -72,6 +72,8 @@ impl IndexEntry {
 pub struct Index {
     pub name: Option<String>,
     pub entries: Vec<IndexEntry>,
+    /// Other usable releases in this list, for revocations across lists.
+    pub alternatives: Vec<IndexEntry>,
     pub revoked: Vec<RevokedEntry>,
     pub warnings: Vec<String>,
 }
@@ -79,6 +81,19 @@ pub struct Index {
 impl Index {
     pub fn get(&self, id: &str) -> Option<&IndexEntry> {
         self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// Recheck the winner against all active lists, including withdrawals
+    /// retained while a list is offline. Fall back within this origin only.
+    pub fn offered<'a>(&'a self, entry: &'a IndexEntry, revoked: &[RevokedEntry]) -> Option<&'a IndexEntry> {
+        let allowed = |e: &IndexEntry| {
+            let version = e.version.to_string();
+            self.revocation(&e.id, &version).is_none() && heronite_package::revocation::revoked(revoked, &e.id, &version).is_none()
+        };
+        if allowed(entry) {
+            return Some(entry);
+        }
+        self.alternatives.iter().filter(|e| e.id == entry.id && allowed(e)).max_by(|a, b| a.version.cmp_precedence(&b.version))
     }
 
     /// The entry of `revoked` that revokes `version` of `id`.
@@ -99,6 +114,7 @@ struct RawIndex {
     revoked: Vec<serde_json::Value>,
     #[serde(default)]
     extensions: Vec<serde_json::Value>,
+    releases: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -147,9 +163,6 @@ pub fn parse(text: &str) -> Result<Index, ExtError> {
     if raw.version.is_some_and(|v| v != 1) {
         return Err(invalid("a list version this build does not read"));
     }
-    if raw.extensions.len() > MAX_ENTRIES {
-        return Err(invalid(format!("more than {MAX_ENTRIES} entries")));
-    }
     let name = raw.name.map(|n| heronite_package::id::one_line(n.trim())).filter(|n| !n.is_empty() && n.chars().count() <= 60);
     let mut warnings = Vec::new();
     let mut revoked = Vec::new();
@@ -159,16 +172,22 @@ pub fn parse(text: &str) -> Result<Index, ExtError> {
             _ => warnings.push(format!("revoked entry {} is not an id with versions", i + 1)),
         }
     }
-    let mut entries: Vec<IndexEntry> = Vec::new();
-    for (i, value) in raw.extensions.into_iter().enumerate() {
-        let at = value.get("id").and_then(|v| v.as_str()).map_or_else(|| format!("entry {}", i + 1), heronite_package::id::one_line);
-        match entry(value) {
-            Ok(e) if entries.iter().any(|x| x.id == e.id) => warnings.push(format!("{at}: given twice (the first is kept)")),
-            Ok(e) => entries.push(e),
-            Err(e) => warnings.push(format!("{at}: {e}")),
-        }
+    let heronite_package::releases::Selection { entries, alternatives } = heronite_package::releases::Catalog {
+        primary: &raw.extensions,
+        releases: raw.releases.as_ref(),
+        limit: MAX_ENTRIES,
+        contract: ("api", API_VERSION),
     }
-    Ok(Index { name, entries, revoked, warnings })
+    .select(
+        |row, _| entry(row),
+        |e| {
+            let allowed = e.runs_here() && heronite_package::revocation::revoked(&revoked, &e.id, &e.version.to_string()).is_none();
+            (&e.id, &e.version, allowed)
+        },
+        Some(&mut warnings),
+    )
+    .map_err(invalid)?;
+    Ok(Index { name, entries, alternatives, revoked, warnings })
 }
 
 fn located(at: &str, file: IndexFile, max: u64) -> Result<IndexFile, String> {
@@ -186,8 +205,8 @@ fn located(at: &str, file: IndexFile, max: u64) -> Result<IndexFile, String> {
     Ok(IndexFile { url, sha256, size: file.size })
 }
 
-fn entry(value: serde_json::Value) -> Result<IndexEntry, String> {
-    let raw: RawEntry = serde_json::from_value(value).map_err(|e| e.to_string())?;
+fn entry(value: &serde_json::Value) -> Result<IndexEntry, String> {
+    let raw = RawEntry::deserialize(value).map_err(|e| e.to_string())?;
     let id = raw.id.trim().to_owned();
     if !valid_id(&id) {
         return Err("the id must be 2 to 40 lowercase letters, digits and single dashes".into());

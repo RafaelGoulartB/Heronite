@@ -68,7 +68,7 @@ pub struct ThemeSnapshot {
     pub installed: Vec<InstalledTheme>,
     /// Every list in use, the app's own first.
     pub copies: Vec<ThemeListCopy>,
-    /// Every entry of every list, in the lists' order.
+    /// The lists' entries, preferring the installed theme's own source.
     pub offers: Vec<ThemeOffer>,
     /// The installed themes their list offers in a newer version.
     pub updates: Vec<ThemeUpdate>,
@@ -185,19 +185,28 @@ fn checkout_index() -> Option<PathBuf> {
     None
 }
 
-/// Every entry of `copies` with what it is to `installed`.
+/// Keep the gallery and update checks on the same list when two sources
+/// offer the same id. A missing source cannot transfer an install.
 fn offers_of(copies: &[ThemeListCopy], installed: &[InstalledTheme]) -> Vec<ThemeOffer> {
     let mut out = Vec::new();
     for copy in copies {
         let Some(index) = &copy.index else { continue };
         for entry in &index.entries {
-            let state = if !entry.supported() {
+            let current = installed.iter().find(|t| t.id == entry.id);
+            let state = if let Some(origin) = current.and_then(InstalledTheme::list).filter(|&url| url != copy.url) {
+                if copies.iter().any(|c| c.url == origin && c.index.as_ref().is_some_and(|i| i.get(&entry.id).is_some())) {
+                    continue;
+                }
+                // The original list or its entry is gone. Still show the
+                // theme, without offering to update it from another list.
+                ThemeOfferState::Installed
+            } else if !entry.supported() {
                 ThemeOfferState::Unsupported
             } else {
-                match installed.iter().find(|t| t.id == entry.id) {
+                match current {
                     None => ThemeOfferState::New,
                     Some(t) => match semver::Version::parse(&t.version) {
-                        Ok(have) if have < entry.version => ThemeOfferState::Update(t.version.clone()),
+                        Ok(have) if entry.version.cmp_precedence(&have).is_gt() => ThemeOfferState::Update(t.version.clone()),
                         Ok(_) => ThemeOfferState::Installed,
                         // Damaged or unversioned: offering it again repairs it.
                         Err(_) => ThemeOfferState::Update(t.version.clone()),
@@ -901,7 +910,30 @@ mod tests {
     use heronite_themes::lists::ListLocation;
     use heronite_themes::HERONITE_THEMES_LIST;
 
-    use super::own_list;
+    use super::{offers_of, own_list, InstalledTheme, ThemeListCopy, ThemeOfferState};
+
+    #[test]
+    fn gallery_updates_stay_with_the_installed_list() {
+        let mut index = heronite_themes::index::parse(include_bytes!("../../../crates/themes/tests/fixtures/showcase/index.json")).unwrap();
+        index.entries.truncate(1);
+        let theme = InstalledTheme {
+            id: index.entries[0].id.clone(),
+            name: index.entries[0].name.clone(),
+            version: "0.1.0".to_owned(),
+            dir: PathBuf::new(),
+            record: Some(heronite_themes::store::ThemeInstallRecord { list: Some("second".into()), ..Default::default() }),
+            error: None,
+        };
+        let first = ThemeListCopy { url: "first".into(), builtin: true, index: Some(index.clone()), error: None, read_at: None };
+        let second = ThemeListCopy { url: "second".into(), builtin: false, index: Some(index), error: None, read_at: None };
+        let other_only = offers_of(std::slice::from_ref(&first), std::slice::from_ref(&theme));
+        assert_eq!(other_only.len(), 1);
+        assert_eq!(other_only[0].state, ThemeOfferState::Installed);
+        let offers = offers_of(&[first, second], &[theme]);
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].list, "second");
+        assert_eq!(offers[0].state, ThemeOfferState::Update("0.1.0".into()));
+    }
 
     #[test]
     fn the_own_list() {

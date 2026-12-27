@@ -633,6 +633,9 @@ The whole package can be 16 MB at most.
 
 ## Sharing
 
+[Publish compatible releases](catalog-releases.md) to keep earlier versions
+installable when a new release needs a newer Heronite.
+
 - **A file**: send the `.heronite-theme` file that `theme pack` writes.
 - **A repository**: put the theme's folder in a public repository on
   GitHub, GitLab, Codeberg or Bitbucket. Anyone can install it with **☰ →

@@ -345,7 +345,7 @@ pub fn updates(copies: &[ListCopy], installed: &[InstalledExtension]) -> Vec<Ava
             let list = ext.list.as_deref()?;
             let entry = copies.iter().find(|c| c.url == list)?.index.as_ref()?.get(&ext.id)?;
             let have = semver::Version::parse(&ext.version).ok()?;
-            (entry.version > have && entry.supported()).then(|| Available {
+            (entry.version.cmp_precedence(&have).is_gt() && entry.supported()).then(|| Available {
                 id: ext.id.clone(),
                 installed: ext.version.clone(),
                 offered: entry.version.clone(),
@@ -472,6 +472,8 @@ fn entry_files(service: &MetadataService, list: &str, entry: &IndexEntry) -> Res
                 .ok_or_else(|| ExtensionError::MissingFile(index.display().to_string()))?;
             match package {
                 None => {
+                    let release = root.join("releases").join(&entry.id).join(entry.version.to_string());
+                    let dir = if release.is_dir() { release } else { dir };
                     let manifest = read_beside(&root, &dir, &entry.manifest, MANIFEST)?;
                     let script = read_beside(&root, &dir, &entry.script, SCRIPT)?;
                     Ok((Fetched::Two { manifest, script }, dir.join(MANIFEST).display().to_string()))

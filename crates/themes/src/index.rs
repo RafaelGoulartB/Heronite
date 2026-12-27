@@ -338,17 +338,15 @@ pub fn parse(bytes: &[u8]) -> Result<ThemeIndex, IndexError> {
         Some(Value::Array(items)) => items,
         _ => return Err(invalid("\"themes\" must be a list")),
     };
-    if items.len() > MAX_ENTRIES {
-        return Err(invalid(format!("more than {MAX_ENTRIES} themes")));
+    let entries = heronite_package::releases::Catalog {
+        primary: items,
+        releases: doc.get("releases"),
+        limit: MAX_ENTRIES,
+        contract: ("api", API_VERSION),
     }
-    let mut entries: Vec<ThemeIndexEntry> = Vec::with_capacity(items.len());
-    for (i, v) in items.iter().enumerate() {
-        let e = entry(v, i)?;
-        if entries.iter().any(|x| x.id == e.id) {
-            return Err(invalid(format!("the theme {} is listed twice", e.id)));
-        }
-        entries.push(e);
-    }
+    .select(entry, |e| (&e.id, &e.version, e.supported()), None)
+    .map_err(IndexError::Invalid)?
+    .entries;
     Ok(ThemeIndex { name, entries })
 }
 
@@ -408,6 +406,45 @@ mod tests {
         assert_eq!(parsed(&v).unwrap().entries[0].layouts, [LayoutTarget::Card, LayoutTarget::Focus, LayoutTarget::Page]);
         v["themes"][0]["extraLayouts"] = json!([42]);
         assert!(parsed(&v).is_err());
+    }
+
+    #[test]
+    fn newest_compatible_release_supplies_the_entire_card() {
+        let mut list = sample();
+        let mut current = list["themes"][0].clone();
+        current["api"] = json!(API_VERSION);
+        current["version"] = json!("1.10.0");
+        current["name"] = json!("Nord II");
+        current["package"]["sha256"] = json!(sha('d'));
+        current["preview"]["url"] = json!("https://a.org/new.webp");
+        current["layouts"] = json!(["shell"]);
+        let mut older = current.clone();
+        older["version"] = json!("1.9.0");
+        let mut new_id = current.clone();
+        new_id["id"] = json!("sunset");
+        list["releases"] = json!([
+            {"id": "nord", "api": API_VERSION + 1, "version": "3.0.0", "layouts": ["future"]},
+            current, older, new_id,
+            {"id": "future", "api": 1, "minHeronite": "9999.0.0"}
+        ]);
+        let index = parsed(&list).unwrap();
+        assert_eq!(index.entries.len(), 2);
+        assert_eq!(index.get("nord"), Some(&entry(&current, 0).unwrap()));
+        assert_eq!(index.get("sunset"), Some(&entry(&new_id, 0).unwrap()));
+        list["releases"][1]["package"]["sha256"] = json!("broken");
+        assert!(parsed(&list).is_err(), "a compatible release still needs validated files");
+    }
+
+    #[test]
+    fn release_arrays_are_bounded_and_unambiguous() {
+        let mut list = sample();
+        let first = list["themes"][0].clone();
+        list["releases"] = json!([first]);
+        assert!(parsed(&list).unwrap_err().to_string().contains("twice"));
+        list["releases"] = json!([{"minHeronite": "2.x"}]);
+        assert!(parsed(&list).unwrap_err().to_string().contains("minHeronite"));
+        list["releases"] = json!(vec![json!({"api": 99}); MAX_ENTRIES]);
+        assert!(parsed(&list).unwrap_err().to_string().contains("more than"));
     }
 
     #[test]
