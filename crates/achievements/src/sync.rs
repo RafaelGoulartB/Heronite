@@ -141,15 +141,10 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
                     // A first choice can be saved before the game has ever
                     // written anything. A bad replacement must not discard
                     // an existing profile or mix its progress into another.
-                    if let Some(old) = previous {
-                        if report.found.state.is_none() && old.unlocked() > 0 {
-                            report.issue.get_or_insert(local::Issue::NoFiles);
-                        }
-                        if report.issue.is_some() {
-                            report.unsaved = Some(t.pin.clone().unwrap_or_default());
-                            out.local = Some(report);
-                            continue;
-                        }
+                    if previous.is_some() && report.issue.is_some() {
+                        report.unsaved = Some(t.pin.clone().unwrap_or_default());
+                        out.local = Some(report);
+                        continue;
                     }
                     game.local.clone_from(&t.pin);
                     game.sets.retain(|s| s.source != Source::Local);
@@ -403,6 +398,26 @@ mod tests {
         assert!(automatic.game.local.is_none());
         let set = automatic.game.primary(&order).unwrap();
         assert!(set.achievements[0].unlocked && !set.achievements[1].unlocked);
+    }
+
+    #[test]
+    fn a_partial_counter_survives_a_missing_save_and_an_automatic_id_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let targets = game_with_unlock(dir.path(), Utc::now());
+        let save = dir.path().join("Game/saves/3999991/achievements.json");
+        std::fs::write(&save, r#"{"B":{"earned":false,"progress":7,"max_progress":10}}"#).unwrap();
+        let first = run(dir.path(), &targets, None);
+        let set = first.game.set(Source::Local).unwrap();
+        assert_eq!(set.unlocked(), 0);
+        assert_eq!(set.achievements[1].progress.unwrap().current, 7);
+        std::fs::remove_file(save).unwrap();
+        let missing = run(dir.path(), &targets, None);
+        assert_eq!(missing.local.unwrap().issue, Some(local::Issue::NoFiles));
+        assert_eq!(missing.game.set(Source::Local), Some(set));
+        std::fs::write(dir.path().join("Game/steam_settings/steam_appid.txt"), "3999992").unwrap();
+        let other = run(dir.path(), &targets, None);
+        assert_eq!(other.local.unwrap().issue, Some(local::Issue::AppIdChanged));
+        assert_eq!(other.game.set(Source::Local), Some(set));
     }
 
     #[test]

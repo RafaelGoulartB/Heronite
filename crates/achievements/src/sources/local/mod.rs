@@ -138,9 +138,15 @@ fn read(ctx: &Ctx, report: &mut Report, previous: Option<&AchievementSet>, live:
     }
     let Some((app_id, from)) = &found.app_id else { return Err((Issue::MissingId, None)) };
     // An automatic match can change after an update or a new store link.
-    // Do not replace the only copy of another game's unlocks on that basis.
-    if *from != locate::AppIdFrom::Pin && previous.is_some_and(|old| old.external_id != *app_id && old.unlocked() > 0) {
-        return Err((Issue::AppIdChanged, None));
+    // Protect partial counters too, including before the first unlock.
+    if let Some(old) = previous.filter(|s| s.achievements.iter().any(|a| a.unlocked || a.progress.is_some_and(|p| p.current > 0))) {
+        if *from != locate::AppIdFrom::Pin && old.external_id != *app_id {
+            return Err((Issue::AppIdChanged, None));
+        }
+        // The definitions alone cannot tell us that a counter reset.
+        if found.state.is_none() {
+            return Err((Issue::NoFiles, None));
+        }
     }
     if found.state.is_none() && found.schema.is_none() {
         return Err((Issue::NoFiles, None));
