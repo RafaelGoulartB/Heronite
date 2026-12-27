@@ -2,13 +2,13 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
-use super::{format, Confirm, ModsPanel, View};
+use super::{format, placement::selectable_game_path, Confirm, ModsPanel, View};
 use crate::theme;
 use crate::ui::controls::{button, button_sm, button_sm_enabled, caption, ButtonKind};
 use crate::ui::fields::{self, input_box, input_box_with, labeled, panel};
 
 impl ModsPanel {
-    pub(super) fn render_game(&mut self, v: &View, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_game(&mut self, v: &View, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let note = |text: SharedString| div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_dim()).child(text);
         let found = |name: &Option<String>, linked: bool| match (name, linked) {
             (Some(n), _) => note(tr!("Found: {name}", name = n.clone()).into()),
@@ -47,6 +47,10 @@ impl ModsPanel {
                 tr!("A folder inside the game's folder. Empty uses the usual one for this game: {folder}.", folder = default_root).into(),
             ));
         let path = v.g.list.links.game_dir.clone().or_else(|| v.g.info.game_dir.as_ref().map(|p| p.display().to_string()));
+        let path = path.map_or_else(
+            || div().text_sm().child(tr!("Automatic")).into_any_element(),
+            |path| selectable_game_path("mods-game-installation-path", path, window, cx).into_any_element(),
+        );
         let game_dir = panel()
             .gap(px(5.))
             .child(labeled(
@@ -55,7 +59,7 @@ impl ModsPanel {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().flex_1().min_w_0().truncate().text_sm().child(path.unwrap_or_else(|| tr!("Automatic").to_string())))
+                    .child(div().flex_1().min_w_0().child(path))
                     .child(
                         button_sm_enabled("mods-game-folder-browse", ButtonKind::Glass, tr!("Browse"), !self.running)
                             .on_click(cx.listener(|this, _, window, cx| this.choose_game_dir(window, cx))),

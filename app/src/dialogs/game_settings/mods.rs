@@ -24,6 +24,12 @@ impl GameSettingsDialog {
         self.tab == Tab::Mods && self.view(cx) == View::Section
     }
 
+    pub(crate) fn refresh_steam_options(&self, cx: &mut Context<Self>) {
+        if let Some(panel) = &self.panel {
+            panel.update(cx, |panel, cx| panel.refresh_steam_options(cx));
+        }
+    }
+
     pub fn open_mods(&mut self, tab: Option<ModsTab>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.showing_mods(cx) {
             self.show(Tab::Mods, window, cx);

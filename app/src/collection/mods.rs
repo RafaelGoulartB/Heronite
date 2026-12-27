@@ -103,6 +103,11 @@ impl CollectionView {
             // The Focus panel's "Mods" row shows the selected game's counts.
             ModsEvent::Changed { game_key } if self.selected.as_deref() == Some(game_key.as_str()) => cx.notify(),
             ModsEvent::Changed { .. } => {}
+            ModsEvent::SteamOptionsChanged { game_key } => {
+                if let Some(settings) = self.game_settings_dialog().filter(|view| view.read(cx).game_key() == game_key) {
+                    settings.update(cx, |settings, cx| settings.refresh_steam_options(cx));
+                }
+            }
             ModsEvent::Fomod | ModsEvent::PickGame => self.show_pending_mod_prompt(window, cx),
             ModsEvent::OpenManager { game_key } => {
                 if self.mod_prompt_open() {

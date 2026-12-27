@@ -153,6 +153,10 @@ pub enum ModsEvent {
     Changed {
         game_key: String,
     },
+    /// The Start editor needs to reread the game's launch options from Steam.
+    SteamOptionsChanged {
+        game_key: String,
+    },
     Jobs,
     /// A FOMOD installer waits ([`ModsService::fomod`]).
     Fomod,

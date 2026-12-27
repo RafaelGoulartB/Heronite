@@ -125,7 +125,10 @@ impl ModsService {
             let result = cx.background_spawn(async move { add_to_steam(&paths, &app_id, &shared.list(), &title) }).await;
             this.update(cx, |s, cx| {
                 let (message, error) = match result {
-                    Ok(message) => (message, false),
+                    Ok(message) => {
+                        cx.emit(ModsEvent::SteamOptionsChanged { game_key: key.clone() });
+                        (message, false)
+                    }
                     Err(message) => (message, true),
                 };
                 cx.emit(ModsEvent::Notice { game_key: key.clone(), message, error });
