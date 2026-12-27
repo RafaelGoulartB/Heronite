@@ -804,7 +804,7 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
             "auto-view",
             tr!("Switch with the window's width"),
             Some(tr!(
-                "Grid while the window is narrower than the width below, Focus once it is wider. The Focus / Grid switch in the header still works until the window crosses it again."
+                "Use Grid below this width and Focus above it. A view you pick in the header stays active until the window crosses this width again."
             )),
             auto.on,
         )
@@ -824,7 +824,7 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
     }
     let widths = row(
         tr!("Panel widths"),
-        Some(tr!("The Focus list and the grid's game panel grow when you drag their edge.")),
+        Some(tr!("Drag the edge of the Focus sidebar or the details panel in Grid and List to resize it.")),
         button("reset-widths", ButtonKind::Glass, tr!("Reset widths"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::ResetPanelWidths))),
     )
