@@ -703,16 +703,19 @@ impl ReplayService {
         let seconds = opts.seconds.saturating_add(padding);
         let kept = opts.seconds.min(buffer_seconds(opts).saturating_sub(padding));
         let titles = self.track_titles();
-        self.request_save(
+        let request = self.request_save(
             Saving::Manual,
             move |recorder, root| {
-                let saved = recorder.save(seconds).and_then(|staged| move_into(&staged, &replay_folder(&game, root), false));
-                let saved = Saved::complete(saved, kept)?;
-                backend::trim::finish_later(saved.path.clone(), extra.as_secs_f64(), titles);
-                Ok(saved)
+                let staged = recorder.save(seconds)?;
+                move_into(&staged, &replay_folder(&game, root), false)
             },
             cx,
-        )
+        );
+        cx.spawn(async move |_, _| {
+            let saved = Saved::complete(request.await, kept)?;
+            finish_replay(&saved.path, extra.as_secs_f64(), titles).await;
+            Ok(saved)
+        })
     }
 
     /// Hold the recorder only until its output is safe from being reused by
@@ -732,6 +735,29 @@ impl ReplayService {
             this.update(cx, |s, cx| s.finish_save(cx)).ok();
             saved
         })
+    }
+}
+
+/// Publish named tracks to the journal after FFmpeg exits. The recorder
+/// can already accept the next save. A panel-only trim stays asynchronous.
+async fn finish_replay(path: &Path, seconds: f64, titles: Vec<String>) {
+    let named = titles.iter().any(|s| !s.is_empty());
+    if !named && seconds <= 0. {
+        return;
+    }
+    let path = path.to_owned();
+    let (done, finished) = futures::channel::oneshot::channel();
+    let spawned = std::thread::Builder::new().name("replay-trim".into()).spawn(move || {
+        heronite_data::proc::idle_priority();
+        if let Err(e) = backend::trim::finish(&path, seconds, &titles) {
+            log::warn!("replay: could not finish {}: {e}", path.display());
+        }
+        let _ = done.send(());
+    });
+    if let Err(e) = spawned {
+        log::warn!("replay: could not start finishing a replay: {e}");
+    } else if named {
+        let _ = finished.await;
     }
 }
 
@@ -912,6 +938,45 @@ mod tests {
     use heronite_data::replay_prefs::{Audio, ReplayPrefs};
 
     use super::{decide, game_audio, Status};
+
+    #[test]
+    fn named_replays_are_ready_with_both_tracks_when_the_save_completes() {
+        use heronite_data::ffmpeg::{command, Tool};
+        use heronite_data::proc::Run;
+        use std::time::Duration;
+
+        if !heronite_data::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Two tracks.mp4");
+        let mut cmd = command(Tool::Ffmpeg);
+        cmd.args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=32x32:r=10:d=3"])
+            .args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "3"])
+            .args(["-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:v", "mpeg4", "-c:a", "aac"])
+            .arg(&path);
+        let sample = Run::new().timeout(Duration::from_secs(30)).run(&mut cmd).unwrap();
+        if !sample.success() {
+            // Some packaged builds lack the test sources or encoders.
+            eprintln!("Could not create the sample: {}", sample.stderr_text());
+            return;
+        }
+
+        futures::executor::block_on(super::finish_replay(&path, 1., vec!["Game + Voice".into(), "Game".into()]));
+        let mut probe = command(Tool::Ffprobe);
+        probe
+            .args(["-v", "error", "-show_entries", "stream=codec_type:stream_tags=handler_name:format=duration", "-of", "json"])
+            .arg(&path);
+        let out = Run::new().timeout(Duration::from_secs(20)).run(&mut probe).unwrap();
+        let info: serde_json::Value = serde_json::from_str(&out.stdout_text()).unwrap();
+        let duration: f64 = info["format"]["duration"].as_str().unwrap().parse().unwrap();
+        assert!((duration - 2.).abs() < 0.1, "{duration}");
+        let streams = info["streams"].as_array().unwrap();
+        assert_eq!(streams.len(), 3);
+        assert_eq!(streams[0]["codec_type"], "video");
+        assert_eq!(streams[1]["tags"]["handler_name"], "Game + Voice");
+        assert_eq!(streams[2]["tags"]["handler_name"], "Game");
+    }
 
     #[test]
     fn renaming_a_track_keeps_the_buffer_but_changing_the_mix_restarts_it() {

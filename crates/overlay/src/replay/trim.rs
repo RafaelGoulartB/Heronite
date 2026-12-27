@@ -3,32 +3,17 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use heronite_data::ffmpeg::{command, Tool};
 use heronite_data::proc::Run;
 
-/// Keep every track, even when removing time spent in the overlay. Failures
-/// leave the recorder's original file intact.
-pub fn finish_later(path: PathBuf, seconds: f64, titles: Vec<String>) {
-    if seconds <= 0. && titles.iter().all(|s| s.is_empty()) {
-        return;
+/// Blocking. Missing tools and failures leave the recorder's original file intact.
+pub fn finish(path: &Path, seconds: f64, titles: &[String]) -> Result<(), String> {
+    if !heronite_data::ffmpeg::available() {
+        return Ok(());
     }
-    let spawned = std::thread::Builder::new().name("replay-trim".into()).spawn(move || {
-        heronite_data::proc::idle_priority();
-        if heronite_data::ffmpeg::available() {
-            if let Err(e) = finish(&path, seconds, &titles) {
-                log::warn!("replay: could not finish {}: {e}", path.display());
-            }
-        }
-    });
-    if let Err(e) = spawned {
-        log::warn!("replay: could not start finishing a replay: {e}");
-    }
-}
-
-fn finish(path: &Path, seconds: f64, titles: &[String]) -> Result<(), String> {
     let mut keep = None;
     if seconds > 0. {
         let length = duration(path)?;
@@ -244,15 +229,18 @@ mod tests {
         assert!(mp4_duration(&path).unwrap() > 31.);
         assert!(first_pixel() > 230);
         assert!(keep_last(&path, 30, Duration::from_secs(31), &[]).is_err());
-        keep_last(&path, 30, Duration::from_secs(45), &[]).unwrap();
+        keep_last(&path, 30, Duration::from_secs(45), &["Game + Voice".into(), "Game".into()]).unwrap();
         assert!(first_pixel() < 20);
         assert!((mp4_duration(&path).unwrap() - 30.).abs() <= TOLERANCE);
 
         let mut probe = command(Tool::Ffprobe);
-        probe.args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]).arg(&path);
+        probe.args(["-v", "error", "-show_entries", "stream=codec_type:stream_tags=handler_name", "-of", "csv=p=0"]).arg(&path);
         let out = Run::new().timeout(Duration::from_secs(20)).run(&mut probe).unwrap();
         assert!(out.success());
-        assert_eq!(out.stdout_text().lines().collect::<Vec<_>>(), ["video", "audio", "audio"]);
+        let streams = out.stdout_text();
+        let mut lines = streams.lines();
+        assert!(lines.next().unwrap().starts_with("video"));
+        assert_eq!(lines.collect::<Vec<_>>(), ["audio,Game + Voice", "audio,Game"]);
     }
 
     fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
