@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::input::{InputState, Textarea, TextareaState};
+use gpui_kit::base::input::{InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -13,6 +13,7 @@ use crate::theme;
 use crate::ui::controls::{button_sm, button_sm_enabled, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::fields::{self, input_box_with, labeled};
+use crate::ui::input_widget::Textarea;
 
 enum Target {
     Add(PathBuf),
@@ -35,12 +36,13 @@ pub(super) fn selectable_game_path(id: &'static str, path: String, window: &mut 
     let input = window.use_keyed_state(id, cx, |window, cx| {
         let mut input = TextareaState::new(window, cx).auto_grow(1, 8);
         input.set_value(path.clone(), window, cx);
+        input.set_readonly(true, cx);
         input
     });
     if input.read(cx).value().as_str() != path.as_str() {
         input.update(cx, |input, cx| input.set_value(path, window, cx));
     }
-    Textarea::new(&input).appearance(false).readonly(true).w_full().text_size(px(12.5)).text_color(theme::text_muted())
+    Textarea::new(&input).paddings(px(8.), px(2.)).w_full().text_size(px(12.5)).text_color(theme::text_muted())
 }
 
 impl ModsPanel {
