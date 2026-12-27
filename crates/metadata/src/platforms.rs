@@ -1,5 +1,5 @@
-//! The platforms of emulated games: the app's platform ids (the emulator catalog's and Playnite's
-//! `platformId`, `nintendo_super_nes`).
+//! Platforms for emulated games and games listed by stores. IDs follow
+//! the emulator catalog and Playnite (`platformId`, e.g. `nintendo_super_nes`).
 
 use std::path::Path;
 
@@ -128,6 +128,7 @@ pub static PLATFORMS: &[Platform] = &[
         &["Nintendo Switch"],
         &[],
     ),
+    p("nintendo_switch2", "Nintendo Switch 2", &["switch2"], &[], &["Nintendo Switch 2"], &[]),
     p(
         "nintendo_virtualboy",
         "Virtual Boy",
@@ -306,6 +307,7 @@ pub static PLATFORMS: &[Platform] = &[
         &["Microsoft MSX", "Microsoft MSX2", "Microsoft MSX2+"],
         &["Microsoft - MSX", "Microsoft - MSX2"],
     ),
+    p("android", "Android", &["googleandroid"], &[], &["Android"], &[]),
     p("pc_dos", "DOS", &["dos", "msdos", "pcdos", "dosbox"], &[], &["MS-DOS"], &[]),
     p(
         "pc_windows",
@@ -353,10 +355,16 @@ pub fn by_extension(ext: &str) -> Option<&'static Platform> {
     found.next().is_none().then_some(first)
 }
 
+// Stores name these systems explicitly. A folder called "Android" or a
+// Switch 2 port in a game's metadata says nothing about the ROM we have.
+fn rom_platform(name: &str) -> Option<&'static Platform> {
+    by_name(name).filter(|p| !matches!(p.id, "android" | "nintendo_switch2"))
+}
+
 fn by_folder(name: &str) -> Option<&'static Platform> {
     let key = normalize(name);
     let trimmed = ["games", "roms", "isos", "rom", "iso", "collection"].iter().find_map(|s| key.strip_suffix(s)).unwrap_or(&key);
-    by_name(&key).or_else(|| (!trimmed.is_empty()).then(|| by_name(trimmed)).flatten())
+    rom_platform(&key).or_else(|| (!trimmed.is_empty()).then(|| rom_platform(trimmed)).flatten())
 }
 
 fn parts(path: &str) -> Vec<&str> {
@@ -418,8 +426,8 @@ pub fn rom_file(meta: &LocalGameMeta) -> Option<String> {
     folders.iter().rev().find(|f| !is_generic_folder(f) && !f.ends_with(':')).map(|f| (*f).to_owned())
 }
 
-/// The platform of an emulated game, from the first that says it: the entry's `platformId`, the
-/// ROM's extension when only one platform uses it.
+/// Use the entry's explicit system first. Otherwise infer it from the ROM
+/// extension, emulator, folders or unambiguous metadata, in that order.
 pub fn resolve(meta: &LocalGameMeta, record_platforms: &[String]) -> Option<&'static Platform> {
     if let Some(p) = meta.platform_id.as_deref().and_then(by_id) {
         return Some(p);
@@ -431,7 +439,7 @@ pub fn resolve(meta: &LocalGameMeta, record_platforms: &[String]) -> Option<&'st
     if let Some(p) = ext.as_deref().and_then(by_extension) {
         return Some(p);
     }
-    if let Some(p) = meta.emulator_name.as_deref().and_then(by_name) {
+    if let Some(p) = meta.emulator_name.as_deref().and_then(rom_platform) {
         return Some(p);
     }
     let folders = rom.iter().chain(meta.windows_install_directory.iter()).flat_map(|path| {
@@ -444,7 +452,7 @@ pub fn resolve(meta: &LocalGameMeta, record_platforms: &[String]) -> Option<&'st
             return Some(p);
         }
     }
-    let mut named = record_platforms.iter().filter_map(|n| by_name(n)).filter(|p| !p.id.starts_with("pc"));
+    let mut named = record_platforms.iter().filter_map(|n| rom_platform(n)).filter(|p| !p.id.starts_with("pc"));
     let first = named.next()?;
     named.all(|p| p == first).then_some(first)
 }
