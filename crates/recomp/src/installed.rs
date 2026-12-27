@@ -159,10 +159,11 @@ pub fn mark_offered(paths: &DataPaths, app_name: &str, version: &str) -> Result<
 
 static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// `a` and `b` are one path: on Windows `Game` and `GAME` are.
+/// Windows paths from the folder scanner and a launcher can differ in case and separators.
 pub(crate) fn is_same(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
-        same(a) == same(b)
+        let key = |p: &Path| heronite_data::scan_hidden::path_key(&p.to_string_lossy());
+        key(a) == key(b)
     } else {
         a == b
     }
@@ -221,9 +222,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn folders_that_differ_in_case_are_one_only_on_windows() {
+    fn windows_paths_ignore_case_and_slash_direction() {
         assert!(is_same(Path::new("/games/Party"), Path::new("/games/Party")));
         assert_eq!(is_same(Path::new("/games/Party"), Path::new("/games/party")), cfg!(windows));
+        assert_eq!(is_same(Path::new(r"C:\Games\Party\Play.exe"), Path::new("c:/games/Party/play.exe")), cfg!(windows));
+        assert!(!is_same(Path::new(r"C:\Games\Party\Play.exe"), Path::new("D:/games/Party/play.exe")));
     }
 
     #[test]
