@@ -7,7 +7,7 @@ use heronite_i18n::tr;
 use heronite_mods::conflicts::Conflicts;
 use heronite_mods::fluffy::{self, InstalledGroup, Layer};
 use heronite_mods::order::LayerId;
-use heronite_mods::{ModList, ModSource};
+use heronite_mods::{GameDirs, ModList, ModSource};
 
 use super::render_conflicts::{conflict_list, title_with_conflicts};
 use super::render_row::{drag_handle, LayerDrag};
@@ -96,12 +96,13 @@ impl ModsPanel {
         if layers.is_empty() {
             body = body.child(card_box().py(px(24.)).items_center().text_size(px(14.)).child(tr!("No enabled layers")));
         } else {
+            let dirs = self.service.read(cx).root().game(&self.key);
             let mut rows = card_box().p(px(5.));
             for (i, layer) in layers.into_iter().enumerate() {
                 if i > 0 {
                     rows = rows.child(div().h(px(1.)).mx(px(8.)).bg(theme::row_separator()));
                 }
-                rows = rows.child(self.advanced_layer(layer, i, &labels, v.g.conflicts.as_deref(), cx));
+                rows = rows.child(self.advanced_layer(layer, i, &dirs, &labels, v.g.conflicts.as_deref(), cx));
             }
             body = body.child(rows);
         }
@@ -130,6 +131,7 @@ impl ModsPanel {
         &self,
         layer: Layer<'_>,
         position: usize,
+        dirs: &GameDirs,
         labels: &HashMap<LayerId, String>,
         conflicts: Option<&Conflicts>,
         cx: &mut Context<Self>,
@@ -175,7 +177,8 @@ impl ModsPanel {
                     .text_color(theme::text_dim())
                     .child((position + 1).to_string()),
             )
-            .child(title_with_conflicts(title, badges).flex_1());
+            .child(title_with_conflicts(title, badges).flex_1())
+            .child(self.layer_files_button(&id, layer, dirs, cx).h(px(24.)));
         let mut row = div().id(id).flex().flex_col().rounded(px(theme::R_ITEM)).child(header);
         if let Some(conflicts) = conflicts.filter(|_| self.expanded.contains(&conflict_row)) {
             row = row.child(conflict_list(conflicts, true, |peer| labels.get(peer).cloned()));

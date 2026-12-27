@@ -79,6 +79,14 @@ fn option_section(contents: Div) -> Div {
 }
 
 impl ModsPanel {
+    pub(super) fn layer_files_button(&self, id: &str, layer: fluffy::Layer<'_>, dirs: &GameDirs, cx: &mut Context<Self>) -> Stateful<Div> {
+        let path = layer.path(dirs);
+        option_button(format!("{id}-files"), Icon::FolderOpen, tr!("Open files")).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.open_dir(path.clone(), cx);
+        }))
+    }
+
     pub(super) fn fluffy_group_options(&mut self, v: &View, group: &Group<'_>, cx: &mut Context<Self>) -> Div {
         option_section(self.fluffy_option_browser(v, &group.id(), &group.rows, cx))
     }
@@ -311,13 +319,7 @@ impl ModsPanel {
                 .child(part.name.clone())
                 .tooltip(tooltip_titled(part.name.clone(), details.join("\n"))),
         );
-        let files = (!part.dummy).then(|| {
-            let path = fluffy::Layer { entry, part: Some((index, part)) }.path(dirs);
-            option_button(format!("{row_id}-files"), Icon::FolderOpen, tr!("Open files")).on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.open_dir(path.clone(), cx);
-            }))
-        });
+        let files = (!part.dummy).then(|| self.layer_files_button(&row_id, fluffy::Layer { entry, part: Some((index, part)) }, dirs, cx));
         let homepage = part.homepage.clone().map(|url| {
             option_button(format!("{row_id}-homepage"), Icon::OpenInNew, tr!("Mod homepage")).on_click(cx.listener(
                 move |this, _, _, cx| {
