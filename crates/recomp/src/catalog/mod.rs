@@ -18,8 +18,6 @@ pub(crate) use quiver::release_files;
 
 /// A list is read again once it is this old.
 pub const FRESH: Duration = Duration::from_secs(6 * 3600);
-/// Of the files in the cache: another number reads them again from the catalogues.
-const FORMAT: u32 = 1;
 
 /// A catalogue of recomps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -44,6 +42,14 @@ impl Source {
             Source::RecompLauncher => "recomplauncher.json",
             Source::Quiver => "quiver.json",
         })
+    }
+
+    fn cache_format(self) -> u32 {
+        match self {
+            Source::RecompLauncher => 1,
+            // The first format omitted the ids Quiver uses for installs.
+            Source::Quiver => 2,
+        }
     }
 
     fn read(self, net: &dyn Net, app: &AppPaths) -> Result<Vec<Recomp>, String> {
@@ -265,10 +271,11 @@ struct Cached {
     recomps: Vec<Recomp>,
 }
 
-fn cached(path: &Path) -> Option<Cached> {
+fn cached(path: &Path, format: u32) -> Option<Cached> {
     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let list: Cached = serde_json::from_reader(file).ok()?;
-    (list.format == FORMAT && !list.recomps.is_empty()).then_some(list)
+    // Format 1 still works offline while a refresh is unavailable.
+    ((list.format == format || list.format == 1) && !list.recomps.is_empty()).then_some(list)
 }
 
 fn now() -> i64 {
@@ -289,9 +296,10 @@ pub struct Loaded {
 pub fn load(net: &dyn Net, app: &AppPaths, max_age: Duration) -> Loaded {
     let read = |source: Source| {
         let path = source.cache(app);
-        let old = cached(&path);
+        let format = source.cache_format();
+        let old = cached(&path, format);
         let age = |c: &Cached| now().checked_sub(c.read_at).filter(|a| *a >= 0);
-        if let Some(c) = old.as_ref().filter(|c| age(c).is_some_and(|a| a < max_age.as_secs() as i64)) {
+        if let Some(c) = old.as_ref().filter(|c| c.format == format && age(c).is_some_and(|a| a < max_age.as_secs() as i64)) {
             return (c.recomps.clone(), None);
         }
         let result = source.read(net, app).and_then(|list| {
@@ -301,7 +309,7 @@ pub fn load(net: &dyn Net, app: &AppPaths, max_age: Duration) -> Loaded {
         match result {
             Ok(recomps) => {
                 log::info!("recomps: {} from {}", recomps.len(), source.name());
-                let list = Cached { format: FORMAT, read_at: now(), recomps };
+                let list = Cached { format, read_at: now(), recomps };
                 if let Err(e) = json_store::write(&path, &list) {
                     log::warn!("recomps: keeping the list of {}: {e:#}", source.name());
                 }

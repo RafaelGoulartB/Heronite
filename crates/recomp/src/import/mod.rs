@@ -6,7 +6,7 @@
 mod quiver;
 mod recomplauncher;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::Result;
@@ -43,10 +43,17 @@ pub struct Places(pub Vec<(Source, PathBuf)>);
 impl Places {
     pub fn here() -> Self {
         let own = |id: &str| heronite_platform::dirs::data_of(id);
+        let quiver_3 = if cfg!(windows) {
+            std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("QuiverLauncher"))
+        } else {
+            own("QuiverLauncher")
+        };
         let mut places = vec![
             (Source::RecompLauncher, own("com.recomplauncher.app")),
             // Quiver's Flatpak shares the folder of the others.
             (Source::Quiver, own("com.quiverlauncher.app")),
+            // An install adopted by Quiver 4 can still be in the old library. Prefer the new record.
+            (Source::Quiver, quiver_3),
         ];
         if cfg!(target_os = "linux") {
             let flatpak = ".var/app/com.recomplauncher.RecompLauncher/data/com.recomplauncher.app";
@@ -177,6 +184,7 @@ pub fn found(paths: &DataPaths, places: &Places, catalog: &Catalog) -> Vec<Found
         .collect();
     let left = left(paths);
     let before = installed::all(paths);
+    let mut seen = HashSet::new();
     let mut out: Vec<Found> = Vec::new();
     for (launcher, data) in &places.0 {
         for entry in read(*launcher, data) {
@@ -187,11 +195,14 @@ pub fn found(paths: &DataPaths, places: &Places, catalog: &Catalog) -> Vec<Found
                 .map(|i| i.program.clone())
                 .filter(|p| p.is_file())
                 .or_else(|| entry.find_program(&recomp));
-            let Some(program) = program.filter(|p| !started.iter().any(|s| is_same(s, p))) else { continue };
+            let Some(program) = program else { continue };
+            // A working copy already added by hand also rules out older copies of this recomp.
+            if !seen.insert(recomp.key()) || started.iter().any(|s| is_same(s, &program)) {
+                continue;
+            }
             let mut found = Found { launcher: *launcher, recomp, left: false, program, data: data.clone(), entry };
             found.left = left.contains(&found.key());
-            let twice = out.iter().any(|f| f.recomp.key() == found.recomp.key());
-            if !twice && !ours.iter().any(|i| found.is(i)) {
+            if !ours.iter().any(|i| found.is(i)) {
                 out.push(found);
             }
         }
@@ -307,12 +318,16 @@ fn bring_play_time(paths: &DataPaths, record: &Installed, found: &Found) -> Resu
 /// the program. `true` when a game changed.
 pub fn follow(paths: &DataPaths, catalog: &Catalog) -> bool {
     let mut changed = false;
+    // Quiver 3 keeps a version file in each game's folder. Read each library just once per check.
+    let mut libraries = BTreeMap::new();
     for before in installed::list(paths) {
         let Some(brought) = before.kept_by() else { continue };
-        let Some(entry) = entry_of(brought) else { continue };
+        let key = (brought.launcher, brought.data.clone());
+        let entries = libraries.entry(key).or_insert_with(|| read(brought.launcher, &brought.data));
         let known = catalog.find(&before.from).cloned();
         let recomp = known.unwrap_or_else(|| Recomp { name: before.name.clone(), repo: before.repo.clone(), ..Default::default() });
-        let Some(program) = entry.find_program(&recomp) else { continue };
+        let mut candidates = entries.iter().filter(|e| e.id == brought.id);
+        let Some((entry, program)) = candidates.find_map(|e| Some((e, e.find_program(&recomp)?))) else { continue };
         if (&entry.version, &entry.folder, &program) == (&before.version, &before.folder, &before.program) {
             continue;
         }
@@ -333,10 +348,6 @@ pub fn follow(paths: &DataPaths, catalog: &Catalog) -> bool {
     changed
 }
 
-fn entry_of(brought: &Brought) -> Option<Entry> {
-    read(brought.launcher, &brought.data).into_iter().find(|e| e.id == brought.id)
-}
-
 /// Heronite can update `record` where the launcher that keeps it put it.
 pub(crate) fn can_take_over(record: &Installed) -> bool {
     let inside = |name: &Path| name.components().all(|c| matches!(c, Component::Normal(_)));
@@ -352,7 +363,9 @@ pub(crate) struct Theirs<'a> {
 
 impl<'a> Theirs<'a> {
     pub(crate) fn of(record: &'a Installed) -> Self {
-        let entry = record.kept_by().and_then(entry_of).filter(|e| is_same(&e.folder, &record.folder));
+        let entry = record
+            .kept_by()
+            .and_then(|b| read(b.launcher, &b.data).into_iter().find(|e| e.id == b.id && is_same(&e.folder, &record.folder)));
         let at = entry.as_ref().map_or(0, |e| e.at);
         Self { record, files: entry.and_then(|e| e.files).filter(|files| !files.is_empty()), at }
     }

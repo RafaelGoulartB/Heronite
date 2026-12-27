@@ -1,5 +1,7 @@
 //! Quiver Launcher's `installs.json`, with the folder it installs into from `apps-folder.json`.
 
+mod v3;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -52,7 +54,8 @@ pub(super) fn read(data: &Path) -> Vec<Entry> {
     let apps: AppsFolder = super::json(&data.join("apps-folder.json"));
     let apps = if apps.path.is_empty() { data.join("apps") } else { data.join(apps.path) };
     let installs: BTreeMap<String, serde_json::Value> = super::json(&data.join("installs.json"));
-    installs.into_iter().filter_map(|(id, install)| entry(id, serde_json::from_value(install).ok()?, data, &apps)).collect()
+    let current = installs.into_iter().filter_map(|(id, install)| entry(id, serde_json::from_value(install).ok()?, data, &apps));
+    current.chain(v3::read(data)).collect()
 }
 
 fn entry(id: String, install: Install, data: &Path, apps: &Path) -> Option<Entry> {

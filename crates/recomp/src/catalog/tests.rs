@@ -66,6 +66,21 @@ fn windows_builds_are_for_wine_on_linux() {
 }
 
 #[test]
+fn a_recent_quiver_list_without_install_ids_is_refreshed_but_still_works_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = AppPaths::for_data(&DataPaths::at(dir.path().join("data")));
+    for source in Source::ALL {
+        let list = Cached { format: 1, read_at: now(), recomps: vec![recomp(source, "boat", "dev/boat")] };
+        json_store::write(&source.cache(&app), &list).unwrap();
+    }
+    let net = FakeNet::offline();
+    let loaded = load(&net, &app, FRESH);
+    assert_eq!(net.requests(), [format!("{}/apps?limit=100", quiver::API)]);
+    assert!(loaded.catalog.by_key("quiver:boat").is_some());
+    assert!(loaded.catalog.by_key("recomplauncher:boat").is_some());
+}
+
+#[test]
 fn the_list_is_kept_and_one_catalogue_failing_does_not_empty_it() {
     let d = tempfile::tempdir().unwrap();
     let app = AppPaths::for_data(&DataPaths::at(d.path().join("data")));
