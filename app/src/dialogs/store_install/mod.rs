@@ -341,6 +341,9 @@ impl StoreInstallDialog {
                     Ok(i) => this.apply_info(i),
                     Err(err) => this.info_error = Some(format!("{err:#}")),
                 }
+                if this.info.is_some() && this.select_itch_upload(cx) {
+                    return;
+                }
                 if this.use_local_zip() && this.info.is_some() && was_windows != (this.itch_system() == System::Windows) {
                     this.inspect_zip(cx);
                 }
@@ -451,6 +454,9 @@ impl StoreInstallDialog {
 
     fn set_file(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(file) = self.files.get(index).filter(|file| self.file != Some(file.id)) else { return };
+        if self.itch_platform_options() && file.download_system() != self.itch_system() {
+            self.itch_platform = None;
+        }
         self.file = Some(file.id);
         self.load_info(cx);
     }

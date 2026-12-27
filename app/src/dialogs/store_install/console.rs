@@ -56,7 +56,7 @@ impl StoreInstallDialog {
     }
 
     fn install_rows(&self, rows: &mut Vec<Row>, cx: &App) {
-        if self.use_local_zip() {
+        if self.itch_platform_options() {
             let items = itch_platform_items();
             let index = items.iter().position(|(platform, _)| *platform == self.itch_system()).unwrap_or(0);
             rows.push(Row::choice("itch-platform", tr!("Platform"), items.iter().map(|(_, label)| (*label).into()).collect(), index));

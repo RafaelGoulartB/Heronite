@@ -231,7 +231,7 @@ fn plan_info(files: Vec<GameFile>, file: i64, plan: Result<Value>) -> InstallInf
         file,
         download_size,
         disk_size: on_disk.unwrap_or(download_size),
-        windows: cfg!(windows) || picked.is_some_and(|f| f.system == Some(System::Windows)),
+        windows: cfg!(windows) || picked.is_some_and(|file| file.download_system() == System::Windows),
         problem,
         files,
         profile_id: 0,

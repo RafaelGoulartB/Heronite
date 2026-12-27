@@ -56,6 +56,12 @@ impl GameFile {
     pub fn supports(&self, system: System) -> bool {
         self.supports_both || self.system.is_none_or(|tagged| tagged == system)
     }
+
+    /// The platform Butler plans for this upload on Linux. The API selects an
+    /// upload, and a dual-platform or untagged upload defaults to native.
+    pub fn download_system(&self) -> System {
+        self.system.unwrap_or(System::Linux)
+    }
 }
 
 /// Associates a local archive with an upload when its name matches uniquely
@@ -483,10 +489,13 @@ mod tests {
         let upload = |platforms| game_file(&json!({ "id": 1, "platforms": platforms }), false).unwrap();
         let dual = upload(json!({ "linux": "all", "windows": "all" }));
         assert!(dual.supports(System::Linux) && dual.supports(System::Windows));
+        assert_eq!(dual.download_system(), System::Linux);
         let untagged = upload(json!({}));
         assert!(untagged.supports(System::Linux) && untagged.supports(System::Windows));
+        assert_eq!(untagged.download_system(), System::Linux);
         let windows = upload(json!({ "windows": "all" }));
         assert!(windows.supports(System::Windows) && !windows.supports(System::Linux));
+        assert_eq!(windows.download_system(), System::Windows);
     }
 
     #[test]

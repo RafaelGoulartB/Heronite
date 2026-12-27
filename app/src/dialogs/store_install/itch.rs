@@ -26,13 +26,20 @@ impl StoreInstallDialog {
     }
 
     pub(super) fn itch_upload_matches_platform(&self) -> bool {
-        self.files.get(self.file_index()).is_some_and(|file| file.supports(self.itch_system()))
+        self.files.get(self.file_index()).is_some_and(|file| file.download_system() == self.itch_system())
+    }
+
+    pub(super) fn select_itch_upload(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.use_local_zip() || self.itch_platform.is_none() || self.itch_upload_matches_platform() {
+            return false;
+        }
+        let Some(file) = self.files.iter().find(|file| file.download_system() == self.itch_system()) else { return false };
+        self.file = Some(file.id);
+        self.load_info(cx);
+        true
     }
 
     pub(super) fn set_itch_platform(&mut self, system: System, cx: &mut Context<Self>) {
-        if !self.use_local_zip() {
-            return;
-        }
         self.itch_platform = Some(system);
         if system == self.itch_system() {
             return;
@@ -46,7 +53,11 @@ impl StoreInstallDialog {
         self.source_open = false;
         self.zip_upload = None;
         self.zip_upload_open = false;
-        self.inspect_zip(cx);
+        if self.use_local_zip() {
+            self.inspect_zip(cx);
+        } else if self.select_itch_upload(cx) {
+            return;
+        }
         self.check_space(cx);
         cx.notify();
     }
@@ -64,10 +75,10 @@ impl StoreInstallDialog {
             self.local_source = local_source;
             if self.use_local_zip() {
                 self.inspect_zip(cx);
-            } else {
-                self.itch_platform = None;
             }
-            self.load_info(cx);
+            if !self.select_itch_upload(cx) {
+                self.load_info(cx);
+            }
         }
         self.check_space(cx);
         cx.notify();
@@ -91,10 +102,10 @@ impl StoreInstallDialog {
 
     pub(super) fn itch_download_notice(&self) -> Option<&str> {
         let Some(Loaded::Itch(info)) = &self.info else { return None };
-        if info.external {
-            Some(tr!("This file is hosted outside itch.io. Download the ZIP and select it here."))
-        } else if !self.itch_upload_matches_platform() {
+        if !self.itch_upload_matches_platform() {
             Some(tr!("No itch.io download is available for this platform."))
+        } else if info.external {
+            Some(tr!("This file is hosted outside itch.io. Download the ZIP and select it here."))
         } else {
             info.problem.as_deref()
         }

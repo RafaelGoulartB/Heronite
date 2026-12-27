@@ -494,7 +494,7 @@ impl StoreInstallDialog {
 
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
         let mut form = card_box().py(px(16.)).gap(px(14.));
-        if self.use_local_zip() {
+        if self.itch_platform_options() {
             form = form.child(self.itch_platform_row(cx));
         }
         form = form.children(self.choice_row(cx));
