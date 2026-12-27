@@ -2384,7 +2384,7 @@ syncs. An entry:
 | `coverUrl` | an `https://` picture on the internet, which the app's image loader fetches as it fetches any cover (no token, public addresses only); another address is ignored |
 | `cover` | `{ url, auth? }`: a picture on the extension's own server, which Heronite fetches with the token `auth` names. Used in place of `coverUrl` when both are given. See [Covers from your own server](#covers-from-your-own-server) |
 | `launch` | `{ kind: "exec", path }` (a program; `args` and `cwd` are accepted, not used yet), `{ kind: "uri", uri }`, `{ kind: "steam", app_id }`, `{ kind: "emulator", emulator_id, profile_id, handle_id, rom_path }` or `{ kind: "none" }` (the default) |
-| `platform` | for `exec`: `windows`, `linux` or `browser` (else by the file's extension). For `none` and `emulator`: one of the app's platform ids (`sony_playstation4`, `nintendo_switch`, `microsoft_xbox360`, ...), shown as the game's platform in place of Linux; one it does not know is ignored. An `emulator` game's platform is its profile's, this one only when the profile names none |
+| `platform` | for `exec`: `windows`, `linux` or `browser` (else by the file's extension). For `none` and `emulator`, use a [platform id](../../crates/metadata/src/platforms.rs) such as `android`, `nintendo_switch`, `nintendo_switch2` or `sony_playstation4`. Heronite shows that platform in place of Linux and ignores unknown ids. An `emulator` game's profile takes precedence when it names a platform. |
 
 What Play does for each kind:
 

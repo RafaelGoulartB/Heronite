@@ -147,6 +147,14 @@ impl CollectionView {
         self.wiki = Arc::new(l.wiki);
         self.categories = l.categories;
         self.smart_groups = l.smart_groups;
+        // A store can correct the selected game's system without changing
+        // its key. Drop cached PC facts such as "Native" on Linux.
+        if let Some(key) = self.facts.key() {
+            let key: &str = key;
+            if self.game_extras.system_ids.get(key) != l.extras.system_ids.get(key) {
+                self.facts.forget();
+            }
+        }
         self.game_extras = Arc::new(l.extras);
         self.user_actions = l.actions;
         self.ask_on_play = l.ask_on_play;
