@@ -1432,10 +1432,9 @@ impl<'a> Renderer<'a> {
             );
         }
         let kids = self.render_children(&active.children);
-        let body = self
-            .styled(div().flex().flex_col().min_w_0(), &active.style)
-            .when(fill_tab_body(self.target, style, &active.style), |d| grow(d, 1.))
-            .children(kids);
+        // Grow first so the theme's min-w and min-h take precedence.
+        let body = div().flex().flex_col().min_w_0().when(fill_tab_body(self.target, style, &active.style), |d| grow(d, 1.));
+        let body = self.styled(body, &active.style).children(kids);
         Some(
             self.styled(div().flex().flex_col().min_w_0(), style)
                 .when(shown.len() > 1, |d| d.child(div().flex().min_w_0().child(bar)))
