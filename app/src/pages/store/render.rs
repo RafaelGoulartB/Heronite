@@ -112,6 +112,18 @@ impl<K: StoreKind> StorePage<K> {
                     .into_any_element(),
             );
         }
+        if store == Store::Itch {
+            rows.push(
+                toggle_row(
+                    self.id("collection-games"),
+                    tr!("Include games from your collections"),
+                    Some(tr!("Also show the games in your itch.io collections that you have not bought or claimed. A paid game still has to be bought on itch.io before you can install it.")),
+                    self.collection_games,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_collection_games(cx)))
+                .into_any_element(),
+            );
+        }
         let updates = self.svc.read(cx).store_updates_count(store);
         let actions = div()
             .flex()

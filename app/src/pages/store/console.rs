@@ -71,6 +71,12 @@ impl<K: StoreKind> StorePage<K> {
                 );
                 rows.push(Row::toggle("galaxy-launch", tr!("Start with GOG Galaxy"), self.galaxy_launch).desc(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")));
             }
+            if store == Store::Itch {
+                rows.push(
+                    Row::toggle("collection-games", tr!("Include games from your collections"), self.collection_games)
+                        .desc(tr!("Also show the games in your itch.io collections that you have not bought or claimed. A paid game still has to be bought on itch.io before you can install it.")),
+                );
+            }
             rows.push(Row::action("logout", tr!("Log out\u{2026}")).icon(Icon::Logout).danger());
         } else if store == Store::Itch {
             if heronite_itch::user::oauth_available() {
@@ -160,6 +166,7 @@ impl<K: StoreKind> StorePage<K> {
             "amazon-app" => self.import_app_games(cx),
             "galaxy" => self.import_galaxy_games(cx),
             "galaxy-launch" => self.toggle_galaxy_launch(cx),
+            "collection-games" => self.toggle_collection_games(cx),
             "playtime-sync" => self.toggle_gog_playtime_sync(cx),
             "logout" => self.confirm_logout_sheet(cx),
             "login-window" => self.start_window_login(cx),
