@@ -20,6 +20,8 @@ This applies to PC games that run outside Steam. Games launched through Steam
 and console games use their own achievement sources. The **Turn on achievements**
 switch must be on.
 
+![The Game files option in Settings → Achievements](../assets/screenshots/achievements-game-files-settings.webp)
+
 ### Keyboard controls
 
 | Key | Action |
@@ -58,6 +60,8 @@ a removable drive or a sandbox, check that Heronite can read the chosen folder.
 
 ## Understand the result
 
+![A scan with the App ID, list and progress file for one game](../assets/screenshots/achievements-game-files-dialog.webp)
+
 - **List found, no unlock file.** The list in `steam_settings/achievements.json`
   describes the game's achievements. The game may create the player's save only
   after the first unlock. Check the save folder again after playing.
@@ -68,9 +72,9 @@ a removable drive or a sandbox, check that Heronite can read the chosen folder.
 - **Unreadable file or no matching IDs.** Check that the save belongs to this game
   and profile. If the game is writing the file, let it finish and scan again.
   A failed change of profile leaves your previous settings and copy intact.
-- **Different App ID detected.** Heronite keeps previously unlocked achievements
-  when an automatic match changes. Enter the new App ID explicitly to switch
-  once you have checked that the save belongs to the right game.
+- **Different App ID detected.** Heronite keeps your unlocks and partial
+  progress when an automatic match changes. Check that the save belongs to
+  the right game, then enter the new App ID to switch.
 - **More than one source.** The game's default source still supplies the
   Collection totals. The dialog lets you inspect the other lists, including
   achievements [imported by an extension](extension/extensions.md#achievements-a-game-has-no-source-for).
