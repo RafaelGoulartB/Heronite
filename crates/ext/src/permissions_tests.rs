@@ -266,6 +266,18 @@ fn replacement_panels_require_fresh_consent_for_each_panel_and_view() {
 }
 
 #[test]
+fn an_existing_grid_permission_does_not_cover_the_desktop() {
+    let grid = "api = 1\nid = \"tools\"\nname = \"Tools\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[permissions.ui]\nlayout = true\n";
+    let old = parse(grid).unwrap();
+    let new = parse(&format!("{grid}desktop = true\n")).unwrap();
+    let diff = PermissionDiff::between(&old, &new);
+    assert!(diff.needs_approval());
+    assert_eq!(diff.added.len(), 1);
+    assert_eq!(diff.added[0].key, "ui.desktop");
+    assert!(!PermissionDiff::between(&new, &old).needs_approval());
+}
+
+#[test]
 fn a_new_desktop_bar_waits_for_approval_even_if_the_extension_had_a_widget() {
     let manifest = |targets: &str| {
         parse(&format!(

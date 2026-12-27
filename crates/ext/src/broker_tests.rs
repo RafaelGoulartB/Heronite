@@ -729,16 +729,20 @@ fn emulators_list_needs_its_read_scope_and_names_no_path() {
 }
 
 #[test]
-fn desktop_controls_require_layout_and_a_gesture_but_discovery_is_public() {
+fn desktop_controls_require_a_new_grant_and_a_gesture_but_discovery_is_public() {
     let denied = rig("");
     let advertised = denied.call("app.capabilities", Value::Null, 0).unwrap();
     assert!(advertised["desktopActions"].as_array().unwrap().contains(&json!("view.grid")));
     assert!(denied.call("app.view", Value::Null, 0).is_err());
     denied.with_gesture(1);
-    let r = rig("[permissions.ui]\nlayout = true\n");
+    let grid_only = rig("[permissions.ui]\nlayout = true\n");
+    assert!(grid_only.call("app.view", Value::Null, 0).is_err());
+    grid_only.with_gesture(1);
+    let r = rig("[permissions.ui]\ndesktop = true\n");
     assert!(r.call("app.view", Value::Null, 0).unwrap().get("list").is_some());
     for (op, args) in [("app.runAction", json!({"id":"view.grid"})), ("app.setView", json!({"mode":"grid","sort":"playtime"}))] {
-        assert!(denied.call(op, args.clone(), 1).unwrap_err().contains("ui.layout"));
+        assert!(denied.call(op, args.clone(), 1).unwrap_err().contains("ui.desktop"));
+        assert!(grid_only.call(op, args.clone(), 1).unwrap_err().contains("ui.desktop"));
         assert!(r.call(op, args.clone(), 0).unwrap_err().contains("user gesture"));
         r.with_gesture(3);
         assert_eq!(r.call(op, args, 3).unwrap(), json!(true));

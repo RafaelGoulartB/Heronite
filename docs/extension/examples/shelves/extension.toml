@@ -9,7 +9,7 @@ main = "main.js"
 homepage = "https://github.com/RafaelGoulartB/Heronite/tree/main/docs/extension/examples/shelves"
 
 [permissions.ui]
-layout = true
+desktop = true
 
 [activation]
 on = ["event:startup", "event:view.changed"]
@@ -33,3 +33,4 @@ surface = "presets"
 
 [translations.pt-BR]
 "Recently played" = "Jogados recentemente"
+"Switch between useful arrangements of your own library. Publishes the current layout for themes." = "Alterne entre formas de organizar a biblioteca. Informa o modo de exibição atual aos temas."

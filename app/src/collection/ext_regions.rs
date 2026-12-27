@@ -28,6 +28,10 @@ fn bar_limit(height: f32) -> Option<f32> {
     (limit >= 32.).then_some(limit)
 }
 
+fn place_bar(auto: bool, contents: Option<&Contents>, id: &str) -> bool {
+    auto || contents.is_some_and(|placed| placed.has(id))
+}
+
 impl CollectionView {
     pub(super) fn desktop_regions(&self, vh: f32, cx: &mut App) -> DesktopRegions {
         self.build_regions(vh, None, cx)
@@ -47,8 +51,13 @@ impl CollectionView {
         if manifests.is_empty() {
             return DesktopRegions::default();
         }
+        // Honor the pack's choice on other pages and during shell fallback too.
+        let auto = match shell {
+            Some(shell) => shell.drawn.theme.extensions.auto_place,
+            None => theme::pack::active().is_none_or(|theme| theme.extensions.auto_place),
+        };
         let mut region = |target, id| {
-            if shell.is_some_and(|s| !s.drawn.theme.extensions.auto_place && !s.contents.has(id)) {
+            if !place_bar(auto, shell.map(|s| &s.contents), id) {
                 return None;
             }
             render_region(target, &manifests, limit, cx)
@@ -165,7 +174,17 @@ fn render_region(target: WidgetTarget, manifests: &[Arc<Manifest>], limit: f32, 
 
 #[cfg(test)]
 mod tests {
-    use super::bar_limit;
+    use super::{bar_limit, place_bar, Contents};
+
+    #[test]
+    fn explicit_only_placement_never_adds_a_bar_to_a_page_without_the_slot() {
+        let toolbar = "ext.region.toolbar";
+        let shell = Contents { widgets: vec![toolbar.into()], images: vec![] };
+        assert!(!place_bar(false, None, toolbar));
+        assert!(place_bar(true, None, toolbar));
+        assert!(place_bar(false, Some(&shell), toolbar));
+        assert!(!place_bar(false, Some(&shell), "ext.region.footer"));
+    }
 
     #[test]
     fn both_desktop_bars_leave_room_for_the_page_and_header() {

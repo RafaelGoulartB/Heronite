@@ -92,12 +92,7 @@ pub(crate) fn parse_layout_for_api(
 /// button and search box) and the library with the Focus page (whole, or
 /// both panels).
 pub fn check_shell(widgets: &BTreeSet<&str>) -> Result<(), String> {
-    check_shell_has(|id| widgets.contains(id))
-}
-
-/// Check the active branch as well as the complete tree without allocating
-/// a set of widget names on every frame.
-pub fn check_shell_has(has: impl Fn(&str) -> bool) -> Result<(), String> {
+    let has = |w: &str| widgets.contains(w);
     if !(has("header.bar") || (has("nav.menu_button") && has("search.box"))) {
         return Err("a shell needs header.bar, or both nav.menu_button and search.box".into());
     }

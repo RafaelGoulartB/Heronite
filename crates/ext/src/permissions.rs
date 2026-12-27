@@ -419,6 +419,14 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if p.ui.layout {
         out.push(item("ui.layout", Low, "Changes how the library is laid out", "grid and view options"));
     }
+    if p.ui.desktop {
+        out.push(item(
+            "ui.desktop",
+            Low,
+            "Reads the library view and can change filters, set search or open desktop pages and dialogs on a click",
+            "desktop view and actions",
+        ));
+    }
     if p.ui.notifications {
         out.push(item(
             "ui.notifications",

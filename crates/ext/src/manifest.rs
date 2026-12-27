@@ -490,6 +490,10 @@ pub struct BackgroundPermission {
 pub struct UiPermission {
     #[serde(default)]
     pub layout: bool,
+    /// Desktop view state, presets and user-triggered native actions.
+    /// Kept separate from the older grid policy grant.
+    #[serde(default)]
+    pub desktop: bool,
     /// `ui.notify` with `system: true` also shows a notification of the
     /// system's, outside Heronite's window (at most one every 30 seconds).
     #[serde(default)]
@@ -603,6 +607,7 @@ impl Permissions {
             (self.background.is_some_and(|b| b.while_playing), "background.while_playing"),
             (self.background.is_some_and(|b| b.playing.is_some()), "background.playing"),
             (self.ui.layout, "ui.layout"),
+            (self.ui.desktop, "ui.desktop"),
             (self.ui.notifications, "ui.notifications"),
             (self.system.hardware, "system.hardware"),
             (self.downloads.observe, "downloads.observe"),

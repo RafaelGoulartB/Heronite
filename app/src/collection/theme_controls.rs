@@ -134,7 +134,7 @@ impl CollectionView {
             }
             match action {
                 ButtonAction::Desktop(action) => {
-                    let _ = this.desktop_request(DesktopRequest::Run(*action), window, cx);
+                    let _ = this.desktop_request(None, DesktopRequest::Run(*action), window, cx);
                 }
                 ButtonAction::Toggle(key) => {
                     this.theme_state.toggle(key);

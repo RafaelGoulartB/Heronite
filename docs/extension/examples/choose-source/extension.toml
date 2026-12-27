@@ -15,7 +15,7 @@ replaces = "library.add"
 icon = "gamepad"
 
 [permissions.ui]
-layout = true
+desktop = true
 
 [translations.pt-BR]
 "Choose a game source" = "Escolher origem"

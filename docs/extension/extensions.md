@@ -91,7 +91,7 @@ access" badge. Ask only for what you use.
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
 | `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing`; `playing = "30s"` (10 seconds to 10 minutes): runs only while a game runs, needs `[permissions.launch] observe`. At least one of `every` and `playing`; `while_playing` only with `every` |
-| `[permissions.ui]` | `layout`, `notifications`: `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
+| `[permissions.ui]` | `layout` to propose grid options, `desktop` for [desktop actions and library view](desktop-api.md#control-the-library-from-javascript), `notifications` for system notifications. `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
 | `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
 | `[permissions.downloads]` | `observe`: the download queue (`downloads.list`, the `downloads.changed` event); `control`: `downloads.pause` and `downloads.resume`, only with `observe` (see [The download queue](#the-download-queue)) |
 | `[permissions.extensions]` | `read = ["<id>"]`: what these extensions publish for other extensions (`data.read`); `run = ["<id>"]`: the commands these extensions offer to other extensions (`ext.run`). Up to 16 ids each (see [Building on another extension](#building-on-another-extension)) |
@@ -957,7 +957,7 @@ Events: `startup`, `shutdown`, `library.loaded`, `games.changed`,
 `game.stopped`, `session.recorded`, `achievement.unlocked`,
 `selection.changed`, `settings.changed`, `uri`, `mode.changed`,
 `page.changed`, [`view.changed`](desktop-api.md#control-the-library-from-javascript)
-(with the layout permission), `downloads.changed`. Listeners can also be added with
+(with the desktop permission), `downloads.changed`. Listeners can also be added with
 `ctx.on(name, fn)` from any handler.
 
 `mode.changed` (`{ mode }`, `"desktop"` or `"console"`) comes when the user
@@ -1030,9 +1030,9 @@ A few of them in more detail:
 | `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
 | `ui.copy` | `{ text, label? }` (no permission, a user action) | `true` once Heronite put `text` on the system's clipboard and said so in its toast ("Copied", or "<label> copied"). See [Telling the user](#telling-the-user) |
 | `app.capabilities` | none | [Supported host features](desktop-api.md#discover-what-a-build-supports), the same JSON as `heronite-rs ext capabilities` |
-| `app.view` | `[permissions.ui] layout` | [Library presentation](desktop-api.md#control-the-library-from-javascript), excluding the search text and hidden-game settings |
-| `app.setView` | `[permissions.ui] layout`, user action | Apply one library preset, changing only the fields you supply |
-| `app.runAction` | `[permissions.ui] layout`, user action | Pass `{ id }` from `desktopActions` to run a native action |
+| `app.view` | `[permissions.ui] desktop` | [Library presentation](desktop-api.md#control-the-library-from-javascript), excluding the search text and hidden-game settings |
+| `app.setView` | `[permissions.ui] desktop`, user action | Apply one library preset, changing only the fields you supply |
+| `app.runAction` | `[permissions.ui] desktop`, user action | Pass `{ id }` from `desktopActions` to run a native action |
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |

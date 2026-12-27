@@ -1386,7 +1386,7 @@ impl RuntimeBroker {
             }
             "app.capabilities" => Ok(crate::desktop::capabilities()),
             "app.view" | "app.setView" | "app.runAction" => {
-                self.need(ctx, call, ctx.manifest.permissions.ui.layout, "ui.layout")?;
+                self.need(ctx, call, ctx.manifest.permissions.ui.desktop, "ui.desktop")?;
                 match op {
                     "app.view" => return Ok(json!(self.library.desktop_view()?)),
                     "app.setView" => self.library.set_view(ext_id, crate::desktop::ViewPatch::parse(args)?)?,

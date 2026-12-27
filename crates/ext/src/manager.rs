@@ -492,8 +492,8 @@ impl ExtManager {
             return None;
         }
         if matches!(ev, ExtEvent::ViewChanged(_))
-            && m.permissions.covers_optional("ui.layout")
-            && !self.grants(&m.id)?.is_optional_approved("ui.layout")
+            && m.permissions.covers_optional("ui.desktop")
+            && !self.grants(&m.id)?.is_optional_approved("ui.desktop")
         {
             return None;
         }
@@ -961,7 +961,7 @@ mod tests {
     }
 
     #[test]
-    fn a_view_subscription_tracks_the_live_layout_grant() {
+    fn a_view_subscription_tracks_the_live_desktop_grant() {
         let dir = tempfile::tempdir().unwrap();
         let manager = ExtManager::with_secrets(
             dir.path().join("root"),
@@ -972,14 +972,14 @@ mod tests {
         let m = listening(
             &manager,
             dir.path(),
-            "optional-layout",
-            "[permissions.ui]\nlayout = true\n[permissions.optional]\nlist = [\"ui.layout\"]\n",
+            "optional-desktop",
+            "[permissions.ui]\ndesktop = true\n[permissions.optional]\nlist = [\"ui.desktop\"]\n",
         );
         let event = ExtEvent::ViewChanged((&heronite_data::ui_state::UiState::default()).into());
         assert!(manager.event_for(&event, &m).is_none());
-        manager.approve_optional(&m.id, "ui.layout").unwrap();
+        manager.approve_optional(&m.id, "ui.desktop").unwrap();
         assert_eq!(manager.event_for(&event, &m), Some(event.clone()));
-        assert!(manager.revoke_grant(&m.id, "optional:ui.layout").unwrap());
+        assert!(manager.revoke_grant(&m.id, "optional:ui.desktop").unwrap());
         assert!(manager.event_for(&event, &m).is_none());
     }
 

@@ -99,9 +99,10 @@ pub(super) fn desktop_view() -> Option<heronite_ext::desktop::DesktopView> {
     shown().view
 }
 
-/// Publish only actual changes. The first frame seeds app.view.
+/// The first desktop frame is a change too. Startup in console mode
+/// may have left subscribers with no view yet.
 pub fn view_changed(cx: &mut App, view: heronite_ext::desktop::DesktopView) {
-    if shown().view.replace(view).is_none_or(|old| old == view) {
+    if shown().view.replace(view) == Some(view) {
         return;
     }
     let Some(service) = extensions_started(cx) else { return };

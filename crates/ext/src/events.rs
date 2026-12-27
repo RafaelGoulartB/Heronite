@@ -282,7 +282,7 @@ impl ExtEvent {
             _ => {}
         }
 
-        if matches!(self, Self::ViewChanged(_)) && !manifest.permissions.ui.layout {
+        if matches!(self, Self::ViewChanged(_)) && !manifest.permissions.ui.desktop {
             return false;
         }
 
@@ -676,7 +676,7 @@ mod tests {
         assert_eq!(bus.drain().as_slice(), std::slice::from_ref(&event));
         let mut m = listening("\"event:view.changed\"");
         assert!(!event.carries_games() && !event.should_deliver_to(&m));
-        m.permissions.ui.layout = true;
+        m.permissions.ui.desktop = true;
         assert!(event.should_deliver_to(&m));
         assert_eq!(event.payload()["mode"], if ui.grid_view { "grid" } else { "focus" });
     }

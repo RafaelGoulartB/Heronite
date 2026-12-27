@@ -17,3 +17,7 @@ label = "Next milestone"
 surface = "milestone"
 targets = ["focus", "drawer"]
 replaces = "game.overview"
+
+[translations.pt-BR]
+"Next milestone" = "Meta de tempo de jogo"
+"Shows the next playtime milestone in place of the game overview." = "Mostra a próxima meta de tempo de jogo no lugar da visão geral."

@@ -453,6 +453,13 @@ pub(super) struct Contents {
 }
 
 impl Contents {
+    /// The package must provide both panels, though tabs and conditions
+    /// can show just one at a time. Preserve access to navigation and search.
+    pub fn usable_shell(&self) -> bool {
+        (self.has("header.bar") || (self.has("nav.menu_button") && self.has("search.box")))
+            && (self.has("library.body") || self.has("library.panel") || self.has("focus.panel"))
+    }
+
     pub fn has(&self, id: &str) -> bool {
         self.widgets.iter().any(|w| w == id)
     }
@@ -1748,6 +1755,46 @@ mod tests {
     use super::{
         builds_ext_widgets, collect, measure, tabs_key, CardPlan, CardPlanCache, CardPlanCounts, Drawn, MAX_CARD_GAMES, MAX_CARD_PLANS,
     };
+
+    #[test]
+    fn a_shell_can_show_the_library_and_the_game_one_at_a_time() {
+        let usable = |xml: &str, selected: bool| {
+            let layout = tree(LayoutTarget::Shell, xml, &[]);
+            let options = BTreeMap::new();
+            let mut ctx = EvalCtx::new(&options);
+            ctx.game_selected = selected;
+            collect(&layout.evaluate(&ctx), LayoutTarget::Shell, &HashMap::new()).usable_shell()
+        };
+        let conditional = r#"<col><widget id="header.bar"/><widget id="library.panel"/>
+            <when expr="game.selected"><widget id="focus.panel"/></when></col>"#;
+        assert!(usable(conditional, false));
+        assert!(usable(conditional, true));
+        for active in ["list", "game"] {
+            let xml = format!(
+                r#"<col><widget id="header.bar"/><tabs default="{active}">
+                <tab id="list" label="Library"><widget id="library.panel"/></tab>
+                <tab id="game" label="Game"><widget id="focus.panel"/></tab>
+            </tabs></col>"#
+            );
+            assert!(usable(&xml, false));
+        }
+        assert!(usable(
+            r#"<col><widget id="nav.menu_button"/><widget id="search.box"/>
+            <button action="toggle.list" label="Library"/>
+            <when expr="state.list"><widget id="library.panel"/></when><widget id="focus.panel"/></col>"#,
+            true
+        ));
+        assert!(!usable(
+            r#"<col><when expr="game.selected"><widget id="header.bar"/></when>
+            <widget id="library.body"/></col>"#,
+            false
+        ));
+        assert!(!usable(
+            r#"<col><widget id="header.bar"/><when expr="game.selected">
+            <widget id="library.body"/></when></col>"#,
+            false
+        ));
+    }
 
     #[test]
     fn a_flex_picture_and_an_anchored_logo_can_supply_their_own_height() {

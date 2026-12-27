@@ -105,13 +105,23 @@ fn walk_surface(surface: &HuiSurface, visible: Option<&Selections>, f: &mut dyn 
 
 /// A wizard step's required pickers count even inside a closed section.
 pub(crate) fn step_valid(step: &WizardStep) -> bool {
-    let mut ok = true;
-    walk(&step.body, None, &mut |node| {
-        if let HuiNode::FolderPicker { handle_id, display, .. } | HuiNode::FilePicker { handle_id, display, .. } = node {
-            ok &= handle_id.is_some() || display.as_deref().is_some_and(|d| !d.is_empty());
+    fn valid(node: &HuiNode) -> bool {
+        match node {
+            HuiNode::FolderPicker { handle_id, display, .. } | HuiNode::FilePicker { handle_id, display, .. } => {
+                handle_id.is_some() || display.as_deref().is_some_and(|d| !d.is_empty())
+            }
+            HuiNode::Layout { children, .. }
+            | HuiNode::Disclosure { children, .. }
+            | HuiNode::Stack { children, .. }
+            | HuiNode::Row { children, .. }
+            | HuiNode::Section { children, .. }
+            | HuiNode::Card { children, .. } => children.iter().all(valid),
+            // Tabs offer alternatives. As in older wizards, the script
+            // validates the chosen alternative when advancing the step.
+            _ => true,
         }
-    });
-    ok
+    }
+    step.body.iter().all(valid)
 }
 
 #[cfg(test)]
@@ -120,6 +130,32 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn wizard_pickers_in_alternative_tabs_do_not_block_the_whole_step() {
+        let picker = json!({"type":"folderPicker","name":"dir","pickId":"dir"});
+        let valid = |child| {
+            let surface = parse_hui_surface(
+                "demo",
+                "import",
+                json!({
+                    "kind":"wizard","title":"Setup","steps":[{"id":"source","title":"Source",
+                        "body":[{"type":"layout","children":[
+                            {"type":"disclosure","id":"more","title":"More","children":[child]}
+                        ]}]
+                    }]
+                }),
+            )
+            .unwrap();
+            let HuiSurface::Wizard { steps, .. } = surface else { unreachable!() };
+            step_valid(&steps[0])
+        };
+        assert!(!valid(picker.clone()));
+        assert!(valid(json!({"type":"tabs","id":"pick","active":"address","tabs":[
+            {"id":"folder","label":"Folder","body":[picker]},
+            {"id":"address","label":"URL","body":[{"type":"textInput","name":"url"}]}
+        ]})));
+    }
 
     #[test]
     fn hidden_fields_survive_but_media_only_follows_the_visible_branch() {

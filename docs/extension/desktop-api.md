@@ -145,7 +145,9 @@ For a new page or a different implementation of an existing one, see
 
 ## Control the library from JavaScript
 
-Declare `layout = true` under `[permissions.ui]`. Read `app.view` at any
+Declare `desktop = true` under `[permissions.ui]`. This requires its own
+approval. The existing `layout` permission covers grid policy only.
+Read `app.view` at any
 time. Run `app.setView` and `app.runAction` from a user action such as a
 button click or a command.
 
@@ -167,9 +169,16 @@ export async function onCommand({ command }, ctx) {
 | `app.view` | Returns `mode`, `list`, `sort`, `descending`, `group`, `install`, `favourites`, `updates` and `offline`. A custom extension sort yields `null`. |
 | `app.setView` | Supply one or more of those fields, or write `search` (up to 256 characters, empty to clear). Omitted fields keep their values. Unknown fields, nulls and invalid choices reject the entire patch. Applying a preset returns to the library. |
 | `app.runAction` | Supply an `id` from `desktopActions`. Opens the native control directly. Game-specific actions use the existing explicit game operations with their own permission checks. |
-| `view.changed` | Subscribe to `event:view.changed` in `[activation].on` or use `ctx.on`. The payload matches `app.view`. Rapid changes can coalesce. Reading it requires the layout permission. |
+| `view.changed` | Subscribe to `event:view.changed` in `[activation].on` or use `ctx.on`. The payload matches `app.view`. The first desktop frame publishes a value. Rapid changes can coalesce. Reading it requires the desktop permission. |
 
-Both write calls return `true` on success. The view omits search text,
+Both write calls return `true` on success. A button inside your own open
+HUI dialog, sheet or wizard can call either operation to hand off to the
+desktop. The host validates the request, closes the calling dialog and
+performs the operation. A different extension's dialog, a native dialog
+or a permission prompt keeps control. A hosted page or widget stays open
+unless the action navigates away.
+
+The view omits search text,
 hidden-game settings, game identifiers and custom names. Read the actual
 options in the `view` object of the capabilities response. To clear search
 without changing any other filter, send `{ search: "" }`.
@@ -191,7 +200,9 @@ Heronite calls `onCommand({ command: "source", args: { action: "library.add" } }
 for a direct Add game request. Return `{ handled: true }` when done,
 including a deliberate cancellation. Return `{ handled: false }` to open
 the built-in form. A missing answer, error or timeout gives control back to
-Heronite when the original request is still current. A standalone invocation
+Heronite when the original request is still current. Repeated shortcuts
+for the same pending action reuse the first request. A waiting indicator
+appears for slow commands. A standalone invocation
 from the palette may have no `args.action` and has no automatic fallback.
 
 Other choices are `library.scanFolder`, `library.categories`,

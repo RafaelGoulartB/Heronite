@@ -62,14 +62,26 @@ impl CollectionView {
         }
     }
 
-    pub(super) fn desktop_request(&mut self, request: DesktopRequest, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        if crate::console::active() || self.modal_open(cx) || self.palette_open() {
+    pub(super) fn desktop_request(
+        &mut self,
+        owner: Option<&str>,
+        request: DesktopRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if crate::console::active() || self.shots.is_open() || self.page_modal(cx) || self.palette_open() || self.ext_overlay.is_some() {
+            return Err("the desktop is busy".into());
+        }
+        if let DesktopRequest::Run(action) = &request {
+            self.check_desktop_action(*action)?;
+        }
+        if self.dialog.is_some() && !owner.is_some_and(|id| self.release_desktop_dialog(id, cx)) {
             return Err("the desktop is busy".into());
         }
         self.open_menu = None;
         self.context_menu = None;
         match request {
-            DesktopRequest::Run(action) => self.run_desktop_action(action, window, cx)?,
+            DesktopRequest::Run(action) => self.dispatch_desktop_action(action, window, cx)?,
             DesktopRequest::SetView(patch) => self.change_view(patch, window, cx),
         }
         self.sync_desktop_view(cx);
@@ -100,13 +112,20 @@ impl CollectionView {
         cx.notify();
     }
 
-    pub(super) fn run_desktop_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    fn check_desktop_action(&self, action: Action) -> Result<(), String> {
+        if action == Action::ToggleDetails && (!self.ui.grid_view || self.focus.is_none() || self.sel.active()) {
+            return Err("details need a selected game in grid view".into());
+        }
         if label(action).is_none() {
             return Err("action unavailable on this desktop".into());
         }
         if action.needs_game() && (self.page != Page::Collection || self.focus.is_none() || self.sel.active()) {
             return Err("no game in focus".into());
         }
+        Ok(())
+    }
+
+    fn dispatch_desktop_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         match action {
             Action::Navigate(route) => self.navigate(Page::of_route(route), window, cx),
             Action::Settings(id) => {
@@ -140,9 +159,6 @@ impl CollectionView {
                 }
             }
             _ => {
-                if action == Action::ToggleDetails && (!self.ui.grid_view || self.focus.is_none() || self.sel.active()) {
-                    return Err("details need a selected game in grid view".into());
-                }
                 if self.page != Page::Collection {
                     self.navigate(Page::Collection, window, cx);
                 }

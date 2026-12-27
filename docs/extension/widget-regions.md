@@ -32,7 +32,7 @@ license = "MIT"
 main = "main.js"
 
 [permissions.ui]
-layout = true
+desktop = true
 
 [[contributes.widgets]]
 id = "shortcuts"
@@ -92,7 +92,7 @@ switch off **Desktop toolbar** and close Settings. Only the footer returns.
 
 The example calls `app.capabilities` to show only supported actions.
 Discovery grants no access by itself. Calling `app.runAction` requires
-`[permissions.ui] layout = true` and a user gesture, such as a button
+`[permissions.ui] desktop = true` and a user gesture, such as a button
 click. A read-only version footer can omit that permission.
 
 ## How each bar works
@@ -136,7 +136,9 @@ prevents a second copy.
 
 To show only the regions named in the shell, add the following to
 `theme.toml`. This is the same option used for
-[game widgets](themes.md). Leave it enabled for automatic placement.
+[game widgets](themes.md). With automatic placement off, a page without
+a custom shell shows neither bar. This includes Downloads and any fallback
+to the standard library shell.
 
 ```toml
 [extensions]

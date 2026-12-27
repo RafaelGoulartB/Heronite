@@ -179,7 +179,7 @@ pub struct CollectionView {
     started: Instant,
     first_frame_logged: bool,
     last_desktop_view: Option<heronite_ext::desktop::DesktopView>,
-    workflow_request: u64,
+    workflows: desktop_workflows::Pending,
     /// `HERONITE_DEBUG_DESKTOP` was started (`desktop_script.rs`).
     desktop_script_started: bool,
     data_paths: DataPaths,
@@ -469,7 +469,7 @@ impl CollectionView {
             started,
             first_frame_logged: false,
             last_desktop_view: None,
-            workflow_request: 0,
+            workflows: desktop_workflows::Pending::default(),
             desktop_script_started: false,
             data_paths,
             app_paths,
@@ -617,7 +617,7 @@ impl CollectionView {
     fn render_toast(&self, cx: &mut Context<Self>) -> Option<Div> {
         let metadata_undo = cx.has_global::<crate::dialogs::metadata_update::hub::HubGlobal>()
             && crate::dialogs::metadata_update::hub::hub(cx).read(cx).can_undo();
-        let action = self.toast_action.clone().filter(|a| match a {
+        let action = self.toast_action.clone().filter(|_| self.toast.is_some()).filter(|a| match a {
             ToastAction::Undo => self.sel.can_undo(),
             ToastAction::UndoMetadata => metadata_undo,
             // A desktop window: console mode has its own Extensions screen.
@@ -626,7 +626,7 @@ impl CollectionView {
             ToastAction::ExtCommand { .. } => !crate::console::active(),
             _ => true,
         });
-        self.toast.clone().map(|(text, error)| {
+        self.toast.clone().or_else(|| self.workflow_notice(cx)).map(|(text, error)| {
             div().absolute().bottom(px(84.)).left_0().right_0().flex().justify_center().child(
                 div()
                     .flex()
@@ -1097,9 +1097,9 @@ impl CollectionView {
             theme_layout::size_library_column(&mut root, self.ui.list_column_w, resize::list_max_width(vw))
         };
         let contents = theme_layout::collect(&root, LayoutTarget::Shell, &self.theme_tabs);
-        // A condition or tab can drop the only search/navigation path.
-        // Fall back to the native shell for that branch, not a blank library.
-        heronite_themes::layout::parser::check_shell_has(|id| contents.has(id)).ok()?;
+        if !contents.usable_shell() {
+            return None;
+        }
         let slots = theme_layout::measure(&root, vw, LayoutTarget::Shell, &self.theme_tabs);
         Some(ThemeShell { values, drawn, root, contents, slots, library })
     }
