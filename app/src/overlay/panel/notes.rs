@@ -123,6 +123,16 @@ impl OverlayPanel {
         }
     }
 
+    /// A panel opened by the controller normally leaves the keyboard with the game.
+    #[cfg(target_os = "linux")]
+    fn note_keyboard(&self, editing: bool) {
+        use gpui_kit::layer_shell::KeyboardInteractivity;
+        if !self.keyboard {
+            let mode = if editing { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
+            gpui_linux::set_layer_keyboard_interactivity(self.window, mode);
+        }
+    }
+
     fn open_writing(&mut self, what: Writing, cx: &mut Context<Self>) {
         let Some(j) = self.journal() else { return };
         let (title, initial) = match &what {
@@ -152,6 +162,8 @@ impl OverlayPanel {
         let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
             let what = this.writing.take();
             this.osk = None;
+            #[cfg(target_os = "linux")]
+            this.note_keyboard(false);
             if let (OskEvent::Done(text), Some(what)) = (ev, what) {
                 this.save_writing(what, text.trim().to_owned(), cx);
             }
@@ -159,6 +171,8 @@ impl OverlayPanel {
         });
         self.osk = Some((osk, sub));
         self.writing = Some(what);
+        #[cfg(target_os = "linux")]
+        self.note_keyboard(true);
         cx.notify();
     }
 

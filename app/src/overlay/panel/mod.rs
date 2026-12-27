@@ -125,6 +125,8 @@ pub struct OverlayPanel {
     /// Opened from the keyboard: it has the keyboard and shows keys.
     keyboard: bool,
     focus: FocusHandle,
+    #[cfg(target_os = "linux")]
+    window: AnyWindowHandle,
     /// The on-screen keyboard over the panel, and what it writes.
     osk: Option<(Entity<Osk>, Subscription)>,
     writing: Option<notes::Writing>,
@@ -177,10 +179,6 @@ impl OverlayPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let focus = cx.focus_handle();
-        if keyboard {
-            window.focus(&focus, cx);
-        }
         let replay = game.as_ref().and_then(|_| OverlayService::replay_panel(cx));
         // The mouse presses like the controller.
         let me = cx.entity().downgrade();
@@ -208,7 +206,9 @@ impl OverlayPanel {
             viewer: None,
             error: None,
             keyboard,
-            focus,
+            focus: cx.focus_handle(),
+            #[cfg(target_os = "linux")]
+            window: window.window_handle(),
             osk: None,
             writing: None,
             replay,
@@ -391,9 +391,9 @@ impl OverlayPanel {
         self.confirm_nav.focus = 1;
     }
 
-    fn hints(&self) -> Vec<Hint> {
+    fn hints(&self, keys: bool) -> Vec<Hint> {
         if self.osk.is_some() {
-            return osk::keyboard_hints();
+            return osk::keyboard_hints(keys);
         }
         let notes = self.data.journal.is_some();
         if self.viewer.is_some() {
@@ -594,11 +594,8 @@ impl OverlayPanel {
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A key brings back the cursor a controller hid.
         pointer::show_cursor();
-        if let Some(osk) = self.osk.as_ref().map(|(k, _)| k.clone()) {
-            if osk.update(cx, |k, cx| k.type_key(&ev.keystroke, cx)) {
-                cx.stop_propagation();
-                return;
-            }
+        if self.osk.is_some() && ev.keystroke.key != "f1" {
+            return;
         }
         if let Some(pad) = crate::console::input::pad_from_key(&ev.keystroke) {
             cx.stop_propagation();
@@ -607,6 +604,7 @@ impl OverlayPanel {
     }
 
     fn render_hints(&self) -> Div {
+        let keys = self.keyboard || crate::console::look::glyphs() == heronite_data::console_theme::Glyphs::Keyboard;
         div()
             .flex()
             .flex_none()
@@ -618,7 +616,7 @@ impl OverlayPanel {
             .border_t_1()
             .border_color(theme::white_a(0.08))
             .eats_clicks()
-            .children(self.hints().iter().map(|h| kit::hint_item(h, self.keyboard, 13., 7.)))
+            .children(self.hints(keys).iter().map(|h| kit::hint_item(h, keys, 13., 7.)))
     }
 
     fn render_body(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -772,7 +770,7 @@ impl Render for OverlayPanel {
             .child(self.render_tabs())
             .child(self.render_header())
             .child(self.render_body(window, cx))
-            .child(self.render_hints())
+            .when(self.osk.is_none(), |panel| panel.child(self.render_hints()))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key));
         if let Some(confirm) = &self.confirm {
@@ -793,7 +791,18 @@ impl Render for OverlayPanel {
             panel = panel.child(div().absolute().inset_0().occlude().on_pads([Pad::A]).child(viewer));
         }
         if let Some((osk, _)) = &self.osk {
-            panel = panel.child(osk.clone());
+            // The controller hints can wrap. Keep all rows below the keyboard.
+            panel = panel.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().relative().flex_1().min_h_0().child(osk.clone()))
+                    .child(self.render_hints().rounded_b(u(24.)).bg(theme::console_sidebar())),
+            );
+        } else {
+            window.focus(&self.focus, cx);
         }
         panel
     }

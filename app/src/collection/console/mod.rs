@@ -197,6 +197,8 @@ impl CollectionView {
             self.images.forget_matching(|id| backdrop::is_backdrop_id(id) || id.starts_with("a:"));
             self.close_console_dialog();
             self.page = Page::Collection;
+            // A console editor or PIN pad may have taken focus from the collection.
+            window.focus(&self.focus_handle, cx);
             cx.notify();
         }
         crate::services::extensions::mode_changed(cx, on);
@@ -384,14 +386,15 @@ impl CollectionView {
     pub(super) fn console_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A key brings back the cursor a controller hid.
         pointer::show_cursor();
-        if let Some(o) = self.console.overlay.clone() {
-            if let Ok(osk) = o.view.downcast::<crate::console::osk::Osk>() {
-                if osk.update(cx, |k, cx| k.type_key(ks, cx)) {
-                    return true;
-                }
-            }
+        let covered = !self.console.launch.cover_is_none() || self.ext_overlay.is_some();
+        if !covered && self.console_activity(cx) {
+            return true;
         }
-        if self.filters_type(ks, cx) {
+        // The editor handles typing and editing. F1 stays the controller's Start.
+        if !covered && ks.key != "f1" && input::text_entry_focused(&window.context_stack(), self.dialog.is_some()) {
+            return false;
+        }
+        if !covered && self.dialog.is_none() && self.filters_type(ks, cx) {
             return true;
         }
         match input::pad_from_key(ks) {
@@ -400,7 +403,7 @@ impl CollectionView {
                 true
             }
             // Ctrl K, Ctrl , ...
-            None => ks.modifiers.control,
+            None => covered || self.dialog.is_some() || ks.modifiers.control,
         }
     }
 
@@ -747,7 +750,9 @@ impl CollectionView {
             if !h.iter().any(|h| h.btn == Btn::B) {
                 h.push(hint(Btn::B, tr!("Back")));
             }
-            h.push(hint(Btn::Start, tr!("Menu")));
+            if !h.iter().any(|h| h.btn == Btn::Start) {
+                h.push(hint(Btn::Start, tr!("Menu")));
+            }
             return h;
         }
         if self.console.achievements.is_some() {
@@ -991,7 +996,7 @@ impl CollectionView {
             .children(self.console.overlay.as_ref().map(|o| over(o.view.clone().into_any_element())))
             .children(self.dialog.clone().map(|d| {
                 let id = SharedString::from(format!("console-dialog-{}", d.entity_id()));
-                over(motion::layer_in(id, d, 240, 12.))
+                over(motion::layer_in(id, d, 240, 12.)).key_context(input::DIALOG)
             }))
             .children(self.render_toast(cx))
             // Above the overlays: the hints of whatever has the focus.

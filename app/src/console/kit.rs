@@ -489,10 +489,13 @@ fn hint_row(h: &Hint, keys: bool, size: f32, gap: f32, live: bool) -> Div {
             .child(div().line_height(u(size * 1.15)).child(h.label.clone()))
             .child(div().text_size(u(size * 0.72)).line_height(u(size * 0.9)).text_color(theme::text_dim()).child(sub.clone())),
     };
-    if !live {
-        return row.child(if keys { key_glyph(h.btn) } else { glyph(h.btn) }).child(label);
-    }
-    row.child(clickable_glyph(h.btn, keys)).child(label).on_pads([btn_pad(h.btn)])
+    let glyph = match h.key {
+        Some(key) if keys => key_cap(key),
+        _ if live => clickable_glyph(h.btn, keys),
+        _ if keys => key_glyph(h.btn),
+        _ => glyph(h.btn),
+    };
+    row.child(glyph).child(label).when(live, |d| d.on_pads([btn_pad(h.btn)]))
 }
 
 /// Footer with the button hints of the current screen (a click on one presses its button).

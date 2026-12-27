@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedReceiver;
-use gpui_kit::Keystroke;
+use gpui_kit::{KeyContext, Keystroke};
 
 use super::Pad;
 
@@ -418,6 +418,15 @@ pub fn start_buttons() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     Some((PadThread { _source: source }, rx))
 }
 
+pub const TEXT_ENTRY: &str = "ConsoleTextEntry";
+pub const DIALOG: &str = "ConsoleDialog";
+
+/// A dialog can cover a page's keyboard without taking focus itself.
+pub fn text_entry_focused(contexts: &[KeyContext], dialog: bool) -> bool {
+    let has = |name| contexts.iter().any(|context| context.contains(name));
+    has(TEXT_ENTRY) && (!dialog || has(DIALOG))
+}
+
 /// Keyboard equivalents in console mode: arrows, Enter/Space (A), Escape / Backspace (B), X, Y, Q / E (LB / RB), Page Up / Down (scroll), M or F1 (Start, the menu), Tab (Select).
 pub fn pad_from_key(ks: &Keystroke) -> Option<Pad> {
     let m = &ks.modifiers;
@@ -484,9 +493,24 @@ pub fn parse_script(text: &str) -> Vec<(Duration, Pad)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_script, PadButton as Button, PadMsg, RawEvent, Repeater, StickAxis, Translator, REPEAT_AFTER, REPEAT_EVERY};
+    use super::{
+        parse_script, text_entry_focused, KeyContext, PadButton as Button, PadMsg, RawEvent, Repeater, StickAxis, Translator, DIALOG,
+        REPEAT_AFTER, REPEAT_EVERY, TEXT_ENTRY,
+    };
     use crate::console::Pad;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn only_the_keyboard_in_the_active_layer_takes_text() {
+        let context = |name| KeyContext::parse(name).unwrap();
+        assert!(!text_entry_focused(&[context("Input")], false));
+        let page = [context("Page"), context(TEXT_ENTRY), context("Input")];
+        assert!(text_entry_focused(&page, false));
+        assert!(!text_entry_focused(&page, true));
+        assert!(text_entry_focused(&[context(DIALOG), context(TEXT_ENTRY), context("Input")], true));
+        let pin = [context(DIALOG), context(TEXT_ENTRY)];
+        assert!(text_entry_focused(&pin, true));
+    }
 
     #[test]
     fn held_direction_repeats_after_a_delay() {

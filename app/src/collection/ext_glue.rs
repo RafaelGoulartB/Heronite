@@ -129,7 +129,7 @@ impl CollectionView {
             ExtAppAction::OpenSurface(surface_id) => self.open_ext_surface(surface_id, window, cx),
             ExtAppAction::CloseSurface(surface_id) => self.close_ext_surface(surface_id, cx),
             ExtAppAction::RequestWebLogin { ext_id, spec } => self.start_ext_web_login(ext_id, spec, cx),
-            ExtAppAction::RequestPermission { ext_id, req, reply } => self.ask_ext_permission(&ext_id, req, reply, cx),
+            ExtAppAction::RequestPermission { ext_id, req, reply } => self.ask_ext_permission(&ext_id, req, reply, window, cx),
             ExtAppAction::AskUser { ext_id, question, reply } => self.ask_ext_question(&ext_id, question, reply, window, cx),
             // The service answers these itself.
             ExtAppAction::OpenSurfaceFor { .. }
@@ -161,9 +161,9 @@ impl CollectionView {
         self.grid.drawer_closed = false;
     }
 
-    fn ask_ext_permission(&mut self, ext_id: &str, req: PermissionRequest, reply: Reply<bool>, cx: &mut Context<Self>) {
+    fn ask_ext_permission(&mut self, ext_id: &str, req: PermissionRequest, reply: Reply<bool>, window: &Window, cx: &mut Context<Self>) {
         let prompt = cx.new(|cx| PermissionPromptDialog::new(ext_id, req, reply, cx));
-        self.open_over(prompt, cx);
+        self.open_over(prompt, window, cx);
     }
 
     fn ask_ext_question(
@@ -175,25 +175,32 @@ impl CollectionView {
         cx: &mut Context<Self>,
     ) {
         let dialog = cx.new(|cx| ExtQuestionDialog::new(ext_id, question, reply, window, cx));
-        self.open_over(dialog, cx);
+        self.open_over(dialog, window, cx);
     }
 
     /// Opens `prompt` (a question for the user) over the dialog that is open, which comes back once it closes.
-    fn open_over<V>(&mut self, prompt: Entity<V>, cx: &mut Context<Self>)
+    fn open_over<V>(&mut self, prompt: Entity<V>, window: &Window, cx: &mut Context<Self>)
     where
         V: Render + EventEmitter<crate::dialogs::DialogEvent>,
     {
+        // A prompt can open its own keyboard over a page or another dialog's editor.
+        let editing = crate::console::active() && crate::console::input::text_entry_focused(&window.context_stack(), self.dialog.is_some());
+        let focus = window.focused(cx).filter(|_| editing).map(|f| f.downgrade());
         let behind = (self.dialog.take(), self.dialog_sub.take(), self.dialog_hook.take());
         self.open_dialog(prompt.clone(), cx);
         let mut behind = Some(behind).filter(|(dialog, ..)| dialog.is_some());
-        cx.observe_release(&prompt, move |this, _, cx| {
+        cx.observe_release_in(&prompt, window, move |this, _, window, cx| {
             // Closed (answered, Esc or X): what was open before comes back,
             // unless something else was opened meanwhile.
+            if this.dialog.is_some() {
+                return;
+            }
             if let Some((dialog, sub, hook)) = behind.take() {
-                if this.dialog.is_none() {
-                    (this.dialog, this.dialog_sub, this.dialog_hook) = (dialog, sub, hook);
-                    cx.notify();
-                }
+                (this.dialog, this.dialog_sub, this.dialog_hook) = (dialog, sub, hook);
+                cx.notify();
+            }
+            if let Some(focus) = focus.as_ref().and_then(WeakFocusHandle::upgrade) {
+                window.focus(&focus, cx);
             }
         })
         .detach();

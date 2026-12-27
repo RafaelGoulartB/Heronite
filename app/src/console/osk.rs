@@ -1,3 +1,4 @@
+use gpui_kit::component::input::{Backspace, Enter, Escape, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -5,6 +6,7 @@ use super::kit::{self, u};
 use super::pointer::Clickable;
 use super::{hint, Btn, Hint, Pad, PadTarget};
 use crate::theme;
+use crate::ui::fields;
 use heronite_i18n::{n_, tr, trc};
 
 pub enum OskEvent {
@@ -16,13 +18,78 @@ const ROWS: [&str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-",
 const SPECIAL: [&str; 4] = [n_!("Shift"), n_!("Space"), "\u{232b}", n_!("Done")];
 const SPECIAL_ROW: usize = ROWS.len();
 
+/// The same editing state handles native input (including composition and clipboard)
+/// and the on-screen keys. The window is first available when the keyboard renders.
+enum Text {
+    Initial(String),
+    Line(Entity<InputState>),
+    Paragraphs(Entity<TextareaState>),
+}
+
+impl Text {
+    fn editor(&mut self, multiline: bool, window: &mut Window, cx: &mut App) -> AnyView {
+        if let Self::Initial(value) = self {
+            *self = if multiline {
+                let input = fields::new_textarea(window, cx, value, 3);
+                input.update(cx, |s, cx| {
+                    s.set_selected_range(value.len()..value.len(), cx);
+                    s.focus(window, cx);
+                });
+                Self::Paragraphs(input)
+            } else {
+                let input = fields::new_input(window, cx, value, "");
+                input.update(cx, |s, cx| s.focus(window, cx));
+                Self::Line(input)
+            };
+        }
+        match self {
+            Self::Initial(_) => unreachable!(),
+            Self::Line(input) => input.clone().into(),
+            Self::Paragraphs(input) => input.clone().into(),
+        }
+    }
+
+    fn value(&self, cx: &App) -> String {
+        match self {
+            Self::Initial(value) => value.clone(),
+            Self::Line(input) => input.read(cx).value().to_string(),
+            Self::Paragraphs(input) => input.read(cx).value().to_string(),
+        }
+    }
+
+    fn type_char(&mut self, ch: char, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Initial(value) => value.push(ch),
+            Self::Line(input) => input.update(cx, |s, cx| s.replace(ch.to_string(), window, cx)),
+            Self::Paragraphs(input) => input.update(cx, |s, cx| s.replace(ch.to_string(), window, cx)),
+        }
+    }
+
+    fn backspace(&mut self, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Initial(value) => {
+                value.pop();
+            }
+            Self::Line(input) => input.focus_handle(cx).dispatch_action(&Backspace, window, cx),
+            Self::Paragraphs(input) => input.focus_handle(cx).dispatch_action(&Backspace, window, cx),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    Line,
+    Multiline,
+    Compact,
+}
+
 pub struct Osk {
     title: SharedString,
-    text: String,
+    text: Text,
     row: usize,
     col: usize,
     shift: bool,
-    compact: bool,
+    layout: Layout,
     /// A picture above the text (the capture it is about).
     image: Option<std::path::PathBuf>,
 }
@@ -31,7 +98,9 @@ impl EventEmitter<OskEvent> for Osk {}
 
 impl Osk {
     pub fn new(title: impl Into<SharedString>, initial: &str) -> Self {
-        Self { title: title.into(), text: initial.to_string(), row: 1, col: 0, shift: false, compact: false, image: None }
+        // A single-line editor strips line breaks even when confirming an existing value unchanged.
+        let layout = if initial.contains(['\n', '\r']) { Layout::Multiline } else { Layout::Line };
+        Self { title: title.into(), text: Text::Initial(initial.to_string()), row: 1, col: 0, shift: false, layout, image: None }
     }
 
     /// Shows `path` above the text.
@@ -40,9 +109,15 @@ impl Osk {
         self
     }
 
+    /// A longer field, such as a game's notes, where Shift+Enter inserts a line break.
+    pub fn multiline(mut self) -> Self {
+        self.layout = Layout::Multiline;
+        self
+    }
+
     /// A bottom sheet that fills a narrow host's width.
     pub fn compact(mut self) -> Self {
-        self.compact = true;
+        self.layout = Layout::Compact;
         self
     }
 
@@ -86,57 +161,31 @@ impl Osk {
         self.col = self.col.min(Self::row_len(self.row) - 1);
     }
 
-    fn press(&mut self, cx: &mut Context<Self>) {
+    fn press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.row == SPECIAL_ROW {
             match self.col {
                 0 => self.shift = !self.shift,
-                1 => self.text.push(' '),
-                2 => {
-                    self.text.pop();
-                }
-                _ => cx.emit(OskEvent::Done(self.text.clone())),
+                1 => self.text.type_char(' ', window, cx),
+                2 => self.text.backspace(window, cx),
+                _ => cx.emit(OskEvent::Done(self.text.value(cx))),
             }
         } else {
             let c = self.key_at(self.row, self.col);
-            self.text.push(c);
+            self.text.type_char(c, window, cx);
             self.shift = false;
         }
-    }
-
-    /// A physical key while the keyboard is open; `true` when used.
-    pub fn type_key(&mut self, ks: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let m = &ks.modifiers;
-        if m.control || m.alt || m.platform {
-            return false;
-        }
-        match ks.key.as_str() {
-            "backspace" => {
-                self.text.pop();
-            }
-            "enter" => cx.emit(OskEvent::Done(self.text.clone())),
-            "escape" => cx.emit(OskEvent::Cancel),
-            "space" => self.text.push(' '),
-            _ => match ks.key_char.as_deref() {
-                Some(s) if !s.is_empty() && s.chars().all(|c| !c.is_control()) => self.text.push_str(s),
-                _ => return false,
-            },
-        }
-        cx.notify();
-        true
     }
 }
 
 impl PadTarget for Osk {
-    fn on_pad(&mut self, pad: Pad, _: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match pad {
             Pad::Up | Pad::Down | Pad::Left | Pad::Right => self.step(pad),
-            Pad::A => self.press(cx),
-            Pad::X => {
-                self.text.pop();
-            }
-            Pad::Y => self.text.push(' '),
+            Pad::A => self.press(window, cx),
+            Pad::X => self.text.backspace(window, cx),
+            Pad::Y => self.text.type_char(' ', window, cx),
             Pad::LT | Pad::LB => self.shift = !self.shift,
-            Pad::Start | Pad::RT => cx.emit(OskEvent::Done(self.text.clone())),
+            Pad::Start | Pad::RT => cx.emit(OskEvent::Done(self.text.value(cx))),
             Pad::B => cx.emit(OskEvent::Cancel),
             _ => return false,
         }
@@ -145,18 +194,23 @@ impl PadTarget for Osk {
     }
 
     fn hints(&self, _: &App) -> Vec<Hint> {
-        keyboard_hints()
+        keyboard_hints(super::look::glyphs() == heronite_data::console_theme::Glyphs::Keyboard)
     }
 }
 
 /// Key height and text size, full size and compact.
 const KEY: (f32, f32) = (52., 19.);
 const KEY_COMPACT: (f32, f32) = (42., 16.);
-/// Height of the hints bar under a compact sheet (the overlay panel's).
-const HOST_HINTS_H: f32 = 55.;
 
 /// The buttons of the keyboard, for a host that draws its own hints.
-pub fn keyboard_hints() -> Vec<Hint> {
+pub fn keyboard_hints(keys: bool) -> Vec<Hint> {
+    if keys {
+        return vec![
+            hint(Btn::X, trc!("keyboard", "Delete")).key("Backspace"),
+            hint(Btn::Start, tr!("Done")).key("Enter"),
+            hint(Btn::B, tr!("Cancel")),
+        ];
+    }
     vec![
         hint(Btn::A, tr!("Type")),
         hint(Btn::X, trc!("keyboard", "Delete")),
@@ -187,11 +241,11 @@ impl Osk {
     /// A click on the key at `row`, `col`: it is typed (or used) at once.
     fn click_key(row: usize, col: usize, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
         let this = cx.entity().downgrade();
-        move |_, _, cx| {
+        move |_, window, cx| {
             cx.stop_propagation();
             this.update(cx, |k, cx| {
                 (k.row, k.col) = (row, col);
-                k.press(cx);
+                k.press(window, cx);
                 cx.notify();
             })
             .ok();
@@ -200,7 +254,7 @@ impl Osk {
 
     fn grid(&self, cx: &mut Context<Self>) -> Div {
         let (gap, size, letter, (space, other)) =
-            if self.compact { (6., KEY_COMPACT, 30., (110., 60.)) } else { (8., KEY, 56., (300., 110.)) };
+            if self.layout == Layout::Compact { (6., KEY_COMPACT, 30., (110., 60.)) } else { (8., KEY, 56., (300., 110.)) };
         let mut grid = div().flex().flex_col().gap(u(gap));
         for (r, line) in ROWS.iter().enumerate() {
             grid = grid.child(div().flex().gap(u(gap)).children(line.chars().enumerate().map(|(c, _)| {
@@ -216,9 +270,9 @@ impl Osk {
     }
 
     /// The compact sheet: title, the text over a few lines, the keys.
-    fn render_compact(&self, cx: &mut Context<Self>) -> Div {
+    fn render_compact(&self, editor: AnyView, cx: &mut Context<Self>) -> Div {
         let field = div()
-            .min_h(u(84.))
+            .h(u(86.))
             .px(u(14.))
             .py(u(10.))
             .rounded(u(14.))
@@ -228,23 +282,15 @@ impl Osk {
             .text_size(u(16.))
             .line_height(u(22.))
             .text_color(theme::text_primary())
-            .child(format!("{}\u{2502}", self.text));
+            .child(editor);
         // A click on the dim cancels; the sheet takes its own clicks.
-        let dim = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .bottom(u(HOST_HINTS_H))
-            .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::click_out));
+        let dim = div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(Self::click_out));
         div().absolute().inset_0().child(dim.child(kit::scrim())).child(
             div()
                 .absolute()
                 .left_0()
                 .right_0()
-                // The host's button hints stay visible under it.
-                .bottom(u(HOST_HINTS_H))
+                .bottom_0()
                 .eats_clicks()
                 .flex()
                 .flex_col()
@@ -275,18 +321,14 @@ impl Osk {
         cx.stop_propagation();
         cx.emit(OskEvent::Cancel);
     }
-}
 
-impl Render for Osk {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.compact {
-            return self.render_compact(cx);
-        }
+    fn render_full(&self, editor: AnyView, cx: &mut Context<Self>) -> Div {
         let grid = self.grid(cx);
         let field = div()
             .flex()
             .items_center()
             .h(u(56.))
+            .when(self.layout == Layout::Multiline, |d| d.h(u(96.)).py(u(10.)).line_height(u(24.)))
             .px(u(20.))
             .rounded(u(14.))
             .bg(kit::well(0.35))
@@ -294,7 +336,7 @@ impl Render for Osk {
             .border_color(kit::ink(0.12))
             .text_size(u(20.))
             .text_color(theme::text_primary())
-            .child(format!("{}\u{2502}", self.text));
+            .child(editor);
         div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(Self::click_out)).child(kit::scrim()).child(
             div().absolute().left_0().right_0().bottom(u(70.)).flex().justify_center().child(kit::panel_in(
                 "osk-panel",
@@ -315,5 +357,25 @@ impl Render for Osk {
                     .child(grid),
             )),
         )
+    }
+}
+
+impl Render for Osk {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let editor = self.text.editor(self.layout != Layout::Line, window, cx);
+        let root = if self.layout == Layout::Compact { self.render_compact(editor, cx) } else { self.render_full(editor, cx) };
+        root.key_context(super::input::TEXT_ENTRY)
+            .capture_action(cx.listener(|this, enter: &Enter, _, cx| {
+                if this.layout != Layout::Line && enter.shift {
+                    cx.propagate();
+                } else {
+                    cx.stop_propagation();
+                    cx.emit(OskEvent::Done(this.text.value(cx)));
+                }
+            }))
+            .capture_action(cx.listener(|_, _: &Escape, _, cx| {
+                cx.stop_propagation();
+                cx.emit(OskEvent::Cancel);
+            }))
     }
 }

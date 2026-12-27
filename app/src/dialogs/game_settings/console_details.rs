@@ -83,7 +83,13 @@ impl GameSettingsDialog {
 
     fn edit_field(&mut self, f: Field, title: &str, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.field_text(f, cx);
-        let osk = cx.new(|_| Osk::new(title.to_string(), &current));
+        let osk = cx.new(|_| {
+            let keyboard = Osk::new(title.to_string(), &current);
+            match f {
+                Field::Description | Field::Notes => keyboard.multiline(),
+                _ => keyboard,
+            }
+        });
         let sub = cx.subscribe_in(&osk, window, move |this, _, ev: &OskEvent, window, cx| {
             this.layer.close();
             if let OskEvent::Done(text) = ev {
