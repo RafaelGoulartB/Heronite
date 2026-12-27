@@ -10,6 +10,8 @@ pub enum HuiImageSource {
     Url(String),
     /// A game's cover (`game-art:<game key>`).
     GameArt(String),
+    /// A game's panoramic artwork (`game-hero:<game key>`).
+    GameHero(String),
     /// Nothing that can be shown (an unknown extension, a missing asset).
     None,
 }
@@ -17,21 +19,22 @@ pub enum HuiImageSource {
 /// Resolves `src` of extension `ext_id`'s frame.
 pub fn resolve(ext_id: &str, src: &str, cx: &App) -> HuiImageSource {
     let src = src.trim();
-    if let Some(name) = src.strip_prefix("ext-asset:") {
+    if src.starts_with("ext-asset:") {
         let Some(service) = crate::services::extensions::extensions_started(cx) else { return HuiImageSource::None };
         let Some(manager) = service.read(cx).manager().cloned() else { return HuiImageSource::None };
-        if !heronite_package::id::valid_id(ext_id) {
-            return HuiImageSource::None;
-        }
-        let dir = manager.store().packages_dir().join(ext_id);
-        return heronite_ext::asset_path(&dir, name).map_or(HuiImageSource::None, HuiImageSource::File);
+        // The active package may be a --ext-dev folder shadowing an installed copy.
+        return manager.media_path(ext_id, src).map_or(HuiImageSource::None, HuiImageSource::File);
     }
     if let Some(key) = src.strip_prefix("game-art:") {
         let key = key.trim();
         return if key.is_empty() { HuiImageSource::None } else { HuiImageSource::GameArt(key.to_owned()) };
     }
+    if let Some(key) = src.strip_prefix("game-hero:") {
+        let key = key.trim();
+        return if key.is_empty() { HuiImageSource::None } else { HuiImageSource::GameHero(key.to_owned()) };
+    }
     if heronite_package::id::https_url(src) {
-        return HuiImageSource::Url(src.to_owned());
+        return HuiImageSource::Url(heronite_images::public::marked(src));
     }
     HuiImageSource::None
 }

@@ -324,7 +324,6 @@ impl CollectionView {
     }
 
     pub(super) fn render_header(&mut self, list_w: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         // `[interface] hide` and `[[contributes.hide]]` take these away.
         let (quick_on, pills) = (!hidden(UiPart::QuickToolbar), !hidden(UiPart::StatusPills));
         let view = (!hidden(UiPart::FilterButton)).then(|| {

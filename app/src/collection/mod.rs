@@ -896,6 +896,7 @@ impl CollectionView {
         self.sync_auto_view(vw, cx);
         self.sync_desktop_view(cx);
         // A custom shell or another page can show widgets without the stock header.
+        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         crate::ui::hui::slots::seed_prefs(&self.ui.ext_slots);
         let shared = crate::ui::hui::slots::prefs();
         if self.ui.ext_slots != shared {

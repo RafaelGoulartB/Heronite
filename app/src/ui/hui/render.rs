@@ -115,7 +115,9 @@ pub(super) fn scale_color(tone: Tone) -> Hsla {
 pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
     match node {
         // -- Layout --
-        HuiNode::Layout { id, style, children } => render_layout::layout(id, style, children, st),
+        HuiNode::Layout { id, style, background_image, children } => {
+            render_layout::layout(id, style, background_image.as_ref(), children, st)
+        }
         HuiNode::Disclosure { id, title, open, children } => render_layout::disclosure(id, title, *open, children, st),
         HuiNode::Stack { id, gap, children } => div()
             .id(SharedString::from(id.clone()))
@@ -158,7 +160,7 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             )
             .children(children.iter().map(|c| render_node(c, st)))
             .into_any_element(),
-        HuiNode::Card { id, title, tone, children } => {
+        HuiNode::Card { id, title, tone, background_image, children } => {
             let (fg, bg, border) = tone_colors(*tone);
             let fill = if *tone == Tone::Neutral { theme::card_fill() } else { bg };
             let bdr = if *tone == Tone::Neutral { theme::card_border() } else { border };
@@ -174,6 +176,7 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 .bg(fill)
                 .border_1()
                 .border_color(bdr)
+                .children(render_layout::background(background_image.as_ref(), theme::r_card() - 1., st))
                 .children(title.as_ref().map(|t| div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(fg).child(t.clone())))
                 .children(children.iter().map(|c| render_node(c, st)))
                 .into_any_element()

@@ -310,7 +310,6 @@ impl CollectionView {
         // Preferences win. Use the full id to break ties, independent of installation order.
         items.sort_by(|a, b| a.0.cmp(&b.0));
         let ordered = crate::ui::hui::slots::filter_and_order(slot_key, items);
-        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         if ordered.is_empty() {
             return Default::default();
         }

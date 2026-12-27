@@ -842,6 +842,7 @@ impl ExtensionsService {
                 }
                 s.installed = in_current_language(installed, language);
                 s.installed_changed(cx);
+                crate::ui::hui::pictures::reload_assets(cx);
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
             })
