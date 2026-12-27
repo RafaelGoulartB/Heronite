@@ -31,6 +31,7 @@ pub struct UiState {
     pub smart_groups: BTreeSet<String>,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
+    pub protondb: Vec<String>,
     /// The extensions' filters that are on (`[[contributes.filters]]`):
     /// the value picked of each (`"true"` for a switch), by
     /// `ext:<extension id>.<filter id>`.
@@ -72,6 +73,7 @@ pub struct UiState {
     pub grid_gap: GridGap,
     /// Where a row of the grid that has room left puts its covers.
     pub grid_align: GridAlign,
+    pub grid_art: GridArt,
     /// None inherits the theme or extension. An explicit Push overrides both.
     pub grid_drawer_mode: Option<DrawerMode>,
     /// User ordering and visibility overrides for extension UI slots, by slot id.
@@ -181,6 +183,50 @@ impl GridAlign {
 
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|a| a.as_str() == value)
+    }
+}
+
+/// The shape of the picture at the top of the grid's game details.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridArt {
+    /// A low banner, lower on a short window.
+    #[default]
+    Auto,
+    /// 21:9.
+    Cinema,
+    /// 16:9.
+    Wide,
+    /// 16:10.
+    Screen,
+    /// Each picture in its own shape, never cropped.
+    Whole,
+}
+
+impl GridArt {
+    pub const ALL: [GridArt; 5] = [Self::Auto, Self::Cinema, Self::Wide, Self::Screen, Self::Whole];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Cinema => "21:9",
+            Self::Wide => "16:9",
+            Self::Screen => "16:10",
+            Self::Whole => "whole",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.as_str() == value)
+    }
+
+    /// Width / height; `None` for the ones that depend on the window or the picture.
+    pub fn aspect(self) -> Option<f32> {
+        match self {
+            Self::Auto | Self::Whole => None,
+            Self::Cinema => Some(21. / 9.),
+            Self::Wide => Some(16. / 9.),
+            Self::Screen => Some(16. / 10.),
+        }
     }
 }
 
@@ -369,6 +415,7 @@ impl Default for UiState {
             smart_groups: BTreeSet::new(),
             systems: Vec::new(),
             emulators: Vec::new(),
+            protondb: Vec::new(),
             ext_filters: BTreeMap::new(),
             ext_sort: None,
             ext_sort_before_listed: None,
@@ -391,6 +438,7 @@ impl Default for UiState {
             grid_columns: None,
             grid_gap: GridGap::default(),
             grid_align: GridAlign::default(),
+            grid_art: GridArt::default(),
             grid_drawer_mode: None,
             ext_slots: BTreeMap::new(),
             focus_list: false,
@@ -468,6 +516,7 @@ impl UiState {
         state.grid_columns = value.get(GRID_COLUMNS_KEY).and_then(Value::as_u64).map(clamp_grid_columns_u64);
         state.grid_gap = value.get(GRID_GAP_KEY).and_then(Value::as_str).and_then(GridGap::parse).unwrap_or_default();
         state.grid_align = value.get(GRID_ALIGN_KEY).and_then(Value::as_str).and_then(GridAlign::parse).unwrap_or_default();
+        state.grid_art = value.get(GRID_ART_KEY).and_then(Value::as_str).and_then(GridArt::parse).unwrap_or_default();
         state.grid_drawer_mode = value.get(GRID_DRAWER_MODE_KEY).and_then(Value::as_str).and_then(DrawerMode::parse);
         if let Some(slots) = value.get(EXT_SLOTS_KEY).and_then(Value::as_object) {
             state.ext_slots = slots
@@ -538,6 +587,9 @@ impl UiState {
         }
         if self.grid_align != GridAlign::default() {
             doc[GRID_ALIGN_KEY] = json!(self.grid_align.as_str());
+        }
+        if self.grid_art != GridArt::default() {
+            doc[GRID_ART_KEY] = json!(self.grid_art.as_str());
         }
         if let Some(mode) = self.grid_drawer_mode {
             doc[GRID_DRAWER_MODE_KEY] = json!(mode.as_str());
@@ -631,7 +683,7 @@ impl UiState {
             let obj = doc.as_object_mut().expect("object");
             // Not written when no group is picked (see `ViewFilters::to_value`):
             // the groups picked before would come back on the next start.
-            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY] {
+            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, PROTONDB_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY] {
                 if !known.contains_key(key) {
                     obj.remove(key);
                 }
@@ -642,6 +694,7 @@ impl UiState {
                 GRID_COLUMNS_KEY,
                 GRID_GAP_KEY,
                 GRID_ALIGN_KEY,
+                GRID_ART_KEY,
                 GRID_DRAWER_MODE_KEY,
                 EXT_SLOTS_KEY,
                 EXT_SORT_BEFORE_LISTED_KEY,
@@ -681,6 +734,16 @@ impl UiState {
             for view in &mut self.saved_views {
                 changed |= view.filters.facet_filters.rename_values(*kind, from, to);
             }
+        }
+        changed
+    }
+
+    /// Drops the values `gone` accepts from the filters on screen and from the
+    /// saved views. True when one was there.
+    pub fn forget_facet_values(&mut self, kind: FacetKind, gone: &dyn Fn(&str) -> bool) -> bool {
+        let mut changed = self.facet_filters.forget_values(kind, gone);
+        for view in &mut self.saved_views {
+            changed |= view.filters.facet_filters.forget_values(kind, gone);
         }
         changed
     }
@@ -878,6 +941,10 @@ impl UiState {
         toggle_name(&mut self.emulators, name);
     }
 
+    pub fn toggle_protondb(&mut self, value: &str) {
+        toggle_name(&mut self.protondb, value);
+    }
+
     /// Everything a view stores: the filters, the sort, the grouping and
     /// "Show hidden games".
     pub fn view_filters(&self) -> ViewFilters {
@@ -894,6 +961,7 @@ impl UiState {
             smart_groups: self.smart_groups.clone(),
             systems: self.systems.clone(),
             emulators: self.emulators.clone(),
+            protondb: self.protondb.clone(),
             ext_filters: self.ext_filters.clone(),
             ext_sort: self.ext_sort.clone(),
             group_by: Some(self.group_by),
@@ -916,6 +984,7 @@ impl UiState {
         self.smart_groups = view.smart_groups.clone();
         self.systems = view.systems.clone();
         self.emulators = view.emulators.clone();
+        self.protondb = view.protondb.clone();
         self.ext_filters = view.ext_filters.clone();
         self.ext_sort = view.ext_sort.clone();
         self.ext_sort_before_listed = None;
@@ -941,6 +1010,7 @@ impl UiState {
             && self.ext_sort == view.ext_sort
             && same_names(&self.systems, &view.systems)
             && same_names(&self.emulators, &view.emulators)
+            && same_names(&self.protondb, &view.protondb)
             && self.facet_filters.same_as(&view.facet_filters)
             && view.group_by.is_none_or(|by| by == self.group_by)
             && view.show_hidden.is_none_or(|on| on == self.show_hidden)
@@ -948,8 +1018,8 @@ impl UiState {
 
     /// Filters that hide games (install, "Only" switches, categories,
     /// statuses, smart groups and the extensions' collections, systems,
-    /// emulators, facet values and the extensions' filters), counted one per
-    /// value.
+    /// emulators, ProtonDB ratings, facet values and the extensions' filters),
+    /// counted one per value.
     pub fn active_filters(&self) -> usize {
         usize::from(self.install_filter != InstallFilter::All)
             + usize::from(self.only.favourites)
@@ -961,6 +1031,7 @@ impl UiState {
             + self.smart_groups.len()
             + self.systems.len()
             + self.emulators.len()
+            + self.protondb.len()
             + self.facet_filters.len()
             + self.ext_filters.len()
     }
@@ -977,6 +1048,7 @@ impl UiState {
         self.smart_groups.clear();
         self.systems.clear();
         self.emulators.clear();
+        self.protondb.clear();
         self.ext_filters.clear();
     }
 }
@@ -996,6 +1068,7 @@ pub struct ViewFilters {
     pub smart_groups: BTreeSet<String>,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
+    pub protondb: Vec<String>,
     pub ext_filters: BTreeMap<String, String>,
     pub ext_sort: Option<String>,
     /// `None`: the view leaves it as it is.
@@ -1057,6 +1130,7 @@ impl ViewFilters {
         };
         v.systems = picked(SYSTEMS_KEY);
         v.emulators = picked(EMULATORS_KEY);
+        v.protondb = picked(PROTONDB_KEY);
         if let Some(obj) = value.get(EXT_FILTERS_KEY).and_then(Value::as_object) {
             v.ext_filters = obj
                 .iter()
@@ -1104,6 +1178,9 @@ impl ViewFilters {
         if !self.emulators.is_empty() {
             doc[EMULATORS_KEY] = json!(self.emulators);
         }
+        if !self.protondb.is_empty() {
+            doc[PROTONDB_KEY] = json!(self.protondb);
+        }
         if !self.ext_filters.is_empty() {
             doc[EXT_FILTERS_KEY] = json!(self.ext_filters);
         }
@@ -1117,6 +1194,7 @@ impl ViewFilters {
 const SMART_GROUPS_KEY: &str = "smartGroups";
 const SYSTEMS_KEY: &str = "systems";
 const EMULATORS_KEY: &str = "emulators";
+const PROTONDB_KEY: &str = "protonDb";
 const EXT_FILTERS_KEY: &str = "extFilters";
 const EXT_SORT_KEY: &str = "extSort";
 const EXT_SORT_BEFORE_LISTED_KEY: &str = "extSortBeforeListed";
@@ -1127,6 +1205,7 @@ const CATEGORY_LOOKS: &str = "categoryLooks";
 const GRID_COLUMNS_KEY: &str = "gridColumns";
 const GRID_GAP_KEY: &str = "gridGap";
 const GRID_ALIGN_KEY: &str = "gridAlign";
+const GRID_ART_KEY: &str = "gridArt";
 const GRID_DRAWER_MODE_KEY: &str = "gridDrawerMode";
 const EXT_SLOTS_KEY: &str = "extSlots";
 const PINNED_TABS_KEY: &str = "pinnedTabs";
@@ -1176,7 +1255,7 @@ pub struct SavedView {
     pub extra: Map<String, Value>,
 }
 
-const VIEW_KEYS: [&str; 20] = [
+const VIEW_KEYS: [&str; 21] = [
     "name",
     "installFilter",
     "facetFilters",
@@ -1192,6 +1271,7 @@ const VIEW_KEYS: [&str; 20] = [
     SMART_GROUPS_KEY,
     SYSTEMS_KEY,
     EMULATORS_KEY,
+    PROTONDB_KEY,
     EXT_FILTERS_KEY,
     EXT_SORT_KEY,
     "groupBy",
@@ -1406,6 +1486,39 @@ mod tests {
             ..Default::default()
         };
         SavedView::new(name, filters)
+    }
+
+    #[test]
+    fn protondb_selections_round_trip_and_disappear_when_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState { sort: SortMode::ProtonDb, group_by: GroupBy::ProtonDb, ..Default::default() };
+        assert!(state.view_filters().to_value().get("protonDb").is_none());
+        state.toggle_protondb("gold");
+        state.toggle_protondb("unrated");
+        assert_eq!(state.active_filters(), 2);
+        let view = state.view_filters();
+        assert_eq!(ViewFilters::from_value(&view.to_value()), view);
+        state.saved_views.push(SavedView::new("Compatibility", view.clone()));
+        state.save(&paths).unwrap();
+        let doc = json_store::read_value(&paths.ui_state()).unwrap();
+        assert_eq!(doc["protonDb"], json!(["gold", "unrated"]));
+        assert_eq!(doc["savedViews"][0]["protonDb"], doc["protonDb"]);
+        let mut loaded = UiState::load(&paths);
+        assert_eq!(loaded, state);
+        loaded.toggle_protondb("GOLD");
+        assert_eq!(loaded.protondb, ["unrated"]);
+        assert!(!loaded.shows_view(&view));
+        loaded.apply_view(&view);
+        assert!(loaded.shows_view(&view));
+        loaded.clear_filters();
+        assert_eq!(loaded.active_filters(), 0);
+        loaded.saved_views[0].filters.protondb.clear();
+        loaded.save(&paths).unwrap();
+        let doc = json_store::read_value(&paths.ui_state()).unwrap();
+        assert!(doc.get("protonDb").is_none());
+        assert!(doc["savedViews"][0].get("protonDb").is_none());
+        assert_eq!(UiState::load(&paths), loaded);
     }
 
     #[test]
@@ -1702,7 +1815,7 @@ mod tests {
         let default = UiState::default();
         default.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_ART_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
             assert!(on_disk.get(key).is_none(), "{key} must be omitted when default");
         }
         assert_eq!(default.grid_policy(), GridPolicy::default());
@@ -1721,6 +1834,7 @@ mod tests {
             grid_columns: Some(6),
             grid_gap: GridGap::Loose,
             grid_align: GridAlign::Centre,
+            grid_art: GridArt::Screen,
             grid_drawer_mode: Some(DrawerMode::Overlay),
             ext_slots: BTreeMap::from([(
                 "focus_panels".into(),
@@ -1736,11 +1850,12 @@ mod tests {
         state.grid_columns = None;
         state.grid_gap = GridGap::Normal;
         state.grid_align = GridAlign::Start;
+        state.grid_art = GridArt::Auto;
         state.grid_drawer_mode = None;
         state.ext_slots.clear();
         state.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_ART_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
             assert!(on_disk.get(key).is_none(), "{key} removed when reset to default");
         }
     }

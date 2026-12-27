@@ -37,6 +37,7 @@ pub(in crate::collection) fn sort_label(mode: SortMode) -> &'static str {
         SortMode::InstallSize => tr!("Install size"),
         SortMode::ReleaseDate => tr!("Release date"),
         SortMode::Rating => tr!("Your rating"),
+        SortMode::ProtonDb => tr!("ProtonDB"),
         SortMode::CriticScore => tr!("Critic score"),
         SortMode::RecentActivity => tr!("Recent activity"),
     }
@@ -67,6 +68,7 @@ pub(in crate::collection) fn sort_icon(mode: SortMode) -> Icon {
         SortMode::InstallSize => Icon::FaHardDrive,
         SortMode::ReleaseDate => Icon::Event,
         SortMode::Rating => Icon::Star,
+        SortMode::ProtonDb => Icon::BrandProtonDb,
         SortMode::CriticScore => Icon::BarChart,
         SortMode::RecentActivity => Icon::Update,
     }
@@ -79,7 +81,7 @@ pub(in crate::collection) fn sort_direction(mode: SortMode, descending: bool) ->
         SortMode::Playtime | SortMode::TimesPlayed => (tr!("Most first"), tr!("Least first")),
         SortMode::DateAdded | SortMode::ReleaseDate => (tr!("Newest first"), tr!("Oldest first")),
         SortMode::InstallSize => (tr!("Largest first"), tr!("Smallest first")),
-        SortMode::Rating => (tr!("Best first"), tr!("Worst first")),
+        SortMode::Rating | SortMode::ProtonDb => (tr!("Best first"), tr!("Worst first")),
         SortMode::CriticScore => (tr!("Highest first"), tr!("Lowest first")),
     };
     if descending {
@@ -123,6 +125,7 @@ pub(in crate::collection) fn group_label(by: GroupBy) -> &'static str {
         GroupBy::Installed => tr!("Installation"),
         GroupBy::Activity => tr!("Recent activity"),
         GroupBy::Rating => tr!("Your rating"),
+        GroupBy::ProtonDb => tr!("ProtonDB"),
     }
 }
 
@@ -198,22 +201,26 @@ impl CollectionView {
                 .text_size(px(d.text))
                 .flex_auto()
                 .when(on, |s| s.flex_shrink_0())
-                .children(quick_group_icon(by).filter(|_| d.side).map(|ic| option_icon(ic, on)))
+                .children(group_menu_icon(by).filter(|_| d.side).map(|ic| option_icon(ic, on)))
                 .child(div().min_w_0().truncate().child(group_label(by)))
                 .when_some(hint.filter(|_| on), |s, hint| s.tooltip(crate::ui::tooltip(hint)))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_group_by(by, cx)))
         });
         let quick: Vec<_> = quick.collect();
         let extra = (!QUICK_GROUPS.contains(&current)).then_some(current);
-        let more = self.more_segment("vm-group-more", More::Group, extra.map(|by| (group_icon(by), group_short(by).into())), d, cx);
+        let more = self.more_segment("vm-group-more", More::Group, extra.map(|by| (group_menu_icon(by), group_short(by).into())), d, cx);
         let more = more.when_some(hint.filter(|_| extra.is_some()), |s, hint| s.tooltip(crate::ui::tooltip(hint)));
-        let options = GroupBy::ALL.into_iter().filter(|by| !QUICK_GROUPS.contains(by)).map(|by| MoreOption {
-            id: by as usize,
-            label: group_label(by).into(),
-            icon: group_icon(by).unwrap_or(Icon::Flag),
-            section: group_section(by).into(),
-            on: current == by,
-        });
+        let options = GroupBy::ALL
+            .into_iter()
+            .filter(|by| !QUICK_GROUPS.contains(by))
+            .filter(|by| *by != GroupBy::ProtonDb || self.protondb_library_on())
+            .map(|by| MoreOption {
+                id: by as usize,
+                label: group_label(by).into(),
+                icon: group_menu_icon(by).unwrap_or(Icon::Flag),
+                section: group_section(by).into(),
+                on: current == by,
+            });
         let list = (self.view_menu.more == Some(More::Group)).then(|| {
             self.more_list("vm-group-list", options.collect(), d, cx, |this, id, cx| {
                 if let Some(by) = GroupBy::ALL.into_iter().find(|b| *b as usize == id) {
@@ -252,6 +259,7 @@ impl CollectionView {
         let mut options: Vec<MoreOption> = SortMode::ALL
             .into_iter()
             .filter(|m| !QUICK_SORTS.contains(m))
+            .filter(|m| *m != SortMode::ProtonDb || self.protondb_library_on())
             .map(|m| MoreOption {
                 id: m as usize,
                 label: sort_label(m).into(),
@@ -375,9 +383,10 @@ const EXT_LISTED_OPTION: usize = 1000;
 /// [`MoreOption::id`] of the extensions' first sort order (the others follow).
 const EXT_SORT_OPTIONS: usize = 1001;
 
-fn quick_group_icon(by: GroupBy) -> Option<Icon> {
+pub(in crate::collection) fn group_menu_icon(by: GroupBy) -> Option<Icon> {
     match by {
         GroupBy::Status => Some(Icon::Flag),
+        GroupBy::ProtonDb => Some(Icon::BrandProtonDb),
         other => group_icon(other),
     }
 }
@@ -394,6 +403,8 @@ mod direction_tests {
         assert_eq!(sort_direction(SortMode::Playtime, true), tr!("Least first"));
         assert_eq!(sort_direction(SortMode::InstallSize, false), tr!("Largest first"));
         assert_eq!(sort_direction(SortMode::DateAdded, false), tr!("Newest first"));
+        assert_eq!(sort_direction(SortMode::ProtonDb, false), tr!("Best first"));
+        assert_eq!(sort_direction(SortMode::ProtonDb, true), tr!("Worst first"));
         for mode in SortMode::ALL {
             let natural = if mode == SortMode::Title { Icon::ArrowUpward } else { Icon::ArrowDownward };
             assert_eq!(sort_direction_icon(mode, false), natural);

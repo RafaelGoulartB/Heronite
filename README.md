@@ -26,7 +26,7 @@
 
 Heronite brings your games from Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox and PC Game Pass, Battle.net, EA app, Ubisoft Connect, and Rockstar Games, plus emulated, native Linux, and Windows games, into one Collection. It launches them natively, through Wine/Proton on Linux, or through an emulator, records every session, and [stays light on your PC](#light-on-your-pc) as a native Rust app (GPUI, GPU rendered).
 
-Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your games from them.
+Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your games from them. You can also [import games and play time from RecompLauncher and Quiver Launcher](#recomp-launcher).
 
 ## 📥 Download
 
@@ -44,8 +44,8 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 |:---|:---|
 | 🪟 Windows | [Scoop](docs/INSTALL.md#windows) |
 | 🐧 Arch Linux | [Pacman](docs/INSTALL.md#arch-linux) · [.pkg.tar.zst](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#downloaded-files) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Fedora | [COPR](docs/INSTALL.md#fedora) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#debian-and-ubuntu) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Fedora | [DNF](docs/INSTALL.md#fedora) · [COPR](docs/INSTALL.md#fedora-copr) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
 | ❄️ NixOS / Nix | [Nix flake](docs/INSTALL.md#nixos-and-nix) |
 
 [Installation guide](docs/INSTALL.md)
@@ -77,7 +77,7 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 ## Stores and launchers
 
 - **Epic Games, GOG, and Amazon Games:** log in and install, update, repair, or move games from one download queue. On Windows, games from their official launchers come in without downloading again.
-- **itch.io:** log in with an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. When a game has several files, you choose which one to install, can keep more than one, and pick the one Play starts. Windows-only games run under Wine/Proton on Linux.
+- **itch.io:** log in with your browser (Linux) or an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. When a game has several files, you choose which one to install, can keep more than one, and pick the one Play starts. Windows-only games run under Wine/Proton on Linux.
 - **Steam:** your library comes in by itself, no login needed.
 - **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
 - **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.
@@ -87,14 +87,15 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ## Configure and play
 
-- **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free and downloaded by Heronite when you pick it, or Lossless Scaling through lsfg-vk.
+- **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free, downloaded by Heronite when you pick it and changed from the in-game overlay while you play, or Lossless Scaling through lsfg-vk.
 - **Wine Manager (Linux):** download Proton-CachyOS, GE-Proton, and other builds, and manage prefixes.
 - **Launching:** scripts before and after, programs alongside (like trainers), and presets to reuse.
 - **Hooks:** your own scripts or programs when Heronite opens, closes, comes to the front or leaves it, and when any game starts or ends (Settings → Hooks).
 - **Sandbox (Linux):** run untrusted games without network or access to your home folder.
 - **Emulators:** detected by themselves, installed from inside Heronite (AppImage, Flatpak, your distribution's packages, winget or Scoop), or added with RetroArch cores, with ROM scanning and save states.
 - **GOG achievements without GOG Galaxy:** [Comet](https://github.com/imLinguin/comet) runs beside GOG games on Windows and Linux, so what they unlock counts on your GOG account and shows over the game as it happens.
-- **In-game overlay:** volume, screenshots and notes over the game; Linux also has live FPS limits and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
+- **[Controller profiles on Linux](docs/CONTROLLERS.md)** let you emulate an Xbox controller, remap buttons and switch layouts automatically for each game with InputPlumber.
+- **In-game overlay:** volume, screenshots and notes over the game, with the tabs you choose; Linux also has live FPS limits and frame generation (MAKO) and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
 - **MangoHud (Linux):** choose what its HUD shows over every game (frame rate, frame times, temperatures, load) and how it looks, with a live preview and presets (Settings → MangoHud). When MangoHud is missing, Heronite installs it with your distribution's package manager or shows the command. Game defaults → MangoHud → Also in Steam games puts it in Steam games too, whose launch options Steam keeps: each gets it once, and starting hidden or shown follows the defaults.
 - **Replay (Linux):** save the last seconds of play with Guide + X, recorded by [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/).
 
@@ -136,6 +137,16 @@ A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, t
     <td width="50%" align="center"><a href="assets/screenshots/console-game.webp"><img src="assets/screenshots/console-game.webp" width="100%" alt="Console game page for ELDEN RING with Play, Status, Favourite, Game settings, Playtime, and Ludusavi backup rows next to its details" /></a><br /><sub><b>Game page</b></sub></td>
   </tr>
 </table>
+
+## Recomp launcher
+
+Search [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/) together for fan-made recompilations and native PC ports. You’ll need your own copy of each game.
+
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heronite.app/features/recomp-launcher/), [import games and play time](https://heronite.app/guides/import-recomps/), or **update all recomps**. Imported games and saves stay in their original folders.
+
+<p align="center">
+  <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="680" alt="Heronite’s recomp catalog with game covers, console filters, and a Linux build filter" /></a>
+</p>
 
 ## Make it yours
 

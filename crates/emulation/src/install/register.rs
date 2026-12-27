@@ -133,7 +133,7 @@ pub(crate) fn managed_folder(executable: &str) -> Option<std::path::PathBuf> {
     }
     let folder = program.ancestors().skip(1).take(FOLDER_DEPTH).find(|dir| {
         // Without files, the build was removed and the folder is only the user's.
-        download::read_record(dir).is_some_and(|r| r.files.is_none_or(|files| !files.is_empty()))
+        download::read_record(dir).is_some_and(|r| r.has_build())
     })?;
     let mut inside = program.strip_prefix(folder).ok()?.components();
     let first = inside.next()?;

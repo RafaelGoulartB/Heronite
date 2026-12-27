@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use futures::channel::mpsc::unbounded;
 use futures::future::{FutureExt, Shared};
@@ -23,9 +23,10 @@ use crate::runtime::GameRuntime;
 const START_AFTER: Duration = Duration::from_secs(8);
 /// A change of the options waits this long, so several clicks restart once.
 const RESTART_AFTER: Duration = Duration::from_millis(1500);
-/// The recorder looks for the game's own sound this long, then keeps recording everything the PC plays.
-const AUDIO_WAIT: Duration = Duration::from_secs(180);
-const AUDIO_POLL: Duration = Duration::from_secs(5);
+/// Backoff intervals (seconds) while waiting for a game's PipeWire audio
+/// stream to appear: catches fast-booting games early, then backs off to
+/// minimise background polling (~191 s total, 10 checks instead of 36).
+const AUDIO_POLL_SECS: &[u64] = &[3, 5, 8, 12, 18, 25, 30, 30, 30, 30];
 /// Hidden folder of the captures root where the recorder writes a save before it moves into the game's folder (same disk: a rename), and its buffer when kept on disk.
 const STAGING: &str = ".heronite-replay";
 /// A save left in [`STAGING`] this long was never moved (the app ended meanwhile): it goes.
@@ -119,7 +120,9 @@ pub struct ReplayService {
     session_off: bool,
     /// The recorders ending, one after the other: a new one starts after them.
     stopping: Option<Shared<Task<()>>>,
-    /// What gpu-screen-recorder can do, kept while games run: a restart does not ask again (`--info` wakes the graphics card).
+    /// What gpu-screen-recorder can do, kept across games so subsequent
+    /// launches only refresh monitors instead of re-running `--info` (which
+    /// wakes the graphics card).
     detected: Option<(Program, Info)>,
     /// `replay.json` is being written; `dirty`: changed again meanwhile.
     writing: bool,
@@ -196,9 +199,12 @@ pub fn change(cx: &mut App, app: &AppPaths, f: impl FnOnce(&mut ReplayPrefs)) ->
 }
 
 /// What the recorder found while a game runs, so Settings does not wake the graphics card again.
+/// Returns `None` unless a recorder is actively running (with freshly refreshed monitors).
 pub fn cached_detected(cx: &App) -> Option<Detected> {
     let service = get(cx)?;
-    let (program, info) = service.read(cx).detected.clone()?;
+    let s = service.read(cx);
+    s.running.as_ref()?;
+    let (program, info) = s.detected.clone()?;
     Some(Detected { program: Some(program), info: Ok(info) })
 }
 
@@ -361,8 +367,6 @@ impl ReplayService {
                 self.games.retain(|g| &g.app_name != app_name);
                 if self.games.is_empty() {
                     self.session_off = false;
-                    // The monitors may change before the next game.
-                    self.detected = None;
                 }
                 self.sync(RESTART_AFTER, cx);
             }
@@ -579,9 +583,8 @@ impl ReplayService {
         let Some(pid) = self.games.last().and_then(|g| g.pid) else { return };
         let steam_app_id = self.steam_app_id();
         cx.spawn(async move |this, cx| {
-            let until = Instant::now() + AUDIO_WAIT;
-            while Instant::now() < until {
-                cx.background_executor().timer(AUDIO_POLL).await;
+            for &wait_secs in AUDIO_POLL_SECS {
+                cx.background_executor().timer(Duration::from_secs(wait_secs)).await;
                 if this.update(cx, |s, _| s.epoch != epoch).unwrap_or(true) {
                     return;
                 }
@@ -708,7 +711,22 @@ fn launch(
     }
     let root = resolve_path(Path::new(&folder));
     let (program, info) = match cached {
-        Some(found) => found,
+        Some((program, mut info)) => match program.monitors() {
+            // Codecs and vendor are static; only refresh connected monitors
+            // via `--list-monitors` (~3x faster than `--info`, matching GSR's
+            // own rotated dimensions and capturable outputs).
+            Ok(screens) if !screens.is_empty() => {
+                info.screens = screens;
+                (program, info)
+            }
+            // Fall back to full discovery if the monitor refresh fails or
+            // returns no screens (e.g. disconnected display or binary changed).
+            _ => {
+                let program = Program::find().ok_or_else(|| tr!("gpu-screen-recorder is not installed").to_string())?;
+                let info = program.info()?;
+                (program, info)
+            }
+        },
         None => {
             let program = Program::find().ok_or_else(|| tr!("gpu-screen-recorder is not installed").to_string())?;
             let info = program.info()?;
@@ -734,7 +752,7 @@ fn launch(
     let monitor = screen.name.clone();
     let staging = root.join(STAGING);
     clean_staging(&staging);
-    let plan = Plan::new(opts, screen, encoding, game_audio, staging, program.socket_path());
+    let plan = Plan::new(opts, screen, encoding, info.is_nvidia(), game_audio, staging, program.socket_path());
     let recorder = Recorder::start(program.clone(), plan, on_state).map_err(|e| e.to_string())?;
     Ok(Launched { recorder, root, monitor, codec, detected: (program, info), waits_for_game_audio })
 }

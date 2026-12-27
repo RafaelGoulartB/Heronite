@@ -286,9 +286,17 @@ impl<K: StoreKind> StorePage<K> {
     /// Opens the login window (the store's own page, typing the password
     /// needs a keyboard).
     fn start_window_login(&mut self, cx: &mut Context<Self>) {
-        // itch.io has no sign-in page to show: its API keys page opens instead.
         if self.store() == Store::Itch {
-            self.open_browser(heronite_itch::user::KEYS_URL, cx);
+            if heronite_itch::user::oauth_available() {
+                self.notice = None;
+                match self.svc.update(cx, |s, _| s.itch_begin_oauth()) {
+                    Ok(url) => self.open_browser(&url, cx),
+                    Err(err) => self.notice = Some((format!("{err:#}").into(), true)),
+                }
+                cx.notify();
+            } else {
+                self.open_browser(heronite_itch::user::KEYS_URL, cx);
+            }
             return;
         }
         if self.helper_or_notice(cx).is_none() {

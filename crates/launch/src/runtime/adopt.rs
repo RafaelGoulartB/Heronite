@@ -221,9 +221,14 @@ fn remove(paths: &DataPaths, app_name: &str) {
 }
 
 /// Writes the session down once the game really runs (right after [`Control::set_playing`]).
-pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, tracked: Tracked) {
+pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, mut tracked: Tracked) {
     let Some(boot_id) = shared.procs.boot_id() else { return };
-    let Some(started_at) = control.started_at() else { return };
+    let Some(&(started_at, start)) = control.clock.get() else { return };
+    let mono_start_ms = ms_of(start);
+    if let Tracked::Process { gone_ms, .. } = &mut tracked {
+        // A restart before the first poll must preserve the wait for the chosen program.
+        *gone_ms = control.gone_since().map(|_| mono_start_ms);
+    }
     let mut ledger = control.ledger.lock().unwrap();
     // The base is read now, not at the first checkpoint: a crash before that
     // checkpoint must not leave the next run guessing it.
@@ -236,7 +241,7 @@ pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, 
         title: req.title.clone(),
         boot_id,
         started_at: iso(started_at),
-        mono_start_ms: monotonic_ms().saturating_sub(control.times().0.as_millis() as u64),
+        mono_start_ms,
         base_total: ledger.cp.base_total(),
         left_at: ledger.cp.left_at(),
         base_away: ledger.cp.base_away(),
@@ -688,6 +693,7 @@ fn adopted_control(entry: &RunningEntry, procs: &dyn Procs, focus: crate::focus:
         ended: Default::default(),
         since_ticks: entry.since_ticks,
         playing: AtomicBool::new(true),
+        finishing: AtomicBool::new(false),
         ran: AtomicBool::new(gone_ms.is_none()),
         ledger: Mutex::new(Ledger {
             cp: Checkpointer::resume(entry.base_total, entry.base_away, entry.left_at, entry.written).outside(entry.outside),
@@ -700,6 +706,10 @@ fn adopted_control(entry: &RunningEntry, procs: &dyn Procs, focus: crate::focus:
 }
 
 fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) {
+    #[cfg(target_os = "linux")]
+    let _profile = (!entry.outside).then(|| {
+        heronite_input::Game::start(heronite_data::AppPaths::for_data(&shared.paths), format!("{}_{}", entry.runner, entry.app_name))
+    });
     let _end = SessionEnd::new(shared.clone(), &entry.app_name, &entry.title, control.clone());
     spawn_checkpointer(shared.clone(), entry.app_name.clone(), control.clone());
     // `finish` only reads the names.
@@ -762,6 +772,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 let wanted = Wanted { app_name: &entry.app_name, rules, asked, wait: Duration::ZERO, known, first, seen, group };
                 aborted = reopened::follow(&shared, &control, &log, wanted) == Followed::Aborted;
             }
+            control.finishing.store(true, Ordering::SeqCst);
             if let Some(h) = awake.as_mut() {
                 h.terminate();
             }

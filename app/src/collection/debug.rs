@@ -183,6 +183,7 @@ impl CollectionView {
     /// `hover` shows or hides the View button's arrow as a pointer would;
     /// `age` sets "Ages up to" (`unrated` also shows the unrated games);
     /// `system` / `emulator` switch that filter of emulated games.
+    /// `protondb:borked` toggles the Borked tier.
     fn debug_toolbar(&mut self, steps: String, cx: &mut Context<Self>) {
         let steps: Vec<String> = steps.split(',').map(str::to_owned).collect();
         cx.spawn(async move |this, cx| {
@@ -230,6 +231,7 @@ impl CollectionView {
                             }
                             Some(("system", value)) => this.apply_pick(&super::view_menu::Pick::System(value.to_owned()), cx),
                             Some(("emulator", value)) => this.apply_pick(&super::view_menu::Pick::Emulator(value.to_owned()), cx),
+                            Some(("protondb", value)) => this.apply_pick(&super::view_menu::Pick::ProtonDb(value.to_owned()), cx),
                             Some(("toolbar", value @ ("on" | "off"))) => {
                                 this.set_look(|a| a.quick_toolbar_controls = value == "on", cx);
                             }
@@ -325,6 +327,10 @@ impl CollectionView {
             }
             w if w.starts_with("mod") && self.mods_debug_dialog(w, window, cx) => {}
             "statuses" => self.open_manage_statuses(window, cx),
+            "custom-fields" => self.open_custom_fields(None, window, cx),
+            "custom-fields:game" => self.on_title_action(super::focus::TitleAction::CustomFields, window, cx),
+            "edit-description" => self.on_title_action(super::focus::TitleAction::EditDescription, window, cx),
+            "detail-rows" => self.on_title_action(super::focus::TitleAction::EditDetails, window, cx),
             "restore-removed" => self.open_restore_removed(cx),
             // hidden-pin:<unlock|set|change|remove>
             w if w.starts_with("hidden-pin:") => {

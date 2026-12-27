@@ -19,6 +19,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;
 use heronite_data::cover_family::CoverFamilies;
+use heronite_data::custom_fields::CustomFields;
 use heronite_data::models::{CollectionGameArt, CollectionGameMetadata};
 use heronite_i18n::tr;
 use heronite_images::ImageRef;
@@ -26,6 +27,7 @@ use heronite_metadata::{ArtKind, MetadataService};
 
 use super::art_images::{picture, DialogImages};
 use super::covers::CoversDialog;
+use super::custom_fields::CustomFieldsDialog;
 use super::metadata::MetadataDialog;
 use super::metadata_wizard::hub;
 use super::save_backups::{self, SaveBackupsView};
@@ -38,7 +40,7 @@ use crate::theme;
 use crate::ui::controls::{action_button, button, close_button, error_box, ButtonKind};
 use crate::ui::dialog::{drawer_bar, drawer_header, drawer_to_top, drawer_with_menu, DrawerProps};
 use actions::ActionsState;
-use details::{form_from, Details, Form};
+use details::{custom_values, form_from, Details, Form};
 use launch::LaunchState;
 use sessions::SessionsState;
 use tracking::TrackingState;
@@ -79,6 +81,7 @@ enum Nested {
     Screenshot(Entity<ScreenshotArtDialog>, #[allow(dead_code)] Subscription),
     Metadata(Entity<MetadataDialog>, #[allow(dead_code)] Subscription),
     Covers(Entity<CoversDialog>, #[allow(dead_code)] Subscription),
+    CustomFields(Entity<CustomFieldsDialog>, #[allow(dead_code)] Subscription),
 }
 
 pub struct GameSettingsDialog {
@@ -100,6 +103,7 @@ pub struct GameSettingsDialog {
     busy: Option<Busy>,
     error: String,
     nested: Option<Nested>,
+    custom_fields: CustomFields,
     details: Details,
     initial: Form,
     initial_playtime: u64,
@@ -142,12 +146,17 @@ impl GameSettingsDialog {
     /// Esc, offered by the host before it closes the drawer: answers the
     /// question about resetting the category, leaves the search or "Changed",
     /// else closes once the details saved what they have pending.
-    pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(Nested::Covers(view, _)) = &self.nested {
             if !view.update(cx, |v, cx| v.on_escape(cx)) {
                 self.nested = None;
             }
             cx.notify();
+            return true;
+        }
+        if let Some(Nested::CustomFields(view, _)) = &self.nested {
+            // It closes by itself, once what is typed in it is saved.
+            view.update(cx, |v, cx| v.on_escape(window, cx));
             return true;
         }
         if self.cancel_reset_question(cx) {
@@ -170,8 +179,10 @@ impl GameSettingsDialog {
 
         let (default_cover, default_hero) = Self::default_art(&ctx, &game);
         let fetched_family = Self::fetched_of(&ctx, game.metadata.as_deref(), ctx.lib.settings.cover_aspect.family());
-        let initial = form_from(&game.title, game.metadata.as_deref(), game.meta.as_deref());
-        let details = Self::build_details(&ctx, &initial, game.playtime_minutes, window, cx);
+        let custom_fields = ctx.lib.custom_fields.clone();
+        let custom = custom_values(&custom_fields, &game.key);
+        let initial = form_from(&game.title, game.metadata.as_deref(), game.meta.as_deref(), custom);
+        let details = Self::build_details(&ctx, &custom_fields, &initial, game.playtime_minutes, window, cx);
         let launch = Self::build_launch(&game, window, cx);
         let actions = Self::build_actions(&game, &ctx.data_paths, window, cx);
         let tracking = Self::build_tracking(&game, &ctx.data_paths, window, cx);
@@ -225,6 +236,7 @@ impl GameSettingsDialog {
             busy: None,
             error: String::new(),
             nested: None,
+            custom_fields,
             details,
             opened: (initial.clone(), game.playtime_minutes),
             save_timer: None,
@@ -430,6 +442,7 @@ impl Render for GameSettingsDialog {
             Some(Nested::Screenshot(v, _)) => Some(v.clone().into()),
             Some(Nested::Metadata(v, _)) => Some(v.clone().into()),
             Some(Nested::Covers(v, _)) => Some(v.clone().into()),
+            Some(Nested::CustomFields(v, _)) => Some(v.clone().into()),
             None => None,
         };
         div().absolute().inset_0().child(main).children(nested).into_any_element()

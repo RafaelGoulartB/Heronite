@@ -33,6 +33,8 @@
   "Folder for new Wine prefixes": "Carpeta de prefijos de Wine",
   "Steam folder": "Carpeta de Steam",
   "Minimize when a game starts": "Minimizar al iniciar un juego",
+  "Close Heronite when a game starts": "Cerrar Heronite al iniciar un juego",
+  "While closed, Heronite can't track play time, run in-game features or back up and sync saves.": "Con Heronite cerrado, no se registra el tiempo de juego ni funcionan las opciones en el juego, las copias de seguridad y la sincronización de partidas.",
   "Start minimized": "Iniciar minimizado",
   "Hide the window for heronite:// launches": "Ocultar la ventana en inicios con heronite://",
   "Add desktop shortcuts automatically": "Añadir accesos directos al escritorio automáticamente",

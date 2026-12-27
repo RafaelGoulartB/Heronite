@@ -174,7 +174,7 @@ fn row_with(label: SharedString, description: Option<&str>, after_label: Option<
                         .gap(px(6.))
                         .text_size(px(14.))
                         .text_color(theme::text_primary())
-                        .child(label)
+                        .child(div().min_w_0().whitespace_normal().child(label))
                         .children(after_label),
                 )
                 .children(description.map(|d| {
@@ -349,7 +349,7 @@ pub fn panel_button(id: impl Into<ElementId>, ic: Icon, icon_size: f32) -> State
         .items_center()
         .justify_center()
         .size(px(32.))
-        .rounded_full()
+        .map(theme::control_corners)
         .bg(theme::ink_a(0.08))
         .cursor_pointer()
         .hover(|s| s.bg(theme::ink_a(0.14)))
@@ -424,7 +424,7 @@ fn button_base(
         .gap(px(6.))
         .h(px(if small { theme::BUTTON_H_SM } else { theme::BUTTON_H }))
         .px(px(if small { 12. } else { 16. }))
-        .rounded_full()
+        .map(theme::control_corners)
         .whitespace_nowrap()
         .text_size(px(13.))
         .when_some(ic, |b, ic| {
@@ -565,7 +565,7 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
         .p(px(4.))
         .flex_wrap()
         .max_w_full()
-        .rounded(px(18.))
+        .rounded(px(theme::control_radius().unwrap_or(18.)))
         .bg(theme::seg_track())
         .when(!enabled, |d| d.opacity(0.45));
     for (i, (v, label, ic)) in items.enumerate() {
@@ -580,7 +580,7 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
                 .gap(px(7.))
                 .px(px(12.))
                 .py(px(6.))
-                .rounded_full()
+                .map(theme::control_corners)
                 .text_size(px(13.))
                 .whitespace_nowrap()
                 .text_color(if is_active { theme::text_bright() } else { theme::seg_text().into() })
@@ -596,7 +596,7 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
 
 /// The track of a segmented control in a popover, `h` px tall ([`tabs`] in a page): its [`seg_item`]s share the width.
 pub fn seg_track(id: impl Into<ElementId>, h: f32) -> Stateful<Div> {
-    div().id(id).flex().gap(px(2.)).h(px(h)).p(px(3.)).rounded_full().bg(theme::seg_track())
+    div().id(id).flex().gap(px(2.)).h(px(h)).p(px(3.)).map(theme::control_corners).bg(theme::seg_track())
 }
 
 /// One choice of a [`seg_track`].
@@ -610,7 +610,7 @@ pub fn seg_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         .justify_center()
         .gap(px(6.))
         .px(px(10.))
-        .rounded_full()
+        .map(theme::control_corners)
         .text_size(px(13.))
         .whitespace_nowrap()
         .cursor_pointer()
@@ -628,7 +628,7 @@ pub fn icon_button(id: impl Into<ElementId>, ic: Icon, size: f32, enabled: bool)
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .map(theme::control_corners)
         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(theme::ink_a(0.08))))
         .when(!enabled, |d| d.opacity(0.3))
         .child(icon(ic, px(size), theme::text_muted()))

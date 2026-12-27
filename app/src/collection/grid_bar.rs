@@ -4,6 +4,8 @@
 //! its numbers. Its width is the same for every game, so it does not jump
 //! as the selection moves.
 
+use std::cell::Cell;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_package::ui_parts::UiPart;
@@ -30,16 +32,61 @@ const NUMBER_W: f32 = 96.;
 /// Narrower windows leave the numbers out.
 const NUMBERS_MIN_VW: f32 = 900.;
 
+/// The expanded bar's share of the Collection's height, and the most it takes.
+const EXPANDED: f32 = 0.72;
+const EXPANDED_MAX_H: f32 = 780.;
+
+/// The expanded bar's height, its foot included, in a Collection of `body` px.
+pub(super) fn expanded_h(body: f32) -> f32 {
+    (body * EXPANDED).min(EXPANDED_MAX_H)
+}
+
+/// Measure the outer body independently of the list's scroll padding.
+#[derive(Default)]
+pub(super) struct BarSize {
+    pub footer: Cell<Pixels>,
+    pub body: Cell<Pixels>,
+    window: Cell<Pixels>,
+}
+
+impl BarSize {
+    /// Account for the resize before laying out the next frame. Otherwise
+    /// the old padding alone can exceed the new height when unmaximizing.
+    pub fn resize(&self, height: Pixels) {
+        let delta = height - self.window.replace(height);
+        self.body.set((self.body.get() + delta).max(px(0.)));
+    }
+
+    /// Only the part above the reserved footer covers the list.
+    fn overlap(&self) -> Pixels {
+        (px(expanded_h(self.body.get().into())) - self.footer.get()).max(px(0.))
+    }
+}
+
 impl CollectionView {
+    pub(super) fn grid_bar_overlap(&self) -> Pixels {
+        if self.ui.grid_view && self.grid.bar_expanded {
+            self.grid.bar_size.overlap()
+        } else {
+            px(0.)
+        }
+    }
+
+    pub(super) fn visible_list_height(&self) -> f32 {
+        f32::from(self.list_state.viewport_bounds().size.height - self.grid_bar_overlap())
+    }
+
     /// The grid's game bar, or `None` with no game selected.
     pub(super) fn render_grid_bar(&mut self, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let width = vw - 2. * DRAWER_INSET;
         if self.grid.bar_expanded {
-            let width = BAR_W.min(width);
+            let max_width = theme::pack::active().and_then(|t| t.grid.expanded_width).map_or(BAR_W, f32::from);
+            let width = max_width.min(width);
             let content = self.grid_drawer_content(width, vw, vh, scale, cx)?;
             let panel = crate::ui::glass::glass_panel(theme::R_DRAWER)
                 .id("grid-bar-details")
                 .occlude()
+                .shadow_lg()
                 .relative()
                 .flex()
                 .flex_col()
@@ -49,8 +96,7 @@ impl CollectionView {
                 .text_color(theme::text_primary())
                 .children(content)
                 .child(self.bar_controls(cx).absolute().top(px(12.)).right(px(10.)));
-            // Reserve the final grid height right away so the selected row
-            // stays in view while the panel slides up from the bottom.
+            // Animate the panel alone. Neither the grid nor its scroll position moves.
             let panel = if theme::animations() {
                 panel
                     .with_animation(
@@ -64,13 +110,15 @@ impl CollectionView {
             };
             return Some(
                 div()
-                    .flex_none()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
                     .w_full()
                     .flex()
                     .justify_center()
                     .items_end()
-                    .h(relative(0.72))
-                    .max_h(px(780.))
+                    .h(relative(EXPANDED))
+                    .max_h(px(EXPANDED_MAX_H))
                     .pb(px(DRAWER_INSET))
                     .child(panel)
                     .into_any_element(),
@@ -109,13 +157,26 @@ impl CollectionView {
             .child(self.bar_controls(cx).self_start());
         let card = if theme::animations() {
             card.with_animation("grid-bar-in", Animation::new(std::time::Duration::from_millis(200)).with_easing(ease_in_out), |el, t| {
-                el.opacity(t).mt(px(12. * (1. - t)))
+                el.opacity(t).relative().top(px(12. * (1. - t)))
             })
             .into_any_element()
         } else {
             card.into_any_element()
         };
-        Some(div().flex_none().w_full().flex().justify_center().px(px(DRAWER_INSET)).pb(px(DRAWER_INSET)).child(card).into_any_element())
+        let size = self.grid.bar_size.clone();
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px(px(DRAWER_INSET))
+                .pb(px(DRAWER_INSET))
+                .child(card)
+                .child(canvas(move |bounds, _, _| size.footer.set(bounds.size.height), |_, _, _, _| {}).absolute().inset_0())
+                .into_any_element(),
+        )
     }
 
     fn bar_controls(&self, cx: &mut Context<Self>) -> Div {
@@ -126,7 +187,6 @@ impl CollectionView {
             .tooltip(crate::ui::tooltip(label))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.grid.bar_expanded = !this.grid.bar_expanded;
-                this.grid.reveal = true;
                 cx.notify();
             }));
         let close = close_button("grid-bar-close")
@@ -182,5 +242,30 @@ impl CollectionView {
             .child(number(tr!("Last played"), last))
             .child(rule())
             .child(number(tr!("Sessions"), sessions))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{px, BarSize};
+
+    #[test]
+    fn only_the_part_of_the_panel_above_the_compact_footer_covers_rows() {
+        let size = BarSize::default();
+        size.resize(px(1000.));
+        size.body.set(px(950.));
+        size.footer.set(px(110.));
+        // 72% of the 950 px body includes the 110 px footer once.
+        assert_eq!(size.overlap(), px(574.));
+        size.footer.set(px(120.));
+        assert_eq!(size.overlap(), px(564.));
+        // The panel is capped at 780. A large resize must not carry
+        // that padding into the shorter list, even for one frame.
+        size.resize(px(1440.));
+        assert_eq!(size.overlap(), px(660.));
+        size.resize(px(800.));
+        assert_eq!(size.overlap(), px(420.));
+        size.resize(px(200.));
+        assert_eq!(size.overlap(), px(0.));
     }
 }

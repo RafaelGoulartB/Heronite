@@ -83,6 +83,7 @@ impl Item {
             "wine-manager" => Item::Go(Page::WineManager),
             "stores" => Item::Stores,
             "emulators" => Item::Go(Page::Emulators),
+            "recomps" => Item::Go(Page::Recomps),
             "software" => Item::Go(Page::Software),
             "statistics" => Item::Go(Page::Statistics),
             "separator" => Item::Separator,

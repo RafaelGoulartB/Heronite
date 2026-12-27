@@ -47,6 +47,9 @@ pub enum UrlAction {
     Screenshot,
     QuickLaunch,
     Ext(ExtUri),
+    /// itch.io OAuth callback. This value is forwarded only to the running
+    /// instance and is redacted from logs.
+    ItchOAuth(heronite_itch::user::OAuthCallback),
     Ping,
 }
 
@@ -65,6 +68,7 @@ pub struct Cli {
     pub quick_launch: bool,
     /// `heronite://ext/...`: for a general extension.
     pub ext_uri: Option<ExtUri>,
+    pub itch_oauth: Option<heronite_itch::user::OAuthCallback>,
     /// `--no-gui`.
     pub no_gui: bool,
     /// `--console`: switch to console mode.
@@ -105,6 +109,7 @@ Usage:
   --display-probe                     print the monitors, their modes and HDR as JSON, and exit
   --safe-mode                         start without the desktop theme and extensions (they stay installed)
   --theme-dev <dir>                   draw the theme folder <dir>, again each time a file in it changes
+  heronite-rs theme capabilities      print desktop layout controls, widgets and fields as JSON
   heronite-rs theme new <dir> [--id <id>] [--name <name>] [--author <author>]
                                       write a starter desktop theme into <dir>
   heronite-rs theme check <dir|file> [--strict]
@@ -112,6 +117,7 @@ Usage:
   heronite-rs theme pack <dir> [<out.heronite-theme>]
                                       check a theme folder and pack it to share
   --ext-dev <dir>                     run the unpacked extension in <dir> (repeat for more)
+  heronite-rs ext capabilities        print host operations, events and targets as JSON
   heronite-rs ext new <dir> [--id <id>] [--name <name>]
                                       write a starter extension into <dir>
   heronite-rs ext check <dir>         read an extension folder as an install does, and list what it asks for
@@ -150,7 +156,8 @@ pub fn wants_theme_command(args: &[String]) -> bool {
 }
 
 const THEME_USAGE: &str = "\
-usage: heronite-rs theme new <dir> [--id <id>] [--name <name>] [--author <author>]
+usage: heronite-rs theme capabilities
+       heronite-rs theme new <dir> [--id <id>] [--name <name>] [--author <author>]
        heronite-rs theme check <dir|file> [--strict]
        heronite-rs theme pack <dir> [<out.heronite-theme>]
 A folder with a console-theme.json is a console theme: check and pack
@@ -274,7 +281,20 @@ fn run_console_theme(sub: &str, path: &Path, out: Option<PathBuf>) -> i32 {
     }
 }
 
-/// `heronite-rs theme <new|check|pack> ...` (`args` without `theme`): prints what it did or why it could not, and gives the exit code.
+/// Capability listings are also piped into editors and other tools.
+fn print_capabilities(value: serde_json::Value) -> i32 {
+    use std::io::{self, Write};
+    match writeln!(io::stdout().lock(), "{value}") {
+        Ok(()) => 0,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
+        Err(e) => {
+            eprintln!("could not write capabilities: {e}");
+            1
+        }
+    }
+}
+
+/// `heronite-rs theme <capabilities|new|check|pack> ...` (`args` without `theme`): prints what it did or why it could not, and gives the exit code.
 pub fn run_theme_command(args: &[String]) -> i32 {
     use heronite_themes::package;
     let fail = |e: &dyn std::fmt::Display| {
@@ -284,6 +304,11 @@ pub fn run_theme_command(args: &[String]) -> i32 {
     let sub = args.first().map(String::as_str);
     let rest = args.get(1..).unwrap_or_default();
     match sub {
+        Some("capabilities") if rest.is_empty() => {
+            let mut capabilities = heronite_themes::layout::parser::capabilities();
+            capabilities["icons"] = serde_json::json!(heronite_ext::hui::ALLOWED_ICONS);
+            print_capabilities(capabilities)
+        }
         Some("new") => {
             let [dir] = positional(rest, &["--id", "--name", "--author"])[..] else {
                 eprint!("{THEME_USAGE}");
@@ -372,13 +397,14 @@ pub fn wants_ext_command(args: &[String]) -> bool {
 }
 
 const EXT_USAGE: &str = "\
-usage: heronite-rs ext new <dir> [--id <id>] [--name <name>]
+usage: heronite-rs ext capabilities
+       heronite-rs ext new <dir> [--id <id>] [--name <name>]
        heronite-rs ext check <dir>
        heronite-rs ext pack <dir> [<out-dir>]
        heronite-rs ext list <out-dir> <ext-dir>... [--name <list name>]
 ";
 
-/// `heronite-rs ext <new|check|pack|list> ...` (`args` without `ext`): an extension author's tools ([`heronite_ext::devtools`]).
+/// `heronite-rs ext <capabilities|new|check|pack|list> ...` (`args` without `ext`): an extension author's tools ([`heronite_ext::devtools`]).
 pub fn run_ext_command(args: &[String]) -> i32 {
     use heronite_ext::devtools;
     let fail = |e: &dyn std::fmt::Display| {
@@ -388,6 +414,7 @@ pub fn run_ext_command(args: &[String]) -> i32 {
     let sub = args.first().map(String::as_str);
     let rest = args.get(1..).unwrap_or_default();
     match sub {
+        Some("capabilities") if rest.is_empty() => print_capabilities(heronite_ext::desktop::capabilities()),
         Some("new") => {
             let [dir] = positional(rest, &["--id", "--name"])[..] else {
                 eprint!("{EXT_USAGE}");
@@ -522,6 +549,27 @@ pub fn parse_url(url: &str) -> Option<UrlAction> {
         Some(i) => (&before_query[..i], &before_query[i..]),
         None => (before_query, ""),
     };
+    if host.eq_ignore_ascii_case("itch-auth") {
+        if !scheme.eq_ignore_ascii_case(SCHEME) || !matches!(path, "" | "/") || query.len() > 4096 {
+            return None;
+        }
+        let mut state = None;
+        let mut code = None;
+        let mut error = None;
+        for (name, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            let slot = match name.as_ref() {
+                "state" => &mut state,
+                "code" => &mut code,
+                "error" => &mut error,
+                _ => continue,
+            };
+            if slot.replace(value).is_some() {
+                return None;
+            }
+        }
+        return heronite_itch::user::OAuthCallback::from_parts(state.as_deref(), code.as_deref(), error.as_deref())
+            .map(UrlAction::ItchOAuth);
+    }
     let params: Vec<(String, String)> = query
         .split('&')
         .filter(|p| !p.is_empty())
@@ -684,6 +732,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
                     Some(UrlAction::Screenshot) => cli.screenshot = true,
                     Some(UrlAction::QuickLaunch) => cli.quick_launch = true,
                     Some(UrlAction::Ext(uri)) => cli.ext_uri = Some(uri),
+                    Some(UrlAction::ItchOAuth(callback)) => cli.itch_oauth = Some(callback),
                     _ => {}
                 }
             }
@@ -751,6 +800,61 @@ mod tests {
         let long = format!("heronite://ext/backloggd/cb?code={}", "x".repeat(MAX_EXT_URI));
         assert_eq!(parse_url(&long), None);
         assert_eq!(p(&["heronite://ext/../x"]).ext_uri, None);
+    }
+
+    #[test]
+    fn itch_oauth_callback_is_validated_and_forwardable() {
+        let Some(UrlAction::ItchOAuth(callback)) = parse_url("heronite://itch-auth?code=auth%2D123&state=csrf-456") else { panic!() };
+        assert_eq!(callback.code.as_deref(), Some("auth-123"));
+        assert_eq!(callback.state.as_deref(), Some("csrf-456"));
+        assert_eq!(callback.error, None);
+        assert_eq!(
+            p(&["heronite://itch-auth?error=access_denied&state=csrf-456"]).itch_oauth.unwrap().error.as_deref(),
+            Some("access_denied")
+        );
+        for bad in [
+            "heronite://itch-auth?code=x",
+            "heronite://itch-auth?state=x",
+            "heronite://itch-auth/path?code=x&state=y",
+            "heronite://itch-auth?code=x&state=y&state=z",
+            "heronite://itch-auth?code=x&error=access_denied&state=y",
+            "heronite-rs://itch-auth?code=x&state=y",
+        ] {
+            assert_eq!(parse_url(bad), None, "{bad}");
+        }
+    }
+
+    // Keep the published desktop examples executable as the parsers, package
+    // readers and approval schema evolve. Use the normal installer in isolation.
+    #[test]
+    fn desktop_examples_survive_pack_install_and_reload() {
+        use heronite_data::paths::DataPaths;
+        use heronite_ext::{ExtStore, InstallOrigin};
+        use heronite_themes::{store, LayoutTarget};
+
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/extension/examples");
+        let dir = tempfile::tempdir().unwrap();
+        let dist = dir.path().join("dist");
+        let arg = |path: &Path| path.display().to_string();
+        let relay = dir.path().join("relay.heronite-theme");
+        assert_eq!(run_theme_command(&["pack".into(), arg(&source.join("relay")), arg(&relay)]), 0);
+        assert_eq!(run_theme_command(&["check".into(), arg(&relay), "--strict".into()]), 0);
+        let paths = DataPaths::at(dir.path().join("library"));
+        store::install(&paths, &relay, false).unwrap();
+        let theme = store::load_installed(&paths, "relay").unwrap();
+        assert!(theme.layouts.contains_key(&LayoutTarget::Page));
+        assert!(theme.preview.is_some() && theme.preview_light.is_some());
+
+        let extensions = ExtStore::new(dir.path().join("extensions"));
+        for id in ["shelves", "choose-source"] {
+            let folder = source.join(id);
+            assert_eq!(run_ext_command(&["pack".into(), arg(&folder), arg(&dist)]), 0);
+            let package = heronite_ext::package::read(&dist.join(format!("{id}-1.0.0.heronite-ext"))).unwrap();
+            extensions.install(&package, "file", InstallOrigin::File, &[]).unwrap();
+            let installed = extensions.load(id, &[]).unwrap();
+            assert_eq!(installed.package.manifest_text, package.manifest_text);
+            assert_eq!(installed.package.scripts, package.scripts);
+        }
     }
 
     #[test]

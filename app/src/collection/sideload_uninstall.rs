@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::clients::Client;
-use heronite_data::sideload_uninstall::{guess_game_folder, plan, uninstall, UninstallInput, UninstallPlan};
+use heronite_data::sideload_uninstall::{guess_game_folder, plan, uninstall, UninstallInput, UninstallOutcome, UninstallPlan};
 use heronite_data::{CollectionGame, DataPaths, Library};
 use heronite_launch::native::{effective_platform, Platform};
 use heronite_launch::SystemProbe;
@@ -22,6 +22,8 @@ struct Job {
     folder: Option<PathBuf>,
     windows: bool,
     others: Vec<PathBuf>,
+    /// Heronite downloaded it: `folder` is its own, and only what was downloaded goes unless asked.
+    recomp: bool,
 }
 
 impl Job {
@@ -87,6 +89,7 @@ fn job_for(lib: &Library, game: &CollectionGame) -> Job {
         folder,
         windows,
         others: other_paths(lib, &game.app_name),
+        recomp: false,
     }
 }
 
@@ -100,6 +103,15 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
         ),
     );
     match &plan.files {
+        Some(t) if job.recomp => {
+            let kept = tr!("Otherwise what you and the game put in {path} stays there.", path = t.path.display());
+            spec.toggles.push(Toggle {
+                label: tr!("Delete its saves, settings and your copy of the game too").into(),
+                value: false,
+                disabled: !t.removable(),
+                note: Some(t.blocked.clone().unwrap_or(kept)),
+            });
+        }
         Some(t) => {
             spec.toggles.push(Toggle {
                 label: tr!("Delete the game files").into(),
@@ -120,7 +132,8 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
     if let Some(t) = &plan.prefix {
         spec.toggles.push(Toggle {
             label: tr!("Remove prefix: {path}", path = t.path.display()),
-            value: t.removable(),
+            // A recomp's saves may be in it, and they are kept unless asked otherwise.
+            value: t.removable() && !job.recomp,
             disabled: !t.removable(),
             note: Some(match &t.blocked {
                 Some(why) => why.clone(),
@@ -133,6 +146,15 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
     spec
 }
 
+/// [`uninstall`] of a recomp: its files are Heronite's to delete, `everything` in its folder or only
+/// what was downloaded.
+fn uninstall_recomp(paths: &DataPaths, job: &Job, everything: bool, delete_prefix: bool) -> anyhow::Result<UninstallOutcome> {
+    if let Some(why) = plan(paths, &job.input()).files.and_then(|f| f.blocked).filter(|_| everything) {
+        anyhow::bail!(why);
+    }
+    heronite_recomp::remove(paths, &job.app_name, everything, || uninstall(paths, &job.input(), false, delete_prefix))
+}
+
 impl CollectionView {
     /// Checks what can be deleted (off the UI thread), then asks.
     pub(super) fn open_sideload_uninstall(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -141,6 +163,11 @@ impl CollectionView {
         let Some(game) = lib.get(key).cloned() else { return };
         if self.playing.contains_key(&game.app_name) {
             self.show_toast(tr!("{title} is running. Close the game to uninstall it.", title = game.title), true, cx);
+            return;
+        }
+        let recomps = crate::services::recomps::started(cx);
+        if recomps.is_some_and(|s| s.read(cx).downloading(&game.app_name)) {
+            self.show_toast(tr!("{title} is being updated. Cancel the download to uninstall it.", title = game.title), true, cx);
             return;
         }
         if let Some(client) = game.client() {
@@ -155,11 +182,15 @@ impl CollectionView {
             self.ask_store_rom_uninstall(&game, window, cx);
             return;
         }
-        let job = job_for(&lib, &game);
+        let mut job = job_for(&lib, &game);
         let paths = self.data_paths.clone();
         cx.spawn_in(window, async move |this, cx| {
             let (job, plan) = cx
                 .background_spawn(async move {
+                    if let Some(recomp) = heronite_recomp::installed::of_game(&paths, &job.app_name).filter(|r| r.installed) {
+                        // One another launcher keeps is a game like any other: its files are not Heronite's.
+                        (job.recomp, job.folder) = (recomp.kept_by().is_none(), Some(recomp.folder));
+                    }
                     let p = plan(&paths, &job.input());
                     (job, p)
                 })
@@ -283,7 +314,7 @@ impl CollectionView {
                     let delete_files = has_files && toggles.next().unwrap_or(false);
                     let delete_prefix = has_prefix && toggles.next().unwrap_or(false);
                     let mut job = job.clone();
-                    if has_files {
+                    if has_files && !job.recomp {
                         job.folder = Some(PathBuf::from(choice.path.trim()));
                     }
                     weak.update(cx, |this, cx| this.run_sideload_uninstall(job, delete_files, delete_prefix, cx)).ok();
@@ -301,7 +332,17 @@ impl CollectionView {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let out = uninstall(&paths, &job.input(), delete_files, delete_prefix).map_err(|e| format!("{e:#}"))?;
+                    let out = match job.recomp {
+                        true => uninstall_recomp(&paths, &job, delete_files, delete_prefix),
+                        false => uninstall(&paths, &job.input(), delete_files, delete_prefix),
+                    };
+                    let out = out.map_err(|e| format!("{e:#}"))?;
+                    // Its launcher still has it: the page does not offer it again by itself.
+                    if let Some(kept) = heronite_recomp::installed::of_game(&paths, &job.app_name).as_ref().and_then(|r| r.kept_by()) {
+                        if let Err(e) = heronite_recomp::import::leave(&paths, &[kept.key()]) {
+                            log::warn!("recomps: {}: {e:#}", job.app_name);
+                        }
+                    }
                     // Shortcuts to a game that is gone only break; failures only log.
                     let shortcuts = crate::system::shortcuts::remove_shortcuts(&paths, &job.runner, &job.app_name);
                     log::info!("shortcuts of {}: {shortcuts:?}", job.app_name);
@@ -319,6 +360,9 @@ impl CollectionView {
                         this.show_toast(tr!("{title} was uninstalled", title), false, cx);
                     }
                     Err(err) => this.show_toast(tr!("Could not uninstall {title}: {err}", title, err), true, cx),
+                }
+                if let Some(recomps) = crate::services::recomps::started(cx) {
+                    recomps.update(cx, |s, cx| s.reload_installed(cx));
                 }
                 this.reload(cx);
             })

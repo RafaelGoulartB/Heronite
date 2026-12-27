@@ -32,6 +32,7 @@ pub fn sorted_newest_first(sessions: &[LocalGameSession]) -> Vec<&LocalGameSessi
 pub fn session_source_label(source: &str) -> &'static str {
     match source {
         "playnite" => "Playnite",
+        "recomplauncher" => "RecompLauncher",
         MANUAL_SOURCE => tr!("Added by hand"),
         OUTSIDE_SOURCE => tr!("Started outside Heronite"),
         s if s.starts_with(EXT_SOURCE_PREFIX) => tr!("Imported by an extension"),

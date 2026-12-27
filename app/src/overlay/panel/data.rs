@@ -10,6 +10,7 @@ use heronite_overlay::controller::{self, Battery};
 use heronite_overlay::input::Controller;
 use heronite_overlay::mangohud::WatchedHud;
 
+use super::frame_gen::{FrameGen, Saving};
 use super::OverlayPanel;
 use crate::runtime::SessionInfo;
 
@@ -27,6 +28,9 @@ pub struct Data {
     pub thumb_cache: Option<ThumbnailCache>,
     /// `None` until read; `Some(None)` = no audio control.
     pub audio: Option<Option<AudioState>>,
+    /// The controllers with a profile for this game: their identifier, the game's and whether it is paused.
+    #[cfg(target_os = "linux")]
+    pub profiles: std::collections::HashMap<usize, (String, String, bool)>,
     pub controllers: Vec<(Controller, Option<Battery>)>,
     /// The game's journal key and journal (`None` while read, or without the session's runner).
     pub journal: Option<(String, GameJournal)>,
@@ -34,6 +38,9 @@ pub struct Data {
     pub game_away: bool,
     /// MangoHud's HUD in a game whose MangoHud config is the user's own (a Steam game's, say): shown and hidden through that file.
     pub watched_hud: Option<WatchedHud>,
+    /// MAKO in the game (`None`: not found).
+    pub frame_gen: Option<FrameGen>,
+    pub frame_gen_saving: Saving,
 }
 
 struct Loaded {
@@ -88,6 +95,7 @@ impl OverlayPanel {
         self.load_batteries(cx);
         self.load_game_window(cx);
         self.load_watched_hud(cx);
+        self.load_frame_gen(cx);
         // Play time, status and captures are the game's.
         let Some(game) = &self.game else { return };
         let app_name = game.game.app_name.clone();
@@ -128,13 +136,8 @@ impl OverlayPanel {
     fn load_watched_hud(&mut self, cx: &mut Context<Self>) {
         let Some(game) = self.game.as_ref().filter(|g| g.fps.is_none()) else { return };
         let Some(pid) = game.game.pid else { return };
-        // A Steam game runs apart from the pid Steam names (see `find`); only a game Steam runs (the metadata's id is on other stores' copies too).
-        let steam_app_id = game
-            .game
-            .app_name
-            .strip_prefix("steam_")
-            .map(String::from)
-            .or_else(|| game.info.as_ref().filter(|i| i.runner == "steam").and_then(|i| i.steam_app_id.clone()));
+        // A Steam game runs apart from the pid Steam names (see `find`).
+        let steam_app_id = self.steam_app_id();
         cx.spawn(async move |this, cx| {
             let hud = cx.background_spawn(async move { heronite_overlay::mangohud::find(pid, steam_app_id.as_deref()) }).await;
             this.update(cx, |this, cx| {
@@ -168,6 +171,10 @@ impl OverlayPanel {
     /// Reads every controller's battery, side by side (a receiver whose controller sleeps takes a couple of seconds to give up).
     pub(super) fn load_batteries(&mut self, cx: &mut Context<Self>) {
         let asked = self.controllers.clone();
+        #[cfg(target_os = "linux")]
+        let app = heronite_data::AppPaths::for_data(&self.paths);
+        #[cfg(target_os = "linux")]
+        let game = self.game.as_ref().and_then(|g| g.info.as_ref()).map(|i| format!("{}_{}", i.runner, i.app_name));
         let reads: Vec<_> = asked
             .iter()
             .cloned()
@@ -180,9 +187,44 @@ impl OverlayPanel {
             .collect();
         cx.spawn(async move |this, cx| {
             let read = futures::future::join_all(reads).await;
+            #[cfg(target_os = "linux")]
+            let (read, profiles) = cx
+                .background_spawn(async move {
+                    let mut list = read;
+                    let mut profiles = std::collections::HashMap::new();
+                    if let Ok(Some(service)) = heronite_input::inspect() {
+                        let prefs = heronite_input::Settings::read(&app).unwrap_or_default();
+                        for dev in &service.devices {
+                            // Identical virtual names are not enough to attribute a battery or disconnect button.
+                            if service.devices.iter().filter(|d| d.virtual_name == dev.virtual_name).count() != 1 {
+                                continue;
+                            }
+                            let matches: Vec<_> =
+                                list.iter().enumerate().filter(|(_, (c, _))| dev.matches_output(&c.name)).map(|(i, _)| i).collect();
+                            let [i] = matches.as_slice() else { continue };
+                            let (c, battery) = &mut list[*i];
+                            if let Some(node) = dev.source.clone() {
+                                *battery = controller::battery(&heronite_overlay::input::ControllerId::Evdev(node)).or(*battery);
+                            }
+                            c.bluetooth = dev.bluetooth.clone();
+                            c.name = format!("{} → {}", prefs.name(dev), heronite_input::label(&dev.output));
+                            if let Some(key) = &game {
+                                if prefs.devices.get(&dev.id).is_some_and(|p| p.profiles.contains_key(key)) {
+                                    profiles.insert(*i, (dev.id.clone(), key.clone(), heronite_input::paused(&dev.id, key)));
+                                }
+                            }
+                        }
+                    }
+                    (list, profiles)
+                })
+                .await;
             this.update(cx, |this, cx| {
                 if this.controllers == asked {
                     this.data.controllers = read;
+                    #[cfg(target_os = "linux")]
+                    {
+                        this.data.profiles = profiles;
+                    }
                     cx.notify();
                 }
             })

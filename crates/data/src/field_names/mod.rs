@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub use similar::similar_groups;
 
-use crate::collection::{FacetInterner, FacetItem, FacetKind, GameFacets};
+use crate::collection::{FacetInterner, FacetItem, FacetKind, GameFacets, FACET_COUNT};
 use crate::json_store;
 use crate::library::CollectionGame;
 use crate::models::{CollectionGameMetadata, Extra, MetadataFile};
@@ -166,7 +166,7 @@ impl NameRules {
         }
     }
 
-    pub(crate) fn apply_facet_lists(&self, lists: &mut [Vec<FacetItem>; 10], interner: &mut FacetInterner) {
+    pub(crate) fn apply_facet_lists(&self, lists: &mut [Vec<FacetItem>; FACET_COUNT], interner: &mut FacetInterner) {
         if self.map.is_empty() {
             return;
         }

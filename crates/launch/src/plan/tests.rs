@@ -80,6 +80,57 @@ fn linux_script_runs_native_with_wrappers_and_env() {
     assert_eq!(p.make_executable.as_deref(), Some("/g/run.sh"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn sandboxed_type2_appimages_default_to_extract_and_run() {
+    if !crate::sandbox::supported() {
+        return;
+    }
+    const ENV: &str = "APPIMAGE_EXTRACT_AND_RUN";
+    const IMAGE: &str = "/g/Paper Cut";
+    const HEADER: &[u8] = b"\x7fELF\x02\x01\x01\x00AI\x02";
+    let probe = FakeProbe::new("/home/u").with_path("/g").with_file(IMAGE, HEADER).with_bwrap((0, 11, 0));
+    let game = sideload("g", IMAGE, "linux");
+    let sandboxed = settings(json!({"heroniteSandbox": {"enabled": true}}));
+    let unsandboxed = settings(json!({"heroniteSandbox": {"enabled": false}}));
+    let plan = |probe: &FakeProbe, game: &GameInfo, settings: &GameSettings| {
+        let plan = build_plan_with_settings(&ctx(json!({})), probe, game, Some(&meta("executable")), settings, &Default::default());
+        let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
+        p
+    };
+
+    let p = plan(&probe, &game, &sandboxed);
+    assert!(p.sandboxed);
+    assert_eq!(p.command.env[ENV], "1");
+    assert!(p.command.args.iter().any(|arg| arg == IMAGE));
+
+    let p = plan(&probe, &game, &unsandboxed);
+    assert!(!p.sandboxed);
+    assert!(!p.command.env.contains_key(ENV));
+
+    let override_env = settings(json!({
+        "heroniteSandbox": {"enabled": true},
+        "enviromentOptions": [{"key": ENV, "value": "0"}]
+    }));
+    assert_eq!(plan(&probe, &game, &override_env).command.env[ENV], "0");
+    assert!(!plan(&probe.clone().with_env(ENV, "0"), &game, &sandboxed).command.env.contains_key(ENV));
+
+    let other = sideload("g", "/g/run.AppImage", "linux");
+    for header in [b"\x7fELF".as_slice(), b"\x7fELF\x02\x01\x01\x00AI\x01"] {
+        let probe = probe.clone().with_file("/g/run.AppImage", header);
+        assert!(!plan(&probe, &other, &sandboxed).command.env.contains_key(ENV));
+    }
+
+    let mut command_game = sideload("g", "", "linux");
+    command_game.install.install_path = Some("/g".into());
+    command_game.rest.insert(heronite_data::sideload::COMMAND_KEY.into(), json!("'./Paper Cut' --fast"));
+    assert_eq!(plan(&probe, &command_game, &sandboxed).command.env[ENV], "1");
+
+    command_game.rest.insert(heronite_data::sideload::COMMAND_KEY.into(), json!("papercut --fast"));
+    let probe = probe.with_bin("papercut", IMAGE);
+    assert_eq!(plan(&probe, &command_game, &sandboxed).command.env[ENV], "1");
+}
+
 #[cfg(unix)]
 #[test]
 fn on_nixos_prebuilt_programs_start_through_the_packages_runner() {
@@ -672,6 +723,8 @@ fn gog_windows_games_run_their_primary_task_in_wine() {
 const MAKO_LAUNCH: &str = "/hr/tools/mako/current/bin/mako-launch";
 #[cfg(unix)]
 const MAKO_CONF: &str = "/hr/tools/mako/launcher.conf";
+#[cfg(unix)]
+const MAKO_LIVE: &str = "/hr/tools/mako/bin/mako-launch";
 
 #[cfg(unix)]
 fn proton_with(extra: Value) -> GameSettings {
@@ -694,7 +747,7 @@ fn mako_ctx() -> PlanContext {
 #[test]
 fn mako_launch_starts_umu_with_the_frame_generation_variables() {
     let game = sideload("g", "/games/win/game.exe", "Windows");
-    let probe = proton_probe().with_path(MAKO_LAUNCH).with_path(MAKO_CONF);
+    let probe = proton_probe().with_path(MAKO_LAUNCH).with_path(MAKO_CONF).with_path(MAKO_LIVE);
     let s = proton_with(json!({"heroniteMako": true, "heroniteMakoMultiplier": 3}));
     let plan = build_plan_with_settings(&mako_ctx(), &probe, &game, Some(&meta("executable")), &s, &Default::default());
     let LaunchPlan::Wine { process, runtime: WineRuntime::Umu, .. } = plan else { panic!("{plan:?}") };

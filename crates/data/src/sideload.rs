@@ -88,6 +88,9 @@ pub struct SideloadSpec {
 /// The shell command that starts a Linux game, run inside its folder.
 pub const COMMAND_KEY: &str = "heroniteCommand";
 
+/// The [`source`](crate::models::LocalGameMeta::source) of a recomp Heronite downloaded.
+pub const RECOMP_SOURCE: &str = "recomp";
+
 /// The folder a Windows game starts in when it is not its executable's
 /// (a game brought over from Playnite keeps the one it had there).
 pub const WORKING_DIR_KEY: &str = "heroniteWorkingDir";
@@ -314,6 +317,40 @@ pub fn save_games(paths: &DataPaths, specs: &[SideloadSpec]) -> Result<Vec<SaveO
     })?;
     apply_local_meta(paths, specs)?;
     Ok(outcomes)
+}
+
+/// The game `app_name` starts `executable` from now on and is installed: an update moved its
+/// program, or it was installed again. Everything else of it stays. `false`: it is not in the
+/// library.
+pub fn set_program(paths: &DataPaths, app_name: &str, executable: &str, platform: SideloadPlatform) -> Result<bool> {
+    let found = json_store::update_value(&paths.sideload_library(), |doc| {
+        let games = doc.get_mut("games").and_then(Value::as_array_mut);
+        let game = games.and_then(|l| l.iter_mut().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name)));
+        let Some(game) = game.and_then(Value::as_object_mut) else { return Ok(false) };
+        let install = game.entry("install").or_insert_with(|| json!({}));
+        if !install.is_object() {
+            *install = json!({});
+        }
+        install["executable"] = json!(executable);
+        install["platform"] = json!(platform.install_platform());
+        if install.get("install_path").is_some() {
+            install["install_path"] = json!(dirname(executable));
+        }
+        game.insert("folder_name".into(), json!(dirname(executable)));
+        game.insert("is_linux_native".into(), json!(platform == SideloadPlatform::Linux));
+        game.insert("is_installed".into(), json!(true));
+        Ok(true)
+    })?;
+    if found {
+        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
+            if let Some(meta) = file.games.get_mut(app_name) {
+                meta.launch_kind = "executable".into();
+                meta.remapped_executable = Some(executable.to_string());
+            }
+            Ok(())
+        })?;
+    }
+    Ok(found)
 }
 
 /// The Wine settings a new Windows game gets (`writeConfig` of the dialog):
@@ -549,6 +586,22 @@ mod tests {
         assert_eq!(g["install"]["executable"], "/g/portal2.sh");
         assert_eq!(g["is_installed"], true);
         assert_eq!(g.as_object().unwrap().keys().next().unwrap(), "runner");
+    }
+
+    #[test]
+    fn a_moved_program_changes_nothing_else_of_the_game() {
+        let (_d, paths) = setup();
+        save_game(&paths, &spec("abc", "/g/v1/game", SideloadPlatform::Linux)).unwrap();
+        crate::sideload_uninstall::mark_uninstalled(&paths, "abc").unwrap();
+        assert!(set_program(&paths, "abc", "/g/v2/game", SideloadPlatform::Linux).unwrap());
+        let g = find_game(&paths, "abc").unwrap().unwrap();
+        assert_eq!((g["install"]["executable"].as_str(), g["folder_name"].as_str()), (Some("/g/v2/game"), Some("/g/v2")));
+        assert_eq!((g["title"].as_str(), g["is_installed"].as_bool()), (Some("My Game"), Some(true)));
+        assert_eq!(g["art_square"], "https://example.com/grid.jpg");
+        let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
+        assert_eq!(metas.games["abc"].remapped_executable.as_deref(), Some("/g/v2/game"));
+        assert!(!set_program(&paths, "gone", "/g/v2/game", SideloadPlatform::Linux).unwrap());
+        assert!(find_game(&paths, "gone").unwrap().is_none());
     }
 
     #[test]

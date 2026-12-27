@@ -57,6 +57,43 @@ pub(crate) fn cover_to_rgba(src: Raster, tw: u32, th: u32, filter: Filter) -> Re
     })
 }
 
+/// Fit a title mark by its visible pixels. Store images often have an
+/// oversized transparent canvas. Crop in place before downsampling to
+/// preserve lettering and keep memory bounded even for a large source.
+pub(crate) fn trim_logo(mut src: Raster) -> Result<Raster> {
+    if src.w == 0 || src.h == 0 {
+        return Err(ImageError::Decode("empty logo".into()));
+    }
+    if src.opaque || src.ch == Channels::Rgb {
+        return Ok(src);
+    }
+    let (w, h) = (src.w as usize, src.h as usize);
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for (y, row) in src.data.chunks_exact(w * 4).enumerate() {
+        let pixels = row.as_chunks::<4>().0;
+        // A tiny amount of compression noise in a transparent margin
+        // should not count as part of a logo.
+        if let Some(x) = pixels.iter().position(|p| p[3] >= 5) {
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(pixels.iter().rposition(|p| p[3] >= 5).unwrap_or(x) + 1);
+            bottom = y + 1;
+        }
+    }
+    if right == 0 {
+        return Err(ImageError::Decode("empty logo".into()));
+    }
+    let stride = (right - left) * 4;
+    for y in top..bottom {
+        let start = (y * w + left) * 4;
+        src.data.copy_within(start..start + stride, (y - top) * stride);
+    }
+    src.data.truncate(stride * (bottom - top));
+    src.w = (right - left) as u32;
+    src.h = (bottom - top) as u32;
+    Ok(src)
+}
+
 pub(crate) fn fit_to_rgba(src: Raster, tw: u32, th: u32, filter: Filter) -> Result<(u32, u32, Vec<u8>)> {
     if src.w == 0 || src.h == 0 || tw == 0 || th == 0 {
         return Err(ImageError::Decode("empty image".into()));
@@ -97,6 +134,22 @@ mod tests {
             }
         }
         Raster { w, h, ch: Channels::Rgb, opaque: true, data }
+    }
+
+    #[test]
+    fn trims_canvas_before_fitting_and_rejects_empty_marks() {
+        let empty = || Raster { w: 5, h: 4, ch: Channels::Rgba, opaque: false, data: vec![0; 5 * 4 * 4] };
+        assert!(trim_logo(empty()).is_err());
+        assert!(trim_logo(Raster { w: 0, h: 0, data: Vec::new(), ..empty() }).is_err());
+        let mut src = empty();
+        src.data[3] = 2;
+        src.data[28..32].copy_from_slice(&[1, 2, 3, 240]);
+        src.data[52..56].copy_from_slice(&[4, 5, 6, 120]);
+        let mark = trim_logo(src).unwrap();
+        assert_eq!((mark.w, mark.h), (2, 2));
+        assert_eq!(mark.data, [1, 2, 3, 240, 0, 0, 0, 0, 0, 0, 0, 0, 4, 5, 6, 120]);
+        let opaque = trim_logo(raster_rgb(2, 4, |_, _| [1, 2, 3])).unwrap();
+        assert_eq!((opaque.w, opaque.h), (2, 4));
     }
 
     #[test]

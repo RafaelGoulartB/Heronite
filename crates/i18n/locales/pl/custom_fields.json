@@ -1,0 +1,22 @@
+{
+  "Custom field": "Własne pole",
+  "Custom fields": "Własne pola",
+  "Custom fields…": "Własne pola…",
+  "Add a field…": "Dodaj pole…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Dodaj własne pola, na przykład silnik gry lub cenę zakupu. Otrzyma je każda gra, a wypełnione pojawią się w Szczegółach.",
+  "Add your own fields to every game, like its engine or its price": "Dodaj własne pola do każdej gry, na przykład silnik lub cenę",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Pola dodawane do każdej gry, na przykład silnik lub cena zakupu. Wypełnisz je w ustawieniach każdej gry.",
+  "Your own fields": "Twoje własne pola",
+  "Manage…": "Zarządzaj…",
+  "No custom fields yet": "Nie ma jeszcze własnych pól",
+  "New field, like Game engine or Price paid": "Nowe pole, na przykład Silnik lub Cena zakupu",
+  "Give the field a name.": "Nadaj polu nazwę.",
+  "There is already a field called “{name}”.": "Pole „{name}” już istnieje.",
+  "Remove “{name}” and its value in {n} game?": "Usunąć „{name}” i jego wartość w {n} grze?",
+  "Remove “{name}” and its values in {n} games?": "Usunąć „{name}” i jego wartości w {n} grach?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Każda gra ma te pola. Te, które tu wypełnisz, pojawią się w Szczegółach tej gry i będą działać jako filtry.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Każda gra ma te pola. Wypełnisz je w ustawieniach gry, w Szczegółach: pojawią się na jej stronie i będą działać jako filtry.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Nazwij pierwsze poniżej. Otrzyma je każda gra, do wypełnienia lub pozostawienia pustego.",
+  "Field": "Pole",
+  "Type a value": "Wpisz wartość"
+}

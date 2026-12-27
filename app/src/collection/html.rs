@@ -1,17 +1,4 @@
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Span {
-    pub text: String,
-    pub bold: bool,
-    pub italic: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Block {
-    Heading(Vec<Span>),
-    Para(Vec<Span>),
-    ListItem(Vec<Span>),
-    Image { url: String, width: u32, height: u32 },
-}
+pub use heronite_data::rich_text::{Block, Span};
 
 fn decode_entities(s: &str) -> String {
     if !s.contains('&') {
@@ -93,7 +80,8 @@ pub fn parse(html: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut spans: Vec<Span> = Vec::new();
     let mut ctx = Ctx::Para;
-    let (mut bold, mut italic) = (0u32, 0u32);
+    // How many of each are open.
+    let (mut bold, mut italic, mut underline, mut strike) = (0u32, 0u32, 0u32, 0u32);
 
     let flush = |blocks: &mut Vec<Block>, spans: &mut Vec<Span>, ctx: &Ctx| {
         // Collapse whitespace like HTML layout does.
@@ -115,7 +103,7 @@ pub fn parse(html: &str) -> Vec<Block> {
                 continue;
             }
             match merged.last_mut() {
-                Some(last) if last.bold == s.bold && last.italic == s.italic => last.text.push_str(&t),
+                Some(last) if last.same_style(&s) => last.text.push_str(&t),
                 _ => merged.push(Span { text: t, ..s }),
             }
         }
@@ -140,7 +128,8 @@ pub fn parse(html: &str) -> Vec<Block> {
     while !rest.is_empty() {
         if let Some(lt) = rest.find('<') {
             if lt > 0 {
-                spans.push(Span { text: decode_entities(&rest[..lt]), bold: bold > 0, italic: italic > 0 });
+                let text = decode_entities(&rest[..lt]);
+                spans.push(Span { text, bold: bold > 0, italic: italic > 0, underline: underline > 0, strike: strike > 0 });
             }
             let Some(gt) = rest[lt..].find('>') else { break };
             let tag = &rest[lt + 1..lt + gt];
@@ -177,6 +166,10 @@ pub fn parse(html: &str) -> Vec<Block> {
                 ("strong" | "b", true) => bold = bold.saturating_sub(1),
                 ("em" | "i", false) => italic += 1,
                 ("em" | "i", true) => italic = italic.saturating_sub(1),
+                ("u" | "ins", false) => underline += 1,
+                ("u" | "ins", true) => underline = underline.saturating_sub(1),
+                ("s" | "del" | "strike", false) => strike += 1,
+                ("s" | "del" | "strike", true) => strike = strike.saturating_sub(1),
                 ("img", false) => {
                     if let Some(src) = attr(tag, "src") {
                         let url = if let Some(r) = src.strip_prefix("//") { format!("https://{r}") } else { src };
@@ -191,7 +184,8 @@ pub fn parse(html: &str) -> Vec<Block> {
                 _ => {}
             }
         } else {
-            spans.push(Span { text: decode_entities(rest), bold: bold > 0, italic: italic > 0 });
+            let text = decode_entities(rest);
+            spans.push(Span { text, bold: bold > 0, italic: italic > 0, underline: underline > 0, strike: strike > 0 });
             break;
         }
     }
@@ -207,7 +201,7 @@ mod tests {
     fn parses_steam_markup() {
         let html = r#"<h2 class="bb_tag" >Become the Princess Knight</h2><p class="bb_paragraph" >As the <strong>lethal</strong> hunter&nbsp;Hornet &amp; co.</p><p></p><p><span><img class="bb_img" src="//cdn.x/a.avif?t=1" width=776 height=192 /></span></p><ul class="bb_ul"><li><p class="bb_paragraph" >Discover!</p></li><li>Two</li></ul>"#;
         let b = parse(html);
-        assert_eq!(b[0], Block::Heading(vec![Span { text: "Become the Princess Knight".into(), bold: false, italic: false }]));
+        assert_eq!(b[0], Block::Heading(vec![Span { text: "Become the Princess Knight".into(), ..Default::default() }]));
         match &b[1] {
             Block::Para(spans) => {
                 assert_eq!(spans.len(), 3);
@@ -223,14 +217,19 @@ mod tests {
     }
 
     #[test]
+    fn reads_every_style() {
+        let html = "<p><u>a</u><s>b</s><b><i>c</i></b></p>";
+        let Some(Block::Para(spans)) = parse(html).pop() else { panic!("a paragraph") };
+        assert!(spans[0].underline && spans[1].strike && spans[2].bold && spans[2].italic);
+        assert_eq!(spans.len(), 3);
+    }
+
+    #[test]
     fn decodes_entities_across_utf8_boundaries() {
         let html = "<p>A & something–more &ndash; done</p>";
-        assert_eq!(parse(html), vec![Block::Para(vec![Span { text: "A & something–more – done".into(), bold: false, italic: false }])]);
+        assert_eq!(parse(html), vec![Block::Para(vec![Span { text: "A & something–more – done".into(), ..Default::default() }])]);
 
         let html = "<p>&foo–; & 123456789é & 123456789🎮</p>";
-        assert_eq!(
-            parse(html),
-            vec![Block::Para(vec![Span { text: "&foo–; & 123456789é & 123456789🎮".into(), bold: false, italic: false }])]
-        );
+        assert_eq!(parse(html), vec![Block::Para(vec![Span { text: "&foo–; & 123456789é & 123456789🎮".into(), ..Default::default() }])]);
     }
 }

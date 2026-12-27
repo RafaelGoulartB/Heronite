@@ -64,7 +64,7 @@ fn progress_text(p: &ProgressSnapshot) -> String {
     }
 }
 
-fn bar(fraction: Option<f32>) -> Div {
+pub(super) fn bar(fraction: Option<f32>) -> Div {
     div()
         .w_full()
         .max_w(px(BAR_W))
@@ -75,10 +75,21 @@ fn bar(fraction: Option<f32>) -> Div {
         .child(div().h_full().w(relative(fraction.unwrap_or(0.04))).rounded_full().bg(theme::accent()))
 }
 
+pub(super) fn ready_line(text: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(12.5))
+        .text_color(theme::text_muted())
+        .child(icon(Icon::Check, px(14.), theme::readable(Hsla::from(theme::success()))))
+        .child(text)
+}
+
 pub(super) fn block(id: &str, row: &DownloadRow, cx: &mut Context<SettingsPage>) -> Div {
     let ui = ui_of(id, cx);
     let mut col = div().flex().flex_col().gap(px(10.));
-    if let Some(p) = &ui.progress {
+    if let SourceDownloadUi::Running(p) = &ui {
         let sid = id.to_string();
         let cancel = action_button(
             SharedString::from(format!("md-dl-cancel-{id}")),
@@ -107,7 +118,7 @@ pub(super) fn block(id: &str, row: &DownloadRow, cx: &mut Context<SettingsPage>)
                 ButtonKind::Glass,
                 Icon::Refresh,
                 tr!("Refresh now"),
-                cx.listener(move |_, _, _, cx| hub(cx).update(cx, |h, cx| h.download_source(&refresh_id, cx))),
+                cx.listener(move |_, _, _, cx| hub(cx).update(cx, |h, cx| h.download_source(&refresh_id, cx).detach())),
             ))
             .child(action_button(
                 SharedString::from(format!("md-dl-remove-{id}")),
@@ -116,18 +127,7 @@ pub(super) fn block(id: &str, row: &DownloadRow, cx: &mut Context<SettingsPage>)
                 true,
                 cx.listener(move |_, _, _, cx| hub(cx).update(cx, |h, cx| h.remove_source_download(&remove_id, cx))),
             ));
-        col = col
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.5))
-                    .text_color(theme::text_muted())
-                    .child(icon(Icon::Check, px(14.), theme::readable(Hsla::from(theme::success()))))
-                    .child(facts.join(" \u{b7} ")),
-            )
-            .child(buttons);
+        col = col.child(ready_line(facts.join(" \u{b7} "))).child(buttons);
     } else {
         let sid = id.to_string();
         let size = mb(u64::from(row.download.size_mb) * 1_000_000);
@@ -137,14 +137,14 @@ pub(super) fn block(id: &str, row: &DownloadRow, cx: &mut Context<SettingsPage>)
                 ButtonKind::Primary,
                 Icon::Download,
                 tr!("Download the database ({size})", size),
-                cx.listener(move |_, _, _, cx| hub(cx).update(cx, |h, cx| h.download_source(&sid, cx))),
+                cx.listener(move |_, _, _, cx| hub(cx).update(cx, |h, cx| h.download_source(&sid, cx).detach())),
             )))
             .child(meta_text(tr!(
                 "Nothing is downloaded before you ask. The database stays on this PC and is refreshed {every} while this source is on.",
                 every = every(row.download.refresh_days)
             )));
     }
-    if let Some(error) = ui.error {
+    if let SourceDownloadUi::Failed(error) = ui {
         col = col.child(
             div()
                 .text_size(px(12.))

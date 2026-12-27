@@ -222,6 +222,11 @@ pub(crate) fn covers(cx: &mut App) -> bool {
 }
 
 impl CollectionView {
+    pub(crate) fn launch_screen_waiting(&self, app_name: &str) -> bool {
+        console::active()
+            && self.console.launch.cover.as_ref().is_some_and(|c| c.app_name == app_name && c.leaving.is_none() && c.playing.is_none())
+    }
+
     pub(in crate::collection) fn console_launch_event(&mut self, ev: &LaunchEvent, cx: &mut Context<Self>) {
         if !console::active() {
             return;

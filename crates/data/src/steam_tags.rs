@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use crate::collection::{FacetInterner, FacetItem, FacetKind};
+use crate::collection::{FacetInterner, FacetItem, FacetKind, FACET_COUNT};
 use crate::json_store;
 use crate::library::CollectionGame;
 use crate::models::Extra;
@@ -128,7 +128,7 @@ impl SteamTags {
         self.by_app.get(steam_app_id).map(|v| v.iter().map(|i| i.value.as_ref()).collect()).unwrap_or_default()
     }
 
-    pub(crate) fn apply_into(&self, game_steam_id: Option<&str>, lists: &mut [Vec<FacetItem>; 10]) {
+    pub(crate) fn apply_into(&self, game_steam_id: Option<&str>, lists: &mut [Vec<FacetItem>; FACET_COUNT]) {
         if self.by_app.is_empty() {
             return;
         }

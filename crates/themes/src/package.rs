@@ -6,7 +6,7 @@ use heronite_data::appearance::{hex, Palette};
 use heronite_package::archive::{self, ZipLimits};
 use heronite_package::id::{check_text, content_digest, is_windows_reserved, sha256_hex, valid_id};
 
-use crate::layout::{parse_layout, LayoutTarget, LayoutTree};
+use crate::layout::{parser::parse_layout_for_api, LayoutTarget, LayoutTree};
 use crate::manifest::{asset_path, ThemeManifest, IMAGE_EXTENSIONS, MAX_AUTHOR, MAX_FONT_FILES, MAX_NAME};
 use crate::validate::{self, MAX_FONT_BYTES, MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES, MAX_SVG_BYTES};
 use crate::ThemeError;
@@ -212,7 +212,14 @@ pub fn assemble(mut files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<The
     for (rel, bytes) in files.iter().filter(|(n, _)| n.starts_with("layouts/")) {
         let target = LayoutTarget::of_path(rel).ok_or_else(|| ThemeError::UnexpectedFile(rel.clone()))?;
         let text = utf8(rel, bytes)?;
-        let (tree, layout_warnings) = parse_layout(target, &text, &option_ids).map_err(|e| ThemeError::Layout(format!("{rel}: {e}")))?;
+        let (tree, layout_warnings) =
+            parse_layout_for_api(target, &text, &option_ids, manifest.api).map_err(|e| ThemeError::Layout(format!("{rel}: {e}")))?;
+        if manifest.api < 2 && tree.needs_api_2() {
+            return Err(ThemeError::Layout(format!("{rel}: this layout needs api = 2 in theme.toml")));
+        }
+        if target == LayoutTarget::Page && !tree.has_widget("page.content") {
+            return Err(ThemeError::Layout(format!("{rel}: a page layout needs <widget id=\"page.content\"/>")));
+        }
         warnings.extend(layout_warnings.into_iter().map(|w| format!("{rel}: {w}")));
         for image in tree.theme_images() {
             if get(image).is_none() {
@@ -221,6 +228,7 @@ pub fn assemble(mut files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<The
         }
         layouts.insert(target, tree);
     }
+    manifest.translations.check_layouts(&layouts)?;
 
     for (rel, bytes) in files.iter().filter(|(n, _)| n.starts_with("icons/")) {
         validate::validate_svg(bytes, rel)?;
@@ -510,6 +518,35 @@ mod tests {
 
     fn manifest_plus(extra: &str) -> Vec<u8> {
         format!("{}\n{extra}", crate::manifest::tests::MINIMAL).into_bytes()
+    }
+
+    #[test]
+    fn new_layout_features_require_the_new_contract() {
+        let api2 = crate::manifest::tests::MINIMAL.replace("api = 1", "api = 2");
+        for (target, xml) in [
+            ("focus", r#"<col><when expr="window.height &lt; 800"><widget id="game.title"/></when></col>"#),
+            ("focus", r#"<col><when expr="panel.width > 500"><widget id="game.title"/></when></col>"#),
+            ("focus", r#"<col><when expr="game.has_cover"><widget id="game.cover"/></when></col>"#),
+            ("focus", r#"<col><widget id="game.play_stats"/></col>"#),
+            ("focus", r#"<col><widget id="game.title" size="42"/></col>"#),
+            ("focus", r#"<col><defs><component id="line"><divider/></component></defs><use component="line"/></col>"#),
+            ("focus", r#"<col><button action="game.metadata"/></col>"#),
+            ("focus", r#"<col><meter field="game.score"/></col>"#),
+            ("focus", r#"<col><text template="{game.title}" font="display" lines="2"/></col>"#),
+            ("focus", r#"<col><text value="Old" font="ui"/></col>"#),
+            ("focus", r#"<col><spacer height="20%"/></col>"#),
+            ("focus", r#"<col><when expr="view.filtered" width="40%"/></col>"#),
+            ("page", r#"<col><widget id="page.content"/></col>"#),
+            ("drawer", r#"<col><widget id="game.install_health"/></col>"#),
+            ("drawer", r#"<col><widget id="game.media"/><widget id="game.links"/></col>"#),
+        ] {
+            let files = with(minimal(), &format!("layouts/{target}.xml"), xml.as_bytes());
+            let err = assemble(files.clone(), "legacy".into()).unwrap_err();
+            assert!(err.to_string().contains("api = 2"), "{err}");
+            assemble(with(files, MANIFEST, api2.as_bytes()), "current".into()).unwrap();
+        }
+        let original = br#"<col><widget id="game.media"/><widget id="game.links"/></col>"#;
+        assemble(with(minimal(), "layouts/focus.xml", original), "legacy".into()).unwrap();
     }
 
     #[test]

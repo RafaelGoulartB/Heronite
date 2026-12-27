@@ -1,0 +1,22 @@
+{
+  "Custom field": "カスタム項目",
+  "Custom fields": "カスタム項目",
+  "Custom fields…": "カスタム項目…",
+  "Add a field…": "項目を追加…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "ゲームエンジンや購入価格など、独自の項目を追加できます。すべてのゲームに追加され、入力した項目は「詳細」に表示されます。",
+  "Add your own fields to every game, like its engine or its price": "エンジンや価格など、独自の項目をすべてのゲームに追加します",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "エンジンや購入価格など、すべてのゲームに追加する項目です。各ゲームの設定で入力します。",
+  "Your own fields": "独自の項目",
+  "Manage…": "管理…",
+  "No custom fields yet": "カスタム項目はまだありません",
+  "New field, like Game engine or Price paid": "新しい項目（ゲームエンジン、購入価格など）",
+  "Give the field a name.": "項目に名前を付けてください。",
+  "There is already a field called “{name}”.": "「{name}」という項目はすでにあります。",
+  "Remove “{name}” and its value in {n} game?": "「{name}」と {n} 本のゲームの値を削除しますか？",
+  "Remove “{name}” and its values in {n} games?": "「{name}」と {n} 本のゲームの値を削除しますか？",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "これらの項目はすべてのゲームにあります。ここで入力した内容はこのゲームの「詳細」に表示され、絞り込みにも使えます。",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "これらの項目はすべてのゲームにあります。ゲームの設定の「詳細」で入力すると、ゲームのページに表示され、絞り込みにも使えます。",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "下で最初の項目に名前を付けてください。すべてのゲームに追加され、入力しても空のままでもかまいません。",
+  "Field": "フィールド",
+  "Type a value": "値を入力"
+}

@@ -8,6 +8,7 @@ pub mod pictures;
 pub mod render;
 mod render_collections;
 mod render_inputs;
+mod render_layout;
 pub mod slots;
 mod walk;
 pub mod widgets;
@@ -30,6 +31,7 @@ use crate::theme;
 pub use dialog::HuiSurfaceView;
 pub use game_fields::{game_fields, GameFieldAction, GameFieldRow, OnGameField};
 pub use slots::{contribution_slot, widget_slots, Contribution};
+pub(crate) use walk::step_valid;
 
 /// Running background job reported by an extension (displayed in `shell.status.pills`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,6 +237,11 @@ pub fn ext_icon(name: &str) -> Icon {
         "award" | "trophy" => Icon::Trophy,
         "bell" | "info" | "help" => Icon::InfoOutlined,
         "bookmark" => Icon::Bookmark,
+        "brand-epic-games" => Icon::BrandEpicGames,
+        "brand-gog" => Icon::BrandGog,
+        "brand-igdb" => Icon::BrandIgdb,
+        "brand-metacritic" => Icon::BrandMetacritic,
+        "brand-steam" => Icon::BrandSteam,
         "calendar" => Icon::Event,
         "cast" | "monitor" => Icon::Tv,
         "check" | "check-circle" => Icon::Check,
@@ -329,13 +336,13 @@ pub fn badge_tone(t: BadgeTone) -> Tone {
 /// A static card of `nodes` (no callbacks, no pictures): what a widget shows before its surface has a first frame, from the published data.
 pub fn render_widget_nodes(nodes: &[HuiNode]) -> AnyElement {
     let inputs = std::collections::HashMap::new();
-    let tabs = std::collections::HashMap::new();
+    let selections = walk::Selections::default();
     let open_selects = std::collections::HashSet::new();
     let pictures = pictures::FramePictures::default();
     let videos = std::collections::HashMap::new();
     let st = render::RenderState {
         inputs: &inputs,
-        tabs: &tabs,
+        selections: &selections,
         open_selects: &open_selects,
         busy: false,
         cb: None,

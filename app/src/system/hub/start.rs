@@ -177,6 +177,7 @@ pub fn init(
         crate::services::compression::init(cx, data_paths.clone());
         crate::services::update::init(cx, heronite_data::AppPaths::for_data(&data_paths));
         crate::services::upkeep::init(cx, data_paths.clone());
+        crate::services::recomps::init(cx);
         crate::services::sync::init(cx, data_paths.clone());
         // The extension lists (their revocations) are read from the network now and then.
         crate::services::extensions::init(cx, true);
@@ -192,11 +193,16 @@ pub fn init(
             log::info!("following {n} game(s) left running");
         }
         crate::services::mods::startup(&paths, &adopting.running_apps(), !launching);
+        if let Err(e) = heronite_launch::mako::refresh(&paths) {
+            log::warn!("MAKO's launcher: {e}");
+        }
         adopting
     });
     let (paths, stays) = (data_paths.clone(), !exit_when_idle && !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS"));
     cx.spawn(async move |cx| {
         let runtime = picked_up.await;
+        #[cfg(target_os = "linux")]
+        cx.update(|cx| crate::services::controllers::start(heronite_data::AppPaths::for_data(&paths), cx));
         if stays {
             cx.update(|cx| crate::services::outside_games::init(cx, paths, runtime));
         }
@@ -221,6 +227,10 @@ pub fn init(
     }
     if let Some(uri) = cli.ext_uri {
         super::events::open_ext_uri(cx, uri);
+    }
+    if let Some(callback) = cli.itch_oauth.clone() {
+        let downloads = crate::services::downloads(cx);
+        downloads.update(cx, |service, cx| service.itch_oauth_callback(callback, cx));
     }
     if let Some(client) = cli.open_client {
         open_client(cx, client, true);

@@ -252,6 +252,8 @@
   "Maximum FPS": "Maksymalna liczba FPS",
   "Method": "Metoda",
   "Minimize when a game starts": "Minimalizuj okno przy uruchamianiu gry",
+  "Close Heronite when a game starts": "Zamknij Heronite po uruchomieniu gry",
+  "While closed, Heronite can't track play time, run in-game features or back up and sync saves.": "Po zamknięciu Heronite nie rejestruje czasu gry, nie obsługuje funkcji w grze ani nie tworzy kopii zapasowych i nie synchronizuje zapisów.",
   "Mode": "Tryb",
   "More detail in the game's log, for troubleshooting": "Szczegółowy dziennik gry ułatwiający rozwiązywanie problemów",
   "More workers download faster but use more CPU, memory and disk": "Więcej procesów przyspiesza pobieranie, ale zwiększa obciążenie CPU i dysku oraz zużycie pamięci",

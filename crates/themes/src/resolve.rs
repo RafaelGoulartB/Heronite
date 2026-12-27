@@ -84,6 +84,7 @@ pub struct ResolvedGlass {
     pub highlight_alpha: f32,
     pub shadow_alpha: f32,
     pub art_dim_bias: f32,
+    pub layout_opacity: Option<f32>,
 }
 
 impl ResolvedGlass {
@@ -117,6 +118,7 @@ pub struct ResolvedLayouts {
     pub focus: Option<Arc<LayoutTree>>,
     pub card: Option<Arc<LayoutTree>>,
     pub drawer: Option<Arc<LayoutTree>>,
+    pub page: Option<Arc<LayoutTree>>,
 }
 
 impl ResolvedLayouts {
@@ -126,6 +128,7 @@ impl ResolvedLayouts {
             LayoutTarget::Focus => self.focus.as_ref(),
             LayoutTarget::Card => self.card.as_ref(),
             LayoutTarget::Drawer => self.drawer.as_ref(),
+            LayoutTarget::Page => self.page.as_ref(),
         }
     }
 
@@ -135,6 +138,7 @@ impl ResolvedLayouts {
             LayoutTarget::Focus => &mut self.focus,
             LayoutTarget::Card => &mut self.card,
             LayoutTarget::Drawer => &mut self.drawer,
+            LayoutTarget::Page => &mut self.page,
         }
     }
 }
@@ -177,6 +181,7 @@ pub struct ResolvedTheme {
     pub glass: ResolvedGlass,
     /// 0..=1.5.
     pub radius_scale: f32,
+    pub control_radius: Option<f32>,
     pub fonts: ResolvedFonts,
     pub layouts: ResolvedLayouts,
     pub background: ResolvedBackground,
@@ -190,6 +195,8 @@ pub struct ResolvedTheme {
     /// `[interface]`: the parts of Heronite it hides; the same for every
     /// variant and option.
     pub interface: ThemeInterface,
+    /// Layout literals in the languages supplied by this theme.
+    pub translations: crate::translations::ThemeTranslations,
     /// Icon name → its SVG.
     pub icons: BTreeMap<String, Arc<[u8]>>,
     /// The installed theme's folder.
@@ -202,6 +209,12 @@ pub struct ResolvedTheme {
 }
 
 impl ResolvedTheme {
+    /// Translate a literal layout label for the current UI language. Pass
+    /// the original spelling, never the result of evaluating a template.
+    pub fn translate<'a>(&'a self, language: &str, text: &'a str) -> &'a str {
+        self.translations.lookup(language, text)
+    }
+
     pub fn scheme(&self, scheme: BaseScheme) -> Option<&ResolvedScheme> {
         match scheme {
             BaseScheme::Dark => self.dark.as_ref(),
@@ -288,7 +301,7 @@ pub fn derived_token(id: TokenId, s: &ResolvedScheme) -> Rgba8 {
         T::PlayFill => s.play,
         T::PlayFillHover => mixed(s.play, toward, 0.14),
         T::PlayText => s.play_text,
-        T::PlayNote => s.muted,
+        T::PlayNote => s.play_text,
         T::FocusCard => s.panel.with_alpha(0.8),
         T::FocusCardDense => s.panel.with_alpha(0.92),
         T::FocusChip => ink(0.08),
@@ -320,7 +333,8 @@ pub fn derived_token(id: TokenId, s: &ResolvedScheme) -> Rgba8 {
         T::ToastFill => s.lift,
         T::PageTitle => s.text,
         T::DrawerFade => s.page.with_alpha(0.94),
-        T::ArtButtonFill => Rgba8::BLACK.with_alpha(0.45),
+        T::ArtButtonFill if s.is_light() => s.lift.with_alpha(0.92),
+        T::ArtButtonFill => Rgba8::BLACK.with_alpha(0.55),
         // Round buttons and the status pill: dark glass by night; by day a
         // faint wash of the scheme's ink, which shows on the page and on a
         // `$lift` tile alike, with the scheme's text on it.
@@ -444,6 +458,7 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         highlight_alpha: g.highlight_alpha.unwrap_or(0.08),
         shadow_alpha: g.shadow_alpha.unwrap_or(0.5),
         art_dim_bias: g.art_dim_bias.unwrap_or(0.),
+        layout_opacity: g.layout_opacity,
     };
 
     let font = |spec: &Option<crate::manifest::FontSpec>| {
@@ -487,6 +502,7 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         light,
         glass,
         radius_scale: m.geometry.radius_scale.unwrap_or(1.),
+        control_radius: m.geometry.control_radius,
         fonts,
         layouts,
         background,
@@ -495,6 +511,7 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         grid: m.grid.clone(),
         extensions: m.extensions.clone(),
         interface: m.interface.clone(),
+        translations: m.translations.clone(),
         icons: pkg.icons.iter().map(|(k, v)| (k.clone(), Arc::<[u8]>::from(v.as_slice()))).collect(),
         root_dir,
         contrast_adjusted,

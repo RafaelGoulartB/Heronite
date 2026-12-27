@@ -9,6 +9,7 @@ pub mod repo;
 pub mod resolve;
 pub mod store;
 pub mod tokens;
+pub mod translations;
 pub mod validate;
 
 pub use error::ThemeError;

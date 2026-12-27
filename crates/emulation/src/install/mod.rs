@@ -12,6 +12,7 @@ pub mod release;
 mod run;
 pub mod sources;
 mod system;
+mod unpack;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -201,6 +202,22 @@ pub fn remove_managed_files(paths: &DataPaths, emulator: &UserEmulator) -> Resul
     }
     files::remove_build(&folder, Path::new(&emulator.executable))?;
     Ok(true)
+}
+
+/// Whether a build Heronite downloaded is, or was, in `folder`.
+pub fn is_build_folder(folder: &Path) -> bool {
+    download::read_record(folder).is_some()
+}
+
+/// Whether a build Heronite downloaded or took over is in `folder` now.
+pub fn has_build(folder: &Path) -> bool {
+    download::read_record(folder).is_some_and(|r| r.has_build())
+}
+
+/// Deletes what [`download::place`] put in `folder` for `program`; the folder stays with what else
+/// is in it (saves, settings, the user's game files).
+pub fn remove_build(folder: &Path, program: &Path) -> std::io::Result<()> {
+    files::remove_build(folder, program)
 }
 
 /// The release tag of the build Heronite downloaded that `emulator` runs from.

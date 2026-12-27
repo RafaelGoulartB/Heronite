@@ -65,10 +65,11 @@ fn level_percent(level: &str) -> Option<u8> {
 /// Disconnects a Bluetooth controller (`bluetoothctl disconnect <addr>`).
 #[cfg(not(windows))]
 pub fn disconnect(address: &str) -> Result<(), String> {
-    let out = Run::new()
-        .timeout(Duration::from_secs(8))
-        .run(Command::new("bluetoothctl").args(["disconnect", address]))
-        .map_err(|e| format!("bluetoothctl: {e}"))?;
+    let mut cmd = Command::new("bluetoothctl");
+    cmd.args(["disconnect", address]);
+    #[cfg(target_os = "linux")]
+    let mut cmd = heronite_platform::flatpak::host(cmd);
+    let out = Run::new().timeout(Duration::from_secs(8)).run(&mut cmd).map_err(|e| format!("bluetoothctl: {e}"))?;
     if out.success() {
         return Ok(());
     }

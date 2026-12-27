@@ -27,6 +27,8 @@ pub mod gog;
 pub mod gpu;
 pub mod hooks;
 pub mod host;
+#[cfg(target_os = "linux")]
+pub mod input_setup;
 pub mod install_state;
 pub mod keep_awake;
 pub mod known_fixes;

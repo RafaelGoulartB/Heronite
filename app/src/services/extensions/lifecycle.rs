@@ -6,12 +6,11 @@ use heronite_data::library::Library;
 use heronite_ext::supervisor::InvokeOptions;
 use heronite_ext::{ExtEvent, ExtManager, Manifest};
 
+use super::super::addon_updates::{CHECK_EVERY, RETRY};
 use super::{data, launch, ExtAppAction, ExtensionsEvent, ExtensionsService};
 
 /// The lists are read this long after the service starts (the first frames and the library come first).
 const LISTS_FIRST_DELAY: Duration = Duration::from_secs(45);
-/// How often the lists are read after that (their revocations are the kill switch).
-const LISTS_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
 /// With no window the library is read for the extensions this long after the start.
 const LIBRARY_WAIT: Duration = Duration::from_secs(15);
 
@@ -28,7 +27,13 @@ impl ExtensionsService {
                 if this.update(cx, |s, cx| s.fetch_lists(cx)).is_err() {
                     break;
                 }
-                cx.background_executor().timer(LISTS_EVERY).await;
+                // The first connection can fail on desktop startup. Check
+                // just the missed lists for updates and revocations.
+                cx.background_executor().timer(RETRY).await;
+                if this.update(cx, |s, cx| s.retry_failed_lists(cx)).is_err() {
+                    break;
+                }
+                cx.background_executor().timer(CHECK_EVERY - RETRY).await;
             }
         })
         .detach();

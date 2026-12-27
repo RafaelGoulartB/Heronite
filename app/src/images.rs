@@ -396,6 +396,17 @@ impl ImageStore {
         self.sources.get(id).copied()
     }
 
+    /// Whether a picture is ready or has a source left to try. A layout may
+    /// consult this without displaying the picture, so never queue a load.
+    pub fn has_source(&self, id: &SharedString, chain: impl FnOnce() -> Vec<heronite_images::ImageRef>) -> bool {
+        if self.sources.contains_key(id) && !self.recheck.contains(id) {
+            return !self.is_failed(id);
+        }
+        // As in get_or_request, a changed chain gets a fresh try on reload.
+        let next = chain();
+        !next.is_empty() && (!self.is_failed(id) || self.source(id) != Some(chain_hash(&next)))
+    }
+
     /// Every source of `id` failed: there is no image to wait for.
     pub fn is_failed(&self, id: &SharedString) -> bool {
         self.failed.contains(id)
@@ -452,6 +463,39 @@ mod tests {
         }
         ready(&mut s, "s:e:art", 1 << 20);
         assert!(!s.ready.contains_key("s:a:art") && s.ready.contains_key("s:e:art"));
+    }
+
+    #[test]
+    fn checking_a_cover_queues_nothing_and_tracks_failures_and_replacements() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, mut rx) = store(dir.path());
+        let id: SharedString = "c:a:10x10".into();
+        let missing = || vec![heronite_images::ImageRef::File(dir.path().join("missing.png"))];
+        assert!(!s.has_source(&id, || to_chain(&[heronite_data::ImageRef::Fallback])));
+        assert!(s.has_source(&id, missing));
+        assert!(s.pending.is_empty() && s.sources.is_empty());
+
+        request(&mut s, dir.path(), &id);
+        assert!(s.has_source(&id, || panic!("already pending")));
+        s.on_loaded(futures::executor::block_on(rx.next()).unwrap());
+        assert!(!s.has_source(&id, || panic!("already failed")));
+        s.recheck_sources();
+        assert!(!s.has_source(&id, missing));
+        let replacement = dir.path().join("replacement.png");
+        image::RgbaImage::from_pixel(10, 10, image::Rgba([10, 20, 30, 255])).save(&replacement).unwrap();
+        let with_fallback = || {
+            let mut chain = missing();
+            chain.push(heronite_images::ImageRef::File(replacement.clone()));
+            chain
+        };
+        assert!(s.has_source(&id, with_fallback));
+        assert!(s.pending.is_empty() && s.recheck.contains(&id));
+        assert!(s.get_or_request(&id, with_fallback, 10, 10, Variant::Cover, 1).is_none());
+        s.on_loaded(futures::executor::block_on(rx.next()).unwrap());
+        assert!(s.loaded(&id).is_some());
+        assert!(s.has_source(&id, || panic!("already loaded")));
+        s.recheck_sources();
+        assert!(!s.has_source(&id, Vec::new));
     }
 
     #[test]

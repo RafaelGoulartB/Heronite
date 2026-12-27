@@ -463,7 +463,7 @@ mod tests {
         let r = search(&e, "", Filter::All, &[]);
         assert_eq!(captions(&r), ["Recently played", "Go to"]);
         assert_eq!(titles(&e, &r)[..4], ["Control", "Wine Quest", "Cyberpunk 2077", "Collection"]);
-        assert_eq!(r.groups[1].items.len(), 16);
+        assert_eq!(r.groups[1].items.len(), 17);
     }
 
     #[test]
@@ -577,7 +577,7 @@ mod tests {
         use heronite_data::collection::{FacetOption, FacetOptions};
         let mut e = corpus();
         let facets = FacetOptions { genre: vec![FacetOption { value: "Roguelike".into(), count: 3 }], ..Default::default() };
-        e.extend(view_entries(&Default::default(), &facets, &Default::default(), &[]));
+        e.extend(view_entries(&Default::default(), &facets, &Default::default(), &Default::default(), &[], false));
         let r = search(&e, "", Filter::Actions, &[]);
         assert!(!titles(&e, &r).iter().any(|t| t.contains("Roguelike")));
         let r = search(&e, "roguelike", Filter::All, &[]);

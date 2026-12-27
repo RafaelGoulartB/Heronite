@@ -26,7 +26,7 @@ fn own_frame(window: &Window) -> bool {
     own && !window.is_fullscreen()
 }
 
-/// Which of minimize and maximize show (close always does).
+/// Which of minimize and maximize show (close does whenever the buttons are on).
 #[cfg(target_os = "linux")]
 fn wanted(window: &Window, cx: &App) -> (bool, bool) {
     if !own_frame(window) {
@@ -47,9 +47,9 @@ fn wanted(window: &Window, _: &App) -> (bool, bool) {
     (own, own)
 }
 
-/// The buttons, for the right end of a top bar, in Windows' order.
+/// The buttons, for the right end of a top bar, in Windows' order; none when the user turned them off.
 pub fn controls(window: &Window, cx: &App) -> Option<Div> {
-    if !(cfg!(windows) || cfg!(target_os = "linux")) || window.is_fullscreen() {
+    if !(cfg!(windows) || cfg!(target_os = "linux")) || window.is_fullscreen() || !theme::appearance().window_buttons {
         return None;
     }
     let (min, max) = wanted(window, cx);

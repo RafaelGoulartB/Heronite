@@ -277,6 +277,7 @@ impl Session<'_> {
                 _ => finish_aborted(shared, log, self.req),
             };
         };
+        control.finishing.store(true, Ordering::SeqCst);
         let aborted = matches!(end, End::Aborted);
         if aborted {
             play.companions.leave_running();
@@ -341,7 +342,7 @@ impl Session<'_> {
         let (shared, log, control, plan) = (self.shared, self.log, self.control, self.plan);
         log.info(&format!("The game started (pid {pid})"));
         control.pid.store(pid, Ordering::SeqCst);
-        let started_at = control.set_playing();
+        let started_at = control.set_playing(false);
         let _ = record::mark_started(&shared.paths, &self.req.app_name, started_at);
         // The next run of the app can pick the game up if this one quits
         // first. It follows one process, the game's oldest.

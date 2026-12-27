@@ -7,6 +7,7 @@ pub mod emulators;
 pub mod epic;
 pub mod ext_page;
 pub mod methods;
+pub mod recomps;
 pub mod settings;
 pub mod shelf;
 pub mod side_nav;
@@ -45,6 +46,7 @@ pub enum Page {
     Ubisoft,
     Rockstar,
     Emulators,
+    Recomps,
     /// The software tools of the user, listed with the stores.
     Software,
     Statistics,
@@ -69,6 +71,7 @@ impl Page {
             Page::Ubisoft => "Ubisoft Connect",
             Page::Rockstar => "Rockstar Games",
             Page::Emulators => tr!("Emulators"),
+            Page::Recomps => tr!("Recomps"),
             Page::Software => tr!("Software"),
             Page::Statistics => tr!("Statistics"),
             Page::Settings => tr!("Settings"),
@@ -92,6 +95,7 @@ impl Page {
             Page::Ubisoft => Icon::BrandUbisoft,
             Page::Rockstar => Icon::BrandRockstar,
             Page::Emulators => Icon::SportsEsports,
+            Page::Recomps => Icon::DeveloperBoard,
             Page::Software => Icon::Build,
             Page::Statistics => Icon::BarChart,
             Page::Settings => Icon::Settings,
@@ -112,7 +116,7 @@ impl Page {
             Page::Xbox => supported(Feature::XboxStore),
             Page::BattleNet | Page::Ea | Page::Ubisoft | Page::Rockstar => supported(Feature::StoreClients),
             Page::WineManager => supported(Feature::Wine),
-            Page::Emulators => supported(Feature::Emulation),
+            Page::Emulators | Page::Recomps => supported(Feature::Emulation),
             Page::Ext(p) => p.available(),
         }
     }
@@ -137,6 +141,7 @@ impl Page {
             Route::Stats => Page::Statistics,
             Route::Wine => Page::WineManager,
             Route::Emulators => Page::Emulators,
+            Route::Recomps => Page::Recomps,
             Route::Software => Page::Software,
             Route::Epic => Page::Epic,
             Route::Gog => Page::Gog,
@@ -176,6 +181,7 @@ impl Page {
             Page::Ubisoft => "ubisoft",
             Page::Rockstar => "rockstar",
             Page::Emulators => "emulators",
+            Page::Recomps => "recomps",
             Page::Software => "software",
             Page::Statistics => "stats",
             Page::Settings => "settings",
@@ -206,6 +212,7 @@ impl Page {
             "ubisoft" => Some(Page::Ubisoft),
             "rockstar" => Some(Page::Rockstar),
             "emulators" => Some(Page::Emulators),
+            "recomps" => Some(Page::Recomps),
             "software" => Some(Page::Software),
             s if s == "stats" || s.starts_with("stats:") => Some(Page::Statistics),
             s if s == "settings" || s.starts_with("settings:") => Some(Page::Settings),
@@ -231,6 +238,7 @@ pub enum PageEvent {
     ShowHidden(bool),
     HiddenPin(crate::dialogs::hidden_pin::PinMode),
     RestoreRemoved,
+    CustomFields,
     OpenStores,
     ShowGame(String),
     /// The Collection with only the games of a page's shelf.

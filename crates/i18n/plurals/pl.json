@@ -2335,6 +2335,14 @@
       "{n} gry ma własny MangoHud i go zachowuje: {names}."
     ]
   },
+  "{n} game rated": {
+    "{n} games rated": [
+      "{n} gra oceniona",
+      "{n} gry ocenione",
+      "{n} gier ocenionych",
+      "{n} gry ocenionej"
+    ]
+  },
   "{n} game rated {rating}": {
     "{n} games rated {rating}": [
       "{n} gra oceniona na {rating}",
@@ -2381,6 +2389,54 @@
       "{n} gry, które z niego korzystają, dostaną nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim.",
       "{n} gier, które z niego korzystają, dostanie nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim.",
       "Gry, które z niego korzystają ({n}), dostaną nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim."
+    ]
+  },
+  "{n} recomp": {
+    "{n} recomps": [
+      "{n} recomp",
+      "{n} recompy",
+      "{n} recompów",
+      "{n} recompa"
+    ]
+  },
+  "{n} recomp has a new version.": {
+    "{n} recomps have a new version.": [
+      "{n} recomp ma nową wersję.",
+      "{n} recompy mają nową wersję.",
+      "{n} recompów ma nową wersję.",
+      "{n} recompa ma nową wersję."
+    ]
+  },
+  "{n} recomp is in your library.": {
+    "{n} recomps are in your library.": [
+      "{n} recomp jest w twojej bibliotece.",
+      "{n} recompy są w twojej bibliotece.",
+      "{n} recompów jest w twojej bibliotece.",
+      "{n} recompa jest w twojej bibliotece."
+    ]
+  },
+  "Import {n} recomp": {
+    "Import {n} recomps": [
+      "Importuj {n} recomp",
+      "Importuj {n} recompy",
+      "Importuj {n} recompów",
+      "Importuj {n} recompa"
+    ]
+  },
+  "{n} recomp to import": {
+    "{n} recomps to import": [
+      "{n} recomp do zaimportowania",
+      "{n} recompy do zaimportowania",
+      "{n} recompów do zaimportowania",
+      "{n} recompa do zaimportowania"
+    ]
+  },
+  "Remove “{name}” and its value in {n} game?": {
+    "Remove “{name}” and its values in {n} games?": [
+      "Usunąć „{name}” i jego wartość w {n} grze?",
+      "Usunąć „{name}” i jego wartości w {n} grach?",
+      "Usunąć „{name}” i jego wartości w {n} grach?",
+      "Usunąć „{name}” i jego wartości w {n} gry?"
     ]
   }
 }

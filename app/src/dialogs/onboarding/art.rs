@@ -443,10 +443,10 @@ fn overlay_board(art: &Art, w: f32, left: bool) -> Div {
                 .rounded(b.p(9.))
                 .bg(theme::black_a(0.3))
                 .child(tab(Icon::Home, true))
-                .child(tab(Icon::PhotoCamera, false))
-                .child(tab(Icon::Notes, false))
+                .child(tab(Icon::Collections, false))
+                .child(tab(Icon::Trophy, false))
                 .child(tab(Icon::VolumeUp, false))
-                .child(tab(Icon::SportsEsports, false)),
+                .child(tab(Icon::Notes, false)),
         )
         .child(row(Icon::PhotoCamera, tr!("Take a screenshot"), true).child(keys(&labels::chord_keys("RB"))))
         .child(row(Icon::Bookmark, tr!("Mark a moment"), false).child(keys(&labels::chord_keys("Y"))))

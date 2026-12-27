@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
+use futures::future::{select, Either};
 use gpui_kit::*;
 use heronite_metadata::sources::{DownloadState, Phase, ProgressSnapshot};
 
@@ -10,10 +11,29 @@ const POLL: Duration = Duration::from_millis(250);
 
 /// What Settings shows of one source's download.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct SourceDownloadUi {
-    pub progress: Option<ProgressSnapshot>,
-    /// The last attempt failed (not cancelled): why.
-    pub error: Option<String>,
+pub enum SourceDownloadUi {
+    #[default]
+    Idle,
+    Running(ProgressSnapshot),
+    Ready,
+    Failed(String),
+}
+
+impl SourceDownloadUi {
+    fn progress(&self) -> Option<ProgressSnapshot> {
+        match self {
+            Self::Running(p) => Some(*p),
+            _ => None,
+        }
+    }
+
+    fn finished(result: anyhow::Result<()>) -> Self {
+        match result {
+            Ok(()) => Self::Ready,
+            Err(e) if heronite_metadata::sources::download::is_cancelled(&e) => Self::Idle,
+            Err(e) => Self::Failed(format!("{e:#}")),
+        }
+    }
 }
 
 /// The state `HERONITE_DEBUG_SOURCE_DOWNLOAD` asks for.
@@ -35,8 +55,8 @@ impl FakeDownload {
         let missing = Some(DownloadState::default());
         let snapshot = |phase, total: u64| ProgressSnapshot { phase, done: total * percent / 100, total: Some(total) };
         let (state, ui) = match kind {
-            "downloading" => (missing, SourceDownloadUi { progress: Some(snapshot(Phase::Downloading, 109_521_005)), error: None }),
-            "preparing" => (missing, SourceDownloadUi { progress: Some(snapshot(Phase::Preparing, 580_584_091)), error: None }),
+            "downloading" => (missing, SourceDownloadUi::Running(snapshot(Phase::Downloading, 109_521_005))),
+            "preparing" => (missing, SourceDownloadUi::Running(snapshot(Phase::Preparing, 580_584_091))),
             "ready" => {
                 let refreshed = SystemTime::now() - Duration::from_secs(2 * 86_400);
                 (
@@ -44,7 +64,7 @@ impl FakeDownload {
                     SourceDownloadUi::default(),
                 )
             }
-            "failed" => (missing, SourceDownloadUi { progress: None, error: Some("Could not reach gamesdb.launchbox-app.com".into()) }),
+            "failed" => (missing, SourceDownloadUi::Failed("Could not reach gamesdb.launchbox-app.com".into())),
             _ => (missing, SourceDownloadUi::default()),
         };
         Some(Self { source, state, ui })
@@ -64,16 +84,16 @@ impl MetadataHub {
     /// (console mode's activity pill).
     pub fn running_source_downloads(&self) -> Vec<(String, ProgressSnapshot)> {
         if let Some(f) = &self.fake_download {
-            return f.ui.progress.map(|p| (f.source.clone(), p)).into_iter().collect();
+            return f.ui.progress().map(|p| (f.source.clone(), p)).into_iter().collect();
         }
-        let mut running: Vec<_> = self.source_downloads.iter().filter_map(|(id, ui)| Some((id.clone(), ui.progress?))).collect();
+        let mut running: Vec<_> = self.source_downloads.iter().filter_map(|(id, ui)| Some((id.clone(), ui.progress()?))).collect();
         running.sort_by(|a, b| a.0.cmp(&b.0));
         running
     }
 
     /// Whether the database of `id` is downloading.
     pub fn source_downloading(&self, id: &str) -> bool {
-        self.source_download(id).progress.is_some()
+        self.source_download(id).progress().is_some()
     }
 
     /// The made-up download state of `id`, if `HERONITE_DEBUG_SOURCE_DOWNLOAD` names it.
@@ -81,36 +101,46 @@ impl MetadataHub {
         self.fake_download.as_ref().filter(|f| f.source == id).and_then(|f| f.state.clone())
     }
 
-    /// Downloads (or refreshes) the database of source `id` off the UI
-    /// thread; the user asked for it.
-    pub fn download_source(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Manual and idle downloads own their progress until the worker returns.
+    /// The last byte can arrive before indexing finishes or fails.
+    pub fn download_source(&mut self, id: &str, cx: &mut Context<Self>) -> Task<()> {
         if self.fake_download.is_some() || self.source_downloading(id) {
-            return;
+            return Task::ready(());
         }
         let service = self.service.clone();
         let source = id.to_string();
-        self.source_downloads.insert(source.clone(), SourceDownloadUi { progress: Some(ProgressSnapshot::default()), error: None });
+        self.source_downloads.insert(source.clone(), SourceDownloadUi::Running(ProgressSnapshot::default()));
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let id = source.clone();
-            let done = cx.background_spawn(async move { service.download_source(&id) }).await;
-            this.update(cx, |this, cx| {
-                let error = match done {
-                    Ok(()) => None,
-                    Err(e) if heronite_metadata::sources::download::is_cancelled(&e) => None,
-                    Err(e) => {
-                        log::warn!("downloading the database of {source}: {e:#}");
-                        Some(format!("{e:#}"))
+            let mut download = cx.background_spawn(async move { service.download_source(&id) });
+            let result = loop {
+                if let Either::Left((result, _)) = select(&mut download, cx.background_executor().timer(POLL)).await {
+                    break result;
+                }
+                let alive = this.update(cx, |this, cx| {
+                    let Some(progress) = this.service.source_download_progress(&source) else { return };
+                    let Some(SourceDownloadUi::Running(previous)) = this.source_downloads.get_mut(&source) else { return };
+                    if *previous != progress {
+                        *previous = progress;
+                        cx.notify();
                     }
-                };
-                this.source_downloads.insert(source.clone(), SourceDownloadUi { progress: None, error });
+                });
+                if alive.is_err() {
+                    return;
+                }
+            };
+            this.update(cx, |this, cx| {
+                let ui = SourceDownloadUi::finished(result);
+                if let SourceDownloadUi::Failed(error) = &ui {
+                    log::warn!("downloading the database of {source}: {error}");
+                }
+                this.source_downloads.insert(source, ui);
                 cx.emit(HubEvent::SourceDownloaded);
                 cx.notify();
             })
             .ok();
         })
-        .detach();
-        self.follow_downloads(cx);
-        cx.notify();
     }
 
     /// Asks the download of `id` to stop; what was in use stays.
@@ -129,8 +159,8 @@ impl MetadataHub {
             let id = source.clone();
             let done = cx.background_spawn(async move { service.remove_source_download(&id) }).await;
             this.update(cx, |this, cx| {
-                let error = done.err().map(|e| format!("{e:#}"));
-                this.source_downloads.insert(source.clone(), SourceDownloadUi { progress: None, error });
+                let ui = done.map_or_else(|e| SourceDownloadUi::Failed(format!("{e:#}")), |()| SourceDownloadUi::Idle);
+                this.source_downloads.insert(source, ui);
                 cx.emit(HubEvent::SourceDownloaded);
                 cx.notify();
             })
@@ -138,44 +168,26 @@ impl MetadataHub {
         })
         .detach();
     }
-
-    /// Reads the progress of the running downloads (the user's and the idle
-    /// refresh's) until none runs. One loop at a time.
-    pub(super) fn follow_downloads(&mut self, cx: &mut Context<Self>) {
-        if self.following_downloads {
-            return;
-        }
-        self.following_downloads = true;
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(POLL).await;
-            let alive = this.update(cx, |this, cx| {
-                let running = this.service.downloading_sources();
-                let mut changed = false;
-                for id in &running {
-                    let progress = this.service.source_download_progress(id);
-                    let entry = this.source_downloads.entry(id.clone()).or_default();
-                    if entry.progress != progress {
-                        entry.progress = progress;
-                        changed = true;
-                    }
-                }
-                if changed {
-                    cx.notify();
-                }
-                // Keep going while the service or a task started here still runs one.
-                let busy = !running.is_empty() || this.source_downloads.values().any(|d| d.progress.is_some());
-                if !busy {
-                    this.following_downloads = false;
-                }
-                busy
-            });
-            if !matches!(alive, Ok(true)) {
-                break;
-            }
-        })
-        .detach();
-    }
 }
 
 /// The downloads the hub follows, by source id.
 pub type SourceDownloads = HashMap<String, SourceDownloadUi>;
+
+#[cfg(test)]
+mod tests {
+    use super::SourceDownloadUi;
+    use heronite_metadata::sources::download::Cancelled;
+
+    #[test]
+    fn only_successful_downloads_report_completion() {
+        let success = SourceDownloadUi::finished(Ok(()));
+        let cancelled = SourceDownloadUi::finished(Err(Cancelled.into()));
+        let failed = SourceDownloadUi::finished(Err(anyhow::anyhow!("invalid archive")));
+        assert_eq!(success, SourceDownloadUi::Ready);
+        assert_eq!(cancelled, SourceDownloadUi::Idle);
+        assert_eq!(failed, SourceDownloadUi::Failed("invalid archive".into()));
+        for state in [success, cancelled, failed] {
+            assert!(state.progress().is_none());
+        }
+    }
+}

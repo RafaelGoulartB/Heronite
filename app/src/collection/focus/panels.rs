@@ -157,6 +157,27 @@ pub(super) fn details_panel(
                 }
                 wrap.into_any_element()
             }
+            DetailValue::Custom { value, filter: Some(filter), .. } => {
+                let is_active = active.iter().any(|(kind, v)| *kind == "custom" && v == filter);
+                let (cb, filter) = (on_facet.clone(), filter.clone());
+                let c = chip(value.clone()).when(is_active, |c| c.bg(theme::accent()).text_color(theme::on_accent()));
+                div()
+                    .flex()
+                    .min_w_0()
+                    .child(
+                        c.id(SharedString::from(format!("chip-custom-{ri}")))
+                            .min_w_0()
+                            .max_w_full()
+                            .overflow_hidden()
+                            .cursor_pointer()
+                            .when(!is_active, |d| d.hover(|s| s.bg(theme::ink_a(0.2))))
+                            .on_click(move |_, w, cx| cb("custom", filter.clone(), w, cx)),
+                    )
+                    .into_any_element()
+            }
+            DetailValue::Custom { value, .. } => {
+                div().min_w_0().overflow_hidden().line_height(px(18.2)).child(value.clone()).into_any_element()
+            }
             DetailValue::Dlc(names) => {
                 let line =
                     with_cells(div().min_w_0().truncate().child(row.label.clone()), dlc_names(names, value_w, ui).into_any_element());

@@ -64,6 +64,7 @@ impl OverlayPanel {
             Tab::Audio => self.audio_rows(),
             Tab::Controller => self.controller_rows(),
             Tab::Achievements => self.achievement_rows(),
+            Tab::FrameGen => self.frame_gen_rows(),
         }
     }
 
@@ -118,7 +119,6 @@ impl OverlayPanel {
             let index = self.data.statuses.iter().position(|s| &s.id == id).unwrap_or(0);
             rows.push(Row::choice("status", tr!("Status"), options, index).icon(Icon::Flag));
         }
-        rows.extend(self.achievements_home_row());
         // Only while another window has the focus (after "Back to Heronite", say).
         if self.data.game_away {
             rows.push(Row::action("game", tr!("Back to game")).icon(Icon::SportsEsports).desc(tr!("Brings its window to the front")));
@@ -232,6 +232,13 @@ impl OverlayPanel {
             }
             .to_string();
             rows.push(Row::info(SharedString::from(format!("link-{i}")), tr!("Connection"), link).icon(Icon::SportsEsports));
+            #[cfg(target_os = "linux")]
+            if let Some((_, _, paused)) = self.data.profiles.get(&i) {
+                rows.push(
+                    Row::toggle(format!("profile-{i}"), tr!("Game profile"), !*paused)
+                        .desc(tr!("Changing the output reconnects the controller.")),
+                );
+            }
             if c.bluetooth.is_some() {
                 rows.push(
                     Row::action(SharedString::from(format!("disconnect-{i}")), tr!("Turn off controller"))
@@ -263,7 +270,7 @@ impl OverlayPanel {
             "game" => self.back_to_game(cx),
             "quit" => self.ask(Confirm::Quit),
             id if self.notes_activate(id, cx) => {}
-            id if self.achievements_activate(id, cx) => {}
+            id if self.frame_gen_activate(id, cx) => {}
             _ => {
                 let Some(i) = id.strip_prefix("disconnect-").and_then(|n| n.parse::<usize>().ok()) else { return };
                 if let Some((c, _)) = self.data.controllers.get(i) {
@@ -277,8 +284,28 @@ impl OverlayPanel {
 
     fn changed(&mut self, id: &str, value: Value, cx: &mut Context<Self>) {
         self.error = None;
+        if self.frame_gen_changed(id, &value, cx) {
+            return;
+        }
         let pid = self.game.as_ref().and_then(|g| g.game.pid);
         match (id, value) {
+            #[cfg(target_os = "linux")]
+            (key, Value::Toggle(on)) if key.starts_with("profile-") => {
+                let Some((id, game, _)) = key[8..].parse::<usize>().ok().and_then(|i| self.data.profiles.get(&i)).cloned() else { return };
+                let app = heronite_data::AppPaths::for_data(&self.paths);
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_spawn(async move { heronite_input::pause(&app, &id, &game, !on) }).await;
+                    this.update(cx, |panel, cx| {
+                        if let Err(e) = result {
+                            panel.error = Some(e.to_string().into());
+                        }
+                        panel.load_batteries(cx);
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            }
             ("replay-on", Value::Toggle(on)) => {
                 OverlayService::set_replay_on(on, cx);
                 if let Some(r) = self.replay.as_mut() {

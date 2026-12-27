@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Captures a desktop theme's previews from the real app. Heronite opens on a
 # hidden Hyprland workspace (it never takes the focus) with a throwaway copy
-# of your library, draws the theme folder (--theme-dev) on the game page of
+# of your library, draws the theme folder (--theme-dev) with the selection on
 # one of your games at 1920x1200, and the capture is scaled to the 960x600
 # WebP a list requires: preview.webp, and preview-light.webp when the theme
 # has a light scheme.
 #
 # The copy shows a neutral page: the default appearance, no timeline or
 # achievements (no session times or unlock dates), only Steam and Epic games
-# (no emulated games' box art), and the theme's own [start] list mode. Your
+# (no emulated games' box art), and the theme's own [start] view and list. Your
 # data and settings are not touched; the copy leaves out the stores' and
 # accounts' sign-ins, sync and the keyboard shortcuts.
 #
@@ -40,11 +40,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# What the theme says: its schemes and the list mode it opens with.
-read -r HAS_LIGHT ROWS < <(python3 -I - "$THEME/theme.toml" <<'PY'
+# What the theme says: its schemes and the view and list it opens with.
+read -r HAS_LIGHT ROWS VIEW < <(python3 -I - "$THEME/theme.toml" <<'PY'
 import sys, tomllib
 m = tomllib.load(open(sys.argv[1], "rb"))
-print(int("light" in m.get("schemes", [])), int(m.get("start", {}).get("list") == "rows"))
+start = m.get("start", {})
+print(int("light" in m.get("schemes", [])), int(start.get("list") == "rows"), "grid" if start.get("view") == "grid" else "focus")
 PY
 )
 
@@ -62,8 +63,8 @@ printf '{"enabled": false, "keyboardShortcut": false}\n' > "$CONFIG/overlay.json
 printf '{"keyboardShortcut": ""}\n' > "$CONFIG/quick-launch.json"
 printf '{"enabled": false, "keyboardShortcut": ""}\n' > "$CONFIG/replay.json"
 
-settings() { # <scheme>: the default look in that scheme, on the Focus view
-  python3 -I - "$CONFIG" "$1" "$ROWS" "$KEY" <<'PY'
+settings() { # <scheme>: the default look in that scheme, on the theme's first view
+  python3 -I - "$CONFIG" "$1" "$ROWS" "$KEY" "$VIEW" <<'PY'
 import json, os, sys
 c, scheme, rows, key = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4]
 appearance = {"theme": scheme, "autoView": False, "hiddenSections": ["timeline", "achievements"]}
@@ -71,7 +72,7 @@ facets = {k: [] for k in ("store", "series", "developer", "publisher", "genre", 
 facets["store"] = ["Steam", "Epic Games"]
 # Installed games, the last played first, so an installed game you played
 # lately opens near the top, selected (as the one remembered) and playable.
-ui = {"gridView": False, "focusList": rows, "facetFilters": facets, "focusedGame": key,
+ui = {"gridView": sys.argv[5] == "grid", "focusList": rows, "facetFilters": facets, "focusedGame": key,
       "installFilter": "installed", "groupBy": "none", "sort": "lastPlayed", "sortDescending": False}
 json.dump(appearance, open(os.path.join(c, "appearance.json"), "w"), indent=1)
 json.dump(ui, open(os.path.join(c, "ui-state.json"), "w"), indent=1)
@@ -88,7 +89,7 @@ echo \$\$ > "$WORK/pid"
 export HERONITE_DATA_DIR="$DATA" HERONITE_NO_SINGLE_INSTANCE=1 HERONITE_NO_TRAY=1 HERONITE_NO_GAMEPAD=1 \\
   HERONITE_NO_UPDATE_CHECK=1 HERONITE_NO_ONBOARDING=1 HERONITE_DISABLE_IDLE_JOBS=1 HERONITE_WINE_OFFLINE=1 \\
   HERONITE_DEBUG_FAKE_LAUNCH=1 HERONITE_LEGENDARY_BIN=/bin/false HERONITE_GOGDL_BIN=/bin/false \\
-  HERONITE_NILE_BIN=/bin/false HERONITE_DEBUG_DESKTOP="focus"
+  HERONITE_NILE_BIN=/bin/false HERONITE_DEBUG_DESKTOP="$VIEW"
 exec "$BIN" --theme-dev "$THEME" > "$WORK/app.log" 2>&1
 EOF
 chmod +x "$WORK/run.sh"

@@ -249,6 +249,104 @@ impl PadCombo {
     }
 }
 
+/// A tab of the panel the user can leave out and put in another place (Home always comes first).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PanelTab {
+    Screenshots,
+    Achievements,
+    Audio,
+    Notes,
+    Controller,
+    /// MAKO's settings, changed while the game runs.
+    FrameGen,
+}
+
+impl PanelTab {
+    /// In the order they have unless changed.
+    pub const ALL: [PanelTab; 6] =
+        [PanelTab::Screenshots, PanelTab::Achievements, PanelTab::Audio, PanelTab::Notes, PanelTab::Controller, PanelTab::FrameGen];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PanelTab::Screenshots => "screenshots",
+            PanelTab::Notes => "notes",
+            PanelTab::Audio => "audio",
+            PanelTab::Controller => "controller",
+            PanelTab::Achievements => "achievements",
+            PanelTab::FrameGen => "frameGen",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.as_str() == value)
+    }
+
+    /// Whether it shows unless changed.
+    fn default_on(self) -> bool {
+        !matches!(self, PanelTab::Controller | PanelTab::FrameGen)
+    }
+}
+
+/// Every tab of the panel in its order, each with whether it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelTabs(Vec<(PanelTab, bool)>);
+
+impl Default for PanelTabs {
+    fn default() -> Self {
+        Self(PanelTab::ALL.map(|t| (t, t.default_on())).into())
+    }
+}
+
+impl PanelTabs {
+    pub fn iter(&self) -> impl Iterator<Item = (PanelTab, bool)> + '_ {
+        self.0.iter().copied()
+    }
+
+    /// The ones that show, in order.
+    pub fn shown(&self) -> impl Iterator<Item = PanelTab> + '_ {
+        self.iter().filter(|(_, on)| *on).map(|(t, _)| t)
+    }
+
+    pub fn shows(&self, tab: PanelTab) -> bool {
+        self.shown().any(|t| t == tab)
+    }
+
+    pub fn show(&mut self, tab: PanelTab, on: bool) {
+        self.0.iter_mut().filter(|(t, _)| *t == tab).for_each(|t| t.1 = on);
+    }
+
+    /// Puts `tab` in the place `other` has; the ones between move over.
+    pub fn move_to(&mut self, tab: PanelTab, other: PanelTab) {
+        let at = |t: PanelTab| self.0.iter().position(|(x, _)| *x == t);
+        if let (Some(from), Some(to)) = (at(tab), at(other)) {
+            let moved = self.0.remove(from);
+            self.0.insert(to, moved);
+        }
+    }
+
+    /// `[{"id": "audio", "on": true}, ...]`. Tabs it does not name (from a newer version) come last,
+    /// as they are unless changed.
+    fn read(value: Option<&Value>) -> Self {
+        let mut tabs: Vec<(PanelTab, bool)> = Vec::new();
+        for t in value.and_then(Value::as_array).into_iter().flatten() {
+            let Some(tab) = t.get("id").and_then(Value::as_str).and_then(PanelTab::parse) else { continue };
+            if !tabs.iter().any(|(x, _)| *x == tab) {
+                tabs.push((tab, t.get("on").and_then(Value::as_bool).unwrap_or(tab.default_on())));
+            }
+        }
+        for tab in PanelTab::ALL {
+            if !tabs.iter().any(|(x, _)| *x == tab) {
+                tabs.push((tab, tab.default_on()));
+            }
+        }
+        Self(tabs)
+    }
+
+    fn to_value(&self) -> Value {
+        self.iter().map(|(t, on)| json!({"id": t.as_str(), "on": on})).collect()
+    }
+}
+
 /// The keyboard shortcut that opens the overlay unless changed.
 pub const DEFAULT_KEYBOARD_ACCELERATOR: &str = if cfg!(windows) { "CommandOrControl+Shift+G" } else { "Super+G" };
 
@@ -269,6 +367,7 @@ pub struct OverlayPrefs {
     pub keyboard_shortcut: bool,
     pub keyboard_accelerator: String,
     pub without_game: bool,
+    pub tabs: PanelTabs,
 }
 
 impl Default for OverlayPrefs {
@@ -287,6 +386,7 @@ impl Default for OverlayPrefs {
             keyboard_shortcut: true,
             keyboard_accelerator: DEFAULT_KEYBOARD_ACCELERATOR.into(),
             without_game: false,
+            tabs: PanelTabs::default(),
         }
     }
 }
@@ -342,6 +442,7 @@ impl OverlayPrefs {
                 .filter(|a| !a.is_empty())
                 .map_or(d.keyboard_accelerator, str::to_string),
             without_game: flag("withoutGame", d.without_game),
+            tabs: PanelTabs::read(value.get("tabs")),
         }
     }
 
@@ -364,6 +465,7 @@ impl OverlayPrefs {
             doc["keyboardShortcut"] = json!(self.keyboard_shortcut);
             doc["keyboardAccelerator"] = json!(self.keyboard_accelerator);
             doc["withoutGame"] = json!(self.without_game);
+            doc["tabs"] = self.tabs.to_value();
             Ok(())
         })
     }
@@ -382,6 +484,29 @@ mod tests {
             prefs.save(&paths).unwrap();
             assert_eq!(OverlayPrefs::load(&paths).keyboard_accelerator, accelerator);
         }
+    }
+
+    #[test]
+    fn the_tabs_keep_their_order_and_a_new_one_comes_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_data(&crate::DataPaths::at(dir.path().join("heroic")));
+        use PanelTab::*;
+        let mut prefs = OverlayPrefs::load(&paths);
+        assert_eq!(prefs.tabs.shown().collect::<Vec<_>>(), [Screenshots, Achievements, Audio, Notes]);
+        prefs.tabs.show(PanelTab::Notes, false);
+        prefs.tabs.show(PanelTab::FrameGen, true);
+        prefs.tabs.move_to(PanelTab::FrameGen, PanelTab::Screenshots);
+        prefs.tabs.move_to(PanelTab::Screenshots, PanelTab::Audio);
+        prefs.save(&paths).unwrap();
+        let tabs = OverlayPrefs::load(&paths).tabs;
+        assert_eq!(tabs, prefs.tabs);
+        assert_eq!(tabs.shown().collect::<Vec<_>>(), [FrameGen, Achievements, Audio, Screenshots]);
+
+        let odd = r#"{"tabs": [{"id": "audio", "on": false}, {"id": "later"}, {"id": "audio", "on": true}, 3, {"id": "notes"}]}"#;
+        std::fs::write(paths.overlay_prefs(), odd).unwrap();
+        let tabs = OverlayPrefs::load(&paths).tabs;
+        assert_eq!(tabs.iter().map(|(t, _)| t).collect::<Vec<_>>(), [Audio, Notes, Screenshots, Achievements, Controller, FrameGen]);
+        assert_eq!(tabs.shown().collect::<Vec<_>>(), [Notes, Screenshots, Achievements]);
     }
 
     #[test]

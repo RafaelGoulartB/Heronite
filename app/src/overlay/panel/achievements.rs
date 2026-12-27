@@ -9,7 +9,7 @@ use heronite_data::AppPaths;
 use heronite_i18n::{tr, trn};
 use heronite_images::{ImageRef, Variant};
 
-use super::{OverlayPanel, Tab};
+use super::OverlayPanel;
 use crate::console::kit::{self, u};
 use crate::console::list::{self, Row};
 use crate::console::motion;
@@ -104,19 +104,6 @@ impl OverlayPanel {
     fn session_start(&self) -> Option<DateTime<Utc>> {
         let elapsed = self.game.as_ref()?.game.started.elapsed();
         Some(Utc::now() - chrono::Duration::from_std(elapsed).ok()?)
-    }
-
-    pub(super) fn achievements_home_row(&self) -> Option<Row> {
-        let set = self.achievements.as_ref()?.set()?;
-        Some(Row::action("achievements", tr!("Achievements")).icon(Icon::Trophy).desc(progress_line(set)))
-    }
-
-    pub(super) fn achievements_activate(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        if id != "achievements" {
-            return false;
-        }
-        self.show_tab(Tab::Achievements, cx);
-        true
     }
 
     fn achievement_items(&self) -> Vec<(Row, Item)> {

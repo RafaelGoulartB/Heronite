@@ -5,18 +5,22 @@ use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::collect_tag_options;
+use heronite_data::custom_fields::{self, CustomFields};
 use heronite_data::models::{CollectionGameMetadata, LocalGameMeta};
 use heronite_data::playtime::{clamp_number, promote_after_edit, set_playtime_minutes, split_minutes};
 use heronite_data::text::{format_timestamp, DateLocale};
+use heronite_data::Library;
 use heronite_i18n::{n_, tr};
 use heronite_metadata::{DetailsPatch, DetailsResult};
 
 use super::{block, Busy, GameSettingsDialog, Nested};
+use crate::dialogs::custom_fields::CustomFieldsDialog;
 use crate::dialogs::metadata::MetadataDialog;
 use crate::dialogs::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
+use crate::pages::caption_button;
 use crate::ui::controls::{caption, card, help_text, icon_button_sm, row, ButtonKind};
-use crate::ui::fields::{duration_field, input_box, labeled, new_input, new_textarea, textarea_box, TagEvent, TagField};
+use crate::ui::fields::{duration_field, formatted_field, input_box, labeled, new_input, new_textarea, textarea_box, TagEvent, TagField};
 
 #[derive(Clone, PartialEq, Default)]
 pub(super) struct Form {
@@ -35,9 +39,21 @@ pub(super) struct Form {
     score: String,
     websites: String,
     notes: String,
+    /// The user's own fields, `(id, value)` in their order.
+    pub(super) custom: Vec<(String, String)>,
 }
 
-pub(super) fn form_from(title: &str, md: Option<&CollectionGameMetadata>, meta: Option<&LocalGameMeta>) -> Form {
+/// What `game` has in every custom field.
+pub(super) fn custom_values(fields: &CustomFields, game: &str) -> Vec<(String, String)> {
+    fields.fields.iter().map(|f| (f.id.clone(), fields.value(game, &f.id).to_owned())).collect()
+}
+
+pub(super) fn form_from(
+    title: &str,
+    md: Option<&CollectionGameMetadata>,
+    meta: Option<&LocalGameMeta>,
+    custom: Vec<(String, String)>,
+) -> Form {
     let md_str = |v: &Option<String>| v.clone().unwrap_or_default();
     Form {
         title: md.and_then(|m| m.title.as_deref()).map(str::trim).filter(|t| !t.is_empty()).unwrap_or(title).to_string(),
@@ -62,6 +78,7 @@ pub(super) fn form_from(title: &str, md: Option<&CollectionGameMetadata>, meta: 
             .filter(|n| !n.is_empty())
             .or_else(|| meta.and_then(|m| m.notes.clone()))
             .unwrap_or_default(),
+        custom,
     }
 }
 
@@ -110,13 +127,22 @@ pub(super) struct Details {
     pub(super) websites: Entity<InputState>,
     pub(super) notes: Entity<TextareaState>,
     pub(super) tags: Vec<Entity<TagField>>,
+    /// The custom fields, by id.
+    pub(super) custom: Vec<(String, Entity<TagField>)>,
     /// Time played (`store/timestamp.json` `totalPlayed`): hours and minutes.
     pub(super) hours: Entity<InputState>,
     pub(super) minutes: Entity<InputState>,
 }
 
 impl GameSettingsDialog {
-    pub(super) fn build_details(ctx: &DialogCtx, initial: &Form, playtime: u64, window: &mut Window, cx: &mut Context<Self>) -> Details {
+    pub(super) fn build_details(
+        ctx: &DialogCtx,
+        fields: &CustomFields,
+        initial: &Form,
+        playtime: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Details {
         let options = collect_tag_options(&ctx.lib.games);
         let tags: Vec<Entity<TagField>> = TAG_FIELDS
             .iter()
@@ -146,7 +172,7 @@ impl GameSettingsDialog {
         let details = Details {
             name: new_input(window, cx, &initial.title, ""),
             sort_name: new_input(window, cx, &initial.sort_name, tr!("Same as the name")),
-            description: new_textarea(window, cx, &initial.description, 6),
+            description: new_textarea(window, cx, &initial.description, 8),
             release: new_input(window, cx, &format_timestamp(&initial.release_date, release_locale), ""),
             release_locale,
             original_release: initial.release_date.clone(),
@@ -154,6 +180,7 @@ impl GameSettingsDialog {
             websites: new_input(window, cx, &initial.websites, ""),
             notes: new_textarea(window, cx, &initial.notes, 4),
             tags,
+            custom: Self::build_custom(&ctx.lib, fields, &initial.custom, window, cx),
             hours: new_input(window, cx, &split_minutes(playtime).0.to_string(), "0"),
             minutes: new_input(window, cx, &split_minutes(playtime).1.to_string(), "0"),
         };
@@ -180,6 +207,62 @@ impl GameSettingsDialog {
         details
     }
 
+    fn build_custom(
+        lib: &Library,
+        fields: &CustomFields,
+        values: &[(String, String)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<(String, Entity<TagField>)> {
+        let value = |id: &str| values.iter().find(|(i, _)| i == id).map(|(_, v)| v.clone()).unwrap_or_default();
+        fields
+            .fields
+            .iter()
+            .map(|f| {
+                let (id, known) = (format!("gs-custom-{}", f.id), fields.known_values(&f.id, |game| lib.get(game).is_some()));
+                let field = cx.new(|cx| TagField::new(&id, &f.name, false, known, vec![value(&f.id)], window, cx));
+                cx.subscribe(&field, |this, _, _: &TagEvent, cx| {
+                    this.schedule_save(cx);
+                    cx.notify();
+                })
+                .detach();
+                (f.id.clone(), field)
+            })
+            .collect()
+    }
+
+    /// The fields were changed in "Custom fields": the ones that stay keep what is typed in them.
+    fn set_custom_fields(&mut self, fields: CustomFields, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.read_form(cx).custom;
+        let saved = custom_values(&fields, &self.game.key);
+        let keep = |mine: &[(String, String)]| -> Vec<(String, String)> {
+            saved.iter().map(|s| mine.iter().find(|(id, _)| *id == s.0).unwrap_or(s).clone()).collect()
+        };
+        self.initial.custom = keep(&self.initial.custom);
+        self.opened.0.custom = keep(&self.opened.0.custom);
+        self.details.custom = Self::build_custom(&self.ctx.lib, &fields, &keep(&typed), window, cx);
+        self.custom_fields = fields;
+        cx.notify();
+    }
+
+    fn open_custom_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ctx = self.ctx.clone();
+        let view = cx.new(|cx| CustomFieldsDialog::new(ctx, None, window, cx));
+        let sub = cx.subscribe_in(&view, window, |this: &mut Self, view, ev: &DialogEvent, window, cx| {
+            if matches!(ev, DialogEvent::Changed | DialogEvent::ChangedAndClose) {
+                let fields = view.read(cx).fields().clone();
+                this.set_custom_fields(fields, window, cx);
+                cx.emit(DialogEvent::Changed);
+            }
+            if matches!(ev, DialogEvent::Close | DialogEvent::ChangedAndClose) {
+                this.nested = None;
+            }
+            cx.notify();
+        });
+        self.nested = Some(Nested::CustomFields(view, sub));
+        cx.notify();
+    }
+
     pub(super) fn read_form(&self, cx: &App) -> Form {
         let d = &self.details;
         let tag = |i: usize| d.tags[i].read(cx).values().to_vec();
@@ -199,6 +282,7 @@ impl GameSettingsDialog {
             score: d.score.read(cx).value().to_string(),
             websites: d.websites.read(cx).value().to_string(),
             notes: d.notes.read(cx).value().to_string(),
+            custom: d.custom.iter().map(|(id, field)| (id.clone(), field.read(cx).value())).collect(),
         }
     }
 
@@ -239,7 +323,7 @@ impl GameSettingsDialog {
     /// with, saved.
     pub(super) fn undo_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (form, minutes) = self.opened.clone();
-        self.details = Self::build_details(&self.ctx, &form, minutes, window, cx);
+        self.details = Self::build_details(&self.ctx, &self.custom_fields, &form, minutes, window, cx);
         self.save_details(cx);
     }
 
@@ -311,7 +395,8 @@ impl GameSettingsDialog {
             }
         }
         let details_changed = changes_anything(&patch);
-        if !details_changed && !playtime_changed {
+        let custom: Vec<(String, String)> = form.custom.iter().filter(|c| !old.custom.contains(c)).cloned().collect();
+        if !details_changed && !playtime_changed && custom.is_empty() {
             if self.close_after_save {
                 cx.emit(DialogEvent::Close);
             }
@@ -322,11 +407,13 @@ impl GameSettingsDialog {
         let service = self.service.clone();
         let title = self.title.clone();
         let (paths, app_name) = (self.ctx.data_paths.clone(), self.game.app_name.clone());
+        let game_key = self.game.key.clone();
         let (runner, status_title) = (self.game.runner.clone(), self.game.title.clone());
         cx.spawn(async move |this, cx| {
             let res: anyhow::Result<(Option<DetailsResult>, bool)> = cx
                 .background_spawn(async move {
                     let details = if details_changed { Some(service.update_game_details(&patch)?) } else { None };
+                    custom_fields::set_values(&paths, &game_key, &custom)?;
                     if playtime_changed {
                         set_playtime_minutes(&paths, &app_name, playtime as f64)?;
                         promote_after_edit(&paths, &app_name, &runner, &status_title, playtime);
@@ -340,23 +427,32 @@ impl GameSettingsDialog {
                     Ok((details, playtime_saved)) => {
                         if let Some(r) = details {
                             let meta = r.meta.clone().or_else(|| this.game.meta.as_deref().cloned());
-                            this.initial = form_from(&title, Some(&r.metadata), meta.as_ref());
+                            this.initial = form_from(&title, Some(&r.metadata), meta.as_ref(), this.initial.custom.clone());
                             // The header shows the saved name.
                             if !this.initial.title.trim().is_empty() {
                                 this.title = this.initial.title.clone();
+                            }
+                        }
+                        // A field removed meanwhile has no place left.
+                        for (id, value) in &mut this.initial.custom {
+                            if let Some((_, saved)) = sent.0.custom.iter().find(|(i, _)| i == id) {
+                                value.clone_from(saved);
                             }
                         }
                         if playtime_saved {
                             this.initial_playtime = playtime;
                         }
                         this.saved = true;
-                        if this.close_after_save {
+                        // Typed while it was written: that is saved too, before it closes.
+                        let more = (this.read_form(cx), this.playtime(cx)) != sent;
+                        if this.close_after_save && !more {
                             cx.emit(DialogEvent::ChangedAndClose);
                             return;
                         }
                         cx.emit(DialogEvent::Changed);
-                        // Typed while it was written: that is saved too.
-                        if (this.read_form(cx), this.playtime(cx)) != sent {
+                        if this.close_after_save {
+                            this.save_details(cx);
+                        } else if more {
                             this.schedule_save(cx);
                         }
                     }
@@ -392,8 +488,9 @@ impl GameSettingsDialog {
                 let old = self.metadata.replace(Arc::new(md));
                 self.metadata_art_changed(old.as_deref());
                 if untouched {
-                    self.initial = form_from(&self.game.title, self.metadata.as_deref(), self.game.meta.as_deref());
-                    self.details = Self::build_details(&self.ctx, &self.initial, self.initial_playtime, window, cx);
+                    self.initial =
+                        form_from(&self.game.title, self.metadata.as_deref(), self.game.meta.as_deref(), self.initial.custom.clone());
+                    self.details = Self::build_details(&self.ctx, &self.custom_fields, &self.initial, self.initial_playtime, window, cx);
                     // Undo goes back to the fetched details, not before them.
                     self.opened.0 = self.initial.clone();
                 }
@@ -406,8 +503,37 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
+    /// The user's own fields, or what they are for while there is none.
+    fn custom_card(&self, cx: &mut Context<Self>) -> Div {
+        let fields = &self.details.custom;
+        let manage = icon_button_sm(
+            "gs-custom-fields",
+            ButtonKind::Glass,
+            if fields.is_empty() { Icon::Add } else { Icon::Edit },
+            if fields.is_empty() { tr!("Add a field…") } else { tr!("Edit fields…") },
+            true,
+            cx.listener(|this, _, window, cx| this.open_custom_fields(window, cx)),
+        );
+        let body = if fields.is_empty() {
+            card([block(help_text(tr!(
+                "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details."
+            )))])
+        } else {
+            card(fields.iter().map(|(_, field)| block(field.clone())))
+        };
+        div().flex().flex_col().child(caption_button(tr!("Custom fields"), manage)).child(body)
+    }
+
     pub(super) fn details_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let d = &self.details;
+        let weak = cx.entity().downgrade();
+        let description = formatted_field(tr!("Description"), &d.description, 8, move |_, cx| {
+            weak.update(cx, |this, cx| {
+                this.schedule_save(cx);
+                cx.notify();
+            })
+            .ok();
+        });
         let general = card([
             block(labeled(tr!("Name"), input_box(&d.name, false))),
             block(
@@ -418,7 +544,7 @@ impl GameSettingsDialog {
                     .child(labeled(tr!("Sorting name"), input_box(&d.sort_name, false)))
                     .child(help_text(tr!("Only orders the games A–Z: the name shown stays the same."))),
             ),
-            block(labeled(tr!("Description"), textarea_box(&d.description, 6))),
+            block(description),
             block(
                 div()
                     .flex()
@@ -459,6 +585,7 @@ impl GameSettingsDialog {
             .child(caption(tr!("Tags")))
             .child(help_text(tr!("Pick a tag, or type a new one and press Enter.")).px(px(6.)))
             .child(tags)
+            .child(self.custom_card(cx))
             .child(caption(tr!("Links and notes")))
             .child(more)
     }

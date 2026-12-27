@@ -6,7 +6,7 @@ mod section_title;
 pub(super) use arrangement::{block_key, Arrangement};
 pub(super) use section_title::{section_title, MenuEntry, OnTitle, TitleAction, TitleMenu, TitleState};
 
-pub use description::html_image_size;
+pub use description::{description_preview, html_image_size};
 pub(in crate::collection) use panels::{format_hours as hltb_hours, hltb_marker, hltb_note_text, HLTB_COLOURS};
 pub(super) use panels::{RELATED_COVER_H, RELATED_COVER_W};
 
@@ -33,7 +33,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{Block, ExtSections, Section};
 
-use self::description::render_html;
+use self::description::{plain_text, render_html};
 use self::panels::{details_panel, hltb_missing_panel, hltb_panel, related_panel};
 use super::vm::{DetailField, DetailRow, DetailValue, FocusVm};
 use crate::icons::Icon;
@@ -139,6 +139,7 @@ pub(super) struct FocusExtras {
     /// "Links": the store pages and sites, as icons.
     pub links: Option<AnyElement>,
     pub ext_sections: Vec<(String, AnyElement)>,
+    pub replacements: std::collections::HashMap<&'static str, AnyElement>,
     pub arrangement: Arrangement,
 }
 
@@ -196,14 +197,23 @@ fn hltb_section(vm: &FocusVm, titles: TitleState, on: &OnHltb, on_title: &OnTitl
 
 /// "Details": the rows the user keeps on; its title opens "Edit rows…".
 fn details_section(details: Div, titles: TitleState, on_title: &OnTitle) -> Div {
-    let edit = on_title.clone();
-    let entries = vec![MenuEntry {
-        id: "edit",
-        icon: Icon::Edit,
-        label: tr!("Edit rows…").into(),
-        run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDetails, w, cx)),
-        separated: false,
-    }];
+    let (edit, custom) = (on_title.clone(), on_title.clone());
+    let entries = vec![
+        MenuEntry {
+            id: "edit",
+            icon: Icon::Edit,
+            label: tr!("Edit rows…").into(),
+            run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDetails, w, cx)),
+            separated: false,
+        },
+        MenuEntry {
+            id: "custom",
+            icon: Icon::ListAlt,
+            label: tr!("Custom fields…").into(),
+            run: Rc::new(move |w: &mut Window, cx: &mut App| custom(TitleAction::CustomFields, w, cx)),
+            separated: false,
+        },
+    ];
     let title = section_title(TitleMenu::Details, tr!("Details"), titles, entries, on_title);
     div().flex().flex_col().child(hover_section("focus-details", TitleMenu::Details, on_title).child(title).child(details))
 }
@@ -228,7 +238,7 @@ fn shown_rows(
     hidden: &BTreeSet<String>,
     extra: impl IntoIterator<Item = (SharedString, DetailValue)>,
 ) -> Vec<DetailRow> {
-    let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.field.key())).cloned().collect();
+    let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.key().as_ref())).cloned().collect();
     for (i, (label, value)) in extra.into_iter().enumerate() {
         shown.push(DetailRow { field: DetailField::Extension, label, value, split: i == 0 });
     }
@@ -247,8 +257,9 @@ pub(super) struct RelatedUi {
 }
 
 pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> AnyElement {
+    let heading = h3(part.title).when_some(part.source, |d, source| d.flex().items_center().gap(px(8.)).child(source));
     let title = if part.actions.is_empty() {
-        h3(part.title)
+        heading
     } else {
         // Its actions at the title's right, on its line.
         div()
@@ -257,7 +268,7 @@ pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> An
             .justify_between()
             .gap(px(8.))
             .mb(px(4.))
-            .child(h3(part.title).mb(px(0.)).min_w_0())
+            .child(heading.mb(px(0.)).min_w_0())
             .child(div().flex().flex_none().items_center().gap(px(2.)).mt(px(-4.)).children(part.actions))
     };
     div().flex().flex_col().min_w_0().child(title).child(panel(true).child(part.body)).into_any_element()
@@ -369,7 +380,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
     );
     let sections = Sections {
         screenshots,
-        overview: overview(&vm, &html_images, main_column_width(panel_w)),
+        overview: overview(&vm, &html_images, main_column_width(panel_w), details_ui.titles, &actions.on_title),
         timeline,
         related: (!vm.related.is_empty())
             .then(|| related_panel(&vm.related, related_ui, &cover_for, actions.on_select, actions.on_related)),
@@ -378,6 +389,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         media: extras.media,
         links: extras.links,
         ext_sections: extras.ext_sections,
+        replacements: extras.replacements,
         arrangement: extras.arrangement,
         details: details_section(details, details_ui.titles, &actions.on_title),
         hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
@@ -490,7 +502,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
         &lay,
         Sections {
             screenshots,
-            overview: overview(&vm, &html_images, width),
+            overview: overview(&vm, &html_images, width, details_ui.titles, &actions.on_title),
             timeline,
             related: (!vm.related.is_empty())
                 .then(|| related_panel(&vm.related, related_ui, &cover_for, actions.on_select, actions.on_related)),
@@ -499,6 +511,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
             media: extras.media,
             links: extras.links,
             ext_sections: extras.ext_sections,
+            replacements: extras.replacements,
             arrangement: extras.arrangement,
             details: details_section(details, details_ui.titles, &actions.on_title),
             hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
@@ -535,10 +548,28 @@ pub(super) fn theme_parts(
     wanted: impl Fn(&str) -> bool,
     bare: impl Fn(&str) -> bool,
 ) -> ThemeParts {
+    use crate::ui::controls::{icon_button_sm, ButtonKind};
+
     let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let vm = p.vm;
-    let overview = (wanted("game.overview") && look.shown(Section::Overview))
-        .then(|| with_bare_panels(bare("game.overview"), || self::overview(vm, &p.html_images, p.overview_w).into_any_element()));
+    let overview = (wanted("game.overview") && look.shown(Section::Overview)).then(|| {
+        with_bare_panels(bare("game.overview"), || {
+            self::overview(vm, &p.html_images, p.overview_w, p.details_ui.titles, &actions.on_title)
+                .when(vm.overview_html.is_none() && vm.overview.is_none(), |d| {
+                    let edit = actions.on_title.clone();
+                    let action = icon_button_sm(
+                        "theme-description-edit",
+                        ButtonKind::Glass,
+                        Icon::Edit,
+                        tr!("Edit description…"),
+                        true,
+                        move |_, w, cx| edit(TitleAction::EditDescription, w, cx),
+                    );
+                    d.child(action.mt(px(12.)).self_start())
+                })
+                .into_any_element()
+        })
+    });
     let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
         with_bare_panels(bare("game.details"), || {
             let rows = p.details_ui.rows(vm);
@@ -558,6 +589,16 @@ pub(super) fn theme_parts(
     let hltb = (wanted("game.hltb") && look.shown(Section::Hltb))
         .then(|| with_bare_panels(bare("game.hltb"), || hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title)))
         .flatten()
+        .map(|d| {
+            d.when(vm.hltb.is_none(), |d| {
+                let pick = actions.on_hltb.clone();
+                let action =
+                    icon_button_sm("theme-hltb-match", ButtonKind::Glass, Icon::Edit, tr!("Change match…"), true, move |_, w, cx| {
+                        pick(HltbAction::ChangeMatch, w, cx)
+                    });
+                d.child(action.mt(px(12.)).self_start())
+            })
+        })
         .map(IntoElement::into_any_element);
     let related = (wanted("game.related") && look.shown(Section::Related) && !vm.related.is_empty()).then(|| {
         with_bare_panels(bare("game.related"), || {
@@ -613,22 +654,28 @@ struct Sections {
     media: Option<AnyElement>,
     links: Option<AnyElement>,
     ext_sections: Vec<(String, AnyElement)>,
+    replacements: std::collections::HashMap<&'static str, AnyElement>,
     arrangement: Arrangement,
     details: Div,
     hltb: Option<Div>,
 }
 
 /// `column_w`: width the description images are sized for.
-fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
-    div().flex().flex_col().child(h3(tr!("Overview"))).child(match &vm.overview_html {
-        Some(blocks) => render_html(blocks, &**html_images, column_w).into_any_element(),
-        None => div()
-            .text_size(px(15.2))
-            .line_height(px(15.2 * 1.65))
-            .text_color(theme::ink_a(0.92))
-            .child(vm.overview.clone().unwrap_or_else(|| tr!("No description available").into()))
-            .into_any_element(),
-    })
+fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32, titles: TitleState, on_title: &OnTitle) -> Div {
+    let edit = on_title.clone();
+    let entries = vec![MenuEntry {
+        id: "edit",
+        icon: Icon::Edit,
+        label: tr!("Edit description…").into(),
+        run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDescription, w, cx)),
+        separated: false,
+    }];
+    let title = section_title(TitleMenu::Overview, tr!("Overview"), titles, entries, on_title);
+    let text = match &vm.overview_html {
+        Some(blocks) => render_html(blocks, &**html_images, column_w),
+        None => plain_text(vm.overview.clone().unwrap_or_else(|| tr!("No description available").into())),
+    };
+    div().flex().flex_col().child(hover_section("focus-overview", TitleMenu::Overview, on_title).child(title).child(text))
 }
 
 /// The page's own sections of the side column.
@@ -646,19 +693,34 @@ pub(super) fn in_side_column(block: &Block, places: &ExtSections) -> bool {
 }
 
 fn body(lay: &Layout, s: Sections) -> Div {
-    let Sections { screenshots, overview, timeline, related, achievements, dlc, media, links, ext_sections, arrangement, details, hltb } =
-        s;
+    let Sections {
+        screenshots,
+        overview,
+        timeline,
+        related,
+        achievements,
+        dlc,
+        media,
+        links,
+        ext_sections,
+        mut replacements,
+        arrangement,
+        details,
+        hltb,
+    } = s;
     let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let mut main_parts = [
         (Section::Screenshots, screenshots),
         (Section::Media, media),
-        (Section::Overview, Some(overview.into_any_element())),
+        (Section::Overview, Some(replacements.remove("game.overview").unwrap_or_else(|| overview.into_any_element()))),
         (Section::Timeline, timeline),
-        (Section::Related, related.map(IntoElement::into_any_element)),
+        (Section::Related, related.map(|d| replacements.remove("game.related").unwrap_or_else(|| d.into_any_element()))),
     ];
     let mut take = |section: Section| main_parts.iter_mut().find(|(s, _)| *s == section).and_then(|(_, el)| el.take());
-    let mut details = look.shown(Section::Details).then(|| details.into_any_element());
-    let mut hltb = hltb.filter(|_| look.shown(Section::Hltb)).map(IntoElement::into_any_element);
+    let mut details =
+        look.shown(Section::Details).then(|| replacements.remove("game.details").unwrap_or_else(|| details.into_any_element()));
+    let mut hltb =
+        hltb.filter(|_| look.shown(Section::Hltb)).map(|d| replacements.remove("game.hltb").unwrap_or_else(|| d.into_any_element()));
     let mut achievements = achievements.filter(|_| look.shown(Section::Achievements));
     let mut dlc = dlc.filter(|_| look.shown(Section::Dlc));
     let mut links = links.filter(|_| look.shown(Section::Links));

@@ -32,7 +32,7 @@ use crate::ui::controls::{action_button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{meta_text, new_input};
 use logic::*;
-pub(crate) use logic::{clean_title, default_wine, install_folder, suggested_prefix};
+pub(crate) use logic::{clean_title, init_wine, install_folder, suggested_prefix};
 use picker::{ImagePicker, Slot};
 
 const STORE_NOTE: &str = "add-game-stores";

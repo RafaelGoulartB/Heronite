@@ -8,7 +8,7 @@ use crate::icons::Icon;
 use crate::theme;
 
 impl CollectionView {
-    pub(super) fn open_add_game(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<AddGameDialog>> {
+    pub(super) fn native_add_game(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<AddGameDialog>> {
         self.open_add_game_mode(Mode::Add, window, cx)
     }
 
@@ -35,7 +35,7 @@ impl CollectionView {
             self.navigate(crate::pages::Page::Settings, window, cx);
             return;
         }
-        if let Some(view) = self.open_add_game(window, cx) {
+        if let Some(view) = self.native_add_game(window, cx) {
             view.update(cx, |d, cx| d.prefill_from_path(first, window, cx));
         }
     }
@@ -55,7 +55,7 @@ impl CollectionView {
         Some(view)
     }
 
-    pub(super) fn open_scan_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<ScanFolderDialog>> {
+    pub(super) fn native_scan_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<ScanFolderDialog>> {
         self.open_menu = None;
         self.context_menu = None;
         let ctx = self.dialog_ctx()?;
@@ -70,7 +70,7 @@ impl CollectionView {
     pub(super) fn scan_folder_debug_dialog(&mut self, which: &str, window: &mut Window, cx: &mut Context<Self>) {
         let rest = which.strip_prefix("scan-folder").unwrap_or("").trim_start_matches(':');
         let (folder, states) = rest.split_once('#').unwrap_or((rest, ""));
-        if let Some(view) = self.open_scan_folder(window, cx) {
+        if let Some(view) = self.native_scan_folder(window, cx) {
             if !folder.is_empty() {
                 view.update(cx, |d, cx| d.debug_state(folder, states, window, cx));
             }
@@ -83,7 +83,7 @@ impl CollectionView {
     pub(super) fn add_game_debug_dialog(&mut self, which: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let (kind, rest) = which.split_once(':').unwrap_or((which, ""));
         let (view, state) = match kind {
-            "add-game" => (self.open_add_game(window, cx), rest),
+            "add-game" => (self.native_add_game(window, cx), rest),
             "edit-game" => {
                 let (app, state) = rest.split_once(':').unwrap_or((rest, ""));
                 let key = format!("sideload_{app}");

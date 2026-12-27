@@ -11,7 +11,7 @@ use crate::ui::controls::{button, card, checkbox, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 
 pub struct DetailRowsDialog {
-    rows: Vec<(&'static str, SharedString)>,
+    rows: Vec<(SharedString, SharedString)>,
     hidden: BTreeSet<String>,
     on_change: Rc<dyn Fn(BTreeSet<String>, &mut App)>,
 }
@@ -20,14 +20,14 @@ impl EventEmitter<DialogEvent> for DetailRowsDialog {}
 
 impl DetailRowsDialog {
     pub fn new(
-        rows: Vec<(&'static str, SharedString)>,
+        rows: Vec<(SharedString, SharedString)>,
         hidden: BTreeSet<String>,
         on_change: Rc<dyn Fn(BTreeSet<String>, &mut App)>,
     ) -> Self {
         Self { rows, hidden, on_change }
     }
 
-    fn toggle(&mut self, key: &'static str, cx: &mut Context<Self>) {
+    fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.hidden.remove(key) {
             self.hidden.insert(key.to_owned());
         }
@@ -40,10 +40,10 @@ impl Render for DetailRowsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut rows: Vec<AnyElement> = Vec::new();
         for (key, label) in &self.rows {
-            let key = *key;
+            let key = key.clone();
             rows.push(
-                checkbox(SharedString::from(format!("detail-row-{key}")), !self.hidden.contains(key), label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(key, cx)))
+                checkbox(SharedString::from(format!("detail-row-{key}")), !self.hidden.contains(key.as_ref()), label.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(&key, cx)))
                     .into_any_element(),
             );
         }

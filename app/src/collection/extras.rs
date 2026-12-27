@@ -113,7 +113,7 @@ impl CollectionView {
         };
         let done = match which {
             "list" => {
-                let max = f32::from(self.list_state.max_offset_for_scrollbar().y);
+                let max = f32::from(self.list_scroll_max());
                 if max > 0. {
                     self.list_state.set_offset_from_scrollbar(point(px(0.), px(-fraction * max)));
                 }

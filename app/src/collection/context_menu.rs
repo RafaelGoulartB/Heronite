@@ -75,7 +75,7 @@ fn menu_place(action: &GameAction) -> (usize, u8) {
         A::Primary | A::BackToGame | A::PlayWith(_) | A::User(_) | A::PlayOwn | A::OpenClient | A::EditActions | A::InstallWay(_) => (0, 0),
         A::SteamPlay | A::PlayCopy(_) => (0, 1),
         A::SteamInstall => (0, 2),
-        A::Epic(E::Update) => (0, 3),
+        A::Epic(E::Update) | A::RecompUpdate => (0, 3),
         A::Epic(E::ShowInDownloads) => (0, 4),
         A::Epic(E::Import) => (0, 5),
         A::PlayAsPc => (0, 6),

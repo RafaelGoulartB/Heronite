@@ -167,5 +167,6 @@ pub fn layout(t: LayoutTarget) -> &'static str {
         LayoutTarget::Focus => tr!("Focus view"),
         LayoutTarget::Card => tr!("Game cards"),
         LayoutTarget::Drawer => tr!("Game details"),
+        LayoutTarget::Page => tr!("Pages"),
     }
 }

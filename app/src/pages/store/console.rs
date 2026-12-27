@@ -73,6 +73,21 @@ impl<K: StoreKind> StorePage<K> {
             }
             rows.push(Row::action("logout", tr!("Log out\u{2026}")).icon(Icon::Logout).danger());
         } else if store == Store::Itch {
+            if heronite_itch::user::oauth_available() {
+                rows.push(
+                    Row::action(
+                        "login-window",
+                        if state.logging_in {
+                            tr!("Logging in\u{2026}").to_string()
+                        } else {
+                            tr!("Log in with {store}", store = store.name())
+                        },
+                    )
+                    .desc(self.itch_browser_hint(cx))
+                    .icon(Icon::AccountCircle)
+                    .enabled(!state.logging_in),
+                );
+            }
             rows.push(Row::action("browser", tr!("Open itch.io's API keys page")).icon(Icon::OpenInNew));
             rows.push(
                 Row::action("code", tr!("Enter the API key"))

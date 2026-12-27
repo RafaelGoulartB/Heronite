@@ -28,6 +28,8 @@ pub struct Message {
     pub quick_launch: bool,
     /// An address for a general extension (`heronite://ext/...`).
     pub ext_uri: Option<ExtUri>,
+    /// itch.io's short-lived OAuth callback code and anti-CSRF state.
+    pub itch_oauth: Option<heronite_itch::user::OAuthCallback>,
     /// The second invocation's `XDG_ACTIVATION_TOKEN` (Wayland), which lets the quick launcher it opens take the focus (GNOME refuses it a window opened without one).
     pub activation_token: Option<String>,
     /// `--no-gui` on the second invocation.
@@ -73,6 +75,9 @@ impl Message {
         if let Some(uri) = &self.ext_uri {
             line["extUri"] = json!({ "id": uri.ext_id, "path": uri.path, "query": uri.query });
         }
+        if let Some(callback) = &self.itch_oauth {
+            line["itchOAuth"] = json!({ "code": callback.code, "state": callback.state, "error": callback.error });
+        }
         if let Some(token) = &self.activation_token {
             line["activationToken"] = token.as_str().into();
         }
@@ -117,6 +122,13 @@ impl Message {
                 _ => None,
             }
         });
+        let itch_oauth = v.get("itchOAuth").and_then(|o| {
+            heronite_itch::user::OAuthCallback::from_parts(
+                o.get("state").and_then(Value::as_str),
+                o.get("code").and_then(Value::as_str),
+                o.get("error").and_then(Value::as_str),
+            )
+        });
         Some(Message {
             launch: request("launch"),
             open_client,
@@ -125,6 +137,7 @@ impl Message {
             screenshot: flag("screenshot"),
             quick_launch: flag("quickLaunch"),
             ext_uri,
+            itch_oauth,
             activation_token: v.get("activationToken").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
             no_gui: flag("noGui"),
             console: flag("console"),
@@ -349,6 +362,11 @@ mod tests {
                 ext_id: "backloggd".into(),
                 path: "auth/callback".into(),
                 query: [("code".to_owned(), "a b&c=d".to_owned())].into(),
+            }),
+            itch_oauth: Some(heronite_itch::user::OAuthCallback {
+                code: Some("auth-code".into()),
+                state: Some("csrf-state".into()),
+                error: None,
             }),
             activation_token: Some("gnome-shell/Heronite/1234-0-host_TIME5678".into()),
             no_gui: true,

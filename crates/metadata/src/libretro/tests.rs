@@ -8,11 +8,13 @@ fn the_platforms_with_and_without_a_folder() {
         without,
         [
             "nintendo_switch",
+            "nintendo_switch2",
             "sony_playstation3",
             "sony_playstation4",
             "sony_psvita",
             "microsoft_xbox360",
             "arcade",
+            "android",
             "pc_dos",
             "pc_windows",
             "pc"

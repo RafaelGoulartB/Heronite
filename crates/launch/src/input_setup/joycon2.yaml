@@ -1,0 +1,39 @@
+# Managed by Heronite. Reconnect controllers after changing this rule.
+version: 1
+kind: CompositeDevice
+name: "Joy-Con 2 (L + R)"
+matches: []
+maximum_sources: 2
+options:
+  auto_manage: true
+source_devices:
+  - group: gamepad
+    unique: true
+    udev:
+      subsystem: input
+      sys_name: "event*"
+      properties:
+        - name: ID_INPUT_JOYSTICK
+          value: "1"
+      attributes:
+        - name: id/vendor
+          value: "057e"
+        - name: id/product
+          value: "2067"
+    capability_map_id: swap_west_north
+  - group: gamepad
+    unique: true
+    udev:
+      subsystem: input
+      sys_name: "event*"
+      properties:
+        - name: ID_INPUT_JOYSTICK
+          value: "1"
+      attributes:
+        - name: id/vendor
+          value: "057e"
+        - name: id/product
+          value: "2066"
+    capability_map_id: swap_west_north
+target_devices:
+  - xb360

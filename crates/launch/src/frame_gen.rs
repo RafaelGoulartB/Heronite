@@ -50,7 +50,7 @@ pub(crate) struct Applied {
     /// `mako-launch`: goes in the wrapper list after the sandbox and before umu (see
     /// [`crate::env::build_wrappers_in`]).
     pub wrapper: Option<String>,
-    /// MAKO or its launcher settings are not there yet: the launch puts them in place first
+    /// MAKO or Heronite's files next to it are not there yet: the launch puts them in place first
     /// ([`crate::plan::PrepSpec::mako`]).
     pub prepare: bool,
     pub notes: Vec<String>,
@@ -83,8 +83,9 @@ fn apply_mako(env: &mut Env, s: &GameSettings, ctx: &PlanContext, probe: &dyn Pr
     if missing {
         notes.push(tr!("MAKO frame generation is not installed yet; it will be downloaded").to_string());
     }
-    let config = text(mako::launcher_config(&ctx.paths, s.mako.hdr));
-    Applied { wrapper: Some(launcher), prepare: missing || !probe.exists(&config), notes }
+    let own = [mako::launcher_config(&ctx.paths, s.mako.hdr), mako::live::launcher_in(&mako::dir(&ctx.paths))];
+    let prepare = missing || own.into_iter().any(|f| !probe.exists(&text(f)));
+    Applied { wrapper: Some(launcher), prepare, notes }
 }
 
 #[cfg(test)]
@@ -105,7 +106,8 @@ mod tests {
         let both = settings(json!({"heroniteMako": true, "heroniteLsfg": true, "heroniteMakoHdr": true}));
         let launcher = mako::launcher(&ctx.paths).to_string_lossy().into_owned();
         let conf = mako::launcher_config(&ctx.paths, true).to_string_lossy().into_owned();
-        let probe = FakeProbe::new("/home/u").with_path(&launcher).with_path(&conf);
+        let own = mako::live::launcher_in(&mako::dir(&ctx.paths)).to_string_lossy().into_owned();
+        let probe = FakeProbe::new("/home/u").with_path(&launcher).with_path(&conf).with_path(&own);
         let mut env = Env::new();
         let a = apply(&mut env, &both, &ctx, &probe).unwrap();
         assert_eq!(a, Applied { wrapper: Some(launcher.clone()), prepare: false, notes: vec![] });

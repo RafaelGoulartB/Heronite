@@ -227,6 +227,82 @@ fn a_parent_pick_grants_the_chosen_files_folder() {
 }
 
 #[test]
+fn each_new_library_workflow_requires_approval_even_for_an_existing_command() {
+    let base = "api = 1\nid = \"importer\"\nname = \"Import\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+        [[contributes.commands]]\nid = \"choose\"\nlabel = \"Choose files\"\n";
+    let plain = parse(base).unwrap();
+    let add = parse(&format!("{base}replaces = \"library.add\"\n")).unwrap();
+    let scan = parse(&format!("{base}replaces = \"library.scanFolder\"\n")).unwrap();
+    for (before, after, permission) in [(&plain, &add, "ui.action.library.add"), (&add, &scan, "ui.action.library.scanFolder")] {
+        let diff = PermissionDiff::between(before, after);
+        assert!(diff.needs_approval());
+        assert_eq!(diff.added.len(), 1);
+        assert_eq!(diff.added[0].key, permission);
+        assert!(!PermissionDiff::between(after, &plain).needs_approval());
+    }
+}
+
+#[test]
+fn replacement_panels_require_fresh_consent_for_each_panel_and_view() {
+    let text = "api = 1\nid = \"info\"\nname = \"Info\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+        [[contributes.widgets]]\nid = \"content\"\nsurface = \"details\"\ntargets = [\"focus\"]\n";
+    let ordinary = parse(text).unwrap();
+    let replacing = format!("{text}replaces = \"game.overview\"\n");
+    let overview = parse(&replacing).unwrap();
+    let both = edit(&replacing, "\"focus\"", "\"focus\", \"drawer\"");
+    let details = edit(&replacing, "game.overview", "game.details");
+    for (before, after, key) in [
+        (&ordinary, &overview, "ui.panel.focus.game.overview"),
+        (&overview, &both, "ui.panel.drawer.game.overview"),
+        (&overview, &details, "ui.panel.focus.game.details"),
+    ] {
+        let diff = PermissionDiff::between(before, after);
+        assert!(diff.needs_approval());
+        assert_eq!(diff.added.len(), 1);
+        assert_eq!(diff.added[0].key, key);
+    }
+    assert!(!PermissionDiff::between(&both, &overview).needs_approval());
+    assert!(!PermissionDiff::between(&overview, &ordinary).needs_approval());
+}
+
+#[test]
+fn an_existing_grid_permission_does_not_cover_the_desktop() {
+    let grid = "api = 1\nid = \"tools\"\nname = \"Tools\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[permissions.ui]\nlayout = true\n";
+    let old = parse(grid).unwrap();
+    let new = parse(&format!("{grid}desktop = true\n")).unwrap();
+    let diff = PermissionDiff::between(&old, &new);
+    assert!(diff.needs_approval());
+    assert_eq!(diff.added.len(), 1);
+    assert_eq!(diff.added[0].key, "ui.desktop");
+    assert!(!PermissionDiff::between(&new, &old).needs_approval());
+}
+
+#[test]
+fn a_new_desktop_bar_waits_for_approval_even_if_the_extension_had_a_widget() {
+    let manifest = |targets: &str| {
+        parse(&format!(
+            "api = 1\nid = \"tools\"\nname = \"Tools\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+             [[contributes.widgets]]\nid = \"tools\"\nsurface = \"tools\"\ntargets = [{targets}]\n"
+        ))
+        .unwrap()
+    };
+    let shell = manifest("\"shell\"");
+    let toolbar = manifest("\"toolbar\"");
+    let both = manifest("\"toolbar\", \"footer\"");
+    let contribution = summary(&both).into_iter().find(|i| i.key == "contributes.widgets").unwrap();
+    assert_eq!(contribution.title, "Shows 1 widget in the desktop toolbar and in the desktop footer");
+    for (old, new, expected) in [(&shell, &toolbar, "ui.widgets.toolbar"), (&toolbar, &both, "ui.widgets.footer")] {
+        let diff = PermissionDiff::between(old, new);
+        assert!(diff.needs_approval());
+        assert_eq!(diff.added.len(), 1);
+        assert_eq!(diff.added[0].key, expected);
+        assert_eq!(diff.added[0].level, RiskLevel::Low);
+        assert!(!PermissionDiff::between(new, old).needs_approval());
+    }
+    assert!(PermissionDiff::between(&both, &manifest("\"footer\", \"toolbar\"")).is_empty());
+}
+
+#[test]
 fn hidden_parts_are_one_low_line_and_a_new_one_waits_for_the_user() {
     let base = "api = 1\nid = \"viewer\"\nname = \"Viewer\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\n[[contributes.hide]]\ntarget = \"action.play\"\n";
     let both = format!("{base}\n[[contributes.hide]]\ntarget = \"nav.downloads\"\nwhen = \"data.viewer\"\n");

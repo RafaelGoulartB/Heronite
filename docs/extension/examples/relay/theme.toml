@@ -1,0 +1,62 @@
+id = "relay"
+name = "Relay"
+api = 2
+kind = "desktop"
+version = "1.0.0"
+author = "Heronite"
+license = "MIT"
+description = "A working desktop example with a responsive game page and an optional shortcut to the Shelves extension."
+base = "dark"
+schemes = ["dark", "light"]
+
+[palette.dark]
+page = "#101517"
+panel = "#192023"
+lift = "#263034"
+text = "#edf4f4"
+muted = "#a8b7ba"
+accent = "#a3e2cb"
+on_accent = "#0f2521"
+play = "#a3e2cb"
+play_text = "#0f2521"
+border = "#343f42"
+selection_ring = "#a3e2cb"
+
+[palette.light]
+page = "#f1f3f1"
+panel = "#ffffff"
+lift = "#e4ece8"
+text = "#132321"
+muted = "#465b56"
+accent = "#176756"
+on_accent = "#ffffff"
+play = "#176756"
+play_text = "#ffffff"
+border = "#c3d2cc"
+selection_ring = "#176756"
+
+[geometry]
+radius_scale = 0.8
+control_radius = 9
+
+[look]
+cover_corners = "soft"
+cover_label = "title"
+cover_stores = false
+cover_badges = false
+
+[start]
+view = "focus"
+list = "rows"
+
+[grid]
+gap = "loose"
+drawer = "bar"
+
+[translations.pt-BR]
+"Tools" = "Ferramentas"
+"Close" = "Fechar"
+
+[translations.es]
+"Tools" = "Herramientas"
+"Close" = "Cerrar"

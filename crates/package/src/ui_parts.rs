@@ -70,6 +70,7 @@ parts! {
     NavStats = "nav.stats", Navigation, "the Statistics page";
     NavWine = "nav.wine", Navigation, "the Wine Manager page";
     NavEmulators = "nav.emulators", Navigation, "the Emulators page";
+    NavRecomps = "nav.recomps", Navigation, "the Recomps page";
     NavStores = "nav.stores", Navigation, "the store pages";
     NavSoftware = "nav.software", Navigation, "the Software page";
     FilterButton = "view.filter_button", Screen, "the filter button";
@@ -189,6 +190,7 @@ routes! {
     Stats = "stats";
     Wine = "wine";
     Emulators = "emulators";
+    Recomps = "recomps";
     Software = "software";
     Epic = "epic";
     Gog = "gog";
@@ -218,6 +220,7 @@ impl Route {
             Route::Stats => "Statistics",
             Route::Wine => "Wine Manager",
             Route::Emulators => "Emulators",
+            Route::Recomps => "Recomps",
             Route::Software => "Software",
             Route::Epic => "Epic Games",
             Route::Gog => "GOG",
@@ -242,6 +245,7 @@ impl Route {
             Route::Stats => Some(UiPart::NavStats),
             Route::Wine => Some(UiPart::NavWine),
             Route::Emulators => Some(UiPart::NavEmulators),
+            Route::Recomps => Some(UiPart::NavRecomps),
             Route::Software => Some(UiPart::NavSoftware),
             Route::Epic
             | Route::Gog

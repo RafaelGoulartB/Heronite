@@ -1,0 +1,22 @@
+{
+  "Custom field": "Своё поле",
+  "Custom fields": "Свои поля",
+  "Custom fields…": "Свои поля…",
+  "Add a field…": "Добавить поле…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Добавьте свои поля, например движок игры или сколько вы за неё заплатили. Они появятся у каждой игры, а заполненные видны в подробностях.",
+  "Add your own fields to every game, like its engine or its price": "Добавьте свои поля ко всем играм, например движок или цену",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Поля, которые вы добавляете ко всем играм, например движок или цена покупки. Заполняются в настройках каждой игры.",
+  "Your own fields": "Ваши собственные поля",
+  "Manage…": "Управление…",
+  "No custom fields yet": "Своих полей пока нет",
+  "New field, like Game engine or Price paid": "Новое поле, например Движок или Цена покупки",
+  "Give the field a name.": "Дайте полю название.",
+  "There is already a field called “{name}”.": "Поле «{name}» уже есть.",
+  "Remove “{name}” and its value in {n} game?": "Удалить «{name}» и его значение (игр: {n})?",
+  "Remove “{name}” and its values in {n} games?": "Удалить «{name}» и его значения (игр: {n})?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Эти поля есть у каждой игры. Заполненные здесь видны в подробностях этой игры и работают как фильтры.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Эти поля есть у каждой игры. Заполняйте их в настройках игры, в разделе «Подробности»: они видны на её странице и работают как фильтры.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Назовите первое поле ниже. Оно появится у каждой игры: его можно заполнить или оставить пустым.",
+  "Field": "Поле",
+  "Type a value": "Введите значение"
+}

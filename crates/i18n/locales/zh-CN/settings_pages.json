@@ -630,6 +630,8 @@
   "Data from IGDB via LizardByte GameDB": "数据来自 IGDB，由 LizardByte GameDB 提供",
   "Top bar tabs": "顶栏标签",
   "The pages you pin in the ☰ menu, beside its button.": "你在 ☰ 菜单中固定的页面，显示在其按钮旁边。",
+  "Window buttons": "窗口按钮",
+  "Minimize, maximize and close, at the end of the top bar. Turn them off if your desktop draws its own title bar, or if you close windows with a shortcut.": "顶栏末端的最小化、最大化和关闭按钮。如果你的桌面会绘制自己的标题栏，或者你习惯用快捷键关闭窗口，可以将其关闭。",
   "Icon and name": "图标和名称",
   "Icons only": "仅图标",
   "Screenshots and replay": "截图和录屏",

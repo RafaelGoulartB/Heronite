@@ -244,6 +244,7 @@ fn single_instance(cli: &system::cli::Cli) -> SingleInstance {
         screenshot: cli.screenshot,
         quick_launch: cli.quick_launch,
         ext_uri: cli.ext_uri.clone(),
+        itch_oauth: cli.itch_oauth.clone(),
         // Read before GPUI starts, which takes it out of the environment.
         activation_token: cli.quick_launch.then(|| env::value("XDG_ACTIVATION_TOKEN")).flatten(),
         no_gui: cli.no_gui,

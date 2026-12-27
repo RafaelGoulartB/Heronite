@@ -35,6 +35,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
         &[
             "When a game starts and ends",
             "Minimize when a game starts",
+            "Close Heronite when a game starts",
             "Stay hidden when a shortcut starts a game",
             "Start Steam in the background",
             "Close Steam when the game ends",
@@ -45,6 +46,38 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Add desktop shortcuts automatically",
             "Add games to start menu automatically",
             "Add games to Steam automatically",
+        ],
+    ),
+    (
+        Section::Overlay,
+        Topic::Panel,
+        &[
+            "Turn on the overlay",
+            "Tabs of the panel",
+            "Frame generation",
+            "Opening it",
+            "Side of the screen",
+            "Open it without a game too",
+            "Status",
+            "Desktop",
+            "Controllers",
+        ],
+    ),
+    (
+        Section::Overlay,
+        Topic::Shortcuts,
+        &[
+            "Controller button",
+            "Keyboard",
+            "Open it with a keyboard shortcut",
+            "Keyboard shortcut",
+            "Shortcuts without opening it",
+            labels::BUTTON_HELD,
+            labels::VOLUME,
+            "Volume step",
+            labels::MOMENT,
+            labels::REPLAY,
+            "Good to know",
         ],
     ),
     (
@@ -66,6 +99,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Layout",
             "Quick toolbar controls",
             "Top bar tabs",
+            "Window buttons",
             "Open the Collection in",
             "Open with the last game selected",
             "Switch with the window's width",
@@ -155,6 +189,8 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Clear recent games",
             "Ratings",
             "Your rating",
+            "Custom fields",
+            "Your own fields",
             "Removed games",
             "Games removed from the Collection",
         ],
@@ -238,6 +274,14 @@ const INDEX: &[(Section, &[&str])] = &[
     (
         Section::Controls,
         &[
+            #[cfg(target_os = "linux")]
+            "Controller profiles",
+            #[cfg(target_os = "linux")]
+            "Install InputPlumber",
+            #[cfg(target_os = "linux")]
+            "Emulate as",
+            #[cfg(target_os = "linux")]
+            "Test buttons",
             "Buttons drawn as",
             "Confirm button",
             "Use the controller on the desktop",
@@ -252,29 +296,6 @@ const INDEX: &[(Section, &[&str])] = &[
             "Open the game page",
             "Search and filters",
             "Jump by letter",
-        ],
-    ),
-    (
-        Section::Overlay,
-        &[
-            "Turn on the overlay",
-            "Open it without a game too",
-            "Controller button",
-            "Keyboard",
-            "Open it with a keyboard shortcut",
-            "Keyboard shortcut",
-            "Shortcuts without opening it",
-            labels::BUTTON_HELD,
-            labels::VOLUME,
-            "Volume step",
-            labels::MOMENT,
-            labels::REPLAY,
-            "Position",
-            "Side of the screen",
-            "Status",
-            "Desktop",
-            "Controllers",
-            "Good to know",
         ],
     ),
     (
@@ -615,6 +636,7 @@ fn settings_of(section: Section) -> Vec<Setting> {
         .flat_map(|(_, labels)| labels.iter().copied())
         .filter(|label| *label != labels::REPLAY && *label != "Save the replay" || Section::Replay.available())
         .filter(|label| *label != "Controller button" || super::overlay::pad_choosable())
+        .filter(|label| *label != "Close Heronite when a game starts" || crate::system::settings::can_close_on_launch())
         .map(|label| Setting { label, tab: None })
         .collect();
     if section == Section::Metadata {
@@ -713,6 +735,11 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn finds_the_settings_inside_a_section() {
+        assert_eq!(labels("inputplumber", Section::Controls), ["Install InputPlumber"]);
+        assert_eq!(
+            labels("close heronite", Section::General).contains(&"Close Heronite when a game starts"),
+            crate::system::settings::can_close_on_launch()
+        );
         let language = search("language");
         assert_eq!(language[0].section, Section::General);
         assert_eq!(

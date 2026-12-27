@@ -115,7 +115,7 @@ impl CollectionView {
         self.reload_categories(cx);
     }
 
-    pub(super) fn open_manage_categories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn native_categories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::dialogs::manage_categories::{CategoryAction, Looks, ManageCategoriesDialog, SmartRow};
         let Some(ctx) = self.dialog_ctx() else { return };
         self.open_menu = None;
@@ -161,6 +161,12 @@ impl CollectionView {
 
     /// The library fields manager, on `field` (companies by default).
     pub(super) fn open_manage_fields(&mut self, field: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
+        if field.is_some() || !self.try_workflow(heronite_package::desktop_action::DesktopAction::Fields, window, cx) {
+            self.native_fields(field, window, cx);
+        }
+    }
+
+    pub(super) fn native_fields(&mut self, field: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ctx) = self.dialog_ctx() else { return };
         self.open_menu = None;
         self.context_menu = None;

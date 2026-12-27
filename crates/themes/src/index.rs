@@ -268,8 +268,17 @@ fn entry(v: &Value, i: usize) -> Result<ThemeIndexEntry, IndexError> {
     }
     let mut layouts = Vec::new();
     for l in e.array("layouts")? {
-        let target = l.as_str().and_then(LayoutTarget::parse).ok_or_else(|| e.err("layouts must name shell, focus, card or drawer"))?;
+        let target = l.as_str().and_then(LayoutTarget::parse).ok_or_else(|| e.err("layouts must name a supported layout"))?;
         if !layouts.contains(&target) {
+            layouts.push(target);
+        }
+    }
+    // A reader which predates page.xml rejects unknown names in layouts,
+    // dropping the entire list. Publishers keep that array compatible and
+    // put newer targets here. Future targets must not break the list either.
+    for value in e.array("extraLayouts")? {
+        let id = value.as_str().filter(|s| valid_id(s)).ok_or_else(|| e.err("extraLayouts must contain layout ids"))?;
+        if let Some(target) = LayoutTarget::parse(id).filter(|t| !layouts.contains(t)) {
             layouts.push(target);
         }
     }
@@ -392,9 +401,22 @@ mod tests {
     }
 
     #[test]
+    fn new_layouts_do_not_invalidate_the_rest_of_the_catalog() {
+        let mut v = sample();
+        v["themes"][0]["api"] = json!(API_VERSION);
+        v["themes"][0]["extraLayouts"] = json!(["page", "page", "future"]);
+        assert_eq!(parsed(&v).unwrap().entries[0].layouts, [LayoutTarget::Card, LayoutTarget::Focus, LayoutTarget::Page]);
+        v["themes"][0]["extraLayouts"] = json!([42]);
+        assert!(parsed(&v).is_err());
+    }
+
+    #[test]
     fn strict_where_it_matters() {
         let mut newer = sample();
-        newer["themes"][0]["api"] = json!(2);
+        assert!(parsed(&newer).unwrap().entries[0].supported(), "older themes still work");
+        newer["themes"][0]["api"] = json!(API_VERSION);
+        assert!(parsed(&newer).unwrap().entries[0].supported());
+        newer["themes"][0]["api"] = json!(API_VERSION + 1);
         assert!(!parsed(&newer).unwrap().entries[0].supported(), "listed, not installable");
         let cases: Vec<(fn(&mut Value), &str)> = vec![
             (|v| v["type"] = json!("metadata"), "of \"metadata\""),

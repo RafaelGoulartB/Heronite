@@ -141,6 +141,10 @@ impl GameRuntime {
         }
     }
 
+    pub fn game_is_playing(&self, app_name: &str) -> bool {
+        self.launcher.game_is_playing(app_name)
+    }
+
     /// Picks up the games a previous run of the app left running (see [`Launcher::adopt`]): they show as playing again and their sessions go on.
     pub fn adopt_leftovers(&self) -> usize {
         let mut lib: Option<Option<heronite_data::Library>> = None;

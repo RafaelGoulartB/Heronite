@@ -7,6 +7,7 @@ use heronite_i18n::{tr, trn};
 
 use super::hub;
 use super::window::{close_window_keep_alive, save_placement, show_window};
+use crate::system::settings::OnGameStart;
 
 /// What a quit would leave behind: the games the launcher is tracking (titles, sorted), whether post-game work (backups, cloud saves) is still running, and the game being installed from a script.
 struct Pending {
@@ -71,6 +72,36 @@ pub(super) fn allow_user_close(cx: &mut App) -> bool {
     // Never `show_window` from here: the window is being updated right now.
     ask_quit_confirm(cx, pending);
     false
+}
+
+/// Give short-lived launchers time to fail or hand off to the game. Leave the
+/// normal quit path in charge of checkpointing and shutting down the tray.
+pub(super) fn quit_on_launch(cx: &mut App, app_name: String, pid: u32) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(2500)).await;
+        while cx.update(|cx| {
+            let hub = hub(cx);
+            let mut s = hub.0.borrow_mut();
+            if s.quitting || s.running.get(&app_name) != Some(&Some(pid)) || s.settings().on_game_start != OnGameStart::Close {
+                return false;
+            }
+            let window = s.window.as_ref().and_then(|w| w.view.upgrade());
+            // Another launch may still be preparing, or a previous game uploading its saves.
+            if s.running.keys().any(|app| !s.runtime.game_is_playing(app))
+                || window.is_some_and(|v| v.read(cx).launch_screen_waiting(&app_name))
+                || crate::services::session::busy()
+                || crate::services::script_install::running_title(cx).is_some()
+            {
+                return true;
+            }
+            drop(s);
+            graceful_quit(cx);
+            false
+        }) {
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+        }
+    })
+    .detach();
 }
 
 /// A user's quit (tray menu, a window closed by other means).
@@ -200,6 +231,8 @@ pub(super) fn graceful_quit(cx: &mut App) {
     if let Some(t) = tray {
         t.shutdown();
     }
+    #[cfg(target_os = "linux")]
+    let controller_paths = heronite_data::AppPaths::for_data(&hub.0.borrow().data_paths);
     // Stops the current encode at once; the next start resumes the queue.
     crate::services::compression::shutdown(cx);
     // The replay recorder ends (it saves nothing).
@@ -237,6 +270,8 @@ pub(super) fn graceful_quit(cx: &mut App) {
             cx.background_spawn(async move { heronite_overlay::mangohud::restore_recorded(&record) }).await;
         }
         let saved = cx.background_spawn(async move { runtime.checkpoint_all() }).await;
+        #[cfg(target_os = "linux")]
+        cx.background_spawn(async move { heronite_input::shutdown(&controller_paths) }).await;
         if let Some(manager) = extensions {
             cx.background_spawn(async move { crate::services::extensions::shutdown_blocking(&manager) }).await;
         }

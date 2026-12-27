@@ -1,5 +1,6 @@
 mod achievements;
 mod data;
+mod frame_gen;
 mod media;
 mod mixer;
 mod notes;
@@ -10,6 +11,7 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::overlay_prefs::{OverlayPrefs, PanelTab};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use heronite_overlay::audio::AudioState;
@@ -36,14 +38,32 @@ pub enum Tab {
     Audio,
     Controller,
     Achievements,
+    FrameGen,
 }
 
-const TABS: [Tab; 5] = [Tab::Home, Tab::Shots, Tab::Notes, Tab::Audio, Tab::Controller];
-/// Without a game there is nothing to capture.
-const TABS_NO_GAME: [Tab; 3] = [Tab::Home, Tab::Audio, Tab::Controller];
+/// With more tabs than this only the one shown says its name: the others would be cut.
+const NAMED_TABS: usize = 5;
+
+impl From<PanelTab> for Tab {
+    fn from(tab: PanelTab) -> Self {
+        match tab {
+            PanelTab::Screenshots => Tab::Shots,
+            PanelTab::Notes => Tab::Notes,
+            PanelTab::Audio => Tab::Audio,
+            PanelTab::Controller => Tab::Controller,
+            PanelTab::Achievements => Tab::Achievements,
+            PanelTab::FrameGen => Tab::FrameGen,
+        }
+    }
+}
 
 impl Tab {
-    fn label(self) -> String {
+    /// Whether this system has it (Settings lists only those).
+    pub fn available(self) -> bool {
+        self != Tab::FrameGen || heronite_launch::mako::supported().is_ok()
+    }
+
+    pub fn label(self) -> String {
         match self {
             Tab::Home => tr!("Home").into(),
             Tab::Shots => tr!("Screenshots").into(),
@@ -51,10 +71,11 @@ impl Tab {
             Tab::Audio => tr!("Audio").into(),
             Tab::Controller => tr!("Controller").into(),
             Tab::Achievements => tr!("Achievements").into(),
+            Tab::FrameGen => tr!("Frame generation").into(),
         }
     }
 
-    fn icon(self) -> Icon {
+    pub fn icon(self) -> Icon {
         match self {
             Tab::Home => Icon::Home,
             Tab::Shots => Icon::Collections,
@@ -62,6 +83,7 @@ impl Tab {
             Tab::Audio => Icon::VolumeUp,
             Tab::Controller => Icon::SportsEsports,
             Tab::Achievements => Icon::Trophy,
+            Tab::FrameGen => Icon::Animation,
         }
     }
 }
@@ -83,6 +105,8 @@ pub struct OverlayPanel {
     game: Option<GameNow>,
     controllers: Vec<Controller>,
     scale: f32,
+    /// The tabs after Home the user chose, in order (see [`OverlayPanel::tabs`]).
+    chosen_tabs: Vec<Tab>,
     tab: usize,
     nav: ListNav,
     data: Data,
@@ -145,7 +169,7 @@ impl OverlayPanel {
     pub fn new(
         service: WeakEntity<OverlayService>,
         paths: DataPaths,
-        volume_step: u8,
+        prefs: &OverlayPrefs,
         game: Option<GameNow>,
         controllers: Vec<Controller>,
         keyboard: bool,
@@ -167,10 +191,11 @@ impl OverlayPanel {
         let mut this = Self {
             service,
             paths: paths.clone(),
-            volume_step: i64::from(volume_step),
+            volume_step: i64::from(prefs.volume_step),
             game,
             controllers,
             scale,
+            chosen_tabs: prefs.tabs.shown().map(Tab::from).filter(|t| t.available()).collect(),
             tab: 0,
             nav: ListNav::default(),
             data: Data::default(),
@@ -199,7 +224,12 @@ impl OverlayPanel {
         // The clock and the session time.
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(20)).await;
-            if this.update(cx, |_, cx| cx.notify()).is_err() {
+            let tick = this.update(cx, |this, cx| {
+                // The panel may have opened while the game was still starting.
+                this.load_frame_gen(cx);
+                cx.notify();
+            });
+            if tick.is_err() {
                 break;
             }
         })
@@ -212,28 +242,21 @@ impl OverlayPanel {
         self.load_batteries(cx);
     }
 
+    /// The tabs now: Home, then the chosen ones that have something to show.
     fn tabs(&self) -> Vec<Tab> {
-        let mut tabs = if self.game.is_some() { TABS.to_vec() } else { TABS_NO_GAME.to_vec() };
-        // Last, so the others keep their place when it shows up.
-        if self.achievements.is_some() {
-            tabs.push(Tab::Achievements);
-        }
-        tabs
+        let shows = |t: &Tab| match t {
+            Tab::Home | Tab::Audio | Tab::Controller => true,
+            // Without a game there is nothing to capture.
+            Tab::Shots | Tab::Notes => self.game.is_some(),
+            Tab::Achievements => self.achievements.is_some(),
+            // Only in a game that runs with MAKO.
+            Tab::FrameGen => self.data.frame_gen.is_some(),
+        };
+        std::iter::once(Tab::Home).chain(self.chosen_tabs.iter().copied().filter(shows)).collect()
     }
 
     fn tab(&self) -> Tab {
         self.tabs().get(self.tab).copied().unwrap_or(Tab::Home)
-    }
-
-    /// Shows `tab` (a row of Home leads to it).
-    fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        if let Some(i) = self.tabs().iter().position(|t| *t == tab) {
-            self.tab = i;
-            self.nav.reset();
-            self.grid = None;
-            self.error = None;
-            self.tab_shown(cx);
-        }
     }
 
     fn tab_shown(&mut self, cx: &mut Context<Self>) {
@@ -417,7 +440,9 @@ impl OverlayPanel {
                 hint(Btn::Bumpers, tr!("Tabs")),
             ];
         }
-        vec![hint(Btn::A, tr!("Select")), hint(Btn::B, tr!("Close")), hint(Btn::Bumpers, tr!("Tabs"))]
+        // A tab that only says something has nothing to choose.
+        let select = (!rows.is_empty()).then(|| hint(Btn::A, tr!("Select")));
+        select.into_iter().chain([hint(Btn::B, tr!("Close")), hint(Btn::Bumpers, tr!("Tabs"))]).collect()
     }
 
     fn render_header(&self) -> Div {
@@ -469,29 +494,33 @@ impl OverlayPanel {
     }
 
     fn render_tabs(&self) -> Div {
+        let tabs = self.tabs();
+        let named = tabs.len() <= NAMED_TABS;
         div()
             .flex()
             .items_center()
-            .gap(u(6.))
+            .gap(u(if named { 6. } else { 4. }))
             .mx(u(16.))
             .pt(u(16.))
             .child(self.glyph(Btn::LB).on_pads([Pad::LB]))
-            .children(self.tabs().iter().enumerate().map(|(i, t)| {
+            .children(tabs.iter().enumerate().map(|(i, t)| {
                 let on = i == self.tab;
                 let color: Hsla = if on { theme::text_primary().into() } else { theme::text_muted().into() };
-                div()
+                let tab = div()
                     .on_pads(pointer::along(self.tab, i, Pad::LB, Pad::RB))
-                    .flex_1()
                     .min_w_0()
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .gap(u(4.))
-                    .py(u(8.))
+                    .justify_center()
                     .rounded(u(10.))
                     .when(on, |d| d.bg(theme::white_a(0.1)))
-                    .child(icon(t.icon(), u(20.), color))
-                    .child(div().text_size(u(12.)).text_color(color).truncate().child(t.label()))
+                    .child(div().flex_none().child(icon(t.icon(), u(20.), color)));
+                let label = |size: f32| div().min_w_0().text_size(u(size)).text_color(color).truncate().child(t.label());
+                if named {
+                    return tab.flex_1().flex_col().gap(u(4.)).py(u(8.)).child(label(12.));
+                }
+                // The one shown takes what its name needs, the others share the rest.
+                tab.h(u(44.)).map(|d| if on { d.flex_none().max_w(u(170.)).px(u(12.)).gap(u(8.)).child(label(13.)) } else { d.flex_1() })
             }))
             .child(self.glyph(Btn::RB).on_pads([Pad::RB]))
     }
@@ -684,7 +713,11 @@ impl OverlayPanel {
             _ if self.tab() == Tab::Achievements => self.render_achievements(list_active, window, cx).flex_1().min_h_0().into_any_element(),
             _ => self.nav.render_entered(("overlay-rows", self.tab), &rows, list_active, to_rows.as_deref()).flex_none().into_any_element(),
         };
-        let mut body = div().flex().flex_col().flex_1().min_h_0().overflow_hidden().px(u(12.)).pt(u(10.)).pb(u(6.)).gap(u(8.)).child(list);
+        let mut body = div().flex().flex_col().flex_1().min_h_0().overflow_hidden().px(u(12.)).pt(u(10.)).pb(u(6.)).gap(u(8.));
+        if self.tab() == Tab::FrameGen {
+            body = body.children(self.render_frame_gen_note());
+        }
+        body = body.child(list);
         if let Some(e) = &self.error {
             body = body.child(div().px(u(22.)).text_size(u(13.)).text_color(theme::danger_text()).child(e.clone()));
         }
@@ -693,7 +726,7 @@ impl OverlayPanel {
             Tab::Home if !self.apps_playing() && self.media_player().is_none() => body.child(self.render_recent()),
             Tab::Home => body,
             Tab::Shots => body.child(self.render_grid()),
-            Tab::Notes | Tab::Audio | Tab::Controller | Tab::Achievements => body,
+            Tab::Notes | Tab::Audio | Tab::Controller | Tab::Achievements | Tab::FrameGen => body,
         }
     }
 }

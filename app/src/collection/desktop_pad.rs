@@ -79,10 +79,20 @@ fn key_of(pad: Pad) -> Option<&'static str> {
 
 /// The pages LB and RB go through, in the ☰ menu's order.
 fn nav_pages(stores: Page) -> Vec<Page> {
-    [Page::Collection, stores, Page::Downloads, Page::Statistics, Page::Emulators, Page::WineManager, Page::Software, Page::Settings]
-        .into_iter()
-        .filter(|p| p.available() && !crate::ui::hidden_parts::page_hidden(*p))
-        .collect()
+    [
+        Page::Collection,
+        stores,
+        Page::Downloads,
+        Page::Statistics,
+        Page::Emulators,
+        Page::Recomps,
+        Page::WineManager,
+        Page::Software,
+        Page::Settings,
+    ]
+    .into_iter()
+    .filter(|p| p.available() && !crate::ui::hidden_parts::page_hidden(*p))
+    .collect()
 }
 
 /// The page `dir` steps from `current` to (no wrap), if any.

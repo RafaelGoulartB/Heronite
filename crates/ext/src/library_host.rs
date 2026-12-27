@@ -765,6 +765,15 @@ pub trait LibraryHost: Send + Sync {
     fn fetch_metadata(&self, key: &str) -> Result<(), String>;
     fn notify(&self, ext_id: &str, req: NotificationRequest) -> Result<(), String>;
     fn navigate(&self, route: &str) -> Result<(), String>;
+    fn desktop_view(&self) -> Result<Option<crate::desktop::DesktopView>, String> {
+        Ok(None)
+    }
+    fn set_view(&self, _ext_id: &str, _patch: crate::desktop::ViewPatch) -> Result<(), String> {
+        Err("desktop not available".into())
+    }
+    fn run_action(&self, _ext_id: &str, _action: heronite_package::desktop_action::DesktopAction) -> Result<(), String> {
+        Err("desktop not available".into())
+    }
     fn set_grid_policy(&self, ext_id: &str, patch: GridPolicyPatch) -> Result<(), String>;
     fn start_web_login(&self, ext_id: &str, req: WebLoginRequest) -> Result<(), String>;
 

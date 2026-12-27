@@ -208,10 +208,10 @@ impl CollectionView {
         items.iter().map(width).sum::<f32>() + ITEM_GAP * items.len().saturating_sub(1) as f32
     }
 
-    /// The tabs are centred in the bar and the icons leave no room between
-    /// them for the activity pill, which goes under the bar then.
+    /// Below the design width, the activity pill can overlap centred tabs
+    /// even without status icons. In either case put it below the bar.
     pub(super) fn top_bar_crowded(&self) -> bool {
-        self.tabs_centred() && self.console_status_width() > CROWDED
+        self.tabs_centred() && (kit::vw() < 1280. || self.console_status_width() > CROWDED)
     }
 }
 

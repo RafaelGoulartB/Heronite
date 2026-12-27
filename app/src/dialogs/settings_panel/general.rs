@@ -9,7 +9,7 @@ use super::parts::{captioned, heading, help, rows, Rows};
 use super::{Section, SettingsPanel, Target};
 use crate::icons::Icon;
 use crate::system::screens;
-use crate::system::settings::KEY_RESTORE_AFTER_GAME;
+use crate::system::settings::{can_close_on_launch, KEY_CLOSE_ON_LAUNCH, KEY_MINIMIZE_ON_LAUNCH, KEY_RESTORE_AFTER_GAME};
 use crate::theme;
 use crate::ui::controls::{button_sm, row, with_sub_rows, ButtonKind};
 use crate::ui::fields::choose_path;
@@ -308,8 +308,8 @@ impl SettingsPanel {
     }
 
     fn game_rows(&self, cx: &mut Context<Self>) -> Rows {
-        let parent = self.toggle_row("minimize", "minimizeOnLaunch", false, tr!("Minimize when a game starts"), None, false, cx);
-        let sub = self.flag("minimizeOnLaunch", false).then(|| {
+        let parent = self.toggle_row("minimize", KEY_MINIMIZE_ON_LAUNCH, false, tr!("Minimize when a game starts"), None, false, cx);
+        let sub = self.flag(KEY_MINIMIZE_ON_LAUNCH, false).then(|| {
             self.toggle_row(
                 "restore-after-game",
                 KEY_RESTORE_AFTER_GAME,
@@ -343,8 +343,19 @@ impl SettingsPanel {
             false,
             cx,
         );
-        let list = rows()
-            .child(with_sub_rows(parent, sub.into_iter().collect()))
+        let mut list = rows().child(with_sub_rows(parent, sub.into_iter().collect()));
+        if can_close_on_launch() {
+            list = list.child(self.toggle_row(
+                "close-on-launch",
+                KEY_CLOSE_ON_LAUNCH,
+                false,
+                tr!("Close Heronite when a game starts"),
+                Some(tr!("While closed, Heronite can't track play time, run in-game features or back up and sync saves.")),
+                false,
+                cx,
+            ));
+        }
+        let list = list
             .child(self.toggle_row(
                 "hide-on-protocol",
                 "hideWindowOnProtocolLaunch",

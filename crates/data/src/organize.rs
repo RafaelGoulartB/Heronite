@@ -8,6 +8,7 @@ use crate::categories::Categories;
 use crate::collection::{group_by_status, FacetKind, Game, SortMode};
 use crate::library::CollectionGame;
 use crate::models::CompletionStatus;
+use crate::protondb::{ProtonDbRatings, ProtonDbTier};
 use crate::ratings;
 use crate::text::{facet_key, locale_cmp, parse_calendar_date};
 
@@ -37,10 +38,11 @@ pub enum GroupBy {
     Activity,
     /// The user's own rating, in the sections of the scale it is given in.
     Rating,
+    ProtonDb,
 }
 
 impl GroupBy {
-    pub const ALL: [GroupBy; 16] = [
+    pub const ALL: [GroupBy; 17] = [
         GroupBy::None,
         GroupBy::Status,
         GroupBy::Category,
@@ -54,6 +56,7 @@ impl GroupBy {
         GroupBy::GameMode,
         GroupBy::Year,
         GroupBy::Rating,
+        GroupBy::ProtonDb,
         GroupBy::Activity,
         GroupBy::Playtime,
         GroupBy::InstallSize,
@@ -77,6 +80,7 @@ impl GroupBy {
             Self::Installed => "installed",
             Self::Activity => "activity",
             Self::Rating => "rating",
+            Self::ProtonDb => "protonDb",
         }
     }
 
@@ -90,7 +94,7 @@ impl GroupBy {
     }
 }
 
-/// Values of the games kept by the app outside the library, by game key.
+/// Values kept outside the library, keyed by game unless noted.
 #[derive(Debug, Clone, Default)]
 pub struct GameExtras {
     pub added: HashMap<String, String>,
@@ -100,6 +104,8 @@ pub struct GameExtras {
     pub systems: HashMap<String, String>,
     pub system_ids: HashMap<String, String>,
     pub emulators: HashMap<String, String>,
+    /// Compatibility ratings by Steam app id.
+    pub protondb: ProtonDbRatings,
 }
 
 /// Everything sorting and grouping read besides the games themselves.
@@ -123,6 +129,13 @@ impl Organize<'_> {
 
     pub fn rating(&self, g: &CollectionGame) -> Option<u8> {
         self.ratings?.get(&g.key).copied().filter(|r| *r > 0)
+    }
+
+    pub fn protondb(&self, g: &CollectionGame) -> Option<ProtonDbTier> {
+        let emulated = self.system_id(g).is_some()
+            || g.launch_kind.as_deref() == Some("emulator")
+            || self.extras.is_some_and(|e| e.systems.contains_key(&g.key));
+        self.extras?.protondb.for_game(g, emulated)
     }
 
     /// The local emulated system's id, for consumers that need a stable
@@ -250,6 +263,7 @@ pub fn sort_value(g: &CollectionGame, sort: SortMode, o: &Organize) -> Option<So
             g.release_date().and_then(release_ymd).map(|(y, m, d)| Num(i64::from(y) * 10_000 + i64::from(m) * 100 + i64::from(d)))
         }
         SortMode::Rating => o.rating(g).map(|r| Num(i64::from(r))),
+        SortMode::ProtonDb => o.protondb(g).map(|t| Num(t.sort_rank())),
         SortMode::CriticScore => g.critic_score().filter(|s| *s > 0.).map(|s| Num((s * 100.).round() as i64)),
         SortMode::RecentActivity => last_activity(g, o).map(|t| Num(t.and_utc().timestamp())),
     }
@@ -342,7 +356,7 @@ pub struct GameGroup {
     /// Status id for status groups; `<field>:<value>` for the others.
     pub id: String,
     pub name: String,
-    /// Status colour (`None` for the other fields and "Other").
+    /// Colour of a status or ProtonDB tier.
     pub color: Option<&'static str>,
     pub games: Vec<Game>,
 }
@@ -412,6 +426,7 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
         }
         GroupBy::Installed if g.installed => vec![("yes".into(), tr!("Installed").into())],
         GroupBy::Installed => vec![("no".into(), tr!("Not installed").into())],
+        GroupBy::ProtonDb => o.protondb(g).map(|t| vec![(t.as_str().into(), t.label().into())]).unwrap_or_default(),
         GroupBy::Rating => o.rating(g).map(|r| vec![ratings::scale().section(r)]).unwrap_or_default(),
     }
 }
@@ -428,6 +443,7 @@ fn empty_label(by: GroupBy) -> &'static str {
         GroupBy::Year => tr!("Unknown year"),
         GroupBy::Activity => tr!("No activity"),
         GroupBy::Rating => tr!("Not rated"),
+        GroupBy::ProtonDb => tr!("No ProtonDB rating"),
         _ => tr!("Other"),
     }
 }
@@ -469,18 +485,26 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
             GroupBy::Playtime => playtime_ranges().iter().map(|r| r.0).collect(),
             GroupBy::InstallSize => size_ranges().iter().map(|r| r.0).chain(["unknown", "none"]).collect(),
             GroupBy::Installed => vec!["yes", "no"],
+            GroupBy::ProtonDb => return ProtonDbTier::ALL.iter().position(|t| t.as_str() == key).unwrap_or(usize::MAX),
             _ => Vec::new(),
         };
         ids.iter().position(|id| *id == key).unwrap_or(usize::MAX)
     };
     sections.sort_by(|a, b| match by {
         GroupBy::Year | GroupBy::Activity | GroupBy::Rating => b.0.cmp(&a.0),
-        GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed => rank(&a.0).cmp(&rank(&b.0)),
+        GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed | GroupBy::ProtonDb => rank(&a.0).cmp(&rank(&b.0)),
         _ => locale_cmp(&a.1, &b.1).then_with(|| a.0.cmp(&b.0)),
     });
     let field = by.as_str();
-    let mut out: Vec<GameGroup> =
-        sections.into_iter().map(|(key, name, games)| GameGroup { id: format!("{field}:{key}"), name, color: None, games }).collect();
+    let mut out: Vec<GameGroup> = sections
+        .into_iter()
+        .map(|(key, name, games)| GameGroup {
+            id: format!("{field}:{key}"),
+            name,
+            color: if by == GroupBy::ProtonDb { ProtonDbTier::parse(&key).map(ProtonDbTier::color_hex) } else { None },
+            games,
+        })
+        .collect();
     if !without.is_empty() {
         out.push(GameGroup { id: format!("{field}:"), name: empty_label(by).into(), color: None, games: without });
     }
@@ -558,6 +582,37 @@ impl Keyed {
 mod tests {
     use super::*;
     use crate::library::tests_support::game;
+
+    #[test]
+    fn protondb_sections_use_tier_order_and_colors_then_unrated_games() {
+        let tiers = ProtonDbTier::ALL;
+        let mut games = vec![game("rom", "ROM", |s| s.steam_launch = Some("1".into())), game("unknown", "Unknown", |_| {})];
+        let mut by_app = HashMap::new();
+        for (id, tier) in (1..).zip(tiers.into_iter().rev()) {
+            by_app.insert(id, tier);
+            games.push(game(tier.as_str(), tier.label(), |s| s.steam_launch = Some(id.to_string())));
+        }
+        let extras = GameExtras {
+            systems: [(games[0].key.clone(), "Super Nintendo".into())].into(),
+            protondb: ProtonDbRatings::from_map(by_app),
+            ..Default::default()
+        };
+        let o = Organize { extras: Some(&extras), ..Default::default() };
+        let groups = group_games(&games, GroupBy::ProtonDb, &o);
+        assert_eq!(groups.len(), tiers.len() + 1);
+        for (group, tier) in groups.iter().zip(tiers) {
+            assert_eq!(group.id, format!("protonDb:{}", tier.as_str()));
+            assert_eq!(group.name, tier.label());
+            assert_eq!(group.color, Some(tier.color_hex()));
+            assert_eq!(group.games.len(), 1);
+            assert_eq!(group.games[0].app_name, tier.as_str());
+        }
+        let unrated = groups.last().unwrap();
+        assert_eq!(unrated.id, "protonDb:");
+        assert_eq!(unrated.name, "No ProtonDB rating");
+        assert_eq!(unrated.color, None);
+        assert_eq!(unrated.games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["ROM", "Unknown"]);
+    }
 
     #[test]
     fn sort_names_drop_articles_and_read_numbers() {

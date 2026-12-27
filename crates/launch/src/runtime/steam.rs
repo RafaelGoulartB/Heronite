@@ -58,6 +58,9 @@ pub(super) fn run_steam(
         Ok(m) => m,
         Err(notice) => return fail(shared, log, req, notice),
     };
+    #[cfg(target_os = "linux")]
+    let _profile =
+        heronite_input::Game::start(heronite_data::AppPaths::for_data(&shared.paths), format!("{}_{}", req.runner, req.app_name));
     log.info(&format!("Opening {uri}"));
     shared.send(LaunchEvent::Preparing {
         app_name: req.app_name.clone(),
@@ -127,7 +130,7 @@ pub(super) fn run_steam(
             control.pid.store(pid, Ordering::SeqCst);
             // Only now do we know the game is really running: the session
             // clock starts here, not when Steam was asked to open it.
-            let started_at = control.set_playing();
+            let started_at = control.set_playing(false);
             let _ = record::mark_started(&shared.paths, &req.app_name, started_at);
             super::adopt::remember(
                 shared,
@@ -176,6 +179,7 @@ pub(super) fn run_steam(
             fail(shared, log, req, notice)
         }
         SteamWaitOutcome::Finished | SteamWaitOutcome::Unseen | SteamWaitOutcome::Aborted => {
+            control.finishing.store(true, Ordering::SeqCst);
             log.info("Steam game finished");
             let finished = outcome != SteamWaitOutcome::Aborted;
             if let Some(c) = companions.as_mut() {

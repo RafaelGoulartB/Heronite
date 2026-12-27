@@ -97,7 +97,7 @@ impl Render for PinPreview {
                 .items_center()
                 .justify_center()
                 .size(px(SEG_H))
-                .rounded_full()
+                .map(theme::control_corners)
                 .bg(theme::solid_pill())
                 .child(icon(self.icon, px(ICON_ONLY), theme::on_solid_pill())),
         )
@@ -487,8 +487,15 @@ impl CollectionView {
         if n == 0 {
             return None;
         }
-        let mut track =
-            div().id("nav-tabs").flex().flex_none().items_center().gap(px(SEG_GAP)).p(px(TRACK_PAD)).rounded_full().bg(theme::ink_a(0.06));
+        let mut track = div()
+            .id("nav-tabs")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(SEG_GAP))
+            .p(px(TRACK_PAD))
+            .map(theme::control_corners)
+            .bg(theme::ink_a(0.06));
         let movable = tabs[..n].iter().filter(|tab| tab.pin.is_some()).count() > 1;
         let mut current_shown = false;
         // An extension's page in the place of one of Heronite's marks that one's tab.
@@ -506,7 +513,7 @@ impl CollectionView {
                 .items_center()
                 .w(px(*w))
                 .h(px(SEG_H))
-                .rounded_full()
+                .map(theme::control_corners)
                 .when(current, |d| d.bg(theme::solid_pill()))
                 .when(!current, |d| d.cursor_pointer().hover(|s| s.bg(theme::ink_a(0.08))))
                 .when(open && !current, |d| d.bg(theme::ink_a(0.08)))
@@ -625,6 +632,10 @@ impl CollectionView {
         let controls = controls.map(|c| {
             div().relative().flex().flex_none().child(watch(self.nav_tab_room.controls.clone(), cx.entity_id())).child(c).into_any_element()
         });
+        if controls.is_none() {
+            // Nothing is left to measure: the last width would stay reserved.
+            self.nav_tab_room.controls.set(0.);
+        }
         let bar = match self.nav_tab_room.bar.get() {
             0. => f32::from(crate::ui::content_size(window).width),
             w => w,

@@ -1,3 +1,6 @@
+mod components;
+pub mod controls;
+pub use controls::{Button, ButtonAction, Meter, TextFont, Values};
 pub mod expr;
 pub mod ext_data;
 pub mod parser;
@@ -6,8 +9,8 @@ use std::collections::BTreeSet;
 
 pub use expr::{Align, CmpOp, ColorExpr, ColorVar, ColorVars, Dim, EvalCtx, Justify, Paint, RadiusExpr, ShadowLevel, WhenExpr, WhenVar};
 pub use ext_data::{
-    inject_ext_widgets, is_valid_ext_ident, is_valid_ext_widget_id, parse_ext_widget_id, resolve_ext_templates, ExtThemeData,
-    ExtWidgetPlacement,
+    inject_ext_widgets, is_valid_ext_ident, is_valid_ext_widget_id, parse_ext_widget_id, resolve_ext_templates, resolve_template,
+    ExtThemeData, ExtWidgetPlacement,
 };
 pub use parser::parse_layout;
 
@@ -25,10 +28,11 @@ pub enum LayoutTarget {
     Focus,
     Card,
     Drawer,
+    Page,
 }
 
 impl LayoutTarget {
-    pub const ALL: [LayoutTarget; 4] = [LayoutTarget::Shell, LayoutTarget::Focus, LayoutTarget::Card, LayoutTarget::Drawer];
+    pub const ALL: [LayoutTarget; 5] = [Self::Shell, Self::Focus, Self::Card, Self::Drawer, Self::Page];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -36,6 +40,7 @@ impl LayoutTarget {
             Self::Focus => "focus",
             Self::Card => "card",
             Self::Drawer => "drawer",
+            Self::Page => "page",
         }
     }
 
@@ -60,6 +65,7 @@ impl LayoutTarget {
             Self::Focus => FOCUS_WIDGETS,
             Self::Card => CARD_WIDGETS,
             Self::Drawer => DRAWER_WIDGETS,
+            Self::Page => &["page.content"],
         }
     }
 
@@ -84,6 +90,8 @@ pub const SHELL_WIDGETS: &[&str] = &[
     "library.body",
     "ext.header_actions",
     "ext.region.header_actions",
+    "ext.region.toolbar",
+    "ext.region.footer",
 ];
 
 pub const FOCUS_WIDGETS: &[&str] = &[
@@ -93,6 +101,8 @@ pub const FOCUS_WIDGETS: &[&str] = &[
     "game.meta_line",
     "game.cover",
     "game.play_button",
+    "game.install_health",
+    "game.play_stats",
     "game.action_buttons",
     "game.status_picker",
     "game.rating",
@@ -131,6 +141,8 @@ pub const CARD_WIDGETS: &[&str] = &[
 pub const DRAWER_WIDGETS: &[&str] = &[
     "drawer.head",
     "game.play_button",
+    "game.install_health",
+    "game.play_stats",
     "game.action_buttons",
     "game.status_picker",
     "game.left_off",
@@ -146,6 +158,8 @@ pub const DRAWER_WIDGETS: &[&str] = &[
     "game.achievements",
     "game.timeline",
     "game.related",
+    "game.media",
+    "game.links",
     "ext.region.drawer_panels",
     "ext.region.drawer_tabs",
 ];
@@ -232,6 +246,8 @@ pub struct NodeStyle {
     pub opacity: Option<f32>,
     pub clip: Option<bool>,
     pub shadow: Option<ShadowLevel>,
+    /// Optional font size on the game title widget.
+    pub title_size: Option<f32>,
 }
 
 /// Four sides: top, right, bottom, left.
@@ -244,6 +260,10 @@ pub struct Edges {
 }
 
 impl NodeStyle {
+    fn uses_percentages(&self) -> bool {
+        [self.width, self.height, self.min_w, self.max_w, self.min_h, self.max_h].into_iter().any(|d| matches!(d, Some(Dim::Fraction(_))))
+    }
+
     /// The padding of each side: `pt` over `py` over `padding`, and so on.
     pub fn padding_edges(&self) -> Edges {
         let all = self.padding.unwrap_or(0.);
@@ -288,20 +308,77 @@ pub struct TabNode {
 /// An element of a layout.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LayoutNode {
-    Row { style: NodeStyle, children: Vec<LayoutNode> },
-    Col { style: NodeStyle, children: Vec<LayoutNode> },
-    Stack { style: NodeStyle, children: Vec<LayoutNode> },
-    Scroll { style: NodeStyle, children: Vec<LayoutNode> },
-    Split { style: NodeStyle, first: Box<LayoutNode>, second: Box<LayoutNode> },
-    Tabs { style: NodeStyle, default_tab: String, tabs: Vec<TabNode> },
-    Glass { style: NodeStyle, children: Vec<LayoutNode> },
-    Panel { style: NodeStyle, children: Vec<LayoutNode> },
-    Spacer { flex: f32 },
-    Divider { style: NodeStyle },
-    Widget { id: String, style: NodeStyle },
-    Image { source: ImageSourceSpec, fit: ImageFit, style: NodeStyle },
-    Text { value: String, size: Option<f32>, bold: bool, color: Option<ColorExpr>, style: NodeStyle },
-    When { expr: WhenExpr, children: Vec<LayoutNode> },
+    Row {
+        style: NodeStyle,
+        children: Vec<LayoutNode>,
+    },
+    Col {
+        style: NodeStyle,
+        children: Vec<LayoutNode>,
+    },
+    Stack {
+        style: NodeStyle,
+        children: Vec<LayoutNode>,
+    },
+    Scroll {
+        style: NodeStyle,
+        children: Vec<LayoutNode>,
+    },
+    Split {
+        style: NodeStyle,
+        first: Box<LayoutNode>,
+        second: Box<LayoutNode>,
+    },
+    Tabs {
+        style: NodeStyle,
+        default_tab: String,
+        tabs: Vec<TabNode>,
+    },
+    Glass {
+        style: NodeStyle,
+        children: Vec<LayoutNode>,
+    },
+    Panel {
+        style: NodeStyle,
+        children: Vec<LayoutNode>,
+    },
+    Spacer {
+        flex: f32,
+    },
+    Divider {
+        style: NodeStyle,
+    },
+    Widget {
+        id: String,
+        style: NodeStyle,
+    },
+    Image {
+        source: ImageSourceSpec,
+        fit: ImageFit,
+        style: NodeStyle,
+    },
+    Button {
+        button: Box<Button>,
+        style: NodeStyle,
+    },
+    Meter {
+        meter: Meter,
+        style: NodeStyle,
+    },
+    Text {
+        value: String,
+        template: bool,
+        font: TextFont,
+        lines: Option<usize>,
+        size: Option<f32>,
+        bold: bool,
+        color: Option<ColorExpr>,
+        style: NodeStyle,
+    },
+    When {
+        expr: WhenExpr,
+        children: Vec<LayoutNode>,
+    },
 }
 
 impl LayoutNode {
@@ -321,6 +398,8 @@ impl LayoutNode {
             Self::Widget { .. } => "widget",
             Self::Image { .. } => "image",
             Self::Text { .. } => "text",
+            Self::Button { .. } => "button",
+            Self::Meter { .. } => "meter",
             Self::When { .. } => "when",
         }
     }
@@ -338,6 +417,8 @@ impl LayoutNode {
             | Self::Divider { style }
             | Self::Widget { style, .. }
             | Self::Image { style, .. }
+            | Self::Meter { style, .. }
+            | Self::Button { style, .. }
             | Self::Text { style, .. } => Some(style),
             Self::Spacer { .. } | Self::When { .. } => None,
         }
@@ -368,7 +449,13 @@ impl LayoutNode {
                     }
                 }
             }
-            Self::Spacer { .. } | Self::Divider { .. } | Self::Widget { .. } | Self::Image { .. } | Self::Text { .. } => {}
+            Self::Spacer { .. }
+            | Self::Divider { .. }
+            | Self::Widget { .. }
+            | Self::Image { .. }
+            | Self::Button { .. }
+            | Self::Meter { .. }
+            | Self::Text { .. } => {}
         }
     }
 
@@ -426,6 +513,14 @@ impl LayoutNode {
             |st: &NodeStyle| st.bg.as_ref().is_some_and(ColorExpr::reads_ext) || st.border_color.as_ref().is_some_and(ColorExpr::reads_ext);
         match self {
             Self::When { expr, .. } => expr.reads_ext(),
+            Self::Meter { meter, style } => {
+                meter.field.starts_with("ext.") || meter.color.as_ref().is_some_and(ColorExpr::reads_ext) || style_reads(style)
+            }
+            Self::Button { button, style } => {
+                button.color.as_ref().is_some_and(ColorExpr::reads_ext)
+                    || button.hover.as_ref().is_some_and(ColorExpr::reads_ext)
+                    || style_reads(style)
+            }
             Self::Text { value, color, style, .. } => {
                 value.contains("{ext.") || color.as_ref().is_some_and(ColorExpr::reads_ext) || style_reads(style)
             }
@@ -468,6 +563,43 @@ pub struct LayoutTree {
 }
 
 impl LayoutTree {
+    /// Features that an API 1 reader cannot parse. Check every branch, even
+    /// if the current game or window would never take it.
+    pub(crate) fn needs_api_2(&self) -> bool {
+        let mut needs = self.target == LayoutTarget::Page;
+        self.root.visit(&mut |node| {
+            needs |= node.style().is_some_and(NodeStyle::uses_percentages);
+            match node {
+                LayoutNode::Tabs { tabs, .. } => needs |= tabs.iter().any(|t| t.style.uses_percentages()),
+                LayoutNode::Button { .. } | LayoutNode::Meter { .. } => needs = true,
+                LayoutNode::Text { template, font, lines, .. } => needs |= *template || *font != TextFont::Ui || lines.is_some(),
+                LayoutNode::When { expr, .. } => {
+                    expr.visit_vars(&mut |v| {
+                        needs |= matches!(v, WhenVar::WindowHeight | WhenVar::PanelWidth | WhenVar::GameHasCover | WhenVar::Field(_))
+                    });
+                }
+                LayoutNode::Widget { id, style } => {
+                    needs |= style.title_size.is_some()
+                        || matches!(id.as_str(), "game.play_stats" | "game.install_health" | "ext.region.toolbar" | "ext.region.footer")
+                        || self.target == LayoutTarget::Drawer && matches!(id.as_str(), "game.media" | "game.links");
+                }
+                _ => {}
+            }
+        });
+        needs
+    }
+
+    /// Keep themes that only place native widgets off the binding path.
+    pub fn uses_values(&self) -> bool {
+        let mut uses = false;
+        self.root.visit(&mut |node| match node {
+            LayoutNode::When { expr, .. } => expr.visit_vars(&mut |var| uses |= matches!(var, WhenVar::Field(_))),
+            LayoutNode::Text { template: true, .. } | LayoutNode::Meter { .. } => uses = true,
+            _ => {}
+        });
+        uses
+    }
+
     /// Every widget it places, in any branch.
     pub fn widgets(&self) -> BTreeSet<&str> {
         let mut out = BTreeSet::new();
@@ -508,8 +640,8 @@ impl LayoutTree {
     }
 
     /// Bitmask of per-game boolean flags (`game.selected`, `game.installed`,
-    /// `game.playing`, `game.favourite`) read by any `<when>` in this layout.
-    /// Zero means the evaluated tree is identical for every game card.
+    /// `game.playing`, `game.favourite`, `game.has_cover`) read by any
+    /// `<when>` in this layout.
     pub fn card_flag_mask(&self) -> u8 {
         let mut mask = 0u8;
         self.root.visit(&mut |node| {
@@ -556,6 +688,17 @@ impl LayoutTree {
     pub fn has_widget(&self, id: &str) -> bool {
         let mut found = false;
         self.root.visit(&mut |node| found |= matches!(node, LayoutNode::Widget { id: placed, .. } if placed == id));
+        found
+    }
+
+    /// Whether any condition in this layout reads `var`.
+    pub fn reads_var(&self, var: &WhenVar) -> bool {
+        let mut found = false;
+        self.root.visit(&mut |node| {
+            if let LayoutNode::When { expr, .. } = node {
+                expr.visit_vars(&mut |v| found |= v == var);
+            }
+        });
         found
     }
 

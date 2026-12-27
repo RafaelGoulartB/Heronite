@@ -1,0 +1,17 @@
+<col flex="1">
+  <!-- Other pages keep their own frame and scroll position. -->
+  <when expr="page.route == 'downloads' || page.route == 'stats'">
+    <row bg="$panel" px="18" py="10" gap="12" align="center">
+      <button action="nav.collection" icon="arrow-left"/>
+      <text template="{library.count}" color="$muted"/>
+      <spacer/>
+      <when expr="page.route == 'downloads'">
+        <button action="nav.stats" icon="activity"/>
+      </when>
+      <when expr="page.route == 'stats'">
+        <button action="nav.downloads" icon="download"/>
+      </when>
+    </row>
+    <widget id="page.content" flex="1"/>
+  </when>
+</col>

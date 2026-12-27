@@ -81,6 +81,35 @@ pub fn compress_highlights(buf: &mut [u8], knee: f32, cap: f32) {
     }
 }
 
+/// Make a logo legible against a background opposite in tone to the ink.
+/// On a dark surface most artwork already reads well. Only lift dark marks
+/// when they dominate the logo, so black shadows and outlines stay intact.
+pub fn ink_logo(buf: &mut [u8], ink: (u8, u8, u8)) {
+    if (299 * ink.0 as u32 + 587 * ink.1 as u32 + 114 * ink.2 as u32) < 128_000 {
+        return ink_light_parts(buf, ink);
+    }
+    let dark = |p: &[u8; 4]| {
+        let hi = p[0].max(p[1]).max(p[2]);
+        let lo = p[0].min(p[1]).min(p[2]);
+        hi < 96 && hi - lo < 32
+    };
+    let (mut black, mut total) = (0u64, 0u64);
+    for p in buf.as_chunks::<4>().0 {
+        total += u64::from(p[3]);
+        if dark(p) {
+            black += u64::from(p[3]);
+        }
+    }
+    if total == 0 || black * 5 < total * 4 {
+        return;
+    }
+    for p in buf.as_chunks_mut::<4>().0 {
+        if p[3] > 0 && dark(p) {
+            (p[0], p[1], p[2]) = ink;
+        }
+    }
+}
+
 /// Turns the light, nearly colourless parts of straight-alpha RGBA pixels (the
 /// white of a logo) to `ink`, softly, so they read on a light surface; dark
 /// and coloured parts stay. A logo with almost no light part (under 15 %: a
@@ -265,6 +294,20 @@ pub fn gaussian_blur(buf: &mut Vec<u8>, w: usize, h: usize, sigma: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ink_lifts_dark_wordmarks_but_not_the_outlines_of_coloured_logos() {
+        let ink = (243, 248, 255);
+        let mut mark = [12, 12, 13, 255, 24, 24, 24, 76, 200, 20, 30, 72, 0, 0, 0, 0];
+        ink_logo(&mut mark, ink);
+        assert_eq!(mark, [243, 248, 255, 255, 243, 248, 255, 76, 200, 20, 30, 72, 0, 0, 0, 0]);
+        let original = [5, 5, 5, 255, 249, 192, 31, 255, 231, 225, 211, 170];
+        let mut logo = original;
+        ink_logo(&mut logo, ink);
+        assert_eq!(logo, original);
+        ink_logo(&mut logo, (23, 32, 41));
+        assert_eq!(logo, [5, 5, 5, 255, 249, 192, 31, 255, 23, 32, 41, 170]);
+    }
 
     #[test]
     fn blur_impulse_response_is_gaussian() {

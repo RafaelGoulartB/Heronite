@@ -163,6 +163,12 @@ enum Trailing {
     Live(String),
     /// Something that needs the user.
     Attention(String),
+    /// Only the hovered Add-ons row spells out the total. The resting
+    /// row and its flyout pair a count with the same update glyph.
+    AddonUpdates {
+        count: usize,
+        summary: bool,
+    },
 }
 
 impl Trailing {
@@ -184,10 +190,18 @@ impl Trailing {
         }
     }
 
+    fn addon_updates(count: usize, quiet: Trailing) -> Self {
+        if count == 0 {
+            quiet
+        } else {
+            Self::AddonUpdates { count, summary: false }
+        }
+    }
+
     /// Whether it stays on a row pointed at, beside the row's button; the
     /// others give it their place.
     fn stays(&self) -> bool {
-        matches!(self, Trailing::Live(_) | Trailing::Attention(_))
+        matches!(self, Trailing::Live(_) | Trailing::Attention(_) | Trailing::AddonUpdates { .. })
     }
 
     fn element(self) -> Option<AnyElement> {
@@ -199,6 +213,27 @@ impl Trailing {
             Trailing::Quiet(t) => text(t, theme::text_muted().into()),
             Trailing::Live(t) => text(t, theme::readable(theme::accent())),
             Trailing::Attention(t) => text(t, theme::readable(theme::warning())),
+            Trailing::AddonUpdates { count: n, summary } => {
+                let label = if summary { trn!(n, "{n} update", "{n} updates") } else { n.to_string() };
+                let ink = theme::readable(theme::accent());
+                Some(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap(px(4.))
+                        .px(px(7.))
+                        .h(px(21.))
+                        .rounded_full()
+                        .bg(theme::accent_tint())
+                        .text_color(ink)
+                        .font_weight(theme::W_BOLD)
+                        .text_size(px(12.))
+                        .child(icon(Icon::Update, px(14.), ink))
+                        .child(div().min_w_0().truncate().child(label))
+                        .into_any_element(),
+                )
+            }
             Trailing::Key(k) => Some(crate::ui::controls::kbd(k).into_any_element()),
             Trailing::Logos(logos) => {
                 let more = logos.len().saturating_sub(LOGOS);
@@ -450,7 +485,7 @@ impl CollectionView {
             // The games: those here, where more come from, what is coming, and what was played.
             self.nav_page_rows(&[Page::Collection, stores, Page::Downloads, Page::Statistics], cx),
             // What runs them, and the programs beside them.
-            self.nav_page_rows(&[Page::Emulators, Page::WineManager, Page::Software], cx),
+            self.nav_page_rows(&[Page::Emulators, Page::Recomps, Page::WineManager, Page::Software], cx),
         ];
         let mut added = self.nav_page_rows(&ext_pages, cx);
         added.extend(self.nav_ext_rows("side", ext.sidebar, cx));
@@ -522,6 +557,10 @@ impl CollectionView {
             Page::Collection => Trailing::count(self.lib.as_ref().map_or(0, |l| l.games.len())),
             Page::Statistics => facts.month.clone().map_or(Trailing::None, Trailing::Quiet),
             Page::Emulators => Trailing::count(facts.emulators.unwrap_or_default()),
+            Page::Recomps => crate::services::recomps::started(cx).map_or(Trailing::None, |s| {
+                let s = s.read(cx);
+                Trailing::updates(s.update_count(), Trailing::count(s.installed().len()))
+            }),
             Page::WineManager => {
                 let (installed, updates) = facts.wine.unwrap_or_default();
                 Trailing::updates(updates, Trailing::count(installed))
@@ -658,12 +697,24 @@ impl CollectionView {
         let themes = themes.read(cx);
         let theme_updates = themes.snapshot().updates.len();
         let theme = themes.active_resolved().map_or_else(|| "Heronite".to_string(), |t| t.name.clone());
-        let trailing = Trailing::updates(ext_updates + theme_updates, Trailing::None);
-
+        let console_updates = crate::services::addon_updates::console_catalog(cx).read(cx).updates;
+        let source_updates = crate::dialogs::metadata_update::hub::hub(cx).read(cx).extensions.snapshot.updates.len();
+        let count = ext_updates + theme_updates + console_updates + source_updates;
         let open = self.nav_flyout_open(NavFlyout::Addons);
+        // A flyout can stay open after the pointer has left its row. Also
+        // expand the label during the short delay before the flyout opens.
+        let hovered =
+            (open && self.nav_flyout_parts & NAV_FLYOUT_ROW != 0) || matches!(self.nav_flyout_pending, Some((NavFlyout::Addons, _)));
+        let trailing = if count == 0 { Trailing::None } else { Trailing::AddonUpdates { count, summary: hovered } };
+
         let look = if open { Look::Open } else { Look::Plain };
         let row = nav_row("nav-addons", Icon::Extension, tr!("Add-ons"), look, row_end(trailing, None, true))
-            .on_hover(cx.listener(|this, h: &bool, _, cx| this.nav_flyout_hover(NavFlyout::Addons, NAV_FLYOUT_ROW, *h, cx)))
+            .on_hover(cx.listener(move |this, h: &bool, _, cx| {
+                this.nav_flyout_hover(NavFlyout::Addons, NAV_FLYOUT_ROW, *h, cx);
+                if count > 0 {
+                    cx.notify();
+                }
+            }))
             .on_click(cx.listener(|this, _, _, cx| this.open_nav_flyout(NavFlyout::Addons, NAV_FLYOUT_ROW, cx)));
         let fly = open.then(|| {
             let item = |id: &'static str, ic: Icon, title: &str, trailing: Trailing| {
@@ -672,7 +723,7 @@ impl CollectionView {
             let extensions = match off {
                 // Off for this run (safe mode, a start that failed).
                 true => Trailing::Quiet(tr!("Off").into()),
-                false => Trailing::updates(ext_updates, Trailing::count(active)),
+                false => Trailing::addon_updates(ext_updates, Trailing::count(active)),
             };
             self.nav_flyout_panel("nav-addons-flyout", NavFlyout::Addons, cx)
                 .child(item("nav-extensions", Icon::Extension, tr!("Extensions"), extensions).on_click(cx.listener(
@@ -681,24 +732,32 @@ impl CollectionView {
                         this.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx);
                     },
                 )))
-                .child(item("nav-themes", Icon::Palette, tr!("Themes"), Trailing::updates(theme_updates, Trailing::Quiet(theme))).on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.close_nav_menu(cx);
-                        this.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx);
-                    }),
-                ))
-                .child(item("nav-console-themes", Icon::Tv, tr!("Console themes"), Trailing::None).on_click(cx.listener(
-                    |this, _, window, cx| {
-                        this.close_nav_menu(cx);
-                        this.open_settings_section(crate::pages::settings::Section::ConsoleMode, window, cx);
-                    },
-                )))
-                .child(item("nav-metadata-sources", Icon::TravelExplore, tr!("Metadata sources"), Trailing::None).on_click(cx.listener(
-                    |this, _, window, cx| {
+                .child(
+                    item("nav-themes", Icon::Palette, tr!("Themes"), Trailing::addon_updates(theme_updates, Trailing::Quiet(theme)))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_nav_menu(cx);
+                            this.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx);
+                        })),
+                )
+                .child(
+                    item("nav-console-themes", Icon::Tv, tr!("Console themes"), Trailing::addon_updates(console_updates, Trailing::None))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_nav_menu(cx);
+                            this.open_settings_section(crate::pages::settings::Section::ConsoleMode, window, cx);
+                        })),
+                )
+                .child(
+                    item(
+                        "nav-metadata-sources",
+                        Icon::TravelExplore,
+                        tr!("Metadata sources"),
+                        Trailing::addon_updates(source_updates, Trailing::None),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.close_nav_menu(cx);
                         this.open_sources(crate::dialogs::extensions::SourcesRequest::Gallery { pick: None }, window, cx);
-                    },
-                )))
+                    })),
+                )
         });
         Box::new(move |h| div().relative().flex_none().child(row.h(px(h))).children(fly.map(beside)).into_any_element())
     }

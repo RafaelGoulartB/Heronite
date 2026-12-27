@@ -90,7 +90,7 @@ pub(crate) fn parse_ext_path(s: &str) -> Option<(&str, &str)> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TemplateFmt {
+pub(super) enum TemplateFmt {
     Plain,
     Number,
     Hours,
@@ -120,6 +120,16 @@ pub fn resolve_ext_templates(template: &str, ext: Option<&ExtThemeData>) -> Stri
 }
 
 fn resolve_ext_templates_at(template: &str, ext: Option<&ExtThemeData>, now: DateTime<Utc>) -> String {
+    resolve_at(template, None, ext, now)
+}
+
+/// Resolves native and extension values in one pass. Data is plain text,
+/// never a second template, even when a game title contains braces.
+pub fn resolve_template(template: &str, values: Option<&super::Values>, ext: Option<&ExtThemeData>) -> String {
+    resolve_at(template, values, ext, Utc::now())
+}
+
+fn resolve_at(template: &str, values: Option<&super::Values>, ext: Option<&ExtThemeData>, now: DateTime<Utc>) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(open) = rest.find('{') {
@@ -134,6 +144,10 @@ fn resolve_ext_templates_at(template: &str, ext: Option<&ExtThemeData>, now: Dat
             if let Some(val) = lookup_placeholder(ext, ext_id, key) {
                 out.push_str(&format_value(&val, fmt, now));
             }
+        } else if let Some((values, (name, fmt))) = values.zip(split_format(inner)) {
+            if let Some(val) = values.get(name) {
+                out.push_str(&format_value(val, fmt, now));
+            }
         } else {
             out.push('{');
             out.push_str(inner);
@@ -145,11 +159,15 @@ fn resolve_ext_templates_at(template: &str, ext: Option<&ExtThemeData>, now: Dat
     out
 }
 
-fn parse_placeholder(inner: &str) -> Option<(&str, &str, TemplateFmt)> {
-    let (path, fmt) = match inner.split_once('|') {
+pub(super) fn split_format(inner: &str) -> Option<(&str, TemplateFmt)> {
+    Some(match inner.split_once('|') {
         Some((p, f)) => (p, TemplateFmt::parse(f)?),
         None => (inner, TemplateFmt::Plain),
-    };
+    })
+}
+
+fn parse_placeholder(inner: &str) -> Option<(&str, &str, TemplateFmt)> {
+    let (path, fmt) = split_format(inner)?;
     let (ext_id, key) = parse_ext_path(path)?;
     Some((ext_id, key, fmt))
 }
@@ -439,6 +457,8 @@ fn expand_regions_in_node(node: &mut LayoutNode, pending: &[&ExtWidgetPlacement]
         | LayoutNode::Divider { .. }
         | LayoutNode::Widget { .. }
         | LayoutNode::Image { .. }
+        | LayoutNode::Button { .. }
+        | LayoutNode::Meter { .. }
         | LayoutNode::Text { .. } => {}
     }
 }

@@ -230,8 +230,10 @@ impl CollectionView {
 
     fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Div {
         let pills = self.filter_by_kinds();
-        let kinds =
-            Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !pills.contains(k));
+        let kinds = Kind::ALL
+            .into_iter()
+            .filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !pills.contains(k))
+            .filter(|k| *k != Kind::ProtonDb || self.protondb_library_on());
         let mut list = div().flex().flex_col().gap(px(2.));
         for (i, kind) in kinds.enumerate() {
             list = list.child(
@@ -354,6 +356,15 @@ impl CollectionView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         close(this);
                         this.open_manage_fields(None, window, cx);
+                    })),
+            );
+            list = list.child(
+                list_item("vm-custom-fields", false)
+                    .child(icon(Icon::ListAlt, px(16.), theme::text_muted()))
+                    .child(tr!("Custom fields…"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        close(this);
+                        this.open_custom_fields(None, window, cx);
                     })),
             );
             let versions = self.lib.as_ref().map_or(0, |l| l.copies.versions.len());

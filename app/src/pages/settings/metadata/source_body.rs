@@ -1,11 +1,12 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::source_prefs::ids::GAMEDB;
+use heronite_data::source_prefs::ids::{GAMEDB, PROTONDB};
+use heronite_data::source_prefs::PROTONDB_LIBRARY_OPT;
 use heronite_i18n::tr;
 use heronite_metadata::sources::{OptionKind, OptionRow, OptionValue, SourceRow};
 
 use super::super::SettingsPage;
-use super::{download, extension, labels, set_option, test};
+use super::{download, extension, labels, protondb, set_option, test};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, toggle_row, ButtonKind};
@@ -56,6 +57,9 @@ pub(super) fn body(d: &SettingsPage, r: &SourceRow, indent: f32, cx: &mut Contex
         col = col.child(fields);
     }
     col = col.children(switches);
+    if id == PROTONDB && r.enabled && r.options.iter().any(|o| o.option.key == PROTONDB_LIBRARY_OPT && o.value.as_bool()) {
+        col = col.child(protondb::block(cx));
+    }
     if r.can_test {
         col = col.child(test_line(d, id, cx));
     }

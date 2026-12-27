@@ -1,6 +1,7 @@
 use gpui_kit::SharedString;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
 use heronite_data::collection::{contains_name, FacetOption, FacetOptions, FACET_KINDS};
+use heronite_data::custom_fields::CustomFields;
 use heronite_data::ui_state::UiState;
 use heronite_data::{FacetKind, GroupBy, InstallFilter, SortMode};
 use heronite_i18n::{tr, trn};
@@ -41,6 +42,8 @@ pub(crate) enum Act {
     ManageStatuses,
     /// The library fields manager (genres, companies...).
     ManageFields,
+    /// The user's own fields.
+    CustomFields,
     /// "Group ROM versions".
     MergeVersions,
     /// "Update metadata" (the selection's games, else the games on screen).
@@ -284,6 +287,7 @@ fn page_name_en(p: Page) -> &'static str {
         Page::Ubisoft => "ubisoft connect",
         Page::Rockstar => "rockstar games",
         Page::Emulators => "emulators",
+        Page::Recomps => "recomps",
         Page::Software => "software tools",
         Page::Statistics => "statistics",
         Page::Settings => "settings",
@@ -337,6 +341,12 @@ pub(super) fn static_entries() -> Vec<Entry> {
     v.push(page(Page::Ubisoft, ubisoft, "", "ubisoft connect uplay loja"));
     v.push(page(Page::Rockstar, rockstar, "", "rockstar social club gta red dead loja"));
     v.push(page(Page::Emulators, tr!("Emulators and ROM folders"), "Ctrl 5", "emulator rom retro console emulador emuladores"));
+    v.push(page(
+        Page::Recomps,
+        tr!("Console games rebuilt for the PC"),
+        "",
+        "recomp recompiled recompilation native port decomp n64 ship of harkinian recompilacao porte nativo recompilacion",
+    ));
     v.push(page(
         Page::Software,
         tr!("Programs you use beside your games"),
@@ -473,6 +483,14 @@ pub(super) fn static_entries() -> Vec<Entry> {
         "fields names duplicates merge rename genres companies developers publishers series themes features platforms clean campos nomes duplicados mesclar renomear generos empresas plataformas limpar",
     ));
     v.push(action(
+        Act::CustomFields,
+        "custom-fields",
+        tr!("Custom fields…"),
+        tr!("Add your own fields to every game, like its engine or its price"),
+        Icon::ListAlt,
+        "custom fields own engine price extra details campos personalizados proprios motor preco detalhes",
+    ));
+    v.push(action(
         Act::MergeVersions,
         "merge-versions",
         tr!("Group ROM versions…"),
@@ -536,6 +554,7 @@ fn facet_label(k: FacetKind) -> &'static str {
         FacetKind::Feature => tr!("Feature"),
         FacetKind::GameMode => tr!("Game mode"),
         FacetKind::Tag => tr!("Steam tag"),
+        FacetKind::Custom => tr!("Custom field"),
     }
 }
 
@@ -552,10 +571,18 @@ fn facet_keywords(k: FacetKind) -> &'static str {
         FacetKind::Feature => "feature mode recurso modo",
         FacetKind::GameMode => "game mode modes co-op coop multiplayer split screen modo jogo multijogador cooperativo",
         FacetKind::Tag => "steam tag tags user tags popular etiqueta etiquetas marcador marcadores schlagwort",
+        FacetKind::Custom => "custom field own campo personalizado proprio",
     }
 }
 
-pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Categories, smart: &[(String, String)]) -> Vec<Entry> {
+pub(super) fn view_entries(
+    ui: &UiState,
+    facets: &FacetOptions,
+    custom: &CustomFields,
+    categories: &Categories,
+    smart: &[(String, String)],
+    protondb_on: bool,
+) -> Vec<Entry> {
     let mut v = Vec::new();
     let cmd = |c: ViewCmd, id: String, title: &str, sub: &str, icon: Icon, kw: &str| {
         Entry::new(Kind::Action, Act::View(c), id, title, sub, icon, kw)
@@ -571,14 +598,22 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (SortMode::ReleaseDate, "release-date", tr!("Sort by release date")),
         (SortMode::Rating, "rating", tr!("Sort by your rating")),
         (SortMode::CriticScore, "critic-score", tr!("Sort by critic score")),
+        (SortMode::ProtonDb, "protondb", tr!("Sort by ProtonDB")),
     ] {
+        if mode == SortMode::ProtonDb && !protondb_on {
+            continue;
+        }
         let mut e = cmd(
             ViewCmd::Sort(mode),
             format!("view:sort:{id}"),
             title,
             tr!("Order of the Collection list"),
-            Icon::Tune,
-            "order view list sort ordenar visualizacao lista",
+            if mode == SortMode::ProtonDb { Icon::BrandProtonDb } else { Icon::Tune },
+            if mode == SortMode::ProtonDb {
+                "order view list sort ordenar visualizacao lista protondb linux compatibility compatibilidade"
+            } else {
+                "order view list sort ordenar visualizacao lista"
+            },
         );
         if ui.sort == mode {
             e.disable(tr!("Current order"));
@@ -710,19 +745,24 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::InstallSize, tr!("Group by install size")),
         (GroupBy::Installed, tr!("Group by installation")),
         (GroupBy::Rating, tr!("Group by your rating")),
+        (GroupBy::ProtonDb, tr!("Group by ProtonDB")),
         (GroupBy::None, tr!("Stop grouping")),
     ] {
+        if by == GroupBy::ProtonDb && !protondb_on {
+            continue;
+        }
         let mut e = cmd(
             ViewCmd::Group(by),
             format!("view:group:{}", by.as_str()),
             title,
             tr!("Collection list"),
-            if by == GroupBy::Status { Icon::Flag } else { super::super::data::group_icon(by).unwrap_or(Icon::Tune) },
+            super::super::view_menu::organize::group_menu_icon(by).unwrap_or(Icon::Tune),
             // "platform": the system grouping's old name, still its saved key.
             match by {
                 GroupBy::Platform => "view groups sections agrupar grupos secoes platform plataforma sistema",
                 GroupBy::Emulator => "view groups sections agrupar grupos secoes emulador",
                 GroupBy::Installed => "view groups sections agrupar grupos secoes installed not installed instalados instalacao",
+                GroupBy::ProtonDb => "view groups sections agrupar grupos secoes protondb linux compatibility compatibilidade",
                 _ => "view groups sections agrupar grupos secoes",
             },
         );
@@ -778,6 +818,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         && ui.smart_groups.is_empty()
         && ui.systems.is_empty()
         && ui.emulators.is_empty()
+        && ui.protondb.is_empty()
     {
         clear.disable(tr!("No filter is active"));
     }
@@ -786,10 +827,11 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         let label = facet_label(kind);
         for o in facets.get(kind) {
             let on = ui.facet_filters.contains(kind, &o.value);
+            let value = if kind == FacetKind::Custom { custom.filter_label(&o.value) } else { o.value.clone() };
             let title = if on {
-                tr!("Remove filter {kind}: {value}", kind = label, value = o.value)
+                tr!("Remove filter {kind}: {value}", kind = label, value)
             } else {
-                tr!("Filter {kind}: {value}", kind = label, value = o.value)
+                tr!("Filter {kind}: {value}", kind = label, value)
             };
             let sub = trn!(o.count, "{n} game", "{n} games");
             let id = format!("view:facet:{}:{}", kind.as_str(), o.value);
@@ -1125,6 +1167,23 @@ mod tests {
     }
 
     #[test]
+    fn protondb_commands_require_opt_in_and_its_filter_can_be_cleared() {
+        let mut ui = UiState::default();
+        ui.toggle_protondb("silver");
+        let entries = |on| view_entries(&ui, &FacetOptions::default(), &CustomFields::default(), &Categories::default(), &[], on);
+        let sort = Act::View(ViewCmd::Sort(SortMode::ProtonDb));
+        let group = Act::View(ViewCmd::Group(GroupBy::ProtonDb));
+        assert!(!entries(false).iter().any(|e| e.act == sort || e.act == group));
+        let enabled = entries(true);
+        for command in [sort, group] {
+            let entry = enabled.iter().find(|e| e.act == command).unwrap();
+            assert_eq!(entry.icon, Icon::BrandProtonDb);
+            assert!(entry.f_keywords.contains("compatibilidade"));
+        }
+        assert!(enabled.iter().find(|e| e.act == Act::View(ViewCmd::ClearFilters)).unwrap().disabled.is_none());
+    }
+
+    #[test]
     fn system_and_emulator_filters_are_commands() {
         let option = |value: &str, count| FacetOption { value: value.into(), count };
         let ui = UiState { systems: vec!["playstation".into()], ..Default::default() };
@@ -1135,7 +1194,7 @@ mod tests {
         assert_eq!(get("view:emulator:RetroArch").act, Act::View(ViewCmd::Emulator("RetroArch".into())));
         assert_eq!(get("view:emulator:RetroArch").subtitle.as_ref(), "3 games");
         assert!(v.iter().all(|e| e.search_only));
-        let clear = view_entries(&ui, &FacetOptions::default(), &Categories::default(), &[]);
+        let clear = view_entries(&ui, &FacetOptions::default(), &CustomFields::default(), &Categories::default(), &[], false);
         assert!(clear.iter().find(|e| e.id.as_ref() == "view:clear").unwrap().disabled.is_none(), "a system filters");
     }
 

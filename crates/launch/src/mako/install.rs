@@ -51,20 +51,30 @@ pub fn install_or_update(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Re
     let _one = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let release = latest(paths, net, false)?;
     if installed(paths).is_some_and(|i| i.tag == release.tag) {
-        write_launcher_configs(paths)?;
+        write_own_files(paths)?;
         return Ok(Updated::UpToDate(release.version));
     }
     install(paths, net, &release, cancel)?;
     Ok(Updated::Installed(release.version))
 }
 
-/// Before a launch: installs MAKO when it is missing (never updates it) and puts back the launcher
-/// settings files.
+/// Puts back the files Heronite adds to MAKO, when MAKO is installed (Steam starts games through one
+/// of them without asking Heronite).
+pub fn refresh(paths: &DataPaths) -> Result<(), String> {
+    if installed(paths).is_none() {
+        return Ok(());
+    }
+    let _one = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    write_own_files(paths)
+}
+
+/// Before a launch: installs MAKO when it is missing (never updates it) and puts back the files of
+/// Heronite's own.
 pub fn ensure(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
     supported().map_err(|u| u.reason().to_string())?;
     if installed(paths).is_some() {
         let _one = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        write_launcher_configs(paths)?;
+        write_own_files(paths)?;
         return Ok(launcher(paths));
     }
     if !net.is_online() {
@@ -121,7 +131,7 @@ fn install(paths: &DataPaths, net: &dyn Net, release: &Release, cancel: Cancel) 
     }
     let record = Installed { version: release.version.clone(), tag: release.tag.clone(), sha256: sha };
     heronite_data::json_store::write(&root.join("installed.json"), &record).map_err(|e| format!("{e:#}"))?;
-    write_launcher_configs(paths)?;
+    write_own_files(paths)?;
     remove_other_releases(&releases, &release.tag);
     log::info!("MAKO {} installed", release.version);
     Ok(())
@@ -159,7 +169,7 @@ fn switch_current(_root: &Path, _tag: &str) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "MAKO runs on Linux only"))
 }
 
-fn write_launcher_configs(paths: &DataPaths) -> Result<(), String> {
+fn write_own_files(paths: &DataPaths) -> Result<(), String> {
     for hdr in [false, true] {
         let file = launcher_config(paths, hdr);
         let text = launcher_config_text(hdr);
@@ -167,7 +177,7 @@ fn write_launcher_configs(paths: &DataPaths) -> Result<(), String> {
             write_atomic(&file, text)?;
         }
     }
-    Ok(())
+    super::live::write_launcher(&dir(paths))
 }
 
 fn remove_debris(root: &Path) {
@@ -256,7 +266,7 @@ mod tests {
         let net = net(dir.path(), &["5.5.0"]);
         assert_eq!(install_or_update(&paths, &net, &|| false).unwrap(), Updated::Installed("5.5.0".into()));
         let root = dir.path().join("data/tools/mako");
-        assert_eq!(names(&root), ["current", "installed.json", "latest.json", "launcher-hdr.conf", "launcher.conf", "releases"]);
+        assert_eq!(names(&root), ["bin", "current", "installed.json", "latest.json", "launcher-hdr.conf", "launcher.conf", "releases"]);
         assert_eq!(names(&root.join("releases")), ["render-v5.5.0"]);
         assert_eq!(fs::read_link(root.join("current")).unwrap(), Path::new("releases/render-v5.5.0"));
         assert_eq!(fs::read_to_string(launcher(&paths)).unwrap(), "5.5.0");
@@ -268,6 +278,10 @@ mod tests {
         let asked = net.requests().len();
         assert_eq!(ensure(&paths, &net, &|| false).unwrap(), launcher(&paths));
         assert_eq!(fs::read_to_string(root.join("launcher.conf")).unwrap(), "version=1\n");
+        let own = super::super::live::launcher_in(&root);
+        fs::write(&own, "an older one").unwrap();
+        refresh(&paths).unwrap();
+        assert!(fs::read_to_string(&own).unwrap().contains("--heronite-config"));
         assert_eq!(net.requests().len(), asked);
         assert_eq!(install_or_update(&paths, &net, &|| false).unwrap(), Updated::UpToDate("5.5.0".into()));
     }

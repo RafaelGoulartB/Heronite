@@ -1,0 +1,22 @@
+{
+  "Custom field": "自定义字段",
+  "Custom fields": "自定义字段",
+  "Custom fields…": "自定义字段…",
+  "Add a field…": "添加字段…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "添加你自己的字段，例如游戏引擎或购买价格。每个游戏都会有这些字段，填写后会显示在“详情”中。",
+  "Add your own fields to every game, like its engine or its price": "为每个游戏添加你自己的字段，例如引擎或价格",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "你为每个游戏添加的字段，例如引擎或购买价格。在各个游戏的设置中填写。",
+  "Your own fields": "你自己的字段",
+  "Manage…": "管理…",
+  "No custom fields yet": "还没有自定义字段",
+  "New field, like Game engine or Price paid": "新字段，例如游戏引擎或购买价格",
+  "Give the field a name.": "请为字段命名。",
+  "There is already a field called “{name}”.": "已经有名为“{name}”的字段。",
+  "Remove “{name}” and its value in {n} game?": "移除“{name}”及其在 {n} 个游戏中的值？",
+  "Remove “{name}” and its values in {n} games?": "移除“{name}”及其在 {n} 个游戏中的值？",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "每个游戏都有这些字段。在这里填写的内容会显示在此游戏的“详情”中，并可用作筛选条件。",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "每个游戏都有这些字段。在游戏设置的“详情”中填写：内容会显示在游戏页面上，并可用作筛选条件。",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "在下方为第一个字段命名。每个游戏都会有它，可以填写，也可以留空。",
+  "Field": "字段",
+  "Type a value": "输入内容"
+}

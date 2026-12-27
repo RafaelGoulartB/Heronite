@@ -1,0 +1,23 @@
+api = 1
+id = "playtime-panel"
+name = "Playtime milestones"
+version = "1.0.0"
+author = "Heronite"
+license = "GPL-3.0-only"
+description = "Shows the next playtime milestone in place of the game overview."
+homepage = "https://github.com/RafaelGoulartB/Heronite"
+main = "main.js"
+
+[permissions.library]
+read = ["games", "playtime"]
+
+[[contributes.widgets]]
+id = "milestone"
+label = "Next milestone"
+surface = "milestone"
+targets = ["focus", "drawer"]
+replaces = "game.overview"
+
+[translations.pt-BR]
+"Next milestone" = "Meta de tempo de jogo"
+"Shows the next playtime milestone in place of the game overview." = "Mostra a próxima meta de tempo de jogo no lugar da visão geral."

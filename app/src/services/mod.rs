@@ -1,6 +1,9 @@
 pub mod achievements;
+pub(crate) mod addon_updates;
 pub mod clients;
 pub mod compression;
+#[cfg(target_os = "linux")]
+pub mod controllers;
 pub mod downloads;
 pub mod emulator_installs;
 pub mod extensions;
@@ -13,6 +16,7 @@ pub mod launcher_imports;
 pub mod mods;
 pub mod outside_games;
 pub mod proton_setup;
+pub mod recomps;
 pub mod replay;
 pub mod script_install;
 pub mod session;

@@ -1,0 +1,22 @@
+{
+  "Custom field": "Campo personalizado",
+  "Custom fields": "Campos personalizados",
+  "Custom fields…": "Campos personalizados…",
+  "Add a field…": "Adicionar um campo…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Adicione campos seus, como a engine do jogo ou quanto você pagou por ele. Todos os jogos recebem os campos, e os que você preencher aparecem em Detalhes.",
+  "Add your own fields to every game, like its engine or its price": "Adicione seus próprios campos a todos os jogos, como a engine ou o preço",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Campos que você adiciona a todos os jogos, como a engine ou quanto pagou. Preencha nas configurações de cada jogo.",
+  "Your own fields": "Seus próprios campos",
+  "Manage…": "Gerenciar…",
+  "No custom fields yet": "Nenhum campo personalizado ainda",
+  "New field, like Game engine or Price paid": "Novo campo, como Engine ou Preço pago",
+  "Give the field a name.": "Dê um nome ao campo.",
+  "There is already a field called “{name}”.": "Já existe um campo chamado “{name}”.",
+  "Remove “{name}” and its value in {n} game?": "Remover “{name}” e o valor dele em {n} jogo?",
+  "Remove “{name}” and its values in {n} games?": "Remover “{name}” e os valores dele em {n} jogos?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Todos os jogos têm estes campos. Os que você preencher aqui aparecem nos Detalhes deste jogo e servem de filtro.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Todos os jogos têm estes campos. Preencha nas configurações de um jogo, em Detalhes: eles aparecem na página dele e servem de filtro.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Dê um nome ao primeiro abaixo. Todos os jogos o recebem, para preencher ou deixar vazio.",
+  "Field": "Campo",
+  "Type a value": "Digite um valor"
+}

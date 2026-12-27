@@ -26,7 +26,11 @@ pub(crate) fn ext_section_labels() -> Vec<(String, String, String)> {
     use heronite_ext::manifest::WidgetTarget;
     let mut out: Vec<(String, String, String)> = Vec::new();
     for m in crate::ui::hui::cached_manifests() {
-        for w in m.contributes.widgets.iter().filter(|w| w.targets.iter().any(|t| matches!(t, WidgetTarget::Focus | WidgetTarget::Drawer)))
+        for w in m
+            .contributes
+            .widgets
+            .iter()
+            .filter(|w| w.replaces.is_none() && w.targets.iter().any(|t| matches!(t, WidgetTarget::Focus | WidgetTarget::Drawer)))
         {
             let (_, id) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::Widget(WidgetTarget::Focus), &m.id, &w.id);
             if !out.iter().any(|(x, _, _)| *x == id) {

@@ -14,6 +14,7 @@ use crate::ui::icon;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::collection) enum TitleMenu {
     Screenshots,
+    Overview,
     Details,
     Hltb,
     Links,
@@ -23,6 +24,7 @@ impl TitleMenu {
     fn id(self) -> &'static str {
         match self {
             Self::Screenshots => "screenshots",
+            Self::Overview => "overview",
             Self::Details => "details",
             Self::Hltb => "hltb",
             Self::Links => "links",
@@ -38,7 +40,10 @@ pub(in crate::collection) enum TitleAction {
     Toggle(TitleMenu),
     /// A click outside the menu, or an item was picked.
     Close,
+    EditDescription,
     EditDetails,
+    /// The user's own fields: what they are called, and new ones.
+    CustomFields,
 }
 
 pub(in crate::collection) type OnTitle = Rc<dyn Fn(TitleAction, &mut Window, &mut App)>;

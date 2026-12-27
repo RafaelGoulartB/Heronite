@@ -1,0 +1,22 @@
+{
+  "Custom field": "Champ personnalisé",
+  "Custom fields": "Champs personnalisés",
+  "Custom fields…": "Champs personnalisés…",
+  "Add a field…": "Ajouter un champ…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Ajoutez vos propres champs, comme le moteur du jeu ou ce que vous l’avez payé. Tous les jeux les reçoivent, et ceux que vous remplissez apparaissent dans Détails.",
+  "Add your own fields to every game, like its engine or its price": "Ajoutez vos propres champs à tous les jeux, comme le moteur ou le prix",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Des champs que vous ajoutez à tous les jeux, comme le moteur ou le prix payé. Remplissez-les dans les paramètres de chaque jeu.",
+  "Your own fields": "Vos propres champs",
+  "Manage…": "Gérer…",
+  "No custom fields yet": "Aucun champ personnalisé pour l’instant",
+  "New field, like Game engine or Price paid": "Nouveau champ, comme Moteur ou Prix payé",
+  "Give the field a name.": "Donnez un nom au champ.",
+  "There is already a field called “{name}”.": "Il existe déjà un champ nommé « {name} ».",
+  "Remove “{name}” and its value in {n} game?": "Retirer « {name} » et sa valeur dans {n} jeu ?",
+  "Remove “{name}” and its values in {n} games?": "Retirer « {name} » et ses valeurs dans {n} jeux ?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Tous les jeux ont ces champs. Ceux que vous remplissez ici apparaissent dans les Détails de ce jeu et servent de filtres.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Tous les jeux ont ces champs. Remplissez-les dans les paramètres d’un jeu, sous Détails : ils apparaissent sur sa page et servent de filtres.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Nommez le premier ci-dessous. Tous les jeux le reçoivent, à remplir ou à laisser vide.",
+  "Field": "Champ",
+  "Type a value": "Saisissez une valeur"
+}
