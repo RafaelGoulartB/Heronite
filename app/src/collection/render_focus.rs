@@ -149,8 +149,10 @@ impl CollectionView {
         // The extensions' values of this game for `ext.*`, `$ext.*` and `{ext.*}`.
         let drawn = &drawn.clone().for_game(&vm.key);
         let logo = if tree.uses_logo() { self.theme_logo(drawn, &vm.key, LOGO_W, LOGO_H, scale) } else { None };
+        let values = self.theme_values(tree, Some(&vm));
         let mut ctx = drawn.eval_ctx((vw, vh), panel_w);
         ctx.is_grid = self.ui.grid_view;
+        ctx.values = Some(&values);
         ctx.game_selected = true;
         ctx.game_installed = vm.installed;
         ctx.game_playing = vm.playing;
@@ -164,10 +166,9 @@ impl CollectionView {
         let health = tree.has_widget("game.install_health").then(|| self.install_health_card(&vm.key, cx)).flatten();
         let mut avail = self.available_game_widgets(&vm, health.is_some(), cx);
         avail.extend(injected);
-        let ext_widgets = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx);
-        for id in ext_widgets.keys() {
-            avail.insert(id.clone());
-        }
+        let ext_widgets =
+            self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm, Some((&root, drawn.theme.extensions.auto_place)), cx);
+        avail.extend(ext_widgets.available_ids());
         let contents = collect_with(&root, LayoutTarget::Focus, &self.theme_tabs, Some(&avail));
         let slots = measure_with(&root, panel_w, LayoutTarget::Focus, &self.theme_tabs, Some(&avail));
         let images = self.theme_game_images(drawn, &vm, &contents, panel_w, vh, scale);
@@ -180,9 +181,11 @@ impl CollectionView {
         let scroll = self.focus_scroll.clone();
         let mut r = Renderer::new(drawn, LayoutTarget::Focus, &self.theme_tabs);
         r.on_tab = Some(on_tab);
+        r.on_action = Some(self.theme_button_handler(cx));
+        r.values = Some(&values);
         r.scroll = Some((scroll.clone(), on_scroll.clone()));
         r.widgets = widgets;
-        r.ext_widgets = ext_widgets;
+        r.ext_widgets = ext_widgets.apply_to_theme(&contents, &slots, &mut r.widgets);
         r.images = images;
         r.game_art(self.cover_aspect, panel_w, ctx.game_has_hero);
         r.id_prefix = "focus".into();
@@ -417,15 +420,9 @@ impl CollectionView {
         let links = self.links_section(&vm.key, cx);
         // The extensions' widgets: sections of their own, placed among the
         // page's (not tied to "Links", off by default).
-        let mut ext_sections: Vec<_> = self
-            .build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx)
-            .into_iter()
-            .map(|(id, part)| (id, focus::ext_section(part)))
-            .collect();
-        ext_sections.sort_by(|a, b| a.0.cmp(&b.0));
+        self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm, None, cx).apply(&mut focus_extras);
         focus_extras.links = links;
         focus_extras.dlc = self.dlc_section(scale, cx);
-        focus_extras.ext_sections = ext_sections;
         focus_extras.arrangement = self.arrangement();
         focus::focus_panel(
             focus::FocusProps {

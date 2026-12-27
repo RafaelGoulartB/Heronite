@@ -65,6 +65,7 @@ impl CollectionView {
 
     fn on_ext_action(&mut self, action: ExtAppAction, window: &mut Window, cx: &mut Context<Self>) {
         match action {
+            ExtAppAction::Desktop { request, reply, .. } => reply.send(self.desktop_request(request, window, cx)),
             ExtAppAction::OpenMetadataEditor(key) => self.open_metadata_for(&key, window, cx),
             ExtAppAction::OpenCovers(key) => self.open_covers_for(&key, window, cx),
             ExtAppAction::OpenGameSettings { key, .. } => {

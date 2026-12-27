@@ -824,6 +824,14 @@ impl CollectionView {
             })
             .child(window_controls::drag_area(div().id("page-drag").flex_1().h_full(), window))
             .children(bar.controls);
+        // Statistics draws its own artwork in dark mode. Only its outer
+        // layout opts back into the desktop theme, the view stays native.
+        let view = if self.page == Page::Statistics {
+            theme::drawn_as_theme(theme::pack::active(), theme::Scheme::Dark, || self.theme_page(view, window, cx))
+        } else {
+            self.theme_page(view, window, cx)
+        };
+        let regions = self.desktop_regions(crate::ui::content_size(window).height.into(), cx);
         Some(
             div()
                 .absolute()
@@ -834,7 +842,9 @@ impl CollectionView {
                 // (follows the Interface appearance: opaque when Solid).
                 .bg(theme::page_backdrop())
                 .child(header)
+                .children(regions.toolbar)
                 .child(div().flex_1().min_h_0().child(view))
+                .children(regions.footer)
                 .into_any_element(),
         )
     }

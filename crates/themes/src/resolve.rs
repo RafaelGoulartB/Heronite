@@ -118,6 +118,7 @@ pub struct ResolvedLayouts {
     pub focus: Option<Arc<LayoutTree>>,
     pub card: Option<Arc<LayoutTree>>,
     pub drawer: Option<Arc<LayoutTree>>,
+    pub page: Option<Arc<LayoutTree>>,
 }
 
 impl ResolvedLayouts {
@@ -127,6 +128,7 @@ impl ResolvedLayouts {
             LayoutTarget::Focus => self.focus.as_ref(),
             LayoutTarget::Card => self.card.as_ref(),
             LayoutTarget::Drawer => self.drawer.as_ref(),
+            LayoutTarget::Page => self.page.as_ref(),
         }
     }
 
@@ -136,6 +138,7 @@ impl ResolvedLayouts {
             LayoutTarget::Focus => &mut self.focus,
             LayoutTarget::Card => &mut self.card,
             LayoutTarget::Drawer => &mut self.drawer,
+            LayoutTarget::Page => &mut self.page,
         }
     }
 }
@@ -192,6 +195,8 @@ pub struct ResolvedTheme {
     /// `[interface]`: the parts of Heronite it hides; the same for every
     /// variant and option.
     pub interface: ThemeInterface,
+    /// Layout literals in the languages supplied by this theme.
+    pub translations: crate::translations::ThemeTranslations,
     /// Icon name → its SVG.
     pub icons: BTreeMap<String, Arc<[u8]>>,
     /// The installed theme's folder.
@@ -204,6 +209,12 @@ pub struct ResolvedTheme {
 }
 
 impl ResolvedTheme {
+    /// Translate a literal layout label for the current UI language. Pass
+    /// the original spelling, never the result of evaluating a template.
+    pub fn translate<'a>(&'a self, language: &str, text: &'a str) -> &'a str {
+        self.translations.lookup(language, text)
+    }
+
     pub fn scheme(&self, scheme: BaseScheme) -> Option<&ResolvedScheme> {
         match scheme {
             BaseScheme::Dark => self.dark.as_ref(),
@@ -500,6 +511,7 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         grid: m.grid.clone(),
         extensions: m.extensions.clone(),
         interface: m.interface.clone(),
+        translations: m.translations.clone(),
         icons: pkg.icons.iter().map(|(k, v)| (k.clone(), Arc::<[u8]>::from(v.as_slice()))).collect(),
         root_dir,
         contrast_adjusted,

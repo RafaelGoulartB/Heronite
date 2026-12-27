@@ -8,6 +8,9 @@ use serde_json::Value;
 
 use crate::ExtError;
 
+mod layout;
+pub use layout::{LayoutAlign, LayoutBackground, LayoutDirection, LayoutJustify, LayoutStyle};
+
 /// Current HUI schema version.
 pub const HUI_VERSION: u32 = 1;
 /// Maximum nesting depth of a HUI node tree.
@@ -55,6 +58,16 @@ pub enum Gap {
     Loose,
 }
 
+impl Gap {
+    pub fn pixels(self) -> u16 {
+        match self {
+            Self::Tight => 6,
+            Self::Normal => 12,
+            Self::Loose => 20,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DialogWidth {
@@ -87,12 +100,36 @@ pub enum ChartKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum HuiSurface {
-    Overlay { body: Vec<HuiNode>, dismissible: bool, on_dismiss: Option<String> },
-    Dialog { title: String, width: DialogWidth, body: Vec<HuiNode>, footer: Vec<HuiNode> },
-    Wizard { title: String, steps: Vec<WizardStep>, current_step: usize },
-    Page { title: String, body: Vec<HuiNode> },
-    Sheet { title: String, body: Vec<HuiNode> },
-    Widget { body: Vec<HuiNode>, actions: Vec<HuiNode> },
+    Overlay {
+        body: Vec<HuiNode>,
+        dismissible: bool,
+        on_dismiss: Option<String>,
+    },
+    Dialog {
+        title: String,
+        width: DialogWidth,
+        body: Vec<HuiNode>,
+        footer: Vec<HuiNode>,
+    },
+    Wizard {
+        title: String,
+        steps: Vec<WizardStep>,
+        current_step: usize,
+    },
+    Page {
+        title: String,
+        #[serde(default, rename = "maxWidth", skip_serializing_if = "Option::is_none")]
+        max_width: Option<u16>,
+        body: Vec<HuiNode>,
+    },
+    Sheet {
+        title: String,
+        body: Vec<HuiNode>,
+    },
+    Widget {
+        body: Vec<HuiNode>,
+        actions: Vec<HuiNode>,
+    },
 }
 
 /// How a video fills its box.
@@ -231,6 +268,18 @@ pub enum SegmentVariant {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum HuiNode {
+    Layout {
+        id: String,
+        #[serde(flatten)]
+        style: LayoutStyle,
+        children: Vec<HuiNode>,
+    },
+    Disclosure {
+        id: String,
+        title: String,
+        open: bool,
+        children: Vec<HuiNode>,
+    },
     Stack {
         id: String,
         gap: Gap,
@@ -573,7 +622,7 @@ pub struct HuiFrame {
     pub effects: Vec<HuiEffect>,
 }
 
-const ALLOWED_ICONS: &[&str] = &[
+pub const ALLOWED_ICONS: &[&str] = &[
     "activity",
     "alert",
     "alert-circle",
@@ -742,6 +791,21 @@ impl<'a> Validator<'a> {
         let id = self.next_id(obj.get("id").and_then(Value::as_str))?;
 
         let node = match raw_type {
+            "layout" => {
+                HuiNode::Layout { id, style: LayoutStyle::parse(obj)?, children: self.parse_nodes(obj.get("children"), depth + 1)? }
+            }
+            "disclosure" => {
+                let title = req_text(obj, "title", MAX_TITLE_CHARS, false)?;
+                if title.trim().is_empty() {
+                    return Err(ExtError::Hui("disclosure needs a title".into()));
+                }
+                HuiNode::Disclosure {
+                    id,
+                    title,
+                    open: layout::flag(obj, "open", false)?,
+                    children: self.parse_nodes(obj.get("children"), depth + 1)?,
+                }
+            }
             "stack" => HuiNode::Stack { id, gap: opt_gap(obj.get("gap"))?, children: self.parse_nodes(obj.get("children"), depth + 1)? },
             "row" => HuiNode::Row {
                 id,
@@ -1168,7 +1232,11 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
             }
             Ok(HuiSurface::Wizard { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, steps, current_step })
         }
-        "page" => Ok(HuiSurface::Page { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? }),
+        "page" => Ok(HuiSurface::Page {
+            title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
+            max_width: layout::bounded(obj, "maxWidth", 320, 4096)?,
+            body: v.parse_nodes(obj.get("body"), 1)?,
+        }),
         "sheet" => {
             Ok(HuiSurface::Sheet { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? })
         }

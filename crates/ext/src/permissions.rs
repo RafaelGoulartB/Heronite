@@ -111,6 +111,8 @@ fn widgets_text(widgets: &[crate::manifest::Widget]) -> String {
     let places: Vec<&str> = [
         (targets().any(|t| matches!(t, T::Focus | T::Drawer)), "on game pages"),
         (targets().any(|t| *t == T::Shell), "in the top bar"),
+        (targets().any(|t| *t == T::Toolbar), "in the desktop toolbar"),
+        (targets().any(|t| *t == T::Footer), "in the desktop footer"),
         (targets().any(|t| *t == T::Console), "in console mode"),
     ]
     .into_iter()
@@ -456,6 +458,29 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             ));
         }
     }
+    for command in &m.contributes.commands {
+        if let Some((id, label)) = command.replaced().and_then(|action| action.workflow()) {
+            out.push(item(
+                format!("ui.action.{id}"),
+                Low,
+                format!("Replaces the {label} action"),
+                "you can restore this action in Settings → Extensions → UI & Activity",
+            ));
+        }
+    }
+    // Approval is specific to both the information panel and the view.
+    for widget in &m.contributes.widgets {
+        let Some(panel) = widget.replaced() else { continue };
+        for target in &widget.targets {
+            let place = if *target == crate::manifest::WidgetTarget::Focus { "Focus" } else { "the game drawer" };
+            out.push(item(
+                format!("ui.panel.{}.{}", target.text(), panel.id()),
+                Low,
+                format!("Replaces {} in {place}", panel.label()),
+                "you can restore the original panel in Settings → Extensions → UI & Activity",
+            ));
+        }
+    }
     if m.memory > DEFAULT_MEMORY {
         out.push(item("memory", Low, format!("Uses up to {} MB of memory", m.memory / (1024 * 1024)), "more than the usual 32 MB"));
     }
@@ -713,9 +738,23 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
 }
 
 fn escalations(old: &Manifest, new: &Manifest) -> Vec<PermissionItem> {
+    use crate::manifest::WidgetTarget;
     use RiskLevel::*;
     let (o, n) = (&old.permissions, &new.permissions);
     let mut out = Vec::new();
+    // A full-width widget can be present across desktop pages. Moving
+    // into a new region waits for approval even if it had widgets before.
+    for target in [WidgetTarget::Toolbar, WidgetTarget::Footer] {
+        let uses = |m: &Manifest| m.contributes.widgets.iter().any(|w| w.targets.contains(&target));
+        if uses(new) && !uses(old) {
+            out.push(item(
+                format!("ui.widgets.{}", target.text()),
+                Low,
+                format!("Adds widgets to the desktop {}", target.text()),
+                "you can switch each off in Settings → Extensions → UI & Activity",
+            ));
+        }
+    }
     if let (Some(a), Some(b)) = (&o.background, &n.background) {
         if let (Some(was), Some(now)) = (a.every, b.every) {
             if now < was {
@@ -1457,7 +1496,7 @@ mod widgets_text_tests {
     use crate::manifest::{Widget, WidgetTarget as T};
 
     fn w(targets: &[T]) -> Widget {
-        Widget { id: "w".into(), label: None, targets: targets.to_vec(), default_anchor: None, surface: None }
+        Widget { id: "w".into(), label: None, targets: targets.to_vec(), default_anchor: None, surface: None, replaces: None }
     }
 
     #[test]

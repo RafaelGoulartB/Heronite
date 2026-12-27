@@ -50,7 +50,7 @@ impl CollectionView {
         cx.notify();
     }
 
-    pub(super) fn open_manage_statuses(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn native_statuses(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ctx) = self.dialog_ctx() else { return };
         let view = cx.new(|cx| crate::dialogs::manage_statuses::ManageStatusesDialog::new(ctx, window, cx));
         self.open_dialog(view, cx);

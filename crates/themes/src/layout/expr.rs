@@ -256,6 +256,8 @@ impl RadiusExpr {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dim {
     Px(f32),
+    /// Percentage, kept as a fraction of the containing block.
+    Fraction(f32),
     Full,
 }
 
@@ -263,10 +265,14 @@ impl Dim {
     pub fn parse(s: &str) -> Result<Self, String> {
         match s.trim() {
             "full" | "100%" => Ok(Self::Full),
+            s if s.ends_with('%') => number(&s[..s.len() - 1])
+                .filter(|n| *n > 0. && *n <= 100.)
+                .map(|n| Self::Fraction(n / 100.))
+                .ok_or_else(|| format!("expected a percentage above 0 and up to 100, got {s:?}")),
             other => number(other)
                 .filter(|n| (0. ..=10000.).contains(n))
                 .map(Self::Px)
-                .ok_or_else(|| format!("\"{other}\" is not px from 0 to 10000 or full")),
+                .ok_or_else(|| format!("\"{other}\" is not px from 0 to 10000, a percentage or full")),
         }
     }
 }
@@ -338,6 +344,7 @@ pub struct EvalCtx<'a> {
     pub game_favourite: bool,
     /// Optional extension state for `ext.<id>.*` expressions.
     pub ext: Option<&'a ExtThemeData>,
+    pub values: Option<&'a super::Values>,
 }
 
 impl<'a> EvalCtx<'a> {
@@ -359,6 +366,7 @@ impl<'a> EvalCtx<'a> {
             game_playing: false,
             game_favourite: false,
             ext: None,
+            values: None,
         }
     }
 
@@ -379,6 +387,7 @@ pub enum WhenVar {
     ViewMode,
     Variant,
     Option(String),
+    Field(String),
     Ext { ext: String, path: String },
     GameSelected,
     GameInstalled,
@@ -405,6 +414,7 @@ impl WhenVar {
             "game.has_cover" => Self::GameHasCover,
             "game.playing" => Self::GamePlaying,
             "game.favourite" => Self::GameFavourite,
+            other if super::controls::is_variable(other) => Self::Field(other.into()),
             other => {
                 if let Some((ext, path)) = parse_ext_path(other) {
                     Self::Ext { ext: ext.to_owned(), path: path.to_owned() }
@@ -737,6 +747,13 @@ impl WhenExpr {
                         }
                     }
                 }
+                WhenVar::Field(key) => match ctx.values.and_then(|v| v.get(key)) {
+                    Some(Json::Bool(b)) => Val::Bool(*b),
+                    Some(Json::String(s)) => Val::Str(s.clone()),
+                    Some(Json::Number(n)) => n.as_f64().map_or(Val::Null, Val::Num),
+                    _ if key.starts_with("state.") => Val::Bool(false),
+                    _ => Val::Null,
+                },
                 WhenVar::GameSelected => Val::Bool(ctx.game_selected),
                 WhenVar::GameInstalled => Val::Bool(ctx.game_installed),
                 WhenVar::GameHasLogo => Val::Bool(ctx.game_has_logo),

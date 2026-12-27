@@ -446,7 +446,7 @@ mod tests {
     use super::flatten::{flatten, step_valid, Ctx, RowBinding};
 
     fn page(body: Vec<HuiNode>) -> HuiSurface {
-        HuiSurface::Page { title: "T".into(), body }
+        HuiSurface::Page { title: "T".into(), max_width: None, body }
     }
 
     fn button(confirm: Option<&str>) -> HuiNode {

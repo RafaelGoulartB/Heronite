@@ -30,6 +30,7 @@ static SELECTION: Mutex<SelectionSlot> = Mutex::new(SelectionSlot { latest: None
 /// What the Collection shows, as `app.info` and `games.selected` read it on
 /// the broker's threads (they cannot ask the views).
 struct Shown {
+    view: Option<heronite_ext::desktop::DesktopView>,
     /// The route of the desktop page on screen; empty for the Collection.
     route: String,
     /// The focused game.
@@ -38,7 +39,7 @@ struct Shown {
     picked: Vec<String>,
 }
 
-static SHOWN: Mutex<Shown> = Mutex::new(Shown { route: String::new(), focused: None, picked: Vec::new() });
+static SHOWN: Mutex<Shown> = Mutex::new(Shown { view: None, route: String::new(), focused: None, picked: Vec::new() });
 
 fn shown() -> std::sync::MutexGuard<'static, Shown> {
     SHOWN.lock().unwrap_or_else(|e| e.into_inner())
@@ -92,6 +93,19 @@ pub fn selection_cleared() {
 /// The Collection's multi-selection is now `keys` (empty: none).
 pub fn picked_changed(keys: &[impl AsRef<str>]) {
     shown().picked = keys.iter().map(|k| k.as_ref().to_owned()).collect();
+}
+
+pub(super) fn desktop_view() -> Option<heronite_ext::desktop::DesktopView> {
+    shown().view
+}
+
+/// Publish only actual changes. The first frame seeds app.view.
+pub fn view_changed(cx: &mut App, view: heronite_ext::desktop::DesktopView) {
+    if shown().view.replace(view).is_none_or(|old| old == view) {
+        return;
+    }
+    let Some(service) = extensions_started(cx) else { return };
+    service.update(cx, |s, cx| s.dispatch_event(ExtEvent::ViewChanged(view), cx));
 }
 
 /// The desktop now shows the page of `route` (`page.changed`, when it is another page).

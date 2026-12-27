@@ -9,6 +9,7 @@ use toml::{Table, Value};
 
 use crate::layout::is_valid_ext_ident;
 use crate::tokens::{parse_hex_rgba, Rgba8, TokenId};
+use crate::translations::ThemeTranslations;
 use crate::ThemeError;
 
 /// The theme contract this build speaks.
@@ -491,6 +492,7 @@ pub struct ThemeManifest {
     pub grid: ThemeGridConfig,
     pub extensions: ThemeExtensionsConfig,
     pub interface: ThemeInterface,
+    pub translations: ThemeTranslations,
     pub variants: Vec<VariantSpec>,
     pub options: Vec<OptionSpec>,
 }
@@ -579,6 +581,7 @@ const TOP_KEYS: &[&str] = &[
     "grid",
     "extensions",
     "interface",
+    "translations",
     "variants",
     "options",
 ];
@@ -828,6 +831,12 @@ impl Reader {
             None => ThemeInterface::default(),
         };
 
+        let translations = match t.get("translations") {
+            Some(_) if api < 2 => return Err(bad("translations requires api = 2")),
+            Some(v) => ThemeTranslations::parse(as_table(v, "translations")?)?,
+            None => ThemeTranslations::default(),
+        };
+
         let variants = match t.get("variants") {
             None => Vec::new(),
             Some(Value::Array(items)) => {
@@ -890,6 +899,7 @@ impl Reader {
             grid,
             extensions,
             interface,
+            translations,
             variants,
             options,
         })

@@ -5,6 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::hui::HuiSurface;
 use heronite_ext::manifest::WidgetTarget;
+use heronite_package::ui_parts::UiPart;
 use serde_json::{json, Value};
 
 use super::HuiSurfaceView;
@@ -16,6 +17,8 @@ const FOCUS_REST: Duration = Duration::from_millis(200);
 const RETRY_AFTER: Duration = Duration::from_secs(5);
 
 enum Entry {
+    /// A replacement waits for the focus to rest. Unmounting cancels it.
+    Waiting { _task: Task<()> },
     Open {
         surface: ActiveSurfaceId,
         view: Entity<HuiSurfaceView>,
@@ -33,6 +36,32 @@ enum Entry {
 #[derive(Default)]
 struct HuiWidgets {
     entries: HashMap<String, Entry>,
+    /// Bars and replacement panels requested this render, even before the first frame.
+    desktop: HashMap<String, bool>,
+}
+
+impl HuiWidgets {
+    fn mount_desktop(&mut self, key: &str) {
+        if let Some(mounted) = self.desktop.get_mut(key) {
+            *mounted = true;
+        } else {
+            self.desktop.insert(key.to_owned(), true);
+        }
+    }
+
+    fn unmount_absent_desktop(&mut self) -> Vec<ActiveSurfaceId> {
+        let mut closed = Vec::new();
+        self.desktop.retain(|key, mounted| {
+            if std::mem::take(mounted) {
+                return true;
+            }
+            if let Some(Entry::Open { surface, .. }) = self.entries.remove(key) {
+                closed.push(surface);
+            }
+            false
+        });
+        closed
+    }
 }
 
 struct WidgetsGlobal(Entity<HuiWidgets>);
@@ -47,19 +76,29 @@ fn store(cx: &mut App) -> Entity<HuiWidgets> {
     e
 }
 
-/// The `target` prop a surface is told.
-pub fn target_name(t: WidgetTarget) -> &'static str {
-    match t {
-        WidgetTarget::Focus => "focus",
-        WidgetTarget::Drawer => "drawer",
-        WidgetTarget::Shell => "shell",
-        WidgetTarget::Console => "console",
+/// Release inline views and subscriptions when a bar or replacement leaves the desktop.
+/// Pages without any regions (including Settings and console) also end a frame.
+pub fn finish_desktop_frame(cx: &mut App) {
+    let Some(widgets) = cx.try_global::<WidgetsGlobal>().map(|g| g.0.clone()) else { return };
+    if widgets.read(cx).desktop.is_empty() {
+        return;
+    }
+    let closed = widgets.update(cx, |w, _| w.unmount_absent_desktop());
+    if !closed.is_empty() {
+        if let Some(service) = extensions_started(cx) {
+            service.update(cx, |s, cx| {
+                for id in closed {
+                    s.close_surface(id, cx);
+                }
+            });
+        }
     }
 }
 
 /// The props a widget surface opens (and is started again) with.
 pub fn widget_props(target: WidgetTarget, game_key: Option<&str>) -> Value {
-    json!({ "target": target_name(target), "gameKey": game_key })
+    let game_key = if target.is_desktop_bar() { None } else { game_key };
+    json!({ "target": target.text(), "gameKey": game_key })
 }
 
 /// What a widget has to draw (see [`widget_view`]).
@@ -82,9 +121,56 @@ pub fn widget_view(
     game_key: Option<&str>,
     cx: &mut App,
 ) -> WidgetShown {
+    widget_view_for(ext_id, widget_id, surface_name, target, game_key, None, cx)
+}
+
+fn open_widget(
+    service: &Entity<crate::services::extensions::ExtensionsService>,
+    ext_id: &str,
+    surface_name: &str,
+    target: WidgetTarget,
+    game_key: Option<&str>,
+    cx: &mut App,
+) -> Entry {
+    let props = widget_props(target, game_key);
+    match service.update(cx, |s, cx| s.open_surface_with(ext_id, surface_name, props, false, true, cx)) {
+        Ok(surface) => {
+            let view = cx.new(|cx| HuiSurfaceView::new_inline(surface, cx));
+            let game = game_key.map(str::to_owned);
+            Entry::Open { surface, view, game: game.clone(), wanted: game, follow: None, shown: false }
+        }
+        Err(e) => {
+            log::debug!("extension {ext_id}: widget surface {surface_name}: {e}");
+            Entry::Failed(Instant::now())
+        }
+    }
+}
+
+pub fn widget_view_for(
+    ext_id: &str,
+    widget_id: &str,
+    surface_name: &str,
+    target: WidgetTarget,
+    game_key: Option<&str>,
+    replacement: Option<UiPart>,
+    cx: &mut App,
+) -> WidgetShown {
     let Some(service) = extensions_started(cx) else { return WidgetShown::Pending };
-    let key = format!("{ext_id}|{widget_id}|{}", target_name(target));
+    let mut key = format!("{ext_id}|{widget_id}|{}", target.text());
     let widgets = store(cx);
+    if target.is_desktop_bar() || replacement.is_some() {
+        // A new handler in a reloaded manifest needs its own surface.
+        key.push('|');
+        key.push_str(surface_name);
+        // Do not reuse a previous game's frame (or effects) in a native slot.
+        if let Some(panel) = replacement {
+            key.push('|');
+            key.push_str(panel.id());
+            key.push('|');
+            key.push_str(game_key.unwrap_or_default());
+        }
+        widgets.update(cx, |w, _| w.mount_desktop(&key));
+    }
 
     // A failed open is tried again after a while.
     let retry = matches!(widgets.read(cx).entries.get(&key), Some(Entry::Failed(at)) if at.elapsed() > RETRY_AFTER);
@@ -111,27 +197,27 @@ pub fn widget_view(
 
     let known = widgets.read(cx).entries.get(&key).map(|e| match e {
         Entry::Open { surface, view, wanted, shown, .. } => Some((*surface, view.clone(), wanted.clone(), *shown)),
-        Entry::Failed(_) => None,
+        Entry::Failed(_) | Entry::Waiting { .. } => None,
     });
     match known {
         None => {
-            let props = widget_props(target, game_key);
-            let opened = service.update(cx, |s, cx| s.open_surface_with(ext_id, surface_name, props, false, true, cx));
-            match opened {
-                Ok(surface) => {
-                    let view = cx.new(|cx| HuiSurfaceView::new_inline(surface, cx));
-                    let game = game_key.map(str::to_owned);
-                    widgets.update(cx, |w, _| {
-                        w.entries.insert(key, Entry::Open { surface, view, game: game.clone(), wanted: game, follow: None, shown: false });
+            let entry = if replacement.is_some() {
+                let (store, name, ext, game, id) =
+                    (widgets.clone(), surface_name.to_owned(), ext_id.to_owned(), game_key.map(str::to_owned), key.clone());
+                let task = cx.spawn(async move |cx| {
+                    cx.background_executor().timer(FOCUS_REST).await;
+                    store.update(cx, |w, cx| {
+                        let entry = open_widget(&service, &ext, &name, target, game.as_deref(), cx);
+                        w.entries.insert(id, entry);
                     });
-                }
-                Err(e) => {
-                    log::debug!("extension {ext_id}: widget {widget_id}: {e}");
-                    widgets.update(cx, |w, _| {
-                        w.entries.insert(key, Entry::Failed(Instant::now()));
-                    });
-                }
-            }
+                });
+                Entry::Waiting { _task: task }
+            } else {
+                open_widget(&service, ext_id, surface_name, target, game_key, cx)
+            };
+            widgets.update(cx, |w, _| {
+                w.entries.insert(key, entry);
+            });
             WidgetShown::Pending
         }
         Some(None) => WidgetShown::Pending,
@@ -160,6 +246,9 @@ pub fn widget_view(
             }
             // `Some((empty, its title's actions))` once it has a frame.
             let frame = service.read(cx).surface(surface).and_then(|s| {
+                if replacement.is_some() && s.error.is_some() {
+                    return None;
+                }
                 s.surface.as_ref().map(|f| match f {
                     HuiSurface::Widget { body, actions } => (body.is_empty(), actions.clone()),
                     // Not a widget's frame: the inline view draws nothing of it.
@@ -208,4 +297,38 @@ fn title_action(
             })
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{widget_props, Entry, HuiWidgets, Instant, WidgetTarget};
+    use serde_json::json;
+
+    #[test]
+    fn desktop_bars_retire_independently_and_leave_ordinary_widgets_alone() {
+        let mut widgets = HuiWidgets::default();
+        for name in ["toolbar", "footer", "focus"] {
+            widgets.entries.insert(name.to_owned(), Entry::Failed(Instant::now()));
+        }
+        widgets.mount_desktop("toolbar");
+        widgets.mount_desktop("footer");
+        widgets.unmount_absent_desktop();
+        assert_eq!(widgets.entries.len(), 3);
+        widgets.mount_desktop("footer");
+        widgets.unmount_absent_desktop();
+        assert!(!widgets.entries.contains_key("toolbar"));
+        assert!(widgets.entries.contains_key("footer"));
+        widgets.unmount_absent_desktop();
+        assert!(widgets.desktop.is_empty());
+        assert_eq!(widgets.entries.len(), 1);
+        assert!(widgets.entries.contains_key("focus"));
+    }
+
+    #[test]
+    fn desktop_bars_never_receive_the_game_key() {
+        for target in [WidgetTarget::Toolbar, WidgetTarget::Footer] {
+            assert_eq!(widget_props(target, Some("private")), json!({"target": target.text(), "gameKey": null}));
+        }
+        assert_eq!(widget_props(WidgetTarget::Focus, Some("shown")), json!({"target": "focus", "gameKey": "shown"}));
+    }
 }

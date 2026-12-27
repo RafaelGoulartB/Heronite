@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::effects::{drain_pending_effects, trigger_path_pick_with};
 use super::pictures;
 use super::render::{render_nodes, HuiCallbacks, RenderState, ScalePreview};
-use super::walk::each_surface_node;
+use super::walk::{each_surface_node, step_valid, Selections};
 use super::{ext_display_name, host_badge, surface_title, tone_colors};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
@@ -46,8 +46,7 @@ pub struct HuiSurfaceView {
     input_subs: HashMap<String, Subscription>,
     /// Debounced pending dispatch task per input node id.
     debounce: HashMap<String, Task<()>>,
-    /// Local active tab overrides for `HuiNode::Tabs`.
-    tabs: HashMap<String, String>,
+    selections: Selections,
     scale_preview: Option<ScalePreview>,
     /// Open `HuiNode::Select` popups.
     open_selects: HashSet<String>,
@@ -61,8 +60,6 @@ pub struct HuiSurfaceView {
     sent: HashMap<String, String>,
     /// The `name` each retained input reports under.
     input_names: HashMap<String, String>,
-    /// The `active` each `Tabs` node had in the last frame: when the script changes it, it wins over the tab the user picked.
-    tabs_seen: HashMap<String, Option<String>>,
     /// The click in flight (a second identical one waits for the answer).
     last_click: Option<Value>,
     mode: Mode,
@@ -138,7 +135,7 @@ impl HuiSurfaceView {
             inputs: HashMap::new(),
             input_subs: HashMap::new(),
             debounce: HashMap::new(),
-            tabs: HashMap::new(),
+            selections: Selections::default(),
             scale_preview: None,
             open_selects: HashSet::new(),
             last_msg: None,
@@ -146,7 +143,6 @@ impl HuiSurfaceView {
             last_good: initial,
             sent: HashMap::new(),
             input_names: HashMap::new(),
-            tabs_seen: HashMap::new(),
             last_click: None,
             mode,
             videos: HashMap::new(),
@@ -174,7 +170,7 @@ impl HuiSurfaceView {
             self.last_click = None;
         }
         if let Some(tree) = surface {
-            self.sync_tabs(&tree);
+            self.selections.sync(&tree);
             self.ensure_retained_inputs(&tree, idle, window, cx);
             self.sync_videos(&tree, window, cx);
             self.last_good = Some(tree);
@@ -194,7 +190,7 @@ impl HuiSurfaceView {
             on_end: Option<String>,
         }
         let mut wanted = Vec::new();
-        each_surface_node(surface, &mut |node| {
+        self.selections.visible_nodes(surface, &mut |node| {
             if let HuiNode::Video { id, src, size, autoplay: true, looped, muted, volume, fit, on_end } = node {
                 wanted.push(Wanted {
                     id: id.clone(),
@@ -300,24 +296,6 @@ impl HuiSurfaceView {
         }
         self.close(cx);
         true
-    }
-
-    /// A `Tabs` whose `active` the script changed leaves the tab the user picked: the script's wins.
-    fn sync_tabs(&mut self, surface: &HuiSurface) {
-        let mut live = HashSet::new();
-        each_surface_node(surface, &mut |node| {
-            if let HuiNode::Tabs { id, active, .. } = node {
-                live.insert(id.clone());
-                if self.tabs_seen.get(id) != Some(active) {
-                    if self.tabs_seen.contains_key(id) {
-                        self.tabs.remove(id);
-                    }
-                    self.tabs_seen.insert(id.clone(), active.clone());
-                }
-            }
-        });
-        self.tabs_seen.retain(|k, _| live.contains(k));
-        self.tabs.retain(|k, _| live.contains(k));
     }
 
     /// Creates retained `InputState` entities for every `TextInput` / `Search` node in `tree` (keyed by namespaced node ID) so caret & IME never reset.
@@ -480,6 +458,7 @@ impl HuiSurfaceView {
     fn callbacks(&self, cx: &mut Context<Self>) -> HuiCallbacks {
         let weak_send = cx.entity().downgrade();
         let weak_tab = cx.entity().downgrade();
+        let weak_disclosure = cx.entity().downgrade();
         let weak_sel = cx.entity().downgrade();
         let weak_pick = cx.entity().downgrade();
         let weak_conf = cx.entity().downgrade();
@@ -502,8 +481,18 @@ impl HuiSurfaceView {
             pick_tab: Rc::new(move |node_id, tab_id, _, cx| {
                 weak_tab
                     .update(cx, |this, cx| {
-                        this.tabs.insert(node_id, tab_id.clone());
+                        this.selections.tabs.insert(node_id, tab_id.clone());
                         this.dispatch(json!({ "action": "tab", "tab": tab_id }), cx);
+                    })
+                    .ok();
+            }),
+            set_disclosure: Rc::new(move |id, open, cx| {
+                weak_disclosure
+                    .update(cx, |this, cx| {
+                        this.selections.disclosures.insert(id, open);
+                        this.open_selects.clear();
+                        this.scale_preview = None;
+                        cx.notify();
                     })
                     .ok();
             }),
@@ -631,34 +620,6 @@ impl HuiSurfaceView {
     }
 }
 
-/// Validates whether a wizard step's required pickers have been filled in before enabling the host Next/Finish button.
-fn step_valid(step: &WizardStep) -> bool {
-    let mut ok = true;
-    for n in &step.body {
-        check_step_node(n, &mut ok);
-    }
-    ok
-}
-
-fn check_step_node(node: &HuiNode, ok: &mut bool) {
-    match node {
-        HuiNode::FolderPicker { handle_id, display, .. } | HuiNode::FilePicker { handle_id, display, .. } => {
-            if handle_id.is_none() && display.as_deref().is_none_or(str::is_empty) {
-                *ok = false;
-            }
-        }
-        HuiNode::Stack { children, .. }
-        | HuiNode::Row { children, .. }
-        | HuiNode::Section { children, .. }
-        | HuiNode::Card { children, .. } => {
-            for c in children {
-                check_step_node(c, ok);
-            }
-        }
-        _ => {}
-    }
-}
-
 impl HuiSurfaceView {
     /// An `overlay`: black over the whole window, its videos filling it and the rest of its nodes centred above them.
     fn render_overlay(
@@ -710,12 +671,12 @@ impl Render for HuiSurfaceView {
         let Some(surface) = active_tree.or_else(|| self.last_good.clone()) else {
             return div().into_any_element();
         };
-        let frame_pictures = pictures::collect(&self.ext_id, |f| each_surface_node(&surface, f), window, cx);
+        let frame_pictures = pictures::collect(&self.ext_id, |f| self.selections.visible_nodes(&surface, f), window, cx);
         let video_views: HashMap<String, AnyView> = self.videos.iter().map(|(id, (_, p))| (id.clone(), p.clone().into())).collect();
 
         let st = RenderState {
             inputs: &self.inputs,
-            tabs: &self.tabs,
+            selections: &self.selections,
             open_selects: &self.open_selects,
             busy,
             cb: Some(self.callbacks(cx)),
@@ -861,7 +822,7 @@ impl Render for HuiSurfaceView {
                     on_close,
                 )
             }
-            HuiSurface::Page { title, body } => {
+            HuiSurface::Page { title, max_width, body } => {
                 let close = close_button(SharedString::from(format!("hui-page-close-{}", self.surface_id.0)))
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx)));
                 let content =
@@ -875,7 +836,7 @@ impl Render for HuiSurfaceView {
                     title.clone(),
                     None,
                     None,
-                    920.,
+                    f32::from(max_width.unwrap_or(920)),
                     window,
                     close,
                     content,

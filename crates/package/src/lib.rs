@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod desktop_action;
 pub mod id;
 pub mod lists;
 pub mod net;

@@ -483,6 +483,8 @@ pub(super) fn theme_card(
     }
     let no_tabs = HashMap::new();
     let mut renderer = Renderer::new(t.drawn, LayoutTarget::Card, &no_tabs);
+    let values = plan.uses_values.then(|| super::theme_controls::card_values(vm));
+    renderer.values = values.as_ref();
     // `$tile` is the covers' corners of Settings → Appearance.
     renderer.tile_radius = Some(look.radius);
     renderer.widgets = widgets;
