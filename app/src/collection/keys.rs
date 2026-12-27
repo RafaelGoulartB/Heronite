@@ -2,7 +2,7 @@ use gpui_kit::base::input::{Enter, Escape, MoveDown};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use super::vm::ListItem;
+use super::vm::{GroupFold, ListItem};
 use super::CollectionView;
 
 /// Rows a Page Up / Down moves when the list has not been laid out yet.
@@ -31,6 +31,17 @@ fn nav_of(key: &str) -> Option<Nav> {
         "pagedown" => Nav::PageDown,
         _ => return None,
     })
+}
+
+fn group_shortcut(ks: &Keystroke) -> Option<GroupFold> {
+    if ks.modifiers != Modifiers::control() {
+        return None;
+    }
+    match ks.key.as_str() {
+        "up" => Some(GroupFold::CollapseAll),
+        "down" => Some(GroupFold::ExpandAll),
+        _ => None,
+    }
 }
 
 fn search_char(ks: &Keystroke) -> Option<&str> {
@@ -217,6 +228,13 @@ impl CollectionView {
         if !self.list_free() || !self.focus_handle.is_focused(window) {
             return false;
         }
+        if let Some(action) = group_shortcut(&ev.keystroke) {
+            if !self.has_group_headers() || self.sel.pop.is_some() {
+                return false;
+            }
+            self.fold_groups(action, cx);
+            return true;
+        }
         let m = &ev.keystroke.modifiers;
         if m.control || m.alt || m.platform || m.function {
             return false;
@@ -285,11 +303,24 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use super::{nav_of, search_char, Nav};
+    use super::{group_shortcut, nav_of, search_char, GroupFold, Nav};
     use gpui_kit::{Keystroke, Modifiers};
 
     fn ks(key: &str, ch: Option<&str>, modifiers: Modifiers) -> Keystroke {
         Keystroke { key: key.into(), key_char: ch.map(Into::into), modifiers }
+    }
+
+    #[test]
+    fn only_ctrl_and_a_vertical_arrow_fold_groups() {
+        let ctrl = Modifiers::control();
+        assert_eq!(group_shortcut(&ks("up", None, ctrl)), Some(GroupFold::CollapseAll));
+        assert_eq!(group_shortcut(&ks("down", None, ctrl)), Some(GroupFold::ExpandAll));
+        assert_eq!(group_shortcut(&ks("right", None, ctrl)), None);
+        for m in [Modifiers::default(), Modifiers::shift(), Modifiers { shift: true, ..ctrl }, Modifiers { alt: true, ..ctrl }] {
+            for arrow in ["up", "down"] {
+                assert_eq!(group_shortcut(&ks(arrow, None, m)), None);
+            }
+        }
     }
 
     #[test]

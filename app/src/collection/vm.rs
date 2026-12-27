@@ -60,17 +60,37 @@ pub(crate) enum GroupFold {
 impl GroupFold {
     pub const ALL: [Self; 2] = [Self::ExpandAll, Self::CollapseAll];
 
-    pub fn label(self) -> &'static str {
+    /// A single button folds any open groups, then opens them all on the next click.
+    pub(super) fn primary(groups: &[GroupVm]) -> Option<Self> {
+        [Self::CollapseAll, Self::ExpandAll].into_iter().find(|action| action.enabled(groups))
+    }
+
+    pub fn name(self) -> &'static str {
         match self {
+            Self::ExpandAll => tr!("Expand all groups"),
+            Self::CollapseAll => tr!("Collapse all groups"),
+        }
+    }
+
+    pub fn shortcut(self) -> &'static str {
+        match self {
+            Self::ExpandAll => "Ctrl ↓",
+            Self::CollapseAll => "Ctrl ↑",
+        }
+    }
+
+    pub(super) fn tooltip(self) -> String {
+        let label = match self {
             Self::ExpandAll => tr!("Expand all"),
             Self::CollapseAll => tr!("Collapse all"),
-        }
+        };
+        format!("{label} · {}", self.shortcut())
     }
 
     pub fn icon(self) -> Icon {
         match self {
-            Self::ExpandAll => Icon::ExpandMore,
-            Self::CollapseAll => Icon::ExpandLess,
+            Self::ExpandAll => Icon::ExpandAll,
+            Self::CollapseAll => Icon::CollapseAll,
         }
     }
 
@@ -481,6 +501,20 @@ mod tests {
         let groups = [group("x", &["9"], false), group("a", &["1", "2"], true)];
         let items = build_items(&groups, 4);
         assert_eq!(resolve_anchor(&items, &groups, 4, &anchor), Some((2, Pixels::ZERO)));
+    }
+
+    #[test]
+    fn the_group_button_tracks_the_next_action_without_flat_or_empty_lists() {
+        use GroupFold::{CollapseAll, ExpandAll};
+        assert_eq!(GroupFold::primary(&[]), None);
+        let mut groups = [group("one", &["1"], false), group("two", &["2"], false)];
+        assert_eq!(GroupFold::primary(&groups), Some(CollapseAll));
+        groups[0].collapsed = true;
+        assert_eq!(GroupFold::primary(&groups), Some(CollapseAll));
+        groups[1].collapsed = true;
+        assert_eq!(GroupFold::primary(&groups), Some(ExpandAll));
+        groups[0].show_header = false;
+        assert_eq!(GroupFold::primary(&groups[..1]), None);
     }
 
     #[test]

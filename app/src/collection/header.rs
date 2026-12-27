@@ -277,7 +277,7 @@ impl CollectionView {
             "view.quick_toolbar" => {
                 let widths = self.quick_widths(window);
                 let shown = self.quick_fit(&widths, &self.chip_widths(window), 0.);
-                let quick = self.quick_toolbar(shown.controls, &widths, window, cx);
+                let quick = self.quick_toolbar(shown, &widths, window, cx);
                 let pins = self.pinned_groups(shown.pins, &widths, window, cx);
                 div()
                     .id("hdr-quick")
@@ -348,7 +348,7 @@ impl CollectionView {
         // With no quick toolbar, no chip is shown there instead.
         let shown = if quick_on { self.quick_fit(&widths, &self.chip_widths(window), reserved) } else { super::toolbar::Shown::default() };
         let chips = if hidden(UiPart::FilterChips) { Vec::new() } else { self.filter_chips(shown, window, cx) };
-        let quick = self.quick_toolbar(shown.controls, &widths, window, cx).filter(|_| quick_on);
+        let quick = self.quick_toolbar(shown, &widths, window, cx).filter(|_| quick_on);
         let pins = self.pinned_groups(shown.pins, &widths, window, cx).filter(|_| quick_on);
         // This flex lane has zero basis and min-width: its children cannot
         // change its allocation.

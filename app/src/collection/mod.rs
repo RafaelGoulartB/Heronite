@@ -121,6 +121,7 @@ pub use screenshots::screenshots_global;
 pub mod stage;
 mod stage_preview;
 mod vm;
+pub(crate) use vm::GroupFold;
 
 use std::collections::HashMap;
 use std::sync::Arc;

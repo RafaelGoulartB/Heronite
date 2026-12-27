@@ -163,8 +163,6 @@ impl CollectionView {
     pub(super) fn vm_density(&self) -> Density {
         let d = match (self.view_menu.side, self.view_menu.compact) {
             (false, _) => return Density::NARROW,
-            // Leave room for the group actions above the footer on a 640 × 480 window.
-            (true, true) if self.view_menu.room < 460. => Density { pad: 10., gap: 5., row_h: 30., ..Density::COMPACT },
             (true, true) => Density::COMPACT,
             (true, false) => Density::ROOMY,
         };

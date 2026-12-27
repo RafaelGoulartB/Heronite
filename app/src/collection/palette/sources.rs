@@ -579,21 +579,20 @@ fn facet_keywords(k: FacetKind) -> &'static str {
 
 pub(super) fn fold_entries(groups: &[GroupVm]) -> [Entry; 2] {
     GroupFold::ALL.map(|action| {
-        let (id, name, reason, keywords) = match action {
-            GroupFold::ExpandAll => ("expand", tr!("Expand all groups"), tr!("All groups are expanded"), "unfold open expandir abrir"),
-            GroupFold::CollapseAll => {
-                ("collapse", tr!("Collapse all groups"), tr!("All groups are collapsed"), "fold close recolher fechar")
-            }
+        let (id, reason, keywords) = match action {
+            GroupFold::ExpandAll => ("expand", tr!("All groups are expanded"), "unfold open expandir abrir"),
+            GroupFold::CollapseAll => ("collapse", tr!("All groups are collapsed"), "fold close recolher fechar"),
         };
         let mut entry = Entry::new(
             Kind::Action,
             Act::View(ViewCmd::Fold(action)),
             format!("view:groups:{id}"),
-            name,
+            action.name(),
             tr!("Collection list"),
             action.icon(),
             keywords,
-        );
+        )
+        .shortcut(action.shortcut());
         if !action.enabled(groups) {
             entry.disable(reason);
         }
@@ -1156,6 +1155,8 @@ mod tests {
         let [open, close] = fold_entries(&groups);
         assert_eq!(open.act, Act::View(ViewCmd::Fold(GroupFold::ExpandAll)));
         assert_eq!(close.act, Act::View(ViewCmd::Fold(GroupFold::CollapseAll)));
+        assert_eq!(open.shortcut.as_deref(), Some("Ctrl ↓"));
+        assert_eq!(close.shortcut.as_deref(), Some("Ctrl ↑"));
         assert!(open.disabled.is_some() && close.disabled.is_none());
         groups[0].collapsed = true;
         assert!(fold_entries(&groups).iter().all(|e| e.disabled.is_none()));
