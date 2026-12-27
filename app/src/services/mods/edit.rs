@@ -232,16 +232,16 @@ impl ModsService {
         );
     }
 
-    pub(crate) fn save_fluffy_preset(&mut self, game_key: &str, name: String, cx: &mut Context<Self>) {
+    pub(crate) fn save_loadout(&mut self, game_key: &str, name: String, cx: &mut Context<Self>) {
         self.edit_list(
             game_key,
             false,
             |list| {
-                let preset = heronite_mods::fluffy::Preset::capture(name, list);
-                if let Some(old) = list.fluffy_presets.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&preset.name)) {
-                    *old = preset;
+                let loadout = heronite_mods::loadout::Loadout::capture(name, list);
+                if let Some(old) = list.loadouts.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&loadout.name)) {
+                    *old = loadout;
                 } else {
-                    list.fluffy_presets.push(preset);
+                    list.loadouts.push(loadout);
                 }
                 true
             },
@@ -249,27 +249,27 @@ impl ModsService {
         );
     }
 
-    pub(crate) fn apply_fluffy_preset(&mut self, game_key: &str, name: &str, cx: &mut Context<Self>) {
+    pub(crate) fn apply_loadout(&mut self, game_key: &str, name: &str, cx: &mut Context<Self>) {
         self.edit_list(
             game_key,
             true,
             |list| {
-                let Some(preset) = list.fluffy_presets.iter().find(|p| p.name == name).cloned() else { return false };
-                preset.apply(list);
+                let Some(loadout) = list.loadouts.iter().find(|p| p.name == name).cloned() else { return false };
+                loadout.apply(list);
                 true
             },
             cx,
         );
     }
 
-    pub(crate) fn remove_fluffy_preset(&mut self, game_key: &str, name: &str, cx: &mut Context<Self>) {
+    pub(crate) fn remove_loadout(&mut self, game_key: &str, name: &str, cx: &mut Context<Self>) {
         self.edit_list(
             game_key,
             false,
             |list| {
-                let count = list.fluffy_presets.len();
-                list.fluffy_presets.retain(|p| p.name != name);
-                count != list.fluffy_presets.len()
+                let count = list.loadouts.len();
+                list.loadouts.retain(|p| p.name != name);
+                count != list.loadouts.len()
             },
             cx,
         );

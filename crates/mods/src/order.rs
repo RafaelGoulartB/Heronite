@@ -97,6 +97,7 @@ pub fn move_layers(list: &mut ModList, moving: &[LayerId], target: &[LayerId], a
 mod tests {
     use super::*;
     use crate::fluffy::Part;
+    use crate::loadout::Loadout;
     use crate::ModEntry;
 
     fn list() -> ModList {
@@ -145,6 +146,28 @@ mod tests {
         assert!(!list.layer_order.contains(&base));
         list.remove_entries(&["armor-update".into()]);
         assert_eq!(list.layer_order.len(), 1);
+    }
+
+    #[test]
+    fn applying_saved_loadouts_preserves_the_current_explicit_order() {
+        let mut list = list();
+        let [_, _, _, patch, external] = installed_ids(&list).try_into().expect("all five slots");
+        assert!(move_layers(&mut list, std::slice::from_ref(&external), std::slice::from_ref(&patch), false));
+        list.loadouts.push(Loadout::capture("Full".into(), &list));
+        assert!(fluffy::select_part(&mut list, "armor", "Base", false));
+        list.loadouts.push(Loadout::capture("No base".into(), &list));
+
+        assert!(move_layers(&mut list, &[external], std::slice::from_ref(&patch), true));
+        let current_order = list.layer_order.clone();
+        let json = serde_json::to_string(&list).unwrap();
+        assert!(json.contains("\"fluffyPresets\""));
+        let mut list: ModList = serde_json::from_str(&json).unwrap();
+        list.loadouts[0].clone().apply(&mut list);
+        assert_eq!(active_names(&list), ["Base", "Extras", "Patch", "External"]);
+        assert_eq!(list.layer_order, current_order);
+        list.loadouts[1].clone().apply(&mut list);
+        assert_eq!(active_names(&list), ["Extras", "Patch", "External"]);
+        assert_eq!(list.layer_order, current_order);
     }
 
     #[test]

@@ -13,9 +13,9 @@ use crate::dialogs::art_images::whole_picture;
 use crate::icons::Icon;
 use crate::pages::icon_action;
 use crate::theme;
-use crate::ui::controls::{button_sm, caption, card_box, icon_button_sm, panel_button, toggle, ButtonKind};
+use crate::ui::controls::{caption, panel_button, toggle};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::{fields, icon, scroll_of, tooltip, tooltip_titled, with_scrollbar};
+use crate::ui::{icon, scroll_of, tooltip, tooltip_titled, with_scrollbar};
 
 const OPTION_HEIGHT: f32 = 34.;
 const OPTION_GAP: f32 = 3.;
@@ -395,55 +395,5 @@ impl ModsPanel {
             .children(homepage)
             .children(files)
             .children(switch)
-    }
-
-    pub(super) fn fluffy_presets(&self, v: &View, cx: &mut Context<Self>) -> Div {
-        let names = self.preset_name.clone();
-        let save =
-            button_sm("fluffy-save-loadout", ButtonKind::Primary, tr!("Save loadout")).on_click(cx.listener(move |this, _, window, cx| {
-                let name = names.read(cx).value().trim().to_string();
-                if !name.is_empty() {
-                    let key = this.key.clone();
-                    this.service.update(cx, |s, cx| s.save_fluffy_preset(&key, name, cx));
-                    names.update(cx, |input, cx| input.set_value("", window, cx));
-                }
-            }));
-        let mut card = card_box().px(px(14.)).py(px(12.)).gap(px(10.)).child(caption(tr!("Saved loadouts")));
-        for (index, preset) in v.g.list.fluffy_presets.iter().enumerate() {
-            let name = preset.name.clone();
-            let remove_name = name.clone();
-            card = card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().flex_1().truncate().text_size(px(13.)).child(name.clone()))
-                    .child(button_sm(format!("fluffy-load-{index}"), ButtonKind::Glass, tr!("Apply")).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            let key = this.key.clone();
-                            this.service.update(cx, |s, cx| s.apply_fluffy_preset(&key, &name, cx));
-                        },
-                    )))
-                    .child(icon_button_sm(
-                        format!("fluffy-remove-{index}"),
-                        ButtonKind::Ghost,
-                        Icon::DeleteOutline,
-                        tr!("Remove loadout"),
-                        true,
-                        cx.listener(move |this, _, _, cx| {
-                            let key = this.key.clone();
-                            this.service.update(cx, |s, cx| s.remove_fluffy_preset(&key, &remove_name, cx));
-                        }),
-                    )),
-            );
-        }
-        card.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(div().flex_1().min_w_0().child(fields::input_box(&self.preset_name, false)))
-                .child(save),
-        )
     }
 }

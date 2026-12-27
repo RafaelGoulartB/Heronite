@@ -19,6 +19,7 @@ pub mod journal_deploy;
 pub mod layout;
 pub mod links;
 pub mod loaders;
+pub mod loadout;
 pub mod model;
 pub mod nexus;
 pub mod order;

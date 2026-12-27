@@ -155,7 +155,7 @@ pub struct ModsPanel {
     checking: HashSet<String>,
     debug_tip: Option<render_support::Tip>,
     naming_overwrite: Option<Entity<InputState>>,
-    preset_name: Entity<InputState>,
+    loadout_name: Entity<InputState>,
     browse: browse::Browse,
     links: game_tab::LinksForm,
     fixture: Option<fixture::Fixture>,
@@ -192,7 +192,7 @@ impl ModsPanel {
         }
         let browse = browse::Browse::new(window, cx);
         let links = game_tab::LinksForm::new(window, cx);
-        let preset_name = crate::ui::fields::new_input(window, cx, "", tr!("Loadout name"));
+        let loadout_name = crate::ui::fields::new_input(window, cx, "", tr!("Loadout name"));
         let mut this = Self {
             key: game.key.clone(),
             game,
@@ -214,7 +214,7 @@ impl ModsPanel {
             checking: HashSet::new(),
             debug_tip: None,
             naming_overwrite: None,
-            preset_name,
+            loadout_name,
             browse,
             links,
             fixture,

@@ -1,6 +1,6 @@
 //! Fluffy package metadata and independent overlay layers for its selectable parts.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -255,7 +255,7 @@ pub(crate) fn migrate_pauses(list: &mut ModList, index: usize, replacement: &Mod
     for part in replacement.fluffy.iter().flatten() {
         menu_ids.push((GroupKey::Parent(&old.id, &part.key).id(), GroupKey::Parent(&replacement.id, &part.key).id()));
     }
-    for pauses in std::iter::once(&mut list.paused_groups).chain(list.fluffy_presets.iter_mut().map(|preset| &mut preset.paused_groups)) {
+    for pauses in std::iter::once(&mut list.paused_groups).chain(list.loadouts.iter_mut().map(|loadout| &mut loadout.paused_groups)) {
         for (previous, current) in &menu_ids {
             if pauses.remove(previous) {
                 pauses.insert(current.clone());
@@ -448,56 +448,10 @@ pub fn installed_groups(list: &ModList, supported: bool) -> Vec<InstalledGroup<'
     result.into_iter().map(|(_, group)| group).collect()
 }
 
-/// A saved selection of downloads, options, and paused menus. Explicit layer
-/// ordering belongs to the game and stays in effect when selections change.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Preset {
-    pub name: String,
-    pub mods: BTreeMap<String, Selection>,
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub paused_groups: BTreeSet<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Selection {
-    pub enabled: bool,
-    pub parts: Vec<String>,
-}
-
-impl Preset {
-    pub fn capture(name: String, list: &ModList) -> Self {
-        let mods = list
-            .mods
-            .iter()
-            .map(|m| {
-                let mut parts: Vec<_> = m.fluffy.iter().flatten().filter(|part| part.enabled).collect();
-                parts.sort_by_key(|part| part.priority);
-                let parts = parts.into_iter().map(|part| part.key.clone()).collect();
-                (m.id.clone(), Selection { enabled: m.enabled, parts })
-            })
-            .collect();
-        Self { name, mods, paused_groups: list.paused_groups.clone() }
-    }
-
-    pub fn apply(&self, list: &mut ModList) {
-        list.paused_groups.clone_from(&self.paused_groups);
-        for entry in &mut list.mods {
-            let state = self.mods.get(&entry.id);
-            entry.enabled = state.is_some_and(|s| s.enabled);
-            for part in entry.fluffy.iter_mut().flatten() {
-                let priority = state.and_then(|s| s.parts.iter().position(|key| key == &part.key));
-                part.enabled = !part.dummy && priority.is_some();
-                part.priority = priority.map_or(0, |index| index as u64 + 1);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loadout::Loadout;
 
     #[test]
     fn only_supported_games_get_the_fluffy_installer() {
@@ -587,7 +541,7 @@ mod tests {
         let all_layers = layers(&list);
         list.paused_groups.extend([costume_menu, download_menu]);
         assert_eq!(layers(&list), ["Helmet"], "pausing a menu keeps other parts of the same archive active");
-        let paused = Preset::capture("Paused".to_string(), &list);
+        let paused = Loadout::capture("Paused".to_string(), &list);
         list.paused_groups.clear();
         assert_eq!(layers(&list), all_layers, "resuming restores the original overlay order and individual choices");
         paused.apply(&mut list);
@@ -637,14 +591,14 @@ mod tests {
         ];
         let group = installed_groups(&list, true)[0].id();
         list.paused_groups.insert(group);
-        list.fluffy_presets.push(Preset::capture("Paused".into(), &list));
+        list.loadouts.push(Loadout::capture("Paused".into(), &list));
         let replacement = ModEntry { id: "costume-2".into(), ..list.mods[0].clone() };
         list.put_installed(replacement, Some("costume-1"));
         assert!(enabled_layers(&list).is_empty());
 
         list.paused_groups.clear();
         assert_eq!(enabled_layers(&list).len(), 2);
-        list.fluffy_presets[0].clone().apply(&mut list);
+        list.loadouts[0].clone().apply(&mut list);
         assert!(enabled_layers(&list).is_empty());
     }
 }

@@ -448,7 +448,7 @@ mod tests {
         list.mods.push(ModEntry { id: "core".into(), ..entry("Core") });
         fs::create_dir_all(e.dirs.mod_dir("core")).unwrap();
         assert_eq!(fluffy::enabled_layers(&list).iter().map(|layer| layer.name()).collect::<Vec<_>>(), ["Blue", "Red", "Core"]);
-        list.fluffy_presets.push(fluffy::Preset::capture("Costumes".into(), &list));
+        list.loadouts.push(crate::loadout::Loadout::capture("Costumes".into(), &list));
         let next = ModEntry { id: "pack-v2".into(), ..entry("Pack") };
         let new_id = commit(&e.ctx(), &mut list, &staged, plan(), next, Some(&id), &NO).unwrap();
         assert!(!e.dirs.mod_dir(&id).exists());
@@ -457,7 +457,7 @@ mod tests {
         assert!(fluffy::select(package, "Pack/Blue", false));
         assert!(fluffy::select(package, "Pack/Blue", true));
         assert_eq!(fluffy::enabled_layers(&list).iter().map(|layer| layer.name()).collect::<Vec<_>>(), ["Red", "Blue", "Core"]);
-        let saved = list.fluffy_presets[0].clone();
+        let saved = list.loadouts[0].clone();
         saved.apply(&mut list);
         let paths = fluffy::enabled_layers(&list).iter().map(|layer| layer.path(&e.dirs)).collect::<Vec<_>>();
         let layer_files = crate::journal_deploy::deploy(&e.dirs, &e.game, &paths).unwrap();
@@ -530,9 +530,9 @@ mod tests {
         put(e.src.join("natives/STM/model.tex"), "variant");
         let mut list = ModList::new("g", "Rise");
         let id = commit(&e.ctx(), &mut list, &e.folder(), Plan::Auto, entry("Old variant"), None, &NO).unwrap();
-        list.fluffy_presets.push(fluffy::Preset::capture("Enabled".into(), &list));
+        list.loadouts.push(crate::loadout::Loadout::capture("Enabled".into(), &list));
         list.get_mut(&id).unwrap().enabled = false;
-        list.fluffy_presets.push(fluffy::Preset::capture("Disabled".into(), &list));
+        list.loadouts.push(crate::loadout::Loadout::capture("Disabled".into(), &list));
         list.get_mut(&id).unwrap().enabled = true;
 
         let parts = fluffy::discover(&e.src, "Variant A").unwrap();
@@ -542,9 +542,9 @@ mod tests {
         let enabled = |list: &ModList| list.enabled().any(|entry| entry.id == id);
         assert!(enabled(&list), "the enabled mod must stay in the overlay after reinstall");
         let saved = store::load(&e.dirs);
-        saved.fluffy_presets[1].apply(&mut list);
+        saved.loadouts[1].apply(&mut list);
         assert!(!enabled(&list));
-        saved.fluffy_presets[0].apply(&mut list);
+        saved.loadouts[0].apply(&mut list);
         assert!(enabled(&list), "a loadout made before the conversion still enables the mod");
     }
 

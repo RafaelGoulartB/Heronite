@@ -29,8 +29,9 @@ pub struct ModList {
     /// Plugins (`.esp` / `.esm` / `.esl`, lower case) the user turned off;
     /// every other plugin of an enabled mod is active.
     pub disabled_plugins: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub fluffy_presets: Vec<crate::fluffy::Preset>,
+    /// Saved mod selections. Keep the original key for existing lists.
+    #[serde(rename = "fluffyPresets", skip_serializing_if = "Vec::is_empty")]
+    pub loadouts: Vec<crate::loadout::Loadout>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub paused_groups: BTreeSet<String>,
     /// Archive IDs hidden in the Configure option list.
@@ -140,12 +141,12 @@ impl ModList {
             }
         }
         if old.id != entry.id || legacy_part.is_some() {
-            for preset in &mut self.fluffy_presets {
-                if let Some(mut selection) = preset.mods.remove(&old.id) {
+            for loadout in &mut self.loadouts {
+                if let Some(mut selection) = loadout.mods.remove(&old.id) {
                     if let Some(key) = legacy_part.as_ref().filter(|_| selection.enabled) {
                         selection.parts = vec![key.clone()];
                     }
-                    preset.mods.insert(entry.id.clone(), selection);
+                    loadout.mods.insert(entry.id.clone(), selection);
                 }
             }
         }

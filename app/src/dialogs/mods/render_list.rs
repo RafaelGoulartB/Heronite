@@ -9,7 +9,7 @@ use super::render_row::ModRowKind;
 use super::{format, Confirm, ModsPanel, Tab, View};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{button, button_sm, caption, card_box, ButtonKind};
+use crate::ui::controls::{button, button_sm, caption, card_box, icon_button_sm, ButtonKind};
 use crate::ui::fields;
 use crate::ui::heading::empty_state;
 use crate::ui::icon;
@@ -22,7 +22,8 @@ impl ModsPanel {
         }
         col = col.children(self.jobs_card(v, cx));
         if v.g.list.mods.is_empty() {
-            return if v.jobs.is_empty() { col.child(self.empty_state(v, cx)) } else { col.child(self.overwrite_card(v, window, cx)) };
+            let col = if v.jobs.is_empty() { col.child(self.empty_state(v, cx)) } else { col.child(self.overwrite_card(v, window, cx)) };
+            return col.when(!v.g.list.loadouts.is_empty(), |col| col.child(self.saved_loadouts(v, cx)));
         }
         let supported = fluffy::supported(v.g.info.steam_app_id.as_deref(), &v.g.info.title);
         let rows = order::basic_rows(&v.g.list, supported);
@@ -56,11 +57,57 @@ impl ModsPanel {
                     ))
                 }),
         );
-        col = col.child(self.mod_list(v, rows, cx));
-        if v.g.list.mods.iter().any(|mod_entry| mod_entry.fluffy.is_some()) || !v.g.list.fluffy_presets.is_empty() {
-            col = col.child(self.fluffy_presets(v, cx));
+        col.child(self.mod_list(v, rows, cx)).child(self.saved_loadouts(v, cx)).child(self.overwrite_card(v, window, cx))
+    }
+
+    fn saved_loadouts(&self, v: &View, cx: &mut Context<Self>) -> Div {
+        let input = self.loadout_name.clone();
+        let save =
+            button_sm("mods-save-loadout", ButtonKind::Primary, tr!("Save loadout")).on_click(cx.listener(move |this, _, window, cx| {
+                let name = input.read(cx).value().trim().to_string();
+                if !name.is_empty() {
+                    let key = this.key.clone();
+                    this.service.update(cx, |s, cx| s.save_loadout(&key, name, cx));
+                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                }
+            }));
+        let mut card = card_box().px(px(14.)).py(px(12.)).gap(px(10.)).child(caption(tr!("Saved loadouts")));
+        for (index, loadout) in v.g.list.loadouts.iter().enumerate() {
+            let name = loadout.name.clone();
+            let remove_name = name.clone();
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().flex_1().truncate().text_size(px(13.)).child(name.clone()))
+                    .child(button_sm(format!("mods-apply-loadout-{index}"), ButtonKind::Glass, tr!("Apply")).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            let key = this.key.clone();
+                            this.service.update(cx, |s, cx| s.apply_loadout(&key, &name, cx));
+                        },
+                    )))
+                    .child(icon_button_sm(
+                        format!("mods-remove-loadout-{index}"),
+                        ButtonKind::Ghost,
+                        Icon::DeleteOutline,
+                        tr!("Remove loadout"),
+                        true,
+                        cx.listener(move |this, _, _, cx| {
+                            let key = this.key.clone();
+                            this.service.update(cx, |s, cx| s.remove_loadout(&key, &remove_name, cx));
+                        }),
+                    )),
+            );
         }
-        col.child(self.overwrite_card(v, window, cx))
+        card.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_1().min_w_0().child(fields::input_box(&self.loadout_name, false)))
+                .child(save),
+        )
     }
 
     fn mod_list(&mut self, v: &View, rows: Vec<order::BasicRow<'_>>, cx: &mut Context<Self>) -> Div {
