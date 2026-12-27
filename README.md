@@ -62,7 +62,7 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 - **Ratings:** give a game half stars or a grade out of 100, and sort, group or build smart categories by it.
 - **Journal:** notes on your play days and screenshots.
 - **Views:** filter, sort, and save presets like Playing now or Backlog. Search forgives typos.
-  Use the [double chevron next to **Group by**](assets/screenshots/collection-groups.webp) in the view menu or quick toolbar. <kbd>Ctrl</kbd> <kbd>↑</kbd> collapses all groups and <kbd>Ctrl</kbd> <kbd>↓</kbd> expands them. Only groups matching your search and filters change.
+  Use the [arrow button next to **Group by**](assets/screenshots/collection-groups.webp) in the view menu or quick toolbar. Inward arrows collapse all groups (<kbd>Ctrl</kbd> <kbd>↑</kbd>) and outward arrows expand them (<kbd>Ctrl</kbd> <kbd>↓</kbd>). Only groups matching your search and filters change.
 - **Bulk edits:** change many games at once, with undo.
 - **Command palette:** <kbd>Ctrl</kbd> <kbd>K</kbd> opens any page, action, or game.
 - **Add any game:** programs, browser games, scripts, or ROM folders, with art from Steam, SteamGridDB, IGDB, and more.
