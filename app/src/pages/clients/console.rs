@@ -61,10 +61,11 @@ impl<K: ClientKind> ClientPage<K> {
         if let Some(notice) = &st.notice {
             rows.push(Row::info("notice", notice.text.clone(), ""));
         }
+        rows.extend(self.reading.console_rows(cx));
         if st.installed() {
             let (title, hint) = logic::account_lines(client, &st.account());
             rows.push(Row::header(tr!("Account")));
-            let hint = hint.or_else(|| logic::library_line(client, st));
+            let hint = hint.or_else(|| logic::library_line(client, st).filter(|_| self.reading.enabled(cx)));
             rows.push(Row::info("account", title, "").desc(hint.unwrap_or_default()).icon(Icon::AccountCircle));
         }
         if logic::shows_shortcuts(st) {
@@ -75,7 +76,7 @@ impl<K: ClientKind> ClientPage<K> {
             rows.push(Row::toggle("shortcut-desktop", tr!("Desktop shortcut"), sc.desktop).desc(desktop_line).enabled(desktop_on));
             rows.push(Row::toggle("shortcut-menu", tr!("Application menu shortcut"), sc.menu).desc(menu_line).enabled(menu_on));
         }
-        if st.installed() {
+        if st.installed() && self.reading.enabled(cx) {
             rows.push(Row::header(tr!("Installed games")));
             let games = self.installed_games(st, cx);
             let some = st.status.as_ref().is_some_and(|s| !s.games.is_empty());
@@ -137,6 +138,9 @@ impl<K: ClientKind> ClientPage<K> {
     }
 
     fn console_activate(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reading.console_activate(id, &mut self.layer, cx) {
+            return;
+        }
         match id {
             "forget" => self.console_forget(window, cx),
             "adopt" => {
@@ -210,13 +214,8 @@ impl<K: ClientKind> PadTarget for ClientPage<K> {
         let st = self.svc.read(cx).state(K::CLIENT).clone();
         let rows = self.console_rows(&st, self.ea_busy(cx), cx);
         let used = match self.console_list.on_pad(pad, &rows) {
-            Outcome::Activate(id) => {
+            Outcome::Activate(id) | Outcome::Changed(id, _) => {
                 self.console_activate(&id, window, cx);
-                true
-            }
-            // The shortcut switches: the action flips what is there now.
-            Outcome::Changed(id, _) => {
-                self.run_action(&id, window, cx);
                 true
             }
             Outcome::Ignored => false,

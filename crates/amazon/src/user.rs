@@ -167,8 +167,10 @@ pub fn register(paths: &DataPaths, nile: &Nile, request: &LoginRequest, input: &
         bail!(tr!("Failed to sign in to Amazon Games: {error}", error = why));
     }
     let Some(account) = sync_account(paths)? else { bail!(tr!("Signed in, but the account information could not be read")) };
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("writing the Amazon library: {err:#}");
+    if heronite_data::store_libraries::Source::Amazon.enabled(paths) {
+        if let Err(err) = library::write_library(paths) {
+            log::warn!("writing the Amazon library: {err:#}");
+        }
     }
     Ok(account)
 }

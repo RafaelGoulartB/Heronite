@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use heronite_data::playtime::{import_store_playtime, promote_played_of, unplayed_games, StorePlaytime};
+use heronite_data::store_libraries::Source;
 use heronite_data::{game_config, json_store, DataPaths};
 use heronite_epic::cache_store::CacheStore;
 use serde::{Deserialize, Serialize};
@@ -357,6 +358,9 @@ pub fn import(paths: &DataPaths, creds: &Credentials) -> Result<usize> {
 }
 
 fn import_from(paths: &DataPaths, creds: &Credentials, base: &str) -> Result<usize> {
+    if !Source::Gog.enabled(paths) {
+        return Ok(0);
+    }
     let key = paths.timestamps();
     if !running().insert(key.clone()) {
         return Ok(0);
@@ -381,6 +385,10 @@ fn import_once(paths: &DataPaths, creds: &Credentials, base: &str) -> Result<usi
     let answers = parallel_map(&wanted, WORKERS, |app| {
         api::get_json(&sessions_url(base, app, &creds.user_id), &creds.access_token).map(|doc| parse(&doc))
     });
+    // This task can outlive the library refresh that started it.
+    if !Source::Gog.enabled(paths) {
+        return Ok(0);
+    }
     let failed = answers.iter().filter(|a| a.is_err()).count();
     if failed > 0 {
         let first = answers.iter().find_map(|a| a.as_ref().err()).map(|e| format!("{e:#}")).unwrap_or_default();

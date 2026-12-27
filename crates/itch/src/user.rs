@@ -166,8 +166,10 @@ fn finish_login(paths: &DataPaths, mut daemon: Daemon, profile: &Value) -> Resul
     // Without the last account's games and updates, should the refresh that follows fail.
     crate::ops::forget_updates(paths);
     library::forget_collections(paths, Some(id));
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("itch: rebuilding the library: {err:#}");
+    if heronite_data::store_libraries::Source::Itch.enabled(paths) {
+        if let Err(err) = library::write_library(paths) {
+            log::warn!("itch: rebuilding the library: {err:#}");
+        }
     }
     Ok(db::account(paths).filter(|account| account.profile_id == id))
 }
@@ -189,8 +191,7 @@ pub fn logout(paths: &DataPaths) -> Result<()> {
     }
     crate::ops::forget_updates(paths);
     library::forget_collections(paths, None);
-    library::write_library(paths)?;
-    Ok(())
+    library::signed_out(paths)
 }
 
 #[cfg(test)]

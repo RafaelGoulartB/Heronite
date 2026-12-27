@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::*;
+use heronite_data::store_libraries::Source;
 use heronite_epic::cmd::Cancel;
 use serde_json::Value;
 
@@ -62,13 +63,17 @@ impl Store {
         heronite_platform::supported(self.feature())
     }
 
+    pub fn source(self) -> Source {
+        match self {
+            Store::Gog => Source::Gog,
+            Store::Amazon => Source::Amazon,
+            Store::Itch => Source::Itch,
+        }
+    }
+
     /// `GameInfo.runner` of its games.
     pub fn runner(self) -> &'static str {
-        match self {
-            Store::Gog => "gog",
-            Store::Amazon => "nile",
-            Store::Itch => "itch",
-        }
+        self.source().runner()
     }
 
     pub fn from_runner(runner: &str) -> Option<Store> {
@@ -82,20 +87,12 @@ impl Store {
 
     /// The store's name (a brand: not translated).
     pub fn name(self) -> &'static str {
-        match self {
-            Store::Gog => "GOG",
-            Store::Amazon => "Amazon Games",
-            Store::Itch => "itch.io",
-        }
+        self.source().name()
     }
 
     /// Its key in `heronite_data::store_folders`.
     pub fn folder_key(self) -> &'static str {
-        match self {
-            Store::Gog => heronite_data::store_folders::GOG,
-            Store::Amazon => heronite_data::store_folders::AMAZON,
-            Store::Itch => heronite_data::store_folders::ITCH,
-        }
+        self.source().id()
     }
 }
 

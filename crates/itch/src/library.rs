@@ -4,6 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use anyhow::{anyhow, Context, Result};
 use heronite_data::models::OTHER_INSTALLS;
+use heronite_data::store_libraries::Source;
 use heronite_data::{json_store, DataPaths};
 use heronite_epic::cache_store::CacheStore;
 use heronite_epic::session::SessionExpired;
@@ -70,8 +71,14 @@ pub fn collection_games_shown(paths: &DataPaths) -> bool {
 /// Asks itch.io for the games the account owns and its collections, then
 /// rebuilds the library file.
 pub fn refresh(paths: &DataPaths, butler: &Butler) -> Result<usize> {
+    if !Source::Itch.enabled(paths) {
+        return Ok(0);
+    }
     let (mut daemon, account) = signed_in(paths, butler)?;
     daemon.call("Fetch.ProfileOwnedKeys", json!({ "profileId": account.profile_id, "fresh": true, "limit": 1 }))?;
+    if !Source::Itch.enabled(paths) {
+        return Ok(0);
+    }
     // Without them the library still has the owned games, and the collections as they were last read.
     if let Err(err) = refresh_collections(paths, &mut |method, params| daemon.call(method, params), account.profile_id) {
         log::warn!("itch: reading the collections: {err:#}");
@@ -179,9 +186,7 @@ pub fn write_library(paths: &DataPaths) -> Result<usize> {
     static WRITING: Mutex<()> = Mutex::new(());
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let games = build(paths)?;
-    let count = games.len();
-    store(paths).set(KEY, Value::Array(games))?;
-    Ok(count)
+    store(paths).set_games(Source::Itch, KEY, games)
 }
 
 fn build(paths: &DataPaths) -> Result<Vec<Value>> {
@@ -319,8 +324,23 @@ pub(crate) fn to_game_info(game: &Owned, cave: Option<&Cave>) -> Value {
 fn cached(paths: &DataPaths) -> Vec<Value> {
     match store(paths).get(KEY) {
         Some(Value::Array(list)) => list,
-        _ => build(paths).unwrap_or_default(),
+        _ if Source::Itch.enabled(paths) => build(paths).unwrap_or_default(),
+        _ => Vec::new(),
     }
+}
+
+/// Signing out keeps installed games. With reading off, use only the
+/// existing catalogue, even when butler knows about other installs.
+pub(crate) fn signed_out(paths: &DataPaths) -> Result<()> {
+    if Source::Itch.enabled(paths) {
+        return write_library(paths).map(|_| ());
+    }
+    json_store::update_value_if_changed(&paths.itch_library(), |doc| {
+        if let Some(Value::Array(list)) = doc.get_mut(KEY) {
+            list.retain(|game| game.get("is_installed").and_then(Value::as_bool) == Some(true));
+        }
+        Ok(())
+    })
 }
 
 pub fn game_info(paths: &DataPaths, app_name: &str) -> Option<Value> {
@@ -409,6 +429,26 @@ mod tests {
         conn.execute("DELETE FROM profiles", []).unwrap();
         assert!(shown().is_empty(), "signed out");
         assert!(read_from(&paths, &conn, "2026-01-01T00:00:05Z", &[(1, Some(&[20]))]).is_none(), "butler would sign it in again");
+    }
+
+    #[test]
+    fn disabled_library_uses_only_its_cache_and_keeps_just_installs_at_logout() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let conn = library(&paths);
+        conn.execute_batch(
+            "INSERT INTO profiles (id, api_key, user_id) VALUES (7, 'test', 7);
+             INSERT INTO games (id, title, classification, windows, linux) VALUES (10, 'One', 'game', 'all', 'all');
+             INSERT INTO download_keys (id, game_id, owner_id) VALUES (1, 10, 7);",
+        )
+        .unwrap();
+        assert_eq!(stats(&paths).owned, 1);
+        Source::Itch.set_enabled(&paths, false).unwrap();
+        assert_eq!(stats(&paths).owned, 0);
+        store(&paths).set(KEY, json!([{"app_name":"10"}, {"app_name":"20", "is_installed":true}])).unwrap();
+        assert_eq!(stats(&paths).owned, 2);
+        signed_out(&paths).unwrap();
+        assert_eq!(cached(&paths), vec![json!({"app_name":"20", "is_installed":true})]);
     }
 
     #[test]

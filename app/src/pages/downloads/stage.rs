@@ -38,7 +38,7 @@ impl DownloadsPage {
         match just_installed(o, games) {
             Some(el) => Some(self.render_ready(el, games, window, cx)),
             // Not before the library is there: until then the updates are not known.
-            None => (!updates && games.lib.is_some()).then(|| idle_card(self.svc.read(cx).can_refresh_any(), cx)),
+            None => (!updates && games.lib.is_some()).then(|| idle_card(self.svc.read(cx).can_refresh_any(cx), cx)),
         }
     }
 

@@ -27,7 +27,8 @@ impl<K: StoreKind> StorePage<K> {
         let s = self.svc.read(cx);
         let state = s.store(store).clone();
         let updates = s.store_updates_count(store);
-        let mut rows = vec![Row::header(tr!("Account"))];
+        let mut rows = self.reading.console_rows(cx);
+        rows.push(Row::header(tr!("Account")));
         if state.account.logged_in {
             rows.push(Row::info("account", state.account.name.clone(), tr!("Signed in")).icon(Icon::AccountCircle));
             let line = format!(
@@ -40,7 +41,7 @@ impl<K: StoreKind> StorePage<K> {
                 Row::action("refresh", if state.refreshing { tr!("Refreshing the library\u{2026}") } else { tr!("Refresh the library") })
                     .desc(line)
                     .icon(Icon::Refresh)
-                    .enabled(!state.refreshing),
+                    .enabled(!state.refreshing && self.reading.enabled(cx)),
             );
             if updates > 0 {
                 rows.push(Row::action("update-all", tr!("Update all ({updates})", updates)).icon(Icon::Update));
@@ -52,7 +53,7 @@ impl<K: StoreKind> StorePage<K> {
                         .icon(Icon::FolderOpen),
                 );
             }
-            if self.amazon_app {
+            if self.amazon_app && self.reading.enabled(cx) {
                 let busy = self.svc.read(cx).amazon_app_importing();
                 rows.push(
                     Row::action("amazon-app", tr!("Add the games of the Amazon Games app"))
@@ -61,7 +62,7 @@ impl<K: StoreKind> StorePage<K> {
                         .enabled(!busy),
                 );
             }
-            if self.galaxy {
+            if self.galaxy && self.reading.enabled(cx) {
                 let busy = self.svc.read(cx).gog_galaxy_importing();
                 rows.push(
                     Row::action("galaxy", tr!("Add the games of GOG Galaxy"))
@@ -71,7 +72,7 @@ impl<K: StoreKind> StorePage<K> {
                 );
                 rows.push(Row::toggle("galaxy-launch", tr!("Start with GOG Galaxy"), self.galaxy_launch).desc(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")));
             }
-            if store == Store::Itch {
+            if store == Store::Itch && self.reading.enabled(cx) {
                 rows.push(
                     Row::toggle("collection-games", tr!("Include games from your collections"), self.collection_games)
                         .desc(tr!("Also show the games in your itch.io collections that you have not bought or claimed. A paid game still has to be bought on itch.io before you can install it.")),
@@ -158,6 +159,9 @@ impl<K: StoreKind> StorePage<K> {
     }
 
     fn console_activate(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reading.console_activate(id, &mut self.layer, cx) {
+            return;
+        }
         let store = self.store();
         match id {
             "refresh" => self.svc.update(cx, |s, cx| s.store_refresh(store, false, false, cx)),

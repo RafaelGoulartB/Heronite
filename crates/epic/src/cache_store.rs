@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use heronite_data::json_store;
+use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use serde_json::{Map, Value};
 
@@ -57,13 +58,36 @@ impl<'a> CacheStore<'a> {
 
     pub fn set(&self, key: &str, value: Value) -> Result<()> {
         json_store::update_value(&self.path(), |doc| {
-            let obj = doc.as_object_mut().expect("object");
-            obj.insert(key.to_string(), value);
-            let stamps = obj.entry("__timestamp").or_insert_with(|| Value::Object(Map::new()));
-            if let Value::Object(m) = stamps {
-                m.insert(key.to_string(), Value::String(js_date_now()));
-            }
+            put(doc, key, value);
             Ok(())
+        })
+    }
+
+    /// A local install, move or repair can rebuild a whole catalogue. With
+    /// reading off, only update entries already in the Collection. Check inside
+    /// the write lock so an older rebuild cannot undo a removal.
+    pub fn set_games(&self, source: Source, key: &str, games: Vec<Value>) -> Result<usize> {
+        json_store::update_value(&self.path(), |doc| {
+            if !source.enabled(self.data_paths) {
+                let Some(Value::Array(known)) = doc.get_mut(key) else { return Ok(0) };
+                let mut fresh = std::collections::HashMap::new();
+                for game in games {
+                    if let Some(app) = game.get("app_name").and_then(Value::as_str) {
+                        fresh.insert(app.to_owned(), game);
+                    }
+                }
+                // An incomplete or stale rebuild must not drop a saved game
+                // or make an unstamped catalogue visible again.
+                for game in known.iter_mut() {
+                    if let Some(update) = game.get("app_name").and_then(Value::as_str).and_then(|app| fresh.remove(app)) {
+                        *game = update;
+                    }
+                }
+                return Ok(known.len());
+            }
+            let count = games.len();
+            put(doc, key, Value::Array(games));
+            Ok(count)
         })
     }
 
@@ -127,6 +151,15 @@ impl<'a> CacheStore<'a> {
     }
 }
 
+fn put(doc: &mut Value, key: &str, value: Value) {
+    let obj = doc.as_object_mut().expect("object");
+    obj.insert(key.to_string(), value);
+    let stamps = obj.entry("__timestamp").or_insert_with(|| Value::Object(Map::new()));
+    if let Value::Object(m) = stamps {
+        m.insert(key.to_string(), Value::String(js_date_now()));
+    }
+}
+
 fn now_secs() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -135,6 +168,25 @@ fn now_secs() -> i64 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rebuilding_while_reading_is_off_only_updates_existing_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let cache = CacheStore::library(&paths);
+        cache.set("library", json!([{"app_name":"kept"}])).unwrap();
+        Source::Epic.set_enabled(&paths, false).unwrap();
+        let games = || vec![json!({"app_name":"kept","is_installed": true}), json!({"app_name":"new"})];
+        assert_eq!(cache.set_games(Source::Epic, "library", games()).unwrap(), 1);
+        assert_eq!(cache.get("library").unwrap(), json!([{"app_name":"kept","is_installed":true}]));
+        assert_eq!(cache.set_games(Source::Epic, "library", Vec::new()).unwrap(), 1);
+        assert_eq!(cache.get("library").unwrap(), json!([{"app_name":"kept","is_installed":true}]));
+        cache.clear().unwrap();
+        assert_eq!(cache.set_games(Source::Epic, "library", games()).unwrap(), 0);
+        assert!(cache.get("library").is_none());
+        Source::Epic.set_enabled(&paths, true).unwrap();
+        assert_eq!(cache.set_games(Source::Epic, "library", games()).unwrap(), 2);
+    }
 
     #[test]
     fn values_expire_after_the_lifespan() {

@@ -5,6 +5,7 @@ use heronite_clients::ea_account::{self, http::Net, Error, Session};
 use heronite_clients::{owned, Client};
 use heronite_data::clients::{ClientPrefs, LastSync};
 use heronite_data::json_store;
+use heronite_data::store_libraries::Source;
 use heronite_i18n::{tr, trn};
 
 use super::{ea_vault, Clients, ClientsEvent};
@@ -55,6 +56,12 @@ impl EaAccount {
     /// A read or a sign-in runs: the EA app is not removed meanwhile.
     pub fn busy(&self) -> bool {
         self.reading || self.signing_in
+    }
+
+    pub(super) fn reading_changed(&mut self) {
+        self.tried = None;
+        self.owned = None;
+        self.last = None;
     }
 
     fn due(&self) -> bool {
@@ -183,6 +190,9 @@ impl Clients {
 
     /// Reads the account's games into the Collection (`asked`: now, else when the last read is six hours old).
     pub fn read_ea(&mut self, asked: bool, cx: &mut Context<Self>) {
+        if !crate::services::store_libraries::enabled(Source::Client(Client::Ea), cx) {
+            return;
+        }
         let ea = &self.ea;
         if ea.debug || ea.name.is_none() || ea.busy() || self.ea_app_leaving() || !(asked || ea.due()) {
             return;
@@ -210,6 +220,17 @@ impl Clients {
                     return;
                 }
             };
+            // Loading the sign-in from the keyring can take long enough
+            // for the user to turn off reading before the request starts.
+            if !cx.update(|cx| crate::services::store_libraries::enabled(Source::Client(Client::Ea), cx)) {
+                this.update(cx, |this, cx| {
+                    this.ea.reading = false;
+                    this.ea_done_waiting();
+                    cx.notify();
+                })
+                .ok();
+                return;
+            }
             let before = session.clone();
             let res = cx
                 .background_spawn(async move {
@@ -263,6 +284,7 @@ impl Clients {
             Ok((report, n, last)) => {
                 self.ea.owned = last;
                 if report.added > 0 {
+                    self.refresh(&[Client::Ea], false, cx);
                     cx.emit(ClientsEvent::Synced(Client::Ea, report));
                 }
                 Ok(trn!(n, "Read {n} game from your EA account.", "Read {n} games from your EA account."))

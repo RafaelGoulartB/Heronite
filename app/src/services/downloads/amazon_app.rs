@@ -12,7 +12,10 @@ impl Downloads {
 
     /// Brings in the games of the Amazon Games app that are in the library and not installed yet.
     pub fn amazon_import_app_games(&mut self, quiet: bool, cx: &mut Context<Self>) {
-        if self.amazon_app_importing || !self.store(Store::Amazon).account.logged_in {
+        if !crate::services::store_libraries::enabled(Store::Amazon.source(), cx)
+            || self.amazon_app_importing
+            || !self.store(Store::Amazon).account.logged_in
+        {
             return;
         }
         let Some(db) = heronite_amazon::amazon_app::database() else {

@@ -16,6 +16,7 @@ pub mod stats;
 pub mod steam;
 pub mod store;
 pub mod store_folder;
+pub(crate) mod store_reading;
 pub mod stores;
 pub mod wine_manager;
 pub mod xbox;

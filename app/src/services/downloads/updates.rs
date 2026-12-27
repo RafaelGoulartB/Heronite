@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use gpui_kit::*;
 use heronite_data::game_config;
+use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_epic::autoupdate;
 use heronite_epic::cmd::Legendary;
@@ -14,6 +15,7 @@ use serde_json::Value;
 use super::library_file::{library_entry, read_stats};
 use super::stores::any_library_entry;
 use super::{Downloads, DownloadsEvent, Store};
+use crate::services::store_libraries::enabled;
 
 /// How often the background check for game updates repeats while the app lives (Heroic only checks at startup and on refresh; a tray-resident app would otherwise never notice an update).
 const PERIODIC_CHECK: Duration = Duration::from_secs(3 * 3600);
@@ -65,7 +67,7 @@ impl Downloads {
 
     /// `legendary list` + rebuild of the library file + update detection.
     pub fn refresh_library(&mut self, cx: &mut Context<Self>) {
-        if self.refreshing {
+        if self.refreshing || self.logging_out || !enabled(Source::Epic, cx) {
             return;
         }
         self.refreshing = true;
@@ -84,6 +86,11 @@ impl Downloads {
                 .await;
             this.update(cx, |this, cx| {
                 this.refreshing = false;
+                if !enabled(Source::Epic, cx) {
+                    this.auto_update_after_refresh = false;
+                    cx.notify();
+                    return;
+                }
                 match res {
                     Ok((r, signed_in, updates, stats)) => {
                         this.updates = updates.into_iter().collect();
@@ -148,9 +155,16 @@ impl Downloads {
     }
 
     /// Whether at least one supported store is signed in and can be refreshed.
-    pub fn can_refresh_any(&self) -> bool {
-        (self.account.logged_in && heronite_platform::supported(heronite_platform::Feature::EpicStore))
-            || Store::ALL.into_iter().any(|s| s.available() && self.store(s).account.logged_in)
+    pub fn can_refresh_any(&self, cx: &App) -> bool {
+        self.can_refresh_epic(cx) || Store::ALL.into_iter().any(|store| self.can_refresh_store(store, cx))
+    }
+
+    fn can_refresh_epic(&self, cx: &App) -> bool {
+        self.account.logged_in && heronite_platform::supported(heronite_platform::Feature::EpicStore) && enabled(Source::Epic, cx)
+    }
+
+    fn can_refresh_store(&self, store: Store, cx: &App) -> bool {
+        store.available() && self.store(store).account.logged_in && enabled(store.source(), cx)
     }
 
     /// Whether any store library refresh is currently running.
@@ -160,13 +174,13 @@ impl Downloads {
 
     /// Refreshes every signed-in store library (manual trigger from Downloads).
     pub fn refresh_all_stores(&mut self, cx: &mut Context<Self>) {
-        if !self.refreshing && self.account.logged_in && heronite_platform::supported(heronite_platform::Feature::EpicStore) {
+        if !self.refreshing && self.can_refresh_epic(cx) {
             self.quiet_refresh = false;
             self.auto_update_after_refresh = false;
             self.refresh_library(cx);
         }
         for store in Store::ALL {
-            if store.available() && self.store(store).account.logged_in && !self.store(store).refreshing {
+            if self.can_refresh_store(store, cx) && !self.store(store).refreshing {
                 self.store_refresh(store, false, false, cx);
             }
         }
@@ -175,9 +189,8 @@ impl Downloads {
     /// The background update check (startup and periodic): skipped offline, otherwise refreshes the libraries of the stores logged in and, with `autoUpdateGames`, queues the updates found (see [`autoupdate`]).
     pub fn check_for_updates(&mut self, auto: bool, cx: &mut Context<Self>) {
         // Only the stores this system has: a backup from Linux can bring their logins.
-        let epic = !self.refreshing && self.account.logged_in && heronite_platform::supported(heronite_platform::Feature::EpicStore);
-        let stores: Vec<Store> =
-            Store::ALL.into_iter().filter(|s| s.available() && self.store(*s).account.logged_in && !self.store(*s).refreshing).collect();
+        let epic = !self.refreshing && self.can_refresh_epic(cx);
+        let stores: Vec<Store> = Store::ALL.into_iter().filter(|s| self.can_refresh_store(*s, cx) && !self.store(*s).refreshing).collect();
         if !epic && stores.is_empty() {
             return;
         }
@@ -188,7 +201,7 @@ impl Downloads {
                 return;
             }
             this.update(cx, |this, cx| {
-                if epic {
+                if epic && !this.refreshing && this.can_refresh_epic(cx) {
                     this.quiet_refresh = true;
                     this.auto_update_after_refresh = auto;
                     this.refresh_library(cx);
@@ -234,9 +247,8 @@ impl Downloads {
         let data_paths = self.data_paths.clone();
         let apps: Vec<String> = self
             .healthy_epic_updates()
-            .chain(self.healthy_store_updates(Store::Gog))
-            .chain(self.healthy_store_updates(Store::Amazon))
-            .chain(self.healthy_store_updates(Store::Itch))
+            .filter(|_| enabled(Source::Epic, cx))
+            .chain(Store::ALL.into_iter().filter(|s| enabled(s.source(), cx)).flat_map(|s| self.healthy_store_updates(s)))
             .filter(|a| only.as_ref().is_none_or(|o| o == *a) && !self.auto_failed.contains(*a))
             .cloned()
             .collect();
@@ -328,6 +340,10 @@ impl Downloads {
         }
         let mut titles = Vec::new();
         for info in entries {
+            let source = info.get("runner").and_then(Value::as_str).and_then(Store::from_runner).map_or(Source::Epic, Store::source);
+            if !enabled(source, cx) {
+                continue;
+            }
             titles.push(info.get("title").and_then(Value::as_str).unwrap_or(tr!("a game")).to_string());
             log::info!("epic: auto-updating {}", titles.last().map(String::as_str).unwrap_or_default());
             self.queue_update(info, cx);

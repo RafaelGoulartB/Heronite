@@ -62,7 +62,9 @@ pub(crate) fn global_entries(cx: &App) -> Vec<Entry> {
     let mut v = sources::static_entries();
     let signed_in = crate::services::downloads_started(cx).map(|s| s.read(cx).account().logged_in);
     if let Some(e) = v.iter_mut().find(|e| e.act == Act::EpicUpdates) {
-        if signed_in == Some(false) {
+        if let Some(reason) = crate::pages::store_reading::disabled_reason(heronite_data::store_libraries::Source::Epic, cx) {
+            e.disable(reason);
+        } else if signed_in == Some(false) {
             e.disable(tr!("Sign in to Epic Games first"));
         }
     }

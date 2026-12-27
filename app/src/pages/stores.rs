@@ -5,6 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_clients::Account;
 use heronite_data::clients::Client;
+use heronite_data::store_libraries::Source;
 use heronite_i18n::{n_, tr, trn};
 
 use super::settings::Section;
@@ -145,6 +146,17 @@ pub fn client_games(st: &ClientState) -> String {
 /// What the list says of `page`, from the services already running (a
 /// store whose service has not started says nothing yet).
 fn glance_of(page: Page, cx: &App) -> Glance {
+    let source = match page {
+        Page::Epic => Some(Source::Epic),
+        Page::Gog => Some(Source::Gog),
+        Page::Amazon => Some(Source::Amazon),
+        Page::Itch => Some(Source::Itch),
+        Page::Xbox => Some(Source::Xbox),
+        _ => Client::ALL.into_iter().find(|&c| Page::of_client(c) == page).map(Source::Client),
+    };
+    if source.is_some_and(|s| !crate::services::store_libraries::enabled(s, cx)) {
+        return glance(Dot::Off, tr!("Off"));
+    }
     let unknown = || UNKNOWN;
     let downloads = crate::services::downloads_started(cx);
     let store = |store: Store| {
@@ -206,6 +218,8 @@ fn glances(cx: &App) -> Vec<Glance> {
 
 /// Follows what the list says of every store, for a page that shows it.
 pub fn watch<V: 'static>(cx: &mut Context<V>) {
+    let libraries = crate::services::store_libraries::get(cx);
+    cx.observe(&libraries, |_, _, cx| cx.notify()).detach();
     crate::services::software(cx);
     if heronite_platform::supported(heronite_platform::Feature::StoreClients) {
         crate::services::clients(cx).update(cx, |s, cx| {

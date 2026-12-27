@@ -281,7 +281,7 @@
   "proton wine runner download compatibility": "proton wine runner télécharger compatibilité",
   "proton wine runner update list": "proton wine runner actualiser liste",
   "upgrade patch queue": "mise à jour correctif file attente",
-  "No store signed in": "Aucune boutique connectée",
+  "No store library to refresh": "Aucune bibliothèque de boutique à actualiser",
   "Refresh signed-in store libraries for new updates": "Actualiser les bibliothèques des boutiques connectées pour chercher des mises à jour",
   "refresh rescan library epic gog amazon": "actualiser rafraîchir bibliothèque epic gog amazon",
   "{count} more - type to narrow the list": "{count} de plus - saisissez du texte pour affiner la liste",

@@ -1027,10 +1027,9 @@ impl Library {
     }
 }
 
-/// Reads only the `app_name`s of visible (non-hidden, non-DLC) games across
-/// every store. Used by the Linux system tray so refreshing the tray menu does
-/// not load the full library, metadata, sessions, or Steam tags into memory.
-pub fn load_app_names(paths: &DataPaths) -> Result<HashSet<String>> {
+/// Games that can appear in the Collection, including hidden ones. The
+/// sideload list is the only one that needs no cache timestamp.
+pub(crate) fn store_names(file: &std::path::Path, key: Option<&str>) -> Result<impl Iterator<Item = String>> {
     #[derive(Debug, Default, serde::Deserialize)]
     struct SlimInstall {
         is_dlc: Option<bool>,
@@ -1051,6 +1050,7 @@ pub fn load_app_names(paths: &DataPaths) -> Result<HashSet<String>> {
         #[serde(default, rename = "__timestamp")]
         timestamp: Option<Value>,
     }
+
     fn slim_cache(file: SlimStore, key: &str) -> Vec<SlimGame> {
         let stamped = file.timestamp.as_ref().and_then(|t| t.get(key)).and_then(Value::as_str).is_some_and(|s| !s.is_empty());
         if !stamped {
@@ -1063,28 +1063,37 @@ pub fn load_app_names(paths: &DataPaths) -> Result<HashSet<String>> {
         }
     }
 
+    let store: SlimStore = json_store::read(file)?;
+    let list = match key {
+        Some(key) => slim_cache(store, key),
+        None => store.games,
+    };
+    Ok(list.into_iter().filter(|g| g.install.is_dlc != Some(true) && !g.app_name.is_empty()).map(|g| g.app_name))
+}
+
+/// Reads only the `app_name`s of visible (non-hidden, non-DLC) games across
+/// every store. Used by the Linux system tray so refreshing the tray menu does
+/// not load the full library, metadata, sessions, or Steam tags into memory.
+pub fn load_app_names(paths: &DataPaths) -> Result<HashSet<String>> {
     let config: StoreConfigFile = json_store::read(&paths.store_config())?;
     let zoom_enabled =
         config.settings.as_ref().and_then(|s| s.get("experimentalFeatures")).and_then(|e| e.get("zoomPlatform")).is_some_and(js_truthy);
     let hidden: HashSet<String> = config.games.unwrap_or_default().hidden.into_iter().map(|g| g.app_name).collect();
 
     let mut names = HashSet::new();
-    let mut push = |list: Vec<SlimGame>| {
-        for g in list {
-            if g.install.is_dlc != Some(true) && !g.app_name.is_empty() && !hidden.contains(&g.app_name) {
-                names.insert(g.app_name);
-            }
-        }
-    };
-    let sideload: SlimStore = json_store::read(&paths.sideload_library())?;
-    push(sideload.games);
-    push(slim_cache(json_store::read(&paths.legendary_library())?, "library"));
-    push(slim_cache(json_store::read(&paths.gog_library())?, "games"));
-    push(slim_cache(json_store::read(&paths.nile_library())?, "library"));
-    push(slim_cache(json_store::read(&paths.itch_library())?, "library"));
-    if zoom_enabled {
-        push(slim_cache(json_store::read(&paths.zoom_library())?, "games"));
+    names.extend(store_names(&paths.sideload_library(), None)?);
+    for (file, key) in [
+        (paths.legendary_library(), "library"),
+        (paths.gog_library(), "games"),
+        (paths.nile_library(), "library"),
+        (paths.itch_library(), "library"),
+    ] {
+        names.extend(store_names(&file, Some(key))?);
     }
+    if zoom_enabled {
+        names.extend(store_names(&paths.zoom_library(), Some("games"))?);
+    }
+    names.retain(|app| !hidden.contains(app));
     Ok(names)
 }
 

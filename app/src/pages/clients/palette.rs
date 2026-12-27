@@ -29,7 +29,7 @@ fn busy_reason(st: &ClientState) -> Option<&'static str> {
 }
 
 /// The commands of `client`; `st` is `None` before anything is known.
-pub(super) fn commands(client: Client, st: Option<&ClientState>) -> Vec<PageCommand> {
+fn commands(client: Client, st: Option<&ClientState>, reading_off: Option<String>) -> Vec<PageCommand> {
     let name = client.name();
     let default = ClientState::default();
     let st = st.unwrap_or(&default);
@@ -66,7 +66,7 @@ pub(super) fn commands(client: Client, st: Option<&ClientState>) -> Vec<PageComm
             Icon::Refresh,
         )
         .keywords(keywords(client))
-        .disabled(first().or_else(busy).or_else(|| st.syncing.then(|| tr!("Refreshing\u{2026}").to_string())))
+        .disabled(reading_off.or_else(first).or_else(busy).or_else(|| st.syncing.then(|| tr!("Refreshing\u{2026}").to_string())))
         .stay(),
     ];
     // The clients under Wine only: on Windows the installer makes them.
@@ -104,7 +104,8 @@ impl<K: ClientKind> PaletteCommands for ClientPage<K> {
     fn palette_commands(_page: Option<&Self>, _ctx: &CommandCtx, cx: &App) -> Vec<PageCommand> {
         let svc = crate::services::clients_started(cx);
         let st = svc.as_ref().map(|s| s.read(cx).state(K::CLIENT));
-        commands(K::CLIENT, st)
+        let source = heronite_data::store_libraries::Source::Client(K::CLIENT);
+        commands(K::CLIENT, st, crate::pages::store_reading::disabled_reason(source, cx))
     }
 
     fn run_palette_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -112,11 +113,11 @@ impl<K: ClientKind> PaletteCommands for ClientPage<K> {
     }
 
     fn page_modal(&self) -> bool {
-        self.dialog.is_some()
+        self.reading.is_open() || self.dialog.is_some()
     }
 
     fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let closed = close_dialog(&mut self.dialog, &mut self.dialog_sub, window, cx);
+        let closed = self.reading.back(window, cx) || close_dialog(&mut self.dialog, &mut self.dialog_sub, window, cx);
         cx.notify();
         closed
     }

@@ -599,6 +599,8 @@ impl CollectionView {
         this.start_idle_jobs(cx);
         this.watch_launcher_imports(cx);
         this.watch_clients(cx);
+        let libraries = crate::services::store_libraries::get(cx);
+        cx.subscribe(&libraries, |this, _, _: &crate::services::store_libraries::GamesRemoved, cx| this.reload(cx)).detach();
         this.watch_recomps(cx);
         this.watch_library_sync(cx);
         this.init_metadata(window, cx);

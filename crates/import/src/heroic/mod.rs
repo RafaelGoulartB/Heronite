@@ -13,6 +13,7 @@ use heronite_data::install_health::{is_path_storage_unavailable, MountCache, Mou
 use heronite_data::install_origins::{self, same_install_path, Origin};
 use heronite_data::launchers::Launcher;
 use heronite_data::models::{LocalGameMeta, LocalMetaFile, TimestampFile};
+use heronite_data::store_libraries::{self, Source};
 use heronite_data::{json_store, DataPaths};
 use serde_json::{json, Value};
 
@@ -56,13 +57,17 @@ pub enum Store {
 }
 
 impl Store {
+    fn library(self) -> Source {
+        match self {
+            Store::Epic => Source::Epic,
+            Store::Gog => Source::Gog,
+            Store::Amazon => Source::Amazon,
+        }
+    }
+
     /// The Collection runner name of this store.
     pub fn runner(self) -> &'static str {
-        match self {
-            Store::Epic => "legendary",
-            Store::Gog => "gog",
-            Store::Amazon => "nile",
-        }
+        self.library().runner()
     }
 
     /// Parses a Collection runner name back to a Heroic store.
@@ -142,11 +147,12 @@ fn roaming(home: &Path) -> PathBuf {
 /// Heroic's folder, unless it is this app's own.
 pub fn detect(home: &Path, data: &DataPaths) -> Result<Option<Found>> {
     let candidates = candidates(home);
+    let disabled = store_libraries::disabled(data);
     let same = |a: &Path, b: &Path| std::fs::canonicalize(a).ok().is_some_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b));
     let mut found = candidates
         .into_iter()
         .filter(|(r, _)| (r.join("config.json").is_file() || r.join("store").is_dir()) && !same(r, &data.root))
-        .map(|(root, flatpak)| (read_library(root), flatpak));
+        .map(|(root, flatpak)| (read_library(root, &disabled), flatpak));
     let Some(mut best) = found.next() else {
         return Ok(None);
     };
@@ -166,7 +172,7 @@ pub fn detect(home: &Path, data: &DataPaths) -> Result<Option<Found>> {
     }))
 }
 
-fn read_library(root: PathBuf) -> Library {
+fn read_library(root: PathBuf, disabled: &BTreeSet<String>) -> Library {
     let sideload = json_store::read_value(&root.join("sideload_apps/library.json"))
         .ok()
         .and_then(|d| d.get("games").and_then(Value::as_array).cloned())
@@ -176,6 +182,7 @@ fn read_library(root: PathBuf) -> Library {
         .collect();
     let installs = [Store::Epic, Store::Gog, Store::Amazon]
         .into_iter()
+        .filter(|kind| !disabled.contains(kind.library().id()))
         .map(|kind| Installs { kind, entries: kind.read(&kind.source(&root)) })
         .filter(|i| !i.entries.is_empty())
         .collect();
@@ -185,6 +192,16 @@ fn read_library(root: PathBuf) -> Library {
 /// Copies what this app does not have yet; play time of the copied games
 /// moves up to Heroic's.
 pub fn sync(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Result<Report> {
+    // A preview of the games to import may predate a change in Stores and apps.
+    let disabled = store_libraries::disabled(paths);
+    let mut filtered;
+    let lib = if lib.installs.iter().any(|i| disabled.contains(i.kind.library().id())) {
+        filtered = lib.clone();
+        filtered.installs.retain(|i| !disabled.contains(i.kind.library().id()));
+        &filtered
+    } else {
+        lib
+    };
     let mut report = Report::default();
     let here: HashSet<String> = json_store::read_value(&paths.sideload_library())
         .ok()
@@ -350,9 +367,13 @@ pub fn gone_installs(paths: &DataPaths, lib: &Library, mounts: &Mounts) -> Vec<(
         Store::Amazon => 2,
     };
 
+    let disabled = store_libraries::disabled(paths);
     let mut gone = Vec::new();
     for (runner, app, origin_path) in install_origins::by_origin(paths, Origin::Heroic) {
         let Some(store) = Store::from_runner(&runner) else { continue };
+        if disabled.contains(store.library().id()) {
+            continue;
+        }
         let here = store.records(&store.target(paths));
         let key = store.path_key();
         let current_path = here

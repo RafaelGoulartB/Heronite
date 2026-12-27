@@ -63,6 +63,8 @@ pub struct Row {
     pub picture: Option<Picture>,
     /// What A does on an action row, written at its end in card lists ("Open", "Refresh"); without it a card shows a chevron.
     pub verb: Option<SharedString>,
+    /// Icon at the end of an action card without a verb.
+    pub action_icon: Icon,
     /// The row this one is a sub-setting of: the rows of a group come right after their parent, show only while it is open and draw inside its card ([`Row::child_of`]).
     pub parent: Option<SharedString>,
     /// What a closed group says under its parent's label; without it, its sub-settings' values ([`group_summary`]).
@@ -86,6 +88,7 @@ impl Row {
             image: None,
             picture: None,
             verb: None,
+            action_icon: Icon::ChevronRight,
             parent: None,
             summary: None,
             folding: false,
@@ -174,6 +177,10 @@ impl Row {
     /// The word a card list writes at the end of an action row.
     pub fn verb(mut self, v: impl Into<SharedString>) -> Self {
         self.verb = Some(v.into());
+        self
+    }
+    pub fn action_icon(mut self, icon: Icon) -> Self {
+        self.action_icon = icon;
         self
     }
     fn focusable(&self) -> bool {
@@ -945,7 +952,7 @@ fn card_value(r: &Row, route: Option<&[Pad]>, usable: bool) -> AnyElement {
     let value: AnyElement = match &r.value {
         Value::Action => match &r.verb {
             Some(v) => kit::text_action(v.clone()).into_any_element(),
-            None => icon(Icon::ChevronRight, u(20.), theme::text_muted()).into_any_element(),
+            None => icon(r.action_icon, u(20.), theme::text_muted()).into_any_element(),
         },
         Value::Toggle(on) => kit::switch(SharedString::from(format!("switch-{}", r.id)), *on),
         Value::Choice { options, index } => {

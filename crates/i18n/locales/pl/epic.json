@@ -215,7 +215,7 @@
   "No path provided.": "Nie podano ścieżki.",
   "No prefix matches your search.": "Żaden prefiks nie pasuje do wyszukiwania.",
   "No prefixes yet: Wine makes one the first time a game runs.": "Nie ma jeszcze prefiksów: Wine utworzy go przy pierwszym uruchomieniu gry.",
-  "No store signed in": "Nie zalogowano się do żadnego sklepu",
+  "No store library to refresh": "Brak bibliotek sklepów do odświeżenia",
   "No updates found. Not checked, as their source was removed: {builds}": "Nie znaleziono aktualizacji. Nie sprawdzono, bo usunięto źródło: {builds}",
   "No versions yet: refresh to look for them.": "Nie ma jeszcze wersji: odśwież, aby ich poszukać.",
   "No {kind} release found: refresh the list": "Nie znaleziono wydania typu {kind}: odśwież listę",

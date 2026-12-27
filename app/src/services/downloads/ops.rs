@@ -243,6 +243,9 @@ impl Downloads {
 
     /// Windows: takes in the games the Epic Games Launcher installed on this PC, without downloading them (see `heronite_epic::egl`).
     pub fn import_from_launcher(&mut self, cx: &mut Context<Self>) {
+        if !crate::services::store_libraries::enabled(heronite_data::store_libraries::Source::Epic, cx) {
+            return;
+        }
         self.run_op(LAUNCHER_IMPORT, tr!("Importing from the Epic Games Launcher"), false, cx, |data_paths, lg, _, _| {
             heronite_epic::egl::import(data_paths, lg)
         });

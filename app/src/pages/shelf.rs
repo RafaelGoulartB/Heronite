@@ -396,6 +396,7 @@ pub fn games_card(
     title: &'static str,
     line: impl Into<SharedString>,
     actions: impl IntoElement,
+    settings: Option<Stateful<Div>>,
     covers: Option<Div>,
     rows: impl IntoIterator<Item = AnyElement>,
 ) -> Div {
@@ -425,6 +426,11 @@ pub fn games_card(
                 .child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(line.into())),
         )
         .child(div().flex_none().max_w_full().child(actions));
+    // Keep settings in the top right even when the actions wrap below the title.
+    let head = match settings {
+        Some(gear) => div().flex().items_start().gap(px(8.)).child(head.flex_1().min_w_0()).child(gear.mt(px(5.))),
+        None => head,
+    };
     let first =
         div().flex().flex_col().gap(px(14.)).pt(px(14.)).pb(px(if covers.is_some() { 16. } else { 14. })).child(head).children(covers);
     card(std::iter::once(first.into_any_element()).chain(rows)).mt(px(12.))

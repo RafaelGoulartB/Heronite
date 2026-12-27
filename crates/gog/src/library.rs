@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Result};
 use heronite_data::json_store;
+use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_epic::cache_store::CacheStore;
 use heronite_epic::util::js_date_now;
@@ -326,6 +327,9 @@ fn assemble(loaded: Vec<Loaded>, saved: &[Value], installed: &[Installed]) -> (V
 
 /// Fetches the library and rewrites `store_cache/gog_library.json`. Network.
 pub fn refresh(paths: &DataPaths, gogdl: &Gogdl) -> Result<usize> {
+    if !Source::Gog.enabled(paths) {
+        return Ok(0);
+    }
     let creds = user::credentials(paths, gogdl)?;
     let releases = fetch_releases(&creds)?;
     let cache = read_api_cache(paths);
@@ -338,13 +342,15 @@ pub fn refresh(paths: &DataPaths, gogdl: &Gogdl) -> Result<usize> {
         load_one(&creds, rel, cache.get(&cache_key(&rel.external_id)), folder)
     });
 
+    if !Source::Gog.enabled(paths) {
+        return Ok(0);
+    }
     let (mut games, records) = assemble(loaded, &saved, &installed::load(paths));
     stamp_acquired(&mut games, &releases);
     if let Err(err) = write_api_cache(paths, records) {
         log::warn!("saving GOG metadata: {err:#}");
     }
-    let count = games.len();
-    CacheStore::new(paths, LIBRARY_CACHE, None).set("games", Value::Array(games))?;
+    let count = CacheStore::new(paths, LIBRARY_CACHE, None).set_games(Source::Gog, "games", games)?;
     crate::playtime::import_in_background(paths, &creds);
     Ok(count)
 }

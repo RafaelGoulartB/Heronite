@@ -69,7 +69,7 @@ pub struct Downloads {
     unhealthy: HashSet<String>,
     pub logging_in: bool,
     /// An Epic logout runs: the account going away is not an expired sign-in.
-    logging_out: bool,
+    pub(super) logging_out: bool,
     /// Last problem of login / refresh, for the Epic page.
     pub last_error: Option<String>,
     eos: EosStatus,
@@ -319,6 +319,10 @@ impl Downloads {
         for store in Store::ALL {
             self.store_reload_local(store, cx);
         }
+        self.epic_reload_local(cx);
+    }
+
+    pub(super) fn epic_reload_local(&self, cx: &mut Context<Self>) {
         let data_paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
             let (info, signed_in, updates, stats) = cx

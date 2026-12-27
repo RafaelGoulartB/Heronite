@@ -6,7 +6,7 @@ use heronite_i18n::tr;
 
 use super::{StoreKind, StorePage, Then};
 use crate::icons::Icon;
-use crate::pages::shelf::{covers_width, games_card};
+use crate::pages::shelf::covers_width;
 use crate::pages::{columns, stores};
 use crate::services::downloads::{Store, StoreState};
 use crate::ui::controls::{action_button, button, button_sm, caption, card, icon_button_sm, row, toggle_row, ButtonKind};
@@ -73,7 +73,7 @@ impl<K: StoreKind> StorePage<K> {
                 .into_any_element(),
             );
         }
-        if self.amazon_app {
+        if self.amazon_app && self.reading.enabled(cx) {
             let busy = self.svc.read(cx).amazon_app_importing();
             rows.push(
                 row(
@@ -90,7 +90,7 @@ impl<K: StoreKind> StorePage<K> {
                 .into_any_element(),
             );
         }
-        if self.galaxy {
+        if self.galaxy && self.reading.enabled(cx) {
             let busy = self.svc.read(cx).gog_galaxy_importing();
             rows.push(
                 row(
@@ -112,7 +112,7 @@ impl<K: StoreKind> StorePage<K> {
                     .into_any_element(),
             );
         }
-        if store == Store::Itch {
+        if store == Store::Itch && self.reading.enabled(cx) {
             rows.push(
                 toggle_row(
                     self.id("collection-games"),
@@ -126,6 +126,7 @@ impl<K: StoreKind> StorePage<K> {
         }
         let updates = self.svc.read(cx).store_updates_count(store);
         let actions = div()
+            .flex_wrap()
             .flex()
             .items_center()
             .gap(px(8.))
@@ -134,7 +135,7 @@ impl<K: StoreKind> StorePage<K> {
                 ButtonKind::Glass,
                 Icon::Refresh,
                 if state.refreshing { tr!("Refreshing...") } else { tr!("Refresh library") },
-                !state.refreshing,
+                !state.refreshing && self.reading.enabled(cx),
                 cx.listener(|this, _, _, cx| {
                     let store = this.store();
                     this.svc.update(cx, |s, cx| s.store_refresh(store, false, false, cx));
@@ -150,7 +151,7 @@ impl<K: StoreKind> StorePage<K> {
             });
         let line = stores::library_line(state.owned, state.installed, self.shelf.count(cx), updates);
         let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx);
-        games_card(tr!("Your games"), line, actions, covers, rows)
+        self.reading.card(line, actions, covers, rows, cx)
     }
 
     fn render_login(&mut self, state: &StoreState, cx: &mut Context<Self>) -> Div {
@@ -254,8 +255,8 @@ impl<K: StoreKind> StorePage<K> {
     }
 
     /// Under the title: before the login, how the store works here.
-    fn lead(&self, logged_in: bool) -> &'static str {
-        if logged_in {
+    fn lead(&self, logged_in: bool, cx: &App) -> &'static str {
+        if logged_in || !self.reading.enabled(cx) {
             return tr!("Your account and library.");
         }
         match self.store() {
@@ -322,7 +323,7 @@ impl<K: StoreKind> Render for StorePage<K> {
         }
         let state = self.svc.read(cx).store(self.store()).clone();
         let logged_in = state.account.logged_in;
-        let games = logged_in.then(|| self.render_library(&state, window, cx));
+        let games = if logged_in { self.render_library(&state, window, cx) } else { self.reading.inactive(tr!("Not logged in"), cx) };
         let column = if logged_in { self.render_account(&state, cx) } else { self.render_login(&state, cx) };
         // Wide: the account and where the games go beside what the store
         // does while they run, under the library.
@@ -335,13 +336,14 @@ impl<K: StoreKind> Render for StorePage<K> {
             .flex()
             .flex_col()
             .children(stores::notes(self.notice.clone(), state.last_error.as_deref()))
-            .children(games)
+            .child(games)
             .child(columns(wide, [column, side]));
         div()
             .size_full()
             .relative()
-            .child(stores::sheet(self.id("page"), self.page(), self.lead(logged_in), window, cx, body))
+            .child(stores::sheet(self.id("page"), self.page(), self.lead(logged_in, cx), window, cx, body))
             .children(self.dialog.clone())
+            .children(self.reading.dialog(cx))
             .into_any_element()
     }
 }
