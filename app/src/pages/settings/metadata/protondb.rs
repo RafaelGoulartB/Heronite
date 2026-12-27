@@ -13,7 +13,7 @@ pub(super) fn block(cx: &mut Context<SettingsPage>) -> Div {
     let progress = entity.read(cx).protondb_progress();
     let mut col = div().flex().flex_col().gap(px(10.));
     if progress.running {
-        let fraction = (progress.total > 0).then(|| progress.done as f32 / progress.total as f32);
+        let fraction = if progress.total > 0 { Some((progress.done as f32 / progress.total as f32).clamp(0.0, 1.0)) } else { None };
         let text = if progress.total > 0 {
             tr!("Downloading ratings… {done} of {total}", done = progress.done, total = progress.total)
         } else {
