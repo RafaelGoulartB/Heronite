@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use gpui_kit::{RenderImage, SharedString, Window};
+use heronite_data::cover_family::CoverFamily;
 use heronite_data::AppPaths;
 use heronite_images::{Decoded, ImageError, Loader, LoaderConfig, Opts, Request, RequestKey, Variant};
 
@@ -73,13 +74,24 @@ impl ArtChains {
         heronite_data::art::has_stage_art(&self.ctx(lib), g)
     }
 
-    pub fn family_own(&self, family: heronite_data::cover_family::CoverFamily, key: &str) -> Vec<heronite_images::ImageRef> {
+    /// A cover and its fallbacks, shared by the picture and its reflection.
+    pub fn family(&self, family: CoverFamily, key: &str, cover_key: &str) -> Vec<heronite_images::ImageRef> {
+        let tall = self.cover(cover_key);
+        if family == CoverFamily::Tall {
+            return tall;
+        }
+        let own = self.family_own(family, cover_key);
+        let stage = if family == CoverFamily::Wide { self.stage(key) } else { Vec::new() };
+        heronite_data::art::pick_family(family, &own, &stage, &tall).0
+    }
+
+    pub fn family_own(&self, family: CoverFamily, key: &str) -> Vec<heronite_images::ImageRef> {
         let Some(lib) = self.lib.as_deref() else { return Vec::new() };
         let Some(g) = lib.get(key) else { return Vec::new() };
         to_chain(&heronite_data::art::family_art(&self.ctx(lib), g, family))
     }
 
-    pub fn has_family_own(&self, family: heronite_data::cover_family::CoverFamily, key: &str) -> bool {
+    pub fn has_family_own(&self, family: CoverFamily, key: &str) -> bool {
         let Some(lib) = self.lib.as_deref() else { return false };
         let Some(g) = lib.get(key) else { return false };
         heronite_data::art::has_family_art(&self.ctx(lib), g, family)

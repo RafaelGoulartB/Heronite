@@ -574,7 +574,7 @@
   "Cover fit": "封面适配",
   "Crop": "裁剪",
   "Whole cover": "完整封面",
-  "Whole cover shows each cover in its own shape, never cut: console box art stays whole.": "“完整封面”会以各自形状显示每个封面，绝不裁切：主机盒装封面保持完整。",
+  "Whole cover fits without cropping.": "“完整封面”显示整张图片，不裁剪。",
   "{real} with their own · {other} borrowed": "{real} 使用自有图片 · {other} 借用",
   "Logos": "徽标",
   "Animated": "动态",

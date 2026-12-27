@@ -111,7 +111,7 @@ mod view_menu;
 mod view_mode;
 mod view_options;
 mod welcome;
-mod whole_cover;
+pub(crate) mod whole_cover;
 pub(crate) use console::launch_screen::covers as launch_screen_covers;
 pub(crate) use console::now_playing::note as note_launch_event;
 pub(crate) use console::session_card::remember as remember_session_end;
@@ -121,6 +121,7 @@ pub use screenshots::screenshots_global;
 pub mod stage;
 mod stage_preview;
 mod vm;
+pub(crate) use vm::GroupFold;
 
 use std::collections::HashMap;
 use std::sync::Arc;

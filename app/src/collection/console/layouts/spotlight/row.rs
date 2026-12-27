@@ -5,6 +5,7 @@ use heronite_i18n::tr;
 
 use super::super::super::super::CollectionView;
 use super::{Look, SIDE};
+use crate::collection::whole_cover;
 use crate::console::kit::{self, u};
 use crate::console::look;
 use crate::console::pointer::{self, Clickable};
@@ -110,13 +111,17 @@ impl CollectionView {
                 continue;
             }
             let near = (1. - d.abs()).clamp(0., 1.);
+            let (mut w, mut h) = (p.w, p.h);
             let face = match found.get(i) {
                 Some(key) => {
                     // Above the covers of other screens still queued (a grid's
                     // are 50): the row on screen loads first, the focus nearest.
                     let priority = if i == index { 200 } else { 150 - 10 * (d.abs() as i32).min(8) };
                     // Requested once at the focused size; smaller, it is scaled.
-                    let src = self.console_shaped_art(key, theme.tiles.shape, on.0, on.1, priority, window).0;
+                    let src = self.console_shaped_art(key, theme.tiles.shape, on.0, on.1, priority, window).src;
+                    if theme.tiles.whole_covers() {
+                        (w, h) = whole_cover::whole_box(src.as_ref(), w, h);
+                    }
                     let g = self.lib.as_ref().and_then(|l| l.get(key));
                     let grey = theme.tiles.grey_uninstalled && g.is_some_and(|g| !g.installed);
                     let running = g.and_then(|g| {
@@ -136,7 +141,7 @@ impl CollectionView {
                         crate::collection::category_badges::overlay(
                             style,
                             &list,
-                            super::super::super::tile::category_area(p.w, k, dpr),
+                            super::super::super::tile::category_area(w, k, dpr),
                             false,
                         )
                     });
@@ -147,9 +152,11 @@ impl CollectionView {
                         .rounded(u(radius))
                         .bg(kit::ink(0.08))
                         .child(match src {
-                            Some(s) => {
-                                img(s).size_full().rounded(u(radius)).object_fit(ObjectFit::Cover).grayscale(grey).into_any_element()
-                            }
+                            Some(s) => look::cover_image(s, theme.tiles.whole_covers())
+                                .size_full()
+                                .rounded(u(radius))
+                                .grayscale(grey)
+                                .into_any_element(),
                             // No picture: the name in the tile.
                             None => div()
                                 .size_full()
@@ -199,10 +206,11 @@ impl CollectionView {
             let tile = div()
                 .on_pads(pads)
                 .absolute()
-                .left(u(x))
-                .top(u(PAD))
-                .w(u(p.w))
-                .h(u(p.h))
+                .left(u(x + (p.w - w) / 2.))
+                // Bring the focused box down to its name as the row glides.
+                .top(u(PAD + (p.h - h) * (0.5 + 0.5 * near)))
+                .w(u(w))
+                .h(u(h))
                 .opacity(p.opacity)
                 .child(
                     div()

@@ -158,7 +158,7 @@ choice! {
 }
 
 choice! {
-    /// How a cover fills its place in the grid and the Focus view.
+    /// How a cover fills its place on the desktop or in a Console theme.
     CoverFit {
         /// Cropped to the Cover aspect, filling the place.
         Crop = "crop",

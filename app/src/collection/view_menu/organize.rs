@@ -7,6 +7,7 @@ use heronite_data::ui_state::EXT_SORT_LISTED;
 
 use super::super::data::group_icon;
 use super::super::ext_views::ExtOrder;
+use super::super::vm::GroupFold;
 use super::super::CollectionView;
 use super::blocks::{HungList, MORE_W};
 use super::render::{control_hover, line_button, list_item, menu_line, option_icon, Density, CHEVRON, LINE_GAP};
@@ -228,8 +229,20 @@ impl CollectionView {
                 }
             })
         });
-        let track = seg_track("vm-group", d.row_h).children(quick).child(more);
-        menu_line(d, Icon::ViewAgenda, tr!("Group by"), None, div().relative().child(track).children(list))
+        let fold = GroupFold::primary(&self.groups).map(|action| {
+            line_button("vm-fold", d, action.icon(), None)
+                .tooltip(crate::ui::tooltip(action.tooltip()))
+                .on_click(cx.listener(move |this, _, _, cx| this.fold_groups(action, cx)))
+        });
+        let controls = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(LINE_GAP))
+            .child(div().flex_1().min_w_0().child(seg_track("vm-group", d.row_h).children(quick).child(more)))
+            .children(fold)
+            .children(list);
+        menu_line(d, Icon::ViewAgenda, tr!("Group by"), None, controls)
     }
 
     pub(super) fn vm_sort(&self, d: Density, cx: &mut Context<Self>) -> Div {

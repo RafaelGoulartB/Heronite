@@ -574,7 +574,7 @@
   "Cover fit": "Kapağı sığdırma biçimi",
   "Crop": "Kırp",
   "Whole cover": "Tüm kapak",
-  "Whole cover shows each cover in its own shape, never cut: console box art stays whole.": "Tam kapak seçeneği, her kapağı kendi biçiminde ve kırpmadan gösterir. Konsol kutu görselleri bütünüyle görünür.",
+  "Whole cover fits without cropping.": "“Tüm kapak” resmi kırpmadan sığdırır.",
   "{real} with their own · {other} borrowed": "{real} kendi görselini kullanıyor · {other} başka görsel kullanıyor",
   "Logos": "Logolar",
   "Animated": "Animasyonlu",

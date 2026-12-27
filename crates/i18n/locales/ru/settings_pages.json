@@ -574,7 +574,7 @@
   "Cover fit": "Масштабирование обложек",
   "Crop": "Обрезать по формату",
   "Whole cover": "Целиком без обрезки",
-  "Whole cover shows each cover in its own shape, never cut: console box art stays whole.": "Отображает обложку целиком с сохранением её исходных пропорций без обрезки краёв.",
+  "Whole cover fits without cropping.": "«Целиком без обрезки» сохраняет края.",
   "{real} with their own · {other} borrowed": "С собственными: {real} · заимствовано: {other}",
   "Logos": "Логотипы",
   "Animated": "Анимированный",

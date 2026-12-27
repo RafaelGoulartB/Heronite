@@ -205,6 +205,8 @@ const INDEX: &[(Section, &[&str])] = &[
         Section::ConsoleMode,
         &[
             "The theme in use",
+            "Cover fit",
+            "Whole cover",
             "Startup",
             "Open the app",
             "Open console mode in fullscreen",

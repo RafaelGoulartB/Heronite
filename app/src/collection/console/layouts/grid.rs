@@ -449,7 +449,10 @@ impl CollectionView {
         let h = (w * 9. / 16.).round();
         let art = match theme.layouts.grid_panel_art {
             GridPanelArt::Background => self.console_wide_art(&key, w, h, 200, window),
-            GridPanelArt::Wide => self.console_shaped_art(&key, TileShape::Landscape, w, h, 200, window).0,
+            GridPanelArt::Wide => self
+                .console_shaped_art(&key, TileShape::Landscape, w, h, 200, window)
+                .src
+                .map(|s| look::cover_image(s, theme.tiles.whole_covers())),
         };
         let size = HeroSize { title: 26., logo: (w, 64.), max_w: w, overview: 0 };
         let name = self.console_name(g, size, window);
@@ -469,12 +472,12 @@ impl CollectionView {
                 div()
                     .flex_none()
                     .w(u(w))
-                    .h(u((w * 9. / 16.).round()))
+                    .h(u(h))
                     .rounded(u(14.))
                     .overflow_hidden()
                     .bg(kit::ink(0.07))
                     .shadow(kit::shadow(0.45, 14., 30.))
-                    .children(art.map(|s| img(s).size_full().rounded(u(14.)).object_fit(ObjectFit::Cover))),
+                    .children(art.map(|s| s.absolute().inset_0().size_full().rounded(u(14.)))),
             )
             .child(name)
             .when(theme.hero.facts, |d| d.child(self.console_fact_line(g, self.console_facts(g), 14.).flex_wrap().gap(u(10.))))

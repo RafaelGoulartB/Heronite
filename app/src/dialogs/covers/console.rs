@@ -11,6 +11,7 @@ use crate::console::browser::PickKind;
 use crate::console::kit::{self, u};
 use crate::console::layers::{open_browser, open_osk, open_sheet, HasLayer};
 use crate::console::list::Row;
+use crate::console::look;
 use crate::console::motion::Goal;
 use crate::console::pointer::{self, Clickable};
 use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
@@ -179,8 +180,10 @@ impl CoversDialog {
             }
         } else {
             let key = format!("cv-console-now:{:?}", chain[0]);
-            let src = self.images.update(cx, |im, _| im.get(&key, chain.clone(), f32::from(u(w)), f32::from(u(h))));
-            (picture(src).w(u(w)).h(u(h)).rounded(u(12.)).shadow(kit::shadow(0.5, 8., 22.)), false)
+            let whole = matches!(slot, Slot::Cover(_)) && look::whole_covers();
+            let src = self.images.update(cx, |im, _| im.get_cover(&key, chain.clone(), f32::from(u(w)), f32::from(u(h)), whole));
+            let pic = if whole { whole_picture(src) } else { picture(src) };
+            (pic.w(u(w)).h(u(h)).rounded(u(12.)).shadow(kit::shadow(0.5, 8., 22.)), false)
         };
         let address = (!missing).then(|| first_address(&chain)).flatten();
         if self.fake.is_none() {

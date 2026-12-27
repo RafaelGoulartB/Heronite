@@ -107,8 +107,7 @@ impl CollectionView {
         let names: Vec<SharedString> = tabs.iter().map(|t| SharedString::from(t.label())).collect();
         let active = tabs.iter().position(|t| *t == tab).unwrap_or(0);
 
-        let s = kit::scale();
-        let small = self.cover(key, 30. * s, 30. * self.cover_aspect * s, window.scale_factor(), 300);
+        let small = self.console_cover(key, 30., 30. * self.cover_aspect, 300, window);
         let bar = div()
             .flex()
             .flex_none()
@@ -123,16 +122,7 @@ impl CollectionView {
                     .gap(u(12.))
                     .min_w_0()
                     .max_w(u(300.))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(u(30.))
-                            .h(u(30. * self.cover_aspect))
-                            .rounded(u(6.))
-                            .overflow_hidden()
-                            .bg(kit::ink(0.08))
-                            .children(small.map(|c| img(c).size_full().rounded(u(6.)).object_fit(ObjectFit::Cover))),
-                    )
+                    .child(kit::cover_frame(small, 30., 30. * self.cover_aspect, 6., |d| d.bg(kit::ink(0.08))))
                     .child(kit::title(g.title.clone(), 18.).truncate()),
             )
             .child(kit::tabs(&names, active))
@@ -163,9 +153,8 @@ impl CollectionView {
 
     /// The big cover with the status and playtime, the title and the main actions.
     fn tabs_play(&mut self, key: &SharedString, g: &heronite_data::CollectionGame, rows: &[Row], window: &mut Window) -> Div {
-        let s = kit::scale();
         let (cw, ch) = (220., 220. * self.cover_aspect);
-        let cover = self.cover(key, cw * s, ch * s, window.scale_factor(), 300);
+        let cover = self.console_cover(key, cw, ch, 300, window);
         let list = self.console.game.tabs.play.render("console-game-play", rows, true);
         let left = div()
             .flex()
@@ -173,16 +162,8 @@ impl CollectionView {
             .flex_col()
             .gap(u(12.))
             .w(u(cw))
-            .child(
-                div()
-                    .w(u(cw))
-                    .h(u(ch))
-                    .rounded(u(14.))
-                    .overflow_hidden()
-                    .bg(kit::ink(0.08))
-                    .shadow(kit::shadow(0.55, 16., 40.))
-                    .children(cover.map(|c| img(c).size_full().rounded(u(14.)).object_fit(ObjectFit::Cover))),
-            )
+            // Keep the status and playtime directly under a short box.
+            .child(kit::cover_frame(cover, cw, ch, 14., |d| d.bg(kit::ink(0.08)).shadow(kit::shadow(0.55, 16., 40.))).h_auto())
             .child(
                 div()
                     .flex()

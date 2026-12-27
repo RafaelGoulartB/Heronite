@@ -13,9 +13,10 @@ use crate::ui::controls::{button_sm, caption, card, card_box, icon_button, icon_
 use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
-const QUICK: [&str; 12] = [
+const QUICK: [&str; 13] = [
     "interface.accent",
     "tiles.shape",
+    "tiles.fit",
     "tiles.size",
     "tiles.corners",
     "background.source",

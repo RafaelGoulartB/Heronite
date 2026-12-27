@@ -4,6 +4,8 @@ use heronite_data::console_theme::{Badges, FocusStyle, TileShape, TileTitles};
 use heronite_i18n::tr;
 
 use super::{round_sides, Pic};
+use crate::collection::whole_cover;
+use crate::console::look;
 use crate::icons::Icon;
 use crate::theme;
 
@@ -40,6 +42,26 @@ impl Pic<'_, '_> {
     pub(super) fn tile_as(&mut self, dress: Dress, i: usize, h: f32, shape: Option<TileShape>, focused: bool) -> Div {
         let t = self.t;
         let shape = shape.unwrap_or(t.tiles.shape);
+        let (slot_w, slot_h) = (h * self.aspect(shape), h);
+        let (frame, w, _) = self.tile_frame(dress, i, h, shape, focused);
+        let named = dress.titles && matches!((t.tiles.titles, focused), (TileTitles::Always, _) | (TileTitles::Focused, true));
+        // Spotlight sets the name beside the bottom of its focused box.
+        let align_bottom = if dress.titles { matches!(t.tiles.titles, TileTitles::Always | TileTitles::Focused) } else { focused };
+        let slot = div().flex_none().flex().justify_center().w(self.u(slot_w)).h(self.u(slot_h));
+        let slot = if align_bottom { slot.items_end() } else { slot.items_center() };
+        let mut col = div().flex_none().flex().flex_col().gap(self.u(5.)).w(self.u(slot_w)).child(slot.child(frame));
+        if named {
+            col = col.child(match self.title(i) {
+                Some(n) => self.label(n, 8., if focused { self.text } else { self.muted }),
+                None => self.line(w * 0.7, 4., 0.6),
+            });
+        }
+        col
+    }
+
+    /// The decorated picture without the surrounding slot or title below.
+    pub(super) fn tile_frame(&mut self, dress: Dress, i: usize, h: f32, shape: TileShape, focused: bool) -> (Div, f32, f32) {
+        let t = self.t;
         let w = h * self.aspect(shape);
         let r = self.radius(h);
         // The strip and the bar are part of the tile: the art takes what is left.
@@ -48,7 +70,12 @@ impl Pic<'_, '_> {
         let (head_h, bar_h) = (if header { HEADER_H } else { 0. }, if bar { BAR_H } else { 0. });
         // A couple of the others stand for games that are not installed.
         let grey = dress.grey && t.tiles.grey_uninstalled && !focused && i % 4 == 2;
-        let art = self.picture_part(i, shape == TileShape::Landscape, w, h - head_h - bar_h, r, (!header, !bar), grey);
+        let art_h = h - head_h - bar_h;
+        let whole = t.tiles.whole_covers();
+        let src = self.image(i, Some(shape), w, art_h, whole);
+        let (w, art_h) = whole_cover::frame_size(src.as_ref(), w, art_h, whole);
+        let h = art_h + head_h + bar_h;
+        let art = self.picture_frame(i, src, w, art_h, r, (!header, !bar), grey, look::cover_fit(whole));
         let strip = |text: Div, top: bool| {
             let height = if top { head_h } else { bar_h };
             round_sides(
@@ -135,15 +162,7 @@ impl Pic<'_, '_> {
                 ),
             };
         }
-        let named = dress.titles && matches!((t.tiles.titles, focused), (TileTitles::Always, _) | (TileTitles::Focused, true));
-        let mut col = div().flex_none().flex().flex_col().gap(self.u(5.)).w(self.u(w)).child(frame);
-        if named {
-            col = col.child(match self.title(i) {
-                Some(n) => self.label(n, 8., if focused { self.text } else { self.muted }),
-                None => self.line(w * 0.7, 4., 0.6),
-            });
-        }
-        col
+        (frame, w, h)
     }
 
     /// A row of covers from `first`, the first one focused, starting `x`

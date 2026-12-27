@@ -3,6 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::DialogEvent;
+use crate::collection::GroupFold;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{caption, card_box, kbd};
@@ -13,7 +14,7 @@ struct Line {
     keys: Vec<SharedString>,
 }
 
-fn line(what: &'static str, keys: &'static [&'static str]) -> Line {
+fn line(what: &'static str, keys: &[&'static str]) -> Line {
     Line { what: what.into(), keys: keys.iter().map(|k| SharedString::from(*k)).collect() }
 }
 
@@ -45,6 +46,8 @@ fn groups() -> [(&'static str, Vec<Line>); 5] {
                 line(tr!("Search"), &["/", "Ctrl F"]),
                 line(tr!("Start a search by typing"), &["A–Z"]),
                 line(tr!("Move between games"), &["↑ ↓ ← →", "Home", "End", "PgUp", "PgDn"]),
+                line(GroupFold::CollapseAll.name(), &[GroupFold::CollapseAll.shortcut()]),
+                line(GroupFold::ExpandAll.name(), &[GroupFold::ExpandAll.shortcut()]),
                 line(tr!("Play or install the game"), &["Enter"]),
                 line(tr!("Select or unselect the game"), &["Space"]),
                 line(tr!("Select every game up to here"), &["Shift ↑ ↓ ← →"]),

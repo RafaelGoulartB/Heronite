@@ -546,7 +546,7 @@
   "Where the details and pictures of your games come from. Sources are asked from the top of each list down; a field stays with the first one that has it.": "Źródła informacji i grafik gier. Na każdej liście źródła są sprawdzane od góry. Dla danego pola używane są dane z pierwszego źródła, które je udostępnia.",
   "Where this app keeps its own data.": "Tutaj aplikacja przechowuje swoje dane.",
   "Whole cover": "Cała okładka",
-  "Whole cover shows each cover in its own shape, never cut: console box art stays whole.": "Opcja „Cała okładka” wyświetla każdą okładkę w jej oryginalnych proporcjach, bez przycinania. Okładki gier konsolowych są widoczne w całości.",
+  "Whole cover fits without cropping.": "„Cała okładka” nie przycina obrazu.",
   "Width: {value} px": "Szerokość: {value} px",
   "Wine / Proton found": "Wykryto Wine / Proton",
   "With no game selected": "Gdy nie wybrano gry",

@@ -194,6 +194,7 @@ pub(super) static OPTS: &[Opt] = &[
         tile_shape_name,
         theme.tiles.shape
     ),
+    sel!("tiles.fit", Covers, n_!("Cover fit"), n_!("Whole cover fits without cropping."), &[], CoverFit, tile_fit_name, theme.tiles.fit),
     sel!("tiles.size", Covers, n_!("Size"), "", &[], TileSize, tile_size_name, theme.tiles.size),
     sel!("tiles.titles", Covers, n_!("Name below the cover"), "", &[], TileTitles, tile_titles_name, theme.tiles.titles),
     sel!(

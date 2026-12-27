@@ -572,7 +572,7 @@
   "Cover fit": "カバー画像の表示方法",
   "Crop": "トリミング",
   "Whole cover": "表紙全体",
-  "Whole cover shows each cover in its own shape, never cut: console box art stays whole.": "表紙全体では、各表紙を切り取らずに元の形状のまま表示します: コンソールのボックスアートはそのまま完全に表示されます。",
+  "Whole cover fits without cropping.": "「表紙全体」は端を切らずに表示します。",
   "{real} with their own · {other} borrowed": "{real} は独自 · {other} は借用",
   "Logos": "ロゴ",
   "Animated": "アニメーション",

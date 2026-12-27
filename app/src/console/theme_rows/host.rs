@@ -179,15 +179,19 @@ fn covers_notice<H: Host>(before: &ConsoleTheme, after: &ConsoleTheme, cx: &mut 
         if n == 0 {
             return;
         }
-        let text = match (lack.can_download, fill) {
-            (true, true) => words::downloading(family, n),
-            (true, false) => format!("{} {}", words::lacking(family, n, false), tr!("Download them in Settings \u{2192} Metadata.")),
-            (false, _) => format!("{} {}", words::lacking(family, n, false), words::no_source(family)),
-        };
         this.update(cx, |h, cx| {
-            if let Some(st) = h.theme_state() {
-                st.notice = Some((text, false));
+            // The user may have changed the shape or fit while the count was loading.
+            let Some(st) = h.theme_state() else { return };
+            if !console_families(&st.prefs.theme).contains(&family) {
+                return;
             }
+            let whole = st.prefs.theme.tiles.whole_covers();
+            let text = match (lack.can_download, fill) {
+                (true, true) => words::downloading(family, n),
+                (true, false) => format!("{} {}", words::lacking(family, n, whole), tr!("Download them in Settings \u{2192} Metadata.")),
+                (false, _) => format!("{} {}", words::lacking(family, n, whole), words::no_source(family)),
+            };
+            st.notice = Some((text, false));
             cx.notify();
         })
         .ok();

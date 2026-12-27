@@ -434,9 +434,8 @@ impl CollectionView {
         self.console_focus_game(Some(key.clone()), cx);
         let rows = self.game_rows(&g, cx);
         let list = self.console.game.list.render("console-game-actions", &rows, true);
-        let s = kit::scale();
         let (cw, ch) = (136., 136. * self.cover_aspect);
-        let cover = self.cover(key, cw * s, ch * s, window.scale_factor(), 300);
+        let cover = self.console_cover(key, cw, ch, 300, window);
         let focus = self.focus.clone().filter(|f| f.key == *key);
 
         let title = super::hero::fitted_title(52., g.title.chars().count());
@@ -447,19 +446,9 @@ impl CollectionView {
             .px(u(46.))
             .pt(u(64.))
             .pb(u(24.))
-            .child(
-                div()
-                    .flex_none()
-                    .w(u(cw))
-                    .h(u(ch))
-                    .rounded(u(look::tile_radius() + 2.))
-                    .overflow_hidden()
-                    .bg(kit::ink(0.08))
-                    .border_1()
-                    .border_color(kit::ink(0.12))
-                    .shadow(kit::shadow(0.6, 12., 34.))
-                    .children(cover.map(|c| img(c).size_full().rounded(u(look::tile_radius() + 1.)).object_fit(ObjectFit::Cover))),
-            )
+            .child(kit::cover_frame(cover, cw, ch, look::tile_radius() + 2., |d| {
+                d.bg(kit::ink(0.08)).border_1().border_color(kit::ink(0.12)).shadow(kit::shadow(0.6, 12., 34.))
+            }))
             .child(motion::enter(
                 SharedString::from(format!("game-head-{key}")),
                 div()
@@ -485,7 +474,7 @@ impl CollectionView {
             ));
 
         // Wide enough for the facts in two columns (design px of the card).
-        let vw = f32::from(crate::ui::content_size(window).width) / s;
+        let vw = f32::from(crate::ui::content_size(window).width) / kit::scale();
         let card_w = vw - 2. * 46. - 560. - 40.;
         let mut about =
             div().id("console-game-about").flex().flex_col().gap(u(20.)).overflow_y_scroll().track_scroll(self.console.game.about.handle());

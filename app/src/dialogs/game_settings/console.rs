@@ -8,6 +8,7 @@ use super::{GameSettingsDialog, Tab};
 use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, RowStyle, Value};
+use crate::console::look;
 use crate::console::motion::Goal;
 use crate::console::nav_column;
 use crate::console::osk::{Osk, OskEvent};
@@ -279,7 +280,7 @@ impl GameSettingsDialog {
         let cover = if cover_chain.is_empty() {
             None
         } else {
-            self.images.update(cx, |im, _| im.get("gs-console-cover", cover_chain, 110. * s, 150. * s))
+            self.images.update(cx, |im, _| im.get_cover("gs-console-cover", cover_chain, 110. * s, 150. * s, look::whole_covers()))
         };
         let screen = self.console_settings(hero, cover, cx);
         div().absolute().inset_0().bg(theme::console_bg()).child(screen).children(self.layer.view()).into_any_element()
@@ -287,15 +288,7 @@ impl GameSettingsDialog {
 
     /// The game's cover in a rounded box `w` wide.
     fn console_cover(cover: Option<ImageSource>, w: f32) -> Div {
-        div()
-            .flex_none()
-            .w(u(w))
-            .h(u(w * 150. / 110.))
-            .rounded(u(12.))
-            .overflow_hidden()
-            .bg(theme::white_a(0.08))
-            .shadow(kit::shadow(0.6, 10., 30.))
-            .children(cover.map(|c| img(c).size_full().object_fit(ObjectFit::Cover)))
+        kit::cover_frame(cover, w, w * 150. / 110., 12., |d| d.bg(theme::white_a(0.08)).shadow(kit::shadow(0.6, 10., 30.)))
     }
 
     fn console_meta(&self) -> String {

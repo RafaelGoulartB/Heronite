@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::appearance::CoverFit;
 use crate::json_store;
 use crate::paths::AppPaths;
 
@@ -46,6 +47,25 @@ pub fn is_valid_ext_ref(s: &str) -> bool {
 /// The named focus colours (`interface.accent`); anything else is `#rrggbb`.
 pub const ACCENT_NAMES: [&str; 8] = ["white", "game", "ice", "green", "amber", "pink", "violet", "ocean"];
 
+/// Theme choices accept unknown values and fall back to their default.
+macro_rules! serde_choice {
+    ($name:ident) => {
+        impl Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_str(self.as_str())
+            }
+        }
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let v = Value::deserialize(d)?;
+                Ok(v.as_str().and_then(Self::parse).unwrap_or_default())
+            }
+        }
+    };
+}
+
+serde_choice!(CoverFit);
+
 macro_rules! str_enum {
     ($(#[$m:meta])* pub enum $name:ident { $($(#[$vm:meta])* $var:ident = $s:literal),+ $(,)? } default $def:ident) => {
         $(#[$m])*
@@ -63,17 +83,7 @@ macro_rules! str_enum {
         impl Default for $name {
             fn default() -> Self { $name::$def }
         }
-        impl Serialize for $name {
-            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                s.serialize_str(self.as_str())
-            }
-        }
-        impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                let v = Value::deserialize(d)?;
-                Ok(v.as_str().and_then(Self::parse).unwrap_or_default())
-            }
-        }
+        serde_choice!($name);
     };
 }
 
@@ -405,6 +415,7 @@ impl Default for HeroOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct TileOptions {
     pub shape: TileShape,
+    pub fit: CoverFit,
     pub size: TileSize,
     pub titles: TileTitles,
     pub badges: Badges,
@@ -415,10 +426,17 @@ pub struct TileOptions {
     pub header: bool,
 }
 
+impl TileOptions {
+    pub fn whole_covers(&self) -> bool {
+        self.fit == CoverFit::Whole
+    }
+}
+
 impl Default for TileOptions {
     fn default() -> Self {
         Self {
             shape: TileShape::Portrait,
+            fit: CoverFit::default(),
             size: TileSize::Medium,
             titles: TileTitles::Never,
             badges: Badges::Running,

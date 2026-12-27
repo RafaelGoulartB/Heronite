@@ -574,7 +574,7 @@
   "Cover fit": "Encaixe da capa",
   "Crop": "Cortar",
   "Whole cover": "Capa inteira",
-  "Whole cover shows each cover in its own shape, never cut: console box art stays whole.": "Capa inteira preserva as proporções originais e mostra a imagem sem cortes.",
+  "Whole cover fits without cropping.": "Capa inteira mostra a arte sem cortes.",
   "{real} with their own · {other} borrowed": "{real} com imagem própria · {other} emprestadas",
   "Logos": "Logos",
   "Animated": "Animado",

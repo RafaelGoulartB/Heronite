@@ -5,6 +5,7 @@ use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::tr;
 use heronite_images::{ImageRef, Variant};
 
+use crate::console::look;
 use crate::images::ImageStore;
 use crate::theme;
 
@@ -206,12 +207,18 @@ impl Covers {
 
     /// Like [`Covers::get`] for a library game's cover chain (`key` names the game in the cache id).
     pub fn get_chain(&mut self, key: &str, chain: &[ImageRef], w: f32, h: f32, scale: f32) -> Option<ImageSource> {
+        self.get_cover(key, chain, w, h, scale, look::whole_covers())
+    }
+
+    /// Cover thumbnails can retain the entire picture, including when a theme is being previewed.
+    pub fn get_cover(&mut self, key: &str, chain: &[ImageRef], w: f32, h: f32, scale: f32, whole: bool) -> Option<ImageSource> {
         if chain.is_empty() {
             return None;
         }
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        let id: SharedString = format!("c:{key}:{pw}x{ph}").into();
-        self.store.get_or_request(&id, || chain.to_vec(), pw, ph, Variant::Cover, 100).map(ImageSource::Render)
+        let (variant, suffix) = crate::collection::whole_cover::variant(whole);
+        let id: SharedString = format!("c:{key}:{pw}x{ph}{suffix}").into();
+        self.store.get_or_request(&id, || chain.to_vec(), pw, ph, variant, 100).map(ImageSource::Render)
     }
 
     /// Wide art (stage chain) cropped to `w`x`h`, like `object-fit: cover`.
@@ -263,5 +270,5 @@ pub fn cover_box(src: Option<ImageSource>, w: f32, h: f32) -> Div {
         .rounded(px(5.))
         .overflow_hidden()
         .bg(theme::ink_a(0.05))
-        .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover).rounded(px(5.))))
+        .children(src.map(|s| look::cover_image(s, look::whole_covers()).absolute().inset_0().size_full().rounded(px(5.))))
 }

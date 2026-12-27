@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
-use gpui_kit::{rgb, Rgba};
+use gpui_kit::{img, rgb, ImageSource, Img, ObjectFit, Rgba, StyledImage};
 use heronite_data::console_theme::{
     parse_hex, Clock, ConfirmButton, ConsoleFont, ConsoleTheme, ControllerPrefs, Corners, Glyphs, Motion, TileShape, TileSize,
 };
@@ -282,6 +282,24 @@ pub fn scale() -> f32 {
     f32::from(theme().interface.scale) / 100.
 }
 
+/// Shared widgets use the Console setting only while Console mode is active.
+pub fn whole_covers() -> bool {
+    super::active() && theme().tiles.whole_covers()
+}
+
+/// Keep a fitted texture intact even when the frame has a border or was rounded to a device pixel.
+pub fn cover_image(src: ImageSource, whole: bool) -> Img {
+    img(src).object_fit(cover_fit(whole))
+}
+
+pub fn cover_fit(whole: bool) -> ObjectFit {
+    if whole {
+        ObjectFit::Contain
+    } else {
+        ObjectFit::Cover
+    }
+}
+
 pub fn tile_radius() -> f32 {
     match theme().tiles.corners {
         Corners::Square => 3.,
@@ -303,6 +321,17 @@ pub fn tile_size(shape: TileShape, size: TileSize, cover_aspect: f32) -> (f32, f
         TileShape::Square => (w, w),
         TileShape::Landscape => (w * 1.75, w * 1.75 * 9. / 16.),
     }
+}
+
+pub const CASE_STRIP: f32 = 0.072;
+pub const CASE_FRAME: f32 = 0.016;
+
+/// The arc's case takes its store strip and frame out of the picture area.
+/// Fit the case so the remaining opening has the artwork's aspect before the turn.
+pub fn case_size(aspect: f32, max_w: f32, max_h: f32) -> (f32, f32) {
+    let ratio = aspect * (1. - CASE_STRIP - CASE_FRAME) + 2. * CASE_FRAME;
+    let h = max_h.min(max_w / ratio);
+    (h * ratio, h)
 }
 
 /// The theme's motion setting (the app-wide one and `HERONITE_NO_ANIMATIONS` win).

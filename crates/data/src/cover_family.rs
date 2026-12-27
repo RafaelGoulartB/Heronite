@@ -113,7 +113,7 @@ pub fn console_families(theme: &ConsoleTheme) -> Vec<CoverFamily> {
 pub enum FamilyUser {
     DesktopCovers,
     DesktopDetails,
-    Console { theme: String },
+    Console { theme: String, whole: bool },
 }
 
 /// One family: who uses it and whether the user keeps it anyway.
@@ -127,6 +127,20 @@ pub struct FamilyState {
 impl FamilyState {
     pub fn in_use(&self) -> bool {
         !self.used_by.is_empty()
+    }
+
+    /// Whether Console mode uses this family and crops its fallback pictures.
+    pub fn console_crops(&self) -> bool {
+        self.used_by.iter().any(|u| matches!(u, FamilyUser::Console { whole: false, .. }))
+    }
+
+    /// Every view using this family shows the whole picture.
+    pub fn shown_whole(&self, desktop_whole: bool) -> bool {
+        self.in_use()
+            && self.used_by.iter().all(|u| match u {
+                FamilyUser::DesktopCovers | FamilyUser::DesktopDetails => desktop_whole,
+                FamilyUser::Console { whole, .. } => *whole,
+            })
     }
 
     /// Fetches fill it: in use, or kept by choice.
@@ -157,7 +171,7 @@ impl CoverFamilies {
                     used_by.push(FamilyUser::DesktopDetails);
                 }
                 if let Some(theme) = console.filter(|_| console_uses.contains(&family)) {
-                    used_by.push(FamilyUser::Console { theme: theme.name.clone() });
+                    used_by.push(FamilyUser::Console { theme: theme.name.clone(), whole: theme.tiles.whole_covers() });
                 }
                 FamilyState { family, used_by, kept_by_choice: family != CoverFamily::Tall && keep.contains(&family) }
             })
@@ -223,6 +237,22 @@ mod tests {
         assert_eq!(console_families(&hub), [Tall, Square]);
         hub.tabs.retain(|t| t.layout != Layout::Dashboard);
         assert_eq!(console_families(&hub), [Tall], "no Dashboard tab, no square covers");
+    }
+
+    #[test]
+    fn a_fallback_is_whole_only_if_all_its_views_show_it_whole() {
+        use crate::appearance::CoverFit;
+        let mut t = ConsoleTheme::default();
+        t.tiles.shape = TileShape::Square;
+        let square = |t: &ConsoleTheme, aspect| CoverFamilies::compute(aspect, &[], Some(t)).state(CoverFamily::Square).clone();
+        assert!(square(&t, CoverAspect::Square).console_crops());
+        assert!(!square(&t, CoverAspect::Square).shown_whole(true));
+        t.tiles.fit = CoverFit::Whole;
+        assert!(!square(&t, CoverAspect::Square).console_crops());
+        assert!(square(&t, CoverAspect::Square).shown_whole(true));
+        assert!(!square(&t, CoverAspect::Square).shown_whole(false));
+        assert!(square(&t, CoverAspect::Steam).shown_whole(false));
+        assert!(!CoverFamilies::compute(CoverAspect::Steam, &[], None).state(CoverFamily::Square).shown_whole(true));
     }
 
     #[test]

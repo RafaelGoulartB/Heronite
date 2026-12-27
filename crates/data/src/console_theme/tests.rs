@@ -21,6 +21,19 @@ fn unknown_keys_and_values_are_kept_or_defaulted() {
 }
 
 #[test]
+fn cover_fit_defaults_to_crop_and_round_trips_with_the_theme() {
+    for tiles in [json!({}), json!({"fit": "unknown"}), json!({"fit": null})] {
+        let theme = ConsoleTheme::from_json(&json!({"format": 1, "tiles": tiles}).to_string()).unwrap();
+        assert_eq!(theme.tiles.fit, CoverFit::Crop);
+    }
+    let mut theme = presets::classic();
+    theme.tiles.fit = CoverFit::Whole;
+    let saved = theme.to_json().unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&saved).unwrap()["tiles"]["fit"], "whole");
+    assert!(ConsoleTheme::from_json(&saved).unwrap().tiles.whole_covers());
+}
+
+#[test]
 fn normalized_clamps_and_repairs() {
     let mut t = ConsoleTheme { tabs: (0..9).map(|_| TabSpec::default()).collect(), ..ConsoleTheme::default() };
     t.interface.scale = 400;
