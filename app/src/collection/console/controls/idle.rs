@@ -121,7 +121,12 @@ impl CollectionView {
             .inset_0()
             .occlude()
             .bg(theme::black_a(if mode == IdleMode::Dim { 0.92 } else { 1. }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.console_pointer_used(cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.console_activity(cx);
+                }),
+            )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.console_pointer_moved(e.position, cx)));
         let layer = match (mode, key) {
             (IdleMode::Attract, Some(key)) => {

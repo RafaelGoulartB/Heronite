@@ -386,7 +386,11 @@ impl crate::console::PadTarget for HiddenPinDialog {
 
     fn hints(&self, _: &App) -> Vec<crate::console::Hint> {
         use crate::console::{hint, Btn};
-        let mut hints = vec![hint(Btn::A, tr!("Type")), hint(Btn::X, tr!("Delete")), hint(Btn::Start, self.primary_label())];
+        let mut hints = vec![
+            hint(Btn::A, tr!("Type")).key("0–9"),
+            hint(Btn::X, tr!("Delete")).key("Backspace"),
+            hint(Btn::Start, self.primary_label()).key("Enter"),
+        ];
         if self.can_forget() {
             hints.push(hint(Btn::Y, tr!("Forgot the PIN?")));
         }

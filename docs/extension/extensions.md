@@ -1329,9 +1329,9 @@ extension is turned off, stopped or removed while its question is open, the
 dialog closes, and the call fails as every pending call of a stopped
 extension does. The time the user takes
 to answer is not counted in the handler's limits (see [Limits](#limits)).
-In console mode the question is a console dialog: the controller (or Enter
-and Esc) answers it, and `ui.prompt`'s text is typed on the on-screen
-keyboard.
+In console mode, the user can answer with the controller or with Enter and
+Esc. In `ui.prompt`, the on-screen keys and a physical keyboard both edit
+the same text.
 
 `ui.notify` may give the toast one button: `{ message, title?, tone?,
 action: { label, command, args? } }`. A click runs `command` as its palette

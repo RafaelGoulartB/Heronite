@@ -91,8 +91,9 @@ impl HiddenPinDialog {
         true
     }
 
-    fn console_render(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn console_render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::console::kit::{self, u};
+        use crate::console::{input, PadTarget};
         let body = div()
             .flex()
             .flex_col()
@@ -102,14 +103,32 @@ impl HiddenPinDialog {
             .child(self.dots(u(18.), u(16.)))
             .child(self.status_line(u(15.)))
             .child(self.pad(u(76.), u(14.), u(28.), Some(self.key), cx));
-        kit::modal(self.title(), 520., body).into_any_element()
+        let focus = window.use_state(cx, |window, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            focus
+        });
+        kit::modal(self.title(), 520., body)
+            .track_focus(focus.read(cx))
+            .key_context(input::TEXT_ENTRY)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                cx.stop_propagation();
+                let m = &ev.keystroke.modifiers;
+                if m.control || m.alt || m.platform || this.on_key(ev, cx) {
+                    return;
+                }
+                if let Some(pad) = input::pad_from_key(&ev.keystroke) {
+                    this.on_pad(pad, window, cx);
+                }
+            }))
+            .into_any_element()
     }
 }
 
 impl Render for HiddenPinDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if crate::console::active() {
-            return self.console_render(cx);
+            return self.console_render(window, cx);
         }
         let body = div()
             .id("hidden-pin")
