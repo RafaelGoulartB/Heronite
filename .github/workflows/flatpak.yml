@@ -4,6 +4,15 @@ name: Flatpak
 # the bundle as a workflow artifact for trying out. Never published:
 # releases are made by release.yml.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/flatpak/**"
+      - "packaging/linux/**"
+      - "scripts/flatpak.sh"
+      - "scripts/ci-flatpak-deps.sh"
+      - "crates/platform/src/flatpak.rs"
+      - ".github/workflows/flatpak.yml"
   pull_request:
     paths:
       - "packaging/flatpak/**"
@@ -30,17 +39,25 @@ jobs:
       - name: flatpak-builder
         run: scripts/ci-flatpak-deps.sh
       # The downloads (crates, the tools' sources) and the tools' builds.
-      - uses: actions/cache@v6
+      # Pull requests read main's cache without saving per-PR copies.
+      - uses: actions/cache/restore@v6
+        id: flatpak-cache
         with:
           path: target/flatpak/state
           key: flatpak-${{ hashFiles('packaging/flatpak/app.heronite.Heronite.yml', 'Cargo.lock') }}
           restore-keys: flatpak-
-      # Pull requests build without LTO (the release profile overridden in a
-      # copy of the manifest); manual runs build like a release.
+      # Pull requests and main cache-warming pushes build without LTO (the
+      # release profile overridden in a copy of the manifest); manual runs build
+      # like a release.
       - name: Build
         run: scripts/flatpak.sh
         env:
-          HERONITE_FLATPAK_FAST: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          HERONITE_FLATPAK_FAST: ${{ github.event_name != 'workflow_dispatch' && '1' || '0' }}
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && steps.flatpak-cache.outputs.cache-hit != 'true'
+        with:
+          path: target/flatpak/state
+          key: ${{ steps.flatpak-cache.outputs.cache-primary-key }}
       # What Flathub's reviewers run on the submission: its linter on the
       # manifest, the AppStream data and the repository the build made.
       - name: Lint
@@ -50,6 +67,7 @@ jobs:
           lint appstream packaging/linux/app.heronite.Heronite.metainfo.xml
           lint repo target/flatpak/repo
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'push'
         with:
           name: Heronite-flatpak
           path: dist/Heronite-x86_64.flatpak

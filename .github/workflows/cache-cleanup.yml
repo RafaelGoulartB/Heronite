@@ -1,0 +1,50 @@
+name: Cache cleanup
+
+# Removes superseded cache generations on main and orphaned caches from closed
+# pull requests so the repository stays well below GitHub's 10 GB cache limit
+# and LRU eviction never drops the Windows release caches or Nix dependencies.
+on:
+  workflow_run:
+    workflows:
+      - "CI"
+      - "Windows packages"
+      - "Nix"
+      - "Release cache"
+      - "Flatpak"
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List caches that would be deleted without removing them
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: cache-cleanup
+  cancel-in-progress: true
+
+jobs:
+  prune:
+    name: Prune old caches
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci-prune-caches.py
+      - name: Prune superseded caches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+            python3 scripts/ci-prune-caches.py --dry-run
+          else
+            python3 scripts/ci-prune-caches.py
+          fi

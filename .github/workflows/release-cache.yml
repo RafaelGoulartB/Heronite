@@ -22,7 +22,7 @@ on:
       - ".github/actions/release-cache/**"
       - ".github/workflows/release-cache.yml"
   schedule:
-    - cron: "17 4 */3 * *"
+    - cron: "17 4 */2 * *"
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,7 @@ permissions:
 
 concurrency:
   group: release-cache-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # The same as release.yml's: rust-cache's key has the CARGO_* variables.
