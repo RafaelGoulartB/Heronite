@@ -94,7 +94,7 @@ in **All options** and export.
 | `tabs` | One or more tabs, each with a `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`…) and optional `shelves` |
 | `shelves`, `shelfLimit`, `dimOthers` | The shared rows of covers in Shelves, Cinema, Series X and Worlds. Use `statuses` for one row per status and `systems` for one per emulated system. |
 | `hero` | the focused game's name or logo, facts and overview |
-| `tiles` | `shape`, `fit` (`crop` by default or `whole` to show the full cover in its original proportions), `size`, `titles`, `badges`, `corners`, `focus` |
+| `tiles` | `shape`, `fit` (`crop` by default or `whole` to show the full cover in its original proportions), `compactGrid`, `size`, `titles`, `badges`, `corners`, `focus` |
 | `background` | `source` (`art`, `cover`, `screenshots`, `game-colour`, `solid`, `image`), `dim`, `blur`, `motion`, `image`, `silhouette` |
 | `interface` | `accent`, `font`, `scale`, `clock`, `date`, `statusIcons` (controller, Bluetooth, network and battery), `tabBar`, `headings` |
 | `colors` | `background`, `panel`, `text`, `muted`, `focusText`, `on` (`#rrggbb`) |
@@ -186,6 +186,12 @@ each one its own tab with a `platform:<system>` source.
 
 A few options exist for themes that copy a console's look:
 
+- `tiles.compactGrid` defaults to `false`. With `tiles.fit` set to `"whole"`,
+  turn it on to align covers along the bottom of each row on Grid tabs.
+  Each front cover sets its own width. The normal cover has priority.
+  If it is missing or unreadable, Grid tries the square and wide covers,
+  skipping backgrounds. The side panel keeps its usual artwork. Worlds
+  and **View all** on a shelf keep their fixed slots.
 - `layouts.carouselStyle: "arc"`: the carousel as a cover flow across the
   screen, the covers turned towards the focused one, each with its
   reflection, and a silver plate for its name; with `tiles.header`, every

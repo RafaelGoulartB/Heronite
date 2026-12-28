@@ -245,6 +245,9 @@ fn opt_row(o: &Opt, cx: &Ctx) -> Row {
     if matches!(o.id, "controls.sound_style" | "controls.sound_volume") {
         row = row.enabled(p.theme.controls.sounds);
     }
+    if o.id == "tiles.compact_grid" {
+        row = row.enabled(p.theme.tiles.whole_covers());
+    }
     if o.id == "layouts.grid_panel_art" {
         row = row.enabled(p.theme.layouts.grid_panel == GridPanel::Right);
     }

@@ -90,11 +90,12 @@ impl Glide {
             *self.st.borrow_mut() = GlideState::default();
             return;
         }
-        let mut st = self.st.borrow_mut();
-        st.goal = Some(goal);
-        st.snap = true;
-        st.waits = 0;
-        st.velocity = 0.;
+        self.after_layout(goal);
+    }
+
+    /// Use fresh child bounds after the visible rows have been repacked.
+    pub fn after_layout(&self, goal: Goal) {
+        *self.st.borrow_mut() = GlideState { goal: Some(goal), snap: true, ..GlideState::default() };
     }
 
     /// Glides `delta` px further (right stick on long text); repeated steps add up to where the last one was heading.

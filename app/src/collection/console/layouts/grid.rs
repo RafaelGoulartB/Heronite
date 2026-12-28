@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
@@ -10,7 +12,7 @@ use super::super::super::CollectionView;
 use super::super::choices::Pick;
 use super::super::hero::{clip, HeroSize};
 use super::super::sources::Shelf;
-use super::super::tile::label_room;
+use super::super::tile::{label_room, strip_height, COMPACT_HEADROOM};
 use crate::collection::data::played_ago;
 use crate::collection::view_filters::category_label;
 use crate::console::kit::{self, u};
@@ -19,6 +21,9 @@ use crate::console::motion::{self, Axis, Glide, Goal};
 use crate::console::{Btn, Hint, Pad};
 use crate::icons::Icon;
 use crate::theme;
+
+mod packing;
+use packing::{Packing, Space};
 
 pub(crate) const GAP: f32 = 18.;
 pub(crate) const SIDE: f32 = 46.;
@@ -34,11 +39,21 @@ pub(crate) struct Nav {
     /// The filters changed: back to the top at once.
     pub restart: bool,
     pub cols: usize,
+    pub(in crate::collection::console) packed: Option<Rc<Packing>>,
 }
 
 impl Default for Nav {
     fn default() -> Self {
-        Self { toolbar: None, index: 0, filters: Filters::default(), scroll: Glide::new(Axis::Y), reveal: false, restart: false, cols: 6 }
+        Self {
+            toolbar: None,
+            index: 0,
+            filters: Filters::default(),
+            scroll: Glide::new(Axis::Y),
+            reveal: false,
+            restart: false,
+            cols: 6,
+            packed: None,
+        }
     }
 }
 
@@ -223,6 +238,10 @@ pub(crate) fn status_options(lib: &Library) -> Vec<SharedString> {
 }
 
 impl Nav {
+    fn row(&self) -> usize {
+        self.packed.as_ref().and_then(|p| p.cells.get(self.index)).map_or(self.index / self.cols.max(1), |c| c.row)
+    }
+
     /// `group`: the name of the smart category picked, shown in the Category chip.
     fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> Vec<(Chip, SharedString, SharedString)> {
         let f = &self.filters;
@@ -354,34 +373,64 @@ impl CollectionView {
             && self.console.tab_navs.get(tab).is_none_or(|n| n.grid.filters.sort == 0)
     }
 
-    fn grid_cols(&self, window: &Window, panel: bool, rail: bool) -> usize {
-        let (tw, _) = self.console_tile_size();
-        let vw = super::body_width(window);
-        let taken = if panel { panel_width(vw) + SIDE } else { 0. } + if rail { RAIL } else { 0. };
-        (((vw - 2. * SIDE - taken + GAP) / (tw + GAP)).floor() as usize).max(2)
+    fn grid_packing(&self, tab: usize, keys: &[SharedString], room: f32, window: &Window) -> Option<Rc<Packing>> {
+        let theme = look::theme();
+        if !theme.compact_grid(tab) {
+            return None;
+        }
+        let height = look::tile_size(TileShape::Portrait, theme.tiles.size, 1.5).1;
+        let space = Space {
+            room: room.max(1.),
+            height,
+            strips: strip_height(&theme.tiles),
+            scale: kit::scale() * window.scale_factor(),
+            labels: label_room(),
+            viewport: crate::ui::content_size(window).height.into(),
+        };
+        let fronts = &self.images.fronts;
+        if let Some(plan) = self.console.tab_navs.get(tab).and_then(|n| n.grid.packed.as_ref()) {
+            if plan.current(keys, space, fronts.revision) {
+                return Some(plan.clone());
+            }
+        }
+        Some(Rc::new(Packing::new(keys, space, fronts.revision, |key| fronts.size(key))))
     }
 
     pub(super) fn render_grid(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(lib) = self.lib.clone() else { return div().into_any_element() };
         let panel = look::theme().layouts.grid_panel == GridPanel::Right;
         let rail = self.grid_letters(tab);
-        let cols = self.grid_cols(window, panel, rail);
+        let (tw, th) = self.console_tile_size();
+        let vw = super::body_width(window);
+        let taken = if panel { panel_width(vw) + SIDE } else { 0. } + if rail { RAIL } else { 0. };
+        let room = vw - 2. * SIDE - taken;
+        let cols = (((room + GAP) / (tw + GAP)).floor() as usize).max(2);
         let keys = self.grid_keys(tab, spec);
-        let bar = self.grid_bar(tab, spec, &lib, super::body_width(window));
+        let packed = self.grid_packing(tab, &keys, room, window);
+        let bar = self.grid_bar(tab, spec, &lib, vw);
         let nav = &mut self.tab_nav(tab).grid;
+        // Keep focus by game index when sizes arrive or the window changes.
+        let old_row = nav.row();
+        let resized = nav.packed.as_ref().map(|p| p.space) != packed.as_ref().map(|p| p.space);
         nav.cols = cols;
+        nav.packed = packed;
         nav.index = nav.index.min(keys.len().saturating_sub(1));
+        let reflow = resized || (nav.packed.is_some() && old_row != nav.row());
         let grid_focus = nav.toolbar.is_none();
         if nav.restart {
             nav.restart = false;
             nav.scroll.reset();
         }
-        let (_, th) = self.console_tile_size();
-        let nav = &mut self.tab_nav(tab).grid;
-        if nav.reveal && !keys.is_empty() {
+        if (nav.reveal || reflow) && !keys.is_empty() {
             nav.reveal = false;
-            // The focused row in sight with a part of the next one.
-            nav.scroll.go(Goal::Reveal { ix: nav.index / cols, margin: th * 0.35 });
+            // Reflow can change both the row and the maximum scroll offset.
+            let height = nav.packed.as_ref().map_or(th, |p| p.space.height);
+            let goal = Goal::Reveal { ix: nav.row(), margin: height * 0.35 };
+            if reflow {
+                nav.scroll.after_layout(goal);
+            } else {
+                nav.scroll.go(goal);
+            }
         }
         let index = nav.index;
         let focused = keys.get(index).cloned();
@@ -424,7 +473,12 @@ impl CollectionView {
         let body = if keys.is_empty() {
             kit::empty(Icon::FaSearch, tr!("No games match"), tr!("Change the filters above or the search (Y).")).into_any_element()
         } else {
+            let revision = self.images.fronts.revision;
             let scroller = self.grid_scroller(tab, &keys, cols, grid_focus, window);
+            // A hot Whole texture can give us a measurement without a load event.
+            if self.images.fronts.revision != revision {
+                cx.notify();
+            }
             let current = game.as_ref().map_or('#', |g| letter_of(&g.sort_key));
             div()
                 .flex()
@@ -521,21 +575,34 @@ impl CollectionView {
 
     fn grid_scroller(&mut self, tab: usize, keys: &[SharedString], cols: usize, grid_focus: bool, window: &Window) -> Stateful<Div> {
         let (tw, th) = self.console_tile_size();
-        let line_h = th + GAP + label_room();
         let nav = &self.tab_nav(tab).grid;
+        let packed = nav.packed.clone();
+        let height = packed.as_ref().map_or(th, |p| p.space.height);
+        let line_h = height + GAP + label_room();
         let index = nav.index;
+        let focus_row = nav.row();
         let glide = nav.scroll.clone();
         let scroll = glide.handle().clone();
         let mut grid =
             div().id(("console-grid", tab)).flex().flex_col().overflow_y_scroll().track_scroll(&scroll).px(u(SIDE - PAD)).pb(u(24.));
         let seen = super::in_sight(scroll.offset().y, line_h, crate::ui::content_size(window).height);
-        for (r, chunk) in keys.chunks(cols).enumerate() {
+        let rows = packed.as_ref().map_or_else(|| keys.len().div_ceil(cols), |p| p.rows.len());
+        let top = if packed.is_some() { COMPACT_HEADROOM } else { PAD };
+        for r in 0..rows {
             let near = seen.start().saturating_sub(1) <= r && r <= *seen.end();
-            let visible = seen.contains(&r) || r.abs_diff(index / cols) <= 1;
-            let mut line = div().flex_none().flex().gap(u(GAP)).h(u(line_h)).px(u(PAD)).pt(u(PAD));
-            if near || r.abs_diff(index / cols) <= 1 {
-                for (c, key) in chunk.iter().enumerate() {
-                    let j = r * cols + c;
+            let visible = seen.contains(&r) || r.abs_diff(focus_row) <= 1;
+            let mut line = div()
+                .flex_none()
+                .flex()
+                .gap(u(GAP))
+                .h(u(line_h))
+                .px(u(PAD))
+                .pt(u(top))
+                .when(packed.is_some(), |line| line.items_end().pb(u(line_h - height - top)));
+            if near || r.abs_diff(focus_row) <= 1 {
+                let range = packed.as_ref().map_or_else(|| r * cols..((r + 1) * cols).min(keys.len()), |p| p.rows[r].clone());
+                for j in range {
+                    let key = &keys[j];
                     let click = self.cover_click(move |this| {
                         let nav = &mut this.tab_nav(tab).grid;
                         let moved = nav.toolbar.is_some() || nav.index != j;
@@ -543,7 +610,13 @@ impl CollectionView {
                         moved
                     });
                     let on = grid_focus && j == index;
-                    let tile = self.console_tile(key, tw, th, on, visible, window).on_mouse_down(MouseButton::Left, click);
+                    let tile = if let Some(p) = &packed {
+                        let cell = &p.cells[j];
+                        self.tile_face(key, TileShape::Portrait, (cell.w, cell.h), Some(height), on, visible, window)
+                    } else {
+                        self.console_tile(key, tw, th, on, visible, window)
+                    }
+                    .on_mouse_down(MouseButton::Left, click);
                     // The mouse over a cover moves the focus there (the grid stays still).
                     let tile = if on {
                         tile
@@ -710,17 +783,21 @@ impl CollectionView {
         }
         let n = keys.len();
         let i = nav.index.min(n.saturating_sub(1));
+        let packed = nav.packed.as_ref().filter(|p| p.matches(&keys));
+        let vertical = |delta: isize| {
+            packed.map_or_else(|| i.saturating_add_signed(delta * cols as isize).min(n.saturating_sub(1)), |p| p.vertical(i, delta))
+        };
         match pad {
             Pad::Left | Pad::Right => nav.index = super::step(i, n, pad.dir(), wrap),
-            Pad::Up if i < cols => nav.toolbar = Some(0),
-            Pad::Up => nav.index = i - cols,
-            Pad::Down => nav.index = (i + cols).min(n.saturating_sub(1)),
+            Pad::Up if packed.map_or(i < cols, |p| p.cells.get(i).is_none_or(|cell| cell.row == 0)) => nav.toolbar = Some(0),
+            Pad::Up => nav.index = vertical(-1),
+            Pad::Down => nav.index = vertical(1),
             Pad::RT | Pad::LT if by_letter => {
                 let letters: Vec<char> = keys.iter().map(|k| lib.get(k).map_or('#', |g| letter_of(&g.sort_key))).collect();
                 nav.index = jump_letter(&letters, i, pad == Pad::RT);
             }
-            Pad::ScrollDown | Pad::RT => nav.index = (i + cols * 3).min(n.saturating_sub(1)),
-            Pad::ScrollUp | Pad::LT => nav.index = i.saturating_sub(cols * 3),
+            Pad::ScrollDown | Pad::RT => nav.index = vertical(3),
+            Pad::ScrollUp | Pad::LT => nav.index = vertical(-3),
             Pad::A | Pad::X => {
                 if let Some(k) = keys.get(i) {
                     self.console_activate(k.clone(), pad, window, cx);

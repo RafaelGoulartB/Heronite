@@ -2,7 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::CategoryStyle;
 use heronite_data::art::CoverOrigin;
-use heronite_data::console_theme::{Badges, FocusStyle, TileShape, TileTitles};
+use heronite_data::console_theme::{Badges, FocusStyle, TileOptions, TileShape, TileTitles};
 use heronite_data::cover_family::CoverFamily;
 use heronite_ext::data_store::ExtCardBadge;
 use heronite_ext::manifest::Tone;
@@ -25,9 +25,17 @@ use crate::ui::hui::{cached_snapshot, ext_icon};
 /// How much the focused cover grows (each side, share of its size).
 const LIFT: f32 = 0.045;
 
+/// Space above a packed row for the focus spring to grow into.
+pub(super) const COMPACT_HEADROOM: f32 = 16.;
+
 /// Height of the store strip above the art, and of the name bar under it (design px).
 const HEADER_H: f32 = 22.;
 const BAR_H: f32 = 28.;
+
+pub(super) fn strip_height(tiles: &TileOptions) -> f32 {
+    let header = if tiles.header { HEADER_H } else { 0. };
+    header + if tiles.titles == TileTitles::Bar { BAR_H } else { 0. }
+}
 
 /// Games added within this many days wear the "New" badge.
 const NEW_DAYS: i64 = 14;
@@ -144,6 +152,19 @@ impl CollectionView {
         load: bool,
         window: &Window,
     ) -> Div {
+        self.tile_face(key, shape, (w, h), None, focused, load, window)
+    }
+
+    pub(super) fn tile_face(
+        &mut self,
+        key: &SharedString,
+        shape: TileShape,
+        (w, h): (f32, f32),
+        compact_height: Option<f32>,
+        focused: bool,
+        load: bool,
+        window: &Window,
+    ) -> Div {
         if !load && !focused {
             return div().flex_none().w(u(w)).h(u(h));
         }
@@ -151,8 +172,16 @@ impl CollectionView {
         let priority = if focused { 200 } else { 50 };
         let (has_header, has_bar) = (theme.tiles.header, theme.tiles.titles == TileTitles::Bar);
         // The strip and the bar are part of the tile: the art takes what is left.
-        let art_h = h - if has_header { HEADER_H } else { 0. } - if has_bar { BAR_H } else { 0. };
-        let FamilyPick { src, origin, .. } = self.console_shaped_art(key, shape, w, art_h, priority, window);
+        let strips = strip_height(&theme.tiles);
+        let art_h = h - strips;
+        // A stable request box lets a measured front reflow without requesting
+        // a second texture. Allow room for the focus spring at either aspect.
+        let FamilyPick { src, origin, .. } = if let Some(height) = compact_height {
+            let side = (height - strips + COMPACT_HEADROOM) * kit::scale() * window.scale_factor();
+            self.compact_front(key, side.round() as u32, priority)
+        } else {
+            self.console_shaped_art(key, shape, w, art_h, priority, window)
+        };
         let whole = theme.tiles.whole_covers();
         // Keep the grid's pitch stable. The focus ring, badges and strips follow the actual box.
         let (slot_w, slot_h) = (w, h);
@@ -212,10 +241,14 @@ impl CollectionView {
         let face = move |t: f32| {
             let inner = u((radius - 3.).max(1.));
             // The strip and the bar grow with the tile.
-            let scale = 1. + 2. * focus_grow(style) * t;
+            let zoom = compact_height.map(|_| {
+                let limit = f32::from(u(COMPACT_HEADROOM)) / (2. * f32::from(wpx.max(hpx)));
+                (focus_grow(style) * t).clamp(0., limit)
+            });
+            let scale = 1. + 2. * zoom.unwrap_or_else(|| focus_grow(style) * t);
             let header = store.clone().map(|name| store_strip(name, scale, inner));
             let bar = has_bar.then(|| name_bar(&art.title, missing, scale, inner));
-            focus_chrome(div().absolute(), style, t, wpx, hpx)
+            focus_chrome(div().absolute(), style, t, wpx, hpx, zoom)
                 .bg(kit::ink(0.07))
                 .flex()
                 .flex_col()
@@ -224,7 +257,7 @@ impl CollectionView {
                 .children(bar)
         };
         let left = u((slot_w - w) / 2.);
-        let top = u((slot_h - h) * if label_room() > 0. { 1. } else { 0.5 });
+        let top = u((slot_h - h) * if compact_height.is_some() || label_room() > 0. { 1. } else { 0.5 });
         let underline = (style == FocusStyle::Underline && focused)
             .then(|| div().absolute().left(wpx * 0.18).right(wpx * 0.18).bottom(-u(9.)).h(u(4.)).rounded_full().bg(theme::console_focus()));
         let label = name_under.then(|| {
@@ -562,11 +595,18 @@ fn focus_grow(style: FocusStyle) -> f32 {
     }
 }
 
-fn focus_chrome(d: Div, style: FocusStyle, t: f32, w: Pixels, h: Pixels) -> Div {
+fn focus_chrome(d: Div, style: FocusStyle, t: f32, w: Pixels, h: Pixels, bottom_zoom: Option<f32>) -> Div {
     let ring: Hsla = theme::console_focus().into();
-    let grow = focus_grow(style);
-    let (gx, gy) = (w * (grow * t), h * (grow * t));
-    let rise = if style == FocusStyle::Lift { u(10.) * t } else { px(0.) };
+    let zoom = bottom_zoom.unwrap_or_else(|| focus_grow(style) * t);
+    let (gx, gy) = (w * zoom, h * zoom);
+    // Grow up from a packed row's baseline. Fixed slots keep their usual lift.
+    let rise = if bottom_zoom.is_some() {
+        gy
+    } else if style == FocusStyle::Lift {
+        u(10.) * t
+    } else {
+        px(0.)
+    };
     let t1 = t.clamp(0., 1.);
     let d = d.top(-gy - rise).bottom(-gy + rise).left(-gx).right(-gx).rounded(u(look::tile_radius()));
     match style {
@@ -604,6 +644,6 @@ pub(super) fn focus_frame(id: impl Into<ElementId>, focused: bool, w: f32, h: f3
                 .bg(theme::console_focus())
                 .opacity(t.clamp(0., 1.))
         });
-        focus_chrome(d, style, t, wpx, hpx).child(content).children(bar)
+        focus_chrome(d, style, t, wpx, hpx, None).child(content).children(bar)
     })
 }

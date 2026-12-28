@@ -552,6 +552,8 @@
   "Where the details and pictures of your games come from. Sources are asked from the top of each list down; a field stays with the first one that has it.": "Źródła informacji i grafik gier. Na każdej liście źródła są sprawdzane od góry. Dla danego pola używane są dane z pierwszego źródła, które je udostępnia.",
   "Where this app keeps its own data.": "Tutaj aplikacja przechowuje swoje dane.",
   "Whole cover": "Cała okładka",
+  "Compact grid": "Zwarta siatka",
+  "Align different widths at the bottom.": "Różne szerokości, równy dół.",
   "Whole cover fits without cropping.": "„Cała okładka” nie przycina obrazu.",
   "Width: {value} px": "Szerokość: {value} px",
   "Wine / Proton found": "Wykryto Wine / Proton",

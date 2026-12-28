@@ -34,6 +34,38 @@ fn cover_fit_defaults_to_crop_and_round_trips_with_the_theme() {
 }
 
 #[test]
+fn compact_grid_is_opt_in_and_remembers_the_choice_when_cropped() {
+    let mut theme = presets::classic();
+    theme.tabs = vec![TabSpec::new("Library", Layout::Grid, "all")];
+    theme.tiles.fit = CoverFit::Whole;
+    let legacy = theme.to_json().unwrap();
+    assert!(!legacy.contains("compactGrid"));
+    assert!(!ConsoleTheme::from_json(&legacy).unwrap().compact_grid(0));
+    theme.tiles.compact_grid = true;
+    theme.tiles.fit = CoverFit::Crop;
+    let mut reloaded = ConsoleTheme::from_json(&theme.to_json().unwrap()).unwrap();
+    assert!(!reloaded.compact_grid(0));
+    reloaded.tiles.fit = CoverFit::Whole;
+    assert!(reloaded.compact_grid(0));
+}
+
+#[test]
+fn borrowed_grids_keep_their_normal_slots() {
+    let mut theme = presets::classic();
+    theme.tiles.fit = CoverFit::Whole;
+    theme.tiles.compact_grid = true;
+    theme.tabs = vec![
+        TabSpec::new("Worlds", Layout::Worlds, "all"),
+        TabSpec::new("Library", Layout::Grid, "all"),
+        TabSpec::new("Home", Layout::Shelves, "all"),
+    ];
+    assert!(!theme.compact_grid(0));
+    assert!(theme.compact_grid(1));
+    assert!(!theme.compact_grid(2));
+    assert!(!theme.compact_grid(theme.tabs.len()));
+}
+
+#[test]
 fn worlds_is_opt_in_and_picker_preferences_round_trip() {
     let default = presets::default_theme();
     assert!(!default.uses(Layout::Worlds));
