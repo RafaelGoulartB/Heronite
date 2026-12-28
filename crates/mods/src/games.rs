@@ -172,6 +172,7 @@ pub(crate) struct PakLayout {
 }
 
 const PATCH: PakLayout = PakLayout { patch: PatchStyle::Patch, directory: false };
+const PATCH_WITH_DIRECTORY: PakLayout = PakLayout { directory: true, ..PATCH };
 const SUB_PATCH: PakLayout = PakLayout { patch: PatchStyle::SubPatch, directory: true };
 const DETECT_PATCH: PakLayout = PakLayout { patch: PatchStyle::Detect, directory: true };
 
@@ -318,6 +319,16 @@ pub const KNOWN: &[KnownGame] = &[
         LooseLoader::ReFramework { first_natives: true, conversion: Layout::RiseGamePass },
     ),
     re_engine("Monster Hunter Wilds", &["2246340"], "monsterhunterwilds", SUB_PATCH, FRAMEWORK),
+    KnownGame {
+        titles: &["Monster Hunter Stories 3"],
+        ..re_engine(
+            "Monster Hunter Stories 3: Twisted Reflection",
+            &["2852190"],
+            "monsterhunterstories3twistedreflection",
+            PATCH_WITH_DIRECTORY,
+            FRAMEWORK,
+        )
+    },
     generic("Mount & Blade II: Bannerlord", &["261550"], "mountandblade2bannerlord", "Modules"),
     generic("Mount & Blade: Warband", &["48700"], "mbwarband", "Modules"),
     generic("Kingdom Come: Deliverance", &["379430"], "kingdomcomedeliverance", "Mods"),
@@ -355,6 +366,21 @@ pub const KNOWN: &[KnownGame] = &[
     re_engine("Dead Rising Deluxe Remaster", &["2527390"], "deadrisingdeluxeremaster", PATCH, FRAMEWORK),
     re_engine("Kunitsu-Gami: Path of the Goddess", &["2510710"], "kunitsugamipathofthegoddess", PATCH, FRAMEWORK),
     re_engine("Pragmata", &["3357650"], "pragmata", SUB_PATCH, FRAMEWORK),
+    KnownGame {
+        // Let the Nexus catalog lookup resolve this game when available.
+        nexus_domain: None,
+        ..re_engine("Ghosts 'n Goblins Resurrection", &["1375400"], "", PATCH, FRAMEWORK)
+    },
+    re_engine("Apollo Justice: Ace Attorney Trilogy", &["2187220"], "apollojusticeaceattorneytrilogy", PATCH, FRAMEWORK),
+    KnownGame {
+        titles: &["Onimusha 2"],
+        ..re_engine("Onimusha 2: Samurai's Destiny", &["3046600"], "onimusha2samuraisdestiny", PATCH, FRAMEWORK)
+    },
+    KnownGame {
+        titles: &["Onimusha 5"],
+        ..re_engine("Onimusha: Way of the Sword", &["2638890"], "onimushawayofthesword", PATCH_WITH_DIRECTORY, FRAMEWORK)
+    },
+    re_engine("Mega Man Star Force Legacy Collection", &["3500390"], "megamanstarforcelegacycollection", PATCH, FRAMEWORK),
     generic("Starbound", &["211820"], "starbound", "mods"),
     bepinex("Lethal Company", &["1966720"], "lethal-company", Some("lethalcompany")),
     bepinex("Risk of Rain 2", &["632360"], "riskofrain2", Some("riskofrain2")),
@@ -484,6 +510,33 @@ mod tests {
         assert_eq!(find(None, "Lethal Company").map(|g| g.thunderstore), Some(Some("lethal-company")));
         assert!(find(None, "Some Indie Game").is_none());
         assert!(find(None, "").is_none());
+    }
+
+    #[test]
+    fn re_engine_profiles_resolve_from_steam_store_titles_and_nexus() {
+        for (id, title, domain) in [
+            ("2852190", "Monster Hunter Stories 3: Twisted Reflection", Some("monsterhunterstories3twistedreflection")),
+            ("1375400", "Ghosts’n Goblins Resurrection", None),
+            ("2187220", "Apollo Justice: Ace Attorney Trilogy", Some("apollojusticeaceattorneytrilogy")),
+            ("3046600", "Onimusha 2: Samurai’s Destiny", Some("onimusha2samuraisdestiny")),
+            ("2638890", "Onimusha: Way of the Sword", Some("onimushawayofthesword")),
+            ("3500390", "Mega Man Star Force™ Legacy Collection", Some("megamanstarforcelegacycollection")),
+        ] {
+            let game = find(Some(id), "Edited title").unwrap();
+            assert_eq!(find(None, title), Some(game));
+            assert_eq!(game.nexus_domain, domain);
+            if let Some(domain) = domain {
+                assert_eq!(by_nexus_domain(domain), Some(game));
+            }
+            assert!(crate::fluffy::supported(Some(id), "Edited title"));
+            assert!(crate::fluffy::supported(None, title));
+            assert_eq!(game.fit, Fit::Steps(Step::ReFramework));
+            assert!(game.markers.contains(&"natives"));
+            assert!(crate::fluffy::loose::needs_loader(game, "natives/STM/test.mesh"));
+        }
+        assert_eq!(find(None, "Monster Hunter Stories 3"), find(Some("2852190"), ""));
+        assert_eq!(find(None, "Onimusha 5"), find(Some("2638890"), ""));
+        assert!(!crate::fluffy::supported(Some("3470630"), "Monster Hunter Stories 3"));
     }
 
     #[test]

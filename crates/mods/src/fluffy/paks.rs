@@ -273,6 +273,47 @@ mod tests {
     }
 
     #[test]
+    fn re_engine_packages_follow_each_games_directory_setting_and_restore_cleanly() {
+        let cancel = AtomicBool::new(false);
+        for id in ["2852190", "1375400", "2187220", "3046600", "2638890", "3500390"] {
+            let temp = tempfile::tempdir().unwrap();
+            let dirs = ModsRoot::at(temp.path().join("mods")).game(id);
+            let game = temp.path().join("game");
+            let official = game.join(format!("{PATCH}003.pak"));
+            put(official.clone(), "update");
+            put(game.join("dinput8.dll"), "loader");
+            let mut list = ModList::new(id, "Edited title");
+            let profile = games::Profile::of(&list.links, games::find(Some(id), ""));
+            let directory = matches!(id, "2852190" | "2638890");
+            assert_eq!(profile.supports_pak_directory(), directory, "{id}");
+            let ctx = install::InstallCtx { dirs: &dirs, game_dir: Some(&game), profile: &profile };
+            let src = temp.path().join("package");
+            put(src.join("modinfo.ini"), "Name=Test");
+            put(src.join("test.pak"), "pack");
+            let loose = "natives/STM/test.mesh";
+            put(src.join(loose), "mesh");
+            let parts = fluffy::discover(&src, "package").unwrap();
+            let staged = install::stage(&dirs, &install::Source::Folder(src), &cancel).unwrap();
+            install::commit(&ctx, &mut list, &staged, install::Plan::Fluffy(parts), entry("package"), None, &cancel).unwrap();
+            let enabled = fluffy::enabled_layers(&list);
+            let paths: Vec<_> = enabled.iter().map(|l| l.path(&dirs)).collect();
+            let setup = Setup { layout: profile.paks, enabled: &enabled, ..Default::default() };
+            for setting in [true, false] {
+                put(game.join("re2_fw_config.txt"), &format!("IntegrityCheckBypass_LoadPakDirectory={setting}"));
+                let target = if directory && setting { "pak_mods/x0000-test.pak" } else { "re_chunk_000.pak.patch_004.pak" };
+                let deployed = journal_deploy::deploy_with_paks(&dirs, &game, &paths, &setup).unwrap();
+                assert_eq!(fs::read(game.join(target)).unwrap(), b"pack", "{id}");
+                assert_eq!(fs::read(game.join(loose)).unwrap(), b"mesh");
+                assert!(!game.join("modinfo.ini").exists());
+                deployed.restore().unwrap();
+                assert!(!game.join(target).exists());
+                assert!(!game.join(loose).exists());
+                assert_eq!(fs::read(&official).unwrap(), b"update");
+            }
+        }
+    }
+
+    #[test]
     fn directory_support_is_independent_of_patch_style() {
         let temp = tempfile::tempdir().unwrap();
         let game = temp.path().join("game");
