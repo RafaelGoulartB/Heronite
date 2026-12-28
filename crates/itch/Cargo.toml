@@ -18,6 +18,10 @@ log = { workspace = true }
 chrono = { workspace = true }
 # butler keeps its library in SQLite (compiled in, as for Lutris and the Amazon Games app).
 rusqlite = { workspace = true }
+# The itch app keeps a compressed receipt in each game's folder.
+flate2.workspace = true
+# Play actions in the optional .itch.toml manifest.
+toml.workspace = true
 # butler's download is a zip, checked against its hash.
 sha2 = { workspace = true }
 base64.workspace = true

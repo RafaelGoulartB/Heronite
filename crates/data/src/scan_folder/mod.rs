@@ -1,5 +1,6 @@
 //! Detect games and rank their launch programs for folder imports.
 
+mod installed;
 mod titles;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -8,6 +9,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub use installed::{installed_program, LaunchTarget};
 pub use titles::{clean_title, title_from_executable, title_from_name};
 use titles::{GENERIC_DIRS, GENERIC_STEMS};
 
@@ -230,7 +232,7 @@ impl KnownGames {
 /// folders read at most, `None` for all of them. `stop` ends the search
 /// early (a newer one replaces it, or the dialog closed).
 pub fn scan(root: &Path, linux_programs: bool, max_entries: Option<usize>, stop: &AtomicBool) -> Scan {
-    let (programs, truncated) = walk(root, linux_programs, max_entries, stop);
+    let (programs, truncated) = walk(root, linux_programs, max_entries, stop, true);
     Scan { games: group(root, programs), truncated }
 }
 
@@ -282,7 +284,7 @@ const STOP_CHECK_EVERY: usize = 1024;
 /// Level by level, so a search cut short has still seen the top of every
 /// game's folder (where the program that starts it usually is), not all of
 /// the first games and none of the others.
-fn walk(root: &Path, linux_programs: bool, max_entries: Option<usize>, stop: &AtomicBool) -> (Vec<Program>, bool) {
+fn walk(root: &Path, linux_programs: bool, max_entries: Option<usize>, stop: &AtomicBool, file_links: bool) -> (Vec<Program>, bool) {
     let mut programs = Vec::new();
     let mut queue = VecDeque::from([(root.to_path_buf(), 0usize)]);
     let mut entries = 0usize;
@@ -310,7 +312,7 @@ fn walk(root: &Path, linux_programs: bool, max_entries: Option<usize>, stop: &At
             let path = entry.path();
             // Links to files count (a game linked into a games folder); links
             // to folders are not followed (a prefix's `dosdevices/z:` is `/`).
-            let meta = if file_type.is_symlink() { fs::metadata(&path) } else { entry.metadata() };
+            let meta = if file_links && file_type.is_symlink() { fs::metadata(&path) } else { entry.metadata() };
             let Ok(meta) = meta else { continue };
             if !meta.is_file() {
                 continue;

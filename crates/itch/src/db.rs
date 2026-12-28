@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use heronite_data::DataPaths;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The signed-in account.
@@ -27,7 +28,7 @@ impl Account {
 }
 
 /// A game of the library.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Owned {
     pub id: i64,
     pub title: String,
@@ -66,7 +67,7 @@ impl Cave {
 }
 
 /// A game's program.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {
     /// Its full path.
     pub path: PathBuf,
@@ -201,6 +202,11 @@ fn games(conn: &Connection, from: &str, params: impl rusqlite::Params) -> Result
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A user can have itch app installs without ever signing in here.
+pub(crate) fn all_caves(paths: &DataPaths) -> Result<Vec<Cave>> {
+    Ok(open(paths)?.as_ref().map(caves).transpose()?.unwrap_or_default())
 }
 
 /// Every installed file, by game, the one last used first.

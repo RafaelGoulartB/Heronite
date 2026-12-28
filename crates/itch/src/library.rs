@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use crate::butler::{self, Butler, Daemon};
 use crate::db::{self, Account, Cave, Owned};
-use crate::files;
+use crate::{files, itch_app};
 
 const CACHE: &str = "itch_library";
 const KEY: &str = "library";
@@ -180,7 +180,7 @@ fn is_signed_in(paths: &DataPaths, profile_id: i64) -> bool {
     db::account(paths).is_some_and(|a| a.profile_id == profile_id)
 }
 
-/// Rebuilds `store_cache/itch_library.json` from butler's database, without the network.
+/// Rebuilds the library from butler's database and games linked from the itch app, without the network.
 pub fn write_library(paths: &DataPaths) -> Result<usize> {
     // One at a time: the last one to start, which saw the last change, is also the last one to save.
     static WRITING: Mutex<()> = Mutex::new(());
@@ -189,12 +189,33 @@ pub fn write_library(paths: &DataPaths) -> Result<usize> {
     store(paths).set_games(Source::Itch, KEY, games)
 }
 
+/// With reading off, a rebuild updates known entries but cannot remove a
+/// missing one. Drop only the exact link we just removed if it is still there.
+pub(crate) fn after_unlink(paths: &DataPaths, app: &str, folder: &std::path::Path) -> Result<()> {
+    write_library(paths)?;
+    if !Source::Itch.enabled(paths) {
+        json_store::update_value_if_changed(&paths.itch_library(), |doc| {
+            if let Some(Value::Array(list)) = doc.get_mut(KEY) {
+                list.retain(|g| g["app_name"] != app || g["install"]["install_path"].as_str() != folder.to_str());
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 fn build(paths: &DataPaths) -> Result<Vec<Value>> {
-    let Some(conn) = db::open(paths)? else { return Ok(Vec::new()) };
+    let conn = db::open(paths)?;
+    let mut installs = conn.as_ref().map(db::caves).transpose()?.unwrap_or_default();
+    let mut linked = HashMap::new();
+    for (game, cave) in itch_app::installs(paths, &installs)? {
+        linked.entry(game.id).or_insert(game);
+        installs.push(cave);
+    }
     // Each game's installs, the one Play starts and the folders of its other ones.
     let mut caves: HashMap<i64, Cave> = HashMap::new();
     let mut others: HashMap<i64, Vec<String>> = HashMap::new();
-    for cave in files::main_first(db::caves(&conn)?, &files::Picks::read(paths)) {
+    for cave in files::main_first(installs, &files::Picks::read(paths)) {
         match caves.entry(cave.game_id) {
             Entry::Vacant(e) => {
                 e.insert(cave);
@@ -216,18 +237,13 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
     }
     // The account's games and, signed in or out, the installed ones.
     let account = db::account(paths);
-    let mut games = match &account {
-        Some(account) => db::owned(&conn, account.user_id)?,
-        None => Vec::new(),
+    let (mut games, acquired) = match (&conn, &account) {
+        (Some(conn), Some(account)) => (db::owned(conn, account.user_id)?, db::acquired(conn, account.user_id)?),
+        _ => (Vec::new(), HashMap::new()),
     };
-    let acquired = match &account {
-        Some(account) => db::acquired(&conn, account.user_id)?,
-        None => HashMap::new(),
-    };
-    for game in db::installed(&conn)? {
-        if !games.iter().any(|g| g.id == game.id) {
-            games.push(game);
-        }
+    let mut known: HashSet<_> = games.iter().map(|g| g.id).collect();
+    if let Some(conn) = &conn {
+        games.extend(db::installed(conn)?.into_iter().filter(|g| known.insert(g.id)));
     }
     let mut collections: HashMap<i64, Vec<String>> = HashMap::new();
     for collection in account.as_ref().map(|a| saved_collections(paths, a.profile_id)).unwrap_or_default() {
@@ -235,11 +251,13 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             collections.entry(game).or_default().push(collection.title.clone());
         }
     }
-    if !collections.is_empty() && collection_games_shown(paths) {
-        let known: HashSet<i64> = games.iter().map(|g| g.id).collect();
+    if let Some(conn) = conn.filter(|_| !collections.is_empty() && collection_games_shown(paths)) {
         let others: Vec<i64> = collections.keys().copied().filter(|id| !known.contains(id)).collect();
-        games.extend(db::games_and_tools(&conn, &others)?);
+        games.extend(db::games_and_tools(&conn, &others)?.into_iter().filter(|g| known.insert(g.id)));
     }
+    // The current account's metadata wins over an older receipt, even if a
+    // game's title or URL has changed since it was installed.
+    games.extend(linked.values().filter(|g| !known.contains(&g.id)).cloned());
     games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
     Ok(games
         .iter()
@@ -254,6 +272,9 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             }
             if let Some(names) = collections.get(&g.id) {
                 info["extra"]["itchCollections"] = json!(names);
+            }
+            if linked.contains_key(&g.id) {
+                info["extra"]["itchApp"] = json!(true);
             }
             info
         })
@@ -281,10 +302,12 @@ pub(crate) fn to_game_info(game: &Owned, cave: Option<&Cave>) -> Value {
             let linux = if known { !c.windows() } else { linux_build && !game.windows };
             let mut install = json!({
                 "install_path": c.folder.to_string_lossy(),
-                "install_size": file_size(c.size as f64),
                 "platform": if linux { "linux" } else { "Windows" },
                 "is_dlc": false,
             });
+            if c.size > 0 || !itch_app::linked(&c.id) {
+                install["install_size"] = json!(file_size(c.size as f64));
+            }
             if let Some(p) = &c.program {
                 install["executable"] = json!(p.path.to_string_lossy());
             }
