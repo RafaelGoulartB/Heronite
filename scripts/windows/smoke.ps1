@@ -28,9 +28,15 @@
   without /LANG. Defaults to Brazilian Portuguese to test a non-English choice.
 .PARAMETER Arch
   Architecture of the packages to check (x86_64 or aarch64).
+.PARAMETER Signing
+  For signed releases, require trusted Authenticode signatures on Setup,
+  the portable and installed programs and the installed uninstaller.
+  On the test branch, compare each copy to the verified SignPath return.
 #>
 param(
     [string]$Dist,
+    [ValidateSet('unsigned', 'pfx', 'signpath', 'test-signing')]
+    [string]$Signing = 'unsigned',
     [ValidateSet('english', 'brazilianportuguese', 'spanish', 'german', 'french')]
     [string]$Language = 'brazilianportuguese',
     [ValidateSet('x86_64', 'aarch64')]
@@ -45,6 +51,7 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Dist) { $Dist = Join-Path $Root 'dist' }
 $Zip = Join-Path $Dist "Heronite-Portable-$Arch.zip"
 $Setup = Join-Path $Dist "Heronite-Setup-$Arch.exe"
+$Verify = Join-Path $PSScriptRoot 'verify-signature.ps1'
 # The AppId of packaging\windows\heronite.iss.
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{104041C7-B50B-4E70-8560-A6CFF660777E}_is1'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -55,6 +62,26 @@ $Shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Heronite.lnk'
 $failures = 0
 function Check([bool]$Ok, [string]$What) {
     if ($Ok) { Write-Host "ok    $What" } else { Write-Host "FAIL  $What"; $script:failures++ }
+}
+
+function Confirm-Executable([string]$File) {
+    if ($Signing -ne 'test-signing') {
+        & $Verify -File $File -Signing $Signing
+        return
+    }
+    $leaf = Split-Path -Leaf $File
+    $source = switch ($leaf) {
+        'heronite.exe' { 'signed-payload/heronite-rs.exe' }
+        'unins000.exe' { 'signed-payload/heronite-uninstaller.exe' }
+        "Heronite-Setup-$Arch.exe" { "signed-setup/$leaf" }
+        default { "signed-payload/$leaf" }
+    }
+    $returned = Join-Path $env:RUNNER_TEMP "signpath/$source"
+    if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne
+        (Get-FileHash -LiteralPath $returned -Algorithm SHA256).Hash) {
+        throw "File differs from the verified SignPath return: $File"
+    }
+    Write-Host "ok    $File matches $source"
 }
 
 function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
@@ -118,6 +145,12 @@ New-Item -ItemType Directory -Force $work | Out-Null
 $portable = Join-Path $work 'portable'
 [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $portable)
 $copy = Join-Path $portable 'Heronite'
+if ($Signing -ne 'unsigned') {
+    Confirm-Executable $Setup
+    foreach ($name in @('heronite.exe', 'helpers\heronite-epic-login.exe', 'helpers\heronite-ext-host.exe')) {
+        Confirm-Executable (Join-Path $copy $name)
+    }
+}
 $login = Start-Process -FilePath (Join-Path $copy 'helpers\heronite-epic-login.exe') -ArgumentList '--smoke' -PassThru `
     -RedirectStandardOutput "$work\login.out" -RedirectStandardError "$work\login.err"
 $null = $login.Handle
@@ -168,6 +201,11 @@ try {
     Check (-not (Test-Path (Join-Path $dir 'heronite-epic-login.exe'))) 'heronite-rs.exe is the only program at the top'
     Check (Test-Path (Join-Path $dir 'LICENSE')) 'LICENSE installed'
     Check (Test-Path (Join-Path $dir 'unins000.exe')) 'uninstaller installed'
+    if ($Signing -ne 'unsigned') {
+        foreach ($name in @('heronite-rs.exe', 'helpers\heronite-epic-login.exe', 'helpers\heronite-ext-host.exe', 'unins000.exe')) {
+            Confirm-Executable (Join-Path $dir $name)
+        }
+    }
     Check (-not (Test-Path (Join-Path $dir 'portable.txt'))) 'no portable.txt in the installed copy'
     $marker = ''
     if (Test-Path (Join-Path $dir 'package-format')) { $marker = (Get-Content -Raw (Join-Path $dir 'package-format')).Trim() }
@@ -194,6 +232,11 @@ try {
     $watch.Stop()
     Check ($code -eq 0) "silent update exits with 0 (got $code)"
     Check-InstalledLanguage 'update without /LANG'
+    if ($Signing -eq 'test-signing') {
+        foreach ($name in @('heronite-rs.exe', 'helpers\heronite-epic-login.exe', 'helpers\heronite-ext-host.exe', 'unins000.exe')) {
+            Confirm-Executable (Join-Path $dir $name)
+        }
+    }
     Check ($ping.HasExited) 'the waited-for process had exited when Setup finished'
     Check ($watch.Elapsed.TotalSeconds -ge 4) ("Setup waited for it ({0:N1} s)" -f $watch.Elapsed.TotalSeconds)
     $log = Get-Content -Raw "$work\update.log"

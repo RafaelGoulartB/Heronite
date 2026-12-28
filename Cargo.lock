@@ -3627,6 +3627,7 @@ dependencies = [
 name = "heronite-ext-host"
 version = "2.5.0"
 dependencies = [
+ "embed-resource",
  "heronite-ext",
  "heronite-ext-runtime",
  "serde_json",

@@ -1,97 +1,73 @@
-name: Windows packages
+name: Windows packages (isolated tests only)
 
-# Build and check the Windows installer and portable zip on each architecture.
-# The unsigned packages stay in the workflow artifacts for testing.
-# release.yml signs and publishes the official downloads.
+# This workflow already supports manual dispatch on main. Never merge this branch.
 on:
-  pull_request:
-    paths:
-      - "packaging/windows/**"
-      - "scripts/windows/**"
-      - "crates/update/src/release.rs"
-      - "app/build.rs"
-      - "crates/epic-login/**"
-      - "crates/ext-host/**"
-      - ".github/actions/release-cache/**"
-      - ".github/workflows/windows-packages.yml"
-  # Pushes to main warm the caches that pull requests read
-  # (caches saved on a pull request branch are not visible to other PRs).
-  push:
-    branches: [main]
-    paths:
-      - "packaging/windows/**"
-      - "scripts/windows/**"
-      - "crates/update/src/release.rs"
-      - "app/build.rs"
-      - "crates/epic-login/**"
-      - "crates/ext-host/**"
-      - ".github/actions/release-cache/**"
-      - ".github/workflows/windows-packages.yml"
-      - "Cargo.toml"
-      - "Cargo.lock"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Windows packaging path
+        type: choice
+        required: true
+        default: unsigned
+        options:
+          - unsigned
+          - test-signing
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: windows-packages-${{ github.ref }}
-  # A newer push to main must not cancel the run that is saving the cache.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  CARGO_TERM_COLOR: always
+  group: signpath-test-only
+  cancel-in-progress: false
 
 jobs:
-  package:
-    name: Installer and portable zip (${{ matrix.arch }})
-    strategy:
+  windows:
+    name: SignPath test only (${{ matrix.arch }})
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'RafaelGoulartB/Heronite' &&
+      github.ref == 'refs/heads/t3/signpath-e2e' &&
+      inputs.mode == 'test-signing'
+    permissions:
+      actions: read
+      contents: read
+    strategy: &windows-strategy
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
             runner: windows-latest
-            profile: quick
-          # Exercise the shipping linker and thin LTO on native ARM hardware
-          # before a tag is pushed.
           - arch: aarch64
             runner: windows-11-arm
-            profile: release
     runs-on: ${{ matrix.runner }}
+    outputs: &windows-outputs
+      verified_x86_64: ${{ steps.check.outputs.verified_x86_64 }}
+      verified_aarch64: ${{ steps.check.outputs.verified_aarch64 }}
     defaults:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v7
-      - name: Exclude build paths from Windows Defender
-        shell: pwsh
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require existing submitter configuration
+        env:
+          HAS_CONFIG: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && secrets.SIGNPATH_API_TOKEN != '' }}
         run: |
-          try {
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
-          } catch {
-            Write-Warning "Defender exclusion skipped: $_"
-          }
-      - uses: dtolnay/rust-toolchain@stable
+          if ($env:HAS_CONFIG -ne 'true') { throw 'Missing SignPath configuration for test-signing' }
+      - &workspace-version
+        name: Read the workspace version
+        run: |
+          $line = Select-String -Path Cargo.toml -Pattern '^version = "(\d+\.\d+\.\d+)"$' | Select-Object -First 1
+          if (-not $line) { throw 'Missing workspace version' }
+          "VERSION=$($line.Matches[0].Groups[1].Value)" >> $env:GITHUB_ENV
+      - &rust
+        uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-${{ matrix.arch }}-pc-windows-msvc
-      # Keep quick/x64-only CARGO_* flags out of the aarch64 release job's
-      # environment so its rust-cache key matches release-cache.yml and
-      # release.yml exactly (avoiding a duplicate ~1 GB ARM64 cache).
-      - name: Configure fast quick-profile build
-        if: matrix.profile == 'quick'
-        run: |
-          'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe' >> $env:GITHUB_ENV
-          'CARGO_PROFILE_QUICK_OPT_LEVEL=0' >> $env:GITHUB_ENV
-          'CARGO_PROFILE_QUICK_DEBUG=0' >> $env:GITHUB_ENV
-          'CARGO_INCREMENTAL=0' >> $env:GITHUB_ENV
-      - uses: Swatinem/rust-cache@v2
-        if: matrix.profile == 'quick'
-        with:
-          # Pull requests read main's cache but do not save their own.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/release-cache
-        if: matrix.profile == 'release'
-      - name: Inno Setup
+      - &inno
+        name: Inno Setup
         run: |
           # Use the pinned installer if a runner image drops Inno Setup.
           $known = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
@@ -105,36 +81,232 @@ jobs:
           if ($hash -ne '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0') { throw "Inno Setup installer checksum mismatch: $hash" }
           $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/ALLUSERS' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Inno Setup installer failed ($($p.ExitCode))" }
-      - name: Package
-        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -CargoProfile ${{ matrix.profile }}
-      - name: Test the updater
-        env:
-          CARGO_PROFILE_QUICK_OPT_LEVEL: "0"
-          CARGO_PROFILE_QUICK_DEBUG: "0"
-          CARGO_INCREMENTAL: "0"
-        run: cargo test --locked --profile quick -p heronite-update --lib
-      - name: Check the packages
-        # package.ps1 already checks every installer language statically. One
-        # non-English language covers the whole install, upgrade and uninstall
-        # flow; a manual run goes through all of them.
-        env:
-          SMOKE_ALL_LANGUAGES: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          $languages = if ($env:SMOKE_ALL_LANGUAGES -eq 'true') {
-            @('english', 'brazilianportuguese', 'spanish', 'german', 'french')
-          } else {
-            @('brazilianportuguese')
-          }
-          foreach ($language in $languages) {
-            ./scripts/windows/smoke.ps1 -Arch ${{ matrix.arch }} -Language $language
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-      - uses: actions/upload-artifact@v7
-        if: github.event_name != 'push'
+      - name: Build programs and prepare the Inno uninstaller
+        id: prepare
+        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:VERSION -SignPathStage Prepare
+      - name: Sign programs and uninstaller
+        id: payload
+        uses: ./.github/actions/signpath
         with:
-          name: Heronite-windows-unsigned-${{ matrix.arch }}
+          arch: ${{ matrix.arch }}
+          stage: payload
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+            innoProduct: ${{ steps.prepare.outputs.product }}
+            innoVersion: ${{ steps.prepare.outputs.version }}
+      - name: Require the complete payload even when the unsigned originals exist
+        run: |
+          $helper = Join-Path $env:RUNNER_TEMP 'signpath/signed-payload/heronite-ext-host.exe'
+          $held = Join-Path $env:RUNNER_TEMP 'withheld.exe'
+          Move-Item -LiteralPath $helper -Destination $held
+          try {
+            $PSNativeCommandUseErrorActionPreference = $false
+            $output = pwsh -NoProfile -File ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:VERSION -SignPathStage Package 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 1 -or $output -notmatch '(?s)missing SignPath output: .*heronite-ext-host\.exe') {
+              throw 'Packaging did not reject the missing returned helper as expected'
+            }
+          } finally {
+            Move-Item -LiteralPath $held -Destination $helper
+          }
+          exit 0
+      - name: Build the portable ZIP and Setup from the signed programs
+        id: package
+        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:VERSION -SignPathStage Package
+      - name: Sign Setup
+        id: setup
+        uses: ./.github/actions/signpath
+        with:
+          arch: ${{ matrix.arch }}
+          stage: setup
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          parameters: |
+            innoProduct: ${{ steps.package.outputs.product }}
+            innoVersion: ${{ steps.package.outputs.version }}
+            arch: ${{ toJSON(matrix.arch) }}
+      - name: Verify both requests and the returned installer
+        env:
+          PAYLOAD_ID: ${{ steps.payload.outputs.request-id }}
+          SETUP_ID: ${{ steps.setup.outputs.request-id }}
+        run: |
+          if (-not $env:PAYLOAD_ID -or -not $env:SETUP_ID -or $env:PAYLOAD_ID -eq $env:SETUP_ID) {
+            throw 'Expected two distinct signing requests'
+          }
+          $root = Join-Path $env:RUNNER_TEMP 'signpath'
+          $name = 'Heronite-Setup-${{ matrix.arch }}.exe'
+          $setup = Join-Path $root "signed-setup/$name"
+          ./scripts/windows/verify-test-signature.ps1 -File $setup -Original (Join-Path $root "unsigned-setup/$name")
+          Copy-Item -LiteralPath $setup -Destination dist/
+      - name: Verify ZIP, install, update and uninstall
+        id: check
+        run: |
+          ./scripts/windows/smoke.ps1 -Arch ${{ matrix.arch }} -Signing test-signing
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in 'Heronite-Setup-${{ matrix.arch }}.exe', 'Heronite-Portable-${{ matrix.arch }}.zip') {
+            Rename-Item -LiteralPath "dist/$name" -NewName "TEST-ONLY-$name"
+          }
+          "verified_${{ matrix.arch }}=test-signing" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TEST-ONLY-Heronite-windows-${{ matrix.arch }}-${{ github.run_attempt }}
           path: |
-            dist/Heronite-Setup-${{ matrix.arch }}.exe
-            dist/Heronite-Portable-${{ matrix.arch }}.zip
+            dist/TEST-ONLY-Heronite-Setup-${{ matrix.arch }}.exe
+            dist/TEST-ONLY-Heronite-Portable-${{ matrix.arch }}.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
+
+  check-matrix:
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require both test-only matrix outputs
+        env:
+          X64: ${{ needs.windows.outputs.verified_x86_64 }}
+          ARM64: ${{ needs.windows.outputs.verified_aarch64 }}
+        run: |
+          if [[ "$X64" != test-signing || "$ARM64" != test-signing ]]; then
+            echo "::error::Missing or unexpected test-signing result"
+            exit 1
+          fi
+
+  select-unsigned:
+    name: Select unsigned with SIGNPATH_ENABLED absent and false
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'RafaelGoulartB/Heronite' &&
+      github.ref == 'refs/heads/t3/signpath-e2e' &&
+      inputs.mode == 'unsigned'
+    runs-on: ubuntu-24.04
+    # Simulate the release inputs locally. Never read the repository's signing
+    # configuration or secrets. A missing Actions variable resolves to ''.
+    env:
+      HAS_PFX: 'false'
+      HAS_TOKEN: 'false'
+    outputs:
+      windows-signing: ${{ steps.absent.outputs.mode }}
+      disabled-signing: ${{ steps.disabled.outputs.mode }}
+    steps:
+      - name: SIGNPATH_ENABLED absent
+        id: absent
+        env:
+          ENABLED: ''
+        # Same selector as the staged release proposal, before bump/tag.
+        run: &select-signing |
+          case "$ENABLED" in
+            true)
+              if [[ -z $ORGANIZATION || -z $PROJECT || $HAS_TOKEN != true || ! $CERTIFICATE =~ ^[[:xdigit:]]{64}$ ]]; then
+                echo "::error::Incomplete SignPath release configuration. See packaging/windows/SIGNING.md."
+                exit 1
+              fi
+              mode=signpath
+              ;;
+            false|'')
+              mode=unsigned
+              if [[ $HAS_PFX == true ]]; then mode=pfx; fi
+              ;;
+            *) echo "::error::SIGNPATH_ENABLED must be true, false or unset"; exit 1 ;;
+          esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: SIGNPATH_ENABLED false
+        id: disabled
+        env:
+          ENABLED: 'false'
+        run: *select-signing
+      - name: Require both cases to select unsigned before building
+        env:
+          ABSENT: ${{ steps.absent.outputs.mode }}
+          DISABLED: ${{ steps.disabled.outputs.mode }}
+        run: |
+          if [[ "$ABSENT" != unsigned || "$DISABLED" != unsigned ]]; then
+            echo "::error::Both disabled configurations must select unsigned"
+            exit 1
+          fi
+
+  unsigned-windows:
+    name: Unsigned installer and portable ZIP (${{ matrix.arch }})
+    needs: select-unsigned
+    permissions:
+      contents: read
+    strategy: *windows-strategy
+    runs-on: ${{ matrix.runner }}
+    outputs: *windows-outputs
+    env:
+      SIGNING: ${{ needs.select-unsigned.outputs.windows-signing }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *checkout
+      - *workspace-version
+      - *rust
+      - *inno
+      - name: Package without a PFX or a signing service
+        run: |
+          if ($env:SIGNING -cne 'unsigned' -or $env:WINDOWS_SIGN_PFX -or $env:WINDOWS_SIGN_COMMAND) {
+            throw 'Unexpected signing configuration for unsigned packaging'
+          }
+          ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:VERSION
+      - name: Require unsigned Setup and all three portable executables
+        run: |
+          $portable = Join-Path $env:RUNNER_TEMP 'unsigned-check'
+          Expand-Archive -LiteralPath 'dist/Heronite-Portable-${{ matrix.arch }}.zip' -DestinationPath $portable
+          $files = @(
+            'dist/Heronite-Setup-${{ matrix.arch }}.exe'
+            "$portable/Heronite/heronite.exe"
+            "$portable/Heronite/helpers/heronite-epic-login.exe"
+            "$portable/Heronite/helpers/heronite-ext-host.exe"
+          )
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'NotSigned' -or $sig.SignerCertificate) {
+              throw "Expected an unsigned file: $file (got $($sig.Status))"
+            }
+          }
+      - name: Check the packages
+        id: check
+        run: |
+          ./scripts/windows/smoke.ps1 -Arch ${{ matrix.arch }} -Signing $env:SIGNING
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "verified_${{ matrix.arch }}=$env:SIGNING" >> $env:GITHUB_OUTPUT
+
+  check-unsigned:
+    name: Require both unsigned Windows results
+    needs: [select-unsigned, unsigned-windows]
+    runs-on: ubuntu-24.04
+    env:
+      WINDOWS_SIGNING: ${{ needs.unsigned-windows.outputs.verified_x86_64 }}
+      ARM_SIGNING: ${{ needs.unsigned-windows.outputs.verified_aarch64 }}
+    steps:
+      - name: Check the release gate for both selections
+        env:
+          ABSENT: ${{ needs.select-unsigned.outputs.windows-signing }}
+          DISABLED: ${{ needs.select-unsigned.outputs.disabled-signing }}
+        run: |
+          matches_selection() {
+            local EXPECTED="$1" WINDOWS_SIGNING="$2" ARM_SIGNING="$3"
+            if [[ -z $EXPECTED || $WINDOWS_SIGNING != "$EXPECTED" || $ARM_SIGNING != "$EXPECTED" ]]; then
+              return 1
+            fi
+            return 0
+          }
+          # The two selectors agree, so use one real build per architecture.
+          for expected in "$ABSENT" "$DISABLED"; do
+            if ! matches_selection "$expected" "$WINDOWS_SIGNING" "$ARM_SIGNING"; then
+              echo "::error::Both Windows packages must pass the requested signing checks"
+              exit 1
+            fi
+          done
+          # Exercise both sides of the same gate with missing or mixed results.
+          if matches_selection '' '' '' ||
+             matches_selection unsigned '' unsigned ||
+             matches_selection unsigned unsigned '' ||
+             matches_selection unsigned test-signing unsigned ||
+             matches_selection unsigned unsigned test-signing; then
+            echo "::error::Gate accepted a missing or inconsistent Windows result"
+            exit 1
+          fi

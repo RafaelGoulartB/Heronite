@@ -1,0 +1,76 @@
+name: Sign Windows test files
+description: Upload one flat set of PE files and retrieve the SignPath test signatures.
+inputs:
+  api-token:
+    description: SignPath submitter token
+    required: true
+  organization-id:
+    description: SignPath organization ID
+    required: true
+  project-slug:
+    description: SignPath project slug
+    required: true
+  arch:
+    description: Windows architecture
+    required: true
+  stage:
+    description: File set to sign (payload or setup)
+    required: true
+  parameters:
+    description: Parameters for the corresponding artifact configuration
+    required: true
+
+outputs:
+  request-id:
+    description: SignPath request for this stage
+    value: ${{ steps.submit.outputs.signing-request-id }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@v7
+      id: upload
+      with:
+        name: TEST-ONLY-signpath-${{ inputs.stage }}-${{ inputs.arch }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/signpath/unsigned-${{ inputs.stage }}/*.exe
+        if-no-files-found: error
+        retention-days: 1
+    - uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+      id: submit
+      env:
+        # These build-time settings are unrelated to the signing request.
+        HERONITE_GOOGLE_CLIENT_ID: ""
+        HERONITE_GOOGLE_CLIENT_SECRET: ""
+      with:
+        api-token: ${{ inputs.api-token }}
+        github-token: ${{ github.token }}
+        organization-id: ${{ inputs.organization-id }}
+        project-slug: ${{ inputs.project-slug }}
+        signing-policy-slug: test-signing
+        artifact-configuration-slug: windows-${{ inputs.stage }}
+        github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+        parameters: ${{ inputs.parameters }}
+        wait-for-completion: true
+        wait-for-completion-timeout-in-seconds: 3600
+        output-artifact-directory: ${{ runner.temp }}/signpath/signed-${{ inputs.stage }}
+    - name: Match request and response files to the release XML
+      shell: pwsh
+      env:
+        STAGE: ${{ inputs.stage }}
+        ARCH: ${{ inputs.arch }}
+      run: |
+        [xml]$config = Get-Content -Raw -LiteralPath "packaging/windows/signpath/windows-$env:STAGE.xml"
+        $zip = $config.'artifact-configuration'.'zip-file'
+        $expected = switch ($env:STAGE) {
+          'payload' { $zip.'pe-file-set'.include.path | Sort-Object }
+          'setup' { $zip.'pe-file'.path.Replace('${arch}', $env:ARCH) }
+          default { throw 'Unexpected signing stage' }
+        }
+        if (-not $expected) { throw 'Empty signing file list' }
+        foreach ($kind in 'unsigned', 'signed') {
+          $dir = Join-Path $env:RUNNER_TEMP "signpath/$kind-$env:STAGE"
+          $files = Get-ChildItem -LiteralPath $dir -Force -Name | Sort-Object
+          if (($files -join '|') -cne ($expected -join '|')) {
+            throw "$kind files differ from windows-$env:STAGE.xml"
+          }
+        }

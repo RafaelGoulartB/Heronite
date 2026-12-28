@@ -1,0 +1,18 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+    <parameter name="innoProduct" required="true" />
+    <parameter name="innoVersion" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Heronite" product-version="${version}">
+      <include path="heronite-rs.exe" />
+      <include path="heronite-epic-login.exe" />
+      <include path="heronite-ext-host.exe" />
+      <include path="heronite-uninstaller.exe" product-name="${innoProduct}" product-version="${innoVersion}" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
