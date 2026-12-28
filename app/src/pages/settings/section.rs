@@ -267,7 +267,7 @@ impl Section {
             Section::Hooks => tr!("Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them."),
             Section::Advanced => tr!("Logs, folders and cache."),
             Section::GameDefaults => tr!(
-                "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change."
+                "Games use these defaults unless you change a setting for a specific game. Steam games use their launch options in Steam."
             ),
             Section::Downloads => tr!("Downloads and updates of Epic Games, GOG and Amazon Games games."),
             Section::Library => tr!("What the Collection shows: hidden games, ratings, favourites and recent games."),

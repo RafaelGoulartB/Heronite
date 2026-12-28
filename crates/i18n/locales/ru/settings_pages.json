@@ -225,7 +225,7 @@
   "Use the game artwork as page background": "Использовать арт игры как фон страницы",
   "Version {current} · checked {when}": "Версия {current} · проверено {when}",
   "Waiting for a folder": "Ожидание выбора папки",
-  "What new games start with. Change an installed game in its own settings.": "Настройки по умолчанию для новых игр (для уже добавленных меняются индивидуально).",
+  "Games use these defaults unless you change a setting for a specific game.": "Игры используют эти настройки по умолчанию, если вы не изменили их для конкретной игры.",
   "What's new in {version}": "Что нового в {version}",
   "When enabled, Heronite backs up the game save with Ludusavi after you close a game. Right-click a Collection card to back up that game now.": "При включении Heronite создаёт резервную копию сохранений через Ludusavi после выхода из игры (ручное копирование доступно по ПКМ на карточке).",
   "Where this app keeps its own data.": "Каталог, в котором приложение хранит свои данные.",

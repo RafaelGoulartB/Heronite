@@ -206,6 +206,70 @@ fn off_like(v: Option<&Value>) -> Value {
     }
 }
 
+/// Persist a choice as a unit, including switches that didn't move (e.g.
+/// switching from Auto to NTSync). Returning to the inherited choice clears
+/// every key of the group, even those already equal to the default.
+pub(super) fn game_edits(batch: &mut Vec<(String, Value)>, settings: &Map<String, Value>, base: &Map<String, Value>) {
+    for group in GROUPS {
+        if group.id == "sandbox" || !batch.iter().any(|(k, _)| group.keys.contains(&k.as_str())) {
+            continue;
+        }
+        if !group.keys.iter().all(|k| heronite_data::game_config::inherits(k)) {
+            continue;
+        }
+        // A legacy gamescope limiter belongs to FPS, so the settings
+        // comparison deliberately hides it. Preserve an explicit opt-out.
+        if group.id == "gamescope"
+            && fps_limit::LEGACY_GAMESCOPE.iter().any(|&k| {
+                let field = |m: &Map<String, Value>| norm(k, m.get("gamescope").and_then(|g| g.get(k)));
+                field(settings) != field(base)
+            })
+        {
+            continue;
+        }
+        let reset = print(group, settings) == print(group, base);
+        if reset && group.id == "fps" {
+            // Editing a limit disables the legacy limiters. Only drop the
+            // modern keys if the same cap still applies after reloading.
+            let mut restored = settings.clone();
+            for &key in group.keys {
+                restored.remove(key);
+                if let Some(value) = base.get(key) {
+                    restored.insert(key.into(), value.clone());
+                }
+            }
+            if fps_limit::FpsLimit::from_map(&restored) != fps_limit::FpsLimit::from_map(base) {
+                continue;
+            }
+        }
+        if reset && !(group.id == "sync" && heronite_data::game_config::ntsync_by_variable(settings)) {
+            batch.retain(|(key, _)| !group.keys.contains(&key.as_str()));
+            batch.extend(group.keys.iter().map(|&key| (key.into(), Value::Null)));
+            continue;
+        }
+        // A selector can be encoded by several switches. Persist them
+        // together so a later global change cannot select a different mode.
+        let switches = match group.id {
+            "sync" | "gpu-device" => group.keys,
+            "frame-gen" => &[mako::KEY_ENABLED, lsfg::KEY_ENABLED],
+            _ => continue,
+        };
+        if batch.iter().any(|(key, _)| switches.contains(&key.as_str())) {
+            batch.retain(|(key, _)| !switches.contains(&key.as_str()));
+            for &key in switches {
+                let value = settings.get(key).cloned().unwrap_or_else(|| {
+                    if key == gpu::KEY_DEVICE {
+                        Value::String(String::new())
+                    } else {
+                        Value::Bool(false)
+                    }
+                });
+                batch.push((key.into(), value));
+            }
+        }
+    }
+}
+
 impl SettingsPanel {
     /// Whether `group` differs from what it would be on its own: the game
     /// defaults for a game, what Heronite ships with for the defaults.
@@ -429,7 +493,7 @@ impl SettingsPanel {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's prelude has its own `test` attribute.
-    use super::{group, norm, print};
+    use super::{game_edits, group, norm, print};
     use serde_json::{json, Map, Value};
 
     fn map(v: Value) -> Map<String, Value> {
@@ -457,5 +521,57 @@ mod tests {
         assert_ne!(print(device, &empty), print(device, &map(json!({"nvidiaPrime": true}))));
         assert_eq!(norm("x", None), norm("x", Some(&json!(false))));
         assert_ne!(norm(heronite_launch::keep_awake::KEY, None), norm(heronite_launch::keep_awake::KEY, Some(&json!(false))));
+    }
+
+    #[test]
+    fn deleting_an_inherited_wrapper_opts_out_and_restoring_it_resumes_inheritance() {
+        let wrappers = json!([{"exe":"game-performance", "args":""}]);
+        let base = json!({"wrapperOptions":wrappers});
+        let off = json!({"wrapperOptions":[]});
+        let edits = |current: &Value| {
+            let mut batch = vec![("wrapperOptions".into(), current["wrapperOptions"].clone())];
+            game_edits(&mut batch, current.as_object().unwrap(), base.as_object().unwrap());
+            batch
+        };
+        assert_eq!(edits(&off), [("wrapperOptions".into(), json!([]))]);
+        assert_eq!(edits(&base), [("wrapperOptions".into(), Value::Null)]);
+    }
+
+    #[test]
+    fn sync_is_one_choice_even_when_only_two_switches_changed() {
+        let auto = map(json!({"enableNtsync": true, "enableFsync": true, "enableEsync": true}));
+        let nt = map(json!({"enableNtsync": true, "enableFsync": false, "enableEsync": false}));
+        let mut batch = vec![("enableFsync".into(), json!(false)), ("enableEsync".into(), json!(false))];
+        game_edits(&mut batch, &nt, &auto);
+        assert_eq!(batch.into_iter().collect::<Map<_, _>>(), nt);
+        let mut reset = vec![("enableFsync".into(), json!(true)), ("enableEsync".into(), json!(true))];
+        game_edits(&mut reset, &auto, &auto);
+        assert_eq!(reset.len(), 3);
+        assert!(reset.iter().all(|(_, value)| value.is_null()));
+    }
+
+    #[test]
+    fn choosing_one_frame_generator_disables_the_other_even_if_it_was_already_off() {
+        let mut batch = vec![("heroniteLsfg".into(), json!(true))];
+        game_edits(&mut batch, &map(json!({"heroniteLsfg":true})), &Map::new());
+        assert_eq!(batch.into_iter().collect::<Map<_, _>>(), map(json!({"heroniteLsfg":true,"heroniteMako":false})));
+    }
+
+    #[test]
+    fn matching_a_legacy_limit_keeps_the_cap_if_the_old_limiter_is_disabled() {
+        let base = map(json!({"enableDXVKFpsLimit":true, "DXVKFpsCap":"40"}));
+        let current = map(json!({"enableDXVKFpsLimit":false, "heroniteFpsLimit":"40", "heroniteFpsLimitMethod":"dxvk"}));
+        let mut batch = vec![("heroniteFpsLimit".into(), json!("40"))];
+        game_edits(&mut batch, &current, &base);
+        assert_eq!(batch[0].1, "40");
+    }
+
+    #[test]
+    fn clearing_a_legacy_gamescope_limit_is_an_override() {
+        let base = map(json!({"gamescope":{"enableLimiter":true,"fpsLimiter":"40"}}));
+        let off = json!({"enableLimiter":false,"fpsLimiter":""});
+        let mut batch = vec![("gamescope".into(), off.clone())];
+        game_edits(&mut batch, &map(json!({"gamescope":off})), &base);
+        assert_eq!(batch[0].1, off);
     }
 }

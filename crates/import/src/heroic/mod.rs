@@ -435,9 +435,15 @@ fn copy_settings(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -
                 .map(|(id, _)| id.as_str()),
         );
     }
+    let source = DataPaths::at(&lib.root);
+    let defaults = std::cell::LazyCell::new(|| heronite_data::game_config::load_global(&source, ""));
     let mut copied = 0;
     for app in apps.into_iter().filter(|a| !removed.contains(*a)) {
-        if copy_new(&lib.root.join("GamesConfig").join(format!("{app}.json")), &paths.game_config(app))? {
+        let dest = paths.game_config(app);
+        if copy_new(&source.game_config(app), &dest)? {
+            if let Err(err) = heronite_data::game_config::migrate_game_snapshot(&dest, app, &defaults) {
+                log::warn!("Could not migrate {}: {err:#}", dest.display());
+            }
             copied += 1;
         }
     }
@@ -495,6 +501,23 @@ mod tests {
     fn w(p: &Path, s: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn later_imports_inherit_heronite_defaults_without_editing_heroic() {
+        use heronite_data::game_config::{default_game_settings, load_game, load_global, set_global_setting};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let heroic = DataPaths::at(dir.path().join("heroic"));
+        let wrapper = json!([{"exe":"game-performance"}]);
+        set_global_setting(&paths, "/h", "wrapperOptions", wrapper.clone()).unwrap();
+        let old = default_game_settings(&load_global(&heroic, "/h"), true, "/h");
+        let original = json!({"abc":old,"explicit":true,"version":"v0"}).to_string();
+        w(&heroic.game_config("abc"), &original);
+        let lib = Library { root: heroic.root.clone(), sideload: vec![json!({"app_name":"abc"})], ..Default::default() };
+        assert_eq!(copy_settings(&paths, &lib, &BTreeSet::new()).unwrap(), 1);
+        assert_eq!(load_game(&paths, "abc", "/h")["wrapperOptions"], wrapper);
+        assert_eq!(std::fs::read_to_string(heroic.game_config("abc")).unwrap(), original);
     }
 
     #[test]

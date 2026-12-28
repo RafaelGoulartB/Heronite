@@ -225,7 +225,7 @@
   "Use the game artwork as page background": "Oyun görselini sayfanın arka planı olarak kullan",
   "Version {current} · checked {when}": "Sürüm {current} · son kontrol: {when}",
   "Waiting for a folder": "Klasör bekleniyor",
-  "What new games start with. Change an installed game in its own settings.": "Yeni oyunların başlangıç ayarları. Yüklü oyunları kendi ayarlarından değiştirebilirsiniz.",
+  "Games use these defaults unless you change a setting for a specific game.": "Belirli bir oyun için değiştirdiğiniz ayarlar dışında tüm oyunlar bu varsayılanları kullanır.",
   "What's new in {version}": "{version} sürümündeki yenilikler",
   "When enabled, Heronite backs up the game save with Ludusavi after you close a game. Right-click a Collection card to back up that game now.": "Açıldığında, oyunu kapattıktan sonra Heronite kayıtları Ludusavi ile yedekler. Bir oyunu hemen yedeklemek için Koleksiyon kartına sağ tıklayın.",
   "Where this app keeps its own data.": "Bu uygulamanın kendi verilerini sakladığı konum.",

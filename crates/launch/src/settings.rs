@@ -349,20 +349,22 @@ impl GlobalSettings {
 pub fn load_game_settings(paths: &DataPaths, app_name: &str, global: &GlobalSettings, probe: &dyn Probe) -> GameSettings {
     let local = heronite_data::game_config::game_overrides(paths, app_name);
     let sandbox_override = sandbox_enabled(local.get(crate::sandbox::KEY));
-    let mut settings = GameSettings::from_map(&game_map(local, global), &probe.home());
+    let home = probe.home();
+    let mut settings = GameSettings::from_map(&game_map(local, global, &home), &home);
     settings.sandbox_override = sandbox_override;
     settings
 }
 
 /// Store clients can only use their own sandbox switch. A game default cannot sandbox a client.
 pub fn load_client_settings(paths: &DataPaths, app_name: &str, global: &GlobalSettings, probe: &dyn Probe) -> GameSettings {
-    GameSettings::from_map(&client_settings_map(paths, app_name, global), &probe.home())
+    let home = probe.home();
+    GameSettings::from_map(&client_settings_map(paths, app_name, global, &home), &home)
 }
 
-pub(crate) fn client_settings_map(paths: &DataPaths, app_name: &str, global: &GlobalSettings) -> JsonMap {
+pub(crate) fn client_settings_map(paths: &DataPaths, app_name: &str, global: &GlobalSettings, home: &str) -> JsonMap {
     let local = heronite_data::game_config::game_overrides(paths, app_name);
     let enabled = sandbox_enabled(local.get(crate::sandbox::KEY)).unwrap_or(false);
-    let mut map = game_map(local, global);
+    let mut map = game_map(local, global, home);
     let sandbox = crate::sandbox::Sandbox { enabled, ..crate::sandbox::Sandbox::from_map(&map) };
     map.insert(crate::sandbox::KEY.into(), sandbox.to_value());
     map
@@ -377,8 +379,14 @@ fn sandbox_enabled(value: Option<&Value>) -> Option<bool> {
 }
 
 /// The global defaults under the game's own section.
-fn game_map(local: JsonMap, global: &GlobalSettings) -> JsonMap {
+fn game_map(local: JsonMap, global: &GlobalSettings, home: &str) -> JsonMap {
     let mut merged = global.defaults.clone();
+    // Only fill in the defaults previously copied into saved game files.
+    // In particular, do not change the prefix of a game without a config.
+    if !local.is_empty() {
+        let defaults = heronite_data::game_config::resolve_global(Some(&global.defaults), home);
+        merged.extend(defaults.into_iter().filter(|(key, _)| heronite_data::game_config::inherits(key)));
+    }
     heronite_data::game_config::apply_game_overrides(&mut merged, local);
     merged
 }
@@ -405,6 +413,20 @@ mod tests {
         assert_eq!(s.wine_prefix, "/home/u/pfx");
         assert_eq!(s.steam_runtime, None);
         assert_eq!(s.disable_umu, Some(true));
+    }
+
+    #[test]
+    fn sparse_files_keep_factory_switches_without_changing_unsaved_prefixes() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let probe = crate::probe::FakeProbe::new("/home/u");
+        let global = GlobalSettings::load(&paths);
+        let game = || load_game_settings(&paths, "g", &global, &probe);
+        assert_eq!(game().wine_prefix, GameSettings::from_map(&JsonMap::new(), "/home/u").wine_prefix);
+        heronite_data::game_config::set_game_setting(&paths, "g", "/home/u", "launcherArgs", json!("-x")).unwrap();
+        let s = game();
+        assert!(s.auto_install_dxvk && s.enable_ntsync && s.verbose_logs);
+        assert_eq!(s.wine_prefix, heronite_data::game_config::shared_wine_prefix("/home/u"));
     }
 
     #[test]

@@ -163,9 +163,13 @@ pub fn has_saved_ntsync(paths: &DataPaths, app_name: &str) -> bool {
 /// `GlobalConfig.getSettings()`: factory defaults overlaid with the file's
 /// `defaultSettings` (what the UI shows).
 pub fn load_global(paths: &DataPaths, home: &str) -> Settings {
-    let mut out = factory_defaults(home);
     let file = json_store::read_value(&paths.global_config()).unwrap_or(Value::Null);
-    if let Some(Value::Object(saved)) = file.get("defaultSettings") {
+    resolve_global(file.get("defaultSettings").and_then(Value::as_object), home)
+}
+
+pub fn resolve_global(saved: Option<&Settings>, home: &str) -> Settings {
+    let mut out = factory_defaults(home);
+    if let Some(saved) = saved {
         for (k, v) in saved {
             out.insert(k.clone(), v.clone());
         }
@@ -279,6 +283,12 @@ const INHERITED_KEYS_3: [&str; 45] = [
     "heroniteGpuPreference",
 ];
 
+/// Only these values can follow Game defaults. A prefix is a location on
+/// disk and stays with the game even if the default location changes.
+pub fn inherits(key: &str) -> bool {
+    key == "wineVersion" || INHERITED_KEYS.contains(&key) || INHERITED_KEYS_2.contains(&key) || INHERITED_KEYS_3.contains(&key)
+}
+
 /// The defaults of `GameConfigV0.getSettings()` before the game's own section
 /// is laid over them. `is_new_file`: the game has no config file yet
 /// (`disableUMU: false` is only set then).
@@ -322,14 +332,18 @@ fn read_game_section(paths: &DataPaths, app_name: &str) -> (bool, Settings) {
         Some(Value::Object(o)) => o.clone(),
         _ => Settings::new(),
     };
-    // Resolve the legacy choice before either the settings panel or launch merges global defaults.
-    if ntsync_by_variable(&section) {
-        section.entry("enableNtsync").or_insert(Value::Bool(true));
-    } else if let Some(fsync) = section.get("enableFsync").and_then(Value::as_bool) {
-        let auto = fsync && section.get("enableEsync") != Some(&Value::Bool(false));
-        section.entry("enableNtsync").or_insert(Value::Bool(auto));
+    if let Some(on) = implied_ntsync(&section) {
+        section.entry("enableNtsync").or_insert(Value::Bool(on));
     }
     (existed, section)
+}
+
+fn implied_ntsync(section: &Settings) -> Option<bool> {
+    if ntsync_by_variable(section) {
+        return Some(true);
+    }
+    let fsync = section.get("enableFsync")?.as_bool()?;
+    Some(fsync && section.get("enableEsync") != Some(&Value::Bool(false)))
 }
 
 /// Effective settings of a game: global defaults overlaid with the game's
@@ -351,25 +365,23 @@ pub fn game_overrides(paths: &DataPaths, app_name: &str) -> Settings {
     read_game_section(paths, app_name).1
 }
 
-/// `GameConfig.setSetting` for one or more keys of one game.
+/// A null change removes the override of an inherited key. False and empty
+/// lists are real overrides (e.g. running one game without any wrappers).
 pub fn set_game_settings(paths: &DataPaths, app_name: &str, home: &str, changes: &[(String, Value)]) -> Result<()> {
     if changes.is_empty() {
         return Ok(());
     }
     let path = paths.game_config(app_name);
-    let new_file_defaults = if path.exists() {
-        None
-    } else {
-        let mut defaults = default_game_settings(&load_global(paths, home), true, home);
-        defaults.remove("heroniteSandbox");
-        defaults.remove(SANDBOX_FILESYSTEM_KEY);
-        Some(defaults)
-    };
+    // Installers also pass the preselected Wine version when the user just
+    // accepts the default. Keep a different build as an explicit choice.
+    let global = std::cell::LazyCell::new(|| load_global(paths, home));
     json_store::update_value_indented(&path, INDENT_2, |doc| {
         let obj = doc.as_object_mut().expect("update_value gives an object or replaces it");
         if obj.is_empty() {
-            // New file: Heroic writes the whole effective configuration.
-            obj.insert(app_name.to_owned(), Value::Object(new_file_defaults.unwrap_or_default()));
+            // Only the prefix and game-only switches belong to the new file.
+            let mut defaults = default_game_settings(&global, true, home);
+            defaults.retain(|key, _| !inherits(key));
+            obj.insert(app_name.to_owned(), Value::Object(defaults));
             obj.insert("version".into(), Value::String("v0".into()));
             obj.insert("explicit".into(), Value::Bool(true));
         }
@@ -380,8 +392,19 @@ pub fn set_game_settings(paths: &DataPaths, app_name: &str, home: &str, changes:
             obj.insert("version".into(), Value::String("v0".into()));
         }
         let Some(Value::Object(section)) = obj.get_mut(app_name) else { unreachable!() };
+        // Lutris scripts can specify only Esync or Fsync. Complete the choice
+        // before writing so a new file isn't read as a pre-NTSync config.
+        if changes.iter().any(|(k, v)| matches!(k.as_str(), "enableEsync" | "enableFsync") && v.is_boolean())
+            && !changes.iter().any(|(k, _)| k == "enableNtsync")
+        {
+            let nt = implied_ntsync(section).map(Value::Bool).unwrap_or_else(|| global["enableNtsync"].clone());
+            section.entry("enableNtsync").or_insert(nt);
+            for key in ["enableEsync", "enableFsync"] {
+                section.entry(key).or_insert_with(|| global[key].clone());
+            }
+        }
         for (k, v) in changes {
-            if k == SANDBOX_FILESYSTEM_KEY && v.is_null() {
+            if (inherits(k) && v.is_null()) || (k == "wineVersion" && global.get(k) == Some(v)) {
                 section.remove(k);
             } else {
                 section.insert(k.clone(), v.clone());
@@ -416,6 +439,66 @@ pub fn set_game_setting(paths: &DataPaths, app_name: &str, home: &str, key: &str
     set_game_settings(paths, app_name, home, &[(key.to_owned(), value)])
 }
 
+/// Older versions copied every default on the first edit or install. Compare
+/// full snapshots with the source defaults before they change. A difference
+/// may be intentional, even an empty list. Leave partial configs alone.
+pub fn migrate_game_snapshot(path: &std::path::Path, app: &str, defaults: &Settings) -> Result<()> {
+    json_store::update_value_if_changed_indented(path, INDENT_2, |doc| {
+        if doc.get("version").and_then(Value::as_str) != Some("v0") || doc.get("explicit") != Some(&Value::Bool(true)) {
+            return Ok(());
+        }
+        let Some(section) = doc.get_mut(app).and_then(Value::as_object_mut) else { return Ok(()) };
+        // The platform flags distinguish a full copy even after the user
+        // resets a setting like the wrapper before the first global edit.
+        let snapshot = ["winePrefix", "enableQuickSavesMenu", "steamRuntime", "disableUMU", "enableMsync", "advertiseAvxForRosetta"];
+        if !snapshot.iter().all(|k| section.contains_key(*k)) {
+            return Ok(());
+        }
+        let own = section.get("heroniteOwnSettings").and_then(Value::as_array).cloned().unwrap_or_default();
+        let sync = ["enableEsync", "enableFsync", "enableNtsync"];
+        let nt = implied_ntsync(section).map(Value::Bool);
+        let own_sync = sync.iter().any(|&key| {
+            let implied = if key == "enableNtsync" { nt.as_ref() } else { None };
+            section.get(key).or(implied) != defaults.get(key)
+        }) || (ntsync_by_variable(section) && section.get("enableNtsync") == Some(&Value::Bool(false)));
+        let choices = [["heroniteLsfg", "heroniteMako"], ["heroniteGpuDevice", "nvidiaPrime"]];
+        let keep = choices.map(|pair| pair.iter().any(|&k| section.get(k) != defaults.get(k)));
+        section.retain(|k, v| {
+            !inherits(k)
+                || k == "heroniteSandbox"
+                || k == SANDBOX_FILESYSTEM_KEY
+                || own.iter().any(|key| key == k)
+                || (own_sync && sync.contains(&k.as_str()))
+                || choices.iter().zip(keep).any(|(pair, keep)| keep && pair.contains(&k.as_str()))
+                || defaults.get(k) != Some(v)
+        });
+        Ok(())
+    })
+}
+
+// Run once under the global config lock. A failed file can be retried on
+// the next edit. Successfully converted files no longer match the snapshot.
+fn migrate_snapshots(paths: &DataPaths, defaults: &Settings) -> Result<bool> {
+    let dir = paths.games_config_dir();
+    if !dir.exists() {
+        return Ok(true);
+    }
+    let mut complete = true;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !entry.file_type()?.is_file() || path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let Some(app) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        if let Err(err) = migrate_game_snapshot(&path, app, defaults) {
+            log::warn!("Could not migrate {}: {err:#}", path.display());
+            complete = false;
+        }
+    }
+    Ok(complete)
+}
+
 /// `GlobalConfig.setSetting` for one or more keys.
 pub fn set_global_settings(paths: &DataPaths, home: &str, changes: &[(String, Value)]) -> Result<()> {
     if changes.is_empty() {
@@ -423,6 +506,12 @@ pub fn set_global_settings(paths: &DataPaths, home: &str, changes: &[(String, Va
     }
     json_store::update_value_indented(&paths.global_config(), INDENT_2, |doc| {
         let obj = doc.as_object_mut().expect("object");
+        if !obj.contains_key("heroniteSparseGameSettings") && changes.iter().any(|(k, _)| inherits(k)) {
+            let previous = resolve_global(obj.get("defaultSettings").and_then(Value::as_object), home);
+            if migrate_snapshots(paths, &previous)? {
+                obj.insert("heroniteSparseGameSettings".into(), Value::Bool(true));
+            }
+        }
         if !matches!(obj.get("defaultSettings"), Some(Value::Object(_))) {
             obj.insert("defaultSettings".into(), Value::Object(factory_defaults(home)));
         }
@@ -469,6 +558,18 @@ mod tests {
     }
 
     const GLOBAL: &str = "{\n  \"defaultSettings\": {\n    \"useGameMode\": true,\n    \"winePrefix\": \"~/pfx\",\n    \"wineVersion\": {\n      \"bin\": \"/w/wine\",\n      \"name\": \"W\",\n      \"type\": \"wine\"\n    },\n    \"zzCustom\": [\n      1,\n      2\n    ]\n  },\n  \"version\": \"v0\"\n}";
+
+    #[test]
+    fn installer_fsync_choice_does_not_change_ntsync() {
+        for fsync in [true, false] {
+            let (_d, paths) = setup();
+            set_global_setting(&paths, "/home/u", "enableNtsync", json!(!fsync)).unwrap();
+            set_game_setting(&paths, "g", "/home/u", "enableFsync", json!(fsync)).unwrap();
+            let game = load_game(&paths, "g", "/home/u");
+            assert_eq!(game["enableFsync"], fsync);
+            assert_eq!(game["enableNtsync"], !fsync);
+        }
+    }
 
     #[test]
     fn legacy_game_sync_takes_precedence_over_global_ntsync() {
@@ -543,12 +644,11 @@ mod tests {
     fn global_write_keeps_everything_else_byte_identical() {
         let (_d, paths) = setup();
         fs::write(paths.global_config(), GLOBAL).unwrap();
-        set_global_setting(&paths, "/home/u", "useGameMode", json!(false)).unwrap();
-        let text = fs::read_to_string(paths.global_config()).unwrap();
-        assert_eq!(text, GLOBAL.replace("\"useGameMode\": true", "\"useGameMode\": false"));
         set_global_setting(&paths, "/home/u", "maxWorkers", json!(4)).unwrap();
         let text = fs::read_to_string(paths.global_config()).unwrap();
-        assert!(text.contains("    ],\n    \"maxWorkers\": 4\n  },\n  \"version\": \"v0\"\n}"), "{text}");
+        assert_eq!(text, GLOBAL.replace("    ]\n", "    ],\n    \"maxWorkers\": 4\n"));
+        set_global_setting(&paths, "/home/u", "maxWorkers", json!(5)).unwrap();
+        assert_eq!(fs::read_to_string(paths.global_config()).unwrap(), text.replace("\"maxWorkers\": 4", "\"maxWorkers\": 5"));
         assert!(!text.ends_with('\n'));
     }
 
@@ -570,7 +670,7 @@ mod tests {
     }
 
     #[test]
-    fn new_game_file_gets_defaults_then_the_change() {
+    fn new_game_file_only_pins_game_specific_values() {
         let (_d, paths) = setup();
         fs::write(paths.global_config(), GLOBAL).unwrap();
         set_game_setting(&paths, "g1", "/home/u", "launcherArgs", json!("-windowed")).unwrap();
@@ -579,11 +679,59 @@ mod tests {
         assert!(text.ends_with("  },\n  \"version\": \"v0\",\n  \"explicit\": true\n}"), "{text}");
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["g1"]["launcherArgs"], "-windowed");
-        assert_eq!(v["g1"]["useGameMode"], true); // inherited from the defaults
+        assert!(v["g1"].get("useGameMode").is_none());
+        assert_eq!(load_game(&paths, "g1", "/home/u")["useGameMode"], true);
         assert_eq!(v["g1"]["disableUMU"], false);
         assert_eq!(v["g1"]["winePrefix"], "/home/u/pfx");
-        assert_eq!(v["g1"]["wineVersion"]["bin"], "/w/wine");
+        assert!(v["g1"].get("wineVersion").is_none());
+        assert_eq!(load_game(&paths, "g1", "/home/u")["wineVersion"]["bin"], "/w/wine");
         assert!(v["g1"].get("zzCustom").is_none());
+    }
+
+    #[test]
+    fn accepting_the_preselected_wine_follows_later_changes() {
+        let (_d, paths) = setup();
+        let home = "/home/u";
+        fs::write(paths.global_config(), GLOBAL).unwrap();
+        let wine = load_global(&paths, home)["wineVersion"].clone();
+        set_game_setting(&paths, "accepted", home, "wineVersion", wine).unwrap();
+        set_game_setting(&paths, "custom", home, "wineVersion", json!({"name":"other"})).unwrap();
+        set_global_setting(&paths, home, "wineVersion", json!({"name":"new"})).unwrap();
+        assert_eq!(load_game(&paths, "accepted", home)["wineVersion"]["name"], "new");
+        assert_eq!(load_game(&paths, "custom", home)["wineVersion"]["name"], "other");
+    }
+
+    #[test]
+    fn old_snapshots_follow_future_defaults_but_keep_overrides_and_prefixes() {
+        let (_d, paths) = setup();
+        let home = "/home/u";
+        fs::write(paths.global_config(), GLOBAL).unwrap();
+        let mut old = default_game_settings(&load_global(&paths, home), true, home);
+        old.insert("winePrefix".into(), json!("/custom"));
+        old.insert("custom".into(), json!(42));
+        old.insert("showMangohud".into(), json!(true));
+        let save = |app: &str, section: &Settings| {
+            fs::write(paths.game_config(app), json!({app: section, "version":"v0", "explicit":true}).to_string()).unwrap();
+        };
+        old.remove("enableNtsync"); // Before the explicit NTSync switch.
+        save("old", &old);
+        old.insert("wrapperOptions".into(), json!([{"exe":"mine"}]));
+        save("own", &old);
+        save("partial", &serde_json::from_value(json!({"wrapperOptions":[]})).unwrap());
+
+        let wrapper = json!([{"exe":"game-performance","args":""}]);
+        set_global_settings(&paths, home, &[("wrapperOptions".into(), wrapper.clone()), ("useGameMode".into(), json!(false))]).unwrap();
+        let game = load_game(&paths, "old", home);
+        assert_eq!(game["wrapperOptions"], wrapper);
+        assert!(!game_overrides(&paths, "old").contains_key("enableFsync"));
+        assert_eq!(game["useGameMode"], false);
+        assert_eq!(game["showMangohud"], true);
+        assert_eq!(game["winePrefix"], "/custom");
+        assert_eq!(game["custom"], 42);
+        assert_eq!(load_game(&paths, "own", home)["wrapperOptions"][0]["exe"], "mine");
+        assert_eq!(load_game(&paths, "partial", home)["wrapperOptions"], json!([]));
+        set_global_setting(&paths, home, "wrapperOptions", json!([])).unwrap();
+        assert_eq!(load_game(&paths, "old", home)["wrapperOptions"], json!([]));
     }
 
     #[test]
