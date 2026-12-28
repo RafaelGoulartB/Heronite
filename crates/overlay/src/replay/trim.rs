@@ -1,7 +1,6 @@
-//! Cuts the end off a saved replay: a save from the panel holds the time the
-//! panel was open, and the panel is in the picture. ffmpeg copies the
-//! streams (nothing is encoded again) on a thread with idle priority, so the
-//! game never waits for it.
+//! Trim the panel or time spent waiting from the end of a manual save,
+//! or align the start of an achievement replay. FFmpeg copies every
+//! stream without re-encoding. All file and process work runs off the UI.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -32,17 +31,61 @@ pub fn cut_end_later(path: PathBuf, seconds: f64) {
 }
 
 fn cut_end(path: &Path, seconds: f64) -> Result<(), String> {
-    let duration = mp4_duration(path).or_else(|| duration_ffprobe(path).ok()).ok_or_else(|| "could not read duration".to_string())?;
+    let duration = duration(path)?;
     let keep = duration - seconds;
     if keep < 1. {
         return Err(format!("only {duration:.1} s long"));
     }
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or("bad file name")?;
-    let tmp = path.with_file_name(format!(".{name}.cut.mp4"));
+    copy_segment(path, 0., keep)
+}
+
+fn duration(path: &Path) -> Result<f64, String> {
+    mp4_duration(path).map_or_else(|| duration_ffprobe(path), Ok)
+}
+
+/// Allow for rounding to whole frames and audio packets.
+const TOLERANCE: f64 = 0.1;
+
+/// The recorder can start at the preceding keyframe. Even a stream copy
+/// that hides this lead-in still needs those frames for decoding. Reject
+/// the original in full if any of it precedes the verified game interval.
+fn lead_in(length: f64, wanted: f64, covered: Duration) -> Result<f64, String> {
+    if !length.is_finite() || length > covered.as_secs_f64() {
+        return Err("replay extends beyond verified gameplay".into());
+    }
+    if length < wanted - TOLERANCE {
+        return Err(format!("only {length:.2} s of replay available"));
+    }
+    Ok((length - wanted).max(0.))
+}
+
+/// Validate and trim a staged achievement clip before it reaches the gallery.
+pub fn keep_last(path: &Path, seconds: u32, covered: Duration) -> Result<(), String> {
+    let wanted = f64::from(seconds);
+    let extra = lead_in(duration(path)?, wanted, covered)?;
+    if extra > TOLERANCE {
+        copy_segment(path, extra, wanted)?;
+        let trimmed = duration(path)?;
+        if !trimmed.is_finite() || (trimmed - wanted).abs() > TOLERANCE {
+            return Err(format!("unexpected replay length after trimming: {trimmed:.2} s"));
+        }
+    }
+    Ok(())
+}
+
+fn copy_segment(path: &Path, start: f64, keep: f64) -> Result<(), String> {
+    let tmp = heronite_data::temps::unique_tmp_path(path);
     let mut cmd = command(Tool::Ffmpeg);
-    cmd.args(["-v", "error", "-nostdin", "-threads", "1", "-y", "-i"]).arg(path);
-    cmd.args(["-t", &format!("{keep:.3}"), "-map", "0", "-c", "copy", "-movflags", "+faststart"]).arg(&tmp);
-    let out = Run::new().timeout(Duration::from_secs(120)).run(&mut cmd).map_err(|e| e.to_string())?;
+    cmd.args(["-v", "error", "-nostdin", "-threads", "1", "-y"]);
+    if start > 0. {
+        cmd.args(["-ss", &format!("{start:.6}")]);
+    }
+    cmd.arg("-i").arg(path);
+    cmd.args(["-t", &format!("{keep:.3}"), "-map", "0", "-c", "copy", "-movflags", "+faststart", "-f", "mp4"]).arg(&tmp);
+    let out = Run::new().timeout(Duration::from_secs(120)).run(&mut cmd).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
     if !out.success() {
         let _ = std::fs::remove_file(&tmp);
         return Err(out.stderr_text().trim().to_string());
@@ -150,6 +193,57 @@ fn duration_ffprobe(path: &Path) -> Result<f64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyframe_before_verified_play_cannot_be_hidden_by_trimming() {
+        let covered = Duration::from_secs(31);
+        assert!(lead_in(31.4, 30., covered).is_err());
+        assert!(lead_in(29., 30., covered).is_err());
+        assert!(lead_in(f64::NAN, 30., covered).is_err());
+        assert_eq!(lead_in(30., 30., covered), Ok(0.));
+        assert_eq!(lead_in(30.75, 30., covered), Ok(0.75));
+    }
+
+    #[test]
+    fn a_moment_keeps_the_last_thirty_seconds_and_both_audio_tracks() {
+        if !available() {
+            eprintln!("Skipping the media fixture because FFmpeg or ffprobe is unavailable");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("replay.mp4");
+        let mut sample = command(Tool::Ffmpeg);
+        // The first second is white. Trimming from the wrong end leaves it visible.
+        let picture = "color=white:s=80x48:r=10:d=31.4,drawbox=color=black:t=fill:enable='gte(t,1)'";
+        sample.args(["-v", "error", "-nostdin", "-f", "lavfi", "-i", picture]);
+        sample.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-map", "0:v", "-map", "1:a", "-map", "1:a"]);
+        sample.args(["-t", "31.4", "-c:v", "mpeg4", "-g", "20", "-c:a", "aac", "-threads", "1"]).arg(&path);
+        let out = Run::new().timeout(Duration::from_secs(60)).run(&mut sample).unwrap();
+        if !out.success() {
+            eprintln!("Skipping the media fixture. This build cannot generate it. {}", out.stderr_text());
+            return;
+        }
+        let first_pixel = || {
+            let mut frame = command(Tool::Ffmpeg);
+            frame.args(["-v", "error", "-nostdin", "-threads", "1", "-i"]).arg(&path);
+            frame.args(["-frames:v", "1", "-threads", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"]);
+            let out = Run::new().timeout(Duration::from_secs(20)).run(&mut frame).unwrap();
+            assert!(out.success());
+            out.stdout[0]
+        };
+        assert!(mp4_duration(&path).unwrap() > 31.);
+        assert!(first_pixel() > 230);
+        assert!(keep_last(&path, 30, Duration::from_secs(31)).is_err());
+        keep_last(&path, 30, Duration::from_secs(45)).unwrap();
+        assert!(first_pixel() < 20);
+        assert!((mp4_duration(&path).unwrap() - 30.).abs() <= TOLERANCE);
+
+        let mut probe = command(Tool::Ffprobe);
+        probe.args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]).arg(&path);
+        let out = Run::new().timeout(Duration::from_secs(20)).run(&mut probe).unwrap();
+        assert!(out.success());
+        assert_eq!(out.stdout_text().lines().collect::<Vec<_>>(), ["video", "audio", "audio"]);
+    }
 
     fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();

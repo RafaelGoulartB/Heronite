@@ -44,8 +44,8 @@ pub struct Session {
     runtime: Arc<GameRuntime>,
     capture: Option<CaptureService>,
     capture_cfg: Option<CaptureConfig>,
-    /// Runner of each game with a capture session (`app_name` -> runner).
-    capture_games: HashMap<String, String>,
+    /// Runner and start time of each capture session, including pending ones.
+    capture_games: HashMap<String, (String, SystemTime)>,
     /// Games launched and not exited yet (`app_name`).
     running: HashSet<String>,
     /// Save backups of each running game that has them (`app_name`).
@@ -92,6 +92,52 @@ pub fn any_running(cx: &App) -> bool {
 /// The capture service, once a game was launched (the settings dialog shows its status).
 pub fn capture_of(cx: &App) -> Option<CaptureService> {
     get(cx)?.read(cx).capture.clone()
+}
+
+/// The capture session, launch record and achievement source must all name
+/// the same game. Keep its process id for a second check on the worker.
+#[derive(Clone)]
+pub(super) struct MomentGame {
+    pub game: ActiveGame,
+    pub root: std::path::PathBuf,
+    pub pid: u32,
+    capture: CaptureService,
+    runtime: Arc<GameRuntime>,
+}
+
+impl MomentGame {
+    pub fn current(cx: &App, key: &str, app_name: &str) -> Option<Self> {
+        let service = get(cx)?;
+        let s = service.read(cx);
+        let capture = s.capture.clone()?;
+        let game = capture.active_game()?;
+        if game.app_name != app_name || heronite_data::journal::collection_key(&game.runner, app_name) != key {
+            return None;
+        }
+        let info = s.runtime.session_info(app_name)?;
+        if !info.followed || info.runner != game.runner || info.app_name != game.app_name {
+            return None;
+        }
+        let pid = s.runtime.pid_of(app_name).filter(|pid| *pid > 1)?;
+        let root = s.capture_cfg.as_ref()?.folder.clone();
+        if root.as_os_str().is_empty() {
+            return None;
+        }
+        Some(Self { game, root, pid, capture, runtime: s.runtime.clone() })
+    }
+
+    pub fn foreground(&self) -> Option<heronite_overlay::game_window::capture::Foreground> {
+        let app = &self.game.app_name;
+        if crate::overlay::panel_open()
+            || !self.runtime.game_is_playing(app)
+            || self.runtime.pid_of(app) != Some(self.pid)
+            || self.capture.active_game().as_ref() != Some(&self.game)
+        {
+            return None;
+        }
+        let steam = if self.game.runner == "steam" { app.strip_prefix("steam_").or(self.game.steam_app_id.as_deref()) } else { None };
+        heronite_overlay::game_window::capture::foreground(self.pid, steam)
+    }
 }
 
 impl Session {
@@ -221,13 +267,13 @@ impl Session {
     fn begin_capture(&mut self, app_name: &str, cx: &mut Context<Self>) {
         let Some(info) = self.runtime.session_info(app_name) else { return };
         let started_at = SystemTime::now();
-        self.capture_games.insert(info.app_name.clone(), info.runner.clone());
+        self.capture_games.insert(info.app_name.clone(), (info.runner.clone(), started_at));
         let data_paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
             let settings = cx.background_spawn(async move { heronite_data::settings::load(&data_paths) }).await;
             this.update(cx, |this, cx| {
                 // The game may have ended while the settings were read.
-                if !this.capture_games.contains_key(&info.app_name) {
+                if !this.capture_games.get(&info.app_name).is_some_and(|(runner, at)| runner == &info.runner && *at == started_at) {
                     return;
                 }
                 match settings {
@@ -250,7 +296,7 @@ impl Session {
     }
 
     fn end_capture(&mut self, app_name: &str) {
-        if let (Some(svc), Some(runner)) = (self.capture.clone(), self.capture_games.remove(app_name)) {
+        if let (Some(svc), Some((runner, _))) = (self.capture.clone(), self.capture_games.remove(app_name)) {
             svc.end_session(&runner, app_name);
         } else {
             self.capture_games.remove(app_name);

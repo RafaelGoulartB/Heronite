@@ -74,7 +74,9 @@ fn frame(source: &Path, at: f64) -> Result<Vec<u8>, ThumbError> {
     cmd.args(["-v", "error", "-nostdin", "-threads", "1", "-skip_frame", "nokey", "-noaccurate_seek", "-ss", &format!("{at:.3}"), "-i"])
         .arg(source)
         .args(["-frames:v", "1", "-an", "-sn", "-dn"])
-        .args(["-vf", &format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")])
+        // With sparse keyframes the preceding frame may have a negative
+        // timestamp after seeking. Keep it even when it is the only one.
+        .args(["-vf", &format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setpts=PTS-STARTPTS")])
         .args(["-pix_fmt", "bgra", "-f", "rawvideo", "-"]);
     let out = Run::new().timeout(FRAME_TIMEOUT).run(&mut cmd)?;
     let want = (w * h * 4) as usize;
@@ -107,14 +109,14 @@ mod tests {
     use crate::ThumbnailCache;
     use std::path::PathBuf;
 
-    fn sample(dir: &Path) -> Option<PathBuf> {
+    fn sample(dir: &Path, key_interval: &str) -> Option<PathBuf> {
         if !available() {
             eprintln!("ffmpeg not found: skipped");
             return None;
         }
         let path = dir.join("Replay_2026-11-06_01-57-00.mp4");
         let mut cmd = command(Tool::Ffmpeg);
-        cmd.args(["-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc=duration=3:size=640x360:rate=30", "-g", "30"])
+        cmd.args(["-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc=duration=3:size=640x360:rate=30", "-g", key_interval])
             .args(["-pix_fmt", "yuv420p"])
             .arg(&path);
         Run::new().timeout(Duration::from_secs(60)).run(&mut cmd).ok().filter(|o| o.success())?;
@@ -122,9 +124,19 @@ mod tests {
     }
 
     #[test]
+    fn the_year_preview_can_use_a_replay_with_only_an_initial_keyframe() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(video) = sample(dir.path(), "300") else { return };
+        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.);
+        let poster = cache.thumbnail_path(&video).unwrap();
+        assert_eq!(image::image_dimensions(poster).unwrap(), (THUMB_WIDTH, THUMB_HEIGHT));
+        assert_eq!(cache.info().item_count, 1);
+    }
+
+    #[test]
     fn a_poster_is_drawn_once_with_its_length() {
         let dir = tempfile::tempdir().unwrap();
-        let Some(video) = sample(dir.path()) else { return };
+        let Some(video) = sample(dir.path(), "30") else { return };
         let cache = ThumbnailCache::new(dir.path().join("cache"), 50.);
         let first = cache.poster(&video).unwrap();
         assert_eq!((first.image.width, first.image.height), (THUMB_WIDTH, THUMB_HEIGHT));

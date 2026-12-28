@@ -242,6 +242,7 @@ pub enum PageEvent {
     CustomFields,
     OpenStores,
     ShowGame(String),
+    OpenMoment(std::path::PathBuf),
     /// The Collection with only the games of a page's shelf.
     ShowGames(shelf::Of),
     Play(String),

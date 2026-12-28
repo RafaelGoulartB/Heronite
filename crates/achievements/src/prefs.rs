@@ -1,8 +1,26 @@
 //! Settings → Achievements options, in the app state (`achievements.json`).
 
 use anyhow::Result;
-use heronite_data::paths::AppPaths;
+use heronite_data::{json_store, paths::AppPaths};
 use serde::{Deserialize, Serialize};
+
+/// Automatic captures are an opt-in independent of notices and manual shortcuts.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MomentMode {
+    Screenshot,
+    Replay,
+    #[default]
+    #[serde(other)]
+    Off,
+}
+
+impl MomentMode {
+    /// Keep a saved choice from another platform without substituting a different capture.
+    pub fn available(self) -> bool {
+        self != Self::Replay || (cfg!(target_os = "linux") && heronite_platform::supported(heronite_platform::Feature::Replay))
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -21,6 +39,8 @@ pub struct Prefs {
     /// The live check also asks Epic Games for the account's unlocks every
     /// [`crate::live::NETWORK_POLL`] (Epic keeps them only on its servers).
     pub live_epic: bool,
+    pub moments: MomentMode,
+    pub rare_moments_only: bool,
     /// The achievements of each day on the Timeline.
     pub timeline: bool,
     /// Secret achievements keep their name and description hidden until
@@ -79,6 +99,8 @@ impl Default for Prefs {
             overlay_notices: true,
             live_steam: false,
             live_epic: true,
+            moments: MomentMode::Off,
+            rare_moments_only: false,
             timeline: true,
             hide_secrets: true,
             emulators: true,
@@ -96,7 +118,24 @@ pub fn read(app: &AppPaths) -> Prefs {
 }
 
 pub fn write(app: &AppPaths, prefs: &Prefs) -> Result<()> {
-    heronite_data::json_store::write(&app.achievement_prefs(), prefs)
+    let serde_json::Value::Object(fields) = serde_json::to_value(prefs)? else { unreachable!("Prefs is an object") };
+    let path = app.achievement_prefs();
+    let result = json_store::update_value(&path, |doc| {
+        if let Some(old) = doc.as_object_mut() {
+            old.extend(fields);
+        } else {
+            *doc = serde_json::Value::Object(fields);
+        }
+        Ok(())
+    });
+    // Reading malformed preferences uses the disabled default. Recover on
+    // the next explicit save, keeping the original for troubleshooting.
+    if result.as_ref().is_err_and(|e| e.is::<serde_json::Error>()) {
+        let backup = path.with_extension(format!("json.broken-{}", chrono::Utc::now().timestamp_millis()));
+        std::fs::copy(&path, &backup)?;
+        return json_store::write(&path, prefs);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -117,5 +156,46 @@ mod tests {
         assert_eq!(p.notice, NoticeFields::default());
         let p: Prefs = serde_json::from_str(r#"{"notice":{"rarity":false}}"#).unwrap();
         assert_eq!(p.notice, NoticeFields { rarity: false, ..NoticeFields::default() });
+    }
+
+    #[test]
+    fn broken_preferences_stay_off_and_the_next_explicit_choice_persists_with_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_data(&heronite_data::DataPaths::at(dir.path().join("data")));
+        let path = paths.achievement_prefs();
+        let parent = path.parent().unwrap();
+        std::fs::create_dir_all(parent).unwrap();
+        let broken = br#"{"moments":"screenshot","#;
+        std::fs::write(&path, broken).unwrap();
+        assert_eq!(read(&paths).moments, MomentMode::Off);
+        let prefs = Prefs { moments: MomentMode::Replay, ..Prefs::default() };
+        write(&paths, &prefs).unwrap();
+        assert_eq!(read(&paths), prefs);
+        assert!(std::fs::read_dir(parent).unwrap().flatten().any(|e| std::fs::read(e.path()).is_ok_and(|b| b == broken)));
+    }
+
+    #[test]
+    fn automatic_captures_need_a_choice_even_after_an_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_data(&heronite_data::DataPaths::at(dir.path().join("data")));
+        assert_eq!(read(&paths).moments, MomentMode::Off);
+        heronite_data::json_store::write(
+            &paths.achievement_prefs(),
+            &serde_json::json!({"notify":true,"liveSteam":true,"extraSetting":42}),
+        )
+        .unwrap();
+        let mut p = read(&paths);
+        assert!(p.notify && p.live_steam);
+        assert_eq!(p.moments, MomentMode::Off);
+        for mode in [MomentMode::Screenshot, MomentMode::Replay, MomentMode::Off] {
+            p.moments = mode;
+            p.rare_moments_only = !p.rare_moments_only;
+            write(&paths, &p).unwrap();
+            assert_eq!(read(&paths), p);
+            assert_eq!(heronite_data::json_store::read_value(&paths.achievement_prefs()).unwrap()["extraSetting"], 42);
+        }
+        let unknown: Prefs = serde_json::from_str(r#"{"moments":"unrecognized","notify":true}"#).unwrap();
+        assert_eq!(unknown.moments, MomentMode::Off);
+        assert!(unknown.notify);
     }
 }

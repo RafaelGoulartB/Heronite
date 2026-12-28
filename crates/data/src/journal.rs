@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::Result;
@@ -16,6 +16,18 @@ use crate::timeline::{days_of_moments, TimelineDay};
 pub const SOURCE_APP: &str = "app";
 /// `source` of an entry written (or marked) in the in-game overlay.
 pub const SOURCE_OVERLAY: &str = "overlay";
+pub const SOURCE_ACHIEVEMENT: &str = "achievement";
+
+/// A snapshot keeps the moment readable even if the achievement source goes away.
+/// The game's journal key, source and id identify the unlock independently of its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AchievementLink {
+    pub source: String,
+    pub id: String,
+    pub name: String,
+    pub unlocked_at: DateTime<Utc>,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +42,9 @@ pub struct Entry {
     /// Path of the replay (a video of the seconds before `at`) it is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<String>,
+    /// Unlocks caught in one frame or replay share one editable entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub achievements: Vec<AchievementLink>,
     #[serde(default)]
     pub source: String,
     #[serde(default)]
@@ -53,6 +68,7 @@ impl Entry {
             text: text.trim().to_owned(),
             shot,
             clip: None,
+            achievements: Vec::new(),
             source: source.to_owned(),
             created_at: stamp.clone(),
             updated_at: stamp,
@@ -76,10 +92,50 @@ impl Entry {
         self.text.trim().is_empty()
     }
 
-    /// A replay nothing was written about yet: listed as a replay, not
-    /// counted as a note.
-    pub fn is_bare_replay(&self) -> bool {
-        self.clip.is_some() && self.is_moment()
+    /// A replay or automatic capture counts as a note once the user writes
+    /// about it. A manually marked moment still counts on its own.
+    pub fn counts_as_note(&self) -> bool {
+        !self.is_moment() || (self.clip.is_none() && !self.is_achievement())
+    }
+
+    pub fn is_achievement(&self) -> bool {
+        self.source == SOURCE_ACHIEVEMENT && !self.achievements.is_empty()
+    }
+
+    /// Only open the file linked by the journal. A missing file leaves
+    /// the entry and any notes intact.
+    pub fn moment_media(&self) -> Option<PathBuf> {
+        let path = match (&self.shot, &self.clip) {
+            (Some(shot), None) => {
+                let path = Path::new(shot);
+                if !matches!(path.extension()?.to_str()?, "png" | "webp") {
+                    return None;
+                }
+                path
+            }
+            (None, Some(clip)) => {
+                let path = Path::new(clip);
+                if path.extension()? != "mp4" {
+                    return None;
+                }
+                path
+            }
+            _ => return None,
+        };
+        (path.is_absolute() && path.is_file()).then(|| path.to_path_buf())
+    }
+
+    /// Label for compact views with one line for both the unlock and its note.
+    pub fn caption(&self) -> String {
+        match (self.is_achievement(), self.is_moment()) {
+            (true, true) => self.achievement_names(),
+            (true, false) => format!("{} · {}", self.achievement_names(), self.text.trim()),
+            _ => self.text.trim().to_owned(),
+        }
+    }
+
+    pub fn achievement_names(&self) -> String {
+        self.achievements.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(" · ")
     }
 }
 
@@ -139,6 +195,59 @@ pub fn add(paths: &DataPaths, key: &str, entry: &Entry) -> Result<()> {
     let value = serde_json::to_value(entry)?;
     json_store::update::<JournalFile, _>(&paths.journal(), |file| {
         file.entries.entry(key.to_owned()).or_default().push(value);
+        Ok(())
+    })
+}
+
+/// Read the journal once for a review of the whole library.
+pub fn achievement_moments(paths: &DataPaths) -> impl Iterator<Item = (String, Entry)> {
+    let file: JournalFile = json_store::read(&paths.journal()).unwrap_or_default();
+    file.entries.into_iter().flat_map(|(key, entries)| {
+        entries.into_iter().filter_map(move |v| {
+            if v.get("source")?.as_str()? != SOURCE_ACHIEVEMENT {
+                return None;
+            }
+            let entry = parse_entry(&v)?;
+            entry.is_achievement().then(|| (key.clone(), entry))
+        })
+    })
+}
+
+/// Two live reads may report different unlocks in the same second. If
+/// they shared a capture, append to its entry without disturbing edits.
+pub fn add_moment(paths: &DataPaths, key: &str, entry: &Entry) -> Result<()> {
+    json_store::update::<JournalFile, _>(&paths.journal(), |file| {
+        let list = file.entries.entry(key.to_owned()).or_default();
+        for value in list.iter_mut().rev() {
+            if value.get("source").and_then(Value::as_str) != Some(SOURCE_ACHIEVEMENT)
+                || value.get("shot").and_then(Value::as_str) != entry.shot.as_deref()
+                || value.get("clip").and_then(Value::as_str) != entry.clip.as_deref()
+            {
+                continue;
+            }
+            let Some(links) = value.get_mut("achievements").and_then(Value::as_array_mut) else { continue };
+            for link in &entry.achievements {
+                if !links.iter().any(|a| a["source"] == link.source && a["id"] == link.id) {
+                    links.push(serde_json::to_value(link)?);
+                }
+            }
+            return Ok(());
+        }
+        list.push(serde_json::to_value(entry)?);
+        Ok(())
+    })
+}
+
+/// Keep the exact name the compressor chose, including a collision suffix.
+pub fn follow_conversion(paths: &DataPaths, from: &Path, to: &Path) -> Result<()> {
+    let Some(from) = from.to_str().filter(|p| p.ends_with(".moment.png")) else { return Ok(()) };
+    let to = to.to_str().ok_or_else(|| anyhow::anyhow!("invalid capture path"))?;
+    json_store::update_if_changed::<JournalFile, _>(&paths.journal(), |file| {
+        for entry in file.entries.values_mut().flatten().filter(|e| e["source"] == SOURCE_ACHIEVEMENT) {
+            if entry["shot"] == from {
+                entry["shot"] = Value::from(to);
+            }
+        }
         Ok(())
     })
 }
@@ -273,6 +382,64 @@ mod tests {
         add(&paths, "g", &gone).unwrap();
         assert_eq!(load(&paths, "g").entries.len(), 2, "a removed entry comes back (undo)");
         assert_eq!(load(&paths, "other").entries.len(), 1);
+    }
+
+    #[test]
+    fn one_capture_keeps_its_unlocks_notes_and_game_when_reopened_or_compressed() {
+        let (dir, p) = paths();
+        let local = dir.path().join("frame.moment.png");
+        let time = at("2026-12-26T14:00:03Z").unwrap();
+        let link = |id: &str| AchievementLink { source: "local".into(), id: id.into(), name: id.into(), unlocked_at: time };
+        let key = collection_key("sideload", "sky");
+        let mut entry = Entry::new(Some(time), "", Some(local.to_string_lossy().into()), SOURCE_ACHIEVEMENT);
+        entry.achievements = vec![link("First")];
+        assert!(!entry.counts_as_note());
+        let mark = Entry::new(Some(time), "", None, SOURCE_OVERLAY);
+        assert!(mark.counts_as_note());
+        assert!(!mark.with_clip("replay.mp4".into()).counts_as_note());
+        std::fs::write(&local, b"frame").unwrap();
+        add_moment(&p, &key, &entry).unwrap();
+        set_text(&p, &key, &entry.id, "A note").unwrap();
+        entry.achievements.push(link("Second"));
+        add_moment(&p, &key, &entry).unwrap();
+        add(&p, "other", &Entry::new(None, "unrelated", None, SOURCE_APP)).unwrap();
+        let reopened = DataPaths::at(dir.path());
+        let journal = load(&reopened, &key);
+        assert_eq!(journal.entries.len(), 1);
+        let moment = &journal.entries[0];
+        assert_eq!(moment.achievements, entry.achievements);
+        assert_eq!(moment.achievement_names(), "First · Second");
+        assert_eq!(moment.text, "A note");
+        assert_eq!(moment.caption(), "First · Second · A note");
+        assert!(moment.counts_as_note());
+        assert_eq!(moment.moment_media().as_ref(), Some(&local));
+        std::fs::write(local.with_extension("webp"), b"unrelated").unwrap();
+        let compressed = dir.path().join("frame.moment-2.webp");
+        std::fs::rename(&local, &compressed).unwrap();
+        assert!(moment.moment_media().is_none(), "never substitute another image");
+        follow_conversion(&reopened, &local, &compressed).unwrap();
+        let journal = load(&reopened, &key);
+        let moment = &journal.entries[0];
+        assert_eq!(moment.moment_media().as_ref(), Some(&compressed));
+        std::fs::remove_file(compressed).unwrap();
+        assert!(moment.moment_media().is_none());
+        assert_eq!(achievement_moments(&reopened).collect::<Vec<_>>(), [(key, moment.clone())]);
+    }
+
+    #[test]
+    fn a_missing_or_invalid_capture_is_never_opened_as_a_moment() {
+        let (dir, _) = paths();
+        let clip = dir.path().join("replay.mp4");
+        let mut entry = Entry::new(None, "", None, SOURCE_ACHIEVEMENT).with_clip(clip.to_string_lossy().into());
+        assert!(entry.moment_media().is_none());
+        std::fs::write(&clip, b"video").unwrap();
+        assert_eq!(entry.moment_media().as_ref(), Some(&clip));
+        entry.shot = Some(clip.to_string_lossy().into());
+        assert!(entry.moment_media().is_none(), "ambiguous media");
+        entry.clip = None;
+        assert!(entry.moment_media().is_none(), "not a picture");
+        entry.shot = Some("relative.png".into());
+        assert!(entry.moment_media().is_none());
     }
 
     #[test]

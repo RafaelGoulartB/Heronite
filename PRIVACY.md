@@ -19,7 +19,7 @@ A portable copy keeps all of it in its own folder. See [Files and folders](https
 
 - **Your Collection:** the games you own or added, play sessions and play time, statuses, favourites, ratings, notes, journal entries and per-game settings.
 - **Settings**, art you chose, and cached covers and game details.
-- **Screenshots and replays** you capture.
+- **Screenshots and replays** you capture. Automatic achievement captures are off by default. When you turn on Moments, Heronite saves files in your captures folder and links each one to the game, achievement names, identifiers, sources and unlock times in the local Journal. This needs no account. On Linux, a fullscreen monitor capture can also include other apps’ notifications or overlays. Removing a file leaves the Journal entry and your notes in place.
 - **Logs.** They contain file paths and game names, and stay on your PC unless you attach them to a bug report yourself.
 - **Sign-ins, keys and passwords**, described next.
 

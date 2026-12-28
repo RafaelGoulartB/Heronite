@@ -17,12 +17,20 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 /// Saves the last `seconds` (the whole buffer when longer) and returns the
 /// file. Blocking.
 pub fn save_replay(socket: &Path, seconds: u32) -> Result<PathBuf, String> {
-    let reply = request(socket, "save-replay", json!({ "seconds": seconds.max(1) }), SAVE_TIMEOUT)?;
+    save(connect(socket)?, seconds)
+}
+
+/// An automatic save must not wait for a replacement recorder to start.
+pub(super) fn save_now(socket: &Path, seconds: u32) -> Result<PathBuf, String> {
+    save(UnixStream::connect(socket).map_err(|e| e.to_string())?, seconds)
+}
+
+fn save(stream: UnixStream, seconds: u32) -> Result<PathBuf, String> {
+    let reply = request(stream, "save-replay", json!({ "seconds": seconds.max(1) }), SAVE_TIMEOUT)?;
     reply.as_str().filter(|p| !p.is_empty()).map(PathBuf::from).ok_or_else(|| "the recorder did not say where it saved".to_string())
 }
 
-fn request(socket: &Path, name: &str, data: Value, timeout: Duration) -> Result<Value, String> {
-    let mut stream = connect(socket)?;
+fn request(mut stream: UnixStream, name: &str, data: Value, timeout: Duration) -> Result<Value, String> {
     stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -87,6 +95,26 @@ mod tests {
         assert_eq!(parse_reply(r#"{"id":4,"result":"ok"}"#, 3), None);
         assert_eq!(parse_reply(r#"{"id":0,"result":"error","data":"bad request"}"#, 3), Some(Err("bad request".into())));
         assert_eq!(parse_reply("not json", 3), None);
+    }
+
+    #[test]
+    fn an_automatic_save_requests_thirty_seconds_only_from_an_existing_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("recording.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["name"], "save-replay");
+            assert_eq!(request["data"], json!({ "seconds": 30 }));
+            let reply = json!({ "id": request["id"], "result": "ok", "data": "/clips/moment.mp4" });
+            writeln!(stream, "{reply}").unwrap();
+        });
+        assert_eq!(save_now(&socket, 30).unwrap(), PathBuf::from("/clips/moment.mp4"));
+        server.join().unwrap();
+        assert!(save_now(&socket, 30).is_err());
     }
 
     #[test]

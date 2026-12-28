@@ -721,6 +721,7 @@ impl CollectionView {
             PageEvent::RestoreRemoved => self.open_restore_removed(cx),
             PageEvent::CustomFields => self.open_custom_fields(None, window, cx),
             PageEvent::ShowGame(key) => self.show_game(key, window, cx),
+            PageEvent::OpenMoment(path) => self.open_moment(path.clone(), cx),
             PageEvent::ShowGames(of) => self.show_games(of, window, cx),
             PageEvent::Play(key) => {
                 if self.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| g.installed) {

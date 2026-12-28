@@ -418,7 +418,9 @@ fn worker(runs: Receiver<Run>, reports: UnboundedSender<Report>, data_paths: Dat
             }
             let current = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             send(Report::Progress { run: id, done, total, current });
-            match compress::compress_file(&path, cancel) {
+            match compress::compress_with(&path, cancel, |from, to| {
+                heronite_data::journal::follow_conversion(&data_paths, from, to).map_err(|e| format!("updating the journal: {e:#}"))
+            }) {
                 Ok(Outcome::Converted { from, to, saved }) => {
                     log::info!("compressed {} -> {} ({} KB freed)", from.display(), to.display(), saved / 1024);
                     cache.rename_source(&from, &to);

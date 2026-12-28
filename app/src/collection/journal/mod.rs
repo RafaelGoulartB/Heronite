@@ -1,5 +1,7 @@
 mod render;
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
@@ -33,6 +35,8 @@ pub(super) struct JournalUi {
     /// Game the journal belongs to (or is loading for).
     key: Option<SharedString>,
     pub data: Option<Arc<GameJournal>>,
+    /// Resolved on the worker. Entries stay readable when their file is gone.
+    pub media: HashMap<String, PathBuf>,
     /// Bumped per load, so a late answer of an older one is dropped.
     generation: u64,
     pub edit: Option<Edit>,
@@ -46,6 +50,10 @@ pub(super) struct JournalUi {
 }
 
 impl JournalUi {
+    pub fn has_clip(&self, entry: &Entry) -> bool {
+        entry.clip.is_some() && (!entry.is_achievement() || self.media.contains_key(&entry.id))
+    }
+
     /// Whether it is the journal of `key`.
     pub fn is_for(&self, key: &SharedString) -> bool {
         self.key.as_ref() == Some(key)
@@ -93,21 +101,34 @@ impl CollectionView {
         }
         self.journal.key = self.selected.clone();
         self.journal.data = None;
+        self.journal.media.clear();
         self.journal.edit = None;
         self.journal.days_shown = DAYS;
         self.load_journal(cx);
     }
 
-    fn load_journal(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_journal(&mut self, cx: &mut Context<Self>) {
         self.journal.generation += 1;
         let Some(key) = self.journal.key.clone() else { return };
         let (generation, paths) = (self.journal.generation, self.data_paths.clone());
         cx.spawn(async move |this, cx| {
             let k = key.to_string();
-            let data = cx.background_spawn(async move { journal::load(&paths, &k) }).await;
+            let (data, media) = cx
+                .background_spawn(async move {
+                    let data = journal::load(&paths, &k);
+                    let media = data
+                        .entries
+                        .iter()
+                        .filter(|e| e.is_achievement())
+                        .filter_map(|e| Some((e.id.clone(), e.moment_media()?)))
+                        .collect();
+                    (data, media)
+                })
+                .await;
             this.update(cx, |this, cx| {
                 if this.journal.generation == generation {
                     this.journal.data = Some(Arc::new(data));
+                    this.journal.media = media;
                     cx.notify();
                 }
             })
@@ -116,7 +137,7 @@ impl CollectionView {
         .detach();
     }
 
-    /// The in-game overlay wrote to the journal of `key`.
+    /// A new note or achievement capture was added to the journal of `key`.
     pub(super) fn journal_changed(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.journal.key.as_deref() == Some(key) {
             self.load_journal(cx);
@@ -143,6 +164,10 @@ impl CollectionView {
         if self.ui.journal_view != on {
             self.ui.journal_view = on;
             self.save_ui();
+            // A capture may have been moved or removed outside Heronite.
+            if on && self.journal.data.as_ref().is_some_and(|d| d.entries.iter().any(Entry::is_achievement)) {
+                self.load_journal(cx);
+            }
         }
         cx.notify();
     }

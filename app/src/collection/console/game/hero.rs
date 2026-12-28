@@ -205,7 +205,7 @@ impl CollectionView {
         data.entries
             .iter()
             .rev()
-            .filter(|e| !e.is_moment())
+            .filter(|e| !e.is_moment() || e.is_achievement())
             .filter_map(|e| {
                 let at = Local.timestamp_millis_opt(e.at_ms()?).single()?.date_naive();
                 let month = heronite_i18n::month_short(at.month());
@@ -214,7 +214,7 @@ impl CollectionView {
                 } else {
                     tr!("{month} {d}, {year}", month, d = at.day(), year = at.year())
                 };
-                Some((date.to_string(), e.text.trim().to_string()))
+                Some((date.to_string(), e.caption()))
             })
             .take(max)
             .collect()

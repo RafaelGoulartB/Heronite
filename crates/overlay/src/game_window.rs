@@ -2,6 +2,7 @@
 //! giving it back ("Back to game" in the overlay and the Collection, Enter on
 //! a running game in the quick launcher).
 
+pub mod capture;
 mod focus;
 
 use std::process::Command;

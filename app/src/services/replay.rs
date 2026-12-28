@@ -1,3 +1,8 @@
+pub(super) mod moments;
+mod saving;
+
+use saving::{Recording, Saving};
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -83,8 +88,20 @@ pub struct PanelState {
 #[derive(Clone, Debug)]
 pub struct Saved {
     pub path: PathBuf,
-    /// Seconds it holds once the panel's time is cut off.
+    /// Seconds it holds after trimming.
     pub seconds: u32,
+    /// Time in the panel and waiting for a previous save.
+    pub trim_end: Duration,
+}
+
+impl Saved {
+    fn complete(result: Result<PathBuf, String>, seconds: u32, trim_end: Duration) -> Result<Self, String> {
+        match &result {
+            Ok(path) => log::info!("replay: saved {}", path.display()),
+            Err(e) => log::warn!("replay: saving failed: {e}"),
+        }
+        result.map(|path| Self { path, seconds, trim_end })
+    }
 }
 
 struct Running {
@@ -92,13 +109,18 @@ struct Running {
     root: PathBuf,
     monitor: String,
     codec: Codec,
+    /// The game and process the audio and screen were selected for.
+    moment_target: Option<(String, u32)>,
+    game_audio: Option<String>,
+    seeking_audio: bool,
+    /// Invalidated on every stop, including the recorder's own restarts.
+    recording: Option<Recording>,
 }
 
 struct GameRun {
     app_name: String,
     /// `journal::collection_key`, once known: its own switch.
     key: Option<String>,
-    pid: Option<u32>,
 }
 
 pub struct ReplayService {
@@ -113,7 +135,7 @@ pub struct ReplayService {
     status: Status,
     /// Bumped by every start and stop: late answers of an older one are dropped.
     epoch: u64,
-    saving: bool,
+    saving: Saving,
     /// The recorder must change once the save in progress ends.
     resync: bool,
     /// Turned off from the overlay until the last game ends.
@@ -154,7 +176,7 @@ pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
         target: None,
         status,
         epoch: 0,
-        saving: false,
+        saving: Saving::Idle,
         resync: false,
         session_off: false,
         stopping: None,
@@ -351,14 +373,13 @@ impl ReplayService {
 
     pub fn on_launch_event(&mut self, ev: &LaunchEvent, cx: &mut Context<Self>) {
         match ev {
-            LaunchEvent::Running { app_name, pid } => {
+            LaunchEvent::Running { app_name, .. } => {
                 let key = self.runtime.session_info(app_name).map(|i| collection_key(&i.runner, &i.app_name));
                 match self.games.iter_mut().find(|g| &g.app_name == app_name) {
                     Some(g) => {
-                        g.pid = Some(*pid);
                         g.key = key.or(g.key.take());
                     }
-                    None => self.games.push(GameRun { app_name: app_name.clone(), key, pid: Some(*pid) }),
+                    None => self.games.push(GameRun { app_name: app_name.clone(), key }),
                 }
                 // One recorder records the screen, whatever runs on it.
                 self.sync(START_AFTER, cx);
@@ -381,6 +402,12 @@ impl ReplayService {
             .strip_prefix("steam_")
             .map(String::from)
             .or_else(|| self.runtime.session_info(&game.app_name).filter(|i| i.runner == "steam").and_then(|i| i.steam_app_id))
+    }
+
+    /// The process being followed can change within a session without
+    /// another Running event, including when the user picks it.
+    fn current_pid(&self) -> Option<u32> {
+        self.runtime.pid_of(&self.games.last()?.app_name)
     }
 
     /// The game that decides: the last one started.
@@ -415,7 +442,12 @@ impl ReplayService {
             }
             return;
         }
-        if self.saving {
+        if self.saving.busy() {
+            // A pending save must recheck its permission even while a manual
+            // save keeps the old recorder alive until it finishes.
+            if let Some(recording) = self.running.as_mut().and_then(|r| r.recording.as_mut()) {
+                recording.invalidate_moments();
+            }
             self.resync = true;
             return;
         }
@@ -484,8 +516,6 @@ impl ReplayService {
         self.target = Some(opts.clone());
         self.set_status(Status::Starting, cx);
         let data_paths = self.data_paths.clone();
-        let game_pid = self.games.last().and_then(|g| g.pid);
-        let steam_app_id = self.steam_app_id();
         let stopping = self.stopping.clone();
         let cached = self.detected.clone();
         cx.spawn(async move |this, cx| {
@@ -499,9 +529,11 @@ impl ReplayService {
             if let Some(stopping) = stopping {
                 stopping.await;
             }
-            if this.update(cx, |s, _| s.epoch != epoch).unwrap_or(true) {
+            let Ok(Some((game_key, game_pid, steam_app_id))) =
+                this.update(cx, |s, _| (s.epoch == epoch).then(|| (s.current_key().map(str::to_owned), s.current_pid(), s.steam_app_id())))
+            else {
                 return;
-            }
+            };
             let (tx, mut rx) = unbounded();
             let launched = cx
                 .background_spawn(async move {
@@ -522,7 +554,16 @@ impl ReplayService {
                     match launched {
                         Ok(l) => {
                             s.detected = Some(l.detected);
-                            s.running = Some(Running { recorder: Arc::new(l.recorder), root: l.root, monitor: l.monitor, codec: l.codec });
+                            s.running = Some(Running {
+                                recorder: Arc::new(l.recorder),
+                                root: l.root,
+                                monitor: l.monitor,
+                                codec: l.codec,
+                                moment_target: game_key.zip(game_pid),
+                                game_audio: l.game_audio,
+                                seeking_audio: l.waits_for_game_audio,
+                                recording: None,
+                            });
                             if l.waits_for_game_audio {
                                 s.wait_for_game_audio(epoch, cx);
                             }
@@ -558,14 +599,19 @@ impl ReplayService {
                                 s.detected = None;
                                 s.set_status(Status::Unavailable(why), cx);
                             }
-                            State::Starting => s.set_status(Status::Starting, cx),
+                            State::Starting | State::Stopped => {
+                                if let Some(r) = &mut s.running {
+                                    r.recording = None;
+                                }
+                                s.set_status(Status::Starting, cx);
+                            }
                             State::Recording { vulkan } => {
-                                if let Some(r) = &s.running {
+                                if let Some(r) = &mut s.running {
+                                    r.recording = Some(Recording::default());
                                     let status = Status::Recording { monitor: r.monitor.clone(), codec: r.codec, vulkan };
                                     s.set_status(status, cx);
                                 }
                             }
-                            State::Stopped => {}
                         }
                         true
                     })
@@ -580,15 +626,14 @@ impl ReplayService {
 
     /// The game's streams were not found when the recorder started, so it records everything the PC plays: once they are, start again with only the game's sound.
     fn wait_for_game_audio(&mut self, epoch: u64, cx: &mut Context<Self>) {
-        let Some(pid) = self.games.last().and_then(|g| g.pid) else { return };
-        let steam_app_id = self.steam_app_id();
         cx.spawn(async move |this, cx| {
             for &wait_secs in AUDIO_POLL_SECS {
                 cx.background_executor().timer(Duration::from_secs(wait_secs)).await;
-                if this.update(cx, |s, _| s.epoch != epoch).unwrap_or(true) {
+                let Ok(Some((pid, steam_app_id))) = this.update(cx, |s, _| (s.epoch == epoch).then(|| (s.current_pid(), s.steam_app_id())))
+                else {
                     return;
-                }
-                let steam_app_id = steam_app_id.clone();
+                };
+                let Some(pid) = pid else { continue };
                 let names =
                     cx.background_spawn(async move { heronite_overlay::audio::game_stream_names(pid, steam_app_id.as_deref()) }).await;
                 if names.is_empty() {
@@ -604,14 +649,21 @@ impl ReplayService {
                 .ok();
                 return;
             }
-            log::info!("replay: the game's own sound was not found: recording everything the PC plays");
+            this.update(cx, |s, cx| {
+                if let Some(running) = s.running.as_mut().filter(|_| s.epoch == epoch) {
+                    running.seeking_audio = false;
+                    log::info!("replay: the game's own sound was not found: recording everything the PC plays");
+                    cx.notify();
+                }
+            })
+            .ok();
         })
         .detach();
     }
 
     /// Saves the last seconds of the game `app_name` plus `extra` seconds (the time the panel was open, cut off later) into its `replays` folder.
     pub fn save(&mut self, app_name: &str, extra: Duration, cx: &mut Context<Self>) -> Task<Result<Saved, String>> {
-        let (Some(running), Some(opts)) = (&self.running, &self.target) else {
+        let (Some(_), Some(opts)) = (&self.running, &self.target) else {
             let why = match &self.status {
                 Status::Off => tr!("Replay is off ({place})", place = crate::pages::settings::Section::Replay.place()),
                 Status::OffForGame => tr!("Replay is off for this game (Game settings → Performance)").to_string(),
@@ -621,8 +673,8 @@ impl ReplayService {
             };
             return Task::ready(Err(why));
         };
-        if self.saving {
-            return Task::ready(Err(tr!("Already saving a replay").to_string()));
+        if self.saving.busy() {
+            return self.queue_manual(app_name, extra, cx);
         }
         let Some(info) = self.runtime.session_info(app_name) else {
             return Task::ready(Err(tr!("No game to save a replay of").to_string()));
@@ -635,33 +687,37 @@ impl ReplayService {
             steam_app_id: info.steam_app_id,
             started_at: SystemTime::now(),
         };
+        // The recorder only accepts whole seconds. Keep the precise duration
+        // for the cut so the clip ends when the user asked for it.
+        let padding = extra.as_secs_f64().ceil() as u32;
+        let seconds = opts.seconds.saturating_add(padding);
+        let kept = opts.seconds.min(buffer_seconds(opts).saturating_sub(padding));
+        self.request_save(
+            Saving::Manual,
+            move |recorder, root| {
+                let saved = recorder.save(seconds).and_then(|staged| move_into(&staged, &replay_folder(&game, root), false));
+                Saved::complete(saved, kept, extra)
+            },
+            cx,
+        )
+    }
+
+    /// Hold the recorder only until its output is safe from being reused by
+    /// the next save. In particular, a manual request never waits for FFmpeg.
+    fn request_save<T: Send + 'static>(
+        &mut self,
+        saving: Saving,
+        save: impl FnOnce(&Recorder, &Path) -> Result<T, String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<T, String>> {
+        let running = self.running.as_ref().expect("checked before saving");
         let recorder = running.recorder.clone();
         let root = running.root.clone();
-        // Whole seconds, rounding the panel's time up so it is all cut off.
-        let extra = extra.as_secs_f64().ceil() as u32;
-        let seconds = opts.seconds + extra;
-        // The buffer may hold less than the panel's time asks for.
-        let kept = opts.seconds.min(buffer_seconds(opts).saturating_sub(extra));
-        self.saving = true;
+        self.saving = saving;
         cx.spawn(async move |this, cx| {
-            let saved = cx
-                .background_spawn(async move {
-                    let staged = recorder.save(seconds)?;
-                    move_into(&staged, &replay_folder(&game, &root))
-                })
-                .await;
-            this.update(cx, |s, cx| {
-                s.saving = false;
-                if std::mem::take(&mut s.resync) {
-                    s.sync(Duration::ZERO, cx);
-                }
-            })
-            .ok();
-            match &saved {
-                Ok(path) => log::info!("replay: saved {}", path.display()),
-                Err(e) => log::warn!("replay: saving failed: {e}"),
-            }
-            saved.map(|path| Saved { path, seconds: kept })
+            let saved = cx.background_spawn(async move { save(&recorder, &root) }).await;
+            this.update(cx, |s, cx| s.finish_save(cx)).ok();
+            saved
         })
     }
 }
@@ -690,6 +746,7 @@ struct Launched {
     detected: (Program, Info),
     /// It records everything the PC plays: the game's own streams were not found yet.
     waits_for_game_audio: bool,
+    game_audio: Option<String>,
 }
 
 /// Blocking: everything a recording needs, then the recorder.
@@ -752,9 +809,9 @@ fn launch(
     let monitor = screen.name.clone();
     let staging = root.join(STAGING);
     clean_staging(&staging);
-    let plan = Plan::new(opts, screen, encoding, info.is_nvidia(), game_audio, staging, program.socket_path());
+    let plan = Plan::new(opts, screen, encoding, info.is_nvidia(), game_audio.clone(), staging, program.socket_path());
     let recorder = Recorder::start(program.clone(), plan, on_state).map_err(|e| e.to_string())?;
-    Ok(Launched { recorder, root, monitor, codec, detected: (program, info), waits_for_game_audio })
+    Ok(Launched { recorder, root, monitor, codec, detected: (program, info), waits_for_game_audio, game_audio })
 }
 
 /// The `-a` of the game's sound, from its streams' `names`, and whether to keep looking for them.
@@ -783,6 +840,7 @@ fn pick_screen(info: &Info, opts: &Options, game_pid: Option<u32>) -> Option<bac
 
 /// Removes what earlier recorders left in the staging folder: their buffers on disk (`gsr-replay-*`, left when one was killed) and saves never moved (`Replay_*`, older than [`STALE_AFTER`]).
 fn clean_staging(dir: &Path) {
+    heronite_data::temps::sweep_dir(dir);
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -790,7 +848,7 @@ fn clean_staging(dir: &Path) {
         let stale = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > STALE_AFTER);
         let removed = if name.starts_with("gsr-replay-") && path.is_dir() {
             std::fs::remove_dir_all(&path).is_ok()
-        } else if name.starts_with("Replay_") && stale {
+        } else if stale && (name.starts_with("Replay_") || (name.starts_with(".Replay_") && name.ends_with(".mp4.cut.mp4"))) {
             std::fs::remove_file(&path).is_ok()
         } else {
             false
@@ -802,9 +860,9 @@ fn clean_staging(dir: &Path) {
 }
 
 /// Moves a saved replay into `folder` under the captures' name (its date and time), copying when the folders are on different disks.
-fn move_into(staged: &Path, folder: &Path) -> Result<PathBuf, String> {
+fn move_into(staged: &Path, folder: &Path, moment: bool) -> Result<PathBuf, String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let ext = staged.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+    let ext = if moment { "moment.mp4" } else { staged.extension().and_then(|e| e.to_str()).unwrap_or("mp4") };
     let target = unique_capture_path(folder, chrono::Local::now().naive_local(), ext);
     if std::fs::rename(staged, &target).is_err() {
         if let Err(e) = std::fs::copy(staged, &target) {
