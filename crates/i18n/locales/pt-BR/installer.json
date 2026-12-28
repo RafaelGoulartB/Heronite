@@ -1,5 +1,4 @@
 {
-  "A game is being installed": "Um jogo está sendo instalado",
   "A task needs a name": "Uma tarefa precisa de um nome",
   "Add the game to the Collection": "Adicionar o jogo à Coleção",
   "Another game is being installed": "Outro jogo está sendo instalado",
@@ -35,6 +34,7 @@
   "Fix what went wrong (the output above says what), then try again from this step: the steps before it are not run again.": "Corrija o que deu errado (a saída acima diz o quê) e tente de novo a partir deste passo: os passos anteriores não são executados de novo.",
   "Games that run with {runner} are not supported": "Jogos que rodam com {runner} não são suportados",
   "Hide the output": "Ocultar a saída",
+  "If you quit now, the installation of {title} will stop.": "Se você sair agora, a instalação de {title} será interrompida.",
   "Import {file} into the Windows registry": "Importar {file} para o registro do Windows",
   "Insert or mount the game disc, then select its folder.": "Insira ou monte o disco do jogo e selecione a pasta dele.",
   "Install a game from a YAML install script": "Instalar um jogo a partir de um script de instalação YAML",
@@ -44,6 +44,7 @@
   "Install or extract {file}": "Instalar ou extrair {file}",
   "Install scripts run programs and commands on your computer. Only install scripts from sources you trust.": "Scripts de instalação executam programas e comandos no seu computador. Só instale scripts de fontes em que você confia.",
   "Install {components} with Winetricks": "Instalar {components} com o Winetricks",
+  "Installation in progress": "Instalação em andamento",
   "Installing {title}": "Instalando {title}",
   "It is not in {path}.": "Ele não está em {path}.",
   "Make {file} executable": "Tornar {file} executável",
@@ -149,7 +150,6 @@
   "{step}: {error}": "{step}: {error}",
   "{title} is being installed": "{title} está sendo instalado",
   "{title} is in your Collection": "{title} está na sua Coleção",
-  "{title} is still being installed. If you quit now, the install stops and the game is not added.": "{title} ainda está sendo instalado. Se você sair agora, a instalação para e o jogo não é adicionado.",
   "{title} was installed": "{title} foi instalado",
   "{tool} is needed to extract this archive; install it with your package manager": "{tool} é necessário para extrair este arquivo; instale-o com o seu gerenciador de pacotes"
 }

@@ -24,6 +24,15 @@ use super::{library_entry, Downloads, DownloadsEvent, InstallRequest, QueueState
 /// Reports kept for the speed chart (legendary, gogdl and nile report about once a second: about a minute and a half).
 const SPEED_SAMPLES: usize = 90;
 
+/// Xbox and store extensions share the Collection's sideload runner. A
+/// store label alone can belong to an extension with the same name.
+pub(super) fn xbox_game(el: &DmElement) -> bool {
+    cfg!(target_os = "linux")
+        && el.params.runner == "sideload"
+        && heronite_data::xbox::pc_id(&el.params.app_name).is_some()
+        && el.params.game_info.get("xbox_pc") == Some(&Value::Bool(true))
+}
+
 /// What an element still has to download, in bytes, when its size is known.
 pub fn left_bytes(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
     let size = el.params.size.as_deref().and_then(parse_size)?;
@@ -32,10 +41,15 @@ pub fn left_bytes(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
     Some(size * (1. - done))
 }
 
-/// Whether the download of `el` keeps nothing of a run that was cut short, by
-/// a pause too: butler's and the ones of extensions.
+/// Butler, Xodus and extension downloads start over after a pause or stop.
 pub fn starts_over(el: &DmElement) -> bool {
     matches!(el.params.runner.as_str(), "itch" | crate::services::extensions::STORE_RUNNER)
+}
+
+/// Updates and DLCs have no folder of their own. A sideload's installer
+/// manages its partial files even if a saved queue names a folder.
+pub(crate) fn can_delete(el: &DmElement) -> bool {
+    el.params.runner != "sideload" && !starts_over(el) && el.partial_folder().is_some()
 }
 
 impl Downloads {
@@ -90,7 +104,17 @@ impl Downloads {
                 self.tell_extensions(true, cx);
             }
             DmEvent::Changed => {
-                self.snapshot = self.manager.snapshot();
+                let next = self.manager.snapshot();
+                // Removing a paused item emits no Finished event. Its
+                // partial files may now be retried or uninstalled.
+                if self.snapshot.state == DmState::Paused
+                    && self.snapshot.queue.first().is_some_and(|el| {
+                        el.start_time > 0 && xbox_game(el) && next.queue.first().is_none_or(|n| n.params.app_name != el.params.app_name)
+                    })
+                {
+                    self.emit(cx, DownloadsEvent::LibraryChanged);
+                }
+                self.snapshot = next;
                 let alive: HashSet<&str> = self.snapshot.queue.iter().map(|e| e.params.app_name.as_str()).collect();
                 self.progress.retain(|app, _| alive.contains(app.as_str()));
                 // How far it was is gone with its files.
@@ -106,6 +130,11 @@ impl Downloads {
             DmEvent::Finished { element, error } => {
                 let title = element.params.title();
                 let install = element.kind == ElementKind::Install;
+                // Both a first install and an update can leave partial
+                // files, which the worker has reconciled with the library.
+                if element.status != Some(DmStatus::Done) && xbox_game(&element) {
+                    self.emit(cx, DownloadsEvent::LibraryChanged);
+                }
                 match element.status {
                     Some(DmStatus::Done) => {
                         self.auto_failed.remove(&element.params.app_name);
@@ -124,6 +153,9 @@ impl Downloads {
                         self.progress.remove(&element.params.app_name);
                         self.emit(cx, DownloadsEvent::LibraryChanged);
                         self.reload_local(cx);
+                        if xbox_game(&element) {
+                            crate::services::xbox_library(cx).update(cx, |s, cx| s.sync_quietly(cx));
+                        }
                         if element.kind == ElementKind::Install {
                             // Desktop / menu / Steam shortcuts from the General settings.
                             let runner = if element.params.runner.is_empty() { "legendary" } else { element.params.runner.as_str() };
@@ -173,6 +205,9 @@ impl Downloads {
             }
             DmEvent::HeldOffline { element } => {
                 log::info!("downloads: {} failed while offline, the queue waits", element.params.app_name);
+                if xbox_game(&element) {
+                    self.emit(cx, DownloadsEvent::LibraryChanged);
+                }
                 // Paused already: the tick must not read the old state and let go.
                 self.snapshot = self.manager.snapshot();
                 self.offline.did_pause();
@@ -390,7 +425,8 @@ impl Downloads {
 
     /// Stops `app_name`, while it is the one at the head of the queue.
     pub fn cancel_current(&mut self, app_name: &str, remove_downloaded: bool) {
-        self.manager.cancel_current(app_name, remove_downloaded);
+        let delete = remove_downloaded && self.queued(app_name).is_some_and(|(_, el)| can_delete(el));
+        self.manager.cancel_current(app_name, delete);
     }
 
     pub fn remove_from_queue(&mut self, app_name: &str) {
@@ -420,7 +456,7 @@ impl Downloads {
         if self.queued(app_name).is_some() {
             return;
         }
-        if el.kind == ElementKind::Update {
+        if el.kind == ElementKind::Update || xbox_game(&el) {
             if self.playing.contains(app_name) {
                 self.toast(cx, tr!("The game is running: close it first"), true);
                 return;
@@ -519,6 +555,8 @@ impl Job for LazyJob {
                 Err(err) => failed(err),
             },
             "itch" => heronite_itch::ops::ItchJob { paths }.run(element, cancel, on_progress),
+            #[cfg(target_os = "linux")]
+            _ if xbox_game(element) => super::xbox::run(&paths, element, cancel, on_progress),
             // A store extension's game: Heronite downloads the file its plan names.
             crate::services::extensions::STORE_RUNNER => {
                 crate::services::extensions::run_download_job(&paths, element, cancel, on_progress)

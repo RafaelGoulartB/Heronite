@@ -43,6 +43,7 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
             tint: None,
         }),
         installed: g.installed || copies.iter().any(|c| c.installed),
+        install_action: super::install_options::InstallAction::of(g),
         playing,
         hidden: g.hidden,
         favourite: g.favourite,

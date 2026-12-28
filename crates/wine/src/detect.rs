@@ -44,6 +44,54 @@ pub fn list_installations(data_paths: &DataPaths) -> Vec<WineInstallation> {
     list_installations_with(data_paths, &WineConfig::load(data_paths), &DetectEnv::real())
 }
 
+impl WineInstallation {
+    /// Custom entries include the whole path in their names. Only the build
+    /// folder itself identifies an Xbox build, even under a home named Xodus.
+    pub(crate) fn xodus_name(&self) -> Option<&str> {
+        let bin = Path::new(&self.bin);
+        let dir = bin.parent()?;
+        let build = match (self.kind.as_str(), bin.file_name()?.to_str()?) {
+            ("proton", "proton") => dir,
+            ("wine", "wine" | "wine64") if dir.ends_with("bin") => dir.parent()?,
+            ("wine", "wine" | "wine64") => dir,
+            _ => return None,
+        };
+        build.file_name()?.to_str().filter(|name| name.to_ascii_lowercase().contains("xodus"))
+    }
+}
+
+/// The same managed, Steam and custom builds as the Wine selector. Checking
+/// Xbox compatibility never needs to start the system Wine.
+pub fn list_xodus_installations(data_paths: &DataPaths) -> Vec<WineInstallation> {
+    let env = DetectEnv { system_wine: false, ..DetectEnv::real() };
+    xodus_builds(list_installations_with(data_paths, &WineConfig::load(data_paths), &env))
+}
+
+fn xodus_builds(mut list: Vec<WineInstallation>) -> Vec<WineInstallation> {
+    let executable = |bin: &str| {
+        let path = Path::new(bin);
+        path.is_absolute() && path.metadata().is_ok_and(|m| heronite_platform::fs::is_executable(path, &m))
+    };
+    let mut seen = HashSet::new();
+    list.retain_mut(|w| {
+        if w.xodus_name().is_none() || !executable(&w.bin) || !seen.insert(w.bin.clone()) {
+            return false;
+        }
+        // Xodus must stay alive until all programs in this prefix exit.
+        if w.kind == "proton" {
+            let base = Path::new(&w.bin).parent().unwrap();
+            w.wineserver = ["files", "dist"].into_iter().find_map(|layout| {
+                let dir = base.join(layout).join("bin");
+                let server = dir.join("wineserver").to_str()?.to_owned();
+                (executable(dir.join("wine").to_str()?) && executable(&server)).then_some(server)
+            });
+        }
+        w.wineserver.as_deref().is_some_and(executable)
+    });
+    list.sort_by(|a, b| crate::default::natural_cmp(b.xodus_name().unwrap(), a.xodus_name().unwrap()));
+    list
+}
+
 pub fn list_installations_with(data_paths: &DataPaths, cfg: &WineConfig, env: &DetectEnv) -> Vec<WineInstallation> {
     let tools = data_paths.tools_dir();
 
@@ -217,6 +265,42 @@ mod tests {
 
     fn env(home: &Path) -> DetectEnv {
         DetectEnv { home: home.to_path_buf(), system_steam: None, system_wine: false, steam: true }
+    }
+
+    #[test]
+    fn xodus_picks_runnable_builds_from_the_manager_steam_and_custom_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("xodus");
+        let paths = DataPaths::at(home.join("heronite"));
+        let tools = paths.tools_dir();
+        let steam = home.join("Steam");
+        let custom = home.join("XODUS-11/proton");
+        let managed = tools.join("proton/Xodus-10/proton");
+        for path in [&managed, &custom, &steam.join("compatibilitytools.d/Xodus-9/proton")] {
+            touch(path);
+            touch(&path.with_file_name("files/bin/wine"));
+            touch(&path.with_file_name("files/bin/wineserver"));
+        }
+        touch(&tools.join("proton/Xodus-no-server/proton"));
+        touch(&tools.join("wine/Wine-Xodus/bin/wine"));
+        touch(&tools.join("wine/Wine-Xodus/bin/wineserver"));
+        touch(&tools.join("wine/Xodus-incomplete/bin/wine"));
+        touch(&tools.join("proton/Proton-10/proton"));
+        let incomplete = tools.join("proton/Xodus-12/proton");
+        fs::create_dir_all(incomplete.parent().unwrap()).unwrap();
+        fs::write(incomplete, "").unwrap();
+        let cfg = WineConfig {
+            default_steam_path: steam.display().to_string(),
+            custom_wine_paths: vec![managed.display().to_string(), custom.display().to_string()],
+            ..Default::default()
+        };
+        let env = DetectEnv { system_steam: Some(steam), ..env(&home) };
+        let builds = list_installations_with(&paths, &cfg, &env);
+        assert_eq!(crate::default::best(&builds).unwrap().name, "Proton-10");
+        let xbox = xodus_builds(builds);
+        assert!(crate::default::best(&xbox).is_none());
+        let names: Vec<_> = xbox.iter().map(|w| w.xodus_name().unwrap()).collect();
+        assert_eq!(names, ["XODUS-11", "Xodus-10", "Xodus-9", "Wine-Xodus"]);
     }
 
     #[cfg(unix)]

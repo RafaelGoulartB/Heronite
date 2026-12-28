@@ -36,7 +36,7 @@ fn starts_one(file: &Path, runner: &str, gone: &HashSet<String>) -> bool {
 }
 
 /// Removes the desktop and menu shortcuts that start one of the `gone` games, found by what they run (`--launch <runner> <app name>`), not by their title: another game with the same title (a GOG copy of the same game) keeps its own.
-fn remove_shortcuts(roots: &Roots, runner: &str, gone: &HashSet<String>) {
+pub(in crate::services) fn remove_shortcuts(roots: &Roots, runner: &str, gone: &HashSet<String>) {
     for dir in roots.desktop.iter().chain([&roots.applications]) {
         let Ok(files) = fs::read_dir(dir) else { continue };
         for file in files.flatten().map(|f| f.path()).filter(|p| starts_one(p, runner, gone)) {

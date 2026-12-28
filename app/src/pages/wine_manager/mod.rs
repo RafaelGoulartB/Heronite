@@ -242,6 +242,10 @@ impl WineManagerPage {
         cx.spawn(async move |this, cx| {
             let (sources, releases, cfg, steam_flatpak) = cx
                 .background_spawn(async move {
+                    #[cfg(target_os = "linux")]
+                    if let Err(e) = heronite_wine::store::register_xodus(&data_paths) {
+                        log::warn!("registering Xodus Wine: {e}");
+                    }
                     (
                         Source::offered(&data_paths),
                         heronite_wine::store::read_releases(&data_paths),

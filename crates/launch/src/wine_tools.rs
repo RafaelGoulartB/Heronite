@@ -76,7 +76,13 @@ fn confined(
     folder: Option<&str>,
     read: Vec<String>,
 ) -> Result<Command, String> {
-    crate::sandbox::wrap_in_prefix(ctx, probe, settings, cmd, crate::sandbox::Request { folder, read, env: None })
+    // Xbox tools can run before Play has created the game's prefix directory.
+    // In particular, Proton needs it to open pfx.lock on the first run.
+    if settings.xodus {
+        std::fs::create_dir_all(&settings.wine_prefix).map_err(|e| format!("{}: {e}", settings.wine_prefix))?;
+    }
+    let cmd = crate::sandbox::wrap_in_prefix(ctx, probe, settings, cmd, crate::sandbox::Request { folder, read, env: None })?;
+    Ok(if settings.xodus { cmd.on_host() } else { cmd })
 }
 
 /// A Windows program with arguments in the game's prefix, with the game's Wine (a game's own
@@ -143,7 +149,8 @@ pub fn wait_prefix_command(ctx: &PlanContext, probe: &dyn Probe, settings: &Game
     let Some(server) = crate::wine::wine_server_of(&version, probe) else { return Ok(None) };
     let mut env = crate::env::Env::new();
     env.insert("WINEPREFIX".into(), prefix);
-    Ok(Some(Command { program: server, args: vec!["-w".into()], env, cwd: None }.through(wine.run)))
+    let cmd = Command { program: server, args: vec!["-w".into()], env, cwd: None }.through(wine.run);
+    Ok(Some(if settings.xodus { cmd.on_host() } else { cmd }))
 }
 
 /// `shutdownWine` for the game's prefix: ends every program in it.

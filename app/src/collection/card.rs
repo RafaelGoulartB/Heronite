@@ -14,7 +14,7 @@ use super::theme_layout::{CardPlan, Drawn, Renderer};
 use super::vm::CardVm;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::hidden_parts::{self, hidden};
+use crate::ui::hidden_parts::hidden;
 use crate::ui::icon;
 use heronite_i18n::tr;
 
@@ -138,13 +138,6 @@ pub fn card(
 
     // Hover bar: its button slides up in 200ms.
     let bar_id = format!("bar-{}-{}", vm.key, s.hovered);
-    let play_icon = if vm.playing {
-        Icon::StopCircle
-    } else if vm.installed {
-        Icon::PlayCircle
-    } else {
-        Icon::InstallCircle
-    };
     let hovered = s.hovered;
     let left_out = s.pick == Some(false) && !s.hovered;
     let play_button = div()
@@ -155,7 +148,7 @@ pub fn card(
             cx.stop_propagation();
             on_play(e, w, cx)
         })
-        .child(img(play_icon.path()).size(px(PLAY_SIZE)));
+        .child(img(vm.primary_icon().path()).size(px(PLAY_SIZE)));
     let slide = Animation::new(Duration::from_millis(200)).with_easing(ease_in_out);
     let bar = div().absolute().left_0().right_0().bottom_0().child(play_bar(bar_id, hovered, r, slide, play_button));
 
@@ -426,7 +419,7 @@ pub(super) fn theme_card(
                 } else if vm.installed {
                     (theme::play_fill().into(), theme::play_text().into(), Icon::PlayArrow, 16., 1.)
                 } else {
-                    (theme::accent().into(), theme::on_accent().into(), Icon::Download, 13., 0.)
+                    (theme::accent().into(), theme::on_accent().into(), vm.install_action.button().1, 13., 0.)
                 };
                 let button = div()
                     .id(SharedString::from(format!("play-{}", vm.key)))
@@ -575,7 +568,7 @@ fn badge_tag() -> Div {
 /// Whether the bar with Play, Install or Stop is up: never for a Play or
 /// Install that is hidden (`action.play`, `action.install`); Stop stays.
 fn show_bar_now(s: &CardState<'_>) -> bool {
-    s.pick.is_none() && (s.hovered || s.leaving) && (s.vm.playing || !hidden_parts::primary_hidden(s.vm.installed))
+    s.pick.is_none() && (s.hovered || s.leaving) && (s.vm.playing || !s.vm.install_action.hidden(s.vm.installed))
 }
 
 const PLAY_SIZE: f32 = 24.;

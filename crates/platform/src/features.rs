@@ -49,8 +49,7 @@ pub enum Feature {
     /// Steam as non-Steam games.
     DesktopShortcuts,
     Capture,
-    /// The Microsoft Store and PC Game Pass games the Xbox app installs
-    /// (Windows' own packages): its page and the games it brings in.
+    /// Microsoft Store and PC Game Pass games through Windows or Xodus.
     XboxStore,
     Mods,
 }
@@ -137,12 +136,17 @@ const fn off_in_flatpak(feature: Feature) -> bool {
 /// (the Downloads page, Settings → Downloads, the download queue) shows then.
 pub fn any_store() -> bool {
     [Feature::EpicStore, Feature::GogStore, Feature::AmazonStore, Feature::ItchStore].into_iter().any(supported)
+        || (cfg!(target_os = "linux") && supported(Feature::XboxStore))
 }
 
 const fn built_in(feature: Feature) -> bool {
     if cfg!(target_os = "linux") {
-        // Packages of the Microsoft Store exist on Windows only.
-        return !matches!(feature, Feature::XboxStore | Feature::HeroicMigration);
+        // Xbox PC uses Xodus and a compatible Wine build on x86-64.
+        return match feature {
+            Feature::HeroicMigration => false,
+            Feature::XboxStore => cfg!(target_arch = "x86_64"),
+            _ => true,
+        };
     }
     match feature {
         // Ported to Windows.

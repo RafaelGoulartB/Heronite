@@ -9,6 +9,7 @@ use heronite_i18n::{tr, trn};
 
 use super::focus::panel;
 use super::game_actions::{GameAction, GameActionItem};
+use super::install_options::InstallAction;
 use super::CollectionView;
 use crate::dialogs::merge_versions::{MergeVersionsDialog, VersionsChoice, VersionsRow};
 use crate::dialogs::pick_rom::PickRomDialog;
@@ -43,6 +44,10 @@ impl CollectionView {
                 let (label, ic) = match (c.installed, rom) {
                     (true, Some(title)) => (tr!("Play {title}", title = title), Icon::PlayArrow),
                     (true, None) => (tr!("Play with {store}", store = copies::store_label(c)), Icon::PlayArrow),
+                    (false, _) if c.xbox_transfer().is_some() => {
+                        let (label, icon) = InstallAction::of(c).button();
+                        (crate::ui::dialog::title_of(label, c.source_label).to_string(), icon)
+                    }
                     (false, _) => (tr!("Install with {store}", store = c.source_label), Icon::Download),
                 };
                 GameActionItem::new(
@@ -380,14 +385,15 @@ impl CollectionView {
                 d.on_click(cx.listener(move |this, _, _, cx| this.make_default_copy(&key, cx)))
             });
         let playing = self.playing.contains_key(&g.app_name);
-        let play_icon = if playing {
-            Icon::Stop
+        let (play_tip, play_icon) = if playing {
+            (tr!("Stop"), Icon::Stop)
         } else if g.installed {
-            Icon::PlayArrow
+            (tr!("Play this copy"), Icon::PlayArrow)
+        } else if g.xbox_transfer().is_some() {
+            InstallAction::of(g).button()
         } else {
-            Icon::Download
+            (tr!("Install this copy"), Icon::Download)
         };
-        let play_tip = if g.installed { tr!("Play this copy") } else { tr!("Install this copy") };
         let play = div()
             .id(SharedString::from(format!("copy-play-{key}")))
             .flex_none()

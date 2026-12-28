@@ -98,14 +98,7 @@ pub(super) fn row(
             (s.look.caption && s.width >= CAPTION_MIN_W).then(|| caption_line(vm).flex_none().max_w(px(s.width * 0.4)).text_size(px(13.)))
         }
     };
-    let play_icon = if vm.playing {
-        Icon::StopCircle
-    } else if vm.installed {
-        Icon::PlayCircle
-    } else {
-        Icon::InstallCircle
-    };
-    let play = (s.hovered && s.pick.is_none()).then(|| {
+    let play = (s.hovered && s.pick.is_none() && (vm.playing || !vm.install_action.hidden(vm.installed))).then(|| {
         div()
             .id(SharedString::from(format!("row-play-{}", vm.key)))
             .flex_none()
@@ -115,7 +108,7 @@ pub(super) fn row(
                 cx.stop_propagation();
                 on_play(e, w, cx)
             })
-            .child(img(play_icon.path()).size(px(22.)))
+            .child(img(vm.primary_icon().path()).size(px(22.)))
     });
     let border = if vm.playing || s.pick == Some(true) {
         theme::accent().into()

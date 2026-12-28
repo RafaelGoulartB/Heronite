@@ -28,7 +28,7 @@ pub fn remove(ctx: &Ctx, item: &Item) -> Result<Removed> {
             Ok(Removed { trashed: size, ..Default::default() })
         }
         Kind::SteamPrefix { .. } | Kind::Leftover => {
-            if item.kind == Kind::Leftover && crate::leftovers::reserved(item.path()) {
+            if item.kind == Kind::Leftover && crate::leftovers::reserved(ctx, item.path()) {
                 bail!(tr!("Refusing to remove {path}", path = item.path().display()));
             }
             check_folder(ctx, item.path(), matches!(item.kind, Kind::SteamPrefix { .. }).then_some("compatdata"))?;

@@ -407,6 +407,12 @@ fn check_sideload(_paths: &DataPaths, game: &CollectionGame, _home: &str, mounts
             let p = Path::new(raw);
             let res = check_path(p, cache.get(&game.key), mounts, MissingReason::FolderGone);
             if res.is_present() {
+                if game.is_xbox_pc() && !crate::xbox::pc_game_files(p) {
+                    return match mounts.unmounted_hint(p, cache.get(&game.key)) {
+                        Some(hint) => InstallPresence::StorageUnavailable { mount_hint: Some(hint) },
+                        None => InstallPresence::Missing(MissingReason::Incomplete),
+                    };
+                }
                 cache.observe(&game.key, p, mounts);
             }
             res

@@ -320,7 +320,7 @@ impl CollectionView {
         let Some(game) = self.acting_copy(key) else { return false };
         !self.playing.contains_key(&game.app_name)
             && !self.preparing.contains_key(&game.app_name)
-            && crate::ui::hidden_parts::primary_hidden(game.installed)
+            && super::install_options::InstallAction::of(&game).hidden(game.installed)
     }
 
     /// Card play button / focus primary button.
@@ -376,7 +376,8 @@ impl CollectionView {
         if !game.installed && game.client().is_some() {
             return self.open_client_of(key, cx);
         }
-        // An Xbox game played on the account: the Store installs it.
+        // On Windows the Store installs an Xbox game played on the account.
+        #[cfg(not(target_os = "linux"))]
         if !game.installed && game.is_xbox() {
             let product = game.meta.as_deref().and_then(|m| m.extra.get(heronite_data::xbox::STORE_ID_KEY)).and_then(|v| v.as_str());
             if let Err(e) = crate::services::xbox_library::open_store_page(product) {

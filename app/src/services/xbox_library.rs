@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "linux"))]
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -7,9 +8,13 @@ use gpui_kit::*;
 use heronite_data::store_libraries::Source;
 use heronite_data::xbox::{LastSync, XboxPrefs};
 use heronite_data::DataPaths;
+#[cfg(not(target_os = "linux"))]
 use heronite_i18n::{tr, trn};
 use heronite_xbox::collection::{self, Report};
+#[cfg(not(target_os = "linux"))]
 use heronite_xbox::live::{self, account, auth::SignIn, http::Net, SignedOut};
+#[cfg(target_os = "linux")]
+use heronite_xbox::pc;
 use heronite_xbox::XboxGame;
 
 use super::store_libraries::enabled;
@@ -17,6 +22,7 @@ use super::store_libraries::enabled;
 const FIRST_DELAY: Duration = Duration::from_secs(8);
 const INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// The account is read at most this often by itself.
+#[cfg(not(target_os = "linux"))]
 const ACCOUNT_EVERY: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 
 pub enum XboxLibraryEvent {
@@ -25,9 +31,11 @@ pub enum XboxLibraryEvent {
 
 #[derive(Clone, Debug, Default)]
 pub struct Found {
+    #[cfg(not(target_os = "linux"))]
     pub xbox_app: bool,
     pub games: Vec<XboxGame>,
     /// App names of its games the user took out of the Collection.
+    #[cfg(not(target_os = "linux"))]
     pub removed: BTreeSet<String>,
     pub last: Option<LastSync>,
 }
@@ -44,16 +52,22 @@ pub struct XboxLibrary {
     /// The last read the user asked for (automatic ones are quiet).
     pub last: Option<Result<Report, String>>,
     pub account: AccountState,
+    #[cfg(target_os = "linux")]
+    pub missing: Option<pc::Component>,
+    #[cfg(target_os = "linux")]
+    pub building: Option<Arc<heronite_data::proc::Cancel>>,
 }
 
 /// The Xbox account, as the page shows it.
 #[derive(Default)]
 pub struct AccountState {
     /// Heronite's app registration; `None`: no account is offered.
+    #[cfg(not(target_os = "linux"))]
     pub client_id: Option<String>,
     /// The signed-in account's gamertag (`Some("")` when it has none).
     pub gamertag: Option<String>,
     /// A sign-in under way: its page and secret.
+    #[cfg(not(target_os = "linux"))]
     pub sign_in: Option<SignIn>,
     pub signing_in: bool,
     pub syncing: bool,
@@ -63,6 +77,7 @@ pub struct AccountState {
     debug: bool,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl AccountState {
     pub fn available(&self) -> bool {
         self.client_id.is_some()
@@ -72,6 +87,7 @@ impl AccountState {
 impl EventEmitter<XboxLibraryEvent> for XboxLibrary {}
 
 /// Reads the packages and brings their games into the Collection. Blocking.
+#[cfg(not(target_os = "linux"))]
 fn sync_blocking(paths: &DataPaths, scan: impl FnOnce() -> heronite_xbox::Scan) -> Result<(Report, Found), String> {
     // The option can change while the job waits for a worker, or during the scan.
     if !Source::Xbox.enabled(paths) {
@@ -89,13 +105,21 @@ fn sync_blocking(paths: &DataPaths, scan: impl FnOnce() -> heronite_xbox::Scan) 
 
 impl XboxLibrary {
     pub fn new(paths: DataPaths, cx: &mut Context<Self>) -> Self {
-        // Windows only: the sign-in is sealed with DPAPI.
-        let client_id = live::client_id().filter(|_| cfg!(windows));
-        let gamertag = client_id.as_ref().and_then(|_| account::load(&paths)).map(|a| a.gamertag().to_string());
-        let mut account = AccountState { client_id, gamertag, ..Default::default() };
+        #[cfg(target_os = "linux")]
+        let mut account = AccountState { gamertag: pc::gamertag(&paths), ..Default::default() };
+        #[cfg(not(target_os = "linux"))]
+        let mut account = {
+            // Windows only: the sign-in is sealed with DPAPI.
+            let client_id = live::client_id().filter(|_| cfg!(windows));
+            let gamertag = client_id.as_ref().and_then(|_| account::load(&paths)).map(|a| a.gamertag().to_string());
+            AccountState { client_id, gamertag, ..Default::default() }
+        };
         // `HERONITE_DEBUG_XBOX_ACCOUNT=signed|out` shows the account card in that state on any system, without Microsoft (for screenshots).
         if let Some(debug) = crate::env::value("HERONITE_DEBUG_XBOX_ACCOUNT") {
-            account.client_id = Some("debug".into());
+            #[cfg(not(target_os = "linux"))]
+            {
+                account.client_id = Some("debug".into());
+            }
             account.gamertag = (debug == "signed").then(|| "Heronite Player".into());
             account.debug = true;
         }
@@ -108,6 +132,10 @@ impl XboxLibrary {
             found: None,
             last: None,
             account,
+            #[cfg(target_os = "linux")]
+            missing: None,
+            #[cfg(target_os = "linux")]
+            building: None,
         };
         this.count_games(cx);
         if !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") && heronite_platform::supported(heronite_platform::Feature::XboxStore) {
@@ -152,6 +180,10 @@ impl XboxLibrary {
         cx.notify();
     }
 
+    pub fn busy(&self) -> bool {
+        self.syncing || self.account.signing_in
+    }
+
     /// Reads the games now; the outcome is kept for the Xbox page.
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         self.run(true, cx);
@@ -163,16 +195,34 @@ impl XboxLibrary {
     }
 
     fn run(&mut self, asked: bool, cx: &mut Context<Self>) {
-        if self.syncing || !enabled(Source::Xbox, cx) {
+        #[cfg(target_os = "linux")]
+        self.read_pc(asked, move |paths| pc::sync(paths, asked), cx);
+        #[cfg(not(target_os = "linux"))]
+        self.read(asked, |paths| sync_blocking(paths, heronite_xbox::scan), cx);
+    }
+
+    fn read(
+        &mut self,
+        asked: bool,
+        job: impl FnOnce(&DataPaths) -> Result<(Report, Found), String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        // Quiet local scans must work after reconnecting a drive with reading off.
+        let quiet_local = cfg!(target_os = "linux") && !asked;
+        if self.busy() || !quiet_local && !enabled(Source::Xbox, cx) {
             return;
+        }
+        #[cfg(target_os = "linux")]
+        if asked {
+            self.account.last = None;
         }
         self.syncing = true;
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { sync_blocking(&paths, heronite_xbox::scan) }).await;
+            let res = cx.background_spawn(async move { job(&paths) }).await;
             this.update(cx, |this, cx| {
                 this.syncing = false;
-                if !enabled(Source::Xbox, cx) {
+                if !quiet_local && !enabled(Source::Xbox, cx) {
                     cx.notify();
                     return;
                 }
@@ -181,6 +231,7 @@ impl XboxLibrary {
                         this.count_games(cx);
                         this.measure(found.games.clone(), cx);
                         this.found = Some(found);
+                        #[cfg(not(target_os = "linux"))]
                         this.sync_account(asked, cx);
                         cx.emit(XboxLibraryEvent::Synced(report));
                         Ok(report)
@@ -228,7 +279,135 @@ impl XboxLibrary {
         })
         .detach();
     }
+}
 
+#[cfg(target_os = "linux")]
+impl XboxLibrary {
+    fn read_pc(
+        &mut self,
+        asked: bool,
+        job: impl FnOnce(&DataPaths) -> anyhow::Result<(Report, Vec<XboxGame>)> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.read(
+            asked,
+            move |paths| {
+                let (report, games) = job(paths).map_err(|e| e.to_string())?;
+                Ok((report, Found { games, last: XboxPrefs::load(paths).last }))
+            },
+            cx,
+        );
+    }
+
+    pub fn add(&mut self, game: pc::Product, cx: &mut Context<Self>) {
+        self.read_pc(true, move |paths| pc::add(paths, game), cx);
+    }
+
+    /// Only scan the Wine Manager when the Xbox page is opened.
+    pub fn check_setup(&mut self, cx: &mut Context<Self>) {
+        if self.account.debug || self.building.is_some() {
+            return;
+        }
+        self.missing = (!pc::client_ready(&self.paths)).then_some(pc::Component::Client);
+        cx.notify();
+        if self.missing.is_some() {
+            return;
+        }
+        let paths = self.paths.clone();
+        cx.spawn(async move |this, cx| {
+            let missing = cx.background_spawn(async move { heronite_wine::list_xodus_installations(&paths).is_empty() }).await;
+            this.update(cx, |this, cx| {
+                if this.missing.is_none() && missing {
+                    this.missing = Some(pc::Component::Wine);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn build_or_cancel(&mut self, cx: &mut Context<Self>) {
+        let Some(what) = self.missing else { return };
+        if let Some(cancel) = &self.building {
+            cancel.request();
+            return;
+        }
+        let paths = self.paths.clone();
+        let cancel = heronite_data::proc::Cancel::new();
+        self.building = Some(cancel.clone());
+        self.account.last = None;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    what.build(&paths, &cancel)?;
+                    if what == pc::Component::Wine {
+                        heronite_wine::store::register_xodus(&paths)?;
+                    }
+                    anyhow::Ok(())
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let cancelled = this.building.take().is_some_and(|c| c.is_requested());
+                if let Err(e) = result {
+                    if !cancelled {
+                        this.account.last = Some(Err(e.to_string()));
+                    }
+                }
+                this.check_setup(cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn change_account(&mut self, cx: &mut Context<Self>) {
+        if self.busy() || self.account.debug {
+            return;
+        }
+        if super::session::xbox_running(cx) {
+            self.account.last = Some(Err(heronite_i18n::tr!("The game is running: close it first").into()));
+            cx.notify();
+            return;
+        }
+        let paths = self.paths.clone();
+        let out = self.account.gamertag.is_some();
+        self.account.signing_in = true;
+        self.account.last = None;
+        self.last = None;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    if out {
+                        pc::sign_out(&paths).map(|_| None)
+                    } else {
+                        pc::sign_in(&paths).map(Some)
+                    }
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.account.signing_in = false;
+                match result {
+                    Ok(tag) => this.account.gamertag = tag,
+                    Err(e) => this.account.last = Some(Err(e.to_string())),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn restored(&mut self, cx: &mut Context<Self>) {
+        self.count_games(cx);
+        self.sync_quietly(cx);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl XboxLibrary {
     /// Starts a sign-in: its page, to open in the login window or a browser.
     pub fn begin_sign_in(&mut self, cx: &mut Context<Self>) -> Option<String> {
         let client = self.account.client_id.clone().filter(|_| !self.account.debug)?;
@@ -379,7 +558,9 @@ impl XboxLibrary {
         self.sync_quietly(cx);
         self.sync_account(true, cx);
     }
+}
 
+impl XboxLibrary {
     /// The user took one of the Xbox app's games out of the Collection.
     pub fn note_removed(&mut self, app_name: &str, cx: &mut Context<Self>) {
         self.in_collection = self.in_collection.saturating_sub(1);
@@ -396,11 +577,16 @@ impl XboxLibrary {
 
 impl Drop for XboxLibrary {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(cancel) = &self.building {
+            cancel.request();
+        }
         self.stop.store(true, Ordering::Relaxed);
     }
 }
 
 /// Opens the Xbox app, or its page in the Microsoft Store when it is not installed.
+#[cfg(not(target_os = "linux"))]
 pub fn open_xbox_app(installed: bool) -> std::io::Result<()> {
     if installed {
         heronite_platform::shell::open(format!(r"shell:AppsFolder\{}", heronite_xbox::XBOX_APP))
@@ -410,6 +596,7 @@ pub fn open_xbox_app(installed: bool) -> std::io::Result<()> {
 }
 
 /// Opens a game's page in the Microsoft Store (where an Xbox game not installed here is installed): by its product id, else the Xbox app.
+#[cfg(not(target_os = "linux"))]
 pub fn open_store_page(product_id: Option<&str>) -> std::io::Result<()> {
     let valid = product_id.filter(|p| !p.is_empty() && p.len() <= 16 && p.chars().all(|c| c.is_ascii_alphanumeric()));
     match valid {
@@ -418,7 +605,7 @@ pub fn open_store_page(product_id: Option<&str>) -> std::io::Result<()> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "linux")))]
 mod tests {
     use super::{sync_blocking, DataPaths, Source, XboxPrefs};
 

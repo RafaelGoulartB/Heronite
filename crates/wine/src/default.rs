@@ -33,7 +33,8 @@ pub fn best(list: &[WineInstallation]) -> Option<&WineInstallation> {
             _ => 0,
         }
     };
-    list.iter().filter(|w| rank(w) > 0).max_by(|a, b| {
+    // The Xbox build can be picked explicitly, but never promote it to a general default.
+    list.iter().filter(|w| rank(w) > 0 && w.xodus_name().is_none()).max_by(|a, b| {
         let latest = |w: &WineInstallation| w.name.ends_with("-latest");
         rank(a).cmp(&rank(b)).then_with(|| latest(a).cmp(&latest(b))).then_with(|| natural_cmp(&a.name, &b.name))
     })

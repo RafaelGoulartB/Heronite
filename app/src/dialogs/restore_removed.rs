@@ -77,6 +77,13 @@ fn restore_blocking(paths: &DataPaths, game: &RemovedGame) -> anyhow::Result<()>
         let bin = heronite_launch::steam::find_steam_binary(&heronite_launch::SystemProbe);
         heronite_steam::library::restore(paths, app_id, shown_title(game), bin.as_deref())?;
     }
+    #[cfg(target_os = "linux")]
+    if game.origin == Origin::Xbox {
+        if let Some(id) = heronite_data::xbox::pc_id(&game.app_name) {
+            let product = heronite_xbox::pc::Product { id: id.to_ascii_uppercase(), name: shown_title(game).into(), ..Default::default() };
+            return heronite_xbox::pc::restore(paths, product).map(|_| ());
+        }
+    }
     removed_games::release(paths, game)
 }
 

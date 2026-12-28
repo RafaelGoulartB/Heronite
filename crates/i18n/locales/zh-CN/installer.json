@@ -1,5 +1,4 @@
 {
-  "A game is being installed": "正在安装游戏",
   "A task needs a name": "任务需要一个名称",
   "Add the game to the Collection": "将游戏添加到合集",
   "Another game is being installed": "正在安装另一个游戏",
@@ -35,6 +34,7 @@
   "Fix what went wrong (the output above says what), then try again from this step: the steps before it are not run again.": "请修复出错之处（上方输出会说明），然后从此步骤重试：之前的步骤不会再次运行。",
   "Games that run with {runner} are not supported": "不支持通过 {runner} 运行的游戏",
   "Hide the output": "隐藏输出",
+  "If you quit now, the installation of {title} will stop.": "如果现在退出，{title} 的安装将会停止。",
   "Import {file} into the Windows registry": "将 {file} 导入 Windows 注册表",
   "Insert or mount the game disc, then select its folder.": "请插入或挂载游戏光盘，然后选择其文件夹。",
   "Install a game from a YAML install script": "从 YAML 安装脚本安装游戏",
@@ -44,6 +44,7 @@
   "Install or extract {file}": "安装或解压 {file}",
   "Install scripts run programs and commands on your computer. Only install scripts from sources you trust.": "安装脚本会在你的电脑上运行程序和命令。请只使用来自可信来源的脚本。",
   "Install {components} with Winetricks": "用 Winetricks 安装 {components}",
+  "Installation in progress": "正在安装",
   "Installing {title}": "正在安装 {title}",
   "It is not in {path}.": "它不在 {path} 中。",
   "Make {file} executable": "将 {file} 设为可执行",
@@ -149,7 +150,6 @@
   "{step}: {error}": "{step}：{error}",
   "{title} is being installed": "正在安装 {title}",
   "{title} is in your Collection": "{title} 已在你的合集中",
-  "{title} is still being installed. If you quit now, the install stops and the game is not added.": "{title} 仍在安装中。如果现在退出，安装会停止，游戏不会被添加。",
   "{title} was installed": "{title} 已安装",
   "{tool} is needed to extract this archive; install it with your package manager": "解压此压缩包需要 {tool}；请用包管理器安装它"
 }

@@ -85,8 +85,9 @@ impl CollectionView {
     /// confirmation (and its options) the user confirms or cancels.
     pub(super) fn uninstall_for_ext(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let game = self.game_for_ext(key)?;
-        let action = if game.installed { self.uninstall_action(&game, cx) } else { None };
-        if let Some(why) = uninstall_refusal(&game.title, game.installed, action.is_some()) {
+        let has_files = game.installed || super::epic::xbox_partial_dir(&game).is_some();
+        let action = if has_files { self.uninstall_action(&game, cx) } else { None };
+        if let Some(why) = uninstall_refusal(&game.title, has_files, action.is_some()) {
             return Err(why);
         }
         if let Some(action) = action {

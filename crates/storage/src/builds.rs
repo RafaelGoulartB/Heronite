@@ -33,7 +33,7 @@ pub fn installed(ctx: &Ctx, lib: &Library) -> Vec<Build> {
 
 fn builds(ctx: &Ctx, lib: &Library, steam: &SteamLocator) -> Vec<Build> {
     let default = heronite_wine::default::current(&ctx.data_paths).map(|w| PathBuf::from(w.bin));
-    let users = game_builds(ctx, lib);
+    let users = game_builds(ctx, lib, default.as_deref());
     let by_client = client_builds(ctx);
     let steam_config = fs::read_to_string(steam.steam_path.join("config/config.vdf")).unwrap_or_default();
     heronite_wine::store::read_releases(&ctx.data_paths)
@@ -76,10 +76,18 @@ pub(crate) fn items(ctx: &Ctx, lib: &Library, steam: &SteamLocator) -> Vec<Item>
     out
 }
 
-fn game_builds(ctx: &Ctx, lib: &Library) -> Vec<(PathBuf, Vec<String>)> {
+fn game_builds(ctx: &Ctx, lib: &Library, default: Option<&Path>) -> Vec<(PathBuf, Vec<String>)> {
+    // Xbox may pick a compatible build when its own or the global Wine
+    // setting points at an ordinary Wine. Don't offer that build for cleanup.
+    let xodus = std::cell::LazyCell::new(|| heronite_wine::list_xodus_installations(&ctx.data_paths));
     let mut by_bin: HashMap<PathBuf, Vec<String>> = HashMap::new();
     for g in lib.games.iter().filter(|g| g.installed) {
-        if let Some(bin) = build_of(ctx, &g.app_name) {
+        let mut bin = build_of(ctx, &g.app_name);
+        if g.is_xbox_pc() {
+            let configured = bin.as_deref().or(default);
+            bin = xodus.iter().find(|w| Some(Path::new(&w.bin)) == configured).or_else(|| xodus.first()).map(|w| PathBuf::from(&w.bin));
+        }
+        if let Some(bin) = bin {
             by_bin.entry(bin).or_default().push(g.key.clone());
         }
     }
@@ -140,6 +148,52 @@ mod tests {
     use super::*;
     use heronite_data::{AppPaths, DataPaths};
     use serde_json::json;
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn an_automatically_selected_xodus_wine_is_in_use() {
+        use heronite_data::models::{LocalGameMeta, LocalMetaFile};
+        use heronite_data::{json_store, xbox};
+        use heronite_wine::store;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(tmp.path().join("data"));
+        let ctx = Ctx { app: AppPaths::for_data(&paths), data_paths: paths.clone(), home: tmp.path().into(), updating: false };
+        let dir = paths.tools_dir().join("wine/Xodus-Wine-abcdef0");
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(dir.join("REVISION"), "abcdef0123456789abcdef0123456789abcdef01").unwrap();
+        for name in ["wine", "wineserver"] {
+            let path = dir.join("bin").join(name);
+            heronite_data::temps::write_atomic(&path, b"test", Some(0o700)).unwrap();
+        }
+        store::register_xodus(&paths).unwrap();
+        store::register_xodus(&paths).unwrap();
+        assert_eq!(store::read_releases(&paths).len(), 1);
+        let app = "xbox_pc_9nkx70bbcdrn";
+        let mut file = LocalMetaFile::default();
+        let mut meta = LocalGameMeta {
+            app_name: app.into(),
+            runner: "sideload".into(),
+            source: xbox::SOURCE.into(),
+            launch_kind: xbox::LAUNCH_KIND.into(),
+            store_game_id: Some("pc_9NKX70BBCDRN".into()),
+            ..Default::default()
+        };
+        meta.extra.insert(xbox::STORE_ID_KEY.into(), json!("9NKX70BBCDRN"));
+        file.games.insert(app.into(), meta);
+        json_store::write(&paths.local_meta(), &file).unwrap();
+        json_store::write(
+            &paths.root.join("sideload_apps/library.json"),
+            &json!({"games":[{
+                "app_name":app,"runner":"sideload","title":"PC game","is_installed":true,"install":{"platform":"Windows"}
+            }]}),
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let rows = installed(&ctx, &lib);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].games, [format!("sideload_{app}")]);
+    }
 
     #[test]
     fn a_build_knows_what_runs_on_it() {

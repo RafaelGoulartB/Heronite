@@ -12,6 +12,50 @@ pub fn store_path(data_paths: &DataPaths) -> PathBuf {
     data_paths.wine_downloader_info()
 }
 
+/// Register the local build produced by install-xodus.sh. Custom Wine
+/// paths and Steam builds remain selectable without becoming ours to delete.
+#[cfg(target_os = "linux")]
+pub fn register_xodus(paths: &DataPaths) -> Result<()> {
+    let Some(entries) = std::fs::read_dir(paths.tools_dir().join("wine")).ok() else { return Ok(()) };
+    let releases = std::cell::LazyCell::new(|| read_releases(paths));
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let Some(name) = dir.file_name().and_then(|n| n.to_str()).filter(|s| s.starts_with("Xodus-Wine-")) else { continue };
+        if !entry.file_type().is_ok_and(|m| m.is_dir()) || releases.iter().any(|r| r.version == name && r.installed()) {
+            continue;
+        }
+        let marker = dir.join("REVISION");
+        if !marker.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= 42) {
+            continue;
+        }
+        let Ok(revision) = std::fs::read_to_string(marker) else { continue };
+        let hash = revision.trim();
+        if hash.len() != 40
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            || name != format!("Xodus-Wine-{}", &hash[..7])
+            || !["bin/wine", "bin/wineserver"].iter().all(|bin| {
+                let file = dir.join(bin);
+                file.metadata().is_ok_and(|m| heronite_platform::fs::is_executable(&file, &m))
+            })
+        {
+            continue;
+        }
+        mark_installed(
+            paths,
+            &WineVersionInfo {
+                version: name.into(),
+                kind: "Xodus".into(),
+                install_dir: Some(dir.to_string_lossy().into_owned()),
+                is_installed: Some(true),
+                disksize: crate::install::folder_size(&dir),
+                release_notes_link: format!("https://github.com/xodus-gaming/wine/commit/{hash}"),
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(())
+}
+
 /// Cached releases (empty when the file or key is missing). Entries that do
 /// not parse are skipped.
 pub fn read_releases(data_paths: &DataPaths) -> Vec<WineVersionInfo> {
@@ -146,6 +190,31 @@ pub fn remove_uninstalled_kind(data_paths: &DataPaths, kind: &str) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn only_register_complete_local_xodus_builds() {
+        use std::fs;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(tmp.path());
+        let revision = "abcdef0123456789abcdef0123456789abcdef01";
+        let dir = paths.tools_dir().join("wine/Xodus-Wine-abcdef0");
+        let marker = dir.join("REVISION");
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(&marker, revision).unwrap();
+        heronite_data::temps::write_atomic(&dir.join("bin/wine"), b"test", Some(0o700)).unwrap();
+        fs::write(dir.join("bin/wineserver"), "").unwrap();
+        register_xodus(&paths).unwrap();
+        assert!(read_releases(&paths).is_empty());
+        heronite_data::temps::write_atomic(&dir.join("bin/wineserver"), b"test", Some(0o700)).unwrap();
+        fs::rename(&marker, dir.join("other")).unwrap();
+        std::os::unix::fs::symlink("other", &marker).unwrap();
+        register_xodus(&paths).unwrap();
+        assert!(read_releases(&paths).is_empty());
+        fs::rename(dir.join("other"), marker).unwrap();
+        register_xodus(&paths).unwrap();
+        assert_eq!(read_releases(&paths).len(), 1);
+    }
 
     fn rel(v: &str, date: &str, checksum: &str) -> WineVersionInfo {
         WineVersionInfo {

@@ -120,6 +120,7 @@ mod tests {
             store_id: None,
             title_id: None,
             package: package.into(),
+            ..Default::default()
         }
     }
 

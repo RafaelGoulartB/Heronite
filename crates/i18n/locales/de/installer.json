@@ -1,5 +1,4 @@
 {
-  "A game is being installed": "Ein Spiel wird installiert",
   "A task needs a name": "Eine Aufgabe braucht einen Namen",
   "Add the game to the Collection": "Spiel zur Sammlung hinzufügen",
   "Another game is being installed": "Ein anderes Spiel wird installiert",
@@ -35,6 +34,7 @@
   "Fix what went wrong (the output above says what), then try again from this step: the steps before it are not run again.": "Behebe, was schiefgelaufen ist (die Ausgabe oben zeigt es), und versuche es ab diesem Schritt erneut: Die vorherigen Schritte werden nicht noch einmal ausgeführt.",
   "Games that run with {runner} are not supported": "Spiele, die mit {runner} laufen, werden nicht unterstützt",
   "Hide the output": "Ausgabe ausblenden",
+  "If you quit now, the installation of {title} will stop.": "Wenn du jetzt beendest, wird die Installation von {title} abgebrochen.",
   "Import {file} into the Windows registry": "{file} in die Windows-Registry importieren",
   "Insert or mount the game disc, then select its folder.": "Lege die Spiele-Disc ein oder binde sie ein und wähle dann ihren Ordner aus.",
   "Install a game from a YAML install script": "Spiel aus einem YAML-Installationsskript installieren",
@@ -44,6 +44,7 @@
   "Install or extract {file}": "{file} installieren oder entpacken",
   "Install scripts run programs and commands on your computer. Only install scripts from sources you trust.": "Installationsskripte führen Programme und Befehle auf deinem Computer aus. Verwende nur Skripte aus vertrauenswürdigen Quellen.",
   "Install {components} with Winetricks": "{components} mit Winetricks installieren",
+  "Installation in progress": "Installation läuft",
   "Installing {title}": "{title} wird installiert",
   "It is not in {path}.": "Es liegt nicht in {path}.",
   "Make {file} executable": "{file} ausführbar machen",
@@ -149,7 +150,6 @@
   "{step}: {error}": "{step}: {error}",
   "{title} is being installed": "{title} wird installiert",
   "{title} is in your Collection": "{title} ist in deiner Sammlung",
-  "{title} is still being installed. If you quit now, the install stops and the game is not added.": "{title} wird noch installiert. Wenn du jetzt beendest, wird die Installation abgebrochen und das Spiel nicht hinzugefügt.",
   "{title} was installed": "{title} wurde installiert",
   "{tool} is needed to extract this archive; install it with your package manager": "{tool} wird zum Entpacken dieses Archivs benötigt; installiere es mit deiner Paketverwaltung"
 }

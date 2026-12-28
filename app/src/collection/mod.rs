@@ -595,6 +595,13 @@ impl CollectionView {
         };
         this.apply_start_view();
         window.focus(&this.focus_handle, cx);
+        // A dialog can close or be covered while one of its controls has focus.
+        cx.on_focus_lost(window, |this, window, cx| {
+            if !crate::console::active() {
+                window.focus(&this.focus_handle, cx);
+            }
+        })
+        .detach();
         this.console_init(window, cx);
         if let Some(page) = crate::env::value("HERONITE_DEBUG_PAGE").and_then(|p| crate::pages::Page::from_debug(&p)) {
             this.navigate(page, window, cx);

@@ -27,6 +27,7 @@ pub(super) struct CardVm {
     /// The playtime, or the value the list is sorted by.
     pub caption: Caption,
     pub installed: bool,
+    pub install_action: super::install_options::InstallAction,
     pub playing: bool,
     /// Hidden in Heroic and shown because "Show hidden games" is on.
     pub hidden: bool,
@@ -36,6 +37,21 @@ pub(super) struct CardVm {
     pub copies: usize,
     /// Shared by the Steam Family: the owner's name (empty when unknown).
     pub family: Option<SharedString>,
+}
+
+impl CardVm {
+    pub(super) fn primary_icon(&self) -> Icon {
+        if self.playing {
+            Icon::StopCircle
+        } else if self.installed {
+            Icon::PlayCircle
+        } else {
+            match self.install_action.button().1 {
+                Icon::Download => Icon::InstallCircle,
+                icon => icon,
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -447,6 +463,7 @@ mod tests {
                 title: key.to_string().into(),
                 caption: Caption { icon: Icon::Add, text: "".into(), muted: false, rating: None, tint: None },
                 installed: true,
+                install_action: Default::default(),
                 playing: false,
                 hidden: false,
                 favourite: false,

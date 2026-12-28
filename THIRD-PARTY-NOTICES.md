@@ -89,6 +89,7 @@ Heronite runs these programs if they are installed or downloads them on demand i
 - [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) (GPL-3.0) for GOG downloads and cloud saves, downloaded from its GitHub releases when not installed
 - [nile](https://github.com/imLinguin/nile) (GPL-3.0) for Amazon Games, downloaded from its GitHub releases when not installed
 - [butler](https://github.com/itchio/butler) (MIT) for itch.io, downloaded from itch.io's servers when not installed
+- [Xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0) for Microsoft Store and PC Game Pass on Linux. Optional local builds use the original [Wine](https://github.com/xodus-gaming/wine) and [xgameruntime](https://github.com/xodus-gaming/xgameruntime) sources from Xodus. Heronite can also launch an installed [Xodus Proton](https://github.com/xodus-gaming/Proton) build. These separate programs retain their respective licences.
 - [heroic-epic-integration](https://github.com/BananaWorks07/heroic-epic-integration) (MIT) for the dummy `EpicGamesLauncher.exe` wrapper used by Epic games with `USE_FAKE_EPIC_EXE`, downloaded from its GitHub releases when a game needs it
 - [Comet](https://github.com/imLinguin/comet) (GPL-3.0) for GOG game achievements, with its dummy `GalaxyCommunication` service, downloaded from its GitHub releases when a GOG game first needs it
 - [fuse-overlayfs](https://github.com/containers/fuse-overlayfs) (GPL-2.0-or-later) for Linux per-game mod overlays, downloaded from its GitHub releases when not on `PATH`

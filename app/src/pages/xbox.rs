@@ -1,14 +1,22 @@
+#[cfg(target_os = "linux")]
+mod pc;
+
+#[cfg(not(target_os = "linux"))]
 use std::process::{Command, Stdio};
 
+#[cfg(not(target_os = "linux"))]
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::store_libraries::Source;
 use heronite_i18n::{tr, trn};
+#[cfg(not(target_os = "linux"))]
 use heronite_xbox::XboxGame;
 
 use super::commands::{CommandCtx, PageCommand, PaletteCommands};
-use super::methods::{self, Method, Tone};
+use super::methods;
+#[cfg(not(target_os = "linux"))]
+use super::methods::{Method, Tone};
 use super::shelf::{covers_width, Of, Shelf};
 use super::store_reading::StoreReading;
 use super::{empty_row, list_item, stores, Page, PageCtx, PageEvent};
@@ -16,20 +24,32 @@ use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
-use crate::services::xbox_library::{open_xbox_app, XboxLibrary, XboxLibraryEvent};
+#[cfg(not(target_os = "linux"))]
+use crate::services::xbox_library::open_xbox_app;
+use crate::services::xbox_library::{XboxLibrary, XboxLibraryEvent};
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, caption, card, icon_button_sm, ButtonKind};
+use crate::ui::controls::{action_button, card, icon_button_sm, tab_button, ButtonKind};
+#[cfg(not(target_os = "linux"))]
+use crate::ui::controls::{button_sm, caption};
+#[cfg(not(target_os = "linux"))]
 use crate::ui::fields::{input_box, new_input};
+#[cfg(not(target_os = "linux"))]
 use crate::ui::icon;
 
 pub struct XboxPage {
     svc: Entity<XboxLibrary>,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
+    #[cfg(not(target_os = "linux"))]
     error: Option<String>,
+    #[cfg(not(target_os = "linux"))]
     code: Entity<InputState>,
+    #[cfg(not(target_os = "linux"))]
     window_open: bool,
+    #[cfg(not(target_os = "linux"))]
     notice: Option<String>,
+    #[cfg(target_os = "linux")]
+    pc: pc::Store,
     reading: StoreReading,
     shelf: Shelf,
     _subs: Vec<Subscription>,
@@ -64,17 +84,26 @@ impl XboxPage {
                 }
             }),
         ];
+        #[cfg(target_os = "linux")]
+        svc.update(cx, |s, cx| s.check_setup(cx));
         svc.update(cx, |s, cx| s.sync_quietly(cx));
+        #[cfg(not(target_os = "linux"))]
         let code = new_input(window, cx, "", tr!("Paste the address of the page you land on"));
         let shelf = Shelf::new(Of::Store("Xbox"), &ctx.data_paths, &ctx.app, cx);
         Self {
             svc,
+            #[cfg(target_os = "linux")]
+            pc: pc::Store::new(&ctx, window, cx),
             reading: StoreReading::new(Source::Xbox, cx),
             layer: Default::default(),
             console_list: Default::default(),
+            #[cfg(not(target_os = "linux"))]
             error: None,
+            #[cfg(not(target_os = "linux"))]
             code,
+            #[cfg(not(target_os = "linux"))]
             window_open: false,
+            #[cfg(not(target_os = "linux"))]
             notice: None,
             shelf,
             _subs: subs,
@@ -84,6 +113,28 @@ impl XboxPage {
     /// Reads the games again (the page was shown again).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.svc.update(cx, |s, cx| s.sync_quietly(cx));
+        #[cfg(target_os = "linux")]
+        {
+            self.svc.update(cx, |s, cx| s.check_setup(cx));
+            self.pc.folder.update(cx, |f, cx| f.reload(cx));
+            // Install brings a signed-out player back here, sometimes many rows below sign-in.
+            if crate::console::active() && self.svc.read(cx).account.gamertag.is_none() {
+                let setup = self.svc.read(cx).missing == Some(heronite_xbox::pc::Component::Client);
+                self.console_list.focus_id(&self.console_rows(cx), if setup { "setup" } else { "account" });
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl XboxPage {
+    fn desktop(&mut self, games: Div, window: &mut Window, cx: &mut Context<Self>) -> (&'static str, Div) {
+        let wide = stores::content_width(window) >= 910.;
+        let cards = methods::methods(wide, self.render_local(cx), self.render_account(cx));
+        let note = methods::footnote(tr!("A game is found when it is made for Xbox on PC, as almost every game of the Xbox app is."));
+        let installed = self.render_games(cx).map(|d| d.into_any_element());
+        let body = methods::page(games, cards, installed.into_iter().chain([note.into_any_element()]));
+        (tr!("Two ways to bring your Microsoft Store and PC Game Pass games in. Your account is optional."), body)
     }
 
     fn xbox_app(&self, cx: &App) -> Option<bool> {
@@ -123,8 +174,9 @@ impl XboxPage {
             Some(_) => (tr!("Xbox app not found").into(), Tone::Neutral),
         }
     }
+}
 
-    /// "3 games installed · Last read 2026-11-03 14:02".
+impl XboxPage {
     fn summary_line(&self, cx: &App) -> String {
         let s = self.svc.read(cx);
         if !self.reading.enabled(cx) {
@@ -137,7 +189,10 @@ impl XboxPage {
         }
         parts.join("  \u{b7}  ")
     }
+}
 
+#[cfg(not(target_os = "linux"))]
+impl XboxPage {
     fn explanation(&self, cx: &App) -> Option<&'static str> {
         match self.xbox_app(cx) {
             Some(false) => Some(tr!(
@@ -438,7 +493,7 @@ impl XboxPage {
 
     fn console_rows(&self, cx: &App) -> Vec<Row> {
         let (status, _) = self.status(cx);
-        let syncing = self.svc.read(cx).syncing;
+        let syncing = self.svc.read(cx).busy();
         let mut rows = self.reading.console_rows(cx);
         rows.extend([
             Row::action("read", if syncing { tr!("Reading\u{2026}") } else { tr!("Read games now") })
@@ -473,7 +528,9 @@ impl XboxPage {
         }
         rows
     }
+}
 
+impl XboxPage {
     fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows(cx);
         let list = self.console_list.render_cards("xbox-console", &rows, !self.layer.is_open());
@@ -506,38 +563,37 @@ impl Render for XboxPage {
         if crate::console::active() {
             return self.render_console(cx);
         }
-        let wide = stores::content_width(window) >= 910.;
-        let syncing = self.svc.read(cx).syncing;
+        let syncing = self.svc.read(cx).busy();
+        let can_read = !syncing && self.reading.enabled(cx);
         let read = icon_button_sm(
             "xbox-read",
             ButtonKind::Glass,
             Icon::Refresh,
-            if syncing { tr!("Reading\u{2026}") } else { tr!("Read games now") },
-            !syncing && self.reading.enabled(cx),
+            if syncing {
+                tr!("Reading\u{2026}")
+            } else if cfg!(target_os = "linux") {
+                tr!("Refresh installed games")
+            } else {
+                tr!("Read games now")
+            },
+            can_read,
             cx.listener(|this, _, _, cx| this.run_action("read", cx)),
-        );
-        let result = self.result_line(cx).filter(|_| self.error.is_none());
+        )
+        .when(can_read, tab_button);
+        let result = self.result_line(cx);
+        #[cfg(not(target_os = "linux"))]
+        let result = result.filter(|_| self.error.is_none());
         let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx);
         let result = result.map(|(text, error)| {
             let color: Hsla = if error { theme::danger_text().into() } else { theme::text_primary().into() };
             div().py(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(color).child(text).into_any_element()
         });
         let games = self.reading.card(self.summary_line(cx), read, covers, result, cx);
-        let cards = methods::methods(wide, self.render_local(cx), self.render_account(cx));
-        let note = methods::footnote(tr!("A game is found when it is made for Xbox on PC, as almost every game of the Xbox app is."));
-        let installed = self.render_games(cx).map(|d| d.into_any_element());
-        let body = methods::page(games, cards, installed.into_iter().chain([note.into_any_element()]));
+        let (lead, body) = self.desktop(games, window, cx);
         div()
             .size_full()
             .relative()
-            .child(stores::sheet(
-                "xbox-page",
-                Page::Xbox,
-                tr!("Two ways to bring your Microsoft Store and PC Game Pass games in. Your account is optional."),
-                window,
-                cx,
-                body,
-            ))
+            .child(stores::sheet("xbox-page", Page::Xbox, lead, window, cx, body))
             .children(self.reading.dialog(cx))
             .into_any_element()
     }
@@ -555,7 +611,10 @@ impl PadTarget for XboxPage {
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
             Outcome::Activate(id) | Outcome::Changed(id, _) => {
-                if !self.reading.console_activate(&id, &mut self.layer, cx) {
+                let handled = self.reading.console_activate(&id, &mut self.layer, cx);
+                #[cfg(target_os = "linux")]
+                let handled = handled || self.pc_pad(&id, window, cx);
+                if !handled {
                     self.run_action(id.as_ref(), cx);
                 }
                 true
@@ -577,12 +636,15 @@ impl PadTarget for XboxPage {
 
 impl PaletteCommands for XboxPage {
     fn palette_commands(_page: Option<&Self>, _ctx: &CommandCtx, cx: &App) -> Vec<PageCommand> {
-        let syncing = crate::services::xbox_library_started(cx).is_some_and(|s| s.read(cx).syncing);
+        let syncing = crate::services::xbox_library_started(cx).is_some_and(|s| s.read(cx).busy());
         vec![
             PageCommand::new(
                 "read",
                 tr!("Read the Xbox games"),
+                #[cfg(not(target_os = "linux"))]
                 tr!("Add the Microsoft Store and PC Game Pass games installed on this PC"),
+                #[cfg(target_os = "linux")]
+                tr!("Refresh installed games"),
                 Icon::Refresh,
             )
             .keywords(KEYWORDS)
@@ -591,6 +653,12 @@ impl PaletteCommands for XboxPage {
                     .or_else(|| syncing.then(|| tr!("Reading\u{2026}").to_string())),
             )
             .stay(),
+            #[cfg(target_os = "linux")]
+            PageCommand::new("browse", tr!("Browse PC Game Pass"), tr!("Search games"), Icon::TravelExplore)
+                .keywords(KEYWORDS)
+                .disabled(crate::pages::store_reading::disabled_reason(Source::Xbox, cx))
+                .stay(),
+            #[cfg(not(target_os = "linux"))]
             PageCommand::new("open", tr!("Open the Xbox app"), tr!("Install PC Game Pass and Microsoft Store games"), Icon::OpenInNew)
                 .keywords(KEYWORDS)
                 .stay(),

@@ -416,10 +416,29 @@ impl CollectionGame {
         crate::clients::Client::from_id(&meta.source)
     }
 
-    /// The game is one of the Xbox app's (a Microsoft Store or PC Game Pass
-    /// package, which Windows starts and the Xbox app uninstalls).
+    /// A Microsoft Store or PC Game Pass game, managed by its store client.
     pub fn is_xbox(&self) -> bool {
         self.launch_kind.as_deref() == Some(crate::xbox::LAUNCH_KIND)
+    }
+
+    /// The active copy belongs to the Linux Xbox client. Windows packages
+    /// can also carry a Store ID in an imported Collection.
+    pub fn is_xbox_pc(&self) -> bool {
+        cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && self.is_xbox()
+            && !self.via_steam
+            && self
+                .meta
+                .as_deref()
+                .is_some_and(|m| m.app_name == self.app_name && m.runner == self.runner && crate::xbox::product_id(m).is_some())
+    }
+
+    /// State of a partial Xbox download: retry, cleanup or offline.
+    pub fn xbox_transfer(&self) -> Option<&str> {
+        if self.installed || !self.is_xbox_pc() {
+            return None;
+        }
+        self.game.rest.get("xboxTransfer")?.as_str()
     }
 
     /// A software tool the user has listed with the games: not a game.
@@ -507,6 +526,8 @@ struct RawGame {
     /// Kept in `GameInfo::rest`: the View menu's "Run offline".
     #[serde(rename = "canRunOffline")]
     can_run_offline: Option<bool>,
+    #[serde(rename = "xboxTransfer")]
+    xbox_transfer: Option<String>,
     #[serde(rename = "heroniteCommand")]
     command: Option<String>,
     #[serde(rename = "heroniteWorkingDir")]
@@ -563,6 +584,9 @@ impl From<RawGame> for GameInfo {
                 }
                 if let Some(b) = g.can_run_offline {
                     rest.insert("canRunOffline".to_string(), Value::Bool(b));
+                }
+                if let Some(state) = g.xbox_transfer {
+                    rest.insert("xboxTransfer".into(), Value::String(state));
                 }
                 if let Some(c) = g.command.filter(|s| !s.trim().is_empty()) {
                     rest.insert(crate::sideload::COMMAND_KEY.to_string(), Value::String(c));
@@ -1240,6 +1264,25 @@ pub(crate) mod tests_support {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn xbox_pc_actions_require_the_active_linux_copy() {
+        let game = |app, id: &str| {
+            tests_support::game_with(app, "sideload", |_, _, _, m, _| {
+                m.source = crate::xbox::SOURCE.into();
+                m.launch_kind = crate::xbox::LAUNCH_KIND.into();
+                m.store_game_id = Some(id.into());
+                m.extra.insert(crate::xbox::STORE_ID_KEY.into(), serde_json::json!("9NKX70BBCDRN"));
+            })
+        };
+        let windows = game("xbox_microsoft_624f8b84b80_8wekyb3d8bbwe", "Microsoft.624F8B84B80_8wekyb3d8bbwe");
+        assert!(windows.is_xbox());
+        assert!(!windows.is_xbox_pc());
+        let mut pc = game("xbox_pc_9nkx70bbcdrn", "pc_9NKX70BBCDRN");
+        assert_eq!(pc.is_xbox_pc(), cfg!(all(target_os = "linux", target_arch = "x86_64")));
+        Arc::make_mut(&mut pc).via_steam = true;
+        assert!(!pc.is_xbox_pc());
+    }
 
     #[test]
     fn empty_directory_loads_an_empty_library() {

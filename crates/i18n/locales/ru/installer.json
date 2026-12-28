@@ -1,5 +1,4 @@
 {
-  "A game is being installed": "Выполняется установка игры",
   "A task needs a name": "Укажите название задачи",
   "Add the game to the Collection": "Добавить игру в коллекцию",
   "Another game is being installed": "Устанавливается другая игра",
@@ -35,6 +34,7 @@
   "Fix what went wrong (the output above says what), then try again from this step: the steps before it are not run again.": "Устраните ошибку (подробности в выводе выше) и повторите с этого шага — предыдущие этапы заново выполняться не будут.",
   "Games that run with {runner} are not supported": "Игры, использующие {runner}, не поддерживаются",
   "Hide the output": "Скрыть вывод",
+  "If you quit now, the installation of {title} will stop.": "Если выйти сейчас, установка {title} прервётся.",
   "Import {file} into the Windows registry": "Импортировать {file} в реестр Windows",
   "Insert or mount the game disc, then select its folder.": "Вставьте или смонтируйте диск с игрой, затем выберите его папку.",
   "Install a game from a YAML install script": "Установить игру из YAML-сценария",
@@ -44,6 +44,7 @@
   "Install or extract {file}": "Установить или распаковать {file}",
   "Install scripts run programs and commands on your computer. Only install scripts from sources you trust.": "Сценарии установки запускают программы и команды на вашем ПК. Используйте только сценарии из надёжных источников.",
   "Install {components} with Winetricks": "Установить {components} через Winetricks",
+  "Installation in progress": "Идёт установка",
   "Installing {title}": "Установка «{title}»",
   "It is not in {path}.": "Файл отсутствует в {path}.",
   "Make {file} executable": "Сделать {file} исполняемым",
@@ -149,7 +150,6 @@
   "{step}: {error}": "{step}: {error}",
   "{title} is being installed": "Установка «{title}»",
   "{title} is in your Collection": "Игра «{title}» добавлена в коллекцию",
-  "{title} is still being installed. If you quit now, the install stops and the game is not added.": "Установка «{title}» ещё не завершена. При выходе установка прервётся, и игра не будет добавлена.",
   "{title} was installed": "Игра «{title}» установлена",
   "{tool} is needed to extract this archive; install it with your package manager": "Для распаковки архива требуется {tool}; установите его через менеджер пакетов"
 }

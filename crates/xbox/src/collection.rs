@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
 use heronite_data::models::{GameInfo, InstallInfo, LocalGameMeta, LocalMetaFile};
@@ -26,18 +26,22 @@ fn entry(app: &str, game: &XboxGame) -> GameInfo {
         runner: "sideload".into(),
         app_name: app.to_string(),
         title: game.title.clone(),
-        is_installed: true,
+        is_installed: game.installed(),
+        art_square: game.cover.clone(),
         is_linux_native: Some(false),
         install: InstallInfo {
             executable: Some(String::new()),
             platform: Some("windows".into()),
-            install_path: Some(game.folder.to_string_lossy().into_owned()),
+            install_path: (!game.folder.as_os_str().is_empty()).then(|| game.folder.to_string_lossy().into_owned()),
             is_dlc: Some(false),
             ..Default::default()
         },
         ..Default::default()
     };
-    info.rest.insert("canRunOffline".into(), Value::Bool(true));
+    info.rest.insert("canRunOffline".into(), Value::Bool(!game.app_id.is_empty()));
+    if let Some(state) = game.transfer {
+        info.rest.insert("xboxTransfer".into(), json!(state));
+    }
     info
 }
 
@@ -49,7 +53,7 @@ fn meta(app: &str, game: &XboxGame, status: &str) -> LocalGameMeta {
         launch_kind: LAUNCH_KIND.into(),
         store_game_id: Some(game.family.clone()),
         title: game.title.clone(),
-        launcher_args: Some(game.aumid()),
+        launcher_args: (!game.app_id.is_empty()).then(|| game.aumid()),
         completion_status_id: Some(status.to_string()),
         ..Default::default()
     };
@@ -68,47 +72,83 @@ fn set_title_id(meta: &mut LocalGameMeta, game: &XboxGame) -> bool {
             changed = true;
         }
     }
+    if let Some(bytes) = game.download_bytes {
+        if meta.extra.get(DOWNLOAD_BYTES).and_then(Value::as_u64) != Some(bytes) {
+            meta.extra.insert(DOWNLOAD_BYTES.into(), json!(bytes));
+            changed = true;
+        }
+    }
     changed
 }
+
+pub(super) const DOWNLOAD_BYTES: &str = "xboxDownloadBytes";
 
 /// Sets on an existing sideload entry what an update may have changed.
 fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) {
     entry.insert("title".into(), json!(fresh.title));
-    entry.insert("is_installed".into(), json!(true));
+    entry.insert("is_installed".into(), json!(fresh.is_installed));
+    if let Some(state) = fresh.rest.get("xboxTransfer") {
+        entry.insert("xboxTransfer".into(), state.clone());
+    } else {
+        entry.remove("xboxTransfer");
+    }
+    if let Some(art) = &fresh.art_square {
+        entry.entry("art_square").or_insert_with(|| json!(art));
+    }
     entry.insert("is_linux_native".into(), json!(false));
     let install = entry.entry("install").or_insert_with(|| json!({}));
     if !install.is_object() {
         *install = json!({});
     }
-    install["install_path"] = json!(fresh.install.install_path);
+    if let Some(path) = &fresh.install.install_path {
+        install["install_path"] = json!(path);
+    } else if let Some(obj) = install.as_object_mut() {
+        obj.remove("install_path");
+    }
+    if !fresh.is_installed {
+        if let Some(obj) = install.as_object_mut() {
+            obj.remove("install_size");
+        }
+    }
     install["platform"] = json!("windows");
     install["executable"] = json!("");
 }
 
 pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
-    let removed = XboxPrefs::load(paths).removed;
-    let mut names: Vec<(String, &XboxGame)> = Vec::new();
+    sync_games(paths, games, &json_store::read(&paths.local_meta())?, false)
+}
+
+/// Each system reports its own installations. A library synced from another
+/// PC can also contain entries for the other system.
+pub(super) fn sync_games(paths: &DataPaths, games: &[XboxGame], metas: &LocalMetaFile, linux: bool) -> Result<Report> {
+    let prefs = XboxPrefs::load(paths);
+    let mut present = BTreeSet::new();
+    let mut fresh = Vec::new();
+    let ours: HashSet<String> = metas
+        .games
+        .values()
+        .filter(|m| m.source == SOURCE && m.launch_kind == LAUNCH_KIND && heronite_data::xbox::product_id(m).is_some() == linux)
+        .map(|m| m.app_name.clone())
+        .collect();
     for game in games.iter().filter(|g| !g.family.trim().is_empty()) {
         let app = app_name(&game.family);
-        if !names.iter().any(|(a, _)| *a == app) {
-            names.push((app, game));
+        if !present.insert(app.clone()) || prefs.removed.contains(&app) || (linux && prefs.removed_titles.contains(&app)) {
+            continue;
         }
+        if metas.games.contains_key(&app) && !ours.contains(&app) {
+            continue;
+        }
+        fresh.push((entry(&app, game), game));
     }
-    let present: BTreeSet<String> = names.iter().map(|(a, _)| a.clone()).collect();
-    let fresh: Vec<(GameInfo, &XboxGame)> = names.iter().filter(|(a, _)| !removed.contains(a)).map(|(a, g)| (entry(a, g), *g)).collect();
-
-    let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
-    let ours: HashSet<String> =
-        metas.games.values().filter(|m| m.source == SOURCE && m.launch_kind == LAUNCH_KIND).map(|m| m.app_name.clone()).collect();
     let statuses = heronite_data::status::load_statuses(paths).unwrap_or_else(|_| heronite_data::status::default_statuses());
     let mut changed: BTreeSet<String> = BTreeSet::new();
     json_store::update_if_changed::<LocalMetaFile, _>(&paths.local_meta(), |file| {
         for (info, game) in &fresh {
             match file.games.get_mut(&info.app_name) {
                 Some(m) => {
-                    let aumid = game.aumid();
-                    if m.launcher_args.as_deref() != Some(aumid.as_str()) {
-                        m.launcher_args = Some(aumid);
+                    let aumid = (!game.app_id.is_empty()).then(|| game.aumid());
+                    if m.launcher_args != aumid {
+                        m.launcher_args = aumid;
                         changed.insert(info.app_name.clone());
                     }
                     if set_title_id(m, game) {
@@ -126,6 +166,7 @@ pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
 
     let mut report = Report::default();
     let nothing = fresh.is_empty() && ours.is_empty();
+    let by_app: HashMap<_, _> = fresh.iter().map(|(i, _)| (i.app_name.as_str(), i)).collect();
     json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
         if nothing {
             return Ok(());
@@ -142,7 +183,7 @@ pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
         for item in list.iter_mut() {
             let Some(obj) = item.as_object_mut() else { continue };
             let Some(app) = obj.get("app_name").and_then(Value::as_str).map(str::to_owned) else { continue };
-            if let Some((info, _)) = fresh.iter().find(|(i, _)| i.app_name == app) {
+            if let Some(info) = by_app.get(app.as_str()) {
                 seen.insert(app.clone());
                 let before = obj.clone();
                 refresh(obj, info);
@@ -165,15 +206,17 @@ pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
 
     let touched = report != Report::default();
     json_store::update_if_changed::<XboxPrefs, _>(&paths.xbox(), |prefs| {
-        // Every game taken out stays out of what the account brings, also
-        // those taken out before `removed_titles` was kept.
-        prefs.removed_titles.extend(prefs.removed.iter().cloned());
-        prefs.removed.retain(|a| present.contains(a));
-        // Installed again and kept: the account may list it again later.
-        let kept: Vec<String> =
-            prefs.removed_titles.iter().filter(|a| present.contains(*a) && !prefs.removed.contains(*a)).cloned().collect();
-        for a in kept {
-            prefs.removed_titles.remove(&a);
+        if !linux {
+            // Every game taken out stays out of what the account brings, also
+            // those taken out before `removed_titles` was kept.
+            prefs.removed_titles.extend(prefs.removed.iter().cloned());
+            prefs.removed.retain(|a| heronite_data::xbox::pc_id(a).is_some() || present.contains(a));
+            // Installed again and kept: the account may list it again later.
+            let kept: Vec<String> =
+                prefs.removed_titles.iter().filter(|a| present.contains(*a) && !prefs.removed.contains(*a)).cloned().collect();
+            for a in kept {
+                prefs.removed_titles.remove(&a);
+            }
         }
         if touched || prefs.last.as_ref().map(|l| l.games) != Some(games.len()) {
             prefs.last = Some(LastSync { at: now(), games: games.len() });
@@ -181,7 +224,7 @@ pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
         Ok(())
     })?;
     if report.added > 0 {
-        log::info!("Added {} game(s) from the Xbox app to the Collection", report.added);
+        log::info!("Added {} game(s) from Xbox to the Collection", report.added);
     }
     Ok(report)
 }
@@ -219,6 +262,7 @@ mod tests {
             store_id: None,
             title_id: None,
             package: format!("{family}_1.0.0.0_x64__"),
+            ..Default::default()
         }
     }
 

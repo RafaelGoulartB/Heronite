@@ -254,7 +254,7 @@ impl CollectionView {
             let label = if g.steam_also_playable().is_some() { tr!("Uninstall from Steam\u{2026}") } else { tr!("Uninstall\u{2026}") };
             manage.push(Row::action("x:steam-uninstall", label).icon(Icon::DeleteForever).danger());
         }
-        if !playing && super::super::sideload_uninstall::can_uninstall_local(g) {
+        if !playing && g.xbox_transfer() != Some("cleanup") && self.offers_local_uninstall(g, cx) {
             manage.push(Row::action("x:local-uninstall", tr!("Uninstall\u{2026}")).icon(Icon::DeleteForever).danger());
         }
         if g.runner == "sideload" && !playing {
@@ -336,7 +336,7 @@ impl CollectionView {
         } else if g.installed {
             (tr!("Play"), Icon::PlayArrow)
         } else {
-            (tr!("Install"), Icon::Download)
+            super::super::install_options::InstallAction::of(g).button()
         }
     }
 

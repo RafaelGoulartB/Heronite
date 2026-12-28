@@ -439,7 +439,7 @@ impl SettingsPanel {
             _subs: subs,
         };
         let wine = this.facts().is_some_and(|f| matches!(f.run_kind, logic::RunKind::Steam | logic::RunKind::Wine));
-        if wine {
+        if wine && !this.is_xbox_pc() {
             this.load_protondb(cx);
         }
         if this.facts().is_some_and(|f| f.run_kind == logic::RunKind::Wine) {
@@ -456,7 +456,7 @@ impl SettingsPanel {
         }
         this.load_gpu(cx);
         this.load_presets(cx);
-        if this.facts().is_some_and(|f| f.run_kind == logic::RunKind::Wine) {
+        if this.facts().is_some_and(|f| f.run_kind == logic::RunKind::Wine) && !this.is_xbox_pc() {
             this.load_umu(cx);
         }
         if this.sections.contains(&Section::Sandbox) {
@@ -616,7 +616,27 @@ impl SettingsPanel {
     }
 
     pub(super) fn wine_version(&self) -> WineInstallation {
-        logic::wine_of(&self.settings)
+        let current = logic::wine_of(&self.settings);
+        if !self.is_xbox_pc() {
+            return current;
+        }
+        let list = self.wine_list.as_deref().unwrap_or_default();
+        list.iter().find(|w| w.bin == current.bin).or_else(|| list.first()).cloned().unwrap_or_default()
+    }
+
+    fn is_xbox_pc(&self) -> bool {
+        self.facts().and_then(|f| f.game.as_ref()).is_some_and(|g| g.is_xbox_pc())
+    }
+
+    fn xodus_notice(&self) -> Option<&'static str> {
+        if !self.is_xbox_pc() {
+            return None;
+        }
+        match self.wine_list.as_deref() {
+            None => Some(tr!("Loading\u{2026}")),
+            Some([]) => Some(tr!("Add Xodus Wine or Proton in Settings → Wine and Proton to play this game.")),
+            Some(_) => None,
+        }
     }
 
     /// The `gamescope` object over Heroic's defaults.
@@ -885,14 +905,15 @@ impl SettingsPanel {
     }
 
     fn load_wine_list(&mut self, cx: &mut Context<Self>) {
+        let list = if self.is_xbox_pc() { heronite_wine::list_xodus_installations } else { heronite_wine::list_installations };
         // Debug captures only keep the first frames: load in place there.
         if crate::env::flag("HERONITE_DEBUG_DIALOG") {
-            self.wine_list = Some(heronite_wine::list_installations(&self.paths));
+            self.wine_list = Some(list(&self.paths));
             return;
         }
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
-            let list = cx.background_spawn(async move { heronite_wine::list_installations(&paths) }).await;
+            let list = cx.background_spawn(async move { list(&paths) }).await;
             this.update(cx, |this, cx| {
                 this.wine_list = Some(list);
                 cx.notify();

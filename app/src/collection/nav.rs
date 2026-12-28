@@ -658,7 +658,13 @@ impl CollectionView {
     /// Back on the Collection with `key` selected (when it is in the library).
     pub(super) fn show_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(Page::Collection, window, cx);
+        window.focus(&self.focus_handle, cx);
         let Some(lib) = self.lib.clone().filter(|l| l.get(key).is_some()) else { return };
+        if crate::console::active() {
+            // The current console tab (e.g. Installed) may exclude this game.
+            self.open_game_page(key.to_owned().into());
+            return;
+        }
         let mut keys: Vec<SharedString> = vec![key.to_string().into()];
         if self.ui.group_copies {
             keys.extend(lib.copies_of(key).into_iter().map(|g| g.key.clone().into()));

@@ -1,5 +1,4 @@
 {
-  "A game is being installed": "ゲームをインストールしています",
   "A task needs a name": "タスクには名前が必要です",
   "Add the game to the Collection": "ゲームをコレクションに追加",
   "Another game is being installed": "別のゲームをインストールしています",
@@ -35,6 +34,7 @@
   "Fix what went wrong (the output above says what), then try again from this step: the steps before it are not run again.": "問題点を修正してください(原因は上の出力に書かれています)。その後、このステップからやり直します。それより前のステップは再実行されません。",
   "Games that run with {runner} are not supported": "{runner} で実行されるゲームはサポートされていません",
   "Hide the output": "出力を非表示にする",
+  "If you quit now, the installation of {title} will stop.": "今終了すると、{title} のインストールが中断されます。",
   "Import {file} into the Windows registry": "Windows レジストリに {file} をインポートする",
   "Insert or mount the game disc, then select its folder.": "ゲームディスクを挿入またはマウントしてから、そのフォルダーを選択してください。",
   "Install a game from a YAML install script": "YAML インストールスクリプトからゲームをインストールする",
@@ -44,6 +44,7 @@
   "Install or extract {file}": "{file} をインストールまたは展開する",
   "Install scripts run programs and commands on your computer. Only install scripts from sources you trust.": "インストールスクリプトはコンピュータ上でプログラムやコマンドを実行します。信頼できるソースからのインストールスクリプトのみを使用してください。",
   "Install {components} with Winetricks": "Winetricks で {components} をインストールする",
+  "Installation in progress": "インストール中",
   "Installing {title}": "{title} をインストール中",
   "It is not in {path}.": "{path} にありません。",
   "Make {file} executable": "{file} を実行可能にする",
@@ -149,7 +150,6 @@
   "{step}: {error}": "{step}: {error}",
   "{title} is being installed": "{title} をインストールしています",
   "{title} is in your Collection": "{title} はあなたのコレクションにあります",
-  "{title} is still being installed. If you quit now, the install stops and the game is not added.": "{title} はまだインストール中です。今終了すると、インストールが停止し、ゲームは追加されません。",
   "{title} was installed": "{title} をインストールしました",
   "{tool} is needed to extract this archive; install it with your package manager": "このアーカイブを展開するには {tool} が必要です。パッケージマネージャーでインストールしてください"
 }

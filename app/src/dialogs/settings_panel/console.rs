@@ -383,6 +383,9 @@ impl SettingsPanel {
 
     /// The Wine version and what ProtonDB suggests.
     fn c_wine(&self, cx: &App) -> Vec<Item> {
+        if let Some(message) = self.xodus_notice() {
+            return vec![Self::c_info("wine", tr!("Wine / Proton version"), message)];
+        }
         let wine = self.wine_version();
         let mut v = Vec::new();
         let list = self.wine_list.clone().unwrap_or_default();

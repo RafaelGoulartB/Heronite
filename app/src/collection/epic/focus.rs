@@ -2,7 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::CollectionGame;
 
-use super::{app_of, EpicAction, FocusEpic, Request};
+use super::{EpicAction, FocusEpic, Request};
 use crate::collection::game_actions::{GameAction, GameActionItem};
 use crate::collection::CollectionView;
 use crate::icons::Icon;
@@ -29,7 +29,7 @@ fn round_btn(id: impl Into<ElementId>, ic: Icon) -> Stateful<Div> {
 impl CollectionView {
     /// Footer content of the focus panel for a store game.
     pub(in crate::collection) fn epic_focus(&self, key: &str, installed: bool, cx: &mut Context<Self>) -> Option<FocusEpic> {
-        let app = app_of(key)?.to_string();
+        let app = self.queue_app(key)?.to_string();
         let svc = self.epic.service.as_ref()?.clone();
         let s = svc.read(cx);
         let active = s.busy_of(&app).cloned();
@@ -139,7 +139,7 @@ impl CollectionView {
     /// The store actions `game` offers now (none for games of no store).
     pub(in crate::collection) fn epic_actions(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
         let mut v = Vec::new();
-        if !super::is_store_runner(&game.runner) {
+        if !super::uses_queue(game) {
             return v;
         }
         let svc = self.epic_service(cx);
@@ -159,6 +159,15 @@ impl CollectionView {
         let item = |a: EpicAction, id: &str, ic: Icon, label: &str, kw: &'static str| {
             GameActionItem::new(GameAction::Epic(a), format!("epic-{id}"), label.to_string(), ic, kw)
         };
+        let forget = || {
+            item(
+                EpicAction::Forget,
+                "forget",
+                Icon::DeleteOutline,
+                tr!("Remove from installed games\u{2026}"),
+                "missing deleted folder forget uninstall pasta apagada sumiu esquecer desinstalar",
+            )
+        };
         if queued {
             v.push(item(
                 EpicAction::ShowInDownloads,
@@ -167,6 +176,23 @@ impl CollectionView {
                 tr!("Show in Downloads"),
                 "queue progress fila progresso downloads",
             ));
+        }
+        if game.is_xbox_pc() {
+            if playing || busy || queued || self.preparing.contains_key(&game.app_name) {
+                return v;
+            }
+            if super::xbox_unavailable(game, cx) {
+                v.push(forget());
+            } else if game.store_installed() {
+                v.push(item(
+                    EpicAction::Update,
+                    "update",
+                    Icon::Update,
+                    tr!("Update to the latest version"),
+                    "upgrade patch atualizar atualizacao",
+                ));
+            }
+            return v;
         }
         // EA app / Ubisoft Connect keep their games: legendary cannot import,
         // update, verify or move them (Heroic hides these too).
@@ -209,13 +235,7 @@ impl CollectionView {
                         "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
                     ));
                 }
-                v.push(item(
-                    EpicAction::Forget,
-                    "forget",
-                    Icon::DeleteOutline,
-                    tr!("Remove from installed games\u{2026}"),
-                    "missing deleted folder forget uninstall pasta apagada sumiu esquecer desinstalar",
-                ));
+                v.push(forget());
                 return v;
             }
             heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::Incomplete) => {
@@ -237,13 +257,7 @@ impl CollectionView {
                         "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
                     ));
                 }
-                v.push(item(
-                    EpicAction::Forget,
-                    "forget",
-                    Icon::DeleteOutline,
-                    tr!("Remove from installed games\u{2026}"),
-                    "missing deleted folder forget uninstall pasta apagada sumiu esquecer desinstalar",
-                ));
+                v.push(forget());
                 return v;
             }
             _ => {}
@@ -339,10 +353,7 @@ impl CollectionView {
             EpicAction::Uninstall => Some(Request::Uninstall(k)),
             EpicAction::Relocate => Some(Request::Relocate(k)),
             EpicAction::Forget => Some(Request::Forget(k)),
-            EpicAction::Update => {
-                self.epic_update(key, cx);
-                None
-            }
+            EpicAction::Update => return self.epic_update(key, cx),
             EpicAction::Sync => {
                 let Some(game) = self.epic_game(key) else { return };
                 self.epic_sync_saves(&game, cx);

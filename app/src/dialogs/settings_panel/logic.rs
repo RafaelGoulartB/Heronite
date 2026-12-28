@@ -105,6 +105,9 @@ pub struct GameFacts {
 /// How Heronite starts an installed game by itself, not through Steam or a
 /// store client. Reads the first bytes of the program of a sideloaded game.
 pub fn own_run_kind(game: &Game) -> RunKind {
+    if game.installed && game.is_xbox_pc() {
+        return RunKind::Wine;
+    }
     let g = &game.game;
     let platform = g.install.platform.clone().unwrap_or_default().to_ascii_lowercase();
     let launch_kind = game.launch_kind.as_deref().unwrap_or("");
@@ -206,7 +209,11 @@ impl GameFacts {
 
     /// Tabs shown for this game, in Heroic's order (`GamesSettings`).
     pub fn sections(&self) -> Vec<Section> {
-        sections_for(self.run_kind, &self.runner, self.cloud_saves)
+        let mut sections = sections_for(self.run_kind, &self.runner, self.cloud_saves);
+        if self.game.as_ref().is_some_and(|g| g.is_xbox_pc()) {
+            sections.retain(|s| *s != Section::Sandbox);
+        }
+        sections
     }
 
     /// The category the game settings open on (Heroic's `getStartingTab`).
@@ -508,6 +515,26 @@ mod tests {
 
     fn wine(name: &str, bin: &str, kind: &str) -> WineInstallation {
         WineInstallation { name: name.into(), bin: bin.into(), kind: kind.into(), ..Default::default() }
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn only_an_installed_xbox_pc_copy_gets_wine_settings() {
+        use heronite_xbox::pc;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = heronite_data::DataPaths::at(dir.path());
+        pc::add(&paths, pc::Product { id: "9NKX70BBCDRN".into(), name: "Test".into(), ..Default::default() }).unwrap();
+        let lib = heronite_data::Library::load(&paths).unwrap();
+        let mut game = lib.get("sideload_xbox_pc_9nkx70bbcdrn").unwrap().clone();
+        assert_eq!(own_run_kind(&game), RunKind::None);
+        Arc::make_mut(&mut game).installed = true;
+        let facts = GameFacts::of(&game);
+        assert_eq!(facts.start_section(), Some(Section::Compatibility));
+        assert!(!facts.sections().contains(&Section::Sandbox));
+        Arc::make_mut(&mut game).via_steam = true;
+        assert_eq!(own_run_kind(&game), RunKind::None);
     }
 
     #[test]

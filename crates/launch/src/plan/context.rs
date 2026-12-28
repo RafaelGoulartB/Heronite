@@ -58,6 +58,9 @@ impl PlanContext {
 /// Per-launch inputs from the caller.
 #[derive(Debug, Clone, Default)]
 pub struct LaunchOptions {
+    /// Installed Xodus builds from the Wine Manager, newest first.
+    #[cfg(target_os = "linux")]
+    pub xbox_wine: Vec<crate::settings::WineVersion>,
     /// Extra arguments after the game's configured `launcherArgs`.
     pub extra_args: Vec<String>,
     /// legendary `--skip-version-check`.

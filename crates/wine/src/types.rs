@@ -19,6 +19,12 @@ pub struct WineInstallation {
     pub wineserver: Option<String>,
 }
 
+impl From<WineInstallation> for heronite_launch::settings::WineVersion {
+    fn from(w: WineInstallation) -> Self {
+        Self { bin: w.bin, name: w.name, kind: w.kind, lib: w.lib, lib32: w.lib32, wineserver: w.wineserver }
+    }
+}
+
 /// Heroic's `WineVersionInfo` (an entry of `wine-releases` in
 /// `store/wine-downloader-info.json`). Absent fields stay absent when written
 /// back (Heroic leaves them `undefined`); unknown fields are preserved.

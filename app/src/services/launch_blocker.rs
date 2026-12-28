@@ -42,7 +42,11 @@ impl Blocker {
 /// Returns the cached presence of `game` without doing blocking I/O on the UI thread when `InstallHealth` is running (falling back to a single stat in one-shot/headless mode).
 pub fn game_presence(cx: &App, game: &CollectionGame) -> InstallPresence {
     if !game.installed {
-        return InstallPresence::Present;
+        return if game.xbox_transfer() == Some("offline") {
+            InstallPresence::StorageUnavailable { mount_hint: None }
+        } else {
+            InstallPresence::Present
+        };
     }
     if let Some(health) = super::install_health_started(cx) {
         return health.read(cx).presence(&game.key);
@@ -74,7 +78,7 @@ fn check_presence_fresh(cx: &mut App, game: &CollectionGame) -> InstallPresence 
 /// The first thing that stops `game` from launching, in the order the Play button deals with them.
 pub fn launch_blocker(cx: &mut App, game: &CollectionGame) -> Option<Blocker> {
     let is_store = matches!(game.runner.as_str(), "legendary" | "gog" | "nile" | "itch");
-    let downloads = is_store.then(|| super::try_downloads(cx)).flatten();
+    let downloads = (is_store || game.is_xbox_pc()).then(|| super::try_downloads(cx)).flatten();
     if let Some(d) = downloads.as_ref().map(|d| d.read(cx)) {
         if d.queued(&game.app_name).is_some() {
             return Some(Blocker::Queued);
@@ -84,11 +88,11 @@ pub fn launch_blocker(cx: &mut App, game: &CollectionGame) -> Option<Blocker> {
         }
     }
     if !game.installed {
-        return None;
+        return (game.xbox_transfer() == Some("offline")).then_some(Blocker::StorageUnavailable(None));
     }
     match check_presence_fresh(cx, game) {
         InstallPresence::StorageUnavailable { mount_hint } => return Some(Blocker::StorageUnavailable(mount_hint)),
-        InstallPresence::Missing(MissingReason::FolderGone) if is_store && game.store_installed() => {
+        InstallPresence::Missing(MissingReason::FolderGone) if (is_store || game.is_xbox_pc()) && game.store_installed() => {
             return Some(Blocker::FolderMissing);
         }
         InstallPresence::Missing(MissingReason::Incomplete) if is_store && game.store_installed() => {

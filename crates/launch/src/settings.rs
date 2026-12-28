@@ -44,6 +44,8 @@ pub struct Gamescope {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GameSettings {
+    /// Set only when resolving an Xbox PC game. Never read from a config file.
+    pub xodus: bool,
     pub wine_version: WineVersion,
     pub wine_prefix: String,
     /// `enviromentOptions` (sic), in order.
@@ -157,6 +159,13 @@ fn parse_wine_version(v: Option<&Value>) -> WineVersion {
 }
 
 impl GameSettings {
+    /// Keep the game and its prefix tools on the same host as Xodus.
+    pub fn with_xodus(mut self, wine_version: WineVersion) -> Self {
+        // Like Play, actions use only an explicit per-game sandbox choice.
+        self.sandbox.enabled = self.sandbox_override.unwrap_or(false);
+        Self { xodus: true, wine_version, disable_umu: Some(true), steam_runtime: None, ..self }
+    }
+
     /// Apply the exception after the launch method has decided whether
     /// it runs in the sandbox (notably for emulators using Wine).
     pub fn visible_shared_folders(&self) -> &[String] {
@@ -222,6 +231,7 @@ impl GameSettings {
             _ => None,
         };
         Self {
+            xodus: false,
             wine_version: parse_wine_version(m.get("wineVersion")),
             wine_prefix,
             filesystem,

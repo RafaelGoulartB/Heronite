@@ -42,6 +42,9 @@ impl SettingsPanel {
         use Kind as K;
         use Setting as S;
         let kind = self.kind();
+        if self.is_xbox_pc() && matches!(setting, S::Args | S::Logs | S::UmuId | S::DisableUmu | S::FrameGen | S::ReShade) {
+            return false;
+        }
         // Launch options written by hand hide their fields (only their text is left).
         let steam = kind == K::Steam && self.steam.as_ref().is_some_and(|s| s.editable);
         let of_steam = matches!(kind, K::Steam | K::SteamDirect);
@@ -51,7 +54,7 @@ impl SettingsPanel {
         let proton = || wine().kind == "proton";
         // Its Wine is set here (a client's game runs with the client's).
         let own_wine = matches!(kind, K::Defaults | K::Wine | K::StoreClient);
-        let prefix = || own_wine && wine().kind != "crossover";
+        let prefix = || own_wine && self.xodus_notice().is_none() && wine().kind != "crossover";
         // Linux's wrappers and overlays around the game.
         let tools = match kind {
             K::Defaults | K::Wine | K::ClientGame => true,

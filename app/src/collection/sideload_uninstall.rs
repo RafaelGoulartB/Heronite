@@ -39,6 +39,11 @@ impl Job {
 }
 
 pub(crate) fn can_uninstall_local(game: &CollectionGame) -> bool {
+    #[cfg(target_os = "linux")]
+    if game.is_xbox() {
+        return game.is_xbox_pc()
+            && (game.store_installed() || game.xbox_transfer() != Some("offline") && super::epic::xbox_partial_dir(game).is_some());
+    }
     if game.client().is_some() || game.is_xbox() {
         return game.installed;
     }
@@ -93,15 +98,19 @@ fn job_for(lib: &Library, game: &CollectionGame) -> Job {
     }
 }
 
-fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
+fn uninstall_spec(id: &str, title: &str) -> Confirm {
     let mut spec = Confirm::new(
-        "local-uninstall",
+        id,
         tr!("Uninstall"),
-        tr!(
-            "Do you want to uninstall \"{title}\"?\nIt stays in Collection with its playtime and status, marked as not installed.",
-            title = job.title
-        ),
+        tr!("Do you want to uninstall \"{title}\"?\nIt stays in Collection with its playtime and status, marked as not installed.", title),
     );
+    spec.confirm = Some(tr!("Uninstall").into());
+    spec.danger = true;
+    spec
+}
+
+fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
+    let mut spec = uninstall_spec("local-uninstall", &job.title);
     match &plan.files {
         Some(t) if job.recomp => {
             let kept = tr!("Otherwise what you and the game put in {path} stays there.", path = t.path.display());
@@ -141,8 +150,6 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
             }),
         });
     }
-    spec.confirm = Some(tr!("Uninstall").into());
-    spec.danger = true;
     spec
 }
 
@@ -156,6 +163,24 @@ fn uninstall_recomp(paths: &DataPaths, job: &Job, everything: bool, delete_prefi
 }
 
 impl CollectionView {
+    /// A paused download still owns its files. The queue checks again
+    /// after confirmation in case a download started with the dialog open.
+    pub(super) fn offers_local_uninstall(&self, game: &CollectionGame, cx: &App) -> bool {
+        if game.is_xbox_pc() {
+            let app = &game.app_name;
+            if super::epic::xbox_unavailable(game, cx)
+                || self.preparing.contains_key(app)
+                || crate::services::try_downloads(cx).is_some_and(|svc| {
+                    let s = svc.read(cx);
+                    s.queued(app).is_some() || s.busy_of(app).is_some()
+                })
+            {
+                return false;
+            }
+        }
+        can_uninstall_local(game)
+    }
+
     /// Checks what can be deleted (off the UI thread), then asks.
     pub(super) fn open_sideload_uninstall(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.context_menu = None;
@@ -175,7 +200,12 @@ impl CollectionView {
             return;
         }
         if game.is_xbox() {
-            self.ask_xbox_uninstall(&game.title, window, cx);
+            #[cfg(target_os = "linux")]
+            if !self.offers_local_uninstall(&game, cx) {
+                self.show_toast(tr!("This game cannot be uninstalled from here"), true, cx);
+                return;
+            }
+            self.ask_xbox_uninstall(&game, window, cx);
             return;
         }
         if crate::services::extensions::can_remove_rom(&game) {
@@ -224,8 +254,28 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
+    #[cfg(target_os = "linux")]
+    fn ask_xbox_uninstall(&mut self, game: &heronite_data::collection::Game, window: &mut Window, cx: &mut Context<Self>) {
+        let game = game.clone();
+        let mut spec = uninstall_spec("xbox-uninstall", &game.title);
+        spec.text = game.game.install.install_path.clone();
+        let view = cx.new(|cx| {
+            EpicConfirmDialog::new(
+                spec,
+                move |_, cx| {
+                    crate::services::downloads(cx).update(cx, |s, cx| s.uninstall_xbox(&game, cx));
+                },
+                window,
+                cx,
+            )
+        });
+        self.open_dialog(view, cx);
+    }
+
     /// A game of the Xbox app is uninstalled there: offers to open it.
-    fn ask_xbox_uninstall(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+    #[cfg(not(target_os = "linux"))]
+    fn ask_xbox_uninstall(&mut self, game: &CollectionGame, window: &mut Window, cx: &mut Context<Self>) {
+        let title = &game.title;
         let name = heronite_data::xbox::NAME;
         let mut spec = Confirm::new(
             "xbox-uninstall",

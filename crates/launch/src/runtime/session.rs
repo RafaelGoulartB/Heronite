@@ -251,7 +251,7 @@ pub(super) fn add_env(env: &mut crate::env::Env, add: &[(String, String)]) {
 fn open_game_log(shared: &Shared, req: &LaunchRequest) -> Arc<GameLog> {
     let (disabled_globally, verbose, merged) = log_writer::launch_log_switches(&shared.paths, &req.app_name);
     let path = LogPaths::for_data(&shared.paths).game(&req.app_name, &req.runner, GameLogType::Launch);
-    let log = GameLog::new(path, disabled_globally || !verbose);
+    let log = GameLog::new(path, disabled_globally || !verbose || req.plan.process().is_some_and(|p| p.prep.xodus()));
     if !verbose {
         log_writer::write_disabled_notice(&log);
     }

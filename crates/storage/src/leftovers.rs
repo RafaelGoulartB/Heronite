@@ -31,7 +31,10 @@ pub(crate) fn items(ctx: &Ctx, lib: &Library, listed: &[Item], walked: &SizeCach
     roots.sort();
     roots.dedup();
 
-    let installed_paths: Vec<PathBuf> = lib.games.iter().filter(|g| g.installed).flat_map(|g| game_paths(g)).collect();
+    let mut installed_paths = Vec::new();
+    #[cfg(target_os = "linux")]
+    installed_paths.extend(xbox_folders(ctx));
+    installed_paths.extend(lib.games.iter().filter(|g| g.installed).flat_map(|g| game_paths(g)));
     let mut known = installed_paths.clone();
     known.extend(listed.iter().flat_map(|i| i.paths.iter().cloned().chain([i.folder.clone()])));
     known.push(ctx.data_paths.root.clone());
@@ -86,10 +89,36 @@ fn game_paths(g: &CollectionGame) -> Vec<PathBuf> {
         .collect()
 }
 
+// An interrupted Xbox download has no installed Collection entry yet.
+// Its directory may also be nested inside a recipe's own folder.
+#[cfg(target_os = "linux")]
+fn xbox_folders(ctx: &Ctx) -> impl Iterator<Item = PathBuf> {
+    use heronite_launch::xbox::pc;
+    let root = pc::root(&ctx.data_paths);
+    [pc::PENDING, pc::INSTALLED].into_iter().flat_map(move |name| fs::read_dir(root.join(name)).into_iter().flatten().flatten()).filter_map(
+        |entry| {
+            let path = entry.path();
+            if path.extension()? != "json" || !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            json_store::read_value(&path).ok()?["dir"].as_str().map(PathBuf::from).filter(|p| p.is_absolute())
+        },
+    )
+}
+
+/// A transfer may have started since the scan. Check the records again.
+pub(crate) fn reserved(_ctx: &Ctx, dir: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    if xbox_folders(_ctx).any(|p| p.starts_with(dir) || dir.starts_with(p)) {
+        return true;
+    }
+    itch_folder(dir)
+}
+
 /// The itch app owns its staging area and all folders with its metadata,
 /// including downloads we cannot launch, unlinked games and unreadable
 /// receipts. A library entry is not required for this protection.
-pub(crate) fn reserved(dir: &Path) -> bool {
+fn itch_folder(dir: &Path) -> bool {
     dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("downloads"))
         || !matches!(fs::symlink_metadata(dir.join(".itch")), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
@@ -104,7 +133,7 @@ fn candidates(root: &Path) -> Vec<PathBuf> {
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .map(|e| e.path())
         .filter(|p| fs::read_dir(p).is_ok_and(|mut d| d.next().is_some()))
-        .filter(|p| old_enough(p) && !reserved(p))
+        .filter(|p| old_enough(p) && !itch_folder(p))
         .collect();
     out.sort();
     out
@@ -144,6 +173,33 @@ mod tests {
         #[cfg(unix)]
         open.read(true);
         open.open(dir).unwrap().set_modified(when).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn xbox_downloads_are_protected_even_after_scanning_an_empty_library() {
+        use heronite_data::{game_config, AppPaths, DataPaths};
+        use heronite_launch::xbox::pc;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(tmp.path().join("data"));
+        let ctx = Ctx { home: tmp.path().into(), app: AppPaths::for_data(&paths), data_paths: paths, updating: false };
+        let library = PathBuf::from(game_config::default_install_dir(&ctx.home_str()));
+        let dir = library.join("bedrock/game");
+        fs::create_dir_all(&dir).unwrap();
+        age(&library.join("bedrock"), SystemTime::now() - Duration::from_secs(3 * 3600));
+        let lib = Library::load(&ctx.data_paths).unwrap();
+        let scan = || items(&ctx, &lib, &[], &SizeCache::default());
+        let first = scan();
+        assert_eq!(first[0].path(), library.join("bedrock"));
+        for state in [pc::PENDING, pc::INSTALLED] {
+            let record = pc::root(&ctx.data_paths).join(state).join("9NBLGGH2JHXJ.json");
+            json_store::write(&record, &serde_json::json!({"dir":dir})).unwrap();
+            assert!(scan().is_empty());
+            assert!(reserved(&ctx, first[0].path()));
+            fs::remove_file(record).unwrap();
+        }
+        assert_eq!(scan().len(), 1);
     }
 
     #[test]

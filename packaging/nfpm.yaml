@@ -114,7 +114,7 @@ overrides:
       - wayland
       - fontconfig
     recommends:
-      - "webkit2gtk-4.1: Epic Games login window"
+      - "webkit2gtk-4.1: Epic Games and Xbox sign-in windows"
       - "vulkan-driver: GPU rendering"
       - "xdg-utils: open links and folders"
       - "polkit: install updates from the app"

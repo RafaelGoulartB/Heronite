@@ -1,17 +1,22 @@
-//! Microsoft Store and PC Game Pass games (`heronite_data::xbox`): Windows starts them from their
-//! package, by the application's id (`launcherArgs` holds the AUMID, `<family name>!<app id>`).
+//! Microsoft Store and PC Game Pass games. Windows starts the package by its AUMID
+//! (`<family name>!<app id>`), Linux uses the Store product id.
 
+#[cfg(target_os = "linux")]
+pub mod pc;
+
+#[cfg(windows)]
 use heronite_data::models::{GameInfo, LocalGameMeta};
+#[cfg(windows)]
 use heronite_i18n::tr;
 
+#[cfg(windows)]
 use crate::plan::{Command, Handoff, LaunchPlan, ProcessPlan};
+#[cfg(windows)]
 use crate::probe::Probe;
 
 /// The plan of a game the Xbox app installed.
+#[cfg(windows)]
 pub(crate) fn build(probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta) -> LaunchPlan {
-    if !cfg!(windows) {
-        return LaunchPlan::Unavailable(tr!("Microsoft Store games run on Windows only").into());
-    }
     let Some(aumid) = meta.launcher_args.as_deref().map(str::trim).filter(|a| valid_aumid(a)) else {
         return LaunchPlan::Unavailable(tr!("This game has no launch method").into());
     };

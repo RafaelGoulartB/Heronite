@@ -76,7 +76,7 @@ pub mod wake;
 pub mod wine;
 pub mod wine_tools;
 pub mod winetricks;
-mod xbox;
+pub mod xbox;
 
 pub use args::{split_args, split_windows_args};
 pub use focus::{Active, FocusConfig, FocusProbe, KEY_FOCUS_ONLY};

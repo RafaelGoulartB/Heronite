@@ -42,6 +42,53 @@ fn attr<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
     node.attributes().find(|a| a.name().eq_ignore_ascii_case(name)).map(|a| a.value())
 }
 
+fn pc(node: roxmltree::Node<'_, '_>) -> bool {
+    attr(node, "TargetDeviceFamily").is_none_or(|f| f.eq_ignore_ascii_case("PC"))
+}
+
+/// Xodus matches the package name literally. Resolve Windows casing where
+/// files are present, keeping the manifest name for a virtual entry point.
+#[cfg(target_os = "linux")]
+pub(crate) fn pc_executable(root: &Path) -> Option<String> {
+    let find = |dir: &Path, name: &str| {
+        std::fs::read_dir(dir).ok()?.flatten().find(|e| e.file_name().eq_ignore_ascii_case(std::ffi::OsStr::new(name)))
+    };
+    let config = find(root, GAME_CONFIG)?;
+    let meta = config.metadata().ok()?;
+    if !meta.is_file() || meta.len() > 1024 * 1024 {
+        return None;
+    }
+    let text = read(&config.path())?;
+    let doc = roxmltree::Document::parse(&text).ok()?;
+    let name = named(doc.root(), "Executable").filter(|&n| pc(n)).find_map(|n| attr(n, "Name").and_then(plain))?;
+    if !name.to_ascii_lowercase().ends_with(".exe") || name.contains(':') {
+        return None;
+    }
+    let mut dir = root.to_owned();
+    let mut parts = name.split(['/', '\\']).peekable();
+    while let Some(part) = parts.next() {
+        if part == "." {
+            continue;
+        }
+        if part.is_empty() || part == ".." {
+            return None;
+        }
+        match find(&dir, part) {
+            Some(entry) => {
+                let kind = entry.file_type().ok()?;
+                let expected = if parts.peek().is_some() { kind.is_dir() } else { kind.is_file() };
+                if !expected {
+                    return None;
+                }
+                dir = entry.path();
+            }
+            None if parts.peek().is_none() => dir.push(part),
+            _ => return None,
+        }
+    }
+    Some(dir.strip_prefix(root).ok()?.to_str()?.replace('/', "\\"))
+}
+
 /// Text of a file, without a byte order mark; `None` when it cannot be read.
 fn read(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
@@ -67,8 +114,7 @@ fn parse_game_config(text: &str) -> Option<GameConfig> {
     let mut executables: Vec<(bool, String)> = named(root, "Executable")
         .filter_map(|n| {
             let id = attr(n, "Id").map(str::trim).filter(|s| !s.is_empty())?;
-            let pc = attr(n, "TargetDeviceFamily").is_none_or(|f| f.eq_ignore_ascii_case("PC"));
-            Some((pc, id.to_string()))
+            Some((pc(n), id.to_string()))
         })
         .collect();
     // PC first, each group in the file's order.

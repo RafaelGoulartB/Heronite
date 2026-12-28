@@ -89,6 +89,11 @@ pub fn any_running(cx: &App) -> bool {
     get(cx).is_some_and(|s| !s.read(cx).running.is_empty())
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn xbox_running(cx: &App) -> bool {
+    get(cx).is_some_and(|s| s.read(cx).runtime.running_apps().iter().any(|app| heronite_data::xbox::pc_id(app).is_some()))
+}
+
 /// The capture service, once a game was launched (the settings dialog shows its status).
 pub fn capture_of(cx: &App) -> Option<CaptureService> {
     get(cx)?.read(cx).capture.clone()

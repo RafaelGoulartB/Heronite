@@ -11,7 +11,7 @@ use heronite_i18n::tr;
 impl CollectionView {
     /// Rows `epic:<action>` for a store game (nothing for other games).
     pub(in crate::collection) fn epic_console_rows(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<Row> {
-        if !super::is_store_runner(&game.runner) {
+        if !super::uses_queue(game) {
             return Vec::new();
         }
         let svc = self.epic_service(cx);
@@ -26,9 +26,21 @@ impl CollectionView {
         let flags = svc.read(cx).game_flags(&game.app_name);
         // butler cannot import, verify, move or relocate an itch.io game.
         let itch = game.runner == "itch";
+        let forget = || Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger();
         let mut rows = Vec::new();
         if queued {
             rows.push(Row::action("epic:downloads", tr!("Show in Downloads")).icon(Icon::Downloading));
+        }
+        if game.is_xbox_pc() {
+            if playing || busy || queued || self.preparing.contains_key(&game.app_name) {
+                return rows;
+            }
+            if super::xbox_unavailable(game, cx) {
+                rows.push(forget());
+            } else if game.store_installed() {
+                rows.push(Row::action("epic:update", tr!("Update to the latest version")).icon(Icon::Update));
+            }
+            return rows;
         }
         // EA app / Ubisoft Connect keep their games: legendary cannot import,
         // update, verify or move them (Heroic hides these too).
@@ -57,7 +69,7 @@ impl CollectionView {
                             .desc(tr!("Drive unavailable")),
                     );
                 }
-                rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
+                rows.push(forget());
                 return rows;
             }
             heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::FolderGone) => {
@@ -68,7 +80,7 @@ impl CollectionView {
                             .desc(tr!("The game's folder is missing")),
                     );
                 }
-                rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
+                rows.push(forget());
                 return rows;
             }
             heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::Incomplete) => {
@@ -82,7 +94,7 @@ impl CollectionView {
                             .desc(tr!("The game's files were not found")),
                     );
                 }
-                rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
+                rows.push(forget());
                 return rows;
             }
             _ => {}
@@ -143,10 +155,7 @@ impl CollectionView {
             "epic:uninstall" => Some(Request::Uninstall(k)),
             "epic:relocate" => Some(Request::Relocate(k)),
             "epic:forget" => Some(Request::Forget(k)),
-            "epic:update" => {
-                self.epic_update(key, cx);
-                None
-            }
+            "epic:update" => return self.epic_update(key, cx),
             "epic:sync" => {
                 if let Some(game) = self.epic_game(key) {
                     self.epic_sync_saves(&game, cx);

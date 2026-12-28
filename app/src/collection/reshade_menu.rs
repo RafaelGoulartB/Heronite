@@ -19,6 +19,9 @@ thread_local! {
 
 /// Whether ReShade fits `game` (blocking: reads its files).
 fn check(paths: &DataPaths, game: &Game) -> bool {
+    if game.is_xbox_pc() {
+        return false;
+    }
     let facts = GameFacts::of(game);
     let Some(wine) = facts.run_kind.reshade() else { return false };
     let install = &game.game.install;

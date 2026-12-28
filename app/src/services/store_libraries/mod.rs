@@ -13,6 +13,8 @@ use heronite_shortcuts::menu::Roots;
 
 use super::downloads::{Store, LAUNCHER_IMPORT};
 use super::session;
+#[cfg(target_os = "linux")]
+pub(super) use remove::remove_shortcuts;
 pub(super) use remove::remove_sideload;
 pub use remove::Removal;
 
@@ -61,7 +63,7 @@ pub fn reading(source: Source, cx: &App) -> bool {
         }),
         Source::Xbox => super::xbox_library_started(cx).is_some_and(|s| {
             let s = s.read(cx);
-            s.syncing || s.account.syncing || s.account.signing_in
+            s.busy() || s.account.syncing
         }),
         _ => super::downloads_started(cx).is_some_and(|s| {
             let s = s.read(cx);

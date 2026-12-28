@@ -236,7 +236,7 @@ impl CollectionView {
         // Rows by group (see `menu_place`); separators between the groups.
         let mut groups: [Vec<AnyElement>; GROUPS] = Default::default();
         // Play or Install hidden: no row, nor the flyout of other ways; Stop stays.
-        if playing || !crate::ui::hidden_parts::primary_hidden(game.installed) {
+        if !self.primary_hidden(&key) {
             groups[0].push(self.primary_row(&game, &key, playing, open == Some(Flyout::Install), flyout_left, cx).into_any_element());
         }
         groups[1].push(Self::status_row(&lib, &game, &key, open == Some(Flyout::Status), flyout_left, cx).into_any_element());
@@ -567,7 +567,7 @@ impl CollectionView {
         } else if game.installed {
             (tr!("Play"), Icon::PlayArrow)
         } else {
-            (tr!("Install"), Icon::Download)
+            super::install_options::InstallAction::of(game).button()
         };
         // Not installed: the other ways to install; installed: the game's actions.
         let ways = !playing && super::install_options::has_more_ways(game);

@@ -23,7 +23,7 @@
   sqlite,
   vulkan-loader,
 
-  # The Epic Games login window (WebKitGTK).
+  # The Epic Games and Xbox sign-in windows (WebKitGTK).
   gtk3,
   webkitgtk_4_1,
   libsoup_3,
@@ -123,8 +123,14 @@ let
       export APPIMAGE_EXTRACT_AND_RUN=1
       exec "$@"
     '';
-    # Proton is a Python script.
-    extraPkgs = pkgs: [ pkgs.python3 ];
+    # Proton is a Python script. The 64-bit Xbox client links WebKitGTK
+    # even when it only downloads a game.
+    extraPkgs = pkgs: [
+      pkgs.python3
+      pkgs.webkitgtk_4_1
+      pkgs.gtk3
+      pkgs.libsoup_3
+    ];
     # What games link to and do not bring, beyond OpenGL and Vulkan. Not SDL2
     # and OpenAL, which most bring: they would add 700 MiB to the closure.
     # `inherit (pkgs)`, not `with pkgs`: these are 32-bit packages too, and

@@ -300,6 +300,7 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
 }
 
 /// Wrappers Heroic puts in front of the game, resolved against `$PATH`.
+#[derive(Default)]
 pub struct WrapperPlan {
     pub wrappers: Vec<String>,
     /// Why a requested tool is missing (Heroic aborts the launch for these).
@@ -322,6 +323,11 @@ pub fn build_wrappers_in(
     sandbox: Option<&[String]>,
     frame_gen: Option<&str>,
 ) -> WrapperPlan {
+    // Xodus runs on the host. A wrapper found in the Flatpak runtime
+    // cannot be used there. Preserve any required sandbox prelude.
+    if s.xodus && heronite_platform::flatpak::active() {
+        return WrapperPlan { wrappers: sandbox.unwrap_or_default().to_vec(), ..Default::default() };
+    }
     let mut error = None;
     let mut notes = Vec::new();
     let mut mangohud: Vec<String> = Vec::new();

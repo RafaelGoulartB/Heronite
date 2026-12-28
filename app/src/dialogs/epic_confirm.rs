@@ -3,6 +3,7 @@ mod console;
 use std::rc::Rc;
 
 use gpui_kit::base::input::InputState;
+use gpui_kit::base::FocusTrapElement;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -11,7 +12,7 @@ use heronite_i18n::tr;
 use super::DialogEvent;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::ui::controls::{action_button, button, tab_button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{choose_path, new_input, paragraph, path_field};
 
@@ -75,6 +76,7 @@ pub struct EpicConfirmDialog {
     spec: Confirm,
     toggles: Vec<bool>,
     path_input: Option<Entity<InputState>>,
+    trap: FocusHandle,
     on_confirm: Rc<dyn Fn(Choice, &mut App)>,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
@@ -86,7 +88,15 @@ impl EpicConfirmDialog {
     pub fn new(spec: Confirm, on_confirm: impl Fn(Choice, &mut App) + 'static, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let toggles = spec.toggles.iter().map(|t| t.value).collect();
         let path_input = spec.path.as_ref().map(|(_, initial, _)| new_input(window, cx, initial, ""));
-        Self { spec, toggles, path_input, on_confirm: Rc::new(on_confirm), console_list: Default::default(), layer: Default::default() }
+        Self {
+            spec,
+            toggles,
+            path_input,
+            trap: cx.focus_handle(),
+            on_confirm: Rc::new(on_confirm),
+            console_list: Default::default(),
+            layer: Default::default(),
+        }
     }
 
     fn icon(&self) -> Icon {
@@ -108,9 +118,13 @@ impl EpicConfirmDialog {
 }
 
 impl Render for EpicConfirmDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if crate::console::active() {
             return self.render_console(cx);
+        }
+        // An extension prompt can temporarily replace this dialog.
+        if !self.trap.contains_focused(window, cx) {
+            window.focus(&self.trap, cx);
         }
         let id = self.spec.id.clone();
         let mut body = div().flex().flex_col().gap(px(14.));
@@ -143,10 +157,14 @@ impl Render for EpicConfirmDialog {
                     if t.disabled {
                         row.opacity(0.55).cursor_not_allowed()
                     } else {
-                        row.on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggles[i] = !this.toggles[i];
-                            cx.notify();
-                        }))
+                        row.role(Role::Switch)
+                            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                            .tab_index(0)
+                            .focus_visible(|s| s.bg(theme::accent_tint()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggles[i] = !this.toggles[i];
+                                cx.notify();
+                            }))
                     }
                     .into_any_element(),
                 );
@@ -181,11 +199,11 @@ impl Render for EpicConfirmDialog {
         match &self.spec.confirm {
             Some(label) => {
                 footer = footer.child(
-                    button(footer_id(&id, "cancel"), ButtonKind::Ghost, tr!("Cancel"))
+                    tab_button(button(footer_id(&id, "cancel"), ButtonKind::Ghost, tr!("Cancel")))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
                 );
                 if let Some((label, action)) = self.spec.secondary.clone() {
-                    footer = footer.child(button(footer_id(&id, "secondary"), ButtonKind::Glass, label).on_click(cx.listener(
+                    footer = footer.child(tab_button(button(footer_id(&id, "secondary"), ButtonKind::Glass, label)).on_click(cx.listener(
                         move |_, _, _, cx| {
                             action(cx);
                             cx.emit(DialogEvent::Close);
@@ -194,31 +212,28 @@ impl Render for EpicConfirmDialog {
                 }
                 let ready = self.spec.path.is_none() || self.path_input.as_ref().is_some_and(|i| !i.read(cx).value().trim().is_empty());
                 let kind = if self.spec.danger { ButtonKind::Danger } else { ButtonKind::Primary };
-                footer = footer.child(action_button(
-                    footer_id(&id, "confirm"),
-                    kind,
-                    label.clone(),
-                    ready,
-                    cx.listener(|this, _, _, cx| this.confirm(cx)),
-                ));
+                footer = footer.child(
+                    action_button(footer_id(&id, "confirm"), kind, label.clone(), ready, cx.listener(|this, _, _, cx| this.confirm(cx)))
+                        .when(ready, tab_button),
+                );
             }
             None => {
                 footer = footer.child(
-                    button(footer_id(&id, "done"), ButtonKind::Glass, tr!("Close"))
+                    tab_button(button(footer_id(&id, "done"), ButtonKind::Glass, tr!("Close")))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
                 );
             }
         }
         let entity = cx.entity().downgrade();
-        dialog(
+        let modal = dialog(
             DialogProps::new(id.clone(), self.icon(), self.spec.title.clone(), self.spec.width),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {
                 entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
             },
-        )
-        .into_any_element()
+        );
+        div().absolute().inset_0().child(modal).focus_trap("confirm-focus", &self.trap).into_any_element()
     }
 }
 

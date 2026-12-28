@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,7 @@ use crate::json_store;
 use crate::models::{Extra, LocalGameMeta, LocalMetaFile};
 use crate::paths::DataPaths;
 
-/// `launchKind` of the games Windows starts as packages.
+/// `launchKind` for Windows packages and Xbox PC games on Linux.
 pub const LAUNCH_KIND: &str = "xbox";
 
 /// `source` of their Collection entries and the start of their app names
@@ -21,6 +22,75 @@ pub const TITLE_ID_KEY: &str = "xboxTitleId";
 /// In a game's Collection metadata: its product id in the Store
 /// (`9NKX70BBCDRN`), when its files or the Xbox account name it.
 pub const STORE_ID_KEY: &str = "xboxStoreId";
+
+pub fn valid_product_id(id: &str) -> bool {
+    id.len() == 12 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// The PC product id in an app name. Other Xbox entries use a Windows package family.
+pub fn pc_id(app: &str) -> Option<&str> {
+    app.strip_prefix("xbox_pc_").filter(|id| valid_product_id(id))
+}
+
+/// Only the Linux store's own entries can request an install or launch by
+/// product ID. Windows packages and imported metadata may also carry one.
+pub fn product_id(meta: &LocalGameMeta) -> Option<&str> {
+    let id = meta.extra.get(STORE_ID_KEY)?.as_str()?;
+    (meta.runner == "sideload"
+        && meta.source == SOURCE
+        && meta.launch_kind == LAUNCH_KIND
+        && pc_id(&meta.app_name)?.eq_ignore_ascii_case(id)
+        && meta.store_game_id.as_deref()?.strip_prefix("pc_")?.eq_ignore_ascii_case(id))
+    .then_some(id)
+}
+
+/// The streaming client publishes the final container only after all files
+/// are written. The old one can still be present during an update.
+pub const PC_CONTAINER: &str = ".xodus-streaming.msixvc";
+pub const PC_PARTIAL: &str = ".xodus-streaming-tmp.msixvc";
+
+pub fn pc_game_files(dir: &Path) -> bool {
+    dir.join(PC_CONTAINER).symlink_metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+        && dir.join(PC_PARTIAL).symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The tag travels with the files when a removable drive is remounted.
+/// A folder name, an inode or a container alone cannot prove ownership.
+pub fn pc_marker(dir: &Path, tag: u64) -> PathBuf {
+    dir.join(format!(".heronite-xbox-{tag:016x}"))
+}
+
+/// Heronite owns the installation record. Both launch and maintenance
+/// validate its product ID and location before trusting a game folder.
+#[derive(Deserialize, Serialize)]
+pub struct PcRecord {
+    pub product_id: String,
+    pub dir: PathBuf,
+    pub reservation: u64,
+    pub installed_at: Option<String>,
+    /// Package-relative PC entry point, with Windows separators.
+    pub executable: Option<String>,
+}
+
+impl PcRecord {
+    pub fn read(file: &Path, id: &str, installed: bool) -> Result<Option<Self>> {
+        let Some(row) = json_store::read::<Option<Self>>(file)? else { return Ok(None) };
+        anyhow::ensure!(
+            valid_product_id(id)
+                && row.product_id.eq_ignore_ascii_case(id)
+                && row.installed_at.is_some() == installed
+                && row.dir.file_name().and_then(|s| s.to_str()) == Some(id.to_ascii_lowercase().as_str())
+                && crate::install_size::walkable(&row.dir, heronite_platform::dirs::home().as_deref()),
+            "Invalid Xbox installation"
+        );
+        Ok(Some(row))
+    }
+
+    pub fn owned(&self) -> bool {
+        self.dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+            && pc_marker(&self.dir, self.reservation).symlink_metadata().is_ok_and(|m| m.is_file())
+    }
+}
 
 /// In a game's Collection metadata: the minutes Xbox network counted for it
 /// (every device, Heronite's sessions included).

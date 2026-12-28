@@ -11,7 +11,7 @@ use super::vm::FocusVm;
 use super::{whole_cover, CollectionView};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::hidden_parts::{self, hidden};
+use crate::ui::hidden_parts::hidden;
 use crate::ui::{icon, round_button, tooltip};
 use heronite_i18n::tr;
 
@@ -83,13 +83,13 @@ impl CollectionView {
         };
         // Play or Install hidden (`action.play`, `action.install`): no button
         // and no arrow with the other ways; Stop stays.
-        let hide_play = hide_play || !vm.playing && hidden_parts::primary_hidden(vm.installed);
+        let hide_play = hide_play || self.primary_hidden(&vm.key);
         let (label, ic) = if vm.playing {
             (tr!("Stop"), Icon::Stop)
         } else if vm.installed {
             (tr!("Play"), Icon::PlayArrow)
         } else {
-            (tr!("Install"), Icon::Download)
+            self.acting_copy(&vm.key).as_deref().map(super::install_options::InstallAction::of).unwrap_or_default().button()
         };
         let key = vm.key.clone();
         // The way to start Play uses, when it is not the default.
@@ -175,11 +175,12 @@ impl CollectionView {
         use heronite_data::install_health::{InstallPresence, MissingReason};
 
         let game = self.acting_copy(key)?;
-        if !game.installed {
+        if !game.installed && game.xbox_transfer() != Some("offline") {
             return None;
         }
+        let xbox = game.is_xbox_pc();
         let is_store = super::epic::is_store_runner(&game.runner) && game.store_installed();
-        let downloads = is_store.then(|| crate::services::try_downloads(cx)).flatten();
+        let downloads = (is_store || xbox).then(|| crate::services::try_downloads(cx)).flatten();
         if let Some(svc) = downloads.as_ref().map(|s| s.read(cx)) {
             if svc.busy_of(&game.app_name).is_some() || svc.queued(&game.app_name).is_some() {
                 return None;
@@ -212,7 +213,7 @@ impl CollectionView {
                 };
                 (Icon::FaHardDrive, theme::accent().into(), tr!("Drive unavailable"), body, theme::accent_alpha(0.32).into())
             }
-            InstallPresence::Missing(MissingReason::FolderGone) if is_store && game.runner == "itch" => (
+            InstallPresence::Missing(MissingReason::FolderGone) if xbox || is_store && game.runner == "itch" => (
                 Icon::Warning,
                 theme::readable(theme::warning()),
                 tr!("Folder not found"),
@@ -277,18 +278,18 @@ impl CollectionView {
                     this.refresh_all(cx);
                 })));
             }
-            InstallPresence::Missing(MissingReason::FolderGone) if is_store => {
+            InstallPresence::Missing(MissingReason::FolderGone) if is_store || xbox => {
                 let k1 = target_key.clone();
                 let k2 = target_key.clone();
                 // butler keeps its installs where it put them: no locating an itch.io game.
-                if game.runner != "itch" {
+                if !xbox && game.runner != "itch" {
                     actions =
                         actions.child(pill("health-locate", tr!("Locate\u{2026}"), true).on_click(cx.listener(move |this, _, _, cx| {
                             this.epic.pending = Some(super::epic::Request::FolderMissing(k1.clone()));
                             cx.notify();
                         })));
                 }
-                actions = actions.child(pill("health-forget", tr!("Remove"), game.runner == "itch").on_click(cx.listener(
+                actions = actions.child(pill("health-forget", tr!("Remove"), xbox || game.runner == "itch").on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.epic.pending = Some(super::epic::Request::Forget(k2.clone()));
                         cx.notify();
@@ -564,7 +565,9 @@ impl CollectionView {
             if linux.steam_app_id.is_some() {
                 value = value.child(icon(Icon::OpenInNew, px(13.), theme::ink_a(0.4)));
             }
-            let row = fact_row(tr!("On Linux"), value);
+            // The Steam edition rated by ProtonDB can differ from the Xbox one.
+            let xbox = linux.tier.is_some() && self.lib.as_ref().and_then(|lib| lib.get(&vm.key)).is_some_and(|g| g.is_xbox_pc());
+            let row = fact_row(if xbox { "ProtonDB (Steam)" } else { tr!("On Linux") }, value);
             rows.push(match linux.steam_app_id.clone() {
                 // ProtonDB page of the game.
                 Some(id) => clickable(row, "focus-linux")

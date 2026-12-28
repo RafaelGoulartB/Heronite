@@ -17,6 +17,26 @@ pub struct Command {
 }
 
 impl Command {
+    /// The Flatpak's libraries and keyring are different from the host's.
+    /// Translate after adding the launcher's session mark.
+    pub(crate) fn on_host(self) -> Self {
+        use heronite_platform::flatpak;
+        if !flatpak::active() {
+            return self;
+        }
+        let mut host = std::process::Command::new(self.program);
+        host.args(self.args).envs(self.env);
+        if let Some(dir) = self.cwd {
+            host.current_dir(dir);
+        }
+        let host = flatpak::host_detached(host);
+        Command {
+            program: host.get_program().to_string_lossy().into_owned(),
+            args: host.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect(),
+            ..Default::default()
+        }
+    }
+
     /// Started by `runner` (from [`crate::nixos`]), when there is one.
     pub fn through(mut self, runner: Option<String>) -> Self {
         if let Some(runner) = runner {
@@ -264,6 +284,10 @@ pub struct SetupStep {
 }
 
 impl PrepSpec {
+    pub(crate) fn xodus(&self) -> bool {
+        self.wine.as_ref().is_some_and(|s| s.xodus)
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == PrepSpec::default()
     }

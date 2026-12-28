@@ -9,7 +9,7 @@ use super::hub;
 use super::window::{close_window_keep_alive, save_placement, show_window};
 use crate::system::settings::OnGameStart;
 
-/// What a quit would leave behind: the games the launcher is tracking (titles, sorted), whether post-game work (backups, cloud saves) is still running, and the game being installed from a script.
+/// Games the launcher tracks, post-game work, and installs that cannot resume.
 struct Pending {
     titles: Vec<String>,
     busy: bool,
@@ -22,6 +22,15 @@ impl Pending {
     }
 }
 
+fn running_install(cx: &App) -> Option<String> {
+    let script = crate::services::script_install::running_title(cx);
+    #[cfg(target_os = "linux")]
+    if crate::services::xbox_library_started(cx).is_some_and(|s| s.read(cx).building.is_some()) {
+        return Some(script.map_or_else(|| "Xodus".into(), |title| format!("{title}, Xodus")));
+    }
+    script
+}
+
 fn pending_work(cx: &App) -> Pending {
     let hub = hub(cx);
     let (running, runtime) = {
@@ -31,7 +40,7 @@ fn pending_work(cx: &App) -> Pending {
     let mut titles: Vec<String> =
         running.into_iter().map(|app| runtime.session_info(&app).map(|i| i.title).filter(|t| !t.is_empty()).unwrap_or(app)).collect();
     titles.sort();
-    Pending { titles, busy: crate::services::session::busy(), install: crate::services::script_install::running_title(cx) }
+    Pending { titles, busy: crate::services::session::busy(), install: running_install(cx) }
 }
 
 /// Opens the quit confirmation in the existing main window.
@@ -90,7 +99,7 @@ pub(super) fn quit_on_launch(cx: &mut App, app_name: String, pid: u32) {
             if s.running.keys().any(|app| !s.runtime.game_is_playing(app))
                 || window.is_some_and(|v| v.read(cx).launch_screen_waiting(&app_name))
                 || crate::services::session::busy()
-                || crate::services::script_install::running_title(cx).is_some()
+                || running_install(cx).is_some()
             {
                 return true;
             }
@@ -235,6 +244,10 @@ pub(super) fn graceful_quit(cx: &mut App) {
     let controller_paths = heronite_data::AppPaths::for_data(&hub.0.borrow().data_paths);
     // Stops the current encode at once; the next start resumes the queue.
     crate::services::compression::shutdown(cx);
+    #[cfg(target_os = "linux")]
+    if let Some(cancel) = crate::services::xbox_library_started(cx).and_then(|s| s.read(cx).building.clone()) {
+        cancel.request();
+    }
     // The replay recorder ends (it saves nothing).
     crate::services::replay::shutdown(cx);
     // A cloud upload stops; the next start sends what it had not.

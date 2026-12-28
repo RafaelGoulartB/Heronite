@@ -1,6 +1,8 @@
 mod console;
 mod dialogs;
 mod focus;
+#[cfg(target_os = "linux")]
+mod xbox;
 
 use std::sync::Arc;
 
@@ -59,8 +61,8 @@ pub enum Request {
     /// Play was pressed when the folder exists but the game's files are missing.
     FilesIncomplete(String),
     SignedOut(String),
-    /// The Epic Games page, where the user logs in.
-    OpenEpic,
+    /// Heronite's own store page, where the user signs in.
+    SignIn(Page),
 }
 
 /// The Epic items of a game's actions (context menu and palette).
@@ -124,14 +126,39 @@ fn queue_verb(kind: Option<ElementKind>, paused: bool) -> &'static str {
     }
 }
 
-/// The app name of a store game's key (`<runner>_<appName>`).
-fn app_of(key: &str) -> Option<&str> {
-    ["legendary_", "gog_", "nile_", "itch_"].iter().find_map(|prefix| key.strip_prefix(prefix))
-}
-
 /// Games of a store that installs through the download queue.
 pub(super) fn is_store_runner(runner: &str) -> bool {
     matches!(runner, "legendary" | "gog" | "nile" | "itch")
+}
+
+fn uses_queue(game: &CollectionGame) -> bool {
+    is_store_runner(&game.runner) || game.is_xbox_pc()
+}
+
+fn needs_xbox_sign_in(game: &CollectionGame, cx: &mut App) -> bool {
+    if !game.is_xbox_pc() {
+        return false;
+    }
+    let library = crate::services::xbox_library(cx);
+    let account = &library.read(cx).account;
+    account.signing_in || account.gamertag.is_none()
+}
+
+/// A partial Xbox install has a game directory but cannot be played yet.
+/// A joined Steam copy keeps its own actions while it is the active copy.
+pub(super) fn xbox_partial_dir(game: &CollectionGame) -> Option<&str> {
+    if !game.is_xbox_pc() || game.game.is_installed {
+        return None;
+    }
+    game.game.install.install_path.as_deref().filter(|path| std::path::Path::new(path).is_absolute())
+}
+
+/// Offline and missing installs can be forgotten without deleting any files.
+pub(super) fn xbox_unavailable(game: &CollectionGame, cx: &App) -> bool {
+    matches!(
+        crate::services::launch_blocker::game_presence(cx, game),
+        InstallPresence::StorageUnavailable { .. } | InstallPresence::Missing(MissingReason::FolderGone)
+    )
 }
 
 /// Top-right cover pill for an unhealthy or offline install.
@@ -313,9 +340,9 @@ impl CollectionView {
         self.epic_service(cx);
         let Some(req) = self.epic.pending.take() else { return };
         match req {
-            // The game's progress, and the Epic sign-in, are on Heronite's own pages.
+            // Progress and sign-in are on Heronite's own pages.
             Request::OpenDownloads => self.navigate_own(Page::Downloads, window, cx),
-            Request::OpenEpic => self.navigate_own(Page::Epic, window, cx),
+            Request::SignIn(page) => self.navigate_own(page, window, cx),
             Request::SignedOut(key) => self.epic_open_signed_out(&key, window, cx),
             Request::Install { key, import } => self.epic_open_install(&key, import, None, window, cx),
             Request::InstallFile { key, file } => self.epic_open_install(&key, false, Some(file), window, cx),
@@ -326,8 +353,8 @@ impl CollectionView {
             Request::UpdatePrompt(key) => self.epic_open_update_prompt(&key, window, cx),
             Request::Modify(key) => self.epic_open_modify(&key, cx),
             Request::Relocate(key) => self.epic_open_relocate(&key, false, window, cx),
-            // butler keeps its installs where it put them: an itch.io game can only be removed.
-            Request::FolderMissing(key) if self.epic_game(&key).is_some_and(|g| g.runner == "itch") => {
+            // Neither itch.io nor Xbox can relocate a missing game.
+            Request::FolderMissing(key) if self.epic_game(&key).is_some_and(|g| g.runner == "itch" || g.is_xbox_pc()) => {
                 self.epic_open_forget(&key, window, cx)
             }
             Request::FolderMissing(key) => self.epic_open_relocate(&key, true, window, cx),
@@ -355,6 +382,11 @@ impl CollectionView {
         self.lib.as_ref()?.get(key).cloned()
     }
 
+    fn queue_app(&self, key: &str) -> Option<&str> {
+        let game = self.lib.as_ref()?.get(key)?;
+        uses_queue(game).then_some(game.app_name.as_str())
+    }
+
     fn epic_game_info(game: &CollectionGame) -> Value {
         serde_json::to_value(&*game.game).unwrap_or(Value::Null)
     }
@@ -371,16 +403,18 @@ impl CollectionView {
 
     /// Play/Install button of a store game.
     pub(super) fn epic_primary(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> bool {
-        if !is_store_runner(&game.runner) {
+        if !uses_queue(game) {
             return false;
         }
         // Starts the service, which the blocker reads.
         self.epic_service(cx);
         self.epic.pending = Some(match launch_blocker(cx, game) {
             Some(b) if b.is_busy() => Request::OpenDownloads,
-            None if !game.installed => Request::Install { key: game.key.clone(), import: false },
             Some(Blocker::StorageUnavailable(_)) => Request::StorageUnavailable(game.key.clone()),
             Some(Blocker::FolderMissing) => Request::FolderMissing(game.key.clone()),
+            _ if game.xbox_transfer() == Some("cleanup") => Request::Uninstall(game.key.clone()),
+            _ if needs_xbox_sign_in(game, cx) => Request::SignIn(Page::Xbox),
+            None if !game.installed => Request::Install { key: game.key.clone(), import: false },
             Some(Blocker::FilesIncomplete) => Request::FilesIncomplete(game.key.clone()),
             // Before the update prompt: neither updating nor "Play anyway"
             // works without the sign-in.
@@ -394,7 +428,7 @@ impl CollectionView {
 
     pub(super) fn epic_card(&self, key: &str, cx: &App) -> Option<CardEpic> {
         // A store extension's game Heronite downloads shows its place in the queue too.
-        let store_app = app_of(key).or_else(|| key.strip_prefix("sideload_").filter(|app| app.starts_with("ext-")));
+        let store_app = self.queue_app(key).or_else(|| key.strip_prefix("sideload_").filter(|app| app.starts_with("ext-")));
         let svc = store_app.and(self.epic.service.as_ref()).map(|s| s.read(cx));
         if let (Some(app), Some(svc)) = (store_app, svc) {
             if let Some(b) = svc.busy_of(app) {
@@ -438,7 +472,19 @@ impl CollectionView {
     }
 
     fn epic_update(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(game) = self.epic_game(key) else { return };
+        let Some(game) = self.epic_game(key).filter(|g| uses_queue(g)) else { return };
+        cx.notify();
+        #[cfg(target_os = "linux")]
+        if game.is_xbox_pc() {
+            if xbox_unavailable(&game, cx) {
+                self.epic.pending = Some(Request::Forget(key.to_owned()));
+            } else if needs_xbox_sign_in(&game, cx) {
+                self.epic.pending = Some(Request::SignIn(Page::Xbox));
+            } else {
+                self.epic_service(cx).update(cx, |s, cx| s.queue_xbox(&game, None, cx));
+            }
+            return;
+        }
         let info = Self::epic_game_info(&game);
         let svc = self.epic_service(cx);
         svc.update(cx, |s, cx| s.queue_update(info, cx));

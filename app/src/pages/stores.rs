@@ -16,6 +16,7 @@ use crate::icons::Icon;
 use crate::services::clients::{Activity, ClientState};
 use crate::services::downloads::Store;
 use crate::services::steam_library::{SteamState, Summary};
+#[cfg(not(target_os = "linux"))]
 use crate::services::xbox_library::Found;
 
 /// The pages of the list, in its order (and of LB / RB).
@@ -104,6 +105,7 @@ fn steam_glance(state: SteamState, summary: &Summary) -> Glance {
 }
 
 /// Xbox: the games found among the packages.
+#[cfg(not(target_os = "linux"))]
 fn xbox_glance(found: Option<&Found>, syncing: bool) -> Glance {
     match found {
         None if syncing => glance(Dot::Busy, tr!("Checking")),
@@ -182,6 +184,13 @@ fn glance_of(page: Page, cx: &App) -> Glance {
         }),
         Page::Xbox => crate::services::xbox_library_started(cx).map_or_else(unknown, |s| {
             let s = s.read(cx);
+            #[cfg(target_os = "linux")]
+            if s.busy() {
+                glance(Dot::Busy, tr!("Checking"))
+            } else {
+                account_glance(s.account.gamertag.is_some(), false, s.in_collection, s.found.as_ref().map_or(0, |f| f.games.len()))
+            }
+            #[cfg(not(target_os = "linux"))]
             xbox_glance(s.found.as_ref(), s.syncing)
         }),
         Page::BattleNet => client(Client::BattleNet),

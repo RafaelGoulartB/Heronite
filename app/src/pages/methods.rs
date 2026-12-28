@@ -40,6 +40,7 @@ pub fn needs(text: impl Into<SharedString>) -> Fact {
     Fact { good: false, text: text.into() }
 }
 
+#[cfg(not(target_os = "linux"))]
 pub struct Method {
     pub eyebrow: &'static str,
     pub icon: Icon,
@@ -54,10 +55,12 @@ pub struct Method {
     pub footer: Vec<AnyElement>,
 }
 
+#[cfg(not(target_os = "linux"))]
 pub fn local_eyebrow() -> &'static str {
     tr!("Method 1 \u{b7} Local")
 }
 
+#[cfg(not(target_os = "linux"))]
 pub fn online_eyebrow() -> &'static str {
     tr!("Method 2 \u{b7} Online \u{b7} Optional")
 }
@@ -128,6 +131,7 @@ pub fn facts(facts: impl IntoIterator<Item = Fact>) -> Div {
 }
 
 /// A method's card.
+#[cfg(not(target_os = "linux"))]
 pub fn method_card(m: Method) -> Div {
     let header = div()
         .flex()
@@ -194,6 +198,7 @@ pub fn method_card(m: Method) -> Div {
 
 /// The two cards: side by side and as tall as each other when `wide`,
 /// stacked otherwise.
+#[cfg(not(target_os = "linux"))]
 pub fn methods(wide: bool, local: Div, online: Div) -> Div {
     let card = |d: Div| d.min_w_0().when(wide, |d| d.flex_basis(px(0.)).flex_grow(1.));
     div()
@@ -212,6 +217,7 @@ pub fn footnote(text: impl Into<SharedString>) -> Div {
 }
 
 /// The page: the card of its games, the methods' and what follows them.
+#[cfg(not(target_os = "linux"))]
 pub fn page(games: Div, cards: Div, rest: impl IntoIterator<Item = AnyElement>) -> Div {
     div().flex().flex_col().gap(px(20.)).w_full().child(games).child(cards).children(rest)
 }

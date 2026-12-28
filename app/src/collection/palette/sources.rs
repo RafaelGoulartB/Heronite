@@ -8,7 +8,9 @@ use heronite_i18n::{tr, trn};
 
 use super::matching::{fold, Haystack};
 use super::random::RandomScope;
+use crate::collection::epic::EpicAction;
 use crate::collection::game_actions::{GameAction, GameActionItem};
+use crate::collection::install_options::InstallAction;
 use crate::collection::view_filters::{category_label, Only};
 use crate::collection::vm::{GroupFold, GroupVm};
 use crate::icons::Icon;
@@ -161,6 +163,7 @@ pub(crate) struct GameCard {
 pub(crate) struct GameBits {
     pub key: String,
     pub installed: bool,
+    pub(super) install_action: InstallAction,
     pub has_folder: bool,
     /// Running now (its main action is Stop).
     pub playing: bool,
@@ -1046,10 +1049,21 @@ pub(super) fn game_verbs(title: &str, bits: &GameBits) -> Vec<Entry> {
     };
     if bits.playing {
         v.push(mk(GameAction::Primary, "primary", tr!("Stop {title}", title), tr!("Close the running game"), Icon::Stop));
-    } else if crate::ui::hidden_parts::primary_hidden(bits.installed) {
+    } else if bits.install_action == InstallAction::Offline {
+        v.push(mk(
+            GameAction::Epic(EpicAction::Forget),
+            "forget",
+            crate::ui::dialog::title_of(tr!("Remove from installed games"), title).to_string(),
+            tr!("Drive unavailable"),
+            Icon::DeleteOutline,
+        ));
+    } else if bits.install_action.hidden(bits.installed) {
         // Play or Install hidden (`action.play`, `action.install`).
     } else if bits.installed {
         v.push(mk(GameAction::Primary, "primary", tr!("Play {title}", title), tr!("Launch the game"), Icon::PlayArrow));
+    } else if bits.install_action != InstallAction::Install {
+        let (label, icon) = bits.install_action.button();
+        v.push(mk(GameAction::Primary, "primary", crate::ui::dialog::title_of(label, title).to_string(), "", icon));
     } else {
         v.push(mk(GameAction::Primary, "primary", tr!("Install {title}", title), tr!("Install the game"), Icon::Download));
     }
@@ -1274,6 +1288,11 @@ mod tests {
         let v = game_verbs("Control", &not);
         assert_eq!(v[0].title.as_ref(), "Install Control");
         assert!(!titles(&v).iter().any(|t| t.contains("settings") || t.contains("folder")));
+
+        let cleanup = GameBits { install_action: InstallAction::Cleanup, ..not.clone() };
+        assert_eq!(game_verbs("Control", &cleanup)[0].title.as_ref(), "Uninstall · Control");
+        let offline = GameBits { install_action: InstallAction::Offline, ..not };
+        assert_eq!(game_verbs("Control", &offline)[0].act, Act::Game("k".into(), GameAction::Epic(EpicAction::Forget)));
     }
 
     #[test]

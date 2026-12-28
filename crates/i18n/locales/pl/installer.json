@@ -1,5 +1,4 @@
 {
-  "A game is being installed": "Trwa instalacja gry",
   "A task needs a name": "Zadanie wymaga nazwy",
   "Add the game to the Collection": "Dodaj grę do kolekcji",
   "Another game is being installed": "Trwa instalacja innej gry",
@@ -35,6 +34,7 @@
   "Fix what went wrong (the output above says what), then try again from this step: the steps before it are not run again.": "Rozwiąż problem opisany w komunikatach powyżej, a następnie ponów próbę od tego kroku. Wcześniejsze kroki nie zostaną wykonane ponownie.",
   "Games that run with {runner} are not supported": "Gry używające {runner} nie są obsługiwane",
   "Hide the output": "Ukryj komunikaty",
+  "If you quit now, the installation of {title} will stop.": "Jeśli teraz zakończysz, instalacja {title} zostanie przerwana.",
   "Import {file} into the Windows registry": "Zaimportuj {file} do rejestru Windows",
   "Insert or mount the game disc, then select its folder.": "Włóż lub zamontuj płytę z grą, po czym wybierz jej folder.",
   "Install a game from a YAML install script": "Zainstaluj grę ze skryptu instalacyjnego YAML",
@@ -44,6 +44,7 @@
   "Install or extract {file}": "Zainstaluj lub rozpakuj {file}",
   "Install scripts run programs and commands on your computer. Only install scripts from sources you trust.": "Skrypty instalacyjne uruchamiają programy i polecenia na tym komputerze. Instaluj tylko skrypty z zaufanych źródeł.",
   "Install {components} with Winetricks": "Zainstaluj {components} za pomocą Winetricks",
+  "Installation in progress": "Instalacja w toku",
   "Installing {title}": "Instalowanie {title}",
   "It is not in {path}.": "Nie ma tego w {path}.",
   "Make {file} executable": "Nadaj plikowi {file} uprawnienie do wykonywania",
@@ -149,7 +150,6 @@
   "{step}: {error}": "{step}: {error}",
   "{title} is being installed": "Trwa instalacja {title}",
   "{title} is in your Collection": "Gra {title} jest w Twojej kolekcji",
-  "{title} is still being installed. If you quit now, the install stops and the game is not added.": "Trwa instalacja {title}. Jeśli teraz zamkniesz aplikację, instalacja zostanie przerwana, a gra nie zostanie dodana.",
   "{title} was installed": "Zainstalowano {title}",
   "{tool} is needed to extract this archive; install it with your package manager": "Do wypakowania archiwum potrzeba {tool}. Zainstaluj je za pomocą menedżera pakietów"
 }

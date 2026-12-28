@@ -173,7 +173,10 @@ impl Verb {
         match self {
             Verb::Play => g.installed && !g.playing,
             Verb::Stop => g.playing,
-            Verb::Install => !g.installed && !g.playing,
+            Verb::Install => {
+                use crate::collection::install_options::InstallAction;
+                !g.installed && !g.playing && matches!(g.install_action, InstallAction::Install | InstallAction::Retry)
+            }
             Verb::Settings => g.installed && !g.playing,
             Verb::Folder => g.has_folder,
             Verb::Favourite | Verb::Hide | Verb::Log | Verb::Actions => true,
@@ -462,8 +465,11 @@ mod tests {
         let e = corpus();
         let r = search(&e, "", Filter::All, &[]);
         assert_eq!(captions(&r), ["Recently played", "Go to"]);
-        assert_eq!(titles(&e, &r)[..4], ["Control", "Wine Quest", "Cyberpunk 2077", "Collection"]);
-        assert_eq!(r.groups[1].items.len(), 17);
+        let names = titles(&e, &r);
+        assert_eq!(names[..4], ["Control", "Wine Quest", "Cyberpunk 2077", "Collection"]);
+        let xbox = cfg!(target_arch = "x86_64");
+        assert_eq!(names.iter().any(|name| name == "Xbox"), xbox);
+        assert_eq!(r.groups[1].items.len(), 17 + usize::from(xbox));
     }
 
     #[test]

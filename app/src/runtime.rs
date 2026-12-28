@@ -15,6 +15,14 @@ use heronite_launch::{
     StopOptions, SystemProbe, SystemSpawner,
 };
 
+#[cfg(target_os = "linux")]
+pub(crate) fn xbox_wine(paths: &DataPaths, game: &CollectionGame) -> Vec<heronite_launch::settings::WineVersion> {
+    if !game.is_xbox_pc() {
+        return Vec::new();
+    }
+    heronite_wine::list_xodus_installations(paths).into_iter().map(Into::into).collect()
+}
+
 /// Cloud saves around a launch go through legendary or gogdl (the store crates depend on the launch crate, so the launcher gets this through a trait).
 struct StoreCloudSaves(DataPaths);
 
@@ -273,6 +281,10 @@ impl GameRuntime {
             }
         }
         let ctx = PlanContext::load(&self.paths);
+        #[cfg(target_os = "linux")]
+        {
+            opts.xbox_wine = xbox_wine(&self.paths, game);
+        }
         // A store client that starts one of its games installs the next ones in its games folder.
         if let Some(client) = client_of(game).filter(|_| !heronite_clients::native()) {
             heronite_clients::games_folder::apply(&self.paths, client, &heronite_launch::probe::Probe::home(&SystemProbe));
@@ -327,6 +339,13 @@ impl GameRuntime {
         let probe = SystemProbe;
         let mut info = (*game.game).clone();
         let mut settings = heronite_launch::settings::load_game_settings(&self.paths, &game.app_name, &ctx.global, &probe);
+        #[cfg(target_os = "linux")]
+        if game.is_xbox_pc() && action.kind == heronite_data::game_actions::ActionKind::Program {
+            use heronite_launch::native::{detect_executable_kind, ExecutableKind};
+            if detect_executable_kind(action.target.trim(), &probe) == ExecutableKind::Windows {
+                settings = heronite_launch::xbox::pc::resolve_settings(&settings, &xbox_wine(&self.paths, game), &probe)?;
+            }
+        }
         // A Steam game: its folder and, for Windows programs, Steam's prefix with the Proton build that last ran it.
         if let Some(app_id) = game.steam_launch_id.as_deref() {
             let locator = SteamLocator::detect(&ctx.global, &probe);

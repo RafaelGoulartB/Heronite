@@ -157,6 +157,9 @@ impl SettingsPanel {
     }
 
     pub(super) fn wine_version_field(&self, cx: &mut Context<Self>) -> Div {
+        if let Some(message) = self.xodus_notice() {
+            return help(message);
+        }
         let current = self.wine_version();
         let loading = self.wine_list.is_none();
         let list = self.wine_list.clone().unwrap_or_default();
@@ -258,8 +261,8 @@ impl SettingsPanel {
         if self.tool_busy.is_some() {
             return;
         }
-        let steam = self.steam_tool_settings();
-        if self.is_steam() && steam.is_none() {
+        let special = self.steam_tool_settings().or_else(|| self.xbox_tool_settings());
+        if (self.is_steam() || self.is_xbox_pc()) && special.is_none() {
             return;
         }
         // A program run in the prefix is offered again next time (prefix_programs.rs).
@@ -275,7 +278,7 @@ impl SettingsPanel {
         let (paths, home) = (self.paths.clone(), self.home.clone());
         let (tx, rx) = futures::channel::oneshot::channel();
         std::thread::spawn(move || {
-            let res = match steam {
+            let res = match special {
                 Some(settings) => run_settings_tool(&paths, &settings, &tool),
                 None => run_tool_blocking(&paths, &home, &app, &tool),
             };
@@ -324,12 +327,23 @@ fn outcome_text(tool: Tool, outcome: &dxvk::Outcome) -> String {
 }
 
 impl SettingsPanel {
+    /// Prefix tools must use the same Xodus fallback as Play, even before
+    /// the player has saved a version for this game.
+    pub(super) fn xbox_tool_settings(&self) -> Option<GameSettings> {
+        if !self.is_xbox_pc() || self.xodus_notice().is_some() {
+            return None;
+        }
+        let mut settings = GameSettings::from_map(&self.settings, &self.home).with_xodus(self.wine_version().into());
+        settings.sandbox.enabled = self.sandbox_local.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+        Some(settings)
+    }
+
     /// After the switch `key` was saved as `on`: installs (or removes) the tool
     /// in the prefix on a background thread, like Heroic's `toggleDXVK` & co.
     /// Nothing happens when Heroic would not do it either (Proton, GPTK...).
     /// When the install fails the switch goes back, as in Heroic.
     pub(super) fn apply_tool_toggle(&mut self, key: &'static str, tool: Tool, on: bool, cx: &mut Context<Self>) {
-        let settings = GameSettings::from_map(&self.settings, &self.home);
+        let settings = self.xbox_tool_settings().unwrap_or_else(|| GameSettings::from_map(&self.settings, &self.home));
         let Some(action) = dxvk::toggle_action(tool, &settings.wine_version, on) else { return };
         self.tool_toggle = Some(key);
         let name = tool.label();

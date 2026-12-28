@@ -1,5 +1,4 @@
 {
-  "A game is being installed": "Bir oyun yükleniyor",
   "A task needs a name": "Görev adı gerekli",
   "Add the game to the Collection": "Oyunu Koleksiyona ekle",
   "Another game is being installed": "Başka bir oyun yükleniyor",
@@ -35,6 +34,7 @@
   "Fix what went wrong (the output above says what), then try again from this step: the steps before it are not run again.": "Yukarıdaki çıktıda belirtilen sorunu giderip bu adımdan tekrar deneyin. Önceki adımlar yeniden çalıştırılmaz.",
   "Games that run with {runner} are not supported": "{runner} ile çalışan oyunlar desteklenmiyor",
   "Hide the output": "Çıktıyı gizle",
+  "If you quit now, the installation of {title} will stop.": "Şimdi çıkarsanız {title} kurulumu duracak.",
   "Import {file} into the Windows registry": "{file} dosyasını Windows kayıt defterine aktar",
   "Insert or mount the game disc, then select its folder.": "Oyun diskini takın veya bağlayın, ardından klasörünü seçin.",
   "Install a game from a YAML install script": "YAML kurulum betiğinden oyun yükle",
@@ -44,6 +44,7 @@
   "Install or extract {file}": "{file} dosyasını yükle veya arşivden çıkar",
   "Install scripts run programs and commands on your computer. Only install scripts from sources you trust.": "Kurulum betikleri bilgisayarınızda program ve komut çalıştırır. Yalnızca güvendiğiniz kaynaklardan betik yükleyin.",
   "Install {components} with Winetricks": "{components} bileşenlerini Winetricks ile kur",
+  "Installation in progress": "Kurulum sürüyor",
   "Installing {title}": "{title} yükleniyor",
   "It is not in {path}.": "{path} konumunda bulunamadı.",
   "Make {file} executable": "{file} dosyasını çalıştırılabilir yap",
@@ -149,7 +150,6 @@
   "{step}: {error}": "{step}: {error}",
   "{title} is being installed": "{title} yükleniyor",
   "{title} is in your Collection": "{title} Koleksiyon’unuzda",
-  "{title} is still being installed. If you quit now, the install stops and the game is not added.": "{title} hâlâ yükleniyor. Şimdi çıkarsanız kurulum durur ve oyun eklenmez.",
   "{title} was installed": "{title} kuruldu",
   "{tool} is needed to extract this archive; install it with your package manager": "Bu arşivi çıkarmak için {tool} gerekli; paket yöneticinizle yükleyin."
 }

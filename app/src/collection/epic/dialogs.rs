@@ -106,6 +106,13 @@ impl CollectionView {
     /// `file`: the file of an itch.io game to install.
     pub(super) fn epic_open_install(&mut self, key: &str, import: bool, file: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
+        #[cfg(target_os = "linux")]
+        if game.is_xbox() {
+            if !game.is_xbox_pc() {
+                return self.show_toast(tr!("This game has no install action."), true, cx);
+            }
+            return self.open_xbox_install(key, window, cx);
+        }
         let info = Self::epic_game_info(&game);
         let (data_paths, app) = (self.data_paths.clone(), self.app_paths.clone());
         if let Some(store) = Store::from_runner(&game.runner) {
@@ -130,7 +137,10 @@ impl CollectionView {
     }
 
     pub(super) fn epic_open_uninstall(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = self.epic_game(key) else { return };
+        let Some(game) = self.epic_game(key).filter(|g| super::uses_queue(g)) else { return };
+        if game.is_xbox_pc() {
+            return self.open_sideload_uninstall(key, window, cx);
+        }
         if heronite_itch::itch_app::has_links(&game.game) {
             self.itch_open_files(key, cx);
             return;
@@ -305,7 +315,7 @@ impl CollectionView {
 
     /// Forgets a missing install or unlinks a game managed by the itch app.
     pub(super) fn epic_open_forget(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = self.epic_game(key) else { return };
+        let Some(game) = self.epic_game(key).filter(|g| super::uses_queue(g)) else { return };
         if self.epic_busy_guard(cx, tr!("Changing the installed games is not possible while a game is being installed.")) {
             return;
         }
@@ -325,13 +335,18 @@ impl CollectionView {
         };
         spec.confirm = Some(if linked { tr!("Unlink") } else { tr!("Remove") }.into());
         spec.danger = true;
-        let (runner, app) = (game.runner.clone(), game.app_name.clone());
         let view = cx.new(|cx| {
             EpicConfirmDialog::new(
                 spec,
                 move |_, cx| {
                     let svc = crate::services::downloads(cx);
-                    svc.update(cx, |s, cx| s.forget_install(&runner, &app, cx));
+                    svc.update(cx, |s, cx| {
+                        #[cfg(target_os = "linux")]
+                        if game.is_xbox_pc() {
+                            return s.forget_xbox(&game, cx);
+                        }
+                        s.forget_install(&game.runner, &game.app_name, cx);
+                    });
                 },
                 window,
                 cx,
@@ -538,7 +553,7 @@ impl CollectionView {
                 spec,
                 move |_, cx| {
                     weak.update(cx, |this, cx| {
-                        this.epic.pending = Some(Request::OpenEpic);
+                        this.epic.pending = Some(Request::SignIn(crate::pages::Page::Epic));
                         cx.notify();
                     })
                     .ok();

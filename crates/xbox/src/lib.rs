@@ -2,6 +2,8 @@ pub mod collection;
 pub mod details;
 pub mod files;
 pub mod live;
+#[cfg(target_os = "linux")]
+pub mod pc;
 pub mod size;
 
 use std::collections::HashMap;
@@ -28,15 +30,17 @@ const NOT_GAMES: [&str; 8] = [
     "Microsoft.XboxSpeechToTextOverlay",
 ];
 
-/// A game installed as a package.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A Windows package or a PC game in the Linux store.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct XboxGame {
     pub family: String,
     /// The application Windows starts (`Game`, `App`).
     pub app_id: String,
     pub title: String,
-    /// The package's folder: where the game's programs run from.
+    /// The package's folder, empty for titles available to install.
     pub folder: PathBuf,
+    /// The action available for an interrupted Xbox PC transfer.
+    pub transfer: Option<&'static str>,
     /// The game's product id in the Store, when the package names it.
     pub store_id: Option<String>,
     /// The game's id on Xbox network (`79FC11E1`), when its files name it ([`files::title_id`]).
@@ -44,9 +48,15 @@ pub struct XboxGame {
     /// The package's full name (`Microsoft.624F8B84B80_3.0.0.0_x64__8wekyb3d8bbwe`):
     /// it changes with each update, so a size measured for it is redone then.
     pub package: String,
+    pub cover: Option<String>,
+    pub download_bytes: Option<u64>,
 }
 
 impl XboxGame {
+    pub fn installed(&self) -> bool {
+        self.transfer.is_none() && !self.folder.as_os_str().is_empty()
+    }
+
     /// What Windows starts: `<family>!<app id>`.
     pub fn aumid(&self) -> String {
         format!("{}!{}", self.family, self.app_id)
@@ -109,7 +119,16 @@ fn game(family: String, p: &Package, resolve: &dyn Fn(&str, &str) -> Option<Stri
         .or(manifest.title)
         .unwrap_or_else(|| p.name().rsplit('.').next().unwrap_or(p.name()).to_string());
     let title_id = config.title_id.or_else(|| files::services_title_id(&p.root));
-    Some(XboxGame { family, app_id, title, folder: p.root.clone(), store_id: config.store_id, title_id, package: p.full_name.clone() })
+    Some(XboxGame {
+        family,
+        app_id,
+        title,
+        folder: p.root.clone(),
+        store_id: config.store_id,
+        title_id,
+        package: p.full_name.clone(),
+        ..Default::default()
+    })
 }
 
 /// The application to start: the game's own program (`MicrosoftGame.config`),

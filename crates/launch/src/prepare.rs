@@ -168,6 +168,12 @@ impl Prep<'_> {
     /// in place.
     pub fn before_prefix(&self, app_name: &str, spec: &PrepSpec) -> Flow {
         self.recover_reshade(app_name);
+        #[cfg(target_os = "linux")]
+        if spec.xodus() {
+            if let Err(e) = crate::xbox::pc::prepare(self.paths) {
+                return Flow::Fail(Notice::warn(e.to_string(), tr!("Could not start Xodus.")));
+            }
+        }
         if let Some(saves) = &spec.cloud_saves {
             self.sync_saves(app_name, saves, "--skip-upload", "downloaded");
             if (self.cancel)() {

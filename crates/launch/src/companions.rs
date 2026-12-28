@@ -81,6 +81,8 @@ pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game:
     }
     // A game in a Wine prefix (Windows games, `.exe` emulators, Epic through Wine).
     let in_prefix = process.prep.wine.is_some();
+    // An Xbox game can fall back to another installed Xodus build.
+    let settings = process.prep.wine.as_ref().filter(|s| s.xodus).unwrap_or(settings);
     let mut joins_container = false;
     for c in &settings.companions {
         let command = match detect_executable_kind(&c.path, probe) {
@@ -88,7 +90,11 @@ pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game:
                 match alongside_command(ctx, probe, &game.app_name, &game.runner, settings, &c.path, in_prefix) {
                     Ok(cmd) => {
                         joins_container |= cmd.env.contains_key(UMU_NSENTER);
-                        cmd
+                        if settings.xodus {
+                            cmd.on_host()
+                        } else {
+                            cmd
+                        }
                     }
                     Err(e) => {
                         process.notes.push(format!("{} will not start alongside the game: {e}", c.path));

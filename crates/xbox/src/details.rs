@@ -262,6 +262,7 @@ mod tests {
             store_id: None,
             title_id: title_id.map(str::to_string),
             package: format!("{family}_1.0.0.0_x64__"),
+            ..Default::default()
         }
     }
 

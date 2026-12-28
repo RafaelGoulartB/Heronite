@@ -67,6 +67,9 @@ impl SettingsPanel {
     /// Where the game's Wine tools act: Steam's prefix for a Steam game, the
     /// game's own settings otherwise (`None`: not ready, e.g. Steam unread).
     fn winetricks_settings(&self) -> Option<Result<GameSettings, ()>> {
+        if self.is_xbox_pc() {
+            return self.xbox_tool_settings().map(Ok);
+        }
         if self.is_steam() {
             return self.steam_tool_settings().map(Ok);
         }

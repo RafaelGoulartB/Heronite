@@ -15,7 +15,7 @@ mod vdf;
 
 pub use checks::{CheckMode, CheckOutcome};
 pub use custom::{CustomSource, ProbeResult, ProbeVariant};
-pub use detect::{list_installations, list_installations_with, steam_libraries, DetectEnv};
+pub use detect::{list_installations, list_installations_with, list_xodus_installations, steam_libraries, DetectEnv};
 pub use manager::{Job, JobEvent, JobKind, JobPhase, WineManager};
 pub use repos::{Repository, Source};
 pub use types::{Progress, WineConfig, WineInstallation, WineVersionInfo};

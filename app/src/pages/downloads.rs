@@ -22,6 +22,7 @@ use heronite_images::ImageRef;
 use super::shelf::{Chains, GameArt};
 use super::{icon_action, side_nav, PageCtx, PageEvent};
 use crate::icons::Icon;
+use crate::services::downloads::can_delete;
 use crate::services::widgets::{fmt_mib, fmt_percent};
 use crate::services::{self, Downloads};
 use crate::ui::controls::{icon_button_sm, ButtonKind};
@@ -109,12 +110,6 @@ fn store_of(el: &DmElement) -> String {
         services::extensions::STORE_RUNNER => services::extensions::store_of(el).unwrap_or_default(),
         runner => store_name(runner).to_owned(),
     }
-}
-
-/// Whether stopping `el` can delete what it brought: an update or a DLC has no
-/// folder of its own, and a store that keeps nothing cleans up by itself.
-fn can_delete(el: &DmElement) -> bool {
-    el.partial_folder().is_some() && starts_over(el).is_none()
 }
 
 /// The store of a runner (a brand: not translated).
@@ -290,7 +285,7 @@ fn folder_of(el: &DmElement) -> Option<String> {
         return None;
     }
     match el.params.folder_name() {
-        Some(folder) if el.kind == ElementKind::Install && !el.params.is_dlc() => {
+        Some(folder) if el.kind == ElementKind::Install && el.params.runner != "sideload" && !el.params.is_dlc() => {
             Some(std::path::Path::new(base).join(folder).to_string_lossy().into_owned())
         }
         _ => Some(base.to_string()),

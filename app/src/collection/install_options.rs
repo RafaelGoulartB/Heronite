@@ -37,8 +37,51 @@ pub(super) fn store_install_label(game: &CollectionGame) -> Option<&'static str>
     }
 }
 
+/// The primary action of an uninstalled game. Cards and quick search
+/// keep this small value instead of retaining the whole game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum InstallAction {
+    #[default]
+    Install,
+    Retry,
+    Cleanup,
+    Offline,
+}
+
+impl InstallAction {
+    pub(super) fn of(game: &CollectionGame) -> Self {
+        match game.xbox_transfer() {
+            Some("cleanup") => Self::Cleanup,
+            Some("offline") => Self::Offline,
+            _ if super::epic::xbox_partial_dir(game).is_some() => Self::Retry,
+            _ => Self::Install,
+        }
+    }
+
+    pub(super) fn button(self) -> (&'static str, Icon) {
+        match self {
+            Self::Cleanup => (tr!("Uninstall"), Icon::DeleteForever),
+            Self::Offline => (tr!("Drive unavailable"), Icon::Warning),
+            Self::Retry => (tr!("Download again"), Icon::Download),
+            Self::Install => (tr!("Install"), Icon::Download),
+        }
+    }
+
+    pub(super) fn hidden(self, installed: bool) -> bool {
+        if !installed && self == Self::Cleanup {
+            crate::ui::hidden_parts::hidden(heronite_package::ui_parts::UiPart::Uninstall)
+        } else {
+            crate::ui::hidden_parts::primary_hidden(installed)
+        }
+    }
+}
+
 pub(super) fn can_install_manually(game: &CollectionGame) -> bool {
-    !game.installed && game.game.install.is_dlc != Some(true) && game.client().is_none() && !store_brings_its_rom(game)
+    !game.installed
+        && game.game.install.is_dlc != Some(true)
+        && game.client().is_none()
+        && !(cfg!(target_os = "linux") && game.is_xbox())
+        && !store_brings_its_rom(game)
 }
 
 /// A store extension's emulated game: its store puts the ROM in the folder, not a program picked by hand,

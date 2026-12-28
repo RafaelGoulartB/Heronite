@@ -462,6 +462,11 @@ pub fn button(id: impl Into<ElementId>, kind: ButtonKind, label: impl Into<Share
     button_base(id, kind, None, label.into(), false, true)
 }
 
+/// Add an enabled button to the tab order and show keyboard focus.
+pub fn tab_button(button: Stateful<Div>) -> Stateful<Div> {
+    button.role(Role::Button).tab_index(0).focus_visible(|s| s.border_1().border_color(theme::text_primary()))
+}
+
 /// Small pill button (30px).
 pub fn button_sm(id: impl Into<ElementId>, kind: ButtonKind, label: impl Into<SharedString>) -> Stateful<Div> {
     button_base(id, kind, None, label.into(), true, true)

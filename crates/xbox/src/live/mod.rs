@@ -146,6 +146,7 @@ mod tests {
             store_id: None,
             title_id: None,
             package: "Fable.SkywardLantern_1.0.0.0_x64__abc123".into(),
+            ..Default::default()
         };
         let never = "Fable.NeverPlayed_abc123".to_string();
         crate::collection::sync(&paths, std::slice::from_ref(&game)).unwrap();

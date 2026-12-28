@@ -235,7 +235,12 @@ fn compute(
     merged.extend(settings);
     let mut s = GameSettings::from_map(&merged, home);
     s.sandbox_override = sandbox_override;
-    let opts = LaunchOptions { client_own, ..Default::default() };
+    let opts = LaunchOptions {
+        client_own,
+        #[cfg(target_os = "linux")]
+        xbox_wine: crate::runtime::xbox_wine(paths, game),
+        ..Default::default()
+    };
     let plan = heronite_launch::build_plan_with_settings(&ctx, &SystemProbe, &game.game, game.meta.as_deref(), &s, &opts);
     describe(&plan, &s)
 }

@@ -257,7 +257,11 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     log.info("Game Output:");
     let mark = (cfg!(target_os = "linux") && !plan.sandboxed).then(|| reopened::session_mark(control.since_ticks));
     command.env.extend(mark.clone().map(|mark| (reopened::SESSION_VAR.to_string(), mark)));
-    let mut handle = match shared.spawner.spawn_logged(&command, Some(log.clone())) {
+    #[cfg(target_os = "linux")]
+    if plan.prep.xodus() {
+        command = command.on_host();
+    }
+    let mut handle = match shared.spawner.spawn_logged(&command, (!plan.prep.xodus()).then(|| log.clone())) {
         Ok(h) => match plan.sandboxed {
             true => Box::new(Sandboxed::new(h, shared.procs.clone())),
             false => h,

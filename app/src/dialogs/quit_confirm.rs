@@ -55,11 +55,11 @@ pub fn message(games: &[String], post_game: bool) -> String {
     text
 }
 
-/// [`message`], with the install from a script that quitting would stop.
+/// [`message`], with the installation that quitting would stop.
 pub fn full_message(games: &[String], post_game: bool, install: Option<&str>) -> String {
     let Some(title) = install else { return message(games, post_game) };
     if games.is_empty() && !post_game {
-        return tr!("{title} is still being installed. If you quit now, the install stops and the game is not added.", title);
+        return tr!("If you quit now, the installation of {title} will stop.", title);
     }
     let mut text = message(games, post_game);
     text.push(' ');
@@ -74,7 +74,7 @@ impl QuitConfirmDialog {
 
     fn title(&self) -> &'static str {
         if self.games.is_empty() && !self.post_game && self.install.is_some() {
-            tr!("A game is being installed")
+            tr!("Installation in progress")
         } else {
             tr!("A game is running")
         }
