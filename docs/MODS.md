@@ -2,15 +2,16 @@
 
 **Installed** shows logical mods alphabetically. A mod can combine a project's
 downloads or expose a Fluffy menu spanning several archives. Configure opens
-that mod's options. Changes to switches save immediately. Pausing the mod
+a centered dialog with that mod's options. Changes to switches save immediately. Pausing the mod
 preserves its choices. A package switch affects every menu using that archive.
 Disabling a package locks its options in place and preserves their selections
 and Fluffy menu order. Hover over a locked option to see which package to enable.
 
-Ctrl-click or Shift-click to select multiple mods. Enable and Disable appear
-on the right when you select several rows. Use the individual mod menu for
-removal. Removing a shared download also removes its contributions to other
-menus.
+In **Installed** and **Load Order**, Ctrl-click to select several rows or
+Shift-click to select a range. Enable, Disable and Delete appear on the
+right for multiple selections. Delete lists the packages for confirmation.
+Removing a package removes all of its layers, including unselected layers and
+options it supplies to other mods. Disable individual layers to keep their files.
 
 A **package** owns the installed files, the archive reference, update identity
 and installer settings. A **layer** is one game-root-relative file tree in
@@ -66,8 +67,9 @@ reserve numbers. Reordering or disabling a layer recalculates the names
 without changing the stored payload. PAK conflicts use shared asset IDs.
 The details show the competing archives when asset paths are unavailable.
 
-## Advanced Load Order
+## Load Order
 
+Load Order and Configure keep a fixed height and scroll as you expand rows.
 The list runs from lowest to highest priority. Later files win. Expand a mod
 to see its packages and individual layers. Redundant levels are skipped.
 Each group represents a contiguous run. In `AAA BBB C B`, dragging the first
@@ -80,7 +82,7 @@ shows visible and total layers when they differ. Dragging individual rows
 preserves the relative order of unselected slots. Ctrl-click and Shift-click
 select multiple rows.
 
-In Advanced Load Order, press **Ctrl+Z** to undo a move or **Ctrl+Y** to redo
+In Load Order, press **Ctrl+Z** to undo a move or **Ctrl+Y** to redo
 it. Heronite tracks the last 50 manual moves while the Mods panel is open.
 Each step restores the complete order, including hidden layers. Moving
 something after undo discards the remaining redo steps. Changing the visible
@@ -98,9 +100,11 @@ there between launches. Click a conflict badge to list the other layers under
 with the current mod. Overwrite has its own row. Click outside the mod to
 close its details.
 
-Choose **Show in Advanced Load Order** beside a layer name to reveal that
+Choose **Show in Load Order…** beside a layer name to reveal that
 layer and the current mod's layers that share those files. Other open
-dropdowns do not affect the highlight. Highlighting leaves layers unselected.
+dropdowns do not affect the highlight. In Load Order, **Show conflicts**
+highlights all layers sharing the listed files and keeps the file list open.
+Highlighting leaves layers unselected.
 Use the handles in the left column to change their priority.
 
 ## Provider boundary

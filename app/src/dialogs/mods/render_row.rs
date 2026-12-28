@@ -26,6 +26,7 @@ const FILE_THUMB_SIZE: f32 = 26.;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ModRowKind {
     Standalone,
+    Configure,
     Download,
     ManagedDownload,
 }
@@ -93,6 +94,9 @@ impl ModsPanel {
 
     fn configure_button(&self, id: String, cx: &mut Context<Self>) -> Stateful<Div> {
         button_sm(format!("mods-configure-{id}"), ButtonKind::Ghost, tr!("Configure")).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.close_conflicts();
+            this.rename = None;
             this.configuring = Some(id.clone());
             this.menu = None;
             this.confirm = None;
@@ -149,18 +153,19 @@ impl ModsPanel {
         let id = m.id.clone();
         let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&m.id).or_else(|| c.per_mod.get(&m.id))).filter(|_| m.enabled);
         let conflict_row = ConflictRow::Mod(id.clone());
-        let expanded = self.expanded.as_ref() == Some(&conflict_row);
-        let download = kind != ModRowKind::Standalone;
+        let foreground = self.configuring.is_none() || kind != ModRowKind::Standalone;
+        let expanded = foreground && self.expanded.as_ref() == Some(&conflict_row);
+        let download = matches!(kind, ModRowKind::Download | ModRowKind::ManagedDownload);
         let paused = collection.is_some_and(|group| v.g.list.paused_groups.contains(group));
         let zip = heronite_mods::providers::Zip::configurable(m);
         let configurable = !download && (m.components.is_some() || zip);
-        let configuring = configurable && self.configuring.as_deref() == Some(id.as_str());
+        let configuring = kind == ModRowKind::Configure;
         let name: SharedString = if download { m.download_name().to_string() } else { m.name.clone() }.into();
         let has_selected_parts = m.components.as_ref().is_none_or(|parts| parts.iter().any(|part| part.enabled && !part.dummy));
         let enabled = m.enabled && (download || has_selected_parts);
 
         let mut row = self.row_frame(&id);
-        if !paused && self.confirm == Some(Confirm::Remove(id.clone())) {
+        if foreground && !paused && self.confirm == Some(Confirm::Remove(id.clone())) {
             let rid = id.clone();
             let confirm = button_sm(format!("mods-rm-yes-{id}"), ButtonKind::Danger, tr!("Remove"))
                 .on_click(cx.listener(move |this, _, _, cx| this.remove_mod(&rid, cx)));
@@ -189,7 +194,7 @@ impl ModsPanel {
         let thumb = self.thumb(m, if download { FILE_THUMB_SIZE } else { MOD_THUMB_SIZE }, cx);
 
         let title: AnyElement = match &self.rename {
-            Some(r) if r.id == id && !paused => div()
+            Some(r) if foreground && r.id == id && !paused => div()
                 .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                     if ev.keystroke.key == "escape" {
                         this.rename = None;

@@ -18,6 +18,7 @@ impl ModsPanel {
         &mut self,
         v: &View,
         group: InstalledGroup<'_>,
+        configuring: bool,
         needed: &HashMap<String, Vec<String>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -38,7 +39,8 @@ impl ModsPanel {
             InstalledGroup::Fluffy { options, downloads } => (options.rows[0].entry, downloads, ModRowKind::ManagedDownload, Some(options)),
         };
         let mut row = self.row_frame(&id);
-        if self.confirm == Some(Confirm::RemoveGroup(id.clone())) {
+        let foreground = self.configuring.is_none() || configuring;
+        if foreground && self.confirm == Some(Confirm::RemoveGroup(id.clone())) {
             let ids: Vec<_> = members.iter().map(|(_, entry)| entry.id.clone()).collect();
             let shared = heronite_mods::catalog::installed_mods(&v.g.list)
                 .into_iter()
@@ -69,10 +71,9 @@ impl ModsPanel {
                 },
             ))
         };
-        let configuring = self.configuring.as_deref() == Some(id.as_str());
         let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&id)).filter(|c| !paused && c.has_conflicts());
         let conflict_row = ConflictRow::Mod(id.clone());
-        let expanded = self.expanded.as_ref() == Some(&conflict_row);
+        let expanded = foreground && self.expanded.as_ref() == Some(&conflict_row);
         let thumb = self.thumb(first, MOD_THUMB_SIZE, cx);
         let mut meta = row_meta(false).child(metadata_badge(
             format!("mods-source-{id}"),

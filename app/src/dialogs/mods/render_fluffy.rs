@@ -21,7 +21,7 @@ const OPTION_HEIGHT: f32 = 34.;
 const OPTION_GAP: f32 = 3.;
 const OPTIONS_MAX_HEIGHT: f32 = 320.;
 const OPTIONS_MAX_WIDTH: f32 = 360.;
-const BROWSER_INSET: f32 = 70.;
+const BROWSER_INSET: f32 = 2. * crate::ui::dialog::PAD + 12.;
 const INLINE_PREVIEW_MIN_WIDTH: f32 = 466.;
 const PREVIEW_GAP: f32 = 10.;
 
@@ -134,11 +134,8 @@ impl ModsPanel {
             .and_then(|(id, key)| rows.iter().position(|option| option.row.entry.id == *id && option.row.part.key == *key))
             .or(first_screenshot);
         let preview_option = first_screenshot.and(focus).and_then(|i| rows.get(i));
-        // The drawer and installed-mod card add padding around this browser.
-        let width = (self.content_width - BROWSER_INSET).max(120.);
-        // Reserve the sidebar at the breakpoint so it cannot squeeze the preview
-        // back above the options when the drawer switches to two columns.
-        let side_by_side = preview_option.is_some() && self.column_content_width - BROWSER_INSET >= INLINE_PREVIEW_MIN_WIDTH;
+        let width = (self.config_width - BROWSER_INSET).max(120.);
+        let side_by_side = preview_option.is_some() && width >= INLINE_PREVIEW_MIN_WIDTH;
         let split_width = width - PREVIEW_GAP;
         let options_width = (split_width * 0.57).min(OPTIONS_MAX_WIDTH);
         let preview_width = if side_by_side { split_width - options_width } else { width };
@@ -158,7 +155,7 @@ impl ModsPanel {
             .track_scroll(&scroll)
             .gap(px(OPTION_GAP))
             .when(overflowing, |d| d.pr(px(10.)))
-            // Let the drawer scroll once the option list reaches an edge.
+            // Let the dialog scroll once the option list reaches an edge.
             .on_scroll_wheel(move |event, window, cx| {
                 let old = wheel_scroll.offset();
                 let delta = event.delta.pixel_delta(window.line_height()).y;

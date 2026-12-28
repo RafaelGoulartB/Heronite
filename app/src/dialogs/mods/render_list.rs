@@ -11,9 +11,10 @@ use super::{format, Confirm, ModsPanel, Tab, View};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, button_sm, caption, card_box, icon_button_sm, ButtonKind};
-use crate::ui::fields;
+use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::heading::empty_state;
 use crate::ui::icon;
+use crate::ui::{fields, scroll_of};
 
 impl ModsPanel {
     pub(super) fn render_installed(&mut self, v: &View, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -28,36 +29,13 @@ impl ModsPanel {
         }
         let mut rows = installed_mods(&v.g.list);
         rows.sort_by_cached_key(|m| m.name().to_lowercase());
-        if let Some(id) = &self.configuring {
-            if let Some(i) = rows.iter().position(|m| if m.is_standalone(&v.g.list) { &m.members()[0].1.id == id } else { &m.id() == id }) {
-                let row = rows.remove(i);
-                return col
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .child(button_sm("mod-config-back", ButtonKind::Glass, tr!("Back")).on_click(cx.listener(|this, _, _, cx| {
-                                this.configuring = None;
-                                this.menu = None;
-                                this.confirm = None;
-                                cx.notify();
-                            })))
-                            .child(caption(tr!("Configure"))),
-                    )
-                    .child(self.mod_list(v, vec![row], scroll, cx));
-            }
-            self.configuring = None;
-        }
         let selected: Vec<_> = rows.iter().filter(|m| self.reorder.selected(OrderList::Basic, &m.id())).collect();
         let mut header = div().flex().flex_wrap().items_center().gap(px(8.)).justify_between().child(
-            button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Advanced Load Order…")).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.menu = None;
-                    this.open_order(Default::default(), cx);
-                    cx.notify();
-                },
-            )),
+            button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Load Order…")).on_click(cx.listener(|this, _, _, cx| {
+                this.menu = None;
+                this.open_order(Default::default(), cx);
+                cx.notify();
+            })),
         );
         if selected.len() > 1 {
             let ids: Vec<_> = selected.iter().map(|m| m.id()).collect();
@@ -70,14 +48,10 @@ impl ModsPanel {
                     },
                 )));
             }
-            header = header.child(bar);
+            let packages = selected.iter().flat_map(|m| m.members()).map(|(_, p)| p.id.clone()).collect();
+            header = header.child(bar.child(self.delete_button(packages, cx)));
         } else {
-            header = header.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(theme::text_dim())
-                    .child(tr!("Ctrl-click to select several rows. Shift-click to select a range.")),
-            );
+            header = header.child(super::render_selection::selection_hint());
         }
         col.child(header)
             .child(self.mod_list(v, rows, scroll, cx))
@@ -150,11 +124,57 @@ impl ModsPanel {
                     let by = needed.get(&m.id).map(Vec::as_slice).unwrap_or(&[]);
                     self.mod_row(v, m, by, ModRowKind::Standalone, None, cx)
                 }
-                _ => self.group_row(v, group, &needed, cx).into_any_element(),
+                _ => self.group_row(v, group, false, &needed, cx).into_any_element(),
             };
-            card = if self.configuring.is_some() { card.child(item) } else { card.child(self.order_row(&view, i, i, item, cx)) };
+            card = card.child(self.order_row(&view, i, i, item, cx));
         }
         card
+    }
+
+    pub(super) fn configure_dialog(&mut self, v: &View, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let id = self.configuring.as_ref()?;
+        let group = installed_mods(&v.g.list).into_iter().find(|group| {
+            if group.is_standalone(&v.g.list) {
+                &group.members()[0].1.id == id
+            } else {
+                &group.id() == id
+            }
+        });
+        let Some(group) = group else {
+            self.configuring = None;
+            return None;
+        };
+        let scroll = scroll_of(format!("mods-config:{}:{id}", self.key), cx);
+        let needed = super::render_row::needed_by(&v.g);
+        let body = match &group {
+            InstalledGroup::Downloads(files) if group.is_standalone(&v.g.list) => {
+                let m = files[0].1;
+                let by = needed.get(&m.id).map(Vec::as_slice).unwrap_or(&[]);
+                self.mod_row(v, m, by, ModRowKind::Configure, None, cx)
+            }
+            _ => self.group_row(v, group, true, &needed, cx).into_any_element(),
+        };
+        let entity = cx.entity().downgrade();
+        Some(dialog_scrolled(
+            DialogProps::new("mods-configure", Icon::Settings, tr!("Configure"), self.config_width)
+                .height(super::MOD_DIALOG_HEIGHT)
+                .priority(35),
+            &scroll,
+            body,
+            None,
+            move |_, cx| {
+                entity
+                    .update(cx, |this, cx| {
+                        this.configuring = None;
+                        this.menu = None;
+                        this.confirm = None;
+                        this.rename = None;
+                        this.close_conflicts();
+                        cx.notify();
+                    })
+                    .ok();
+            },
+        ))
     }
 
     fn empty_state(&mut self, v: &View, cx: &mut Context<Self>) -> Div {

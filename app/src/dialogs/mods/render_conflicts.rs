@@ -188,8 +188,14 @@ impl ModsPanel {
                 let key = peer.key.clone();
                 let expanded = self.conflict_peers.contains(&key);
                 let id = format!("conflict-{direction:?}-{i}");
-                let highlight = peer.highlights(report, &focus);
-                let button = button_sm(format!("{id}-order"), ButtonKind::Glass, tr!("Show in Advanced Load Order"))
+                let in_order = matches!(row, ConflictRow::Layer(_));
+                let label = if in_order { tr!("Show conflicts") } else { tr!("Show in Load Order…") };
+                let highlight = if in_order {
+                    peer.files.iter().flat_map(|&i| report.files[i].layers.iter().cloned()).collect()
+                } else {
+                    peer.highlights(report, &focus)
+                };
+                let button = button_sm(format!("{id}-order"), ButtonKind::Glass, label)
                     .flex_none()
                     .max_w(relative(0.52))
                     .h_auto()
@@ -199,7 +205,13 @@ impl ModsPanel {
                     .text_center()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.open_order(highlight.clone(), cx);
+                        if in_order {
+                            this.reorder.highlighted = highlight.clone();
+                            this.reorder.reveal_highlights = true;
+                            cx.notify();
+                        } else {
+                            this.open_order(highlight.clone(), cx);
+                        }
                     }));
                 let header = div()
                     .id(id.clone())

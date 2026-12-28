@@ -129,7 +129,7 @@ impl ModsPanel {
                 _ => return,
             };
             let Some(panel) = weak.upgrade() else { return };
-            if !panel.read(cx).advanced_order {
+            if !panel.read(cx).advanced_order || panel.read(cx).confirm.is_some() {
                 return;
             }
             cx.stop_propagation();
@@ -143,6 +143,7 @@ impl ModsPanel {
 
     pub(super) fn open_order(&mut self, highlighted: HashSet<LayerId>, cx: &mut Context<Self>) {
         self.menu = None;
+        self.confirm = None;
         self.close_conflicts();
         self.reorder.clear_selection(OrderList::Advanced);
         self.reorder.reveal_highlights = !highlighted.is_empty();
@@ -178,6 +179,8 @@ impl ModsPanel {
             .collect();
         let tree = order::hierarchy(&v.g.list, &layers);
         let reveal = std::mem::take(&mut self.reorder.reveal_highlights);
+        // In-place highlights keep the open file list and its scroll position.
+        let scroll_to_highlight = reveal && self.expanded.is_none();
         if reveal {
             for run in tree.iter().flat_map(|run| std::iter::once(run).chain(&run.children)) {
                 if !run.children.is_empty() && ids[run.range.clone()].iter().any(|id| self.reorder.highlighted.contains(id)) {
@@ -233,7 +236,7 @@ impl ModsPanel {
         let selected: Vec<_> = shown.iter().filter(|(run, _)| self.reorder.selected(OrderList::Advanced, &run_key(run, &layers))).collect();
         if selected.len() > 1 {
             let ids = std::rc::Rc::new(selected.iter().flat_map(|(run, _)| ids[run.range.clone()].iter().cloned()).collect::<HashSet<_>>());
-            let mut actions = div().flex().flex_1().justify_end().gap(px(5.));
+            let mut actions = div().flex().flex_1().flex_wrap().justify_end().gap(px(5.));
             for (on, label) in [(true, tr!("Enable")), (false, tr!("Disable"))] {
                 let ids = ids.clone();
                 actions = actions.child(button_sm(format!("mods-layers-{on}"), ButtonKind::Glass, label).on_click(cx.listener(
@@ -244,7 +247,10 @@ impl ModsPanel {
                     },
                 )));
             }
-            tools = tools.child(actions);
+            let packages = ids.iter().map(|id| id.mod_id.clone()).collect();
+            tools = tools.child(actions.child(self.delete_button(packages, cx)));
+        } else {
+            tools = tools.child(div().flex().flex_1().min_w(px(195.)).justify_end().child(super::render_selection::selection_hint()));
         }
         body = body.child(tools);
         if shown.is_empty() {
@@ -262,7 +268,7 @@ impl ModsPanel {
                     .collect(),
                 scroll.clone(),
             );
-            if reveal {
+            if scroll_to_highlight {
                 if let Some(index) =
                     shown.iter().position(|(run, _)| run.level == Level::Layer && self.reorder.highlighted.contains(&ids[run.range.start]))
                 {
@@ -320,8 +326,9 @@ impl ModsPanel {
         let width = (f32::from(crate::ui::content_size(window).width) - 24.).clamp(310., 800.);
         let entity = cx.entity().downgrade();
         Some(dialog_scrolled(
-            DialogProps::new("mods-advanced-order", Icon::DragIndicator, tr!("Advanced Load Order"), width)
+            DialogProps::new("mods-advanced-order", Icon::DragIndicator, tr!("Load Order"), width)
                 .lead(tr!("Specify the order individual mod components load"))
+                .height(super::MOD_DIALOG_HEIGHT)
                 .priority(50),
             &scroll,
             body.into_any_element(),

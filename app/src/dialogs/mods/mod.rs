@@ -16,6 +16,7 @@ mod render_notes;
 mod render_order;
 mod render_plugins;
 mod render_row;
+mod render_selection;
 mod render_support;
 mod reorder;
 
@@ -38,6 +39,10 @@ use crate::services::mods::{self, GameMods, HandlerState, Job, ModsService};
 use crate::theme;
 use crate::ui::controls::{icon_tabs, toggle};
 use crate::ui::dialog::drawer_bar;
+
+// The dialog caps its height at 95% of the window. Keep the body steady
+// while option lists, groups and conflict details expand inside the scrollbar.
+const MOD_DIALOG_HEIGHT: f32 = 620.;
 
 pub fn supported_for(game: &CollectionGame) -> bool {
     mods::available() && game.launch_kind.as_deref() != Some("emulator") && !crate::console::active()
@@ -115,6 +120,7 @@ impl View {
 pub(super) enum Confirm {
     Remove(String),
     RemoveGroup(String),
+    DeletePackages(std::collections::BTreeSet<String>),
     ClearOverwrite,
     ForgetGame,
 }
@@ -154,8 +160,7 @@ pub struct ModsPanel {
     fluffy_focus: Option<(String, String)>,
     fluffy_screenshot: Option<render_fluffy::Screenshot>,
     advanced_order: bool,
-    content_width: f32,
-    column_content_width: f32,
+    config_width: f32,
     checking: HashSet<String>,
     debug_tip: Option<render_support::Tip>,
     naming_overwrite: Option<Entity<InputState>>,
@@ -217,8 +222,7 @@ impl ModsPanel {
             fluffy_focus: None,
             fluffy_screenshot: None,
             advanced_order: false,
-            content_width: 0.,
-            column_content_width: 0.,
+            config_width: 0.,
             checking: HashSet::new(),
             debug_tip: None,
             naming_overwrite: None,
@@ -248,6 +252,11 @@ impl ModsPanel {
     pub fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.reorder.cancel() {
             cx.stop_active_drag(window);
+            cx.notify();
+            return true;
+        }
+        if matches!(self.confirm, Some(Confirm::DeletePackages(_))) {
+            self.confirm = None;
             cx.notify();
             return true;
         }
@@ -306,6 +315,7 @@ impl ModsPanel {
     pub(in crate::dialogs) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.reorder.cancel();
         self.close_conflicts();
+        self.configuring = None;
         self.tab = tab;
         self.menu = None;
         self.confirm = None;
@@ -352,16 +362,8 @@ impl ModsPanel {
             .child(switch)
     }
 
-    pub(in crate::dialogs) fn render_parts(
-        &mut self,
-        content_width: f32,
-        column_content_width: f32,
-        drawer_scroll: ScrollHandle,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Parts {
-        self.content_width = content_width;
-        self.column_content_width = column_content_width;
+    pub(in crate::dialogs) fn render_parts(&mut self, drawer_scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Parts {
+        self.config_width = (f32::from(crate::ui::content_size(window).width) * 0.96).min(920.);
         self.images.update(cx, |im, _| im.frame(window));
         let view = self.snapshot(cx);
         let tab_items: Vec<(Tab, &'static str, Icon)> =
@@ -408,11 +410,22 @@ impl ModsPanel {
             let header = div().flex().flex_col().child(div().px(px(20.)).pt(px(10.)).child(status)).child(drawer_bar(tab_bar));
             (Some(header.into_any_element()), body.into_any_element(), footer)
         };
-        let overlay = self
-            .placement_dialog(window, cx)
+        let overlay = view
+            .as_ref()
+            .and_then(|v| self.delete_dialog(v, cx))
+            .or_else(|| self.placement_dialog(window, cx))
             .or_else(|| self.fluffy_screenshot_dialog(window, cx))
             .or_else(|| view.as_ref().and_then(|v| self.advanced_order_dialog(v, window, cx)))
-            .or_else(|| view.as_ref().and_then(|v| self.render_row_menu(v, cx)));
+            .or_else(|| {
+                view.as_ref().and_then(|v| {
+                    let config = self.configure_dialog(v, cx);
+                    let menu = self.render_row_menu(v, cx);
+                    match (config, menu) {
+                        (Some(config), Some(menu)) => Some(div().absolute().inset_0().child(config).child(menu).into_any_element()),
+                        (config, menu) => config.or(menu),
+                    }
+                })
+            });
         Parts { header, body, footer, overlay }
     }
 
