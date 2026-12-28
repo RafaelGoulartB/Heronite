@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use crate::butler::{Butler, Daemon};
 use crate::db::{self, Cave};
-use crate::library;
+use crate::{itch_app, library};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
@@ -41,7 +41,7 @@ pub struct GameFile {
 /// An installed file of a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledFile {
-    /// Its install (butler's cave id).
+    /// Its install (butler's cave id or a link to an itch app folder).
     pub cave: String,
     pub name: String,
     /// Bytes.
@@ -182,9 +182,7 @@ pub(crate) fn fetch(paths: &DataPaths, daemon: &mut Daemon, game_id: i64, profil
         Some(Value::Null) => &[],
         _ => anyhow::bail!("Butler returned an invalid upload list"),
     };
-    let installed: BTreeSet<i64> = caves_of(paths, game_id)?.into_iter().map(|cave| cave.upload_id).collect();
-    let available: Vec<_> = uploads.iter().filter(|upload| id_of(upload).is_some_and(|id| !installed.contains(&id))).collect();
-    Ok(json!({ "game": game, "uploads": [], "incompatibleUploads": available }))
+    Ok(json!({ "game": game, "uploads": [], "incompatibleUploads": uploads }))
 }
 
 fn missing_game_view(err: &anyhow::Error) -> bool {
@@ -204,15 +202,25 @@ fn scoped_upload_fallback_requires_a_game_view_permission_error() {
 /// The files that can still be installed, the best one for this PC first (network).
 pub fn available(paths: &DataPaths, app_name: &str) -> Result<Vec<GameFile>> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
+    let installed = playable(paths, game_id)?;
     let butler = Butler::locate_or_install(paths)?;
     let (mut daemon, account) = library::signed_in(paths, &butler)?;
-    Ok(game_files(&candidates(&fetch(paths, &mut daemon, game_id, account.profile_id)?, cfg!(windows))))
+    let found = fetch(paths, &mut daemon, game_id, account.profile_id)?;
+    Ok(game_files(&remaining(&found, &installed)))
+}
+
+/// Butler only knows about the uploads it installed itself. Filter both
+/// lists here, for the file picker, the install dialog and the queue.
+pub(crate) fn remaining(found: &Value, installed: &[Cave]) -> Vec<Value> {
+    let mut uploads = candidates(found, cfg!(windows));
+    uploads.retain(|u| id_of(u).is_some_and(|id| !installed.iter().any(|c| c.upload_id == id)));
+    uploads
 }
 
 /// The installed files, the one Play starts first. Reads the database, runs nothing.
 pub fn installed(paths: &DataPaths, app_name: &str) -> Result<Vec<InstalledFile>> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
-    let caves = caves_of(paths, game_id)?;
+    let caves = playable(paths, game_id)?;
     Ok(caves
         .into_iter()
         .enumerate()
@@ -269,17 +277,24 @@ pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
     caves
 }
 
-/// The installs of a game, the one Play starts first.
+/// Only installs Heronite manages through butler.
 pub(crate) fn caves_of(paths: &DataPaths, game_id: i64) -> Result<Vec<Cave>> {
-    let Some(conn) = db::open(paths)? else { return Ok(Vec::new()) };
-    let caves = db::caves(&conn)?.into_iter().filter(|c| c.game_id == game_id).collect();
+    Ok(db::all_caves(paths)?.into_iter().filter(|c| c.game_id == game_id).collect())
+}
+
+/// Includes files the itch app manages, in the same order as the Collection.
+pub(crate) fn playable(paths: &DataPaths, game_id: i64) -> Result<Vec<Cave>> {
+    let mut caves = db::all_caves(paths)?;
+    let linked = itch_app::installs(paths, &caves)?;
+    caves.retain(|c| c.game_id == game_id);
+    caves.extend(linked.filter(|(game, _)| game.id == game_id).map(|(_, cave)| cave));
     Ok(main_first(caves, &Picks::read(paths)))
 }
 
 /// Play starts the install `cave` of the game from now on.
 pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
-    anyhow::ensure!(caves_of(paths, game_id)?.iter().any(|c| c.id == cave), tr!("The game is not installed"));
+    anyhow::ensure!(playable(paths, game_id)?.iter().any(|c| c.id == cave), tr!("The game is not installed"));
     pick(paths, game_id, cave, false)?;
     library::write_library(paths)?;
     Ok(())

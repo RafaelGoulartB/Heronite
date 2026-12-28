@@ -64,7 +64,7 @@ impl AddGameDialog {
         if !current.trim().is_empty() && current != self.last_auto_title {
             return;
         }
-        let title = super::dropped::title_from_executable(std::path::Path::new(executable.trim()));
+        let title = heronite_data::scan_folder::title_from_executable(std::path::Path::new(executable.trim()));
         if title.is_empty() || title == current {
             return;
         }

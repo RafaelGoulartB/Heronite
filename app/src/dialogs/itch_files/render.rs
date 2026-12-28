@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_itch::files::{GameFile, InstalledFile};
 
-use super::{installed_note, ItchFilesDialog};
+use super::{installed_note, removal, ItchFilesDialog};
 use crate::dialogs::store_install::file_note;
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
@@ -44,7 +44,7 @@ fn file_row(name: String, note: String, pill: Option<Div>, right: Div) -> Div {
                         )
                         .children(pill),
                 )
-                .child(div().truncate().text_size(px(12.5)).text_color(theme::text_muted()).child(note)),
+                .child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(note)),
         )
         .child(right.flex().flex_none().items_center().gap(px(6.)))
 }
@@ -52,6 +52,7 @@ fn file_row(name: String, note: String, pill: Option<Div>, right: Div) -> Div {
 impl ItchFilesDialog {
     fn installed_row(&self, i: usize, file: &InstalledFile, free: bool, running: bool, cx: &mut Context<Self>) -> Div {
         let id = |what: &str| SharedString::from(format!("itch-file-{what}-{i}"));
+        let action = removal(&file.cave);
         if self.confirm.as_deref() == Some(file.cave.as_str()) {
             let cave = file.cave.clone();
             let right = div()
@@ -60,10 +61,10 @@ impl ItchFilesDialog {
                     cx.notify();
                 })))
                 .child(
-                    button_sm(id("remove"), ButtonKind::Danger, tr!("Uninstall"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.uninstall(cave.clone(), cx))),
+                    button_sm(id("remove"), ButtonKind::Danger, action.label)
+                        .on_click(cx.listener(move |this, _, _, cx| this.remove(cave.clone(), cx))),
                 );
-            return file_row(file.name.clone(), tr!("Uninstall this file? Its folder is deleted.").into(), None, right);
+            return file_row(file.name.clone(), action.message.into(), None, right);
         }
         let (play, main, remove) = (file.cave.clone(), file.cave.clone(), file.cave.clone());
         let mut right = div();
@@ -84,14 +85,15 @@ impl ItchFilesDialog {
                 cx.listener(move |this, _, _, cx| this.play(play.clone(), cx)),
             ))
             .child(
-                crate::ui::controls::icon_button(id("uninstall"), Icon::DeleteOutline, 20., free)
-                    .tooltip(crate::ui::tooltip(tr!("Uninstall")))
-                    .when(free, |b| {
+                crate::ui::controls::icon_button(id("uninstall"), action.icon, 20., free).tooltip(crate::ui::tooltip(action.label)).when(
+                    free,
+                    |b| {
                         b.on_click(cx.listener(move |this, _, _, cx| {
                             this.confirm = Some(remove.clone());
                             cx.notify();
                         }))
-                    }),
+                    },
+                ),
             );
         let pill = file.main.then(|| crate::pages::status_pill(tr!("Main"), theme::accent()));
         file_row(file.name.clone(), installed_note(file), pill, right)
@@ -147,7 +149,9 @@ impl Render for ItchFilesDialog {
         if !installed.is_empty() {
             body = body.child(caption(tr!("Installed"))).child(card(installed));
         }
-        body = body.child(caption(tr!("Other files on itch.io"))).child(self.available_section(free, cx));
+        if self.signed_in {
+            body = body.child(caption(tr!("Other files on itch.io"))).child(self.available_section(free, cx));
+        }
         let close =
             button("itch-files-close", ButtonKind::Glass, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
         let entity = cx.entity().downgrade();

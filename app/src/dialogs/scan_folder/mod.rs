@@ -1,6 +1,6 @@
 mod actions;
 mod render;
-pub mod scan;
+use heronite_data::scan_folder as scan;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

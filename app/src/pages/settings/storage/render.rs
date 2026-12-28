@@ -677,8 +677,10 @@ fn trailing(d: &SettingsPage, item: &Item, cx: &mut Context<SettingsPage>) -> An
     let open_btn = icon_action(tag("open"), Icon::FolderOpen, true).on_click(move |_, _, _| open(&folder));
     let remove_btn: AnyElement = match &item.kind {
         Kind::Game { key } => {
+            let linked = st.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| heronite_itch::itch_app::has_links(&g.game));
             let key = key.clone();
-            icon_action(tag("rm"), Icon::DeleteOutline, !st.busy())
+            icon_action(tag("rm"), if linked { Icon::Tune } else { Icon::DeleteOutline }, !st.busy())
+                .when(linked, |b| b.tooltip(crate::ui::tooltip(tr!("Files and versions…"))))
                 .when(!st.busy(), |b| b.on_click(cx.listener(move |_, _, _, cx| cx.emit(PageEvent::Uninstall(key.clone())))))
                 .into_any_element()
         }

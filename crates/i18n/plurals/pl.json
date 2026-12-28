@@ -303,6 +303,14 @@
       "Odświeżono bibliotekę Epic: liczba dostępnych aktualizacji to {n}"
     ]
   },
+  "Found {n} game installed by the itch app": {
+    "Found {n} games installed by the itch app": [
+      "Znaleziono {n} grę zainstalowaną przez aplikację itch",
+      "Znaleziono {n} gry zainstalowane przez aplikację itch",
+      "Znaleziono {n} gier zainstalowanych przez aplikację itch",
+      "Znaleziono {n} gry zainstalowanej przez aplikację itch"
+    ]
+  },
   "From the whole Collection: {n} game": {
     "From the whole Collection: {n} games": [
       "Z całej kolekcji: {n} gra",

@@ -139,6 +139,15 @@ impl<K: StoreKind> StorePage<K> {
             );
         }
         rows.extend(self.folder.read(cx).console_rows());
+        if store == Store::Itch && self.reading.enabled(cx) {
+            let busy = self.svc.read(cx).itch_scanning();
+            rows.push(
+                Row::action("itch-scan", if busy { tr!("Scanning…") } else { tr!("Scan folder") })
+                    .desc(tr!("Games installed by the itch app"))
+                    .icon(Icon::FolderOpen)
+                    .enabled(!busy),
+            );
+        }
         rows
     }
 
@@ -168,6 +177,7 @@ impl<K: StoreKind> StorePage<K> {
             "update-all" => self.svc.update(cx, |s, cx| s.store_update_all(store, cx)),
             "import" => self.open_import(window, cx),
             "amazon-app" => self.import_app_games(cx),
+            "itch-scan" => self.svc.update(cx, |s, cx| s.itch_scan_folder(false, cx)),
             "galaxy" => self.import_galaxy_games(cx),
             "galaxy-launch" => self.toggle_galaxy_launch(cx),
             "collection-games" => self.toggle_collection_games(cx),

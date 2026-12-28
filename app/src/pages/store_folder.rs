@@ -119,6 +119,7 @@ impl StoreFolder {
     pub fn set(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
         let (paths, owner) = (self.paths.clone(), self.owner);
         let old = self.folder.as_ref().and_then(|f| f.own.clone());
+        let reset = folder.is_none();
         self.saving = true;
         self.error = None;
         self.reopen = self.client_open(cx);
@@ -137,6 +138,9 @@ impl StoreFolder {
                     (saved, read(&paths, owner))
                 })
                 .await;
+            if saved.is_ok() && owner.key() == store_folders::ITCH {
+                cx.update(|cx| crate::services::downloads(cx).update(cx, |s, cx| s.itch_scan_folder(reset, cx)));
+            }
             this.update(cx, |this, cx| {
                 this.saving = false;
                 this.error = saved.err();

@@ -596,11 +596,10 @@ impl CollectionView {
     fn uninstall_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         use super::game_actions::GameAction as A;
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
-        let action = self
-            .game_actions(&game, cx)
-            .into_iter()
-            .map(|i| i.action)
-            .find(|a| matches!(a, A::SteamUninstall | A::LocalUninstall | A::Epic(super::epic::EpicAction::Uninstall)));
+        let action = self.game_actions(&game, cx).into_iter().map(|i| i.action).find(|a| {
+            matches!(a, A::SteamUninstall | A::LocalUninstall | A::Epic(super::epic::EpicAction::Uninstall))
+                || (matches!(a, A::Epic(super::epic::EpicAction::Files)) && heronite_itch::itch_app::has_links(&game.game))
+        });
         match action {
             Some(action) => self.run_game_action(key, &action, window, cx),
             None => self.show_toast(tr!("This game cannot be uninstalled from here").to_string(), true, cx),

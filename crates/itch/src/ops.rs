@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use crate::butler::{self, Butler, Daemon, OnCancel};
 use crate::db::{self, Cave};
 use crate::files::{self, GameFile, Picks, System, Update};
-use crate::library;
+use crate::{itch_app, library};
 
 /// Install and update jobs of the download queue.
 pub struct ItchJob {
@@ -107,7 +107,8 @@ fn download(daemon: &mut Daemon, queued: &Value, cancel: &Cancel, on_progress: &
 fn remove_unfinished(paths: &DataPaths, game_id: i64, queued: &Value, location: &Path) {
     let Some(folder) = queued.get("installFolder").and_then(Value::as_str).map(Path::new) else { return };
     // Cancelled just as it finished: installed.
-    let installed = files::caves_of(paths, game_id).map_or(true, |caves| caves.iter().any(|c| c.folder == folder));
+    let key = itch_app::folder_key(folder);
+    let installed = files::playable(paths, game_id).map_or(true, |caves| caves.iter().any(|c| itch_app::folder_key(&c.folder) == key));
     if installed || folder.parent() != Some(location) || !folder.is_dir() {
         return;
     }
@@ -126,7 +127,7 @@ fn queue_install(
     folder: &Path,
     upload: Option<i64>,
 ) -> Result<(Value, bool)> {
-    let caves = files::caves_of(paths, game_id)?;
+    let caves = files::playable(paths, game_id)?;
     if upload.is_some_and(|id| caves.iter().any(|c| c.upload_id == id)) {
         bail!(tr!("This file is already installed"));
     }
@@ -134,7 +135,7 @@ fn queue_install(
     let location = install_location(daemon, folder)?;
     let found = files::fetch(paths, daemon, game_id, profile_id)?;
     let game = found.get("game").filter(|g| !g.is_null()).cloned().context("itch.io has no such game")?;
-    let uploads = files::candidates(&found, cfg!(windows));
+    let uploads = files::remaining(&found, &caves);
     let picked = find_file(&uploads, upload)?;
     let kept = !caves.is_empty() || files::id_of(picked) != uploads.first().and_then(files::id_of);
     // Without a build, butler takes the file's latest one.
@@ -176,7 +177,8 @@ pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>) -> Res
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let butler = Butler::locate_or_install(paths)?;
     let (mut daemon, account) = library::signed_in(paths, &butler)?;
-    let uploads = files::candidates(&files::fetch(paths, &mut daemon, game_id, account.profile_id)?, cfg!(windows));
+    let found = files::fetch(paths, &mut daemon, game_id, account.profile_id)?;
+    let uploads = files::remaining(&found, &files::playable(paths, game_id)?);
     let id = files::id_of(find_file(&uploads, file)?).context("itch.io gave a file without an id")?;
     let plan = daemon.call("Install.PlanUpload", json!({ "uploadId": id }));
     Ok(plan_info(files::game_files(&uploads), id, plan))
@@ -270,17 +272,20 @@ fn forget_caves(paths: &DataPaths, caves: &[Cave]) -> Result<()> {
     Ok(())
 }
 
-/// Takes a game whose folder is gone off the installed games (butler forgets it; with its folder still there, that would delete
-/// its files). Its other installs stay: one may be on a drive that is not connected now.
+/// Remove the main install from the list. Only ask butler to forget its own
+/// missing folders, since it would delete an existing one.
 pub fn forget(paths: &DataPaths, app_name: &str) -> Result<()> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
-    let caves = files::caves_of(paths, game_id)?;
+    let caves = files::playable(paths, game_id)?;
     let (main, others) = caves.split_first().context(tr!("The game is not installed"))?;
+    if itch_app::linked(&main.id) {
+        return itch_app::unlink(paths, app_name, &main.id);
+    }
     if main.folder.exists() {
         bail!(tr!("The game's folder is still there: uninstall the game instead"));
     }
     let done = forget_caves(paths, std::slice::from_ref(main));
-    if others.is_empty() {
+    if others.iter().all(|c| itch_app::linked(&c.id)) {
         forget_update(paths, app_name);
     }
     library::write_library(paths)?;
@@ -350,6 +355,28 @@ pub(crate) mod tests {
 
     pub(crate) fn write_updates(paths: &DataPaths, games: &[&str]) {
         json_store::write(&updates_file(paths), &json!(games)).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_install_never_cleans_up_a_linked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let games = dir.path().join("games");
+        let folder = games.join("demo");
+        std::fs::create_dir_all(folder.join(".itch")).unwrap();
+        std::fs::write(folder.join(".itch/receipt.json"), br#"{"cave":{"gameId":1}}"#).unwrap();
+        std::fs::write(folder.join("demo.exe"), b"MZ").unwrap();
+        #[cfg(unix)]
+        let scan_root = {
+            let alias = dir.path().join("alias");
+            std::os::unix::fs::symlink(&games, &alias).unwrap();
+            alias
+        };
+        #[cfg(not(unix))]
+        let scan_root = games.clone();
+        itch_app::scan(&paths, &scan_root).unwrap();
+        remove_unfinished(&paths, 1, &json!({"installFolder":folder}), &games);
+        assert!(folder.join("demo.exe").is_file());
     }
 
     #[test]

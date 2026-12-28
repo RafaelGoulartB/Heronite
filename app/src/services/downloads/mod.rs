@@ -6,6 +6,7 @@ mod eos;
 mod ext;
 mod gog_galaxy;
 mod gog_saves;
+mod itch_app;
 mod launch_setup;
 mod library_file;
 mod ops;
@@ -90,6 +91,8 @@ pub struct Downloads {
     amazon_app_importing: bool,
     /// GOG Galaxy's games are being looked for (`gog_galaxy`).
     gog_galaxy_importing: bool,
+    itch_scanning: bool,
+    itch_rescan: Option<itch_app::Scan>,
 }
 
 impl EventEmitter<DownloadsEvent> for Downloads {}
@@ -170,6 +173,8 @@ impl Downloads {
             ext_pause: Default::default(),
             amazon_app_importing: false,
             gog_galaxy_importing: false,
+            itch_scanning: false,
+            itch_rescan: None,
         };
         this.reload_local(cx);
         this.eos_reload(false, cx);

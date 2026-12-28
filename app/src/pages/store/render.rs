@@ -113,6 +113,23 @@ impl<K: StoreKind> StorePage<K> {
             );
         }
         if store == Store::Itch && self.reading.enabled(cx) {
+            let busy = self.svc.read(cx).itch_scanning();
+            rows.push(
+                row(
+                    tr!("Games installed by the itch app"),
+                    Some(tr!("Choose your itch games folder below to add games automatically. The itch app handles updates.")),
+                    action_button(
+                        self.id("itch-scan"),
+                        ButtonKind::Glass,
+                        if busy { tr!("Scanning…") } else { tr!("Scan folder") },
+                        !busy,
+                        cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.itch_scan_folder(false, cx))),
+                    ),
+                )
+                .into_any_element(),
+            );
+        }
+        if store == Store::Itch && state.account.logged_in && self.reading.enabled(cx) {
             rows.push(
                 toggle_row(
                     self.id("collection-games"),
@@ -151,7 +168,7 @@ impl<K: StoreKind> StorePage<K> {
             });
         let line = stores::library_line(state.owned, state.installed, self.shelf.count(cx), updates);
         let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx);
-        self.reading.card(line, actions, covers, rows, cx)
+        self.reading.card(line, if state.account.logged_in { actions } else { div() }, covers, rows, cx)
     }
 
     fn render_login(&mut self, state: &StoreState, cx: &mut Context<Self>) -> Div {
@@ -323,7 +340,11 @@ impl<K: StoreKind> Render for StorePage<K> {
         }
         let state = self.svc.read(cx).store(self.store()).clone();
         let logged_in = state.account.logged_in;
-        let games = if logged_in { self.render_library(&state, window, cx) } else { self.reading.inactive(tr!("Not logged in"), cx) };
+        let games = if logged_in || (self.store() == Store::Itch && self.reading.enabled(cx)) {
+            self.render_library(&state, window, cx)
+        } else {
+            self.reading.inactive(tr!("Not logged in"), cx)
+        };
         let column = if logged_in { self.render_account(&state, cx) } else { self.render_login(&state, cx) };
         // Wide: the account and where the games go beside what the store
         // does while they run, under the library.
