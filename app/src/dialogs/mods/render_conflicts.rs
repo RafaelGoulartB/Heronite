@@ -200,14 +200,24 @@ impl ModsPanel {
         }
         for group in peers.chunk_by(|a, b| a.key.direction == b.key.direction) {
             let direction = group[0].key.direction;
-            let title = match direction {
-                Direction::OverriddenBy => Some(overridden_by(group.len(), false)),
-                Direction::Overrides => Some(overrides(group.len(), false)),
-                Direction::Internal => Some(tr!("Conflicts").to_owned()),
-                Direction::Overwrite => None,
+            let (title, color) = match direction {
+                Direction::OverriddenBy => (Some(overridden_by(group.len(), false)), theme::warning()),
+                Direction::Overrides => (Some(overrides(group.len(), false)), theme::accent()),
+                Direction::Internal => (Some(tr!("Conflicts").to_owned()), theme::text_muted()),
+                Direction::Overwrite => (None, theme::warning()),
             };
+            let mut section = div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .mt(px(4.))
+                .p(px(8.))
+                .rounded(px(12.))
+                .border_1()
+                .border_color(Rgba { a: 0.38, ..color })
+                .bg(Rgba { a: 0.035, ..color });
             if let Some(title) = title {
-                view = view.child(div().mt(px(4.)).text_xs().text_color(theme::text_muted()).child(title));
+                section = section.child(div().pl(px(3.)).text_xs().font_weight(theme::W_500).text_color(color).child(title));
             }
             for (i, peer) in group.iter().enumerate() {
                 let key = peer.key.clone();
@@ -235,7 +245,7 @@ impl ModsPanel {
                         }
                         cx.notify();
                     }));
-                view = view.child(header);
+                section = section.child(header);
                 if !expanded {
                     continue;
                 }
@@ -281,8 +291,9 @@ impl ModsPanel {
                     }
                     details = details.child(chain);
                 }
-                view = view.child(details);
+                section = section.child(details);
             }
+            view = view.child(section);
         }
         view
     }
