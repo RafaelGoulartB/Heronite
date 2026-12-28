@@ -268,7 +268,11 @@ pub const KNOWN: &[KnownGame] = &[
     with_fit(generic("Elden Ring", &["1245620"], "eldenring", "Game"), Fit::Steps(Step::ModEngine)),
     with_fit(generic("Dark Souls III", &["374320"], "darksouls3", "Game"), Fit::Steps(Step::ModEngine)),
     generic("Sekiro: Shadows Die Twice", &["814380"], "sekiro", ""),
-    with_markers(generic("Monster Hunter: World", &["582010"], "monsterhunterworld", ""), &["nativePC"]),
+    KnownGame {
+        titles: &["Monster Hunter World: Iceborne"],
+        markers: &["nativePC"],
+        ..generic("Monster Hunter: World", &["582010"], "monsterhunterworld", "")
+    },
     re_engine("Monster Hunter Rise", &["1446780"], "monsterhunterrise", PakLayout::Patch),
     re_engine("Monster Hunter Wilds", &["2246340"], "monsterhunterwilds", PakLayout::SubPatch),
     generic("Mount & Blade II: Bannerlord", &["261550"], "mountandblade2bannerlord", "Modules"),

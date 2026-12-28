@@ -429,6 +429,37 @@ mod tests {
     }
 
     #[test]
+    fn world_fluffy_options_keep_nativepc_and_root_loader_files() {
+        let e = env("582010");
+        let mut list = ModList::new("g", "Monster Hunter: World");
+        assert!(fluffy::supported(Some("582010"), &list.title));
+        assert!(e.profile.paks.is_none());
+        put(e.src.join("Pack/Base/modinfo.ini"), "Name=Armor\nAuthor=Hunter\nVersion=2");
+        put(e.src.join("Pack/Base/nativePC/pl/armor.mod3"), "base");
+        put(e.src.join("Pack/Base/loader.dll"), "loader");
+        put(e.src.join("Pack/Color/modinfo.ini"), "Name=Blue\nAddonFor=Armor");
+        put(e.src.join("Pack/Color/nativePC/pl/armor.tex"), "blue");
+        let parts = fluffy::discover(&e.src, "Pack").unwrap();
+        let id = commit(&e.ctx(), &mut list, &e.folder(), Plan::Fluffy(parts), entry("Pack"), None, &NO).unwrap();
+        let groups = fluffy::groups(&list);
+        assert_eq!(groups.len(), 1);
+        let rows = &groups[0].rows;
+        assert_eq!(rows[0].part.author.as_deref(), Some("Hunter"));
+        assert_eq!(rows[0].part.version.as_deref(), Some("2"));
+        assert_eq!((rows[1].part.name.as_str(), rows[1].depth), ("Blue", 1));
+        assert!(fluffy::select_part(&mut list, &id, "Pack/Base", true));
+        assert!(fluffy::select_part(&mut list, &id, "Pack/Color", true));
+        let layers: Vec<_> = fluffy::enabled_layers(&list).iter().map(|layer| layer.path(&e.dirs)).collect();
+        let deployed = crate::journal_deploy::deploy(&e.dirs, &e.game, &layers).unwrap();
+        assert_eq!(fs::read(e.game.join("nativePC/pl/armor.mod3")).unwrap(), b"base");
+        assert_eq!(fs::read(e.game.join("nativePC/pl/armor.tex")).unwrap(), b"blue");
+        assert_eq!(fs::read(e.game.join("loader.dll")).unwrap(), b"loader");
+        assert!(!e.game.join("modinfo.ini").exists());
+        assert!(!e.game.join("pak_mods").exists());
+        deployed.restore().unwrap();
+    }
+
+    #[test]
     fn fluffy_bundle_choices_previews_and_presets_survive_reinstallation() {
         let e = env("1446780");
         put(e.game.join("natives/STM/model.tex"), "original");

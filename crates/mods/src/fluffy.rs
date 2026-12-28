@@ -18,12 +18,20 @@ pub use package::{discover, SourcePart};
 /// FMM titles supported by this integration. Keep detection tied to a game
 /// identity since unrelated games can also ship a file called modinfo.ini.
 pub fn supported(steam_id: Option<&str>, title: &str) -> bool {
-    // RE5 and RE6 use Fluffy metadata but predate RE Engine PAKs.
-    if let Some(id) = steam_id.filter(|id| !id.is_empty()) {
-        return matches!(id, "21690" | "221040") || crate::games::find(Some(id), "").is_some_and(|g| g.paks.is_some());
-    }
-    matches!(normalize_title(title).as_str(), "residentevil5" | "residentevil6")
-        || crate::games::find(None, title).is_some_and(|g| g.paks.is_some())
+    // An explicit Steam ID takes precedence over a user-edited title.
+    let known = if let Some(id) = steam_id.map(str::trim).filter(|id| !id.is_empty()) {
+        if matches!(id, "21690" | "221040") {
+            return true;
+        }
+        crate::games::find(Some(id), "")
+    } else {
+        if matches!(normalize_title(title).as_str(), "residentevil5" | "residentevil6") {
+            return true;
+        }
+        crate::games::find(None, title)
+    };
+    // Monster Hunter: World uses Fluffy menus with nativePC loose files.
+    known.is_some_and(|game| game.paks.is_some() || game.steam_app_ids.contains(&"582010"))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -443,7 +451,10 @@ mod tests {
         assert!(supported(Some("1446780"), "Custom title"));
         assert!(supported(Some("2246340"), "Monster Hunter Wilds"));
         assert!(supported(None, "MONSTER HUNTER RISE"));
-        assert!(!supported(Some("582010"), "Monster Hunter: World"));
+        assert!(supported(Some("582010"), "Custom title"));
+        assert!(supported(None, "Monster Hunter: World"));
+        assert!(supported(None, "Monster Hunter World: Iceborne"));
+        assert!(!supported(Some("489830"), "Monster Hunter: World"));
         assert!(!supported(Some("489830"), "Monster Hunter Rise"));
         assert!(!supported(None, "Stardew Valley"));
     }
