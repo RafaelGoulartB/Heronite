@@ -1,6 +1,10 @@
 //! Which processes listen on which local TCP ports: the table of listening
 //! sockets (`/proc/net/tcp` on Linux, `GetExtendedTcpTable` on Windows).
 
+use std::net::SocketAddr;
+#[cfg(any(test, target_os = "linux", windows))]
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
 /// Who listens on a local port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortUse {
@@ -16,10 +20,19 @@ pub enum PortUse {
 
 /// The local ports `pids` listen on, lowest first.
 pub fn ports_of(pids: &[u32]) -> Vec<u16> {
-    let mut ports = imp::ports_of(pids);
-    ports.sort_unstable();
+    let mut ports: Vec<_> = listen_addrs_of(pids).into_iter().map(|addr| addr.port()).collect();
     ports.dedup();
     ports
+}
+
+/// The loopback endpoints that reach the listening sockets of `pids`.
+/// Lowest port first; retain the address family rather than just the port.
+/// Wildcard listeners give the same family's loopback address.
+pub fn listen_addrs_of(pids: &[u32]) -> Vec<SocketAddr> {
+    let mut addrs = imp::listen_addrs_of(pids);
+    addrs.sort_unstable_by_key(|addr| (addr.port(), *addr));
+    addrs.dedup();
+    addrs
 }
 
 /// Who listens on `port`.
@@ -27,14 +40,22 @@ pub fn port_use(port: u16, prefer: &[u32]) -> PortUse {
     imp::port_use(port, prefer)
 }
 
-/// Whether a local client reaches an IPv6 listener on `addr`: `::`, `::1`
-/// or an IPv4-mapped loopback address. (A dual-stack `::` socket also takes
-/// IPv4 connections, so a program listening "everywhere" often has only
-/// this one.)
-#[cfg_attr(not(windows), allow(dead_code))]
-fn v6_reaches_loopback(addr: [u8; 16]) -> bool {
-    let ip = std::net::Ipv6Addr::from(addr);
-    ip.is_unspecified() || ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+/// A loopback address to dial, never a LAN address or a wildcard.
+/// An IPv4-mapped loopback listener is reachable through IPv4.
+#[cfg(any(test, target_os = "linux", windows))]
+fn loopback_endpoint(ip: IpAddr, port: u16) -> Option<SocketAddr> {
+    let ip = match ip {
+        IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+        IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(v4) if v4.is_loopback() => v4.into(),
+            _ if ip.is_loopback() => ip.into(),
+            _ => return None,
+        },
+        ip if ip.is_loopback() => ip,
+        _ => return None,
+    };
+    Some(SocketAddr::new(ip, port))
 }
 
 #[cfg(target_os = "linux")]
@@ -42,9 +63,9 @@ mod imp {
     use std::collections::HashSet;
     use std::path::Path;
 
-    use super::PortUse;
+    use super::{loopback_endpoint, IpAddr, PortUse, SocketAddr};
 
-    pub(super) fn parse_table(text: &str) -> Vec<(u16, u64)> {
+    pub(super) fn parse_table(text: &str) -> Vec<(SocketAddr, u64)> {
         // sl  local_address rem_address   st tx_queue:rx_queue tr:tm->when retrnsmt uid timeout inode
         text.lines()
             .skip(1)
@@ -56,27 +77,29 @@ mod imp {
                     return None;
                 }
                 let (addr, port) = local.split_once(':')?;
-                if !reaches_loopback(addr) {
-                    return None;
-                }
-                Some((u16::from_str_radix(port, 16).ok()?, inode.parse().ok()?))
+                let endpoint = loopback_endpoint(parse_ip(addr)?, u16::from_str_radix(port, 16).ok()?)?;
+                Some((endpoint, inode.parse().ok()?))
             })
             .collect()
     }
 
-    fn reaches_loopback(addr: &str) -> bool {
+    fn parse_ip(addr: &str) -> Option<IpAddr> {
+        // Linux prints each 32-bit word in native byte order.
+        let word = |s| u32::from_str_radix(s, 16).ok().map(u32::to_ne_bytes);
         match addr.len() {
-            8 => addr == "00000000" || addr.ends_with("7F"),
+            8 => Some(word(addr)?.into()),
             32 => {
-                let (head, tail) = addr.split_at(24);
-                (head.bytes().all(|b| b == b'0') && (tail == "00000000" || tail == "01000000"))
-                    || (head == "0000000000000000FFFF0000" && tail.ends_with("7F"))
+                let mut bytes = [0; 16];
+                for (offset, chunk) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    *chunk = word(addr.get(offset * 8..offset * 8 + 8)?)?;
+                }
+                Some(bytes.into())
             }
-            _ => false,
+            _ => None,
         }
     }
 
-    fn listening(proc: &Path) -> Vec<(u16, u64)> {
+    fn listening(proc: &Path) -> Vec<(SocketAddr, u64)> {
         ["net/tcp", "net/tcp6"].iter().filter_map(|t| std::fs::read_to_string(proc.join(t)).ok()).flat_map(|t| parse_table(&t)).collect()
     }
 
@@ -90,13 +113,13 @@ mod imp {
             .collect()
     }
 
-    pub(super) fn ports_of_in(proc: &Path, pids: &[u32]) -> Vec<u16> {
+    pub(super) fn listen_addrs_of_in(proc: &Path, pids: &[u32]) -> Vec<SocketAddr> {
         let owned: HashSet<u64> = pids.iter().flat_map(|pid| sockets_of(proc, *pid)).collect();
-        listening(proc).into_iter().filter(|(_, inode)| owned.contains(inode)).map(|(port, _)| port).collect()
+        listening(proc).into_iter().filter(|(_, inode)| owned.contains(inode)).map(|(addr, _)| addr).collect()
     }
 
     pub(super) fn port_use_in(proc: &Path, port: u16, prefer: &[u32]) -> PortUse {
-        let inodes: HashSet<u64> = listening(proc).into_iter().filter(|(p, _)| *p == port).map(|(_, i)| i).collect();
+        let inodes: HashSet<u64> = listening(proc).into_iter().filter(|(addr, _)| addr.port() == port).map(|(_, i)| i).collect();
         if inodes.is_empty() {
             return PortUse::Free;
         }
@@ -121,8 +144,8 @@ mod imp {
         PortUse::Unknown
     }
 
-    pub(super) fn ports_of(pids: &[u32]) -> Vec<u16> {
-        ports_of_in(Path::new("/proc"), pids)
+    pub(super) fn listen_addrs_of(pids: &[u32]) -> Vec<SocketAddr> {
+        listen_addrs_of_in(Path::new("/proc"), pids)
     }
 
     pub(super) fn port_use(port: u16, prefer: &[u32]) -> PortUse {
@@ -139,7 +162,7 @@ mod imp {
         TCP_TABLE_OWNER_PID_LISTENER,
     };
 
-    use super::PortUse;
+    use super::{loopback_endpoint, PortUse, SocketAddr};
 
     const AF_INET: u32 = 2;
     const AF_INET6: u32 = 23;
@@ -179,33 +202,32 @@ mod imp {
         u16::from_be(raw as u16)
     }
 
-    fn listening() -> Vec<(u16, u32)> {
+    fn listening() -> Vec<(SocketAddr, u32)> {
         let mut out = Vec::new();
         if let Some(buf) = table(AF_INET) {
             for r in rows::<MIB_TCPROW_OWNER_PID>(&buf, offset_of!(MIB_TCPTABLE_OWNER_PID, table)) {
                 // dwLocalAddr is in network order: its bytes are the address.
-                let [a, ..] = r.dwLocalAddr.to_ne_bytes();
-                if r.dwLocalAddr == 0 || a == 127 {
-                    out.push((port(r.dwLocalPort), r.dwOwningPid));
+                if let Some(addr) = loopback_endpoint(r.dwLocalAddr.to_ne_bytes().into(), port(r.dwLocalPort)) {
+                    out.push((addr, r.dwOwningPid));
                 }
             }
         }
         if let Some(buf) = table(AF_INET6) {
             for r in rows::<MIB_TCP6ROW_OWNER_PID>(&buf, offset_of!(MIB_TCP6TABLE_OWNER_PID, table)) {
-                if super::v6_reaches_loopback(r.ucLocalAddr) {
-                    out.push((port(r.dwLocalPort), r.dwOwningPid));
+                if let Some(addr) = loopback_endpoint(r.ucLocalAddr.into(), port(r.dwLocalPort)) {
+                    out.push((addr, r.dwOwningPid));
                 }
             }
         }
         out
     }
 
-    pub(super) fn ports_of(pids: &[u32]) -> Vec<u16> {
-        listening().into_iter().filter(|(_, pid)| pids.contains(pid)).map(|(port, _)| port).collect()
+    pub(super) fn listen_addrs_of(pids: &[u32]) -> Vec<SocketAddr> {
+        listening().into_iter().filter(|(_, pid)| pids.contains(pid)).map(|(addr, _)| addr).collect()
     }
 
     pub(super) fn port_use(port: u16, prefer: &[u32]) -> PortUse {
-        let owners: Vec<u32> = listening().into_iter().filter(|(p, _)| *p == port).map(|(_, pid)| pid).collect();
+        let owners: Vec<u32> = listening().into_iter().filter(|(addr, _)| addr.port() == port).map(|(_, pid)| pid).collect();
         let Some(pid) = owners.iter().find(|pid| prefer.contains(pid)).or(owners.first()).copied() else { return PortUse::Free };
         // 0 and 4 are Windows itself (http.sys URL reservations): no program to close.
         let name = (pid > 4).then(|| crate::process::snapshot().into_iter().find(|p| p.pid == pid).map(|p| p.name)).flatten();
@@ -215,14 +237,32 @@ mod imp {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 mod imp {
-    use super::PortUse;
+    use super::{PortUse, SocketAddr};
 
-    pub(super) fn ports_of(_: &[u32]) -> Vec<u16> {
+    pub(super) fn listen_addrs_of(_: &[u32]) -> Vec<SocketAddr> {
         Vec::new()
     }
 
     pub(super) fn port_use(_: u16, _: &[u32]) -> PortUse {
         PortUse::Unknown
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+
+    #[test]
+    fn endpoints_are_only_loopback() {
+        let endpoint = |ip: &str| loopback_endpoint(ip.parse().unwrap(), 8080);
+        assert_eq!(endpoint("0.0.0.0"), Some("127.0.0.1:8080".parse().unwrap()));
+        assert_eq!(endpoint("127.0.0.2"), Some("127.0.0.2:8080".parse().unwrap()));
+        assert_eq!(endpoint("::"), Some("[::1]:8080".parse().unwrap()));
+        assert_eq!(endpoint("::1"), Some("[::1]:8080".parse().unwrap()));
+        assert_eq!(endpoint("::ffff:127.0.0.2"), Some("127.0.0.2:8080".parse().unwrap()));
+        assert_eq!(endpoint("192.0.2.1"), None);
+        assert_eq!(endpoint("2001:db8::1"), None);
+        assert_eq!(endpoint("::ffff:192.0.2.1"), None);
     }
 }
 
@@ -245,8 +285,11 @@ mod tests {
 
     #[test]
     fn only_listening_sockets_local_clients_reach_count() {
-        assert_eq!(imp::parse_table(TCP), [(8080, 111), (39441, 222)]);
-        assert_eq!(imp::parse_table(TCP6), [(5000, 555), (5001, 666), (5002, 777)]);
+        assert_eq!(imp::parse_table(TCP), [("127.0.0.1:8080".parse().unwrap(), 111), ("127.0.0.1:39441".parse().unwrap(), 222)]);
+        assert_eq!(
+            imp::parse_table(TCP6),
+            [("[::1]:5000".parse().unwrap(), 555), ("[::1]:5001".parse().unwrap(), 666), ("127.0.0.1:5002".parse().unwrap(), 777)],
+        );
     }
 
     fn fake_proc() -> tempfile::TempDir {
@@ -266,6 +309,16 @@ mod tests {
         process("10", "qbittorrent", &[111]);
         process("20", "steamwebhelper", &[222, 999]);
         dir
+    }
+
+    #[test]
+    fn addresses_keep_family_and_owner_when_ports_overlap() {
+        let proc = fake_proc();
+        let path = proc.path();
+        std::fs::write(path.join("net/tcp6"), TCP6.replace(":1388", ":1F90")).unwrap();
+        std::os::unix::fs::symlink("socket:[555]", path.join("20/fd/2")).unwrap();
+        assert_eq!(imp::listen_addrs_of_in(path, &[20]), ["127.0.0.1:39441".parse().unwrap(), "[::1]:8080".parse().unwrap()],);
+        assert_eq!(imp::listen_addrs_of_in(path, &[10]), ["127.0.0.1:8080".parse().unwrap()]);
     }
 
     #[test]
