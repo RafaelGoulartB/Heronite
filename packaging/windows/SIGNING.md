@@ -21,7 +21,9 @@ Only verified production signatures on **both** architectures qualify for the si
    | [`windows-payload`](signpath/windows-payload.xml) | `heronite-rs.exe`, `heronite-epic-login.exe`, `heronite-ext-host.exe`, `heronite-uninstaller.exe` | `version`, `innoProduct`, `innoVersion` |
    | [`windows-setup`](signpath/windows-setup.xml) | `Heronite-Setup-<arch>.exe` | `arch`, `innoProduct`, `innoVersion` |
 
-   The programs use product name `Heronite` and the Cargo version `X.Y.Z`. For both the uninstaller and Setup, strip only trailing ASCII spaces added by Inno to the PE strings. Check the resulting name and version against this build and send those same strings as `innoProduct` and `innoVersion`. JSON preserves spaces inside the quotes. The uninstaller's [include restrictions](https://docs.signpath.io/artifact-configuration/reference#file-metadata-restrictions) override the file set defaults. Confirm the active XML and both requests against an approved sample before activation.
+   The programs use `Heronite` and the Cargo version `X.Y.Z`. The uninstaller's [include restrictions](https://docs.signpath.io/artifact-configuration/reference#file-metadata-restrictions) override those defaults. For SignPath only, the uninstaller and Setup use `Heronite - Windows application installer and removal utility` and `X.Y.Z+git.<revision>` in their file properties. The revision is the leading portion of the checked-out commit that brings the text to 50 characters. The numeric product version stays `X.Y.Z`.
+
+   These strings fill Inno 6.7.1's 60 and 50 character fields so the [resource writer](https://github.com/jrsoftware/issrc/blob/is-6_7_1/Projects/Src/Compiler.ExeUpdateFunc.pas#L581-L589) leaves no trailing spaces. Both passes require a Git checkout and check raw PE strings against the exact `innoProduct` and `innoVersion` sent as JSON. Confirm the active XML, both resolved restrictions and both signed returns before activation. SignPath's handling of padded fields is unconfirmed.
 
 4. Review the following GitHub Actions settings with the release owner. Keep credentials in Actions secrets. Never paste them into a workflow, log, issue or PR.
 
