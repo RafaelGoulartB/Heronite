@@ -774,7 +774,7 @@ fn list_row_height(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyEleme
         .flex()
         .items_center()
         .gap(px(12.))
-        .child(div().w(px(40.)).text_size(px(13.)).text_color(theme::text_bright()).child(format!("{} px", a.list_row_height())))
+        .child(div().w(px(40.)).text_size(px(13.)).text_color(theme::text_bright()).child(format!("{} px", d.appearance.list_row_height())))
         .child(div().w(px(180.)).child(slider))
         .child(reset);
     row(tr!("List row height"), None, control).into_any_element()

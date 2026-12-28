@@ -67,6 +67,11 @@ pub(super) struct LookSlider {
 }
 
 impl CollectionView {
+    /// Keep the live preview independent of earlier writes coming back from the file watcher.
+    pub(in crate::collection) fn list_row_height(&self) -> f32 {
+        self.view_look.list_height_drag.unwrap_or_else(|| theme::appearance().list_row_height())
+    }
+
     /// A slider that changes how the background is drawn is being dragged.
     pub(in crate::collection) fn stage_look_in_hand(&self) -> bool {
         matches!(self.view_look.held, Some(Held::Slider(f)) if f.redraws_stage())
@@ -101,7 +106,7 @@ impl CollectionView {
         let a = theme::appearance();
         match field {
             LookField::GridCover => self.ui.grid_cover_w,
-            LookField::ListRowHeight => a.list_row_height(),
+            LookField::ListRowHeight => self.list_row_height(),
             LookField::Opacity => a.collection_opacity,
             LookField::Dimming => self.scrim.dim * 100.,
             LookField::Blur => self.blur_px,
@@ -141,7 +146,12 @@ impl CollectionView {
         self.view_look.held = (!release && field.seen_behind()).then_some(Held::Slider(field));
         match field {
             LookField::GridCover => self.ui.grid_cover_w = v,
-            LookField::ListRowHeight => self.apply_look(|a| a.list_row_height = Some(v), release, cx),
+            LookField::ListRowHeight => {
+                self.view_look.list_height_drag = (!release).then_some(v);
+                if release {
+                    self.set_look(|a| a.list_row_height = Some(v), cx);
+                }
+            }
             LookField::Dimming => {
                 self.scrim.dim = v / 100.;
                 self.rolloff = heronite_images::backdrop_rolloff(self.scrim.dim);

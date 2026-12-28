@@ -115,7 +115,7 @@ impl CollectionView {
         // Before a row is drawn: the cover and the lines under it.
         let estimate = || {
             if self.ui.mode == super::CollectionMode::List {
-                crate::theme::appearance().list_row_height()
+                self.list_row_height()
             } else if self.focus_rows() {
                 list_row::ROW_H
             } else {
@@ -145,7 +145,7 @@ impl CollectionView {
         if self.list_state.is_scrollbar_dragging() {
             return;
         }
-        let table_row_h = (self.ui.mode == super::CollectionMode::List).then(|| crate::theme::appearance().list_row_height());
+        let table_row_h = (self.ui.mode == super::CollectionMode::List).then(|| self.list_row_height());
         let fit = Some(Fit { list_w, card_w: self.card_w, card_aspect: self.card_aspect, table_row_h, layout: self.row_layout() });
         if self.row_heights.fit != fit {
             if self.row_heights.fit.is_some_and(|old| old.table_row_h != table_row_h) {

@@ -1,7 +1,16 @@
 //! One layout for the header and the virtual rows, including the horizontal
 //! scroll position. No game data is needed to size or resize a column.
 
+use heronite_data::appearance::LIST_ROW_HEIGHT_RANGE;
 use heronite_data::table::{Column, ColumnSpec};
+
+const COVER_ASPECT: f32 = 0.7;
+const COVER_PADDING: f32 = 6.;
+/// A single thumbnail per scale, even while dragging the row height or column edge.
+pub(super) const COVER_SAMPLE: (f32, f32) = {
+    let h = LIST_ROW_HEIGHT_RANGE.1 - COVER_PADDING;
+    (h * COVER_ASPECT, h)
+};
 
 /// GPUI clips child layers to a rectangle. Inset that rectangle to where
 /// the diagonal meets the corner arc, including at fractional UI scales.
@@ -132,8 +141,8 @@ impl Layout {
     pub(super) fn cover_size(&self, row_h: f32) -> Option<(f32, f32)> {
         let slot = self.slots.iter().find(|s| s.field == Column::Cover && self.visible(s))?;
         // A tall row can still have a manually narrowed cover column.
-        let h = (row_h - 6.).min((slot.width - 4.) / 0.7);
-        Some((h * 0.7, h))
+        let h = (row_h - COVER_PADDING).min((slot.width - 4.) / COVER_ASPECT);
+        Some((h * COVER_ASPECT, h))
     }
 }
 

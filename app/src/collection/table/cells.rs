@@ -10,7 +10,7 @@ use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
 use super::super::vm::CardVm;
-use super::{CollectionView, Slot, TICK_W};
+use super::{layout::COVER_SAMPLE, CollectionView, Slot, TICK_W};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::{controls::tick, icon, tooltip};
@@ -40,9 +40,12 @@ impl Descriptions {
 
 impl CollectionView {
     pub(in crate::collection) fn table_row(&mut self, card: &CardVm, scale: f32) -> Div {
-        let height = theme::appearance().list_row_height();
-        let cover =
-            self.table.layout.cover_size(height).and_then(|(w, h)| self.cover(&card.cover_key, w, h, scale, 100).map(|src| (src, w, h)));
+        let height = self.list_row_height();
+        let cover = self
+            .table
+            .layout
+            .cover_size(height)
+            .and_then(|(w, h)| self.cover(&card.cover_key, COVER_SAMPLE.0, COVER_SAMPLE.1, scale, 100).map(|src| (src, w, h)));
         let pick = self.sel.active().then(|| self.sel.contains(&card.key));
         let selected = pick.unwrap_or(self.selected.as_ref() == Some(&card.key));
         let row = div()

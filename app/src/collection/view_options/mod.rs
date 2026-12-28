@@ -96,6 +96,7 @@ enum Dropdown {
 pub(super) struct LookMenu {
     tab: LookTab,
     sliders: Vec<LookSlider>,
+    list_height_drag: Option<f32>,
     held: Option<Held>,
     dropdown: Option<Dropdown>,
     /// The look when the menu was opened; `None` while it is closed.
@@ -146,6 +147,7 @@ impl CollectionView {
             self.end_compare(cx);
             self.view_look.base = None;
             self.view_look.held = None;
+            self.view_look.list_height_drag = None;
             self.view_look.dropdown = None;
             scroll_of("view-options", cx).set_offset(point(px(0.), px(0.)));
         }
