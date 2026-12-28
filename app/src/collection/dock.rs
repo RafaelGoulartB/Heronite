@@ -60,7 +60,7 @@ impl CollectionView {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(div().size(px(9.)).rounded_full().bg(theme::status_color(&st.slug)))
+                .child(div().size(px(9.)).rounded_full().bg(theme::status_color_of(st)))
                 .child(heronite_data::status::status_label(&st.name).to_string())
                 .into_any_element(),
             None => div().italic().text_color(theme::text_muted()).child(tr!("Mixed")).into_any_element(),
@@ -77,7 +77,7 @@ impl CollectionView {
                 let id = st.id.clone();
                 item(SharedString::from(format!("{prefix}-st-{}", st.id)))
                     .py(px(8.))
-                    .child(div().size(px(10.)).flex_none().rounded_full().bg(theme::status_color(&st.slug)))
+                    .child(div().size(px(10.)).flex_none().rounded_full().bg(theme::status_color_of(st)))
                     .child(div().min_w_0().truncate().child(heronite_data::status::status_label(&st.name).to_string()))
                     .child(div().flex_1())
                     .when(n > 0 && n < total, |d| d.child(div().text_size(px(12.)).text_color(theme::text_dim()).child(n.to_string())))

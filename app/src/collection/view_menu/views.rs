@@ -68,7 +68,7 @@ impl CollectionView {
     fn view_color(&self, f: &ViewFilters) -> Rgba {
         let statuses = self.lib.as_deref().map(|l| l.statuses.as_slice()).unwrap_or(&[]);
         match statuses.iter().find(|s| f.statuses.contains(&s.id)) {
-            Some(s) => theme::status_color(&s.slug),
+            Some(s) => theme::status_color_of(s),
             None if f.only.favourites => theme::status_color("completed"),
             None => theme::accent(),
         }

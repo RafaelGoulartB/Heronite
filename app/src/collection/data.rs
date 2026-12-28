@@ -112,7 +112,7 @@ fn chosen_caption(g: &CollectionGame, lib: &Library, ui: &UiState, o: &Organize)
             muted: false,
             rating: None,
 
-            tint: Some(theme::status_color(&st.slug).into()),
+            tint: Some(theme::status_color_of(st).into()),
         }),
     }
 }
@@ -185,7 +185,7 @@ pub(super) fn build_groups(
             show_header: ui.group_by != GroupBy::None,
             id: sg.id.clone().into(),
             name: sg.name.clone().into(),
-            color: sg.color.map(parse_hex).unwrap_or(theme::status_color("custom")),
+            color: sg.color.as_deref().map(parse_hex).unwrap_or(theme::status_color("custom")),
             icon,
             cards: sg.games.iter().map(card).collect(),
         })
@@ -390,7 +390,7 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
         status: display_status(g.status_raw.as_deref(), &lib.statuses).map(|st| StatusVm {
             id: st.id.clone().into(),
             name: heronite_data::status::status_label(&st.name).to_string().into(),
-            color: theme::status_color(&st.slug),
+            color: theme::status_color_of(st),
         }),
         score: d.critic_score.filter(|s| *s > 0.),
         score_source: g.metadata.as_ref().and_then(|m| m.field_sources.get("criticScore")).and_then(|s| match s.as_str() {
@@ -459,7 +459,7 @@ fn related_game_vm(lib: &Library, g: &CollectionGame) -> RelatedGameVm {
         key: g.key.clone().into(),
         title: g.title.clone().into(),
         cover_key: g.key.clone().into(),
-        status_color: status.map(|st| theme::status_color(&st.slug)),
+        status_color: status.map(theme::status_color_of),
         line: line.into(),
     }
 }

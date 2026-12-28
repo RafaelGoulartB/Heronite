@@ -205,7 +205,7 @@ impl CollectionView {
                     label: status_label(&s.name).to_string(),
                     count: Some(by_status.get(&s.id).copied().unwrap_or(0)),
                     on: ui.statuses.contains(&s.id),
-                    color: Some(theme::status_color(&s.slug)),
+                    color: Some(theme::status_color_of(s)),
                 })
                 .collect(),
         });
@@ -356,7 +356,7 @@ impl CollectionView {
         for id in &ui.statuses {
             let st = statuses.iter().find(|s| &s.id == id);
             let label = st.map_or_else(|| id.clone(), |s| status_label(&s.name).to_string());
-            out.push((Some(tr!("Status")), token(Pick::Status(id.clone()), label, st.map(|s| theme::status_color(&s.slug)))));
+            out.push((Some(tr!("Status")), token(Pick::Status(id.clone()), label, st.map(theme::status_color_of))));
         }
         if let Some(max) = ui.age.max {
             let label = if ui.age.unrated { tr!("Up to {max}, and unrated", max) } else { tr!("Up to {max}", max) };

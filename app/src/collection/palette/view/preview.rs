@@ -178,14 +178,14 @@ impl PaletteView {
                 .gap(px(8.))
                 .child(fact(tr!("Played"), div().child(card.playtime.clone())))
                 .child(fact(tr!("Last played"), div().child(last)))
-                .children(card.status.as_ref().map(|(name, slug)| {
+                .children(card.status.as_ref().map(|(name, color)| {
                     fact(
                         tr!("Status"),
                         div()
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .child(div().size(px(7.)).rounded_full().bg(theme::status_color(slug)))
+                            .child(div().size(px(7.)).rounded_full().bg(theme::parse_hex(color).unwrap_or_else(|| theme::status_color(""))))
                             .child(name.clone()),
                     )
                 })),

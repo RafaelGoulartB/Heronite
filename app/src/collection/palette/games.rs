@@ -31,8 +31,12 @@ pub(crate) fn library_entries(lib: &Library, playing: &dyn Fn(&str) -> bool) -> 
             source: g.source_label.into(),
             playtime: playtime.into(),
             last_played: g.last_played.as_deref().and_then(played_ago).map(Into::into),
-            status: display_status(g.status_raw.as_deref(), &lib.statuses)
-                .map(|s| (status_label(&s.name).to_string().into(), s.slug.clone())),
+            status: display_status(g.status_raw.as_deref(), &lib.statuses).map(|s| {
+                (
+                    status_label(&s.name).to_string().into(),
+                    heronite_data::status::status_color_of(s).unwrap_or_else(|| heronite_data::status::FALLBACK_STATUS_COLOR.into()),
+                )
+            }),
         };
         if let Some(bits) = e.game.as_mut() {
             bits.card = Some(Rc::new(card));

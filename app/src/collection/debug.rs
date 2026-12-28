@@ -327,6 +327,8 @@ impl CollectionView {
             }
             w if w.starts_with("mod") && self.mods_debug_dialog(w, window, cx) => {}
             "statuses" => self.open_manage_statuses(window, cx),
+            // statuses:pick[:<id>] or statuses:custom[:<id>]: opens Manage statuses with a colour picker expanded.
+            w if w.starts_with("statuses:") => self.debug_manage_statuses(&w["statuses:".len()..], window, cx),
             "custom-fields" => self.open_custom_fields(None, window, cx),
             "custom-fields:game" => self.on_title_action(super::focus::TitleAction::CustomFields, window, cx),
             "edit-description" => self.on_title_action(super::focus::TitleAction::EditDescription, window, cx),
@@ -342,6 +344,8 @@ impl CollectionView {
             "batchedit" => self.open_batch_edit(window, cx),
             "batchremove" => self.open_batch_remove(cx),
             "categories" => self.open_manage_categories(window, cx),
+            // categories:pick[:<name>] or categories:custom[:<name>]: opens Manage categories with a colour picker expanded.
+            w if w.starts_with("categories:") => self.debug_manage_categories(&w["categories:".len()..], window, cx),
             "merge-versions" => self.open_merge_versions(cx),
             // smartgroup (a new one), smartgroup:<id> (that one), smartgroup-filters (from the filters on screen)
             "smartgroup" => self.open_group_editor(None, None, window, cx),

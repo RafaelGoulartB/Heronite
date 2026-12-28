@@ -99,7 +99,7 @@ pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool 
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
     if let Ok(d) = view.clone().downcast::<manage_statuses::ManageStatusesDialog>() {
-        return d.update(cx, |d, cx| d.on_escape(cx));
+        return d.update(cx, |d, cx| d.on_escape(window, cx));
     }
     if let Ok(d) = view.clone().downcast::<edit_description::EditDescriptionDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));

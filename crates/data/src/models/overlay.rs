@@ -125,18 +125,57 @@ pub struct StatusesFile {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "RawCompletionStatus")]
 pub struct CompletionStatus {
     pub id: String,
     pub name: String,
     pub slug: String,
     pub sort_order: JsNum,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playnite_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playnite_ids: Option<Vec<String>>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCompletionStatus {
+    id: String,
+    name: String,
+    slug: String,
+    sort_order: JsNum,
+    #[serde(default, deserialize_with = "super::lenient::opt_string_strict")]
+    color: Option<String>,
+    #[serde(default, deserialize_with = "super::lenient::opt_string_strict")]
+    colour: Option<String>,
+    #[serde(default)]
+    playnite_id: Option<String>,
+    #[serde(default)]
+    playnite_ids: Option<Vec<String>>,
+    #[serde(flatten)]
+    extra: Extra,
+}
+
+impl From<RawCompletionStatus> for CompletionStatus {
+    fn from(raw: RawCompletionStatus) -> Self {
+        // Prefer a valid `color`, falling back to `colour` so both spellings work without duplicate-field errors.
+        let valid = |s: &Option<String>| s.as_deref().and_then(|c| crate::status::normalize_status_color(Some(c)));
+        let color = valid(&raw.color).or_else(|| valid(&raw.colour)).or(raw.color).or(raw.colour);
+        Self {
+            id: raw.id,
+            name: raw.name,
+            slug: raw.slug,
+            sort_order: raw.sort_order,
+            color,
+            playnite_id: raw.playnite_id,
+            playnite_ids: raw.playnite_ids,
+            extra: raw.extra,
+        }
+    }
 }
 
 // local_library/metadata.json

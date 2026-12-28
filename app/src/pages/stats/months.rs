@@ -599,7 +599,7 @@ impl StatsPage {
                 .py(px(6.))
                 .rounded(px(10.))
                 .bg(theme::white_a(0.04))
-                .child(icon(Icon::Flag, px(14.), theme::status_color("beaten")))
+                .child(icon(Icon::Flag, px(14.), theme::readable(self.status_color_by_slug("beaten"))))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::text_muted()).child(text))
                 .children(covers)
         });

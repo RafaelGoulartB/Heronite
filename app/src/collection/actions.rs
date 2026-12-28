@@ -56,6 +56,24 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
+    pub(super) fn debug_manage_statuses(&mut self, spec: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ctx) = self.dialog_ctx() else { return };
+        let (mode, status_id) = match spec.split_once(':') {
+            Some((m, id)) => (m, (!id.is_empty()).then_some(id)),
+            None => (spec, None),
+        };
+        let custom = mode == "custom";
+        let open_picker = matches!(mode, "pick" | "custom");
+        let view = cx.new(|cx| {
+            let mut dlg = crate::dialogs::manage_statuses::ManageStatusesDialog::new(ctx, window, cx);
+            if open_picker {
+                dlg.debug_open_picker(status_id, custom, window, cx);
+            }
+            dlg
+        });
+        self.open_dialog(view, cx);
+    }
+
     /// The user's own fields; from the page of `game`, with its values.
     pub(super) fn open_custom_fields(&mut self, game: Option<OfGame>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;

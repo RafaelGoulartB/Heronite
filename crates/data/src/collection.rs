@@ -9,7 +9,7 @@ use crate::library::CollectionGame;
 use crate::models::{CollectionGameMetadata, CompletionStatus, GameInfo};
 use crate::organize::{compare_keyed, Keyed, Organize};
 use crate::protondb::ProtonDbTier;
-use crate::status::{resolve_status_id, status_color, status_label, UNKNOWN_GROUP_ID};
+use crate::status::{resolve_status_id, status_color_of, status_label, UNKNOWN_GROUP_ID};
 use crate::text::{facet_key, locale_cmp, split_names, unique_names};
 
 pub type Game = Arc<CollectionGame>;
@@ -771,7 +771,7 @@ pub struct StatusGroup {
     pub name: String,
     /// Status slug; `None` for "Other" (it has no color dot).
     pub slug: Option<String>,
-    pub color: Option<&'static str>,
+    pub color: Option<String>,
     pub games: Vec<Game>,
 }
 
@@ -809,7 +809,7 @@ pub fn group_by_status(filtered: &[Game], statuses: &[CompletionStatus]) -> Vec<
             id: status.id.clone(),
             name: status_label(&status.name).to_string(),
             slug: Some(status.slug.clone()),
-            color: status_color(&status.slug),
+            color: status_color_of(status),
             games: std::mem::take(&mut buckets[i]),
         });
     }
@@ -1133,5 +1133,18 @@ mod tests {
         assert_eq!(packed[FacetKind::Store.index()][0].value.as_ref(), "Steam");
         assert_eq!(packed[FacetKind::Genre.index()].len(), 2);
         assert_eq!(packed[FacetKind::Tag.index()].len(), 1);
+    }
+
+    #[test]
+    fn group_by_status_uses_custom_status_color_when_set() {
+        let mut statuses = crate::status::default_statuses();
+        let playing = statuses.iter_mut().find(|s| s.id == "playing").unwrap();
+        playing.color = Some("#FF55AA".into());
+        let games = vec![g("a", "Alpha", |s| s.status = Some("playing".into())), g("b", "Beta", |s| s.status = Some("beaten".into()))];
+        let groups = group_by_status(&games, &statuses);
+        let playing_g = groups.iter().find(|gr| gr.id == "playing").unwrap();
+        let beaten_g = groups.iter().find(|gr| gr.id == "beaten").unwrap();
+        assert_eq!(playing_g.color.as_deref(), Some("#ff55aa"));
+        assert_eq!(beaten_g.color.as_deref(), Some("#f4d35e"));
     }
 }

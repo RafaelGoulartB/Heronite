@@ -74,6 +74,11 @@ impl ColourPicker {
         from_hsv(self.hsv.0, self.hsv.1, self.hsv.2)
     }
 
+    /// True while the picker's hex input owns keyboard focus.
+    pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.hex.read(cx).focus_handle(cx).is_focused(window)
+    }
+
     /// Moves the picker to `c` without an event (the owner changed it).
     pub fn set(&mut self, c: Rgb, window: &mut Window, cx: &mut Context<Self>) {
         if c != self.colour() {

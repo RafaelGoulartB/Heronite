@@ -457,7 +457,7 @@ impl CollectionView {
                 fly = fly.child(
                     item(SharedString::from(format!("cm-st-{}", st.id)))
                         .py(px(8.))
-                        .child(div().size(px(10.)).rounded_full().bg(theme::status_color(&st.slug)))
+                        .child(div().size(px(10.)).rounded_full().bg(theme::status_color_of(st)))
                         .child(heronite_data::status::status_label(&st.name).to_string())
                         .when(st.id == current, |d| d.child(div().flex_1()).child(icon(Icon::Check, px(18.), theme::accent())))
                         .on_click(cx.listener(move |this, _, _, cx| {

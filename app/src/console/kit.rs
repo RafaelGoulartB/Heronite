@@ -136,22 +136,39 @@ pub fn strong() -> Hsla {
     }
 }
 
-/// Text on a fill of colour `bg` (a badge, the On pill): the focus text, or near-black when the console is light and `bg` is too bright for white.
+fn to_rgb8(c: Rgba) -> (u8, u8, u8) {
+    let ch = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    (ch(c.r), ch(c.g), ch(c.b))
+}
+
+/// Text on a fill of colour `bg` (a badge, the On pill): chooses the candidate
+/// (theme ink, white, or pure black fallback) with WCAG >= 4.5:1 contrast against `bg`.
 pub fn on_fill(bg: Rgba) -> Rgba {
-    if light() && 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b > 0.6 {
-        rgb(look::INK)
+    let themed = if light() { rgb(look::INK) } else { theme::console_on_focus() };
+    let white = rgb(0xffffff);
+    let black = rgb(0x000000);
+    let bg8 = to_rgb8(bg);
+    let c_themed = heronite_data::appearance::contrast(bg8, to_rgb8(themed));
+    let c_white = heronite_data::appearance::contrast(bg8, to_rgb8(white));
+    let (best, best_c) = if c_themed >= c_white { (themed, c_themed) } else { (white, c_white) };
+    if best_c >= 4.5 {
+        return best;
+    }
+    let c_black = heronite_data::appearance::contrast(bg8, to_rgb8(black));
+    if c_black > best_c {
+        black
     } else {
-        theme::console_on_focus()
+        best
     }
 }
 
-/// A status or score colour as text or icon on the console: darkened on a light one, where the pale colours would vanish.
+/// A status or score colour as text or icon on the console: adjusted so it reads
+/// on both dark and light consoles (preventing dark-on-dark or pale-on-light).
 pub fn tint(c: Rgba) -> Rgba {
-    if light() {
-        motion::mix(c, rgb(look::INK), 0.4)
-    } else {
-        c
-    }
+    let is_light = light();
+    let bgs = [to_rgb8(theme::console_bg()), to_rgb8(theme::console_sidebar())];
+    let (r, g, b) = heronite_data::appearance::readable_on(to_rgb8(c), &bgs, is_light);
+    theme::rgb_a(r, g, b, c.a)
 }
 
 /// A backing behind small controls (the hint bar, keys): black at `a` on a dark console, white on a light one.
@@ -1147,4 +1164,24 @@ pub fn window_layer(window: &Window, child: impl IntoElement) -> AnyElement {
     deferred(anchored().position(area.origin).child(div().relative().w(area.size.width).h(area.size.height).occlude().child(child)))
         .with_priority(5)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{on_fill, tint, to_rgb8};
+    use crate::theme;
+    use gpui_kit::rgb;
+    use heronite_data::appearance::contrast;
+
+    #[test]
+    fn on_fill_and_tint_keep_extreme_custom_colours_readable() {
+        for hex in [0x000000, 0x797979, 0xffffff, 0x3ecf8e, 0xd55181] {
+            let fill = rgb(hex);
+            assert!(contrast(to_rgb8(fill), to_rgb8(on_fill(fill))) >= 4.5, "text on #{hex:06x} badge");
+        }
+
+        let bg = to_rgb8(theme::console_bg());
+        let tinted_black = to_rgb8(tint(rgb(0x000000)));
+        assert!(contrast(tinted_black, bg) >= 4.5, "black status text on console bg: {tinted_black:?}");
+    }
 }

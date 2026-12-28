@@ -39,7 +39,16 @@ impl StatsPage {
         let lib = self.lib.as_ref()?;
         let g = lib.games.get(game)?;
         let s = lib.statuses.iter().find(|s| s.id == g.status_id)?;
-        Some((heronite_data::status::status_label(&s.name).to_string(), theme::status_color(&s.slug)))
+        Some((heronite_data::status::status_label(&s.name).to_string(), theme::status_color_of(s)))
+    }
+
+    /// Colour of the user's status matching `slug`, or the built-in slug colour.
+    pub(super) fn status_color_by_slug(&self, slug: &str) -> Rgba {
+        self.lib
+            .as_ref()
+            .and_then(|l| l.statuses.iter().find(|s| s.slug == slug))
+            .map(theme::status_color_of)
+            .unwrap_or_else(|| theme::status_color(slug))
     }
 
     /// "FromSoftware · 2022 · Role-playing (RPG) · Adventure".

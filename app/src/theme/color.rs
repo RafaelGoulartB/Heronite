@@ -154,6 +154,8 @@ pub fn accent_overlay() -> Rgba {
 
 /// The darkest light background text sits on: Lilac under a card's 5% ink.
 const LIGHT_FLOOR: (u8, u8, u8) = (220, 216, 226);
+/// The lightest dark card/panel surface text sits on.
+const DARK_CEILING: (u8, u8, u8) = (32, 37, 45);
 
 fn luminance((r, g, b): (u8, u8, u8)) -> f32 {
     let lin = |c: u8| {
@@ -185,19 +187,15 @@ pub(super) fn readable_on_light(c: (u8, u8, u8)) -> (u8, u8, u8) {
     out
 }
 
-/// `c` as text or an icon on the interface: unchanged on the dark theme, darkened like [`readable_on_light`] on the light one (status colours, a group's colour, gold stars).
+/// `c` as text or an icon on the interface: adjusted so it reads on both dark and light themes (status colours, a group's colour, gold stars).
 pub fn readable(c: impl Into<Hsla>) -> Hsla {
     let c: Hsla = c.into();
     if let Some(p) = custom_palette() {
         let (r, g, b) = readable_on(to_rgb8(c.to_rgb()), &p.backgrounds(), p.light);
         return rgba_hsla(r, g, b, c.a);
     }
-    if !is_light() {
-        return c;
-    }
-    let v = c.to_rgb();
-    let to8 = |x: f32| (x * 255.).round().clamp(0., 255.) as u8;
-    let (r, g, b) = readable_on_light((to8(v.r), to8(v.g), to8(v.b)));
+    let rgb8 = to_rgb8(c.to_rgb());
+    let (r, g, b) = if is_light() { readable_on_light(rgb8) } else { readable_on(rgb8, &[DARK_CEILING], false) };
     rgba_hsla(r, g, b, c.a)
 }
 
@@ -366,7 +364,7 @@ pub fn source_colour(id: &str) -> Rgba {
 
 /// `#rrggbb` as a colour.
 pub fn parse_hex(s: &str) -> Option<Rgba> {
-    let hex = s.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let hex = s.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
     u32::from_str_radix(hex, 16).ok().map(rgb)
 }
 
@@ -407,6 +405,12 @@ pub fn status_color(slug: &str) -> Rgba {
         "not-played" => rgb(0x6b7280),
         _ => rgb(0xe5e7eb),
     }
+}
+
+/// Effective colour of a status: its custom `#rrggbb` colour when set and valid,
+/// otherwise the default colour for its slug.
+pub fn status_color_of(status: &heronite_data::models::CompletionStatus) -> Rgba {
+    heronite_data::status::status_color_of(status).as_deref().and_then(parse_hex).unwrap_or_else(|| status_color(&status.slug))
 }
 
 /// Achievements: an ultra rare unlock and a game at 100% (darker on the light theme so it reads on paper).
@@ -1076,5 +1080,30 @@ mod tests {
             assert!((h(dark) - h(c)).abs() < 0.02, "hue {hue} drifted");
         }
         assert_eq!(readable_on_light((0x19, 0x64, 0x79)), (0x19, 0x64, 0x79));
+    }
+
+    #[test]
+    fn parse_hex_rejects_signs_and_status_colors_stay_readable() {
+        let _lock = crate::theme::test_lock();
+        assert_eq!(parse_hex("#+12345"), None);
+        assert_eq!(parse_hex("#-12345"), None);
+        assert_eq!(parse_hex("#123456"), Some(rgb(0x123456)));
+
+        let mut st = heronite_data::status::default_statuses().into_iter().find(|s| s.id == "playing").unwrap();
+        st.color = Some("#+12345".into());
+        assert_eq!(status_color_of(&st), status_color("playing"));
+        st.color = Some("#AA22CC".into());
+        assert_eq!(status_color_of(&st), rgb(0xaa22cc));
+
+        // Extreme dark colour stays readable on dark theme; extreme light colour on light theme.
+        set_dark_only(false);
+        set_appearance(Appearance { theme: Theme::Dark, ..Appearance::default() });
+        let on_dark = to_rgb8(readable(rgb(0x000000)).to_rgb());
+        assert!(contrast(on_dark, DARK_CEILING) >= 4.5, "black on dark: {on_dark:?}");
+
+        set_appearance(Appearance { theme: Theme::Light, ..Appearance::default() });
+        let on_light = to_rgb8(readable(rgb(0xffffff)).to_rgb());
+        assert!(contrast(on_light, LIGHT_FLOOR) >= 4.5, "white on light: {on_light:?}");
+        set_appearance(Appearance::default());
     }
 }
