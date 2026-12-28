@@ -41,6 +41,10 @@ finish-args:
   - --filesystem=/run/media
   - --filesystem=/run/udev:ro
   - --filesystem=xdg-run/gamescope-0:ro
+  # Read memory cards and the settings that locate them.
+  - --filesystem=~/.var/app/org.duckstation.DuckStation/config/duckstation:ro
+  - --filesystem=~/.var/app/org.duckstation.DuckStation/data/duckstation:ro
+  - --filesystem=~/.var/app/net.pcsx2.PCSX2/config/PCSX2:ro
   - --filesystem=~/.var/app/com.valvesoftware.Steam
   - --filesystem=~/.var/app/com.heroicgameslauncher.hgl/config/heroic:ro
   - --filesystem=~/.var/app/net.lutris.Lutris/data/lutris:ro

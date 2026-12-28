@@ -9,7 +9,10 @@ use crate::emulators::Emulator;
 
 impl ConfigPaths {
     pub(in crate::emulators) fn linux(home: &Path) -> Self {
-        Self { paths: Emulator::ALL.into_iter().map(|emulator| (emulator, candidates(home, emulator))).collect(), ..Self::default() }
+        let sandboxed = heronite_platform::flatpak::active();
+        let writable = |dir: &Path| !sandboxed || heronite_platform::fs::writable_dir(dir);
+        let paths = Emulator::ALL.into_iter().map(|emulator| (emulator, candidates(home, emulator, writable))).collect();
+        Self { paths, ..Self::default() }
     }
 }
 
@@ -28,7 +31,7 @@ fn config_homes(home: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-fn candidates(home: &Path, emulator: Emulator) -> Vec<PathBuf> {
+fn candidates(home: &Path, emulator: Emulator, writable: impl FnOnce(&Path) -> bool) -> Vec<PathBuf> {
     let under = |config_home: PathBuf| -> PathBuf {
         match emulator {
             Emulator::RetroArch => config_home.join("retroarch/retroarch.cfg"),
@@ -56,6 +59,29 @@ fn candidates(home: &Path, emulator: Emulator) -> Vec<PathBuf> {
         Emulator::Dolphin => paths.insert(0, home.join(".dolphin-emu/Config/RetroAchievements.ini")),
         _ => {}
     }
-    paths.push(under(home.join(".var/app").join(flatpak_id(emulator)).join("config")));
+    // Heronite Flatpak can read DuckStation and PCSX2 settings to locate
+    // memory cards. Signing in needs a writable config folder.
+    let config = under(home.join(".var/app").join(flatpak_id(emulator)).join("config"));
+    if config.parent().is_some_and(writable) {
+        paths.push(config);
+    }
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_only_flatpak_card_settings_are_excluded_from_sign_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        for emulator in [Emulator::DuckStation, Emulator::Pcsx2] {
+            let mut writable = candidates(tmp.path(), emulator, |_| true);
+            let flatpak = writable.pop().unwrap();
+            assert!(flatpak.starts_with(tmp.path().join(".var/app")));
+            assert!(!writable.is_empty());
+            let read_only = candidates(tmp.path(), emulator, |dir| Some(dir) != flatpak.parent());
+            assert_eq!(read_only, writable);
+        }
+    }
 }

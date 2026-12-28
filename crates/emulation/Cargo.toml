@@ -3,7 +3,7 @@ name = "heronite-emulation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ROM scanning, emulator manager, disc ids, save states, Ludusavi backups, compatible with Heronite's data files"
+description = "ROM scanning, emulator manager, disc ids, save states, memory cards, Ludusavi backups, compatible with Heronite's data files"
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -18,6 +18,8 @@ chrono = { workspace = true, features = ["serde"] }
 regex.workspace = true
 uuid = { version = "1", features = ["v4"] }
 flate2.workspace = true
+encoding_rs.workspace = true
+tempfile.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 # Windows' Documents and AppData folders (known folders, not variables).
 dirs.workspace = true
@@ -30,9 +32,6 @@ zip.workspace = true
 # `cargo test -p heronite-emulation --features manual-tests --test <name>`. Off by
 # default so CI does not build and link binaries that would skip anyway.
 manual-tests = []
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [[test]]
 name = "real_data"

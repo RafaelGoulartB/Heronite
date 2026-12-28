@@ -15,6 +15,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 des = "0.8"
 dirs = "6"
+encoding_rs = "0.8"
 embed-resource = "3"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 getrandom = "0.3"

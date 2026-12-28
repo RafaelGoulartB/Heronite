@@ -15,6 +15,7 @@ impl EmulatorsPage {
             return;
         }
         match id {
+            "memory-cards" => self.open_memory_cards(None, window, cx),
             "add" => self.open_add_emulator(window, cx),
             "detect" => self.open_detect(window, cx),
             "install" => self.open_install(window, cx),
@@ -28,6 +29,8 @@ impl PaletteCommands for EmulatorsPage {
     fn palette_commands(page: Option<&Self>, _ctx: &CommandCtx, _cx: &App) -> Vec<PageCommand> {
         let none = page.is_some_and(|p| p.loaded && p.summaries.is_empty());
         vec![
+            PageCommand::new("memory-cards", tr!("Memory cards"), tr!("Browse and export PS1 and PS2 saves"), Icon::Save)
+                .keywords("playstation duckstation pcsx2 ps1 ps2 saves mcd mcr mcs psu"),
             PageCommand::new("add", tr!("Add emulator\u{2026}"), "RetroArch, Dolphin, PCSX2\u{2026}", Icon::Add)
                 .keywords("new emulation retro console"),
             PageCommand::new(

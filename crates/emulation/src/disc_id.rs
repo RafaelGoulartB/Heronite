@@ -145,9 +145,17 @@ fn first_cue_file_re() -> &'static Regex {
 /// `resolveImagePath`: `.cue`/`.m3u` point at the real image; follow them to
 /// the first data file.
 pub fn resolve_image_path(rom: &Path) -> PathBuf {
+    follow_playlist(rom, 0)
+}
+
+// Library-wide lookups can encounter circular or malformed playlists.
+fn follow_playlist(rom: &Path, depth: usize) -> PathBuf {
     let s = rom.to_string_lossy();
     let ext = crate::pathutil::ext_lower(&s);
-    if ext != "cue" && ext != "m3u" {
+    if depth >= 8 || (ext != "cue" && ext != "m3u") {
+        return rom.to_path_buf();
+    }
+    if !std::fs::metadata(rom).is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024) {
         return rom.to_path_buf();
     }
     let Ok(bytes) = std::fs::read(rom) else {
@@ -167,7 +175,7 @@ pub fn resolve_image_path(rom: &Path) -> PathBuf {
     if next == rom {
         return next;
     }
-    resolve_image_path(&next)
+    follow_playlist(&next, depth + 1)
 }
 
 /// `serialFromSystemCnf`: `BOOT2 = cdrom0:\SLUS_209.46;1` -> `SLUS-20946`.
@@ -184,8 +192,14 @@ pub fn serial_from_system_cnf(text: &str) -> Option<String> {
 
 /// PS1/PS2 serial (`SLUS-20946`) of a disc image, following .cue/.m3u.
 pub fn read_playstation_serial(rom: &Path) -> Option<String> {
-    let image = resolve_image_path(rom);
-    let cnf = read_iso_file(&image, &["SYSTEM.CNF"], 64 * 1024)?;
+    playstation_image_serial(&resolve_image_path(rom))
+}
+
+pub(crate) fn playstation_image_serial(image: &Path) -> Option<String> {
+    if !image.is_file() {
+        return None;
+    }
+    let cnf = read_iso_file(image, &["SYSTEM.CNF"], 64 * 1024)?;
     serial_from_system_cnf(&latin1(&cnf))
 }
 
@@ -313,39 +327,61 @@ pub(crate) fn find_bytes(hay: &[u8], needle: &[u8], from: usize) -> Option<usize
 /// followed by the serial.
 pub fn serial_from_game_list_cache(cache: &Path, rom: &str) -> Option<String> {
     let data = std::fs::read(cache).ok()?;
-    let needle = rom.as_bytes();
-    let serial_re = {
-        static RE: OnceLock<Regex> = OnceLock::new();
-        RE.get_or_init(|| Regex::new(r"(?i)^[A-Z0-9][A-Z0-9_-]{3,}$").unwrap())
-    };
-    let mut from = 0usize;
-    while from < data.len() {
-        let at = find_bytes(&data, needle, from)?;
-        if at < 4 {
-            from = at + 1;
-            continue;
+    let mut entries = cached_discs(&data);
+    entries.find(|(path, _)| *path == rom).map(|(_, serial)| serial.to_owned())
+}
+
+/// Paths and serials are adjacent length-prefixed strings. Scan the cache
+/// once for a whole library, including conflicting records for the same ROM.
+pub(crate) fn cached_discs(data: &[u8]) -> impl Iterator<Item = (&str, &str)> {
+    static SERIAL: OnceLock<Regex> = OnceLock::new();
+    let serial_re = SERIAL.get_or_init(|| Regex::new(r"(?i)^[A-Z0-9][A-Z0-9_-]{3,}$").unwrap());
+    data.windows(4).enumerate().filter_map(move |(at, prefix)| {
+        let size = u32::from_le_bytes(prefix.try_into().ok()?) as usize;
+        if !(4..32).contains(&size) {
+            return None;
         }
-        let path_len = u32le(&data, at - 4)? as usize;
-        let next = at + needle.len();
-        if path_len == needle.len() && next + 4 <= data.len() {
-            let serial_len = u32le(&data, next)? as usize;
-            if serial_len > 0 && serial_len < 32 {
-                if let Some(raw) = data.get(next + 4..next + 4 + serial_len) {
-                    let serial = String::from_utf8_lossy(raw);
-                    if serial_re.is_match(&serial) {
-                        return Some(serial.into_owned());
-                    }
-                }
-            }
+        let serial = std::str::from_utf8(data.get(at + 4..at + 4 + size)?).ok()?;
+        if !serial_re.is_match(serial) {
+            return None;
         }
-        from = at + 1;
-    }
-    None
+        // A path cannot contain NUL. The high byte of its length is zero.
+        let start = data[..at].iter().rposition(|&b| b == 0)? + 1;
+        if start == at || u32le(data, start.checked_sub(4)?)? as usize != at - start {
+            return None;
+        }
+        let path = std::str::from_utf8(&data[start..at]).ok()?;
+        Some((path, serial))
+    })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn reads_cache_records_once_and_keeps_the_first_match_for_state_lookup() {
+        fn field(out: &mut Vec<u8>, value: &str) {
+            out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            out.extend_from_slice(value.as_bytes());
+        }
+        let long = format!("/discs/{}/テスト.chd", "folder/".repeat(40));
+        let mut bytes = vec![7, 3, 0, 0, 0, 0xff, 0x80, 1, 0];
+        for (path, serial) in [("a.chd", "SLUS-01234"), ("b.chd", "bad/serial"), (&long, "SLES-52360"), ("a.chd", "SLUS-01235")] {
+            field(&mut bytes, path);
+            field(&mut bytes, serial);
+            bytes.extend_from_slice(&[0, 1, 0x80, 0xff]);
+        }
+        field(&mut bytes, "truncated.chd");
+        bytes.extend_from_slice(&[10, 0, 0, 0, b'S']);
+        let entries: Vec<_> = cached_discs(&bytes).collect();
+        assert_eq!(entries, [("a.chd", "SLUS-01234"), (long.as_str(), "SLES-52360"), ("a.chd", "SLUS-01235")]);
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("gamelist.cache");
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(serial_from_game_list_cache(&path, "a.chd").as_deref(), Some("SLUS-01234"));
+        assert_eq!(serial_from_game_list_cache(&path, "truncated.chd"), None);
+    }
 
     pub(crate) fn dir_record(name: &str, is_dir: bool, lba: u32, size: u32) -> Vec<u8> {
         let mut rec = vec![0u8; 33 + name.len()];

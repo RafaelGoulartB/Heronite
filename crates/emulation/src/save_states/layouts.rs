@@ -29,31 +29,43 @@ pub(super) fn child_dirs(root: &Path) -> Vec<String> {
     v
 }
 
-pub(super) fn pcsx2_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<PathBuf> {
+pub(crate) fn pcsx2_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<PathBuf> {
     if let Some(id) = &ctx.flatpak_id {
         return vec![env.flatpak_dir(id, "config", &["PCSX2"])];
     }
-    match portable_dir(ctx, &["portable.ini", "portable.txt"]) {
-        Some(p) => vec![p],
+    let mut dirs = match portable_dir(ctx, &["portable.ini", "portable.txt"]) {
+        Some(p) => {
+            let marker = p.join("portable.txt");
+            let folder = if marker.is_file() { std::fs::read_to_string(marker).unwrap_or_default() } else { String::new() };
+            vec![p.join(folder.trim())]
+        }
         None if cfg!(windows) => vec![env.documents.join("PCSX2")],
         None => vec![env.xdg_config_home().join("PCSX2")],
+    };
+    // A portable AppImage can keep its profile in a sibling PCSX2 folder.
+    let appimage = ctx.executable.as_deref().map(Path::new).filter(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("AppImage")));
+    if let Some(dir) = appimage.and_then(Path::parent).map(|p| p.join("PCSX2")) {
+        if dir.join("inis/PCSX2.ini").is_file() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
     }
+    dirs
 }
 
 /// DuckStation: `{Serial}_{N}.sav`, `{Serial}_resume.sav` in settings.ini
 /// [Folders] SaveStates.
-pub(super) fn duckstation_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<PathBuf> {
+pub(crate) fn duckstation_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<PathBuf> {
     if let Some(id) = &ctx.flatpak_id {
-        return vec![env.flatpak_dir(id, "data", &["duckstation"])];
+        return vec![env.flatpak_dir(id, "config", &["duckstation"]), env.flatpak_dir(id, "data", &["duckstation"])];
     }
-    if let Some(p) = portable_dir(ctx, &["portable.txt"]) {
+    if let Some(p) = portable_dir(ctx, &["portable.txt", "settings.ini"]) {
         return vec![p];
     }
     if cfg!(windows) {
         return [env.local_appdata.join("DuckStation"), env.documents.join("DuckStation")].into_iter().filter(|d| d.exists()).collect();
     }
     unique([
-        env.xdg_config_home_var.as_ref().map(|d| s(&d.join("duckstation"))),
+        Some(s(&env.xdg_config_home().join("duckstation"))),
         Some(s(&env.xdg_data_home().join("duckstation"))),
         Some(s(&env.home.join(".local/share/duckstation"))),
     ])

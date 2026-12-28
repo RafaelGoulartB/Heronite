@@ -959,6 +959,14 @@
       "{n} kopii zapasowej, zajęte miejsce: {size}."
     ]
   },
+  "{n} block": {
+    "{n} blocks": [
+      "{n} blok",
+      "{n} bloki",
+      "{n} bloków",
+      "{n} bloku"
+    ]
+  },
   "{n} change": {
     "{n} changes": [
       "{n} zmiana",

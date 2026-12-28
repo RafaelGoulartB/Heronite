@@ -152,7 +152,9 @@ impl EmulatorsPage {
             self.selected.is_none(),
         )
         .on_click(cx.listener(|d, _, _, cx| d.select(None, cx)));
-        let mut items = vec![all.into_any_element()];
+        let cards = side_nav::item(rail, "emus-nav-cards", Icon::Save, tr!("Memory cards"), "DuckStation · PCSX2", None, false)
+            .on_click(cx.listener(|d, _, window, cx| d.open_memory_cards(None, window, cx)));
+        let mut items = vec![all.into_any_element(), cards.into_any_element()];
         if !rail {
             items.push(side_nav::group(tr!("Emulators"), Some(n)).into_any_element());
         }
