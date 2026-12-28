@@ -469,7 +469,7 @@ impl StatsPage {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(icon(Icon::Flag, px(13.), theme::status_color("beaten")))
+                    .child(icon(Icon::Flag, px(13.), theme::readable(self.status_color_by_slug("beaten"))))
                     .child(tr!("beaten")),
             )
             .child(
@@ -477,7 +477,7 @@ impl StatsPage {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(icon(Icon::Close, px(13.), theme::status_color("abandoned")))
+                    .child(icon(Icon::Close, px(13.), theme::readable(self.status_color_by_slug("abandoned"))))
                     .child(tr!("abandoned")),
             )
             .child(
@@ -675,13 +675,13 @@ impl StatsPage {
             axis = axis.child(div().absolute().top(px(-6.)).left(relative(frac(p, d))).child(icon(
                 Icon::Flag,
                 px(16.),
-                theme::status_color("beaten"),
+                theme::readable(self.status_color_by_slug("beaten")),
             )));
         } else if let Some(d) = self.abandoned_on(g).filter(|d| p.contains(*d)) {
             axis = axis.child(div().absolute().top(px(LANE_H / 2. - 8.)).left(relative(frac(p, d))).ml(px(6.)).child(icon(
                 Icon::Close,
                 px(15.),
-                theme::status_color("abandoned"),
+                theme::readable(self.status_color_by_slug("abandoned")),
             )));
         }
 

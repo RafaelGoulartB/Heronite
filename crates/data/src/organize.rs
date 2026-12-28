@@ -357,7 +357,7 @@ pub struct GameGroup {
     pub id: String,
     pub name: String,
     /// Colour of a status or ProtonDB tier.
-    pub color: Option<&'static str>,
+    pub color: Option<String>,
     pub games: Vec<Game>,
 }
 
@@ -501,7 +501,7 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
         .map(|(key, name, games)| GameGroup {
             id: format!("{field}:{key}"),
             name,
-            color: if by == GroupBy::ProtonDb { ProtonDbTier::parse(&key).map(ProtonDbTier::color_hex) } else { None },
+            color: if by == GroupBy::ProtonDb { ProtonDbTier::parse(&key).map(|t| t.color_hex().to_owned()) } else { None },
             games,
         })
         .collect();
@@ -603,7 +603,7 @@ mod tests {
         for (group, tier) in groups.iter().zip(tiers) {
             assert_eq!(group.id, format!("protonDb:{}", tier.as_str()));
             assert_eq!(group.name, tier.label());
-            assert_eq!(group.color, Some(tier.color_hex()));
+            assert_eq!(group.color.as_deref(), Some(tier.color_hex()));
             assert_eq!(group.games.len(), 1);
             assert_eq!(group.games[0].app_name, tier.as_str());
         }

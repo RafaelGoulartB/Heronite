@@ -149,7 +149,7 @@ pub(crate) struct GameCard {
     pub playtime: SharedString,
     /// "3 days ago"; `None` = never played.
     pub last_played: Option<SharedString>,
-    /// The status shown (its name) and its slug (its colour).
+    /// The status shown (its name) and its `#rrggbb` colour.
     pub status: Option<(SharedString, String)>,
 }
 

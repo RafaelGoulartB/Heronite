@@ -205,7 +205,7 @@ impl CollectionView {
     /// The game's status: its name and colour.
     pub(super) fn console_status(&self, g: &CollectionGame) -> Option<(String, Rgba)> {
         let s = self.lib.as_ref()?.statuses.iter().find(|s| s.id == g.status_id)?;
-        Some((heronite_data::status::status_label(&s.name).to_string(), theme::status_color(&s.slug)))
+        Some((heronite_data::status::status_label(&s.name).to_string(), theme::status_color_of(s)))
     }
 
     /// The one line of facts under a name: `text` and the status pill.

@@ -87,8 +87,7 @@ impl StatsPage {
                 let s = st.game(g)?;
                 let lib = self.lib.as_ref()?;
                 let game = lib.games.get(g)?;
-                let status =
-                    lib.statuses.iter().find(|x| x.id == game.status_id).map(|x| heronite_data::status::status_label(&x.name).to_string());
+                let status = lib.statuses.iter().find(|x| x.id == game.status_id);
                 let mut rows = vec![row(None, tr!("Time"), fmt_secs(s.secs)), row(None, tr!("Sessions"), s.sessions.to_string())];
                 if let Some(f) = s.first {
                     rows.push(row(None, tr!("First played"), short_date(f.date())));
@@ -98,14 +97,9 @@ impl StatsPage {
                 }
                 if let Some(status) = status {
                     rows.push(row(
-                        Some(
-                            theme::status_color(
-                                &lib.statuses.iter().find(|x| x.id == game.status_id).map_or(String::new(), |x| x.slug.clone()),
-                            )
-                            .into(),
-                        ),
+                        Some(theme::status_color_of(status).into()),
                         tr!("Status"),
-                        status,
+                        heronite_data::status::status_label(&status.name).to_string(),
                     ));
                 }
                 Body { title: game.title.clone(), rows, note: None }

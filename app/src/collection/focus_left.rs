@@ -421,7 +421,7 @@ impl CollectionView {
             let active = current.as_deref() == Some(st.id.as_str());
             menu = menu.child(
                 crate::ui::dropdown::menu_item(SharedString::from(format!("focus-st-{}", st.id)), active)
-                    .child(div().size(px(10.)).flex_none().rounded_full().bg(theme::status_color(&st.slug)))
+                    .child(div().size(px(10.)).flex_none().rounded_full().bg(theme::status_color_of(st)))
                     .child(heronite_data::status::status_label(&st.name).to_string())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.facts.status_open = false;

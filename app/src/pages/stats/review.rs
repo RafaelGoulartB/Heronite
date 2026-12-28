@@ -713,7 +713,7 @@ impl StatsPage {
         let game = lib.as_ref().and_then(|l| l.games.get(g)).cloned();
         let (status, status_color) = match (&lib, &game) {
             (Some(l), Some(gm)) => match l.statuses.iter().find(|s| s.id == gm.status_id) {
-                Some(s) => (Some(heronite_data::status::status_label(&s.name).to_string()), theme::status_color(&s.slug)),
+                Some(s) => (Some(heronite_data::status::status_label(&s.name).to_string()), theme::status_color_of(s)),
                 None => (None, theme::status_color("")),
             },
             _ => (None, theme::status_color("")),

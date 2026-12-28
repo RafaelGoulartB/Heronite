@@ -23,6 +23,15 @@ pub fn opt_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::
     Ok(v.as_ref().and_then(value_to_string))
 }
 
+/// Deserializes an optional string, tolerating `null` and non-string JSON values as `None`.
+pub fn opt_string_strict<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = Option::<Value>::deserialize(d)?;
+    Ok(match v {
+        Some(Value::String(s)) => Some(s),
+        _ => None,
+    })
+}
+
 /// Deserializes a list of string ids, accepting numbers, `null`, or Heroic-style
 /// objects (`{"id": ...}` / `{"appName": ...}`).
 pub fn vec_string<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {

@@ -280,7 +280,7 @@ impl CollectionView {
         let lib = self.lib.as_ref()?;
         let game = lib.get(key)?;
         let status = heronite_data::status::display_status(game.status_raw.as_deref(), &lib.statuses)?;
-        Some(theme::status_color(&status.slug).into())
+        Some(theme::status_color_of(status).into())
     }
 
     fn card_stores(&self, key: &str) -> Vec<Icon> {

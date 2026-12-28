@@ -368,7 +368,8 @@ impl StatsPage {
                         .child(tr!("today")),
                 );
         }
-        let beaten_c = theme::status_color("beaten");
+        let beaten_c = self.status_color_by_slug("beaten");
+        let abandoned_c = self.status_color_by_slug("abandoned");
         for (g, d, x, row) in up {
             let src = self.cover(g, COVER_W, COVER_H, window);
             let y = axis_y - 10. - COVER_H - row as f32 * (COVER_H + 8.);
@@ -390,15 +391,7 @@ impl StatsPage {
             let src = self.cover(g, aw, ah, window);
             let y = axis_y + 26. + row as f32 * (ah + 8.);
             area = area
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(x + COVER_W / 2. - 4.))
-                        .top(px(axis_y - 4.))
-                        .size(px(8.))
-                        .rounded_full()
-                        .bg(theme::status_color("abandoned")),
-                )
+                .child(div().absolute().left(px(x + COVER_W / 2. - 4.)).top(px(axis_y - 4.)).size(px(8.)).rounded_full().bg(abandoned_c))
                 .child(
                     self.cover_tile(("bk-down", g), g, src, aw, ah, Some(short_date(d)), cx)
                         .absolute()
@@ -427,12 +420,7 @@ impl StatsPage {
             .text_color(theme::text_muted())
             .child(div().flex().items_center().gap(px(6.)).child(div().size(px(8.)).rounded_full().bg(beaten_c)).child(tr!("Beaten")))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(div().size(px(8.)).rounded_full().bg(theme::status_color("abandoned")))
-                    .child(tr!("Abandoned")),
+                div().flex().items_center().gap(px(6.)).child(div().size(px(8.)).rounded_full().bg(abandoned_c)).child(tr!("Abandoned")),
             );
         let has_dates = !self.backlog.changes.is_empty();
         let mut note = if has_dates {
@@ -582,24 +570,31 @@ impl StatsPage {
         let Some(lib) = self.lib.clone() else { return panel() };
         // The user's own games: the Steam Family's are only counted apart.
         let total = self.facts.owned.max(1);
-        let mut counts: Vec<(String, String, usize)> = lib
+        let mut counts: Vec<(String, bool, Rgba, usize)> = lib
             .statuses
             .iter()
-            .map(|s| (heronite_data::status::status_label(&s.name).to_string(), s.slug.clone(), self.facts.in_status(&s.id)))
-            .filter(|c| c.2 > 0)
+            .map(|s| {
+                (
+                    heronite_data::status::status_label(&s.name).to_string(),
+                    s.slug == "not-played",
+                    theme::status_color_of(s),
+                    self.facts.in_status(&s.id),
+                )
+            })
+            .filter(|c| c.3 > 0)
             .collect();
-        counts.sort_by_key(|c| c.1 == "not-played");
-        let bar = div().flex().gap(px(2.)).h(px(14.)).children(counts.iter().map(|(_, slug, n)| {
-            div().h_full().flex_grow(1.).flex_basis(relative(*n as f32 / total as f32)).rounded(px(3.)).bg(theme::status_color(slug))
+        counts.sort_by_key(|c| c.1);
+        let bar = div().flex().gap(px(2.)).h(px(14.)).children(counts.iter().map(|(_, _, color, n)| {
+            div().h_full().flex_grow(1.).flex_basis(relative(*n as f32 / total as f32)).rounded(px(3.)).bg(*color)
         }));
         let legend =
             div().flex().flex_wrap().gap_x(px(14.)).gap_y(px(6.)).mt(px(12.)).text_size(px(12.)).text_color(theme::text_muted()).children(
-                counts.iter().map(|(name, slug, n)| {
+                counts.iter().map(|(name, _, color, n)| {
                     div()
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(div().size(px(8.)).rounded_full().bg(theme::status_color(slug)))
+                        .child(div().size(px(8.)).rounded_full().bg(*color))
                         .child(name.clone())
                         .child(div().font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(n.to_string()))
                 }),
