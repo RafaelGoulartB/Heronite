@@ -224,7 +224,7 @@
   "Use the game artwork as page background": "ゲームのアートワークをページ背景に使用",
   "Version {current} · checked {when}": "バージョン {current} · 確認 {when}",
   "Waiting for a folder": "フォルダーを待っています",
-  "What new games start with. Change an installed game in its own settings.": "新しいゲームの開始時に使用される設定です。インストール済みのゲームはそれぞれの設定で変更できます。",
+  "Games use these defaults unless you change a setting for a specific game.": "ゲームごとに変更した項目を除き、これらの既定値が適用されます。",
   "What's new in {version}": "{version} の新機能",
   "When enabled, Heronite backs up the game save with Ludusavi after you close a game. Right-click a Collection card to back up that game now.": "オンにすると、ゲーム終了後に Heronite が Ludusavi を使ってゲームのセーブデータをバックアップします。コレクションのカードを右クリックすると、そのゲームを今すぐバックアップできます。",
   "Where this app keeps its own data.": "このアプリが自身のデータを保存する場所です。",

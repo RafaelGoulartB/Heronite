@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::{fps_limit, gpu, lsfg, mako};
 
 /// In a game's section: the keys of its client's start the game sets itself. Its file may hold a
-/// copy of every default (a new file gets one), so a value there says nothing by itself.
+/// copy of every default from an older version, so a value there says nothing by itself.
 pub const KEY: &str = "heroniteOwnSettings";
 
 /// In the environment of a client started with a game's own settings: which ones ([`mark`]).
@@ -138,9 +138,16 @@ pub fn load(paths: &DataPaths, client: Client, app_name: &str, home: &str) -> Sh
 pub fn save(paths: &DataPaths, client: Client, app_name: &str, home: &str, changes: &[(String, Value)]) -> Result<()> {
     let of_client = game_config::load_game(paths, client.config_app(), home);
     let mut list: Vec<String> = listed(&game_config::game_overrides(paths, app_name)).into_iter().map(str::to_owned).collect();
+    // Both switches of a selector must stay listed when the client later
+    // changes just the switch that happened to match at save time.
+    let differs = |k: &str, v: &Value| !v.is_null() && !same(Some(v), of_client.get(k));
+    let selectors = [[lsfg::KEY_ENABLED, mako::KEY_ENABLED], [gpu::KEY_DEVICE, gpu::KEY_PRIME]];
     for (key, value) in changes.iter().filter(|(k, _)| of_start(k)) {
         list.retain(|k| k != key);
-        if !same(Some(value), of_client.get(key)) {
+        let paired = selectors
+            .iter()
+            .any(|pair| pair.contains(&key.as_str()) && changes.iter().any(|(k, v)| pair.contains(&k.as_str()) && differs(k, v)));
+        if differs(key, value) || (paired && !value.is_null()) {
             list.push(key.clone());
         }
     }
@@ -161,7 +168,7 @@ mod tests {
     #[test]
     fn only_listed_keys_of_the_start_that_differ_are_the_games_own() {
         let client = map(json!({"showMangohud": true, "enviromentOptions": [{"key": "A", "value": "1"}], "winePrefix": "/pfx/ea"}));
-        // A new file holds a copy of every default: only the listed keys count.
+        // Old files hold a copy of every default: only the listed keys count.
         let section = map(json!({
             "showMangohud": false, "enviromentOptions": [], "useGameMode": true, "winePrefix": "/other", "showFps": false,
             KEY: ["useGameMode", "winePrefix", "showFps", "showMangohud"],
@@ -179,6 +186,17 @@ mod tests {
         assert_ne!(mark(&a), mark(&map(json!({"useGameMode": true}))));
         assert_eq!(mark(&Settings::new()), None);
         assert_eq!(mark(&a).unwrap().len(), 16);
+    }
+
+    #[test]
+    fn a_client_cannot_switch_the_games_frame_generator() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let game = "ea_sims4";
+        let choice = crate::frame_gen::Method::Lsfg.select().map(|(key, value)| (key.to_owned(), value));
+        save(&paths, Client::Ea, game, "/h", &choice).unwrap();
+        game_config::set_game_setting(&paths, Client::Ea.config_app(), "/h", mako::KEY_ENABLED, json!(true)).unwrap();
+        assert_eq!(crate::frame_gen::Method::of(&load(&paths, Client::Ea, game, "/h").settings), crate::frame_gen::Method::Lsfg);
     }
 
     #[test]

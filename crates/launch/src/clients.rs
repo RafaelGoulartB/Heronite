@@ -139,7 +139,7 @@ fn wine_plan(
     let Some(exe) = client_exe(probe, client, &prefix.to_string_lossy()) else { return not_set_up(client) };
 
     // The game gets the environment its client was started with.
-    let mut map = client_settings_map(&ctx.paths, client.config_app(), &ctx.global);
+    let mut map = client_settings_map(&ctx.paths, client.config_app(), &ctx.global, &probe.home());
     let own = match own {
         Some(own) => own.clone(),
         None => crate::client_game::own(&heronite_data::game_config::game_overrides(&ctx.paths, &game.app_name), &map),

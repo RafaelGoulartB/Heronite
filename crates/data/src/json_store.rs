@@ -143,6 +143,10 @@ where
 /// a write moves the file's time, which the Collection takes as a change to
 /// reload for.
 pub fn update_value_if_changed<R>(path: &Path, f: impl FnOnce(&mut Value) -> Result<R>) -> Result<R> {
+    update_value_if_changed_indented(path, b"\t", f)
+}
+
+pub(crate) fn update_value_if_changed_indented<R>(path: &Path, indent: &[u8], f: impl FnOnce(&mut Value) -> Result<R>) -> Result<R> {
     let lock = path_lock(path);
     let _guard = lock.lock();
     let mut value = read_value(path)?;
@@ -152,7 +156,7 @@ pub fn update_value_if_changed<R>(path: &Path, f: impl FnOnce(&mut Value) -> Res
     let before = value.clone();
     let result = f(&mut value)?;
     if value != before {
-        write_indented(path, &value, b"\t")?;
+        write_indented(path, &value, indent)?;
     }
     Ok(result)
 }
