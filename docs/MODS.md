@@ -11,7 +11,16 @@ A **package** owns the installed files, the archive reference, update identity
 and installer settings. A **layer** is one game-root-relative file tree in
 the load order. A flat ZIP contributes one layer. A Fluffy package can
 contribute several, one per installable option. A menu-only heading has no
-layer. A loadout saves choices independently of order.
+layer.
+
+## Loadouts
+
+Saving a loadout captures package switches, option choices, paused mods and
+the complete layer order, including inactive slots. Applying it restores that
+order and recalculates Fluffy PAK numbers on the next launch. Removed layers
+are skipped. Layers installed later receive slots using the usual insertion
+rules and stay disabled until selected. Older loadouts without a saved order
+keep the current one. Save again under the same name to record the order.
 
 ## ZIP placement
 
@@ -64,7 +73,13 @@ limits the view to competing entries. Groups are formed before filtering.
 A group handle moves its entire run, including hidden members. The count
 shows visible and total layers when they differ. Dragging individual rows
 preserves the relative order of unselected slots. Ctrl-click and Shift-click
-select multiple rows. Undo and Redo operate on the complete order.
+select multiple rows.
+
+Undo and Redo track the last 50 manual moves while the Mods panel is open.
+Each step restores the complete order, including hidden layers. Moving
+something after undo discards the remaining redo steps. Changing the visible
+filters preserves history. Installing or removing layers, or applying a
+loadout with a different order, starts a fresh history.
 
 Surviving layer IDs retain their slots across updates. New options follow
 the last surviving slot of their package. New packages follow the last run
@@ -86,8 +101,10 @@ its writers in order, including a persistent replacement or deletion.
 - Provider-specific target names belong in a deployment planner. Fluffy
   resolves PAKs and store-specific loose-file conversions here. Conflict
   analysis and deployment consume the same game-relative mapping.
-- Linux prepares lower directories for fuse-overlayfs with a writable
-  upper directory. Windows uses journaled deployment and restoration.
+- The platform selects the deployment backend at build time. Linux uses
+  fuse-overlayfs with a writable upper directory. Windows uses a journal
+  to track files placed in the game directory and restore originals after
+  play. If FUSE is unavailable on Linux, modded launch stops with an error.
   Keep game-specific placement rules out of both backends.
 
 A new provider should define its detection and build recipe, stable component

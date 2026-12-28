@@ -125,20 +125,23 @@ impl ModList {
         };
         let became_plain = old.components.is_some() && entry.components.is_none();
         if old.id != entry.id || legacy_part.is_some() || became_plain {
-            for layer in self.layer_order.iter_mut().filter(|layer| layer.mod_id == old.id) {
-                layer.mod_id.clone_from(&entry.id);
-                if layer.option.is_none() {
-                    layer.option.clone_from(&legacy_part);
-                }
-            }
-            if became_plain {
+            // Replacement IDs and flat/component conversions must migrate
+            // every saved order, including ones with different interleaving.
+            for order in std::iter::once(&mut self.layer_order).chain(self.loadouts.iter_mut().map(|l| &mut l.layer_order)) {
                 let mut plain_slot = true;
-                self.layer_order.retain_mut(|layer| {
-                    if layer.mod_id != entry.id {
+                order.retain_mut(|layer| {
+                    if layer.mod_id != old.id {
                         return true;
                     }
-                    layer.option = None;
-                    std::mem::take(&mut plain_slot)
+                    layer.mod_id.clone_from(&entry.id);
+                    if became_plain {
+                        layer.option = None;
+                        return std::mem::take(&mut plain_slot);
+                    }
+                    if layer.option.is_none() {
+                        layer.option.clone_from(&legacy_part);
+                    }
+                    true
                 });
             }
         }

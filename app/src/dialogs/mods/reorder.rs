@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -87,6 +87,62 @@ struct Drag {
     last_frame: Instant,
 }
 
+/// A timeline of complete orders. Cursor movement is committed only after
+/// the service verifies that the loaded game still matches the snapshot.
+#[derive(Default)]
+pub(super) struct OrderHistory {
+    orders: VecDeque<Vec<LayerId>>,
+    cursor: usize,
+}
+
+impl OrderHistory {
+    const LIMIT: usize = 50;
+
+    pub(super) fn invalidate_if_changed(&mut self, current: &[LayerId]) -> bool {
+        if self.orders.get(self.cursor).is_some_and(|ids| ids != current) {
+            *self = Self::default();
+            return true;
+        }
+        false
+    }
+
+    fn record(&mut self, before: Vec<LayerId>, after: Vec<LayerId>) {
+        self.invalidate_if_changed(&before);
+        if before == after {
+            return;
+        }
+        if self.orders.is_empty() {
+            self.orders.push_back(before);
+        }
+        self.orders.truncate(self.cursor + 1);
+        self.orders.push_back(after);
+        if self.orders.len() > Self::LIMIT + 1 {
+            self.orders.pop_front();
+        }
+        self.cursor = self.orders.len() - 1;
+    }
+
+    pub(super) fn can_step(&self, redo: bool) -> bool {
+        if redo {
+            self.cursor + 1 < self.orders.len()
+        } else {
+            self.cursor > 0
+        }
+    }
+
+    pub(super) fn step(&mut self, redo: bool, restore: impl FnOnce(&[LayerId], &[LayerId]) -> bool) -> bool {
+        if !self.can_step(redo) {
+            return false;
+        }
+        let next = if redo { self.cursor + 1 } else { self.cursor - 1 };
+        if !restore(&self.orders[self.cursor], &self.orders[next]) {
+            return false;
+        }
+        self.cursor = next;
+        true
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Reorder {
     basic: ListState,
@@ -96,9 +152,7 @@ pub(super) struct Reorder {
     pub show_inactive: bool,
     pub conflicts_only: bool,
     pub open: HashSet<String>,
-    pub undo: Vec<Vec<LayerId>>,
-    pub redo: Vec<Vec<LayerId>>,
-    pub last_order: Option<Vec<LayerId>>,
+    pub history: OrderHistory,
 }
 
 impl Reorder {
@@ -391,12 +445,7 @@ impl ModsPanel {
             if let Some((old, new)) =
                 self.service.update(cx, |service, cx| service.move_layers(&key, &moving, anchors, insertion.after, cx))
             {
-                if self.reorder.undo.len() >= 50 {
-                    self.reorder.undo.remove(0);
-                }
-                self.reorder.undo.push(old);
-                self.reorder.redo.clear();
-                self.reorder.last_order = Some(new);
+                self.reorder.history.record(old, new);
                 self.reorder.clear_selection(OrderList::Advanced);
             }
         }
@@ -436,9 +485,66 @@ fn preview_order(count: usize, selected: &[usize], insertion: Insertion) -> Vec<
 
 #[cfg(test)]
 mod tests {
-    use super::{insertion_at, preview_order, scroll_speed, Insertion, OrderRow, Selection};
+    use super::{insertion_at, preview_order, scroll_speed, Insertion, OrderHistory, OrderRow, Selection};
     use gpui_kit::{px, Modifiers};
     use heronite_mods::order::LayerId;
+
+    fn ids(order: &str) -> Vec<LayerId> {
+        order.chars().map(|key| LayerId { mod_id: key.to_string(), option: None }).collect()
+    }
+
+    #[test]
+    fn stacked_moves_undo_and_redo_with_hidden_slots_and_a_new_branch() {
+        let mut history = OrderHistory::default();
+        let orders = ["abXcd", "dabcX", "bcdaX", "bXcda"];
+        for pair in orders.windows(2) {
+            history.record(ids(pair[0]), ids(pair[1]));
+        }
+        let mut actual = ids(orders[3]);
+        let mut restore = |current: &[LayerId], next: &[LayerId]| {
+            assert_eq!(current, actual);
+            actual = next.to_vec();
+            true
+        };
+        for _ in 0..3 {
+            assert!(history.step(false, &mut restore));
+        }
+        assert!(!history.can_step(false));
+        assert!(!history.step(true, |_, _| false), "a rejected move must not consume redo");
+        for _ in 0..3 {
+            assert!(history.step(true, &mut restore));
+        }
+        assert!(!history.can_step(true));
+        assert!(history.step(false, &mut restore));
+        assert_eq!(actual, ids(orders[2]));
+        history.record(actual, ids("Xabcd"));
+        assert!(!history.can_step(true));
+        assert!(history.step(false, |_, next| next == ids(orders[2])));
+        assert!(history.step(false, |_, next| next == ids(orders[1])));
+        assert!(history.invalidate_if_changed(&ids("abcd")));
+        assert!(!history.can_step(false) && !history.can_step(true));
+    }
+
+    #[test]
+    fn history_retains_fifty_moves_and_ignores_no_ops() {
+        let mut history = OrderHistory::default();
+        let mut current = ids("abc");
+        for _ in 0..60 {
+            let old = current.clone();
+            current.rotate_left(1);
+            history.record(old, current.clone());
+        }
+        for _ in 0..50 {
+            assert!(history.step(false, |_, _| true));
+        }
+        assert!(!history.can_step(false));
+        let first = history.orders[0].clone();
+        history.record(first.clone(), first);
+        for _ in 0..50 {
+            assert!(history.step(true, |_, _| true));
+        }
+        assert!(!history.can_step(true));
+    }
 
     #[test]
     fn ctrl_and_shift_select_rows_in_display_order() {

@@ -234,7 +234,18 @@ mod tests {
 
         let layers = crate::layers::enabled_layers(&list);
         let (bundle, bare) = (layers[1].id(), layers[2].id());
+        list.loadouts.push(crate::loadout::Loadout::capture("Bundle first".into(), &list));
         assert!(order::move_layers(&mut list, &[bare], &[bundle], false));
+        list.loadouts.push(crate::loadout::Loadout::capture("Bare first".into(), &list));
+        crate::store::save(&dirs, &list).unwrap();
+        let mut list = crate::store::load(&dirs);
+        list.loadouts[0].clone().apply(&mut list);
+        let deployed = deploy(&list);
+        assert_eq!(read("pak_mods/x0000-Cape.pak"), "bundle");
+        assert_eq!(read("pak_mods/x0002-Cape.pak"), "bare");
+        deployed.restore().unwrap();
+
+        list.loadouts[1].clone().apply(&mut list);
         let check_order = || {
             assert_eq!(read("pak_mods/x0000-Cape.pak"), "bare");
             assert_eq!(read("pak_mods/x0001-Cape.pak"), "bundle");

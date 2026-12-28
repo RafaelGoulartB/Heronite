@@ -90,16 +90,7 @@ fn flatten<'a>(
 
 impl ModsPanel {
     fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
-        let Some(current) = self.reorder.last_order.clone() else { return };
-        let stack = if redo { &mut self.reorder.redo } else { &mut self.reorder.undo };
-        let Some(next) = stack.pop() else { return };
-        if self.service.update(cx, |s, cx| s.restore_order(&self.key, &current, &next, cx)) {
-            if redo {
-                self.reorder.undo.push(current)
-            } else {
-                self.reorder.redo.push(current)
-            }
-            self.reorder.last_order = Some(next);
+        if self.reorder.history.step(redo, |current, next| self.service.update(cx, |s, cx| s.restore_order(&self.key, current, next, cx))) {
             self.reorder.clear_selection(OrderList::Advanced);
         }
         cx.notify();
@@ -111,10 +102,7 @@ impl ModsPanel {
         }
         let layers = order::installed_layers(&v.g.list);
         let ids: Vec<_> = layers.iter().map(Layer::id).collect();
-        if self.reorder.last_order.as_ref().is_some_and(|last| last != &ids) {
-            self.reorder.undo.clear();
-            self.reorder.redo.clear();
-            self.reorder.last_order = None;
+        if self.reorder.history.invalidate_if_changed(&ids) {
             self.reorder.clear_selection(OrderList::Advanced);
         }
         let active: HashSet<_> = layers::enabled_layers(&v.g.list).into_iter().map(|l| l.id()).collect();
@@ -193,7 +181,7 @@ impl ModsPanel {
             );
         }
         for (redo, label, enabled) in
-            [(false, tr!("Undo"), !self.reorder.undo.is_empty()), (true, tr!("Redo"), !self.reorder.redo.is_empty())]
+            [(false, tr!("Undo"), self.reorder.history.can_step(false)), (true, tr!("Redo"), self.reorder.history.can_step(true))]
         {
             tools = tools.child(
                 button_sm_enabled(format!("mods-history-{redo}"), ButtonKind::Glass, label, enabled)

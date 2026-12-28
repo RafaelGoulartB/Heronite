@@ -213,25 +213,63 @@ mod tests {
     }
 
     #[test]
-    fn applying_saved_loadouts_preserves_the_current_explicit_order() {
+    fn saved_loadouts_restore_distinct_orders_including_hidden_slots() {
         let mut list = list();
-        let [_, _, _, patch, external] = installed_ids(&list).try_into().expect("all five slots");
+        let [base, _, waiting, patch, external] = installed_ids(&list).try_into().expect("all five slots");
         assert!(move_layers(&mut list, std::slice::from_ref(&external), std::slice::from_ref(&patch), false));
+        let full = list.layer_order.clone();
         list.loadouts.push(Loadout::capture("Full".into(), &list));
         assert!(fluffy::select_part(&mut list, "armor", "Base", false));
+        assert!(move_layers(&mut list, &[base, waiting], &[external], true));
+        let partial = list.layer_order.clone();
         list.loadouts.push(Loadout::capture("No base".into(), &list));
 
-        assert!(move_layers(&mut list, &[external], std::slice::from_ref(&patch), true));
-        let current_order = list.layer_order.clone();
         let json = serde_json::to_string(&list).unwrap();
         assert!(json.contains("\"fluffyPresets\""));
         let mut list: ModList = serde_json::from_str(&json).unwrap();
         list.loadouts[0].clone().apply(&mut list);
-        assert_eq!(active_names(&list), ["Base", "Extras", "Patch", "External"]);
-        assert_eq!(list.layer_order, current_order);
+        assert_eq!(active_names(&list), ["Base", "Extras", "External", "Patch"]);
+        assert_eq!(list.layer_order, full);
         list.loadouts[1].clone().apply(&mut list);
-        assert_eq!(active_names(&list), ["Extras", "Patch", "External"]);
-        assert_eq!(list.layer_order, current_order);
+        assert_eq!(active_names(&list), ["Extras", "External", "Patch"]);
+        assert_eq!(list.layer_order, partial);
+        assert!(fluffy::select_part(&mut list, "armor", "Base", true));
+        assert_eq!(active_names(&list), ["Extras", "External", "Base", "Patch"]);
+    }
+
+    #[test]
+    fn legacy_loadout_preserves_the_current_manual_order() {
+        let mut list = list();
+        let legacy: Loadout = serde_json::from_str(r#"{"name":"old","mods":{"armor":{"enabled":true,"parts":["Patch","Base"]}}}"#).unwrap();
+        let [base, _, _, patch, _] = installed_ids(&list).try_into().unwrap();
+        assert!(move_layers(&mut list, &[base], &[patch], true));
+        let before = list.layer_order.clone();
+        legacy.apply(&mut list);
+        assert_eq!(list.layer_order, before);
+        assert_eq!(active_names(&list), ["Patch", "Base"]);
+    }
+
+    #[test]
+    fn loadouts_reconcile_replaced_removed_and_new_layers() {
+        let mut list = list();
+        let [_, _, _, patch, external] = installed_ids(&list).try_into().unwrap();
+        assert!(move_layers(&mut list, &[external], &[patch], false));
+        list.loadouts.push(Loadout::capture("Custom".into(), &list));
+        let mut updated = list.mods[0].clone();
+        updated.id = "updated".into();
+        let parts = updated.components.as_mut().unwrap();
+        parts.retain(|p| p.key != "Extras");
+        parts.push(Part { key: "New".into(), name: "New".into(), enabled: true, ..Default::default() });
+        list.put_installed(updated, Some("armor"));
+        list.put_installed(ModEntry { id: "another".into(), enabled: true, ..Default::default() }, None);
+        list.layer_order.reverse();
+        list.loadouts[0].clone().apply(&mut list);
+        assert_eq!(active_names(&list), ["Base", "External", "Patch"]);
+        assert_eq!(
+            list.layer_order.iter().map(|id| id.option.as_deref().unwrap_or(&id.mod_id)).collect::<Vec<_>>(),
+            ["Base", "Waiting", "external", "Patch", "New", "another"]
+        );
+        assert!(list.layer_order.iter().all(|id| id.mod_id != "armor"));
     }
 
     #[test]
