@@ -141,7 +141,7 @@
   "Show add-ons": "Pokaż dodatki",
   "Show in Load Order…": "Pokaż w kolejności wczytywania…",
   "Show options": "Pokaż opcje",
-  "Some games and mods write cache files, logs, or test data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "Niektóre gry i mody zapisują w folderze gry pliki pamięci podręcznej, dzienniki lub dane testowe. Pozostałe warstwy są tylko do odczytu, więc Heronite zapisuje zmiany tutaj i zachowuje je między uruchomieniami.",
+  "Some games and mods write cache files, logs, settings and other data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "Niektóre gry i mody zapisują w folderze gry pliki pamięci podręcznej, dzienniki, ustawienia i inne dane. Pozostałe warstwy są tylko do odczytu, więc Heronite zapisuje zmiany tutaj i zachowuje je między uruchomieniami.",
   "Specify the order individual mod components load": "Określ kolejność ładowania poszczególnych składników modów",
   "Start over": "Zacznij od nowa",
   "Start through {file}": "Uruchom przez {file}",

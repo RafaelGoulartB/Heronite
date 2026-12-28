@@ -141,7 +141,7 @@
   "Show add-ons": "Показать дополнения",
   "Show in Load Order…": "Показать в порядке загрузки…",
   "Show options": "Показывать варианты",
-  "Some games and mods write cache files, logs, or test data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "Некоторые игры и моды записывают в папку игры файлы кэша, журналы или тестовые данные. Остальные слои доступны только для чтения, поэтому Heronite сохраняет изменения здесь и хранит их между запусками.",
+  "Some games and mods write cache files, logs, settings and other data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "Некоторые игры и моды записывают в папку игры файлы кэша, журналы, настройки и другие данные. Остальные слои доступны только для чтения, поэтому Heronite сохраняет изменения здесь и хранит их между запусками.",
   "Specify the order individual mod components load": "Задайте порядок загрузки отдельных компонентов модов",
   "Start over": "Начать заново",
   "Start through {file}": "Запускать через {file}",

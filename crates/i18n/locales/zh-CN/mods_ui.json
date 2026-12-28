@@ -141,7 +141,7 @@
   "Show add-ons": "显示附加组件",
   "Show in Load Order…": "在加载顺序中显示…",
   "Show options": "显示选项",
-  "Some games and mods write cache files, logs, or test data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "有些游戏和模组会将缓存文件、日志或测试数据写入游戏文件夹。由于其他层均为只读，Heronite 会将这些更改保存在这里，并在下次启动时保留。",
+  "Some games and mods write cache files, logs, settings and other data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "有些游戏和模组会将缓存文件、日志、设置和其他数据写入游戏文件夹。由于其他层均为只读，Heronite 会将这些更改保存在这里，并在下次启动时保留。",
   "Specify the order individual mod components load": "指定各模组组件的加载顺序",
   "Start over": "重新开始",
   "Start through {file}": "通过 {file} 启动",

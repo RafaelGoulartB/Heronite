@@ -141,7 +141,7 @@
   "Show add-ons": "Eklentileri göster",
   "Show in Load Order…": "Yükleme sırasında göster…",
   "Show options": "Seçenekleri göster",
-  "Some games and mods write cache files, logs, or test data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "Bazı oyunlar ve modlar, oyun klasörüne önbellek dosyaları, günlükler veya test verileri yazar. Diğer katmanlar salt okunur olduğundan Heronite bu değişiklikleri buraya kaydeder ve sonraki başlatmalarda korur.",
+  "Some games and mods write cache files, logs, settings and other data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches.": "Bazı oyunlar ve modlar, oyun klasörüne önbellek dosyaları, günlükler, ayarlar ve diğer verileri yazar. Diğer katmanlar salt okunur olduğundan Heronite bu değişiklikleri buraya kaydeder ve sonraki başlatmalarda korur.",
   "Specify the order individual mod components load": "Mod bileşenlerinin yükleme sırasını belirle",
   "Start over": "Baştan başla",
   "Start through {file}": "{file} üzerinden başlat",
