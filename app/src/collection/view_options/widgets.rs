@@ -70,14 +70,15 @@ pub(super) fn note(text: impl Into<SharedString>) -> Div {
 pub(super) fn segments<T: Copy + PartialEq + 'static>(
     id: &'static str,
     items: &[(T, &'static str)],
-    current: T,
+    current: impl Into<Option<T>>,
     full: bool,
     cx: &mut Context<CollectionView>,
     pick: impl Fn(&mut CollectionView, T, &mut Context<CollectionView>) + 'static,
 ) -> Div {
+    let current = current.into();
     let pick = Rc::new(pick);
     let buttons = items.iter().enumerate().map(|(i, (value, label))| {
-        let (value, on) = (*value, *value == current);
+        let (value, on) = (*value, Some(*value) == current);
         let pick = pick.clone();
         // Beside its name each choice is as wide as its text.
         seg_item((id, i), on)

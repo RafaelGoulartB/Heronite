@@ -17,6 +17,7 @@
   "Launch arguments": "Başlatma bağımsız değişkenleri",
   "Launch type": "Başlatma türü",
   "List columns": "Liste sütunları",
+  "List row height": "Liste satır yüksekliği",
   "Lutris slug": "Lutris kısa adı",
   "Missing values": "Eksik değerler",
   "No critic score": "Eleştirmen puanı yok",
@@ -34,6 +35,7 @@
   "ROM path": "ROM yolu",
   "Reset column width": "Sütun genişliğini sıfırla",
   "Resize the selected column": "Seçili sütunu yeniden boyutlandır",
+  "Row height": "Satır yüksekliği",
   "Rows": "Satırlar",
   "Runner": "Runner",
   "Search columns": "Sütunlarda ara",
@@ -44,5 +46,6 @@
   "Steam launch ID": "Steam başlatma kimliği",
   "Store ID": "Mağaza kimliği",
   "Switch view": "Görünümü değiştir",
+  "Use the row height set by Density": "Yoğunluk ayarında belirlenen satır yüksekliğini kullan",
   "Visible columns": "Görünür sütunlar"
 }

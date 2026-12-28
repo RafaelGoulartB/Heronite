@@ -7,7 +7,6 @@ mod layout;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::appearance::Density;
 use heronite_data::table::{Column, ListColumns};
 
 use super::list_view::ListSurface;
@@ -33,14 +32,6 @@ pub(super) struct TableState {
 impl TableState {
     pub(super) fn clear_cursor(&mut self) {
         self.cursor = None;
-    }
-}
-
-pub(super) fn row_height() -> f32 {
-    if theme::appearance().density == Density::Compact {
-        32.
-    } else {
-        42.
     }
 }
 

@@ -29,7 +29,11 @@ impl CollectionView {
                     .bg(theme::ink_a(0.07))
                     .hover(|s| s.bg(theme::ink_a(0.12)))
                     .on_click(cx.listener(|this, _, window, cx| this.open_list_columns(window, cx)));
-                let mut out = vec![self.look_row("choose", None, option_row(tr!("List columns"), columns)), self.density_row(cx)];
+                let mut out = vec![
+                    self.look_row("choose", None, option_row(tr!("List columns"), columns)),
+                    self.density_row(cx),
+                    self.slider_row(LookField::ListRowHeight, tr!("Row height"), window, cx),
+                ];
                 out.extend(self.drawer_rows(cx));
                 out
             }
@@ -156,8 +160,19 @@ impl CollectionView {
 
     fn density_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let density = [(Density::Comfortable, tr!("Comfortable")), (Density::Compact, tr!("Compact"))];
-        let control = segments("cover-density", &density, theme::appearance().density, false, cx, |this, v, cx| {
-            this.set_look(|a| a.density = v, cx);
+        let a = theme::appearance();
+        let list = self.ui.mode == CollectionMode::List;
+        let active = (!list || a.list_row_height.is_none()).then_some(a.density);
+        let control = segments("cover-density", &density, active, false, cx, move |this, v, cx| {
+            this.set_look(
+                |a| {
+                    a.density = v;
+                    if list {
+                        a.list_row_height = None;
+                    }
+                },
+                cx,
+            );
             this.relayout_cards(cx);
         });
         self.look_row("density", None, option_row(tr!("Density"), control))

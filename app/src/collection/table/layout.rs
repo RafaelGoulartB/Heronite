@@ -128,6 +128,13 @@ impl Layout {
     pub fn shows(&self, field: &Column) -> bool {
         self.slots.iter().any(|slot| &slot.field == field && self.visible(slot))
     }
+
+    pub(super) fn cover_size(&self, row_h: f32) -> Option<(f32, f32)> {
+        let slot = self.slots.iter().find(|s| s.field == Column::Cover && self.visible(s))?;
+        // A tall row can still have a manually narrowed cover column.
+        let h = (row_h - 6.).min((slot.width - 4.) / 0.7);
+        Some((h * 0.7, h))
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +183,18 @@ mod tests {
         let wide = Layout::fit(columns.0, 1524. - 500. - 62., 0.);
         assert_eq!(wide.max, 0.);
         assert!(wide.visible(wide.slots.last().unwrap()));
+    }
+
+    #[test]
+    fn covers_fit_both_the_row_and_a_narrow_column() {
+        let mut columns = ListColumns::default();
+        columns.0[0].width = Some(36);
+        let layout = Layout::fit(columns.0, 900., 0.);
+        for height in [24., 32., 42., 64.] {
+            let (w, h) = layout.cover_size(height).unwrap();
+            assert!(w <= 32. && h <= height - 6.);
+            assert!((w / h - 0.7).abs() < 0.001);
+        }
     }
 
     #[test]

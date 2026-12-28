@@ -6,7 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{
     Appearance, InterfaceMode, SolidTint, AUTO_VIEW_WIDTH_RANGE, AUTO_VIEW_WIDTH_STEP, INTERFACE_BLUR_RANGE, INTERFACE_BLUR_STEP,
-    INTERFACE_OPACITY_RANGE, INTERFACE_SCALE_RANGE, INTERFACE_SCALE_STEP,
+    INTERFACE_OPACITY_RANGE, INTERFACE_SCALE_RANGE, INTERFACE_SCALE_STEP, LIST_ROW_HEIGHT_RANGE,
 };
 use heronite_data::settings::{self, CoverAspect, EffectiveSettings, PartialBackground};
 use heronite_i18n::{n_, tr};
@@ -43,6 +43,7 @@ enum Field {
     PanelOpacity,
     PanelBlur,
     AutoViewWidth,
+    ListRowHeight,
     InterfaceScale,
 }
 
@@ -108,6 +109,7 @@ impl State {
             (Field::PanelOpacity, INTERFACE_OPACITY_RANGE.0, INTERFACE_OPACITY_RANGE.1, 1., ui.interface_opacity as f64),
             (Field::PanelBlur, INTERFACE_BLUR_RANGE.0, INTERFACE_BLUR_RANGE.1, INTERFACE_BLUR_STEP, ui.interface_blur as f64),
             (Field::AutoViewWidth, AUTO_VIEW_WIDTH_RANGE.0, AUTO_VIEW_WIDTH_RANGE.1, AUTO_VIEW_WIDTH_STEP, ui.auto_view.width as f64),
+            (Field::ListRowHeight, LIST_ROW_HEIGHT_RANGE.0, LIST_ROW_HEIGHT_RANGE.1, 1., ui.list_row_height() as f64),
             (
                 Field::InterfaceScale,
                 INTERFACE_SCALE_RANGE.0,
@@ -138,15 +140,18 @@ impl State {
                     Field::PanelOpacity => a.ui.interface_opacity = v,
                     Field::PanelBlur => a.ui.interface_blur = v,
                     Field::AutoViewWidth => a.ui.auto_view.width = v,
+                    Field::ListRowHeight => a.ui.list_row_height = Some(v),
                     Field::InterfaceScale => {}
                 }
                 if matches!(field, Field::Blur | Field::Saturation | Field::Dimming) {
                     schedule_preview(d, cx);
                 }
-                if matches!(field, Field::CollectionOpacity | Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth) {
+                if matches!(
+                    field,
+                    Field::CollectionOpacity | Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth | Field::ListRowHeight
+                ) {
                     apply_interface(d, release, cx);
-                    // The Collection behind switches its view live as the width moves past the window.
-                    if field == Field::AutoViewWidth {
+                    if matches!(field, Field::AutoViewWidth | Field::ListRowHeight) {
                         cx.emit(crate::pages::PageEvent::AppearanceChanged);
                     }
                 } else if release {
@@ -412,6 +417,11 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         Some(Topic::Covers) => covers_view(d, window, cx),
         Some(Topic::Reading) => col.child(caption(tr!("Text and motion"))).child(look::reading_group(d, cx)),
         Some(Topic::Layout) => {
+            // A density change, profile or the List menu can move this slider.
+            let height = d.appearance.ui.list_row_height();
+            if slider_of(&d.appearance, Field::ListRowHeight).read(cx).value() != SliderValue::Single(height) {
+                set_sliders(&d.appearance, &[(Field::ListRowHeight, height)], window, cx);
+            }
             col.child(caption(tr!("Layout"))).child(look::layout_group(d, f32::from(crate::ui::content_size(window).width), cx))
         }
         _ => {
@@ -520,7 +530,7 @@ fn background_view(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div 
                     ));
                     continue;
                 }
-                Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth | Field::InterfaceScale => continue,
+                Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth | Field::ListRowHeight | Field::InterfaceScale => continue,
             };
             rows.push(row);
         }

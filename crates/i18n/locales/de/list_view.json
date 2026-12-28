@@ -17,6 +17,7 @@
   "Launch arguments": "Startargumente",
   "Launch type": "Starttyp",
   "List columns": "Listenspalten",
+  "List row height": "Zeilenhöhe der Liste",
   "Lutris slug": "Lutris-Slug",
   "Missing values": "Fehlende Werte",
   "No critic score": "Keine Kritikerwertung",
@@ -34,6 +35,7 @@
   "ROM path": "ROM-Pfad",
   "Reset column width": "Spaltenbreite zurücksetzen",
   "Resize the selected column": "Breite der gewählten Spalte ändern",
+  "Row height": "Zeilenhöhe",
   "Rows": "Zeilen",
   "Runner": "Runner",
   "Search columns": "Spalten suchen",
@@ -44,5 +46,6 @@
   "Steam launch ID": "Steam-Start-ID",
   "Store ID": "Shop-ID",
   "Switch view": "Ansicht wechseln",
+  "Use the row height set by Density": "Die unter „Dichte“ festgelegte Zeilenhöhe verwenden",
   "Visible columns": "Sichtbare Spalten"
 }

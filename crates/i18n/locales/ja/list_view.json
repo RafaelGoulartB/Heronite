@@ -17,6 +17,7 @@
   "Launch arguments": "起動引数",
   "Launch type": "起動方法",
   "List columns": "リストの列",
+  "List row height": "リストの行の高さ",
   "Lutris slug": "Lutris スラッグ",
   "Missing values": "未登録の情報",
   "No critic score": "批評家スコアなし",
@@ -34,6 +35,7 @@
   "ROM path": "ROM のパス",
   "Reset column width": "列の幅をリセット",
   "Resize the selected column": "選択した列の幅を変更",
+  "Row height": "行の高さ",
   "Rows": "行",
   "Runner": "Runner",
   "Search columns": "列を検索",
@@ -44,5 +46,6 @@
   "Steam launch ID": "Steam 起動 ID",
   "Store ID": "ストア ID",
   "Switch view": "表示を切り替え",
+  "Use the row height set by Density": "「密度」で設定した行の高さを使用",
   "Visible columns": "表示する列"
 }

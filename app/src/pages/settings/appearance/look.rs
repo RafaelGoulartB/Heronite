@@ -15,7 +15,7 @@ use crate::pages::PageEvent;
 use crate::system::ui_scale;
 use crate::theme;
 use crate::ui::colour_picker::{ColourPicker, PickerEvent};
-use crate::ui::controls::{button, card, row, tabs, toggle_row, with_sub_rows, ButtonKind};
+use crate::ui::controls::{button, card, icon_button, row, tabs, toggle_row, with_sub_rows, ButtonKind};
 use crate::ui::fields::select_field;
 
 /// Changes the look, applies it and saves it.
@@ -763,8 +763,23 @@ pub(crate) fn pick_picture_into<V: 'static>(
     .detach();
 }
 
-/// Start view, the switch by the window's width, panel widths and the
-/// sections of a game's details.
+fn list_row_height(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
+    let a = d.appearance.ui;
+    let slider = Slider::new(slider_of(&d.appearance, Field::ListRowHeight)).bg(theme::accent()).text_color(theme::accent());
+    let custom = a.list_row_height.is_some();
+    let reset = icon_button("list-height-reset", Icon::Refresh, 16., custom)
+        .tooltip(crate::ui::tooltip(tr!("Use the row height set by Density")))
+        .when(custom, |b| b.on_click(cx.listener(|d, _, _, cx| set_look(d, cx, |a| a.list_row_height = None))));
+    let control = div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(div().w(px(40.)).text_size(px(13.)).text_color(theme::text_bright()).child(format!("{} px", a.list_row_height())))
+        .child(div().w(px(180.)).child(slider))
+        .child(reset);
+    row(tr!("List row height"), None, control).into_any_element()
+}
+
 pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<SettingsPage>) -> Div {
     let a = d.appearance.ui;
     let auto = a.auto_view;
@@ -836,6 +851,7 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
         start,
         with_game,
         with_sub_rows(switch, width),
+        list_row_height(d, cx),
         widths,
         super::sections::game_sections(d, cx),
     ])

@@ -17,6 +17,7 @@
   "Launch arguments": "启动参数",
   "Launch type": "启动方式",
   "List columns": "列表列设置",
+  "List row height": "列表行高",
   "Lutris slug": "Lutris 短名称",
   "Missing values": "缺失数据",
   "No critic score": "无媒体评分",
@@ -34,6 +35,7 @@
   "ROM path": "ROM 路径",
   "Reset column width": "重置列宽",
   "Resize the selected column": "调整所选列的宽度",
+  "Row height": "行高",
   "Rows": "行",
   "Runner": "Runner",
   "Search columns": "搜索列",
@@ -44,5 +46,6 @@
   "Steam launch ID": "Steam 启动 ID",
   "Store ID": "商店 ID",
   "Switch view": "切换视图",
+  "Use the row height set by Density": "使用由“密度”设置的行高",
   "Visible columns": "可见列"
 }

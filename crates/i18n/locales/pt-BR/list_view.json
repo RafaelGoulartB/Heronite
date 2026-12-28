@@ -17,6 +17,7 @@
   "Launch arguments": "Argumentos de inicialização",
   "Launch type": "Tipo de inicialização",
   "List columns": "Colunas da lista",
+  "List row height": "Altura das linhas da lista",
   "Lutris slug": "Slug do Lutris",
   "Missing values": "Dados ausentes",
   "No critic score": "Sem nota da crítica",
@@ -34,6 +35,7 @@
   "ROM path": "Caminho da ROM",
   "Reset column width": "Restaurar largura da coluna",
   "Resize the selected column": "Redimensionar a coluna selecionada",
+  "Row height": "Altura da linha",
   "Rows": "Linhas",
   "Runner": "Runner",
   "Search columns": "Buscar colunas",
@@ -44,5 +46,6 @@
   "Steam launch ID": "ID de inicialização da Steam",
   "Store ID": "ID na loja",
   "Switch view": "Alternar visualização",
+  "Use the row height set by Density": "Usar a altura de linha definida em Densidade",
   "Visible columns": "Colunas visíveis"
 }

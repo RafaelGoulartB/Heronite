@@ -26,6 +26,8 @@ pub const INTERFACE_BLUR_STEP: f32 = 5.;
 /// Window widths [`AutoView`] can switch at, logical px.
 pub const AUTO_VIEW_WIDTH_RANGE: (f32, f32) = (800., 2560.);
 pub const AUTO_VIEW_WIDTH_STEP: f32 = 20.;
+/// Height of one game in the Collection table, in logical pixels.
+pub const LIST_ROW_HEIGHT_RANGE: (f32, f32) = (24., 64.);
 /// The interface scale picked by hand, %: 50 lets a 4K screen at 300% show
 /// what a 1080p one does at 150%, 300 makes a 1080p TV read from the couch.
 pub const INTERFACE_SCALE_RANGE: (f32, f32) = (50., 300.);
@@ -208,6 +210,8 @@ pub struct Appearance {
     pub interface_scale: Option<f32>,
     pub font: FontChoice,
     pub density: Density,
+    /// The List view follows the interface density until a height is chosen.
+    pub list_row_height: Option<f32>,
     pub cover_corners: Corners,
     pub cover_fit: CoverFit,
     pub cover_label: CoverLabel,
@@ -264,6 +268,7 @@ impl Appearance {
         interface_scale: None,
         font: FontChoice::DEFAULT,
         density: Density::DEFAULT,
+        list_row_height: None,
         cover_corners: Corners::DEFAULT,
         cover_fit: CoverFit::DEFAULT,
         cover_label: CoverLabel::DEFAULT,
@@ -316,6 +321,13 @@ fn clamp((lo, hi): (f32, f32), v: f32) -> f32 {
 }
 
 impl Appearance {
+    pub fn list_row_height(&self) -> f32 {
+        self.list_row_height.unwrap_or(match self.density {
+            Density::Compact => 32.,
+            Density::Comfortable => 42.,
+        })
+    }
+
     /// "Cover fit" → "Whole cover": covers are never cropped, so the
     /// screens that say a cover is cropped say where it comes from instead.
     pub fn whole_covers(&self) -> bool {
@@ -329,6 +341,7 @@ impl Appearance {
         self.interface_blur = clamp(INTERFACE_BLUR_RANGE, (self.interface_blur / INTERFACE_BLUR_STEP).round() * INTERFACE_BLUR_STEP);
         self.auto_view.width = clamp(AUTO_VIEW_WIDTH_RANGE, (self.auto_view.width / AUTO_VIEW_WIDTH_STEP).round() * AUTO_VIEW_WIDTH_STEP);
         self.interface_scale = self.interface_scale.filter(|v| v.is_finite()).map(interface_scale_step);
+        self.list_row_height = self.list_row_height.filter(|v| v.is_finite()).map(|v| clamp(LIST_ROW_HEIGHT_RANGE, v.round()));
         self
     }
 
@@ -377,6 +390,7 @@ impl Appearance {
             interface_scale: value.get("interfaceScale").and_then(Value::as_f64).map(|v| v as f32),
             font: name("font").and_then(FontChoice::parse).unwrap_or_default(),
             density: name("density").and_then(Density::parse).unwrap_or_default(),
+            list_row_height: value.get("listRowHeight").and_then(Value::as_f64).map(|v| v as f32),
             cover_corners: name("coverCorners").and_then(Corners::parse).unwrap_or_default(),
             cover_fit: name("coverFit").and_then(CoverFit::parse).unwrap_or_default(),
             cover_label: name("coverLabel").and_then(CoverLabel::parse).unwrap_or_default(),
@@ -424,6 +438,7 @@ impl Appearance {
             "interfaceScale": self.interface_scale,
             "font": self.font.as_str(),
             "density": self.density.as_str(),
+            "listRowHeight": self.list_row_height,
             "coverCorners": self.cover_corners.as_str(),
             "coverFit": self.cover_fit.as_str(),
             "coverLabel": self.cover_label.as_str(),
@@ -543,6 +558,18 @@ mod tests {
     }
 
     #[test]
+    fn list_rows_follow_density_until_a_height_is_chosen() {
+        let height = |value: Value| Appearance::from_value(&value).list_row_height();
+        assert_eq!(height(json!({})), 42.);
+        assert_eq!(height(json!({"density": "compact"})), 32.);
+        assert_eq!(height(json!({"density": "compact", "listRowHeight": 51.7})), 52.);
+        assert_eq!(height(json!({"density": "compact", "listRowHeight": null})), 32.);
+        assert_eq!(height(json!({"listRowHeight": "bad"})), 42.);
+        assert_eq!(height(json!({"listRowHeight": -100})), LIST_ROW_HEIGHT_RANGE.0);
+        assert_eq!(height(json!({"listRowHeight": 500})), LIST_ROW_HEIGHT_RANGE.1);
+    }
+
+    #[test]
     fn save_and_load_round_trip_keeping_unknown_keys() {
         let dir = tempfile::tempdir().unwrap();
         let p = paths(dir.path());
@@ -566,6 +593,7 @@ mod tests {
             interface_scale: Some(120.),
             font: FontChoice::System,
             density: Density::Compact,
+            list_row_height: Some(47.),
             cover_corners: Corners::Round,
             cover_fit: CoverFit::Whole,
             cover_label: CoverLabel::LastPlayed,

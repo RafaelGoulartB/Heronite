@@ -17,6 +17,7 @@
   "Launch arguments": "Аргументы запуска",
   "Launch type": "Способ запуска",
   "List columns": "Столбцы списка",
+  "List row height": "Высота строк списка",
   "Lutris slug": "Слаг Lutris",
   "Missing values": "Недостающие данные",
   "No critic score": "Нет оценки критиков",
@@ -34,6 +35,7 @@
   "ROM path": "Путь к ROM",
   "Reset column width": "Сбросить ширину столбца",
   "Resize the selected column": "Изменить ширину выбранного столбца",
+  "Row height": "Высота строки",
   "Rows": "Строки",
   "Runner": "Runner",
   "Search columns": "Поиск столбцов",
@@ -44,5 +46,6 @@
   "Steam launch ID": "ID запуска Steam",
   "Store ID": "ID в магазине",
   "Switch view": "Сменить вид",
+  "Use the row height set by Density": "Использовать высоту строки из настройки «Плотность сетки»",
   "Visible columns": "Видимые столбцы"
 }

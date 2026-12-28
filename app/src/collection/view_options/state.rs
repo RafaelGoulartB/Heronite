@@ -63,7 +63,9 @@ impl LookState {
                 }
                 self.group_copies = ui.group_copies;
                 a.density = d.density;
-                if mode != CollectionMode::List {
+                if mode == CollectionMode::List {
+                    a.list_row_height = d.list_row_height;
+                } else {
                     a.cover_label = d.cover_label;
                 }
             }
@@ -318,6 +320,7 @@ mod tests {
         let mut s = defaults();
         (s.focus_list, s.grid_columns, s.grid_align) = (true, Some(6), GridAlign::Centre);
         s.grid_drawer_mode = Some(DrawerMode::Reflow);
+        s.look.list_row_height = Some(58.);
         s.look.sections = Sections::DEFAULT.moved(Section::Related, -5).toggled(Section::Links);
         (s.blur, s.look.background) = (31., BackgroundSource::Cover);
         (s.grey, s.look.cover_corners) = (true, Corners::Round);
@@ -331,7 +334,9 @@ mod tests {
         s.reset(LookTab::Layout, CollectionMode::Focus);
         assert_eq!((s.focus_list, s.grid_columns, s.grid_align), (false, Some(6), GridAlign::Centre));
         assert_eq!(s.grid_drawer_mode, Some(DrawerMode::Reflow));
+        assert_eq!(s.look.list_row_height, Some(58.));
         s.reset(LookTab::Layout, CollectionMode::List);
+        assert_eq!(s.look.list_row_height, None);
         assert_eq!(s.grid_columns, Some(6));
         assert_eq!(s.grid_drawer_mode, None);
         s.reset(LookTab::Layout, CollectionMode::Grid);
