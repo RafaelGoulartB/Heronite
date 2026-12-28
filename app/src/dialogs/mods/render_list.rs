@@ -28,15 +28,15 @@ impl ModsPanel {
             return col.when(!v.g.list.loadouts.is_empty(), |col| col.child(self.saved_loadouts(v, cx)));
         }
         let mut rows = installed_mods(&v.g.list);
+        let query = self.installed_filter.query(cx);
+        let terms: Vec<_> = query.split_whitespace().collect();
+        rows.retain(|group| self.installed_filter.mode.matches(group, &v.g.list, v.g.conflicts.as_deref(), &terms));
         rows.sort_by_cached_key(|m| m.name().to_lowercase());
-        let selected: Vec<_> = rows.iter().filter(|m| self.reorder.selected(OrderList::Basic, &m.id())).collect();
-        let mut header = div().flex().flex_wrap().items_center().gap(px(8.)).justify_between().child(
-            button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Load Order…")).on_click(cx.listener(|this, _, _, cx| {
-                this.menu = None;
-                this.open_order(Default::default(), cx);
-                cx.notify();
-            })),
-        );
+        let keys: Vec<_> = rows.iter().map(InstalledGroup::id).collect();
+        self.reorder.retain_visible(OrderList::Basic, &keys);
+        let selected: Vec<_> =
+            rows.iter().zip(&keys).filter(|(_, id)| self.reorder.selected(OrderList::Basic, id)).map(|(m, _)| m).collect();
+        let mut header = div().flex().items_center().gap(px(12.)).child(caption(tr!("Mods")).m_0().flex_none());
         if selected.len() > 1 {
             let ids: Vec<_> = selected.iter().map(|m| m.id()).collect();
             let mut bar = div().flex().flex_1().flex_wrap().items_center().justify_end().gap(px(5.));
@@ -51,10 +51,19 @@ impl ModsPanel {
             let packages = selected.iter().flat_map(|m| m.members()).map(|(_, p)| p.id.clone()).collect();
             header = header.child(bar.child(self.delete_button(packages, cx)));
         } else {
-            header = header.child(super::render_selection::selection_hint());
+            header = header.child(super::render_selection::selection_hint().flex_1().min_w_0().text_right());
         }
-        col.child(header)
-            .child(self.mod_list(v, rows, scroll, cx))
+        let load_order = button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Load Order…")).flex_none().on_click(cx.listener(
+            |this, _, _, cx| {
+                this.menu = None;
+                this.open_order(Default::default(), cx);
+                cx.notify();
+            },
+        ));
+        let list = if rows.is_empty() { self.no_matches(OrderList::Basic, cx) } else { self.mod_list(v, rows, scroll, cx) };
+        col.child(header.child(load_order))
+            .child(self.filters(OrderList::Basic, cx))
+            .child(list)
             .child(self.saved_loadouts(v, cx))
             .child(self.overwrite_card(v, window, cx))
     }
@@ -223,7 +232,6 @@ impl ModsPanel {
             tr!("The game wrote no files").to_string()
         };
         let removed = (deleted > 0).then(|| trn!(deleted, "{n} file deleted by the game", "{n} files deleted by the game"));
-        let key_dir = self.store_dir(cx).join("overwrite");
         let mut card = card_box().px(px(14.)).py(px(12.)).gap(px(10.));
         card = card.child(
             div()
@@ -296,9 +304,10 @@ impl ModsPanel {
                     .flex()
                     .flex_wrap()
                     .gap(px(8.))
-                    .child(button_sm("mods-ow-open", ButtonKind::Glass, tr!("Open")).on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_dir(key_dir.clone(), cx);
-                    })))
+                    .child(
+                        button_sm("mods-ow-open", ButtonKind::Glass, tr!("Open"))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_overwrite(cx))),
+                    )
                     .children((files > 0).then(|| {
                         button_sm("mods-ow-mod", ButtonKind::Glass, tr!("Turn into a mod"))
                             .on_click(cx.listener(|this, _, window, cx| this.start_naming_overwrite(window, cx)))

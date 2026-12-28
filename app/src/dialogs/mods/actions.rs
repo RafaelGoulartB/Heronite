@@ -34,6 +34,11 @@ impl ModsPanel {
         .detach();
     }
 
+    pub(super) fn open_overwrite(&self, cx: &mut Context<Self>) {
+        let dir = self.service.read(cx).root().game(&self.key).overwrite();
+        self.open_dir(dir, cx);
+    }
+
     pub(super) fn open_url(&self, url: String, cx: &mut Context<Self>) {
         cx.background_spawn(async move { crate::ui::open_external(&url) }).detach();
     }

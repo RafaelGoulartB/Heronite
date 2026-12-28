@@ -1,6 +1,7 @@
 mod actions;
 mod browse;
 mod debug;
+mod filters;
 mod fixture;
 mod format;
 mod game_tab;
@@ -172,6 +173,8 @@ pub struct ModsPanel {
     debug_tip: Option<render_support::Tip>,
     naming_overwrite: Option<Entity<InputState>>,
     loadout_name: Entity<InputState>,
+    installed_filter: filters::ListFilter,
+    order_filter: filters::ListFilter,
     browse: browse::Browse,
     links: game_tab::LinksForm,
     placement: Option<placement::Placement>,
@@ -234,6 +237,8 @@ impl ModsPanel {
             debug_tip: None,
             naming_overwrite: None,
             loadout_name,
+            installed_filter: filters::ListFilter::new(filters::Filter::All, window, cx),
+            order_filter: filters::ListFilter::new(filters::Filter::Enabled, window, cx),
             browse,
             links,
             placement: None,

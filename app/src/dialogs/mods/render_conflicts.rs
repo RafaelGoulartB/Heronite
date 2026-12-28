@@ -71,6 +71,15 @@ pub(super) struct PeerKey {
     layer: Option<LayerId>,
 }
 
+impl super::ConflictDetails {
+    pub(super) fn overwrite_source(&self) -> Option<&LayerId> {
+        match &self.expanded {
+            Some(ConflictRow::Layer(id)) if self.peers.iter().any(|peer| peer.direction == Direction::Overwrite) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 struct Peer {
     key: PeerKey,
     name: String,
@@ -78,13 +87,17 @@ struct Peer {
 }
 
 impl Peer {
-    fn participating_layers(&self, report: &Conflicts, focus: &HashSet<LayerId>) -> HashSet<LayerId> {
-        self.files
+    // Overwrite is the writable folder, with no movable peer in Load Order.
+    fn participating_layers(&self, report: &Conflicts, focus: &HashSet<LayerId>) -> Option<HashSet<LayerId>> {
+        let peer = self.key.layer.as_ref()?;
+        let layers = self
+            .files
             .iter()
             .flat_map(|&index| &report.files[index].layers)
-            .filter(|id| focus.contains(*id) || self.key.layer.as_ref() == Some(*id))
+            .filter(|id| focus.contains(*id) || *id == peer)
             .cloned()
-            .collect()
+            .collect();
+        Some(layers)
     }
 }
 
@@ -217,8 +230,12 @@ impl ModsPanel {
                 let expanded = self.details_for(row).peers.contains(&key);
                 let id = format!("conflict-{direction:?}-{i}");
                 let in_order = matches!(row, ConflictRow::Layer(_));
-                let label = if in_order { tr!("Select conflicts") } else { tr!("Show in Load Order…") };
                 let selection = peer.participating_layers(report, &focus);
+                let label = match &selection {
+                    None => tr!("Open folder"),
+                    Some(_) if in_order => tr!("Select conflicts"),
+                    Some(_) => tr!("Show in Load Order…"),
+                };
                 let button = button_sm(format!("{id}-order"), ButtonKind::Glass, label)
                     .flex_none()
                     .max_w(relative(0.52))
@@ -227,13 +244,24 @@ impl ModsPanel {
                     .py(px(4.))
                     .whitespace_normal()
                     .text_center()
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        if in_order {
-                            this.reorder.pending_selection = selection.clone();
-                            cx.notify();
-                        } else {
-                            this.open_order(selection.clone(), cx);
+                        if selection.is_some() {
+                            // A conflict shortcut must reveal both active peers.
+                            if this.order_filter.mode == super::filters::Filter::Disabled {
+                                this.order_filter.mode = super::filters::Filter::Enabled;
+                            }
+                            if !this.order_filter.input.read(cx).value().is_empty() {
+                                this.order_filter.input.update(cx, |input, cx| input.set_value("", window, cx));
+                            }
+                        }
+                        match &selection {
+                            None => this.open_overwrite(cx),
+                            Some(layers) if in_order => {
+                                this.reorder.pending_selection = layers.clone();
+                                cx.notify();
+                            }
+                            Some(layers) => this.open_order(layers.clone(), cx),
                         }
                     }));
                 let header = div()
@@ -262,6 +290,15 @@ impl ModsPanel {
                 section = section.child(header);
                 if !expanded {
                     continue;
+                }
+                if direction == Direction::Overwrite {
+                    section = section.child(
+                        div()
+                            .ml(px(24.))
+                            .text_xs()
+                            .text_color(theme::text_muted())
+                            .child(tr!("Changes saved during play take priority over mods in any load order.")),
+                    );
                 }
                 let paths = div()
                     .id(format!("{id}-files"))
@@ -314,7 +351,11 @@ impl ModsPanel {
                         cx.stop_propagation();
                         this.close_conflicts();
                         if !expanded {
-                            this.active_details().expanded = Some(row.clone());
+                            let details = this.active_details();
+                            details.expanded = Some(row.clone());
+                            if direction == "writes" {
+                                details.peers.insert(PeerKey { direction: Direction::Overwrite, layer: None });
+                            }
                         }
                         cx.notify();
                     }))
@@ -357,14 +398,40 @@ mod tests {
         assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
         assert_eq!(rows[0].name, "patch");
         assert_eq!(rows[0].files, [0]);
-        assert_eq!(rows[0].participating_layers(&report, &focus), HashSet::from([layer("target"), layer("patch")]));
+        assert_eq!(rows[0].participating_layers(&report, &focus), Some(HashSet::from([layer("target"), layer("patch")])));
         assert_eq!(rows[1].key.direction, Direction::Overrides);
         assert_eq!(rows[1].name, "base");
         assert_eq!(rows[1].files, [0, 1]);
-        assert_eq!(rows[1].participating_layers(&report, &focus), HashSet::from([layer("base"), layer("target")]));
+        assert_eq!(rows[1].participating_layers(&report, &focus), Some(HashSet::from([layer("base"), layer("target")])));
         assert_eq!(rows[2].key.direction, Direction::Overwrite);
         assert_eq!(rows[2].files, [2]);
-        assert_eq!(rows[2].participating_layers(&report, &focus), focus);
+        assert_eq!(rows[2].participating_layers(&report, &focus), None);
+    }
+
+    #[test]
+    fn overwrite_has_no_selection_even_when_two_mods_share_the_path() {
+        let report = Conflicts {
+            files: vec![
+                ConflictFile { overwrite: Some(Write::File), ..file("language.json", &["base", "patch"]) },
+                ConflictFile { overwrite: Some(Write::Deleted), ..file("old.json", &["base"]) },
+            ],
+            ..Default::default()
+        };
+        let focus = HashSet::from([layer("base")]);
+        let rows = peers(&report, &[0, 1], &focus, &labels());
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].participating_layers(&report, &focus), Some(HashSet::from([layer("base"), layer("patch")])));
+        assert_eq!(rows[1].key.direction, Direction::Overwrite);
+        assert_eq!(rows[1].files, [0, 1]);
+        assert_eq!(rows[1].participating_layers(&report, &focus), None);
+
+        let mut details = super::super::ConflictDetails { expanded: Some(super::ConflictRow::Layer(layer("base"))), ..Default::default() };
+        details.peers.insert(rows[0].key.clone());
+        assert_eq!(details.overwrite_source(), None);
+        details.peers.insert(rows[1].key.clone());
+        assert_eq!(details.overwrite_source(), Some(&layer("base")));
+        details.peers.remove(&rows[1].key);
+        assert_eq!(details.overwrite_source(), None);
     }
 
     #[test]
@@ -374,7 +441,7 @@ mod tests {
         let rows = peers(&report, &[0], &focus, &labels());
         assert_eq!(rows.len(), 2);
         for row in rows {
-            assert_eq!(row.participating_layers(&report, &focus), HashSet::from([layer("base"), layer(&row.name)]));
+            assert_eq!(row.participating_layers(&report, &focus), Some(HashSet::from([layer("base"), layer(&row.name)])));
         }
     }
 
@@ -389,13 +456,13 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
         assert_eq!(rows[0].files, [1]);
-        assert_eq!(rows[0].participating_layers(&report, &focus), HashSet::from([layer("base"), layer("target")]));
+        assert_eq!(rows[0].participating_layers(&report, &focus), Some(HashSet::from([layer("base"), layer("target")])));
         assert_eq!(rows[1].key.direction, Direction::Overrides);
         assert_eq!(rows[1].files, [0]);
-        assert_eq!(rows[1].participating_layers(&report, &focus), HashSet::from([layer("base"), layer("target"), layer("patch")]));
+        assert_eq!(rows[1].participating_layers(&report, &focus), Some(HashSet::from([layer("base"), layer("target"), layer("patch")])));
         assert_eq!(rows[2].key.direction, Direction::Internal);
         assert_eq!(rows[2].name, "patch");
         assert_eq!(rows[2].files, [2]);
-        assert_eq!(rows[2].participating_layers(&report, &focus), focus);
+        assert_eq!(rows[2].participating_layers(&report, &focus), Some(focus));
     }
 }

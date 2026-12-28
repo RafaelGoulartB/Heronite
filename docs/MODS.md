@@ -9,6 +9,11 @@ A package switch affects every menu using that archive.
 Disabling a package locks its options in place and preserves their selections
 and Fluffy menu order. Hover over a locked option to see which package to enable.
 
+Search **Installed** by mod, package, archive, author or option name. Combine
+search with **Enabled**, **Disabled** or **Conflicts**. The first two follow
+the mod's switch. Conflicts includes saved Overwrite changes. Filtering
+deselects hidden rows and leaves the game's load order unchanged.
+
 In **Installed** and **Load Order**, Ctrl-click to select several rows or
 Shift-click to select a range. Enable, Disable and Delete appear on the
 right for multiple selections. Delete lists the packages for confirmation.
@@ -84,8 +89,12 @@ of that mod or package, even when other mods separate its layers.
 
 Each layer has a switch. Inactive layers have dimmed names. A locked
 switch preserves its choice while its package or group is disabled.
-Turn off **Active only** to see and re-enable disabled layers. **Conflicts only**
-limits the view to competing entries. Groups are formed before filtering.
+Load Order has its own search. Matching branches expand as you type.
+Clearing the search restores the previous expansion state. **Active only**
+is the default. Choose **All** to see every layer, **Disabled** to find
+inactive layers, or **Conflicts only** to see competing entries. Selecting
+a conflict clears the Load Order search to reveal the pair. Groups are
+formed before filtering.
 A group handle moves its entire run, including hidden members. The count
 shows visible and total layers when they differ. Dragging individual rows
 preserves the relative order of unselected slots. Ctrl-click and Shift-click
@@ -111,8 +120,14 @@ files within the mod without increasing that count.
 **Overwrite** is always last. Game-created files and changed copies persist
 there between launches. Click a conflict badge to list the other layers under
 **Overrides** and **Overridden by**. Expand a layer to see the files it shares
-with the current mod. Overwrite has its own row. Click outside the mod to
-close its details.
+with the current mod. Click outside the mod to close its details.
+
+**Overwrite** counts paths where a saved file or deletion takes priority
+over a mod. The saved copy can have identical contents. Expand **Overwrite**
+to see the paths or choose **Open folder** to inspect the game's writable
+folder. In Load Order, the locked Overwrite row stays at the bottom as
+you scroll. Expanding an Overwrite conflict highlights both that row and
+the affected layer. The locked row never participates in bulk actions.
 
 Choose **Show in Load Order…** to select that layer and the current mod's
 layers that share its files. Within Load Order, **Select conflicts** selects

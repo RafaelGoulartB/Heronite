@@ -20,7 +20,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{card_box, toggle, toggle_inactive};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
-use crate::ui::{scroll_of, tooltip, tooltip_titled};
+use crate::ui::{icon, scroll_of, tooltip, tooltip_titled};
 
 // Handles, numbers (or expanders), and switches use the same columns at
 // every depth. Only the name reflects the nesting level.
@@ -139,7 +139,10 @@ impl ModsPanel {
                 _ => return,
             };
             let Some(panel) = weak.upgrade() else { return };
-            if !panel.read(cx).advanced_order || panel.read(cx).confirm.is_some() {
+            if !panel.read(cx).advanced_order
+                || panel.read(cx).confirm.is_some()
+                || panel.read(cx).order_filter.input.focus_handle(cx).is_focused(window)
+            {
                 return;
             }
             cx.stop_propagation();
@@ -194,15 +197,25 @@ impl ModsPanel {
                 owners.extend(group.layer_ids().into_iter().map(|layer| (layer, id.clone())));
             }
         }
+        let labels = layer_labels(&v.g.list, &layers);
+        let query = self.order_filter.query(cx);
+        let terms: Vec<_> = query.split_whitespace().collect();
         let visible: Vec<_> = ids
             .iter()
-            .map(|id| {
-                (self.reorder.show_inactive || active.contains(id))
-                    && (!self.reorder.conflicts_only
-                        || v.g.conflicts.as_ref().and_then(|c| c.per_layer.get(id)).is_some_and(|c| c.has_conflicts()))
+            .zip(&layers)
+            .map(|(id, layer)| {
+                let conflict = v.g.conflicts.as_ref().and_then(|c| c.per_layer.get(id)).is_some_and(|c| c.has_conflicts());
+                self.order_filter.mode.matches_layer(layer.entry, &labels[id], &terms, active.contains(id), conflict)
             })
             .collect();
         let tree = order::hierarchy(&v.g.list, &layers);
+        let groups: HashSet<_> = tree
+            .iter()
+            .flat_map(|r| std::iter::once(r).chain(&r.children))
+            .filter(|r| !r.children.is_empty())
+            .map(|r| run_key(r, &layers))
+            .collect();
+        self.reorder.search_groups(&query, &groups);
         // Resolve the conflict shortcut once. From here on it is an ordinary
         // selection, with only visible leaf rows as drag and bulk-action targets.
         let pending = std::mem::take(&mut self.reorder.pending_selection);
@@ -224,8 +237,7 @@ impl ModsPanel {
             );
         }
         let keys: Vec<_> = shown.iter().map(|(run, _)| run_key(run, &layers)).collect();
-        self.reorder.retain_visible_layers(&keys);
-        let labels = layer_labels(&v.g.list, &layers);
+        self.reorder.retain_visible(OrderList::Advanced, &keys);
         let scroll = scroll_of(format!("mods-advanced-order:{}", self.key), cx);
         let mut body =
             div().id("mods-order-body").flex().flex_col().gap(px(12.)).min_h(relative(1.)).on_click(cx.listener(|this, _, _, cx| {
@@ -236,30 +248,8 @@ impl ModsPanel {
             body = body
                 .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("Turn on Play with mods to use this order.")));
         }
+        body = body.child(self.filters(OrderList::Advanced, cx));
         let mut tools = div().flex().flex_wrap().items_center().gap(px(6.));
-        for (kind, label, checked) in
-            [(0, tr!("Active only"), !self.reorder.show_inactive), (1, tr!("Conflicts only"), self.reorder.conflicts_only)]
-        {
-            tools = tools.child(
-                button_sm(format!("mods-filter-{kind}"), if checked { ButtonKind::Primary } else { ButtonKind::Glass }, label).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if kind == 0 {
-                            this.reorder.show_inactive = checked
-                        } else {
-                            this.reorder.conflicts_only = !checked
-                        }
-                        this.reorder.clear_selection(OrderList::Advanced);
-                        cx.notify();
-                    }),
-                ),
-            );
-        }
-        let groups: HashSet<_> = tree
-            .iter()
-            .flat_map(|r| std::iter::once(r).chain(&r.children))
-            .filter(|r| !r.children.is_empty())
-            .map(|r| run_key(r, &layers))
-            .collect();
         if !groups.is_empty() {
             let open = groups.is_subset(&self.reorder.open);
             tools = tools.child(
@@ -303,8 +293,14 @@ impl ModsPanel {
             tools = tools.child(div().flex().flex_1().min_w(px(195.)).justify_end().child(super::render_selection::selection_hint()));
         }
         body = body.child(tools);
+        // Overwrite is pinned outside the reorderable list. Its highlight
+        // follows the expanded file list without changing the selection.
+        let overwrite_source = self
+            .layer_conflicts
+            .overwrite_source()
+            .and_then(|source| shown.iter().position(|(run, _)| run.level == Level::Layer && &ids[run.range.start] == source));
         if shown.is_empty() {
-            body = body.child(card_box().py(px(24.)).items_center().text_size(px(14.)).child(tr!("No matching layers")));
+            body = body.child(self.no_matches(OrderList::Advanced, cx));
         } else {
             let dirs = self.service.read(cx).root().game(&self.key);
             let view = self.order_view(
@@ -389,13 +385,31 @@ impl ModsPanel {
                     .rounded(px(theme::R_ITEM))
                     .when(depth > 0 || open, |row| row.bg(theme::white_a(0.045)))
                     .when(inherited[index], |row| row.bg(theme::accent_alpha(0.18)))
+                    .when(overwrite_source == Some(index), |row| row.bg(Rgba { a: 0.12, ..theme::warning() }))
                     .child(row)
                     .into_any_element();
                 rows = rows.child(self.order_row(&view, index, position, row, cx));
             }
             body = body.child(self.order_drop_area(rows, &view, cx));
         }
-        body = body.child(div().text_sm().text_color(theme::text_muted()).child(tr!("Overwrite · Always last")));
+        let color = if overwrite_source.is_some() { theme::warning() } else { theme::text_muted() };
+        let overwrite = div()
+            .id("mods-locked-overwrite")
+            .flex()
+            .flex_1()
+            .items_center()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(6.))
+            .rounded(px(theme::R_ITEM))
+            .bg(theme::white_a(0.04))
+            .when(overwrite_source.is_some(), |row| row.bg(Rgba { a: 0.12, ..color }))
+            .child(icon(Icon::Lock, px(16.), color).flex_none())
+            .child(div().text_sm().text_color(color).child(tr!("Overwrite · Always last")))
+            .tooltip(tooltip_titled(
+                tr!("Overwrite · Always last"),
+                tr!("Heronite keeps changes the game or a mod makes to the game folder here, including deletions. They persist between launches and take priority over all mods."),
+            ));
         let width = (f32::from(crate::ui::content_size(window).width) - 24.).clamp(310., 800.);
         let entity = cx.entity().downgrade();
         Some(dialog_scrolled(
@@ -405,7 +419,7 @@ impl ModsPanel {
                 .priority(50),
             &scroll,
             body.into_any_element(),
-            None,
+            Some(overwrite.into_any_element()),
             move |_, cx| {
                 entity
                     .update(cx, |this, cx| {

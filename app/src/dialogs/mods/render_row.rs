@@ -87,6 +87,10 @@ pub(super) fn needed_by(g: &GameMods) -> HashMap<String, Vec<String>> {
     out
 }
 
+pub(super) fn has_choices(package: &ModEntry) -> bool {
+    package.components.as_ref().is_none_or(|parts| parts.iter().any(|part| part.enabled && !part.dummy))
+}
+
 impl ModsPanel {
     fn row_frame(&self, id: &str) -> Stateful<Div> {
         div().id(format!("mods-row-{id}")).flex().flex_col().rounded(px(theme::R_ITEM))
@@ -157,7 +161,7 @@ impl ModsPanel {
         paused: bool,
         cx: &mut Context<Self>,
     ) -> (Stateful<Div>, bool) {
-        let has_choices = package.components.as_ref().is_none_or(|parts| parts.iter().any(|part| part.enabled && !part.dummy));
+        let has_choices = has_choices(package);
         let enabled = package.enabled && (collection.is_some() || has_choices);
         let needs_choices = package.enabled
             && collection.is_none()

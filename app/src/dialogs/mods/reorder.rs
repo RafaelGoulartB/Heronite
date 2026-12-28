@@ -149,14 +149,27 @@ pub(super) struct Reorder {
     advanced: ListState,
     drag: Option<Drag>,
     revision: u64,
-    pub show_inactive: bool,
-    pub conflicts_only: bool,
+    before_search: Option<(String, HashSet<String>)>,
     pub open: HashSet<String>,
     pub pending_selection: HashSet<LayerId>,
     pub history: OrderHistory,
 }
 
 impl Reorder {
+    // Open matching branches while searching without losing the user's
+    // expansion state or forcing a manually collapsed match open each frame.
+    pub(super) fn search_groups(&mut self, query: &str, groups: &HashSet<String>) {
+        if query.is_empty() {
+            if let Some((_, saved)) = self.before_search.take() {
+                self.open = saved;
+            }
+        } else if self.before_search.as_ref().is_none_or(|(previous, _)| previous != query) {
+            let original = self.before_search.take().map_or_else(|| std::mem::take(&mut self.open), |(_, saved)| saved);
+            self.before_search = Some((query.to_owned(), original));
+            self.open.clone_from(groups);
+        }
+    }
+
     fn list(&mut self, list: OrderList) -> &mut ListState {
         match list {
             OrderList::Basic => &mut self.basic,
@@ -178,8 +191,8 @@ impl Reorder {
         self.list(list).selection = Selection::default();
     }
 
-    pub(super) fn retain_visible_layers(&mut self, keys: &[String]) {
-        let selection = &mut self.advanced.selection;
+    pub(super) fn retain_visible(&mut self, list: OrderList, keys: &[String]) {
+        let selection = &mut self.list(list).selection;
         if selection.keys.is_empty() && selection.anchor.is_none() {
             return;
         }
@@ -590,16 +603,44 @@ mod tests {
     }
 
     #[test]
+    fn layer_search_reveals_nested_matches_and_restores_expansion() {
+        let mut reorder = super::Reorder::default();
+        let groups = std::collections::HashSet::from(["mod".to_string(), "package".to_string()]);
+        reorder.open.insert("mod".to_string());
+        reorder.search_groups("armor", &groups);
+        assert_eq!(reorder.open, groups);
+        reorder.open.remove("package");
+        reorder.search_groups("armor", &groups);
+        assert!(!reorder.open.contains("package"));
+        reorder.search_groups("boots", &groups);
+        assert_eq!(reorder.open, groups);
+        reorder.search_groups("", &groups);
+        assert_eq!(reorder.open, std::collections::HashSet::from(["mod".to_string()]));
+    }
+
+    #[test]
+    fn filtering_installed_mods_drops_hidden_rows_and_range_anchor() {
+        let mut reorder = super::Reorder::default();
+        let list = super::OrderList::Basic;
+        reorder.basic.selection.keys.extend(["a".to_string(), "b".to_string()]);
+        reorder.basic.selection.anchor = Some("b".to_string());
+        reorder.retain_visible(list, &["a".to_string()]);
+        assert!(reorder.selected(list, "a"));
+        assert!(!reorder.selected(list, "b"));
+        assert!(reorder.basic.selection.anchor.is_none());
+    }
+
+    #[test]
     fn expanding_keeps_group_selection_and_collapsing_drops_hidden_targets() {
         let mut reorder = super::Reorder::default();
         let keys = ["mod", "package", "layer"].map(String::from);
         reorder.select_layers([keys[0].clone()].into_iter());
-        reorder.retain_visible_layers(&keys);
+        reorder.retain_visible(super::OrderList::Advanced, &keys);
         assert!(reorder.selected(super::OrderList::Advanced, "mod"));
         assert_eq!(reorder.advanced.selection.keys.len(), 1);
 
         reorder.select_layers([keys[1].clone(), keys[0].clone()].into_iter());
-        reorder.retain_visible_layers(&keys[..1]);
+        reorder.retain_visible(super::OrderList::Advanced, &keys[..1]);
         assert!(reorder.selected(super::OrderList::Advanced, "mod"));
         assert!(!reorder.selected(super::OrderList::Advanced, "package"));
         assert!(reorder.advanced.selection.anchor.is_none());
