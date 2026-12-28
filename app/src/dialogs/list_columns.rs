@@ -1,7 +1,7 @@
 //! The picker edits a draft. Applying it leaves the Collection's filters,
 //! group and order alone. Closing or cancelling discards the draft.
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::custom_fields::CustomField;
