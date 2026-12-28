@@ -4,8 +4,13 @@
 downloads or expose a Fluffy menu spanning several archives. Configure opens
 that mod's options. Changes to switches save immediately. Pausing the mod
 preserves its choices. A package switch affects every menu using that archive.
-Ctrl-click or Shift-click selects multiple mods for bulk actions. Removing
-a shared download also removes its contributions to other menus.
+Disabling a package locks its options in place and preserves their selections
+and Fluffy menu order. Hover over a locked option to see which package to enable.
+
+Ctrl-click or Shift-click to select multiple mods. Enable and Disable appear
+on the right when you select several rows. Use the individual mod menu for
+removal. Removing a shared download also removes its contributions to other
+menus.
 
 A **package** owns the installed files, the archive reference, update identity
 and installer settings. A **layer** is one game-root-relative file tree in
@@ -75,7 +80,8 @@ shows visible and total layers when they differ. Dragging individual rows
 preserves the relative order of unselected slots. Ctrl-click and Shift-click
 select multiple rows.
 
-Undo and Redo track the last 50 manual moves while the Mods panel is open.
+In Advanced Load Order, press **Ctrl+Z** to undo a move or **Ctrl+Y** to redo
+it. Heronite tracks the last 50 manual moves while the Mods panel is open.
 Each step restores the complete order, including hidden layers. Moving
 something after undo discards the remaining redo steps. Changing the visible
 filters preserves history. Installing or removing layers, or applying a
@@ -87,8 +93,16 @@ of their logical mod. Unrelated downloads append. Disabled slots participate
 in these decisions.
 
 **Overwrite** is always last. Game-created files and changed copies persist
-there between launches. Click a conflict badge, then a path, to inspect
-its writers in order, including a persistent replacement or deletion.
+there between launches. Click a conflict badge to list the other mods under
+**Overrides** and **Overridden by**. Expand a mod to compare the participating
+layers in load order, with the current mod highlighted. The paths under each
+set of layers are the files those layers share. Overwrite has its own row.
+Click outside the mod to close its details.
+
+Choose **Advanced Load Order** from the panel to expand and highlight the
+layers of the expanded conflicts. If all rows are collapsed, the shortcut
+highlights every conflict for this mod. Highlighting leaves layers unselected.
+Use the handles in the left column to change their priority.
 
 ## Provider boundary
 

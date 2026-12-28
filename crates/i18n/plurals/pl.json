@@ -415,12 +415,12 @@
       "Połączono jako {n} kopii tej samej gry"
     ]
   },
-  "Loses files to {n} mod": {
-    "Loses files to {n} mods": [
-      "Konflikty plików: pierwszeństwo ma {n} inny mod",
-      "Konflikty plików: pierwszeństwo mają {n} inne mody",
-      "Konflikty plików: pierwszeństwo ma {n} innych modów",
-      "Konflikty plików: pierwszeństwo innych modów (liczba: {n})"
+  "Overridden by {n} mod": {
+    "Overridden by {n} mods": [
+      "Nadpisane przez {n} mod",
+      "Nadpisane przez {n} mody",
+      "Nadpisane przez {n} modów",
+      "Nadpisane przez {n} modu"
     ]
   },
   "Group versions for {n} game": {
@@ -727,12 +727,12 @@
       "Działanie skryptu ({n} kroku)"
     ]
   },
-  "Wins files from {n} mod": {
-    "Wins files from {n} mods": [
-      "Konflikty plików: ten mod ma pierwszeństwo przed {n} innym modem",
-      "Konflikty plików: ten mod ma pierwszeństwo przed {n} innymi modami",
-      "Konflikty plików: ten mod ma pierwszeństwo przed {n} innymi modami",
-      "Konflikty plików: ten mod ma pierwszeństwo (liczba innych modów: {n})"
+  "Overrides {n} mod": {
+    "Overrides {n} mods": [
+      "Nadpisuje {n} mod",
+      "Nadpisuje {n} mody",
+      "Nadpisuje {n} modów",
+      "Nadpisuje {n} modu"
     ]
   },
   "and {n} more folder": {

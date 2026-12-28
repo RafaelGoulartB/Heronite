@@ -54,17 +54,14 @@ impl ModsPanel {
             button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Advanced Load Order…")).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.menu = None;
-                    this.advanced_order = true;
+                    this.open_order(Default::default(), cx);
                     cx.notify();
                 },
             )),
         );
-        if !selected.is_empty() {
+        if selected.len() > 1 {
             let ids: Vec<_> = selected.iter().map(|m| m.id()).collect();
-            let packages: std::collections::BTreeSet<_> = selected.iter().flat_map(|m| m.members()).map(|(_, p)| p.id.clone()).collect();
-            let shared =
-                rows.iter().any(|group| !ids.contains(&group.id()) && group.members().iter().any(|(_, p)| packages.contains(&p.id)));
-            let mut bar = div().flex().flex_wrap().items_center().gap(px(5.)).child(format!("{}", ids.len()));
+            let mut bar = div().flex().flex_1().flex_wrap().items_center().justify_end().gap(px(5.));
             for (on, label) in [(true, tr!("Enable")), (false, tr!("Disable"))] {
                 let ids = ids.clone();
                 bar = bar.child(button_sm(format!("mods-bulk-{on}"), ButtonKind::Glass, label).on_click(cx.listener(
@@ -73,35 +70,6 @@ impl ModsPanel {
                     },
                 )));
             }
-            let packages: Vec<_> = packages.into_iter().collect();
-            let confirm = self.confirm == Some(Confirm::RemoveMany(packages.clone()));
-            if confirm {
-                let mut warning = format!("{} ({})?", tr!("Remove"), packages.len());
-                if shared {
-                    warning.push(' ');
-                    warning.push_str(tr!("This also removes options from other menus that use these downloads."));
-                }
-                bar = bar.child(warning).child(button_sm("mods-bulk-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.confirm = None;
-                        cx.notify()
-                    },
-                )));
-            }
-            bar = bar.child(
-                button_sm("mods-bulk-remove", if confirm { ButtonKind::Danger } else { ButtonKind::Ghost }, tr!("Remove")).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if confirm {
-                            this.confirm = None;
-                            this.reorder.clear_selection(OrderList::Basic);
-                            this.service.update(cx, |s, cx| s.remove_downloads(&this.key, packages.clone(), cx));
-                        } else {
-                            this.ask(Confirm::RemoveMany(packages.clone()), cx);
-                        }
-                        cx.notify();
-                    }),
-                ),
-            );
             header = header.child(bar);
         } else {
             header = header.child(

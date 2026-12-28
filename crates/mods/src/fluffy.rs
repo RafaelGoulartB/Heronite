@@ -34,17 +34,17 @@ impl Part {
 }
 
 pub fn select(entry: &mut ModEntry, key: &str, on: bool) -> bool {
+    if !entry.enabled {
+        return false;
+    }
     let Some(parts) = &mut entry.components else { return false };
     let priority = parts.iter().map(|p| p.priority).max().unwrap_or_default().saturating_add(1);
     let Some(part) = parts.iter_mut().find(|p| p.key == key && !p.dummy) else { return false };
-    let changed = part.enabled != on || (on && !entry.enabled);
+    let changed = part.enabled != on;
     if on && !part.enabled {
         part.priority = priority;
     }
     part.enabled = on;
-    if on {
-        entry.enabled = true;
-    }
     changed
 }
 

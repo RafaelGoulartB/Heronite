@@ -315,6 +315,25 @@ mod tests {
     }
 
     #[test]
+    fn disabled_package_keeps_its_menu_order_and_locks_only_its_options() {
+        let mut list = list();
+        reconcile(&mut list);
+        let order = list.layer_order.clone();
+        let menu =
+            |list: &ModList| fluffy::groups(list).into_iter().flat_map(|g| g.rows.into_iter().map(|r| r.part.clone())).collect::<Vec<_>>();
+        let before = menu(&list);
+        list.mods[0].set_enabled(false, false);
+        assert!(!fluffy::select_part(&mut list, "armor", "Base", false));
+        assert!(crate::layers::set_enabled(&mut list, &order.iter().cloned().collect(), false));
+        assert!(!crate::layers::set_enabled(&mut list, &order[..4].iter().cloned().collect(), true));
+        assert!(!list.mods[0].enabled);
+        assert_eq!(menu(&list), before);
+        list.mods[0].set_enabled(true, false);
+        assert_eq!(list.layer_order, order);
+        assert_eq!(active_names(&list), ["Base", "Extras", "Patch"]);
+    }
+
+    #[test]
     fn bulk_switches_preserve_order_and_unmet_requirements() {
         let mut list = list();
         reconcile(&mut list);

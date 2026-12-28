@@ -115,7 +115,6 @@ impl View {
 pub(super) enum Confirm {
     Remove(String),
     RemoveGroup(String),
-    RemoveMany(Vec<String>),
     ClearOverwrite,
     ForgetGame,
 }
@@ -147,8 +146,9 @@ pub struct ModsPanel {
     menu: Option<RowMenu>,
     rename: Option<Rename>,
     confirm: Option<Confirm>,
-    expanded: HashSet<ConflictRow>,
-    conflict_file: Option<(ConflictRow, String)>,
+    expanded: Option<ConflictRow>,
+    conflict_peers: HashSet<render_conflicts::PeerKey>,
+    _order_keys: Subscription,
     configuring: Option<String>,
     fluffy_submenus: HashSet<(String, usize)>,
     fluffy_focus: Option<(String, String)>,
@@ -209,8 +209,9 @@ impl ModsPanel {
             menu: None,
             rename: None,
             confirm: None,
-            expanded: HashSet::new(),
-            conflict_file: None,
+            expanded: None,
+            conflict_peers: HashSet::new(),
+            _order_keys: Self::order_shortcuts(window, cx),
             configuring: None,
             fluffy_submenus: HashSet::new(),
             fluffy_focus: None,
@@ -247,6 +248,11 @@ impl ModsPanel {
     pub fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.reorder.cancel() {
             cx.stop_active_drag(window);
+            cx.notify();
+            return true;
+        }
+        if self.expanded.is_some() {
+            self.close_conflicts();
             cx.notify();
             return true;
         }
@@ -299,6 +305,7 @@ impl ModsPanel {
 
     pub(in crate::dialogs) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.reorder.cancel();
+        self.close_conflicts();
         self.tab = tab;
         self.menu = None;
         self.confirm = None;
@@ -412,9 +419,4 @@ impl ModsPanel {
     fn render_loading(&self) -> Div {
         div().py(px(40.)).flex().justify_center().text_size(px(14.)).text_color(theme::text_dim()).child(tr!("Loading…"))
     }
-}
-
-/// "Needed by" and the other lines name mods by id: this finds the name.
-pub(super) fn name_of<'a>(g: &'a GameMods, id: &'a str) -> &'a str {
-    g.list.get(id).map_or(id, |m| m.name.as_str())
 }

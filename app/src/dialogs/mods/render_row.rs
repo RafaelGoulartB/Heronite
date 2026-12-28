@@ -6,7 +6,6 @@ use heronite_i18n::tr;
 use heronite_images::ImageRef;
 use heronite_mods::{ModEntry, ModSource};
 
-use super::render_conflicts::mod_conflict_list;
 use super::render_fluffy::paused_group_message;
 
 use super::{format, Confirm, ConflictRow, ModsPanel, View};
@@ -148,9 +147,9 @@ impl ModsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = m.id.clone();
-        let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_mod.get(&m.id)).filter(|_| m.enabled);
+        let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&m.id).or_else(|| c.per_mod.get(&m.id))).filter(|_| m.enabled);
         let conflict_row = ConflictRow::Mod(id.clone());
-        let expanded = self.expanded.contains(&conflict_row);
+        let expanded = self.expanded.as_ref() == Some(&conflict_row);
         let download = kind != ModRowKind::Standalone;
         let paused = collection.is_some_and(|group| v.g.list.paused_groups.contains(group));
         let zip = heronite_mods::providers::Zip::configurable(m);
@@ -177,7 +176,8 @@ impl ModsPanel {
 
         let sw = {
             let id = id.clone();
-            let needs_choices = !download
+            let needs_choices = m.enabled
+                && !download
                 && m.components.as_ref().is_some_and(|parts| !has_selected_parts && !matches!(parts.as_slice(), [part] if !part.dummy));
             let collection = collection.map(str::to_owned);
             toggle(SharedString::from(format!("mods-sw-{id}")), enabled, paused || needs_choices)
@@ -317,7 +317,7 @@ impl ModsPanel {
         }
         if expanded {
             if let Some(c) = conflicts {
-                row = row.child(mod_conflict_list(&v.g, c)).child(self.file_details(&v.g, &conflict_row, &c.files, cx));
+                row = self.expanded_row(row, &v.g, &conflict_row, &c.files, cx);
             }
         }
         if configuring && zip {

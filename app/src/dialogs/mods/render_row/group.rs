@@ -5,7 +5,7 @@ use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 use heronite_mods::catalog::InstalledMod as InstalledGroup;
 
-use super::super::render_conflicts::{mod_conflict_list, title_with_conflicts};
+use super::super::render_conflicts::title_with_conflicts;
 use super::super::render_fluffy::paused_group_message;
 
 use super::super::{format, Confirm, ConflictRow, ModsPanel, View};
@@ -72,7 +72,7 @@ impl ModsPanel {
         let configuring = self.configuring.as_deref() == Some(id.as_str());
         let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&id)).filter(|c| !paused && c.has_conflicts());
         let conflict_row = ConflictRow::Mod(id.clone());
-        let expanded = self.expanded.contains(&conflict_row);
+        let expanded = self.expanded.as_ref() == Some(&conflict_row);
         let thumb = self.thumb(first, MOD_THUMB_SIZE, cx);
         let mut meta = row_meta(false).child(metadata_badge(
             format!("mods-source-{id}"),
@@ -108,7 +108,7 @@ impl ModsPanel {
         );
         if expanded {
             if let Some(c) = conflicts {
-                row = row.child(mod_conflict_list(&v.g, c)).child(self.file_details(&v.g, &conflict_row, &c.files, cx));
+                row = self.expanded_row(row, &v.g, &conflict_row, &c.files, cx);
             }
         }
         if configuring {

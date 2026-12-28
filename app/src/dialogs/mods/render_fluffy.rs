@@ -284,10 +284,14 @@ impl ModsPanel {
         let OptionRow { entry, index, part, depth, .. } = option.row;
         let id = entry.id.clone();
         let row_id = format!("fluffy-{id}-{index}");
-        let selected = entry.enabled && part.enabled;
-        let can_toggle = !part.dummy && !paused;
+        let selected = part.enabled;
+        let locked = paused || !entry.enabled;
+        let can_toggle = !part.dummy && !locked;
+        let lock_tip = (!entry.enabled && !part.dummy).then(|| {
+            tr!("To configure {option}, you must enable {package}.", option = part.name.clone(), package = entry.download_name().to_owned())
+        });
         let focus_key = (id.clone(), part.key.clone());
-        let waiting = selected && !paused && !effective && !part.requirements.is_empty();
+        let waiting = selected && !locked && !effective && !part.requirements.is_empty();
         let download = entry.file_title.as_deref().filter(|title| !title.is_empty()).unwrap_or_else(|| entry.download_name());
         let mut details = vec![tr!("Download: {name}", name = download.to_owned())];
         if let Some(version) = entry.version.as_deref().filter(|version| !version.is_empty()) {
@@ -330,7 +334,7 @@ impl ModsPanel {
                 .text_size(px(13.))
                 .font_weight(if part.dummy { theme::W_BOLD } else { theme::W_500 })
                 .child(part.name.clone())
-                .tooltip(tooltip_titled(part.name.clone(), details.join("\n"))),
+                .when(!locked, |name| name.tooltip(tooltip_titled(part.name.clone(), details.join("\n")))),
         );
         let files = (!part.dummy)
             .then(|| self.layer_files_button(&row_id, heronite_mods::layers::Layer { entry, part: Some((index, part)) }, dirs, cx));
@@ -366,7 +370,7 @@ impl ModsPanel {
             } else {
                 tr!("Enable option")
             };
-            toggle(switch_id, selected, paused).tooltip(tooltip(tip))
+            toggle(switch_id, selected, locked).tooltip(tooltip(lock_tip.clone().unwrap_or_else(|| tip.to_string())))
         });
         let hover_key = focus_key.clone();
         let scope = scope.to_owned();
@@ -381,15 +385,16 @@ impl ModsPanel {
             .px(px(6.))
             .rounded(px(7.))
             .cursor_pointer()
-            .when(paused && !part.dummy, |row| row.cursor_not_allowed())
-            .bg(if focused && !paused {
+            .when(locked && !part.dummy, |row| row.cursor_not_allowed().opacity(0.55))
+            .when_some(lock_tip, |row, tip| row.tooltip(tooltip(tip)))
+            .bg(if focused && !locked {
                 theme::accent_tint()
             } else if part.dummy {
                 theme::white_a(0.08)
             } else {
                 theme::white_a(0.045)
             })
-            .when(paused, |row| row.text_color(theme::text_muted()))
+            .when(locked, |row| row.text_color(theme::text_muted()))
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                 if *over && this.fluffy_screenshot.is_none() && this.fluffy_focus.as_ref() != Some(&hover_key) {
                     this.fluffy_focus = Some(hover_key.clone());

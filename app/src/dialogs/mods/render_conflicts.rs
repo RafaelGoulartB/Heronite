@@ -3,10 +3,13 @@ use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 use heronite_mods::conflicts::ModConflicts;
 
-use super::{format, name_of, ConflictRow, ModsPanel};
+use super::{ConflictRow, ModsPanel};
 use crate::pages::status_pill;
 use crate::services::mods::GameMods;
 use crate::theme;
+use crate::ui::controls::{button_sm, ButtonKind};
+use heronite_mods::{conflicts::Conflicts, order::LayerId, ModList};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) fn title_with_conflicts(title: impl IntoElement, badges: Vec<AnyElement>) -> Div {
     div().flex().items_center().min_w_0().gap(px(6.)).child(title).when(!badges.is_empty(), |row| {
@@ -21,16 +24,32 @@ pub(super) fn title_with_conflicts(title: impl IntoElement, badges: Vec<AnyEleme
     })
 }
 
-fn conflict_badge_labels<Id>(c: &ModConflicts<Id>, show_both: bool) -> impl Iterator<Item = (&'static str, String, Rgba)> {
+fn overridden_by(n: usize, layers: bool) -> String {
+    if layers {
+        tr!("Overridden by {n}", n = n)
+    } else {
+        trn!(n, "Overridden by {n} mod", "Overridden by {n} mods")
+    }
+}
+
+fn overrides(n: usize, layers: bool) -> String {
+    if layers {
+        tr!("Overrides {n}", n = n)
+    } else {
+        trn!(n, "Overrides {n} mod", "Overrides {n} mods")
+    }
+}
+
+fn conflict_badge_labels<Id>(c: &ModConflicts<Id>, show_both: bool, layers: bool) -> impl Iterator<Item = (&'static str, String, Rgba)> {
     let warning = if c.fully_overridden {
         Some(tr!("Fully overridden").to_string())
     } else if !c.overridden_by.is_empty() {
-        Some(tr!("Overridden by {n}", n = c.overridden_by.len()))
+        Some(overridden_by(c.overridden_by.len(), layers))
     } else {
         None
     };
     let wins = (!c.overrides.is_empty() && (show_both || warning.is_none()))
-        .then(|| ("wins", tr!("Overrides {n}", n = c.overrides.len()), theme::accent()));
+        .then(|| ("wins", overrides(c.overrides.len(), layers), theme::accent()));
     let loses = warning.map(|text| ("loses", text, theme::warning()));
     let writes = (c.overwritten > 0).then(|| ("writes", format!("{} · {}", tr!("Overwrite"), c.overwritten), theme::warning()));
     let internal = (wins.is_none() && loses.is_none() && writes.is_none() && c.has_conflicts())
@@ -38,8 +57,118 @@ fn conflict_badge_labels<Id>(c: &ModConflicts<Id>, show_both: bool) -> impl Iter
     wins.into_iter().chain(loses).chain(writes).chain(internal)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Direction {
+    OverriddenBy,
+    Overrides,
+    Internal,
+    Overwrite,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct PeerKey {
+    direction: Direction,
+    owner: Option<String>,
+}
+
+struct Peer {
+    key: PeerKey,
+    name: String,
+    // Paths with the same participating layer slots share one list of writers.
+    chains: BTreeMap<Vec<usize>, Vec<usize>>,
+}
+
+impl Peer {
+    fn count(&self) -> usize {
+        self.chains.values().map(Vec::len).sum()
+    }
+}
+
+// Each logical mod appears once per direction even when it owns several
+// packages. Use the last writer from each side to classify interleaved mods.
+fn peers(
+    list: &ModList,
+    report: &Conflicts,
+    files: &[usize],
+    focus: &HashSet<LayerId>,
+    order: &[heronite_mods::layers::Layer<'_>],
+) -> Vec<Peer> {
+    let positions: HashMap<_, _> = order.iter().enumerate().map(|(i, l)| (l.id(), i)).collect();
+    let mut owners = HashMap::new();
+    let mods = heronite_mods::catalog::installed_mods(list);
+    for (i, m) in mods.iter().enumerate() {
+        for id in m.layer_ids() {
+            owners.insert(id, i);
+        }
+    }
+    let mut peers = HashMap::new();
+    for &index in files {
+        let Some(file) = report.files.get(index) else { continue };
+        let mut ours = Vec::new();
+        let mut others = HashMap::<usize, Vec<usize>>::new();
+        for id in &file.layers {
+            let Some(&slot) = positions.get(id) else { continue };
+            if focus.contains(id) {
+                ours.push(slot);
+            } else if let Some(&owner) = owners.get(id) {
+                others.entry(owner).or_default().push(slot);
+            }
+        }
+        let Some(&last) = ours.last() else { continue };
+        let mut add = |key: PeerKey, name: &str, slots: Vec<usize>| {
+            peers
+                .entry(key.clone())
+                .or_insert_with(|| Peer { key, name: name.to_owned(), chains: BTreeMap::new() })
+                .chains
+                .entry(slots)
+                .or_default()
+                .push(index);
+        };
+        if others.is_empty() && ours.len() > 1 && file.overwrite.is_none() {
+            // Internal overlaps have no opposing mod to attach to.
+            let name = file.layers.iter().find_map(|id| owners.get(id)).map_or(tr!("Conflicts"), |&idx| mods[idx].name());
+            add(PeerKey { direction: Direction::Internal, owner: None }, name, ours.clone());
+        }
+        for (owner, mut slots) in others {
+            let direction = if slots.last().is_some_and(|slot| *slot > last) { Direction::OverriddenBy } else { Direction::Overrides };
+            slots.extend_from_slice(&ours);
+            slots.sort_unstable();
+            add(PeerKey { direction, owner: Some(mods[owner].id()) }, mods[owner].name(), slots);
+        }
+        if file.overwrite.is_some() {
+            add(PeerKey { direction: Direction::Overwrite, owner: None }, tr!("Overwrite"), ours);
+        }
+    }
+    let mut peers = peers.into_values().collect::<Vec<_>>();
+    peers.sort_by_cached_key(|p| (p.key.direction, p.name.to_lowercase()));
+    peers
+}
+
 impl ModsPanel {
-    pub(super) fn file_details(&self, g: &GameMods, row: &ConflictRow, files: &[usize], cx: &mut Context<Self>) -> Div {
+    pub(super) fn close_conflicts(&mut self) {
+        self.expanded = None;
+        self.conflict_peers.clear();
+    }
+
+    pub(super) fn expanded_row(
+        &self,
+        row: Stateful<Div>,
+        game: &GameMods,
+        key: &ConflictRow,
+        files: &[usize],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let current = key.clone();
+        row.on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+            if this.expanded.as_ref() == Some(&current) {
+                this.close_conflicts();
+                cx.notify();
+            }
+        }))
+        .child(self.file_details(game, key, files, cx))
+    }
+
+    fn file_details(&self, g: &GameMods, row: &ConflictRow, files: &[usize], cx: &mut Context<Self>) -> Div {
         let mut view = div().flex().flex_col().gap(px(4.)).mx(px(15.)).mb(px(8.));
         let Some(report) = &g.conflicts else { return view };
         let focus: std::collections::HashSet<_> = match row {
@@ -52,58 +181,108 @@ impl ModsPanel {
                 .into_iter()
                 .collect(),
         };
-        let mut paths = div().id(format!("paths-{row:?}")).max_h(px(260.)).overflow_y_scroll().flex().flex_col().gap(px(3.));
-        for &index in files {
-            let Some(file) = report.files.get(index) else { continue };
-            let key = (row.clone(), file.path.clone());
-            let open = self.conflict_file.as_ref() == Some(&key);
-            paths = paths.child(
-                div()
-                    .id(format!("path-{index}"))
-                    .flex_none()
+        let order = heronite_mods::order::installed_layers(&g.list);
+        let peers = peers(&g.list, report, files, &focus, &order);
+        if matches!(row, ConflictRow::Mod(_)) {
+            let filtered = peers.iter().any(|p| self.conflict_peers.contains(&p.key));
+            let highlight = peers
+                .iter()
+                .filter(|p| !filtered || self.conflict_peers.contains(&p.key))
+                .flat_map(|p| p.chains.keys().flatten())
+                .map(|&slot| order[slot].id())
+                .collect::<HashSet<_>>();
+            view = view.child(div().flex().justify_end().child(
+                button_sm("conflict-order", ButtonKind::Glass, tr!("Advanced Load Order…")).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open_order(highlight.clone(), cx);
+                })),
+            ));
+        }
+        for group in peers.chunk_by(|a, b| a.key.direction == b.key.direction) {
+            let direction = group[0].key.direction;
+            let title = match direction {
+                Direction::OverriddenBy => Some(overridden_by(group.len(), false)),
+                Direction::Overrides => Some(overrides(group.len(), false)),
+                Direction::Internal => Some(tr!("Conflicts").to_owned()),
+                Direction::Overwrite => None,
+            };
+            if let Some(title) = title {
+                view = view.child(div().mt(px(4.)).text_xs().text_color(theme::text_muted()).child(title));
+            }
+            for (i, peer) in group.iter().enumerate() {
+                let key = peer.key.clone();
+                let expanded = self.conflict_peers.contains(&key);
+                let id = format!("conflict-{direction:?}-{i}");
+                let header = div()
+                    .id(id.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .py(px(5.))
                     .cursor_pointer()
-                    .text_size(px(12.))
-                    .px(px(6.))
-                    .py(px(3.))
+                    .rounded(px(6.))
+                    .bg(theme::white_a(0.04))
                     .hover(|s| s.bg(theme::accent_wash()))
-                    .child(format!("{} {}", if open { "▾" } else { "▸" }, file.path))
+                    .text_size(px(12.5))
+                    .child(if expanded { "▾" } else { "▸" })
+                    .child(div().flex_1().min_w_0().truncate().child(peer.name.clone()))
+                    .child(div().flex_none().text_color(theme::text_dim()).child(super::format::files(peer.count() as u64)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.conflict_file = (!open).then(|| key.clone());
+                        if !this.conflict_peers.remove(&key) {
+                            this.conflict_peers.insert(key.clone());
+                        }
                         cx.notify();
-                    })),
-            );
-            if open {
-                for (position, id) in file.layers.iter().enumerate() {
-                    let Some(package) = g.list.get(&id.mod_id) else { continue };
-                    let Some(layer) = heronite_mods::layers::layers(package).find(|l| l.id() == *id) else { continue };
-                    let winner = file.overwrite.is_none() && position + 1 == file.layers.len();
-                    let name =
-                        if layer.name() == package.name { package.name.clone() } else { format!("{} › {}", package.name, layer.name()) };
-                    paths = paths.child(
-                        div()
-                            .flex_none()
-                            .ml(px(14.))
-                            .px(px(6.))
-                            .py(px(3.))
-                            .rounded(px(5.))
-                            .text_size(px(12.))
-                            .when(focus.contains(id), |d| d.bg(theme::accent_wash()).text_color(theme::accent()))
-                            .child(format!("{} {name}", if winner { "✓" } else { "·" })),
-                    );
+                    }));
+                view = view.child(header);
+                if !expanded {
+                    continue;
                 }
-                if let Some(write) = file.overwrite {
-                    let text = match write {
-                        heronite_mods::conflicts::Write::File => tr!("Overwrite"),
-                        heronite_mods::conflicts::Write::Deleted => tr!("Deleted by game"),
-                    };
-                    paths = paths
-                        .child(div().flex_none().ml(px(20.)).text_size(px(12.)).text_color(theme::warning()).child(format!("✓ {text}")));
+                let mut details = div()
+                    .id(format!("{id}-details"))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .ml(px(15.))
+                    .max_h(px(285.))
+                    .overflow_y_scroll()
+                    .on_click(|_, _, cx| cx.stop_propagation());
+                for (slots, paths) in &peer.chains {
+                    let mut chain = div().flex_none().flex().flex_col().gap(px(2.)).text_size(px(12.)).mb(px(4.));
+                    for &slot in slots {
+                        let layer = order[slot];
+                        let name = if layer.name() == layer.entry.name {
+                            layer.entry.name.clone()
+                        } else {
+                            format!("{} › {}", layer.entry.download_name(), layer.name())
+                        };
+                        chain = chain.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .px(px(6.))
+                                .py(px(3.))
+                                .rounded(px(5.))
+                                .when(focus.contains(&layer.id()), |d| d.bg(theme::accent_wash()).text_color(theme::accent()))
+                                .child(div().min_w(px(20.)).font_family(theme::font_mono()).child((slot + 1).to_string()))
+                                .child(name),
+                        );
+                    }
+                    for &index in paths {
+                        let file = &report.files[index];
+                        let path = match file.overwrite {
+                            Some(heronite_mods::conflicts::Write::Deleted) => format!("{} · {}", file.path, tr!("Deleted by game")),
+                            Some(heronite_mods::conflicts::Write::File) => format!("{} · {}", file.path, tr!("Overwrite")),
+                            None => file.path.clone(),
+                        };
+                        chain = chain.child(div().ml(px(34.)).py(px(2.)).text_color(theme::text_muted()).child(path));
+                    }
+                    details = details.child(chain);
                 }
+                view = view.child(details);
             }
-        }
-        if !files.is_empty() {
-            view = view.child(paths);
         }
         view
     }
@@ -116,8 +295,8 @@ impl ModsPanel {
         show_both: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let expanded = self.expanded.contains(row);
-        conflict_badge_labels(c, show_both)
+        let expanded = self.expanded.as_ref() == Some(row);
+        conflict_badge_labels(c, show_both, matches!(row, ConflictRow::Layer(_)))
             .map(|(direction, text, color)| {
                 let row = row.clone();
                 div()
@@ -129,8 +308,9 @@ impl ModsPanel {
                     .child(status_pill(text, color))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        if !this.expanded.remove(&row) {
-                            this.expanded.insert(row.clone());
+                        this.close_conflicts();
+                        if !expanded {
+                            this.expanded = Some(row.clone());
                         }
                         cx.notify();
                     }))
@@ -140,56 +320,48 @@ impl ModsPanel {
     }
 }
 
-pub(super) fn mod_conflict_list(g: &GameMods, c: &ModConflicts) -> Div {
-    conflict_list(c, false, |id| Some(name_of(g, id).to_owned()))
-}
+#[cfg(test)]
+mod tests {
+    use super::{peers, Conflicts, Direction, HashSet, LayerId, ModList};
+    use heronite_mods::conflicts::{ConflictFile, Write};
+    use heronite_mods::{ModSource, Package};
 
-pub(super) fn conflict_list<Id, Label: IntoElement>(c: &ModConflicts<Id>, layers: bool, label: impl Fn(&Id) -> Option<Label>) -> Div {
-    let section = |title: String, color: Rgba, rows: &[(Id, usize)]| {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .child(div().text_size(px(12.)).font_weight(theme::W_500).text_color(color).child(title))
-            .children(rows.iter().filter_map(|(id, n)| {
-                let label = label(id)?;
-                Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.))
-                        .text_size(px(12.5))
-                        .child(div().min_w_0().truncate().text_color(theme::text_primary()).child(label))
-                        .child(div().flex_none().text_color(theme::text_dim()).child(format::files(*n as u64))),
-                )
-            }))
-    };
-    let mut col = div()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .mx(px(36.))
-        .mb(px(8.))
-        .px(px(14.))
-        .py(px(10.))
-        .rounded(px(12.))
-        .bg(theme::white_a(0.04))
-        .border_1()
-        .border_color(theme::white_a(0.07));
-    if !c.pak_files.is_empty() {
-        let files = c.pak_files.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
-        col = col.child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(tr!("Shared assets in {files}", files)));
+    #[test]
+    fn peer_rows_group_interleaved_layers_and_paths_by_mod_and_direction() {
+        let mut list = ModList::new("g", "Game");
+        for (id, file_id) in [("target", 0), ("base", 1), ("patch", 2)] {
+            let source = if file_id == 0 { ModSource::File } else { ModSource::Nexus { domain: "game".into(), mod_id: 21, file_id } };
+            list.put_installed(Package { id: id.into(), name: id.into(), enabled: true, source, ..Default::default() }, None);
+        }
+        let layer = |name: &str| LayerId { mod_id: name.into(), option: None };
+        list.layer_order = vec![layer("base"), layer("target"), layer("patch")];
+        let file = |path: &str, ids: &[&str]| ConflictFile {
+            path: path.into(),
+            layers: ids.iter().map(|id| layer(id)).collect(),
+            overwrite: None,
+        };
+        let report = Conflicts {
+            files: vec![
+                file("coat", &["base", "target", "patch"]),
+                file("helm", &["base", "target"]),
+                ConflictFile { overwrite: Some(Write::File), ..file("cache", &["target"]) },
+            ],
+            ..Default::default()
+        };
+        let focus = HashSet::from([layer("target")]);
+        let order = heronite_mods::order::installed_layers(&list);
+        let mods = peers(&list, &report, &[0, 1, 2], &focus, &order);
+        assert_eq!(mods.len(), 3);
+        assert_eq!(mods[0].key.direction, Direction::OverriddenBy);
+        assert_eq!(mods[0].chains[&vec![0, 1, 2]], [0]);
+        assert_eq!(mods[1].key.direction, Direction::Overrides);
+        assert_eq!(mods[1].chains[&vec![0, 1]], [1]);
+        assert_eq!(mods[0].key.owner, mods[1].key.owner);
+        assert_eq!(mods[2].key.direction, Direction::Overwrite);
+        assert_eq!(mods[2].chains[&vec![1]], [2]);
+        let focus = HashSet::from([layer("base"), layer("patch")]);
+        let mods = peers(&list, &report, &[0, 1], &focus, &order);
+        assert_eq!(mods[0].chains[&vec![0, 1]], [1]);
+        assert_eq!(mods[1].chains[&vec![0, 1, 2]], [0]);
     }
-    if !c.overrides.is_empty() {
-        let n = c.overrides.len();
-        let title = if layers { tr!("Overrides {n}", n = n) } else { trn!(n, "Wins files from {n} mod", "Wins files from {n} mods") };
-        col = col.child(section(title, theme::accent(), &c.overrides));
-    }
-    if !c.overridden_by.is_empty() {
-        let n = c.overridden_by.len();
-        let title = if layers { tr!("Overridden by {n}", n = n) } else { trn!(n, "Loses files to {n} mod", "Loses files to {n} mods") };
-        col = col.child(section(title, theme::warning(), &c.overridden_by));
-    }
-    col
 }

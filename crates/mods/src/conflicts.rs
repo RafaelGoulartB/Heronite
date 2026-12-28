@@ -53,9 +53,9 @@ pub struct Conflicts {
     /// Reported during the same scan, for effective layers only.
     pub loader_warning: Option<loose::Warning>,
     pub compatibility_warnings: Vec<String>,
-    /// One entry per enabled mod.
+    /// Package-level details for individual downloads.
     pub per_mod: HashMap<String, ModConflicts>,
-    /// Conflicts between a group's active files and downloads outside the group.
+    /// Conflicts between installed mods. Standalone rows use their package ID.
     pub per_group: HashMap<String, ModConflicts>,
     /// One entry per applied layer, including conflicts within a download.
     pub per_layer: HashMap<LayerId, ModConflicts<LayerId>>,
@@ -109,9 +109,10 @@ pub fn compute_for(
         .collect();
     let mut groups = Vec::new();
     let mut layer_groups = HashMap::<(&str, Option<usize>), Vec<usize>>::new();
-    for group in crate::catalog::installed_mods(list).into_iter().filter(|group| !group.is_standalone(list)) {
+    for group in crate::catalog::installed_mods(list) {
         let index = groups.len();
-        groups.push((group.id(), ConflictStats::default()));
+        let id = if group.is_standalone(list) { group.members()[0].1.id.clone() } else { group.id() };
+        groups.push((id, ConflictStats::default()));
         match group {
             InstalledGroup::Downloads(downloads) => {
                 for (_, entry) in downloads {
@@ -225,7 +226,6 @@ pub fn compute_for(
     let mut layer_stats: Vec<_> = layers.iter().map(|_| ConflictStats::default()).collect();
     let mut who = Vec::new();
     let mut file_groups = Vec::new();
-    let mut peers = HashSet::new();
     let loose_files = owners.values().map(|file| (&file.layers, 1, file.written.is_some()));
     let packed_files = scan.files.iter().map(|(layers, &count)| (layers, count, false));
     for (writers, count, masked) in loose_files.chain(packed_files) {
@@ -246,31 +246,22 @@ pub fn compute_for(
                 who.push((archive, position));
             }
             for &group in memberships[position] {
-                if !file_groups.iter().any(|&(id, _)| id == group) {
-                    file_groups.push((group, position));
+                if !file_groups.contains(&group) {
+                    file_groups.push(group);
                 }
             }
         }
-        for &(group, last) in &file_groups {
-            let stats = &mut groups[group].1;
-            stats.files += count;
-            let mut lost_to_outsider = masked;
-            peers.clear();
-            // An archive may contribute options to several collections. For
-            // this collection, consider each archive's last outside writer.
-            for &position in writers.iter().rev().filter(|&&position| !memberships[position].contains(&group)) {
-                let peer = layer_archives[position];
-                if !peers.insert(peer) {
-                    continue;
-                }
-                if position < last {
-                    *stats.overrides.entry(peer).or_default() += count;
-                } else {
-                    *stats.overridden_by.entry(peer).or_default() += count;
-                    lost_to_outsider = true;
-                }
+        // Each logical mod appears once, ordered by its last writer for this
+        // path. Interleaved packages must not inflate a mod's badge count.
+        for (k, &group) in file_groups.iter().enumerate() {
+            groups[group].1.files += count;
+            if masked || k > 0 {
+                groups[group].1.lost += count;
             }
-            stats.lost += count * usize::from(lost_to_outsider);
+            for &lower in &file_groups[k + 1..] {
+                *groups[group].1.overrides.entry(lower as u32).or_default() += count;
+                *groups[lower].1.overridden_by.entry(group as u32).or_default() += count;
+            }
         }
         for (k, &(w, _)) in who.iter().enumerate() {
             counts[w as usize] += count;
@@ -284,8 +275,8 @@ pub fn compute_for(
         }
     }
 
-    let named = |m: &HashMap<u32, usize>| {
-        let mut v: Vec<(String, usize)> = m.iter().map(|(&i, &n)| (mods[i as usize].to_string(), n)).collect();
+    let named = |m: &HashMap<u32, usize>, ids: &[&str]| {
+        let mut v: Vec<(String, usize)> = m.iter().map(|(&i, &n)| (ids[i as usize].to_string(), n)).collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         v
     };
@@ -295,8 +286,8 @@ pub fn compute_for(
         .map(|(i, id)| {
             let c = ModConflicts {
                 pak_files: std::mem::take(&mut mod_paks[i]),
-                overrides: named(&over[i]),
-                overridden_by: named(&under[i]),
+                overrides: named(&over[i], &mods),
+                overridden_by: named(&under[i], &mods),
                 fully_overridden: counts[i] > 0 && lost[i] == counts[i],
                 files: vec![],
                 overwritten: 0,
@@ -305,14 +296,15 @@ pub fn compute_for(
         })
         .collect();
     let group_ids: Vec<_> = groups.iter().map(|g| g.0.clone()).collect();
+    let group_names: Vec<_> = group_ids.iter().map(String::as_str).collect();
     let mut per_group: HashMap<_, _> = groups
         .into_iter()
         .zip(group_paks)
         .map(|((id, stats), pak_files)| {
             let c = ModConflicts {
                 pak_files,
-                overrides: named(&stats.overrides),
-                overridden_by: named(&stats.overridden_by),
+                overrides: named(&stats.overrides, &group_names),
+                overridden_by: named(&stats.overridden_by, &group_names),
                 fully_overridden: stats.files > 0 && stats.lost == stats.files,
                 files: vec![],
                 overwritten: 0,
@@ -502,6 +494,20 @@ mod tests {
     }
 
     #[test]
+    fn interleaved_downloads_count_as_one_mod_per_direction() {
+        let (_t, dirs, mut list) =
+            setup(&[("base", true, &["coat", "helm"]), ("target", true, &["coat", "helm"]), ("patch", true, &["coat"])]);
+        for index in [0, 2] {
+            list.mods[index].source = crate::ModSource::Nexus { domain: "game".into(), mod_id: 21, file_id: index as u64 + 1 };
+        }
+        let project = crate::catalog::installed_mods(&list).into_iter().find(|group| group.members().len() == 2).unwrap().id();
+        let conflicts = compute(&dirs, &list);
+        let target = &conflicts.per_group["target"];
+        assert_eq!(target.overrides, [(project.clone(), 1)]);
+        assert_eq!(target.overridden_by, [(project, 1)]);
+    }
+
+    #[test]
     fn separate_menus_from_the_same_archive_can_override_each_other() {
         let (_t, dirs, mut list) = setup(&[("pack", true, &[])]);
         list.mods[0].components = Some(
@@ -523,9 +529,9 @@ mod tests {
         }
         let id = |name| crate::catalog::installed_mods(&list).into_iter().find(|group| group.name() == name).unwrap().id();
         let conflicts = compute(&dirs, &list);
-        assert_eq!(conflicts.per_group[&id("First")].overridden_by, [("pack".into(), 1)]);
+        assert_eq!(conflicts.per_group[&id("First")].overridden_by, [(id("Second"), 1)]);
         assert!(conflicts.per_group[&id("First")].fully_overridden);
-        assert_eq!(conflicts.per_group[&id("Second")].overrides, [("pack".into(), 1)]);
+        assert_eq!(conflicts.per_group[&id("Second")].overrides, [(id("First"), 1)]);
         assert!(conflicts.per_mod["pack"].overrides.is_empty());
         let layers: Vec<_> = crate::layers::enabled_layers(&list).into_iter().map(|layer| layer.id()).collect();
         let (first, second) = (&layers[0], &layers[1]);

@@ -14,7 +14,6 @@
   "Loose File Loader is off": "Loose File Loader est désactivé",
   "No free PAK number for {file}": "Aucun numéro de PAK disponible pour {file}",
   "REFramework not detected": "REFramework non détecté",
-  "Shared assets in {files}": "Ressources communes dans {files}",
   "The PAK file {file} is empty": "Le fichier PAK {file} est vide",
   "{name} — Could not read {file}. Check the file permissions.": "{name} — Impossible de lire {file}. Vérifiez les droits d’accès au fichier.",
   "{name} — {file} contains no assets. Check the download.": "{name} — {file} ne contient aucune ressource. Vérifiez le téléchargement.",

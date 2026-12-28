@@ -122,7 +122,7 @@ impl OrderHistory {
         self.cursor = self.orders.len() - 1;
     }
 
-    pub(super) fn can_step(&self, redo: bool) -> bool {
+    fn can_step(&self, redo: bool) -> bool {
         if redo {
             self.cursor + 1 < self.orders.len()
         } else {
@@ -152,6 +152,8 @@ pub(super) struct Reorder {
     pub show_inactive: bool,
     pub conflicts_only: bool,
     pub open: HashSet<String>,
+    pub highlighted: HashSet<LayerId>,
+    pub reveal_highlights: bool,
     pub history: OrderHistory,
 }
 
@@ -177,6 +179,10 @@ impl Reorder {
         self.list(list).selection = Selection::default();
     }
 
+    pub(super) fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     pub(super) fn cancel(&mut self) -> bool {
         self.drag.take().is_some()
     }
@@ -188,6 +194,22 @@ pub(super) struct OrderView {
     layout: Layout,
     pub order: Rc<Vec<usize>>,
     dragging: bool,
+}
+
+impl OrderView {
+    pub(super) fn reveal(&self, index: usize, window: &Window) {
+        let layout = self.layout.clone();
+        window.on_next_frame(move |_, _| {
+            let Some(row) = layout.bounds.borrow().get(index).copied().flatten() else { return };
+            let scroll = layout.scroll;
+            let viewport = scroll.bounds();
+            if row.top() < viewport.top() || row.bottom() > viewport.bottom() {
+                let offset = scroll.offset();
+                let y = (offset.y + viewport.top() - row.top() + px(50.)).clamp(-scroll.max_offset().y, px(0.));
+                scroll.set_offset(point(offset.x, y));
+            }
+        });
+    }
 }
 
 #[derive(Clone)]

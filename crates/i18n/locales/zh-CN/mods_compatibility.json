@@ -14,7 +14,6 @@
   "Loose File Loader is off": "Loose File Loader 已关闭",
   "No free PAK number for {file}": "没有可供 {file} 使用的 PAK 编号",
   "REFramework not detected": "未检测到 REFramework",
-  "Shared assets in {files}": "{files} 中的重复资源",
   "The PAK file {file} is empty": "PAK 文件 {file} 为空",
   "{name} — Could not read {file}. Check the file permissions.": "{name} — 无法读取 {file}。请检查文件权限。",
   "{name} — {file} contains no assets. Check the download.": "{name} — {file} 不含任何资源。请检查下载的文件。",

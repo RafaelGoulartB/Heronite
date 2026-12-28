@@ -18,7 +18,7 @@ impl ModsPanel {
                 }
                 Some(("expand", n)) => {
                     if let Some((id, _)) = mod_at(n) {
-                        self.expanded.insert(ConflictRow::Mod(id));
+                        self.expanded = Some(ConflictRow::Mod(id));
                     }
                 }
                 Some(("rename", n)) => {

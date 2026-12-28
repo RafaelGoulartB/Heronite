@@ -14,7 +14,6 @@
   "Loose File Loader is off": "Loose File Loader がオフです",
   "No free PAK number for {file}": "{file} に使える PAK 番号がありません",
   "REFramework not detected": "REFramework が検出されませんでした",
-  "Shared assets in {files}": "{files} 内の重複アセット",
   "The PAK file {file} is empty": "PAK ファイル {file} は空です",
   "{name} — Could not read {file}. Check the file permissions.": "{name} — {file} を読み取れません。ファイルのアクセス権を確認してください。",
   "{name} — {file} contains no assets. Check the download.": "{name} — {file} にアセットがありません。ダウンロードしたファイルを確認してください。",

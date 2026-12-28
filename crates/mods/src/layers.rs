@@ -89,11 +89,10 @@ pub fn set_enabled(list: &mut ModList, ids: &HashSet<crate::order::LayerId>, on:
                 changed |= package.enabled != on;
                 package.enabled = on;
             }
-            (Some(key), Some(parts)) => {
+            (Some(key), Some(parts)) if package.enabled => {
                 if let Some(part) = parts.iter_mut().find(|p| !p.dummy && &p.key == key) {
-                    changed |= part.enabled != on || (on && !package.enabled);
+                    changed |= part.enabled != on;
                     part.enabled = on;
-                    package.enabled |= on;
                 }
             }
             _ => {}

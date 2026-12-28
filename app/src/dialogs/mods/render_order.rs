@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::ui::controls::{button_sm, button_sm_enabled, ButtonKind};
+use crate::ui::controls::{button_sm, ButtonKind};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -13,7 +13,7 @@ use heronite_mods::order::{self, Level, Run};
 use heronite_mods::{GameDirs, ModList, ModSource};
 use std::collections::HashSet;
 
-use super::render_conflicts::{conflict_list, title_with_conflicts};
+use super::render_conflicts::title_with_conflicts;
 use super::reorder::{OrderList, OrderRow, OrderView};
 use super::{ConflictRow, ModsPanel, View};
 use crate::icons::Icon;
@@ -89,6 +89,43 @@ fn flatten<'a>(
 }
 
 impl ModsPanel {
+    pub(super) fn order_shortcuts(window: &Window, cx: &mut Context<Self>) -> Subscription {
+        let handle = window.window_handle();
+        let weak = cx.entity().downgrade();
+        cx.intercept_keystrokes(move |ev, window, cx| {
+            let key = &ev.keystroke;
+            let mods = &key.modifiers;
+            if handle != window.window_handle() || !mods.control || mods.alt || mods.shift || mods.platform {
+                return;
+            }
+            let redo = match key.key.as_str() {
+                "z" => false,
+                "y" => true,
+                _ => return,
+            };
+            let Some(panel) = weak.upgrade() else { return };
+            if !panel.read(cx).advanced_order {
+                return;
+            }
+            cx.stop_propagation();
+            panel.update(cx, |this, cx| {
+                if !this.reorder.dragging() {
+                    this.history(redo, cx);
+                }
+            });
+        })
+    }
+
+    pub(super) fn open_order(&mut self, highlighted: HashSet<LayerId>, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.close_conflicts();
+        self.reorder.clear_selection(OrderList::Advanced);
+        self.reorder.reveal_highlights = !highlighted.is_empty();
+        self.reorder.highlighted = highlighted;
+        self.advanced_order = true;
+        cx.notify();
+    }
+
     fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
         if self.reorder.history.step(redo, |current, next| self.service.update(cx, |s, cx| s.restore_order(&self.key, current, next, cx))) {
             self.reorder.clear_selection(OrderList::Advanced);
@@ -115,6 +152,14 @@ impl ModsPanel {
             })
             .collect();
         let tree = order::hierarchy(&v.g.list, &layers);
+        let reveal = std::mem::take(&mut self.reorder.reveal_highlights);
+        if reveal {
+            for run in tree.iter().flat_map(|run| std::iter::once(run).chain(&run.children)) {
+                if !run.children.is_empty() && ids[run.range.clone()].iter().any(|id| self.reorder.highlighted.contains(id)) {
+                    self.reorder.open.insert(run_key(run, &layers));
+                }
+            }
+        }
         let mut shown = Vec::new();
         flatten(&tree, 0, &layers, &self.reorder.open, &visible, &mut shown);
         let paths = breadcrumbs(&v.g.list);
@@ -180,25 +225,13 @@ impl ModsPanel {
                 ),
             );
         }
-        for (redo, label, enabled) in
-            [(false, tr!("Undo"), self.reorder.history.can_step(false)), (true, tr!("Redo"), self.reorder.history.can_step(true))]
-        {
-            tools = tools.child(
-                button_sm_enabled(format!("mods-history-{redo}"), ButtonKind::Glass, label, enabled)
-                    .when(enabled, |b| b.on_click(cx.listener(move |this, _, _, cx| this.history(redo, cx)))),
-            );
-        }
-        let selected: HashSet<_> = shown
-            .iter()
-            .filter(|(run, _)| self.reorder.selected(OrderList::Advanced, &run_key(run, &layers)))
-            .flat_map(|(run, _)| ids[run.range.clone()].iter().cloned())
-            .collect();
-        if !selected.is_empty() {
-            tools = tools.child(div().text_xs().child(selected.len().to_string()));
-            let selected = std::rc::Rc::new(selected);
+        let selected: Vec<_> = shown.iter().filter(|(run, _)| self.reorder.selected(OrderList::Advanced, &run_key(run, &layers))).collect();
+        if selected.len() > 1 {
+            let ids = std::rc::Rc::new(selected.iter().flat_map(|(run, _)| ids[run.range.clone()].iter().cloned()).collect::<HashSet<_>>());
+            let mut actions = div().flex().flex_1().justify_end().gap(px(5.));
             for (on, label) in [(true, tr!("Enable")), (false, tr!("Disable"))] {
-                let ids = selected.clone();
-                tools = tools.child(button_sm(format!("mods-layers-{on}"), ButtonKind::Glass, label).on_click(cx.listener(
+                let ids = ids.clone();
+                actions = actions.child(button_sm(format!("mods-layers-{on}"), ButtonKind::Glass, label).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.service.update(cx, |service, cx| service.set_layers_enabled(&this.key, &ids, on, cx));
                         this.reorder.clear_selection(OrderList::Advanced);
@@ -206,6 +239,7 @@ impl ModsPanel {
                     },
                 )));
             }
+            tools = tools.child(actions);
         }
         body = body.child(tools);
         if shown.is_empty() {
@@ -223,6 +257,13 @@ impl ModsPanel {
                     .collect(),
                 scroll.clone(),
             );
+            if reveal {
+                if let Some(index) =
+                    shown.iter().position(|(run, _)| run.level == Level::Layer && self.reorder.highlighted.contains(&ids[run.range.start]))
+                {
+                    view.reveal(index, window);
+                }
+            }
             let mut rows = card_box().p(px(5.));
             for (position, &index) in view.order.iter().enumerate() {
                 let (run, depth) = shown[index];
@@ -230,8 +271,8 @@ impl ModsPanel {
                 let indent = px(depth as f32 * 16.);
                 let row = if run.level == Level::Layer {
                     let enabled = active.contains(&ids[first]);
-                    self.advanced_layer(layers[first], &view, index, first, &dirs, &labels, &v.g, cx)
-                        .ml(indent)
+                    self.advanced_layer(layers[first], &view, index, first, indent, &dirs, &labels, &v.g, cx)
+                        .when(self.reorder.highlighted.contains(&ids[first]), |r| r.bg(theme::accent_alpha(0.21)))
                         .when(!enabled, |r| r.opacity(0.52).child(div().pl(px(52.)).text_xs().child(tr!("Disabled"))))
                         .into_any_element()
                 } else {
@@ -244,20 +285,19 @@ impl ModsPanel {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .ml(indent)
                         .px(px(5.))
                         .py(px(3.))
                         .child(self.reorder_handle(&key, &view, index, run.name.clone().into(), cx).h(px(28.)))
-                        .child(button_sm(format!("open-{key}"), ButtonKind::Ghost, if open { "▾" } else { "▸" }).on_click(cx.listener(
-                            move |this, _, _, cx| {
+                        .child(button_sm(format!("open-{key}"), ButtonKind::Ghost, if open { "▾" } else { "▸" }).ml(indent).on_click(
+                            cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 if !this.reorder.open.remove(&key) {
                                     this.reorder.open.insert(key.clone());
                                 }
                                 this.reorder.clear_selection(OrderList::Advanced);
                                 cx.notify();
-                            },
-                        )))
+                            }),
+                        ))
                         .child(div().text_xs().text_color(theme::text_dim()).child(label))
                         .child(div().flex_1().min_w_0().truncate().text_sm().child(run.name.clone()))
                         .child(div().text_xs().text_color(theme::text_muted()).child(if shown == n {
@@ -284,6 +324,7 @@ impl ModsPanel {
             move |_, cx| {
                 entity
                     .update(cx, |this, cx| {
+                        this.close_conflicts();
                         this.advanced_order = false;
                         this.reorder.cancel();
                         cx.notify();
@@ -299,6 +340,7 @@ impl ModsPanel {
         view: &OrderView,
         index: usize,
         position: usize,
+        indent: Pixels,
         dirs: &GameDirs,
         labels: &HashMap<LayerId, String>,
         game: &crate::services::mods::GameMods,
@@ -334,10 +376,11 @@ impl ModsPanel {
             .gap(px(6.))
             .px(px(5.))
             .py(px(1.))
-            .child(self.reorder_handle(&id, view, index, layer.name().to_owned().into(), cx).w(px(16.)).h(px(24.)))
+            .child(self.reorder_handle(&id, view, index, layer.name().to_owned().into(), cx).h(px(24.)))
             .child(
                 div()
                     .flex_none()
+                    .ml(indent)
                     .min_w(px(20.))
                     .text_size(px(11.5))
                     .font_family(theme::font_mono())
@@ -347,13 +390,8 @@ impl ModsPanel {
             .child(title_with_conflicts(title, badges).flex_1())
             .child(self.layer_files_button(&id, layer, dirs, cx).h(px(24.)));
         let mut row = div().id(id).flex().flex_col().rounded(px(theme::R_ITEM)).child(header);
-        if let Some(conflicts) = conflicts.filter(|_| self.expanded.contains(&conflict_row)) {
-            row = row.child(conflict_list(conflicts, true, |peer| labels.get(peer).cloned())).child(self.file_details(
-                game,
-                &conflict_row,
-                &conflicts.files,
-                cx,
-            ));
+        if let Some(conflicts) = conflicts.filter(|_| self.expanded.as_ref() == Some(&conflict_row)) {
+            row = self.expanded_row(row, game, &conflict_row, &conflicts.files, cx);
         }
         row
     }

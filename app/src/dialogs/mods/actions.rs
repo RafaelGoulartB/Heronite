@@ -5,7 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
-use super::{Confirm, ConflictRow, ModsPanel, ModsPanelEvent, Rename, RowMenu, View};
+use super::{Confirm, ModsPanel, ModsPanelEvent, Rename, RowMenu, View};
 use crate::ui::fields;
 
 impl ModsPanel {
@@ -59,10 +59,7 @@ impl ModsPanel {
     pub(super) fn remove_mod(&mut self, id: &str, cx: &mut Context<Self>) {
         let key = self.key.clone();
         self.confirm = None;
-        self.expanded.retain(|row| match row {
-            ConflictRow::Mod(key) => key != id,
-            ConflictRow::Layer(key) => key.mod_id != id,
-        });
+        self.close_conflicts();
         if self.configuring.as_deref() == Some(id) {
             self.configuring = None;
         }

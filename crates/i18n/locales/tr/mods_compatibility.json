@@ -14,7 +14,6 @@
   "Loose File Loader is off": "Loose File Loader kapalı",
   "No free PAK number for {file}": "{file} için boş PAK numarası yok",
   "REFramework not detected": "REFramework algılanmadı",
-  "Shared assets in {files}": "{files} içindeki ortak kaynaklar",
   "The PAK file {file} is empty": "{file} PAK dosyası boş",
   "{name} — Could not read {file}. Check the file permissions.": "{name} — {file} okunamadı. Dosya izinlerini kontrol edin.",
   "{name} — {file} contains no assets. Check the download.": "{name} — {file} kaynak içermiyor. İndirdiğiniz dosyayı kontrol edin.",

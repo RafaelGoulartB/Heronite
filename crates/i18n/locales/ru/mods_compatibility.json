@@ -14,7 +14,6 @@
   "Loose File Loader is off": "Loose File Loader отключён",
   "No free PAK number for {file}": "Нет свободного номера PAK для {file}",
   "REFramework not detected": "REFramework не обнаружен",
-  "Shared assets in {files}": "Общие ресурсы в {files}",
   "The PAK file {file} is empty": "Файл PAK {file} пуст",
   "{name} — Could not read {file}. Check the file permissions.": "{name} — Не удалось прочитать {file}. Проверьте права доступа к файлу.",
   "{name} — {file} contains no assets. Check the download.": "{name} — В {file} нет ресурсов. Проверьте загруженный файл.",
