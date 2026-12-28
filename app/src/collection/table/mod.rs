@@ -67,7 +67,8 @@ impl Layout {
 
 impl CollectionView {
     pub(super) fn active_column_sort(&self) -> Option<&Column> {
-        self.ui.column_sort.as_ref().filter(|c| self.lib.as_ref().is_some_and(|l| c.available(&l.custom_fields)))
+        let lib = self.lib.as_ref()?;
+        self.ui.column_sort.as_ref().filter(|c| c.available(&lib.custom_fields, self.protondb_library_on()))
     }
 
     pub(super) fn column_label(&self, field: &Column) -> SharedString {
@@ -77,10 +78,12 @@ impl CollectionView {
 
     pub(super) fn open_list_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(lib) = &self.lib else { return };
-        let columns = ListColumns(self.ui.list_columns.visible(&lib.custom_fields));
-        let view = cx.new(|cx| ColumnDialog::new(columns, &lib.custom_fields.fields, window, cx));
+        let protondb_on = self.protondb_library_on();
+        let columns = ListColumns(self.ui.list_columns.visible(&lib.custom_fields, protondb_on));
+        let view = cx.new(|cx| ColumnDialog::new(columns, &lib.custom_fields, protondb_on, window, cx));
         cx.subscribe(&view, |this, _, columns: &ListColumns, cx| {
-            this.ui.list_columns = columns.clone();
+            let Some(lib) = &this.lib else { return };
+            this.ui.list_columns.apply_visible(columns, &lib.custom_fields, this.protondb_library_on());
             this.table = TableState::default();
             this.show_mode(CollectionMode::List, cx);
             this.save_ui();
@@ -105,7 +108,8 @@ impl CollectionView {
         // columns keep their widths and the picker stays centred.
         let options_w = OPTIONS_W - inset * 2.;
         let available = (content - options_w - tick).max(1.);
-        let columns = self.lib.as_ref().map_or_else(Vec::new, |lib| self.ui.list_columns.visible(&lib.custom_fields));
+        let columns =
+            self.lib.as_ref().map_or_else(Vec::new, |lib| self.ui.list_columns.visible(&lib.custom_fields, self.protondb_library_on()));
         self.table.layout = Layout::fit(columns, available, self.table.layout.offset);
         if let Some(i) = self.table.cursor {
             self.table.layout.reveal(i);

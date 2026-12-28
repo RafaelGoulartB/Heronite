@@ -420,6 +420,7 @@ fn done_label(text: impl Into<SharedString>) -> Div {
 fn pick_games(ctx: &DialogCtx) -> Vec<Game> {
     use heronite_data::table::{Column, TableGame};
     let organize = heronite_data::organize::Organize::default();
+    let wiki = heronite_data::hltb::WikiCache::default();
     let locale = heronite_data::text::DateLocale::current();
     let settings = &ctx.lib.settings;
     let shots = (!settings.screenshots.folder.is_empty()).then(|| std::path::PathBuf::from(&settings.screenshots.folder));
@@ -434,7 +435,7 @@ fn pick_games(ctx: &DialogCtx) -> Vec<Game> {
                 key: g.key.clone(),
                 title: g.title.clone().into(),
                 columns: [Column::Store, Column::Playtime, Column::LastPlayed].map(|field| {
-                    let row = TableGame { game: g, lib: &ctx.lib, organize: &organize };
+                    let row = TableGame { game: g, lib: &ctx.lib, organize: &organize, wiki: &wiki };
                     row.text(&field, locale).map_or_else(|| "—".into(), SharedString::from)
                 }),
                 stage: crate::images::to_chain(&game_art::stage_art(&art_ctx, g)),

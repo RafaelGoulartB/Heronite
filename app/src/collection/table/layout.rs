@@ -47,6 +47,7 @@ fn sizes(spec: &ColumnSpec) -> (f32, f32) {
         Status => (112., 148.),
         LastPlayed | FirstPlayed | ReleaseDate | DateAdded | RecentActivity => (110., 148.),
         Playtime => (94., 114.),
+        Hltb(_) => (134., 172.),
         Rating | InstallSize => (96., 120.),
         _ => (124., 152.),
     }

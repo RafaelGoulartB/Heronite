@@ -64,7 +64,7 @@ impl CollectionView {
         let Some(game) = lib.get(&card.key) else { return row };
         let description = self.table.layout.shows(&Column::Description).then(|| self.table.descriptions.get(game)).flatten();
         let organize = self.organize();
-        let values = TableGame { game, lib, organize: &organize };
+        let values = TableGame { game, lib, organize: &organize, wiki: &self.wiki };
         let cells = self.table.layout.strip(|slot| {
             if slot.field == Column::Cover {
                 let grey = (self.grey_uninstalled && !card.installed) || card.hidden;

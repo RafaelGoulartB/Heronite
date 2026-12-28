@@ -6,6 +6,7 @@ use heronite_i18n::tr;
 
 use super::Column;
 use crate::collection::{self, FacetKind};
+use crate::hltb::{format_hours, WikiCache};
 use crate::organize::{self, Organize, SortValue};
 use crate::status::{display_status, status_label};
 use crate::text::{facet_key, format_timestamp, DateLocale};
@@ -15,6 +16,7 @@ pub struct TableGame<'a> {
     pub game: &'a CollectionGame,
     pub lib: &'a Library,
     pub organize: &'a Organize<'a>,
+    pub wiki: &'a WikiCache,
 }
 
 fn facet(field: &Column) -> Option<FacetKind> {
@@ -156,6 +158,7 @@ impl TableGame<'_> {
         }
         match field {
             Copies => Some(Num(self.copies() as i64)),
+            Hltb(time) => self.wiki.hours(&g.title, &g.game.title, *time).map(|hours| Num((hours * 60.).round() as i64)),
             FirstPlayed => g.first_played.as_deref().and_then(organize::played_time),
             Acquired => g.game.acquired.as_deref().and_then(organize::played_time),
             AgeRating => g.age_rating.as_ref()?.min_age().map(|n| Num(i64::from(n))),
@@ -177,6 +180,7 @@ impl TableGame<'_> {
             LastPlayed => date(g.last_played.as_deref()?),
             TimesPlayed => Some(organize::times_played(g)).filter(|n| *n > 0)?.to_string(),
             Playtime => (g.playtime_minutes > 0).then(|| collection::playtime_label(g.playtime_minutes))?,
+            Hltb(time) => format_hours(self.wiki.hours(&g.title, &g.game.title, *time)?),
             RecentActivity => {
                 let at = organize::last_activity(g, o)?;
                 locale.format(at.year(), at.month(), at.day())

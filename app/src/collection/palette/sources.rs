@@ -650,7 +650,7 @@ pub(super) fn view_entries(
     // high-to-low, while titles, text columns and extension ranks start low.
     let descending = if ui.ext_sort.is_some() {
         ui.sort_descending
-    } else if let Some(field) = ui.column_sort.as_ref().filter(|field| field.available(custom)) {
+    } else if let Some(field) = ui.column_sort.as_ref().filter(|field| field.available(custom, protondb_on)) {
         field.descending(ui.sort_descending)
     } else {
         (ui.sort != SortMode::Title) != ui.sort_descending

@@ -59,7 +59,7 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 ## Your library, organized
 
 - **Collection** lets you switch between Focus, Grid and List directly in the header. Click the active view to change its layout. With the keyboard, press <kbd>Ctrl</kbd> <kbd>L</kbd>, choose a view with the arrow keys and press <kbd>Enter</kbd>. Group or filter games by system, status, store, genre, series, game mode or year, and filter by Steam tags. Select a game for screenshots, How Long To Beat, achievements and a play timeline.
-- **List** puts playtime, ratings, install sizes and other details side by side. Open **Choose columns…** to add your own fields, reorder columns or find games with missing data. Click a heading to sort, click it again to reverse the order, or drag its edge to resize. Adjust [row height in **List → Layout**](assets/screenshots/collection-list.webp) or **Settings → Appearance → Layout**.
+- **List** puts playtime, ratings, install sizes and other details side by side. Open **Choose columns…** to add custom fields and HowLongToBeat estimates for Main Story, Main + Extras and Completionist. On Linux, enable **Download ratings for the whole library** in the ProtonDB metadata settings to add its column. Click a heading to sort, click again to reverse the order, or drag its edge to resize. Rows start at 46 px. Adjust [row height in **List → Layout**](assets/screenshots/collection-list.webp) or **Settings → Appearance → Layout**.
 - **Ratings:** give a game half stars or a grade out of 100, and sort, group or build smart categories by it.
 - **Journal:** notes on your play days and screenshots.
 - **Views:** filter, sort, and save presets like Playing now or Backlog. Search forgives typos.

@@ -158,6 +158,7 @@ pub(super) fn view_query(ui: &UiState, search: &str) -> ViewQuery {
 /// update); `order`: an extension's sort order, in the place of `ui.sort`.
 pub(super) fn build_groups(
     lib: &Library,
+    wiki: &WikiCache,
     ui: &UiState,
     search: &str,
     keep: &dyn Fn(&CollectionGame) -> bool,
@@ -168,8 +169,10 @@ pub(super) fn build_groups(
     order: Option<&collection::RankedOrder<'_>>,
 ) -> Vec<GroupVm> {
     let query = view_query(ui, search);
-    let mut filtered = if let Some(field) = ui.column_sort.as_ref().filter(|c| order.is_none() && c.available(&lib.custom_fields)) {
-        let rank = |g: &CollectionGame| heronite_data::table::TableGame { game: g, lib, organize }.sort_key(field);
+    let mut filtered = if let Some(field) = ui.column_sort.as_ref().filter(|c| {
+        order.is_none() && c.available(&lib.custom_fields, heronite_data::source_prefs::protondb_library_on(&lib.settings.metadata))
+    }) {
+        let rank = |g: &CollectionGame| heronite_data::table::TableGame { game: g, lib, organize, wiki }.sort_key(field);
         let order = collection::RankedOrder { rank: &rank, descending: field.descending(ui.sort_descending) };
         collection::filter_games_in_order(&lib.games, &query, keep, organize, Some(&order))
     } else {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::collection::{filter_games_in_order, filter_games_organized, RankedOrder};
 use crate::custom_fields;
+use crate::hltb::WikiCache;
 use crate::library::tests_support::{game, game_with};
 use crate::organize::{group_games, GroupBy, Organize, SortValue};
 use crate::text::DateLocale;
@@ -35,15 +36,38 @@ fn unknown_duplicate_and_malformed_columns_do_not_destroy_valid_neighbours() {
     assert_eq!(columns.0.len(), 3);
     assert_eq!(columns.0[0].width, Some(277));
     assert_eq!(columns.index(&Column::Store), Some(2));
-    assert_eq!(columns.visible(&CustomFields::default()).len(), 2);
+    assert_eq!(columns.visible(&CustomFields::default(), false).len(), 2);
     assert_eq!(ListColumns::from_value(&json!([{}])), ListColumns::default());
     assert_eq!(
-        ListColumns::from_value(&json!([{"field":{"custom":"gone"}}])).visible(&CustomFields::default()),
+        ListColumns::from_value(&json!([{"field":{"custom":"gone"}}])).visible(&CustomFields::default(), false),
         [ColumnSpec::new(Column::Title)]
     );
     for invalid in [json!("notes"), json!("rating"), json!({"custom":""}), json!("unknown")] {
         assert_eq!(Column::extra_sort(&invalid), None);
     }
+}
+
+#[test]
+fn protondb_is_optional_and_keeps_its_position_while_other_columns_change() {
+    let fields = CustomFields::default();
+    let mut columns = ListColumns::from_value(&json!([
+        {"field":"title"}, {"field":"protonDb", "width":166}, {"field":"store"}
+    ]));
+    let saved = columns.0[1].clone();
+    assert!(!Column::ProtonDb.available(&fields, false));
+    assert!(Column::ProtonDb.available(&fields, true));
+    let mut draft = ListColumns(columns.visible(&fields, false));
+    assert_eq!(draft.index(&Column::ProtonDb), None);
+    draft.move_to(1, 0);
+    columns.apply_visible(&draft, &fields, false);
+    assert_eq!(columns.visible(&fields, false), draft.0);
+    assert_eq!(columns.visible(&fields, true), [ColumnSpec::new(Column::Store), saved.clone(), ColumnSpec::new(Column::Title)]);
+
+    let mut only = ListColumns(vec![saved.clone()]);
+    let fallback = ListColumns(only.visible(&fields, false));
+    assert_eq!(fallback.0, [ColumnSpec::new(Column::Title)]);
+    only.apply_visible(&fallback, &fields, false);
+    assert_eq!(only.visible(&fields, true), [saved]);
 }
 
 #[test]
@@ -145,7 +169,7 @@ fn renaming_a_custom_field_preserves_its_value_position_and_sort_and_removal_cle
     custom_fields::set_values(&paths, &g.key, &[(id.clone(), "Águila".into())]).unwrap();
     custom_fields::rename(&paths, &id, "Game engine").unwrap();
     let lib = Library::load(&paths).unwrap();
-    let row = TableGame { game: &g, lib: &lib, organize: &Organize::default() };
+    let row = TableGame { game: &g, lib: &lib, organize: &Organize::default(), wiki: &WikiCache::default() };
     assert_eq!(field.label(&lib.custom_fields.fields), "Game engine");
     assert_eq!(row.text(&field, DateLocale::current()).as_deref(), Some("Águila"));
     assert_eq!(row.sort_key(&field), Some(SortValue::Text("aguila".into())));
@@ -155,7 +179,7 @@ fn renaming_a_custom_field_preserves_its_value_position_and_sort_and_removal_cle
     ui.sort_by_column(field.clone());
     ui.saved_views.push(SavedView::new("By engine", ui.view_filters()));
     let mut loaded = UiState::from_value(&ui.to_value());
-    assert_eq!(loaded.list_columns.visible(&lib.custom_fields)[2].field, field);
+    assert_eq!(loaded.list_columns.visible(&lib.custom_fields, false)[2].field, field);
     assert_eq!(loaded.column_sort, Some(field.clone()));
     assert!(loaded.forget_column(&id));
     assert_eq!(loaded.list_columns.index(&field), None);
@@ -182,16 +206,59 @@ fn a_multi_value_column_shows_all_items_and_sorts_by_the_first_after_filtering()
         game("e", "Sun", |s| s.installed = true),
     ];
     let o = Organize::default();
-    let row = TableGame { game: &games[0], lib: &lib, organize: &o };
+    let row = TableGame { game: &games[0], lib: &lib, organize: &o, wiki: &WikiCache::default() };
     assert_eq!(row.text(&Column::Genres, DateLocale::current()).as_deref(), Some("RPG, Adventure"));
     let q = ViewQuery { search: "moon".into(), install: InstallFilter::Installed, ..Default::default() };
-    let rank = |game: &crate::CollectionGame| TableGame { game, lib: &lib, organize: &o }.sort_key(&Column::Genres);
+    let rank =
+        |game: &crate::CollectionGame| TableGame { game, lib: &lib, organize: &o, wiki: &WikiCache::default() }.sort_key(&Column::Genres);
     for (descending, expected) in [(false, ["b", "a", "c"]), (true, ["a", "b", "c"])] {
         let order = RankedOrder { rank: &rank, descending };
         let filtered = filter_games_in_order(&games, &q, &|_| true, &o, Some(&order));
         let groups = group_games(&filtered, GroupBy::Installed, &o);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].games.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), expected);
+    }
+}
+
+#[test]
+fn how_long_to_beat_columns_use_cached_minutes_and_sort_missing_estimates_last() {
+    use HltbTime::*;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    crate::json_store::write(
+        &paths.wiki_game_info(),
+        &json!({
+            "Store title": {"howlongtobeat":{"mainStory": 2.5, "mainExtra": 12.25, "completionist": 20}},
+            "Second": {"howlongtobeat":{"mainStory": 10, "mainExtra": 11, "completionist": 0}},
+            "Third": {"howlongtobeat":{"completionist": 0.5}},
+        }),
+    )
+    .unwrap();
+    let lib = Library::load(&paths).unwrap();
+    let wiki = WikiCache::load(&paths);
+    let games =
+        vec![game("a", "Renamed", |s| s.store_title = Some("Store title".into())), game("b", "Second", |_| {}), game("c", "Third", |_| {})];
+    let o = Organize::default();
+    let row = TableGame { game: &games[0], lib: &lib, organize: &o, wiki: &wiki };
+    let mut ui = UiState::default();
+    for (time, label, expected) in
+        [(MainStory, "2h 30m", ["b", "a", "c"]), (MainExtra, "12h 15m", ["a", "b", "c"]), (Completionist, "20h", ["a", "c", "b"])]
+    {
+        let field = Column::Hltb(time);
+        ui.list_columns.toggle(field.clone());
+        ui.sort_by_column(field.clone());
+        let state = UiState::from_value(&ui.to_value());
+        assert_eq!(state.column_sort.as_ref(), Some(&field));
+        assert!(state.list_columns.index(&field).is_some());
+        assert_eq!(row.text(&field, DateLocale::current()).as_deref(), Some(label));
+        let rank = |game: &crate::CollectionGame| TableGame { game, lib: &lib, organize: &o, wiki: &wiki }.sort_key(&field);
+        for (reverse, order) in [(false, expected), (true, [expected[1], expected[0], expected[2]])] {
+            let sort = RankedOrder { rank: &rank, descending: field.descending(reverse) };
+            let sorted = filter_games_in_order(&games, &ViewQuery::default(), &|_| true, &o, Some(&sort));
+            assert_eq!(sorted.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), order);
+            let missing = TableGame { game: &sorted[2], lib: &lib, organize: &o, wiki: &wiki };
+            assert_eq!(missing.text(&field, DateLocale::current()), None);
+        }
     }
 }
 
@@ -211,7 +278,7 @@ fn missing_values_have_no_text_and_stay_last_in_both_directions() {
         }),
     ];
     let o = Organize::default();
-    let empty = TableGame { game: &games[0], lib: &lib, organize: &o };
+    let empty = TableGame { game: &games[0], lib: &lib, organize: &o, wiki: &WikiCache::default() };
     for field in
         [Column::Playtime, Column::Rating, Column::ReleaseDate, Column::LastPlayed, Column::Genres, Column::ProtonDb, Column::Notes]
     {
@@ -261,7 +328,7 @@ fn missing_flags_agree_with_the_displayed_columns_and_sort_missing_games_first()
     let ratings = std::collections::HashMap::from([(full.key.clone(), 80)]);
     let organize = Organize { extras: Some(&extras), ratings: Some(&ratings), ..Default::default() };
     for (g, absent) in [(&empty, true), (&full, false)] {
-        let row = TableGame { game: g, lib: &lib, organize: &organize };
+        let row = TableGame { game: g, lib: &lib, organize: &organize, wiki: &WikiCache::default() };
         for (field, flag) in [
             (Rating, NoRating),
             (ReleaseDate, NoReleaseDate),
@@ -305,7 +372,7 @@ fn imported_names_folders_and_identifiers_are_independent_columns() {
         meta.emulator_id = Some("test".into());
         meta.emulator_profile_id = Some("standard".into());
     });
-    let row = TableGame { game: &game, lib: &lib, organize: &Organize::default() };
+    let row = TableGame { game: &game, lib: &lib, organize: &Organize::default(), wiki: &WikiCache::default() };
     for (column, value) in [
         (Title, "My title"),
         (OriginalTitle, "Store title"),
@@ -336,7 +403,7 @@ fn table_uses_the_same_store_details_as_focus_and_keeps_unknown_booleans_blank()
         md.websites = vec!["https://example.org".into(), "https://example.net".into()];
         meta.selected_rom_path = Some("/roms/game.bin".into());
     });
-    let row = TableGame { game: &game, lib: &lib, organize: &Organize::default() };
+    let row = TableGame { game: &game, lib: &lib, organize: &Organize::default(), wiki: &WikiCache::default() };
     let text = |c| row.text(&c, DateLocale::current());
     assert_eq!(text(Column::ItchCollections), Some(game.details().itch_collections.join(", ")));
     assert_eq!(row.sort_key(&Column::ItchCollections), Some(SortValue::Text("first".into())));

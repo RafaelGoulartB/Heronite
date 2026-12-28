@@ -8,6 +8,7 @@ mod values;
 pub use values::TableGame;
 
 use crate::custom_fields::{CustomField, CustomFields};
+use crate::hltb::HltbTime;
 use crate::SortMode;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,6 +29,7 @@ pub enum Column {
     Categories,
     ItchCollections,
     Playtime,
+    Hltb(HltbTime),
     FirstPlayed,
     LastPlayed,
     TimesPlayed,
@@ -95,7 +97,7 @@ pub enum Column {
 impl Column {
     /// Built-in fields in the column picker, grouped separately from the
     /// user's own fields. The table itself follows the user's order.
-    pub fn groups() -> [(&'static str, &'static [Column]); 6] {
+    pub fn groups() -> [(&'static str, &'static [Column]); 7] {
         use Column::*;
         [
             (
@@ -118,6 +120,7 @@ impl Column {
                 ],
             ),
             (tr!("Activity"), &[Playtime, LastPlayed, FirstPlayed, TimesPlayed, DateAdded, Acquired, RecentActivity, Recent]),
+            ("HowLongToBeat", &[Hltb(HltbTime::MainStory), Hltb(HltbTime::MainExtra), Hltb(HltbTime::Completionist)]),
             (
                 tr!("Game info"),
                 &[
@@ -212,6 +215,9 @@ impl Column {
             Self::Rating => tr!("Your rating"),
             Self::Notes => tr!("Notes"),
             Self::Playtime => tr!("Playtime"),
+            Self::Hltb(HltbTime::MainStory) => tr!("Main Story"),
+            Self::Hltb(HltbTime::MainExtra) => tr!("Main + Extras"),
+            Self::Hltb(HltbTime::Completionist) => tr!("Completionist"),
             Self::LastPlayed => tr!("Last played"),
             Self::FirstPlayed => tr!("First played"),
             Self::TimesPlayed => tr!("Times played"),
@@ -303,6 +309,7 @@ impl Column {
             None => matches!(
                 self,
                 Self::FirstPlayed
+                    | Self::Hltb(_)
                     | Self::Acquired
                     | Self::Copies
                     | Self::Installed
@@ -327,8 +334,9 @@ impl Column {
         natural != reversed
     }
 
-    pub fn available(&self, fields: &CustomFields) -> bool {
+    pub fn available(&self, fields: &CustomFields, protondb_on: bool) -> bool {
         match self {
+            Self::ProtonDb => protondb_on,
             Self::Custom(id) => fields.fields.iter().any(|f| &f.id == id),
             _ => true,
         }
@@ -412,15 +420,30 @@ impl ListColumns {
         }
     }
 
-    /// An unreadable custom-fields file can temporarily hide every column.
+    /// A disabled source or an unreadable custom-fields file can hide every column.
     /// Show a usable list without discarding the saved order.
-    pub fn visible(&self, fields: &CustomFields) -> Vec<ColumnSpec> {
-        let columns: Vec<_> = self.0.iter().filter(|c| c.field.available(fields)).cloned().collect();
+    pub fn visible(&self, fields: &CustomFields, protondb_on: bool) -> Vec<ColumnSpec> {
+        let columns: Vec<_> = self.0.iter().filter(|c| c.field.available(fields, protondb_on)).cloned().collect();
         if columns.is_empty() {
             vec![ColumnSpec::new(Column::Title)]
         } else {
             columns
         }
+    }
+
+    /// The picker edits only available columns. Keep temporarily hidden ones
+    /// at their saved position and width so they return when enabled again.
+    pub fn apply_visible(&mut self, draft: &Self, fields: &CustomFields, protondb_on: bool) {
+        if draft.0 == self.visible(fields, protondb_on) {
+            return;
+        }
+        let mut columns = draft.0.clone();
+        for (i, spec) in self.0.iter().enumerate() {
+            if !spec.field.available(fields, protondb_on) && draft.index(&spec.field).is_none() {
+                columns.insert(i.min(columns.len()), spec.clone());
+            }
+        }
+        self.0 = columns;
     }
 }
 

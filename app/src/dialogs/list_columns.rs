@@ -4,7 +4,7 @@
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::custom_fields::CustomField;
+use heronite_data::custom_fields::CustomFields;
 use heronite_data::table::{Column, ListColumns};
 use heronite_data::text::facet_key;
 use heronite_i18n::tr;
@@ -60,18 +60,23 @@ impl EventEmitter<ListColumns> for ColumnDialog {}
 impl EventEmitter<DialogEvent> for ColumnDialog {}
 
 impl ColumnDialog {
-    pub fn new(columns: ListColumns, fields: &[CustomField], window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(columns: ListColumns, fields: &CustomFields, protondb_on: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut choices = Vec::new();
         let mut add = |field: Column, group| {
-            let label = SharedString::from(field.label(fields).to_owned());
-            let search = facet_key(&format!("{group} {label}"));
+            let label = SharedString::from(field.label(&fields.fields).to_owned());
+            let aliases = match field {
+                Column::Hltb(_) => " hltb how long to beat",
+                Column::ProtonDb => " proton db",
+                _ => "",
+            };
+            let search = facet_key(&format!("{group} {label}{aliases}"));
             choices.push(Choice { field, group, search, label });
         };
-        for f in fields {
+        for f in &fields.fields {
             add(Column::Custom(f.id.clone()), tr!("Custom fields"));
         }
         for (group, items) in Column::groups() {
-            for field in items {
+            for field in items.iter().filter(|f| f.available(fields, protondb_on)) {
                 add(field.clone(), group);
             }
         }

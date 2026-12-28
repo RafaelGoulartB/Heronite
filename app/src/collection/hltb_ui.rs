@@ -84,8 +84,12 @@ impl CollectionView {
     /// Reads `wikigameinfo.json` again (new HowLongToBeat times).
     fn reload_wiki(&mut self, cx: &mut Context<Self>) {
         self.wiki = Arc::new(WikiCache::load(&self.data_paths));
-        self.group_members.get_mut().clear();
-        self.refresh_focus();
+        if matches!(self.active_column_sort(), Some(heronite_data::table::Column::Hltb(_))) {
+            self.refresh_groups();
+        } else {
+            self.group_members.get_mut().clear();
+            self.refresh_focus();
+        }
         cx.notify();
     }
 
