@@ -123,7 +123,7 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     // plugins, and once the mods are over the folder theirs would count.
     let mut summary = String::new();
     let profile = Profile::of(&list.links, req.known);
-    let paks = paks::Setup { layout: profile.paks, enabled: &enabled };
+    let paks = paks::Setup { layout: profile.paks, enabled: &enabled, force_directory: list.force_pak_mods };
     let spec = profile.plugins;
     let mut guard = None;
     if let (Some(spec), Some(home)) = (spec, req.home) {

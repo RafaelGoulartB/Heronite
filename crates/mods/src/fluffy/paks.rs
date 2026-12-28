@@ -92,6 +92,7 @@ pub(crate) type Renames = HashMap<String, String>;
 #[derive(Default)]
 pub(crate) struct Setup<'a> {
     pub layout: Option<PakLayout>,
+    pub force_directory: bool,
     pub enabled: &'a [Layer<'a>],
 }
 
@@ -115,7 +116,7 @@ impl Setup<'_> {
         }
 
         let roots: Vec<_> = std::iter::once(game).chain(layers.iter().map(PathBuf::as_path)).chain([overwrite]).collect();
-        let directory = layout != PakLayout::Patch && directory_enabled(&roots)?;
+        let directory = layout.supports_directory() && (self.force_directory || directory_enabled(&roots)?);
         reserved.extend(pak_files(game));
         reserved.extend(pak_files(overwrite));
         let existing: Vec<_> = reserved.iter().map(|file| file.to_ascii_lowercase()).collect();
@@ -208,7 +209,7 @@ mod tests {
         let deploy = |list: &ModList| {
             let enabled = fluffy::enabled_layers(list);
             let paths: Vec<_> = enabled.iter().map(|l| l.path(&dirs)).collect();
-            let setup = Setup { layout: profile.paks, enabled: &enabled };
+            let setup = Setup { layout: profile.paks, enabled: &enabled, force_directory: list.force_pak_mods };
             journal_deploy::deploy_with_paks(&dirs, &game, &paths, &setup).unwrap()
         };
         let deployed = deploy(&list);
@@ -270,6 +271,39 @@ mod tests {
     }
 
     #[test]
+    fn force_directory_is_per_game_and_never_edits_the_loader_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = ModsRoot::at(temp.path().join("mods"));
+        let dirs = root.game("wilds");
+        let game = temp.path().join("game");
+        let config = game.join("re2_fw_config.txt");
+        let disabled = "IntegrityCheckBypass_LoadPakDirectory=false";
+        put(config.clone(), disabled);
+        put(dirs.mod_dir("mod").join("cape.pak"), "cape");
+        let mut list: ModList = serde_json::from_str(r#"{"gameKey":"wilds"}"#).unwrap();
+        assert!(!list.force_pak_mods);
+        list.mods.push(entry("mod"));
+        list.force_pak_mods = true;
+        crate::store::save(&dirs, &list).unwrap();
+        assert!(!crate::store::load(&root.game("other")).force_pak_mods);
+        let target = |id| {
+            let list = crate::store::load(&dirs);
+            let enabled = fluffy::enabled_layers(&list);
+            let layout = games::find(Some(id), "").and_then(|g| g.paks);
+            let setup = Setup { layout, enabled: &enabled, force_directory: list.force_pak_mods };
+            setup.plan(&game, &[dirs.mod_dir("mod")], &dirs.overwrite()).unwrap()[&0]["cape.pak"].clone()
+        };
+        assert_eq!(target("2246340"), "pak_mods/x0000-cape.pak");
+        put(game.join("dinput8.dll"), "loader");
+        assert_eq!(target("2246340"), "pak_mods/x0000-cape.pak");
+        assert_eq!(target("1446780"), format!("{PATCH}001.pak"));
+        list.force_pak_mods = false;
+        crate::store::save(&dirs, &list).unwrap();
+        assert_eq!(target("2246340"), format!("{SUB_PATCH}001.pak"));
+        assert_eq!(fs::read_to_string(config).unwrap(), disabled);
+    }
+
+    #[test]
     fn loader_setting_overrides_game_config_and_existing_numbers_are_reserved() {
         let temp = tempfile::tempdir().unwrap();
         let game = temp.path().join("game");
@@ -288,7 +322,7 @@ mod tests {
         let enabled = fluffy::enabled_layers(&list);
         let plan = |id| {
             let layout = games::find(Some(id), "").and_then(|g| g.paks);
-            Setup { layout, enabled: &enabled }.plan(&game, &layers, &overwrite).unwrap()
+            Setup { layout, enabled: &enabled, force_directory: false }.plan(&game, &layers, &overwrite).unwrap()
         };
         assert_eq!(plan("2246340")[&1]["foo.pak"], format!("{SUB_PATCH}016.pak"));
         put(game.join("DINPUT8.DLL"), "loader");

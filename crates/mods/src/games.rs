@@ -147,6 +147,12 @@ pub(crate) enum PakLayout {
     DragonsDogma,
 }
 
+impl PakLayout {
+    pub(crate) fn supports_directory(self) -> bool {
+        matches!(self, Self::SubPatch | Self::DragonsDogma)
+    }
+}
+
 const fn re_engine(name: &'static str, ids: &'static [&'static str], nexus: &'static str, layout: PakLayout) -> KnownGame {
     KnownGame {
         markers: &["natives", "reframework", "pak_mods"],
@@ -380,6 +386,10 @@ pub struct Profile {
 }
 
 impl Profile {
+    pub fn supports_pak_directory(&self) -> bool {
+        self.paks.is_some_and(PakLayout::supports_directory)
+    }
+
     /// `known` from [`find`]; a game linked to a Thunderstore community and
     /// not in the table is a BepInEx game.
     pub fn of(links: &GameLinks, known: Option<&'static KnownGame>) -> Profile {

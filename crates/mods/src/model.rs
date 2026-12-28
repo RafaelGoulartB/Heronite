@@ -19,6 +19,9 @@ pub struct ModList {
     pub title: String,
     /// "Play with mods": false = the game starts vanilla, mods stay installed.
     pub active: bool,
+    /// Use pak_mods on compatible games even when REFramework isn't detected.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub force_pak_mods: bool,
     /// Installed downloads, in their default load order.
     pub mods: Vec<ModEntry>,
     /// Explicit layer order, including disabled options. Empty uses the
