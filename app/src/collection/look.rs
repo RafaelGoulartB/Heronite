@@ -166,13 +166,9 @@ impl CollectionView {
 
     /// Settings → Appearance → "Switch with the window's width".
     pub(super) fn sync_auto_view(&mut self, viewport_w: f32, window: &Window, cx: &mut Context<Self>) {
-        let change = self.look.auto_view.update(theme::appearance().auto_view, viewport_w);
-        if self.look.opening.is_some()
-            && self.look.placing(window.viewport_size(), window.is_maximized(), window.is_fullscreen(), Instant::now())
-        {
-            return;
-        }
-        if let Some(mode) = change {
+        let placing = self.look.opening.is_some()
+            && self.look.placing(window.viewport_size(), window.is_maximized(), window.is_fullscreen(), Instant::now());
+        if let Some(mode) = self.look.auto_view.update(theme::appearance().auto_view, viewport_w, placing) {
             if self.show_mode(mode, cx) {
                 self.ui_dirty = true;
             }

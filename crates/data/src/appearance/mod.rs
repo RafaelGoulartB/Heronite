@@ -58,10 +58,13 @@ pub struct AutoViewState {
 }
 
 impl AutoViewState {
-    pub fn update(&mut self, setting: AutoView, window_w: f32) -> Option<CollectionMode> {
+    pub fn update(&mut self, setting: AutoView, window_w: f32, placing: bool) -> Option<CollectionMode> {
         let (before, old_w) = self.previous.replace((setting, window_w))?;
         let grid = setting.grid_for(window_w)?;
-        (before.grid_for(old_w) != Some(grid)).then(|| CollectionMode::from_grid(grid))
+        // While the compositor places the window, ignore changes to its width
+        // but still honor explicit changes to the rule at the current width.
+        let baseline = if placing { window_w } else { old_w };
+        (before.grid_for(baseline) != Some(grid)).then(|| CollectionMode::from_grid(grid))
     }
 }
 
@@ -512,8 +515,8 @@ mod tests {
             for width in [1000., 1720., 1920.] {
                 let mut window = AutoViewState::default();
                 let start = StartView::Last.resolve(UiState::load(&paths).mode);
-                assert_eq!(window.update(auto, width).unwrap_or(start), mode);
-                assert_eq!(window.update(auto, width), None);
+                assert_eq!(window.update(auto, width, false).unwrap_or(start), mode);
+                assert_eq!(window.update(auto, width, false), None);
             }
         }
     }
@@ -522,15 +525,32 @@ mod tests {
     fn automatic_view_changes_only_on_crossing_or_enabling() {
         let mut window = AutoViewState::default();
         let auto = AutoView { on: true, width: 1400. };
-        assert_eq!(window.update(auto, 1600.), None);
-        assert_eq!(window.update(auto, 1500.), None);
-        assert_eq!(window.update(auto, 1399.), Some(CollectionMode::Grid));
-        assert_eq!(window.update(auto, 1200.), None);
-        assert_eq!(window.update(auto, 1400.), Some(CollectionMode::Focus));
-        assert_eq!(window.update(AutoView { width: 1600., ..auto }, 1400.), Some(CollectionMode::Grid));
-        assert_eq!(window.update(AutoView::DEFAULT, 1400.), None);
-        assert_eq!(window.update(AutoView::DEFAULT, 1200.), None);
-        assert_eq!(window.update(auto, 1200.), Some(CollectionMode::Grid));
+        assert_eq!(window.update(auto, 1600., false), None);
+        assert_eq!(window.update(auto, 1500., false), None);
+        assert_eq!(window.update(auto, 1399., false), Some(CollectionMode::Grid));
+        assert_eq!(window.update(auto, 1200., false), None);
+        assert_eq!(window.update(auto, 1400., false), Some(CollectionMode::Focus));
+        assert_eq!(window.update(AutoView { width: 1600., ..auto }, 1400., false), Some(CollectionMode::Grid));
+        assert_eq!(window.update(AutoView::DEFAULT, 1400., false), None);
+        assert_eq!(window.update(AutoView::DEFAULT, 1200., false), None);
+        assert_eq!(window.update(auto, 1200., false), Some(CollectionMode::Grid));
+    }
+
+    #[test]
+    fn window_placement_ignores_resizes_but_not_changes_to_the_rule() {
+        let mut window = AutoViewState::default();
+        let auto = AutoView { on: true, width: 1400. };
+        assert_eq!(window.update(auto, 960., false), None);
+        assert_eq!(window.update(auto, 1920., true), None);
+        assert_eq!(window.update(auto, 1920., false), None);
+        assert_eq!(window.update(auto, 960., false), Some(CollectionMode::Grid));
+
+        // The saved bounds may already fill the screen, leaving no resize
+        // event to signal the end of maximization.
+        let mut window = AutoViewState::default();
+        assert_eq!(window.update(AutoView::DEFAULT, 1920., true), None);
+        assert_eq!(window.update(auto, 1920., true), Some(CollectionMode::Focus));
+        assert_eq!(window.update(AutoView { width: 2000., ..auto }, 1920., true), Some(CollectionMode::Grid));
     }
 
     #[test]
