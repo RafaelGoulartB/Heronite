@@ -188,6 +188,19 @@ impl ModsPanel {
                 let key = peer.key.clone();
                 let expanded = self.conflict_peers.contains(&key);
                 let id = format!("conflict-{direction:?}-{i}");
+                let highlight = peer.highlights(report, &focus);
+                let button = button_sm(format!("{id}-order"), ButtonKind::Glass, tr!("Show in Advanced Load Order"))
+                    .flex_none()
+                    .max_w(relative(0.52))
+                    .h_auto()
+                    .min_h(px(theme::BUTTON_H_SM))
+                    .py(px(4.))
+                    .whitespace_normal()
+                    .text_center()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_order(highlight.clone(), cx);
+                    }));
                 let header = div()
                     .id(id.clone())
                     .flex()
@@ -202,6 +215,7 @@ impl ModsPanel {
                     .text_size(px(12.5))
                     .child(if expanded { "▾" } else { "▸" })
                     .child(div().flex_1().min_w_0().child(peer.name.clone()))
+                    .child(button)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if !this.conflict_peers.remove(&key) {
@@ -234,14 +248,7 @@ impl ModsPanel {
                         };
                         div().flex_none().py(px(2.)).child(path)
                     }));
-                let highlight = peer.highlights(report, &focus);
-                let button = button_sm(format!("{id}-order"), ButtonKind::Glass, tr!("Show in Advanced Load Order")).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.open_order(highlight.clone(), cx);
-                    },
-                ));
-                section = section.child(paths).child(div().flex().justify_end().child(button));
+                section = section.child(paths);
             }
             view = view.child(section);
         }

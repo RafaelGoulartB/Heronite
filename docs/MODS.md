@@ -98,7 +98,7 @@ there between launches. Click a conflict badge to list the other layers under
 with the current mod. Overwrite has its own row. Click outside the mod to
 close its details.
 
-Choose **Show in Advanced Load Order** inside a dropdown to reveal that
+Choose **Show in Advanced Load Order** beside a layer name to reveal that
 layer and the current mod's layers that share those files. Other open
 dropdowns do not affect the highlight. Highlighting leaves layers unselected.
 Use the handles in the left column to change their priority.
