@@ -11,6 +11,7 @@ use heronite_data::temps::write_atomic;
 use heronite_i18n::tr;
 use serde::{Deserialize, Serialize};
 
+use crate::fluffy::paks;
 use crate::fsutil::{extension, remove_any};
 use crate::overwrite::is_whiteout;
 use crate::paths::GameDirs;
@@ -121,6 +122,10 @@ pub fn deployed_game_dir(dirs: &GameDirs) -> Option<PathBuf> {
 /// Puts `layers` (mod folders, lowest priority first) into `game_dir`, with
 /// the overwrite folder on top.
 pub fn deploy(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<Deployed, String> {
+    deploy_with_paks(dirs, game_dir, layers, &paks::Setup::default())
+}
+
+pub(crate) fn deploy_with_paks(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf], paks: &paks::Setup) -> Result<Deployed, String> {
     if is_deployed(dirs) {
         log::warn!("mods: mods from an earlier run are still in the game folder; taking them out first");
         restore(dirs).map_err(|e| tr!("The mods of an earlier run could not be taken out of the game folder: {error}", error = e))?;
@@ -132,12 +137,13 @@ pub fn deploy(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<De
     fs::create_dir_all(dirs.root()).map_err(|e| format!("{}: {e}", dirs.root().display()))?;
     check_places(&game, &dirs.root().canonicalize().map_err(|e| e.to_string())?)?;
 
+    let renames = paks.plan(&game, layers, &dirs.overwrite())?;
     let snapshot = list_tree(&game);
     let mut all_layers = layers.to_vec();
     if dirs.overwrite().is_dir() {
         all_layers.push(dirs.overwrite());
     }
-    let mut entries = plan(&all_layers, &snapshot.files);
+    let mut entries = plan(&all_layers, &snapshot.files, &renames);
     let summary_files = entries.len();
     write_snapshot(dirs, &snapshot)?;
     let mut journal = Journal { game_dir: game.clone(), phase: Phase::Deploying, entries: entries.clone() };
@@ -176,17 +182,19 @@ pub fn deploy(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<De
     Ok(Deployed { dirs: dirs.clone(), game_dir: game, summary, done: false })
 }
 
-fn plan(layers: &[PathBuf], game_files: &BTreeSet<String>) -> Vec<Entry> {
+fn plan(layers: &[PathBuf], game_files: &BTreeSet<String>, renames: &HashMap<usize, paks::Renames>) -> Vec<Entry> {
     let game_spelling: HashMap<String, &String> = game_files.iter().map(|f| (f.to_lowercase(), f)).collect();
     let mut order: Vec<String> = Vec::new();
     let mut winners: HashMap<String, (String, PathBuf)> = HashMap::new();
-    for layer in layers {
+    for (index, layer) in layers.iter().enumerate() {
+        let names = renames.get(&index);
         crate::fsutil::walk_files(layer, &mut |rel, meta| {
             if !meta.is_file() || is_whiteout(rel, meta) {
                 return;
             }
-            let key = rel.to_lowercase();
             let source = layer.join(rel);
+            let rel = names.and_then(|map| map.get(rel)).map_or(rel, String::as_str);
+            let key = rel.to_lowercase();
             match winners.get_mut(&key) {
                 Some(w) => w.1 = source,
                 None => {
@@ -576,7 +584,7 @@ mod tests {
         let e = env();
         let snapshot = list_tree(&e.game);
         write_snapshot(&e.dirs, &snapshot).unwrap();
-        let mut entries = plan(&e.layers(), &snapshot.files);
+        let mut entries = plan(&e.layers(), &snapshot.files, &HashMap::new());
         let journal = Journal { game_dir: e.game.clone(), phase: Phase::Deploying, entries: entries.clone() };
         write_journal(&e.dirs, &journal).unwrap();
         let mut links = true;

@@ -53,6 +53,7 @@ pub struct KnownGame {
     pub loose: &'static [(&'static str, &'static str)],
     /// What to expect of the game's mods here ([`crate::support`]).
     pub fit: Fit,
+    pub(crate) paks: Option<PakLayout>,
 }
 
 const SKYRIM_SE_MASTERS: &[&str] = &["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
@@ -83,6 +84,7 @@ const fn bethesda(
         kind: Kind::Bethesda,
         mod_root: "Data",
         plugins: Some(plugins),
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Steps(Step::ScriptExtender),
@@ -104,6 +106,7 @@ const fn bepinex(
         kind: Kind::BepInEx,
         mod_root: "BepInEx/plugins",
         plugins: None,
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Folder,
@@ -120,6 +123,7 @@ const fn generic(name: &'static str, steam_app_ids: &'static [&'static str], nex
         kind: Kind::Generic,
         mod_root,
         plugins: None,
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Folder,
@@ -134,7 +138,23 @@ const fn with_fit(game: KnownGame, fit: Fit) -> KnownGame {
     KnownGame { fit, ..game }
 }
 
-const RE_ENGINE: &[&str] = &["natives", "reframework"];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PakLayout {
+    Patch,
+    /// REFramework's pak_mods directory or sub_000 patches.
+    SubPatch,
+    /// Dragon's Dogma 2 also has older installs using regular patches.
+    DragonsDogma,
+}
+
+const fn re_engine(name: &'static str, ids: &'static [&'static str], nexus: &'static str, layout: PakLayout) -> KnownGame {
+    KnownGame {
+        markers: &["natives", "reframework", "pak_mods"],
+        fit: Fit::Steps(Step::ReFramework),
+        paks: Some(layout),
+        ..generic(name, ids, nexus, "")
+    }
+}
 
 pub const KNOWN: &[KnownGame] = &[
     bethesda(
@@ -221,6 +241,7 @@ pub const KNOWN: &[KnownGame] = &[
         kind: Kind::Generic,
         mod_root: "Data Files",
         plugins: None,
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Steps(Step::PluginList),
@@ -242,11 +263,8 @@ pub const KNOWN: &[KnownGame] = &[
     with_fit(generic("Dark Souls III", &["374320"], "darksouls3", "Game"), Fit::Steps(Step::ModEngine)),
     generic("Sekiro: Shadows Die Twice", &["814380"], "sekiro", ""),
     with_markers(generic("Monster Hunter: World", &["582010"], "monsterhunterworld", ""), &["nativePC"]),
-    with_fit(with_markers(generic("Monster Hunter Rise", &["1446780"], "monsterhunterrise", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
-    with_fit(
-        with_markers(generic("Monster Hunter Wilds", &["2246340"], "monsterhunterwilds", ""), &["natives", "reframework", "pak_mods"]),
-        Fit::Steps(Step::ReFramework),
-    ),
+    re_engine("Monster Hunter Rise", &["1446780"], "monsterhunterrise", PakLayout::Patch),
+    re_engine("Monster Hunter Wilds", &["2246340"], "monsterhunterwilds", PakLayout::SubPatch),
     generic("Mount & Blade II: Bannerlord", &["261550"], "mountandblade2bannerlord", "Modules"),
     generic("Mount & Blade: Warband", &["48700"], "mbwarband", "Modules"),
     generic("Kingdom Come: Deliverance", &["379430"], "kingdomcomedeliverance", "Mods"),
@@ -264,13 +282,18 @@ pub const KNOWN: &[KnownGame] = &[
     ),
     generic("Darkest Dungeon", &["262060"], "darkestdungeon", "mods"),
     generic("Subnautica", &["264710"], "subnautica", ""),
-    with_fit(with_markers(generic("Resident Evil 4", &["2050650"], "residentevil42023", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
-    with_fit(with_markers(generic("Resident Evil 2", &["883710"], "residentevil22019", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
-    with_fit(with_markers(generic("Resident Evil 3", &["952060"], "residentevil32020", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
-    with_fit(
-        with_markers(generic("Resident Evil Village", &["1196590"], "residentevilvillage", ""), RE_ENGINE),
-        Fit::Steps(Step::ReFramework),
-    ),
+    re_engine("Resident Evil 4", &["2050650"], "residentevil42023", PakLayout::Patch),
+    re_engine("Resident Evil 2", &["883710"], "residentevil22019", PakLayout::Patch),
+    re_engine("Resident Evil 3", &["952060"], "residentevil32020", PakLayout::Patch),
+    re_engine("Resident Evil 7 Biohazard", &["418370"], "residentevil7", PakLayout::Patch),
+    re_engine("Resident Evil Village", &["1196590"], "residentevilvillage", PakLayout::Patch),
+    re_engine("Resident Evil Requiem", &["3764200"], "residentevilrequiem", PakLayout::SubPatch),
+    re_engine("Devil May Cry 5", &["601150"], "devilmaycry5", PakLayout::Patch),
+    re_engine("Dragon's Dogma 2", &["2054970"], "dragonsdogma2", PakLayout::DragonsDogma),
+    re_engine("Street Fighter 6", &["1364780"], "streetfighter6", PakLayout::Patch),
+    re_engine("Dead Rising Deluxe Remaster", &["2527390"], "deadrisingdeluxeremaster", PakLayout::Patch),
+    re_engine("Kunitsu-Gami: Path of the Goddess", &["2510710"], "kunitsugamipathofthegoddess", PakLayout::Patch),
+    re_engine("Pragmata", &["3357650"], "pragmata", PakLayout::SubPatch),
     generic("Starbound", &["211820"], "starbound", "mods"),
     bepinex("Lethal Company", &["1966720"], "lethal-company", Some("lethalcompany")),
     bepinex("Risk of Rain 2", &["632360"], "riskofrain2", Some("riskofrain2")),
@@ -345,6 +368,7 @@ pub fn by_thunderstore(community: &str) -> Option<&'static KnownGame> {
 /// table entry with the user's choices of the manager on top.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
+    pub(crate) paks: Option<PakLayout>,
     pub kind: Kind,
     /// Relative to the game folder, `/`-separated, `""` = the game folder.
     pub mod_root: String,
@@ -372,6 +396,7 @@ impl Profile {
         let mod_root = links.mod_root.as_deref().unwrap_or(default_root).trim_matches('/');
         let mod_root = if mod_root == "." { String::new() } else { mod_root.to_string() };
         Profile {
+            paks: known.and_then(|k| k.paks),
             kind,
             mod_root,
             plugins: known.and_then(|k| k.plugins),

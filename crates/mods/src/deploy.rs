@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use heronite_data::temps::write_atomic;
 use heronite_i18n::tr;
 
+use crate::fluffy::paks;
 use crate::fsutil::remove_any;
 use crate::paths::{GameDirs, ModsRoot};
 use crate::tool;
@@ -26,6 +27,7 @@ const FSTYPE_PREFIX: &str = "fuse.fuse-overlayfs";
 pub struct Mount {
     game_dir: PathBuf,
     mods_root: PathBuf,
+    layer_dir: PathBuf,
     fusermount: PathBuf,
     done: bool,
 }
@@ -48,6 +50,9 @@ impl Mount {
         let gone = unmount_dir(&self.fusermount, &self.game_dir);
         if gone {
             record_remove(&self.mods_root, &self.game_dir);
+            if let Err(e) = remove_any(&self.layer_dir) {
+                log::warn!("mods: could not release {}: {e}", self.layer_dir.display());
+            }
         }
         gone
     }
@@ -62,6 +67,16 @@ impl Drop for Mount {
 /// Mounts `layers` (mod folders, lowest priority first) over `game_dir`; what
 /// the game writes lands in `dirs.overwrite()`.
 pub fn mount(overlay_bin: &Path, dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<Mount, String> {
+    mount_with_paks(overlay_bin, dirs, game_dir, layers, &paks::Setup::default())
+}
+
+pub(crate) fn mount_with_paks(
+    overlay_bin: &Path,
+    dirs: &GameDirs,
+    game_dir: &Path,
+    layers: &[PathBuf],
+    paks: &paks::Setup,
+) -> Result<Mount, String> {
     let fusermount =
         tool::fusermount().ok_or_else(|| tr!("Heronite needs FUSE (fusermount3) to apply mods. Install the fuse3 package.").to_string())?;
     let mods_root = dirs.root().parent().map(Path::to_path_buf).unwrap_or_else(|| dirs.root().to_path_buf());
@@ -81,7 +96,7 @@ pub fn mount(overlay_bin: &Path, dirs: &GameDirs, game_dir: &Path, layers: &[Pat
     fs::create_dir_all(dirs.root()).map_err(|e| format!("{}: {e}", dirs.root().display()))?;
     check_places(&game, &dirs.root().canonicalize().map_err(|e| e.to_string())?)?;
 
-    let layer_dir = prepare_layers(dirs, &game, layers)?;
+    let layer_dir = prepare_layers(dirs, &game, layers, paks)?;
     let log_file = dirs.root().join(".mount.log");
     let stderr = fs::File::create(&log_file).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
     let options = options(layers.len());
@@ -106,7 +121,7 @@ pub fn mount(overlay_bin: &Path, dirs: &GameDirs, game_dir: &Path, layers: &[Pat
         return Err(tr!("fuse-overlayfs did not mount {path}: {error}", path = game.display(), error = first_lines(&said, None)));
     }
     record_add(&mods_root, &game);
-    Ok(Mount { game_dir: game, mods_root, fusermount, done: false })
+    Ok(Mount { game_dir: game, mods_root, layer_dir, fusermount, done: false })
 }
 
 fn options(count: usize) -> String {
@@ -116,7 +131,8 @@ fn options(count: usize) -> String {
     format!("lowerdir={},upperdir=upper,workdir=work,squash_to_uid={uid},squash_to_gid={gid}", lower.join(":"))
 }
 
-fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf]) -> Result<PathBuf, String> {
+fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf], paks: &paks::Setup) -> Result<PathBuf, String> {
+    let renames = paks.plan(game, layers, &dirs.overwrite())?;
     let dir = dirs.layers();
     let err = |e: std::io::Error| format!("{}: {e}", dir.display());
     remove_any(&dir).map_err(err)?;
@@ -126,12 +142,38 @@ fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf]) -> Result<Pa
     }
     let link = |target: &Path, name: &str| std::os::unix::fs::symlink(target, dir.join(name)).map_err(err);
     for (i, layer) in layers.iter().enumerate() {
-        link(layer, &format!("{i:03}"))?;
+        let name = format!("{i:03}");
+        if let Some(names) = renames.get(&i) {
+            project_layer(layer, &dir.join(name), Path::new(""), names).map_err(err)?;
+        } else {
+            link(layer, &name)?;
+        }
     }
     link(game, "game")?;
     link(&dirs.overwrite(), "upper")?;
     link(&dirs.work(), "work")?;
     Ok(dir)
+}
+
+// A lowerdir cannot rename individual files. Give just the affected layers
+// their own tree of hard links so the original PAK names never reach the game.
+fn project_layer(root: &Path, into: &Path, rel: &Path, names: &paks::Renames) -> std::io::Result<()> {
+    fs::create_dir_all(into.join(rel))?;
+    for item in fs::read_dir(root.join(rel))? {
+        let item = item?;
+        let kind = item.file_type()?;
+        let path = rel.join(item.file_name());
+        if kind.is_dir() {
+            project_layer(root, into, &path, names)?;
+        } else if kind.is_file() {
+            let target = into.join(path.to_str().and_then(|s| names.get(s)).map_or(path.as_path(), Path::new));
+            fs::create_dir_all(target.parent().unwrap())?;
+            if fs::hard_link(item.path(), &target).is_err() {
+                fs::copy(item.path(), target)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Refuses folders the overlay must never cover.

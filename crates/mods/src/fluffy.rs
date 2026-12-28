@@ -10,6 +10,7 @@ use crate::model::{ModEntry, ModList};
 use crate::paths::GameDirs;
 
 mod package;
+pub(crate) mod paks;
 
 pub(crate) use package::Payload;
 pub use package::{discover, SourcePart};
@@ -17,28 +18,12 @@ pub use package::{discover, SourcePart};
 /// FMM titles supported by this integration. Keep detection tied to a game
 /// identity since unrelated games can also ship a file called modinfo.ini.
 pub fn supported(steam_id: Option<&str>, title: &str) -> bool {
-    const GAMES: &[(&str, &str)] = &[
-        ("1446780", "Monster Hunter Rise"),
-        ("2246340", "Monster Hunter Wilds"),
-        ("883710", "Resident Evil 2"),
-        ("952060", "Resident Evil 3"),
-        ("2050650", "Resident Evil 4"),
-        ("21690", "Resident Evil 5"),
-        ("221040", "Resident Evil 6"),
-        ("418370", "Resident Evil 7 Biohazard"),
-        ("1196590", "Resident Evil Village"),
-        ("3764200", "Resident Evil Requiem"),
-        ("601150", "Devil May Cry 5"),
-        ("2054970", "Dragon's Dogma 2"),
-        ("1364780", "Street Fighter 6"),
-        ("2527390", "Dead Rising Deluxe Remaster"),
-        ("2510710", "Kunitsu-Gami: Path of the Goddess"),
-    ];
-    if let Some(steam_id) = steam_id.filter(|id| !id.is_empty()) {
-        return GAMES.iter().any(|(id, _)| steam_id == *id);
+    // RE5 and RE6 use Fluffy metadata but predate RE Engine PAKs.
+    if let Some(id) = steam_id.filter(|id| !id.is_empty()) {
+        return matches!(id, "21690" | "221040") || crate::games::find(Some(id), "").is_some_and(|g| g.paks.is_some());
     }
-    let title = normalize_title(title);
-    GAMES.iter().any(|(_, name)| title == normalize_title(name))
+    matches!(normalize_title(title).as_str(), "residentevil5" | "residentevil6")
+        || crate::games::find(None, title).is_some_and(|g| g.paks.is_some())
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

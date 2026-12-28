@@ -141,7 +141,7 @@ impl ModsService {
                         (Some(game), Some(dir)) => super::loaders::cards(&loaders_paths, game, &dirs, &list, dir, through_steam, native),
                         _ => Vec::new(),
                     };
-                    (conflicts::compute(&dirs, &list), overwrite::summary(&dirs), changed, loaders, misplaced)
+                    (conflicts::compute_for(&dirs, &list, profile.as_ref()), overwrite::summary(&dirs), changed, loaders, misplaced)
                 })
                 .await;
             let k = key.clone();

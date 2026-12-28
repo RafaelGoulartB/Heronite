@@ -2,8 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::fluffy::{self, InstalledGroup};
+use crate::fluffy::{self, paks, InstalledGroup};
 use crate::fsutil::walk_files;
+use crate::games::{self, Profile};
 use crate::model::ModList;
 use crate::order::LayerId;
 use crate::paths::GameDirs;
@@ -46,6 +47,12 @@ struct ConflictStats {
 /// Compares the files of the enabled mods (paths compared ignoring case, as
 /// the game would see them).
 pub fn compute(dirs: &GameDirs, list: &ModList) -> Conflicts {
+    let profile = Profile::of(&list.links, games::find(None, &list.title));
+    compute_for(dirs, list, Some(&profile))
+}
+
+/// Use the resolved game profile even when the user renamed a Steam game.
+pub fn compute_for(dirs: &GameDirs, list: &ModList, profile: Option<&Profile>) -> Conflicts {
     let layers = crate::fluffy::enabled_layers(list);
     let mut mods = Vec::new();
     let mut archives = HashMap::new();
@@ -86,8 +93,15 @@ pub fn compute(dirs: &GameDirs, list: &ModList) -> Conflicts {
         .iter()
         .map(|layer| layer_groups.get(&(layer.entry.id.as_str(), layer.part.map(|(i, _)| i))).map_or(&[][..], Vec::as_slice))
         .collect();
+    let mut numbered = Vec::new();
     for (position, layer) in layers.iter().enumerate() {
-        walk_files(&layer.path(dirs), &mut |rel, _| {
+        let renumber = profile.is_some_and(|p| p.paks.is_some()) && paks::automatic(layer.entry);
+        walk_files(&layer.path(dirs), &mut |rel, meta| {
+            // Each numbered PAK gets a unique destination at launch.
+            if renumber && meta.is_file() && paks::is_pak(rel) {
+                numbered.push(FileOwners { layers: vec![position] });
+                return;
+            }
             let writers = &mut owners.entry(rel.to_lowercase()).or_default().layers;
             if writers.last() != Some(&position) {
                 writers.push(position);
@@ -103,7 +117,7 @@ pub fn compute(dirs: &GameDirs, list: &ModList) -> Conflicts {
     let mut who = Vec::new();
     let mut file_groups = Vec::new();
     let mut peers = HashSet::new();
-    for file in owners.values() {
+    for file in owners.values().chain(&numbered) {
         for (i, &lower) in file.layers.iter().enumerate() {
             let higher = &file.layers[i + 1..];
             layer_stats[lower].files += 1;

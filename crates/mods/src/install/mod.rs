@@ -58,6 +58,7 @@ pub fn looks_misplaced(mod_dir: &Path, game_dir: &Path, profile: &Profile) -> bo
         game.contains(&lower)
             || (!first.is_empty() && lower == first)
             || profile.markers.iter().any(|m| m.eq_ignore_ascii_case(name))
+            || (!is_dir && profile.paks.is_some() && fluffy::paks::is_pak(name))
             || (*is_dir && lower == "bepinex")
             || (!is_dir && is_proxy_dll(name) && exe_at_root())
     };

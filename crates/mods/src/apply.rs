@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 use heronite_i18n::{tr, trn};
 
 use crate::bethesda_ini::{self, IniGuard};
+use crate::fluffy::paks;
 use crate::games::{KnownGame, Profile};
 use crate::model::Progress;
 use crate::paths::{GameDirs, ModsRoot};
@@ -121,7 +122,9 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     // Before mounting too: old games are ordered by the time of the game's own
     // plugins, and once the mods are over the folder theirs would count.
     let mut summary = String::new();
-    let spec = Profile::of(&list.links, req.known).plugins;
+    let profile = Profile::of(&list.links, req.known);
+    let paks = paks::Setup { layout: profile.paks, enabled: &enabled };
+    let spec = profile.plugins;
     let mut guard = None;
     if let (Some(spec), Some(home)) = (spec, req.home) {
         match plugins::write(home, &spec, &dirs, &list, req.game_dir) {
@@ -152,12 +155,12 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     }
     #[cfg(not(windows))]
     let (deployment, how) = {
-        let mount = crate::deploy::mount(&overlay, &dirs, req.game_dir, &layers).map_err(failed)?;
+        let mount = crate::deploy::mount_with_paks(&overlay, &dirs, req.game_dir, &layers, &paks).map_err(failed)?;
         let how = format!("mounted over {} with fuse-overlayfs", mount.game_dir().display());
         (Deployment::Mount(mount), how)
     };
     #[cfg(windows)]
-    let (deployment, how) = deploy_files(&dirs, req.game_dir, &layers).map_err(failed)?;
+    let (deployment, how) = deploy_files(&dirs, req.game_dir, &layers, &paks).map_err(failed)?;
     let enabled_mods = enabled.iter().map(|layer| &layer.entry.id).collect::<std::collections::HashSet<_>>().len();
     let mut summary = format!("Mods: {} of {} enabled, {how}{summary}", enabled_mods, list.mods.len());
 
@@ -176,8 +179,8 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn deploy_files(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<(Deployment, String), String> {
-    let deployed = crate::journal_deploy::deploy(dirs, game_dir, layers)?;
+fn deploy_files(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf], paks: &paks::Setup) -> Result<(Deployment, String), String> {
+    let deployed = crate::journal_deploy::deploy_with_paks(dirs, game_dir, layers, paks)?;
     let s = deployed.summary();
     let how = format!(
         "{} files put into {} ({} linked, {} copied, {} game files set aside until the game ends)",
