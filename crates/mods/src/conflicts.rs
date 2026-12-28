@@ -126,7 +126,7 @@ pub fn compute_for(
         });
     }
 
-    let forced = list.force_pak_mods && known.and_then(|g| g.paks).is_some_and(games::PakLayout::supports_directory);
+    let forced = list.force_pak_mods && known.and_then(|g| g.paks).is_some_and(|p| p.directory);
     let mut scan = archives::scan(&layers, dirs, game_dir, forced, numbered, &owners);
     if let Some((game, dir)) = known.zip(game_dir) {
         if list.active && !layers.is_empty() && fluffy::game_build::changed(game, dirs, dir) {

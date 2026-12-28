@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::games::normalize_title;
 use crate::model::{ModEntry, ModList};
 use crate::paths::GameDirs;
 
@@ -22,19 +21,8 @@ pub use package::{discover, SourcePart};
 /// identity since unrelated games can also ship a file called modinfo.ini.
 pub fn supported(steam_id: Option<&str>, title: &str) -> bool {
     // An explicit Steam ID takes precedence over a user-edited title.
-    let known = if let Some(id) = steam_id.map(str::trim).filter(|id| !id.is_empty()) {
-        if matches!(id, "21690" | "221040") {
-            return true;
-        }
-        crate::games::find(Some(id), "")
-    } else {
-        if matches!(normalize_title(title).as_str(), "residentevil5" | "residentevil6") {
-            return true;
-        }
-        crate::games::find(None, title)
-    };
-    // Monster Hunter: World uses Fluffy menus with nativePC loose files.
-    known.is_some_and(|game| game.paks.is_some() || game.steam_app_ids.contains(&"582010"))
+    let id = steam_id.map(str::trim).filter(|id| !id.is_empty());
+    crate::games::find(id, if id.is_some() { "" } else { title }).is_some_and(|game| game.fluffy)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -460,6 +448,18 @@ mod tests {
         assert!(!supported(Some("489830"), "Monster Hunter: World"));
         assert!(!supported(Some("489830"), "Monster Hunter Rise"));
         assert!(!supported(None, "Stardew Valley"));
+    }
+
+    #[test]
+    fn relative_packages_do_not_enable_re_engine_placement() {
+        for (id, title) in [("21690", "Resident Evil 5"), ("221040", "Resident Evil 6"), ("582010", "Monster Hunter World")] {
+            assert!(supported(Some(id), "Custom title"));
+            assert!(supported(None, title));
+            assert!(!supported(Some("unknown"), title));
+            let game = crate::games::find(Some(id), "").unwrap();
+            assert!(game.paks.is_none());
+            assert!(!loose::needs_loader(game, "natives/STM/test.mesh"));
+        }
     }
 
     #[test]

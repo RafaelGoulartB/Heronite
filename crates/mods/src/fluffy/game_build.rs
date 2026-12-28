@@ -6,13 +6,13 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use crate::fsutil::entries;
-use crate::games::KnownGame;
+use crate::games::{KnownGame, LooseLoader};
 use crate::paths::{GameDirs, ModsRoot};
 
 const FILE: &str = ".mod-game-build.json";
 
 pub(crate) fn snapshot(game: &KnownGame, dirs: &GameDirs, dir: &Path) -> Option<Vec<u8>> {
-    let world = game.steam_app_ids.contains(&"582010");
+    let world = game.loader == LooseLoader::World;
     if !world && game.paks.is_none() {
         return None;
     }

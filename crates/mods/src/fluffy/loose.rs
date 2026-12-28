@@ -10,7 +10,7 @@ use heronite_data::CollectionGame;
 use super::paks::{self, Renames};
 use super::Layer;
 use crate::fsutil::{find_ci, walk_files};
-use crate::games::KnownGame;
+use crate::games::{KnownGame, LooseLoader};
 use crate::paths::GameDirs;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,9 +28,9 @@ impl Layout {
     }
 
     fn for_store(known: Option<&KnownGame>, xbox: bool, epic: bool) -> Self {
-        match known {
-            Some(g) if xbox && g.steam_app_ids.contains(&"1446780") => Self::RiseGamePass,
-            Some(g) if epic && g.steam_app_ids.contains(&"3764200") => Self::RequiemEpic,
+        match known.map(|g| g.loader) {
+            Some(LooseLoader::ReFramework { conversion: Self::RiseGamePass, .. }) if xbox => Self::RiseGamePass,
+            Some(LooseLoader::ReFramework { conversion: Self::RequiemEpic, .. }) if epic => Self::RequiemEpic,
             _ => Self::Original,
         }
     }
@@ -111,14 +111,14 @@ pub enum Warning {
 }
 
 pub(crate) fn needs_loader(game: &KnownGame, rel: &str) -> bool {
-    if game.paks.is_some() {
-        return natives(rel).is_some();
+    match game.loader {
+        LooseLoader::None => false,
+        LooseLoader::ReFramework { .. } => natives(rel).is_some(),
+        LooseLoader::World => {
+            let path = rel.to_ascii_lowercase();
+            path.starts_with("nativepc/plugins/") && path.ends_with(".dll")
+        }
     }
-    if game.steam_app_ids.contains(&"582010") {
-        let path = rel.to_ascii_lowercase();
-        return path.starts_with("nativepc/plugins/") && path.ends_with(".dll");
-    }
-    false
 }
 
 // Same precedence as the game sees: overwrite, highest layer first, game.
@@ -153,17 +153,13 @@ pub(super) fn setting(roots: &[&Path], key: &str) -> Result<Option<bool>, String
 pub(crate) fn warning(game: &KnownGame, dir: &Path, dirs: &GameDirs, layers: &[Layer<'_>]) -> Option<Warning> {
     let paths: Vec<_> = layers.iter().map(|layer| layer.path(dirs)).chain([dirs.overwrite()]).collect();
     let roots: Vec<_> = std::iter::once(dir).chain(paths.iter().map(PathBuf::as_path)).collect();
-    if game.steam_app_ids.contains(&"582010") {
+    if game.loader == LooseLoader::World {
         return visible(&roots, "loader.dll").is_none().then_some(Warning::WorldPlugin);
     }
     if visible(&roots, "dinput8.dll").is_none() {
         return Some(Warning::MissingFramework);
     }
-    // FirstNatives predates Wilds and the newer RE Engine games.
-    if game
-        .steam_app_ids
-        .iter()
-        .any(|id| matches!(*id, "1446780" | "2050650" | "883710" | "952060" | "418370" | "1196590" | "601150" | "1364780"))
+    if matches!(game.loader, LooseLoader::ReFramework { first_natives: true, .. })
         && visible(&roots, "reframework/plugins/FirstNatives.dll").is_some()
     {
         return None;

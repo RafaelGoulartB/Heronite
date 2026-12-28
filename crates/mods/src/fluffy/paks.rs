@@ -9,7 +9,7 @@ use heronite_i18n::tr;
 
 use super::{loose, Layer};
 use crate::fsutil::{entries, extension};
-use crate::games::PakLayout;
+use crate::games::{PakLayout, PatchStyle};
 use crate::model::{ModEntry, ModSource};
 
 const PATCH: &str = "re_chunk_000.pak.patch_";
@@ -111,14 +111,14 @@ impl Setup<'_> {
         }
 
         let roots: Vec<_> = std::iter::once(game).chain(layers.iter().map(PathBuf::as_path)).chain([overwrite]).collect();
-        let directory = layout.supports_directory() && (self.force_directory || directory_enabled(&roots)?);
+        let directory = layout.directory && (self.force_directory || directory_enabled(&roots)?);
         reserved.extend(pak_files(game));
         reserved.extend(pak_files(overwrite));
         let existing: Vec<_> = reserved.iter().map(|file| file.to_ascii_lowercase()).collect();
-        let sub = match layout {
-            PakLayout::Patch => false,
-            PakLayout::SubPatch => true,
-            PakLayout::DragonsDogma => existing.iter().any(|name| name.starts_with("re_chunk_000.pak.sub_000.pak")),
+        let sub = match layout.patch {
+            PatchStyle::Patch => false,
+            PatchStyle::SubPatch => true,
+            PatchStyle::Detect => existing.iter().any(|name| name.starts_with("re_chunk_000.pak.sub_000.pak")),
         };
         let prefix = if sub { SUB_PATCH } else { PATCH };
         let first = if directory {
@@ -270,6 +270,30 @@ mod tests {
         deployed.restore().unwrap();
         assert_eq!(pak_files(&game), ["re_chunk_000.pak"]);
         assert_eq!(fs::read_to_string(dirs.mod_dir("bare").join("Cape.pak")).unwrap(), "bare");
+    }
+
+    #[test]
+    fn directory_support_is_independent_of_patch_style() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path().join("game");
+        let layers = [temp.path().join("mod")];
+        let mut list = ModList::new("g", "Test");
+        list.mods.push(entry("mod"));
+        let enabled = fluffy::enabled_layers(&list);
+        put(layers[0].join("foo.pak"), "mod");
+        put(game.join("dinput8.dll"), "loader");
+        let target = |patch, directory| {
+            let layout = Some(PakLayout { patch, directory });
+            let setup = Setup { layout, enabled: &enabled, ..Default::default() };
+            setup.plan(&game, &layers, &temp.path().join("overwrite")).unwrap()[&0]["foo.pak"].clone()
+        };
+        assert_eq!(target(PatchStyle::Patch, true), "pak_mods/x0000-foo.pak");
+        assert_eq!(target(PatchStyle::SubPatch, false), format!("{SUB_PATCH}001.pak"));
+        put(game.join("re2_fw_config.txt"), "IntegrityCheckBypass_LoadPakDirectory=false");
+        assert_eq!(target(PatchStyle::Patch, true), format!("{PATCH}001.pak"));
+        assert_eq!(target(PatchStyle::Detect, true), format!("{PATCH}001.pak"));
+        put(game.join("re_chunk_000.pak.sub_000.pak"), "base");
+        assert_eq!(target(PatchStyle::Detect, true), format!("{SUB_PATCH}001.pak"));
     }
 
     #[test]
