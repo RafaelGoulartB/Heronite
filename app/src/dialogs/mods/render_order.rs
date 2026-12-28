@@ -419,7 +419,7 @@ impl ModsPanel {
         let entity = cx.entity().downgrade();
         Some(dialog_scrolled(
             DialogProps::new("mods-advanced-order", Icon::DragIndicator, tr!("Load Order"), width)
-                .lead(tr!("Specify the order individual mod components load"))
+                .lead(tr!("Mods load from top to bottom. If two mods provide the same file, the later mod overrides the earlier one."))
                 .height(super::MOD_DIALOG_HEIGHT)
                 .priority(50),
             &scroll,
