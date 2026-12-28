@@ -277,12 +277,7 @@ impl CollectionView {
                 ));
             }
         }
-        // Emulated games have no mods; console mode builds no manager.
-        if crate::services::mods::available()
-            && game.installed
-            && game.launch_kind.as_deref() != Some("emulator")
-            && !crate::console::active()
-        {
+        if game.installed && crate::dialogs::mods::supported_for(game) {
             v.push(item(
                 A::Mods,
                 "mods",
@@ -464,7 +459,7 @@ impl CollectionView {
             A::Settings => {
                 let (Some(ctx), Some(g)) = (self.dialog_ctx(), self.lib.as_ref().and_then(|l| l.get(key)).cloned()) else { return };
                 let tab = crate::dialogs::game_settings::Tab::settings_start(&g);
-                let view = cx.new(|cx| crate::dialogs::game_settings::GameSettingsDialog::new(ctx, g, tab, window, cx));
+                let view = self.new_game_settings(ctx, g, tab, window, cx);
                 self.open_dialog(view, cx);
             }
             A::Mods => self.open_mods(key, window, cx),

@@ -15,7 +15,7 @@
   "Mods need SMAPI, which has its own installer: run it on the game first. Mods added here then go into Mods.": "Mody wymagają SMAPI, który ma własny instalator. Najpierw uruchom go, aby zainstalować narzędzie w grze. Dodane tutaj mody trafią wtedy do folderu Mods.",
   "Mods work from the Mods folder. When two mods change the same script, the game needs them merged with Script Merger, which Heronite does not run.": "Mody działają po umieszczeniu w folderze Mods. Jeśli dwa mody zmieniają ten sam skrypt, trzeba scalić zmiany za pomocą Script Merger. Heronite nie uruchamia tego narzędzia.",
   "Most mods for this game live outside its folder (Documents or AppData), where Heronite cannot put them. Only mods that go into the game's folder work.": "Większość modów do tej gry umieszcza się poza jej folderem (w Documents lub AppData), a Heronite nie może ich tam umieścić. Działają tylko mody przeznaczone do folderu gry.",
-  "Most mods need REFramework: add it as a mod first. Mods packed for Fluffy Mod Manager may not load.": "Większość modów wymaga REFramework: najpierw dodaj go jako mod. Mody przygotowane dla Fluffy Mod Manager mogą się nie wczytać.",
+  "Some mods require REFramework. Check the mod’s instructions for the version and settings it needs.": "Niektóre mody wymagają REFramework. Sprawdź wymaganą wersję i ustawienia w instrukcji moda.",
   "Most mods won't work": "Większość modów nie zadziała",
   "Needs extra steps": "Wymaga dodatkowych czynności",
   "Should work": "Powinno działać",

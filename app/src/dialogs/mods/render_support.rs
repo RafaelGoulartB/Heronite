@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_mods::support::{Level, Support};
 
-use super::{ModsDialog, View};
+use super::{ModsPanel, View};
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
 use crate::ui::{titled_tip_box, tooltip_titled};
@@ -38,7 +38,7 @@ pub fn experimental_pill() -> Div {
         .child(tr!("Experimental"))
 }
 
-impl ModsDialog {
+impl ModsPanel {
     fn labelled(&self, which: Tip, id: &'static str, label: Div, title: &'static str, text: &'static str) -> Div {
         let open = (self.debug_tip == Some(which))
             .then(|| deferred(div().absolute().top(px(26.)).left_0().child(titled_tip_box(title.into(), text.into()))).with_priority(30));

@@ -399,7 +399,6 @@ impl SettingsPanel {
     }
 
     fn on_steam_status(&mut self, status: (bool, bool), cx: &mut Context<Self>) {
-        let typing = !self.debounce.is_empty();
         let st = self.steam_mut();
         let Some(before) = st.seen.replace(status) else { return };
         let restarting = matches!(st.restart, Restart::Running(_));
@@ -420,9 +419,21 @@ impl SettingsPanel {
             st.restart = Restart::Idle;
             st.reload_wanted = true;
         }
-        // A read now would put Steam's old values over a change still being
-        // typed or sent (and the next change would build on them).
-        let busy = st.writing || st.pending != Change::default() || typing;
+        self.reload_steam_when_idle(cx);
+    }
+
+    pub(in crate::dialogs) fn refresh_steam_options(&mut self, cx: &mut Context<Self>) {
+        if let Some(st) = self.steam.as_mut() {
+            st.reload_wanted = true;
+            self.reload_steam_when_idle(cx);
+        }
+    }
+
+    fn reload_steam_when_idle(&mut self, cx: &mut Context<Self>) {
+        let typing = !self.debounce.is_empty();
+        let st = self.steam_mut();
+        // Let editors finish their pending changes before refreshing the snapshot.
+        let busy = st.snapshot.is_none() || st.writing || st.pending != Change::default() || typing;
         if !st.reload_wanted || busy {
             return;
         }

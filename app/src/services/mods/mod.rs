@@ -153,6 +153,10 @@ pub enum ModsEvent {
     Changed {
         game_key: String,
     },
+    /// The Start editor needs to reread the game's launch options from Steam.
+    SteamOptionsChanged {
+        game_key: String,
+    },
     Jobs,
     /// A FOMOD installer waits ([`ModsService::fomod`]).
     Fomod,
@@ -282,7 +286,7 @@ impl ModsService {
     /// Number of mods and of enabled mods of a game whose list is loaded (the Focus panel's row; `None` = not loaded or no mods).
     pub fn counts(&self, game_key: &str) -> Option<(usize, usize)> {
         let counted = match self.games.get(game_key) {
-            Some(g) => (g.list.mods.len(), g.list.mods.iter().filter(|m| m.enabled).count()),
+            Some(g) => (g.list.mods.len(), g.list.enabled().count()),
             None => *self.counts.get(game_key)?,
         };
         (counted.0 > 0).then_some(counted)
@@ -329,7 +333,12 @@ impl ModsService {
 
     /// An archive or a folder the user picked or dropped.
     pub fn install_path(&mut self, game_key: &str, path: PathBuf, cx: &mut Context<Self>) {
-        self.start_path_install(game_key, path, cx);
+        self.start_path_install(game_key, path, install::FolderChoice::Keep, cx);
+    }
+
+    pub(crate) fn install_zip(&mut self, game_key: &str, path: PathBuf, folder: Option<String>, cx: &mut Context<Self>) {
+        let folder = if folder.is_some() { install::FolderChoice::Set(folder) } else { install::FolderChoice::Keep };
+        self.start_path_install(game_key, path, folder, cx);
     }
 
     /// A Nexus mod from the Browse tab (premium accounts: the main file, or `file_id`).
@@ -377,13 +386,8 @@ impl ModsService {
         self.edit_active(game_key, on, cx);
     }
 
-    pub fn set_enabled(&mut self, game_key: &str, mod_id: &str, on: bool, cx: &mut Context<Self>) {
-        self.edit_enabled(game_key, mod_id, on, cx);
-    }
-
-    /// Moves a mod to `to_index` of the load order.
-    pub fn move_mod(&mut self, game_key: &str, mod_id: &str, to_index: usize, cx: &mut Context<Self>) {
-        self.edit_move(game_key, mod_id, to_index, cx);
+    pub fn set_enabled(&mut self, game_key: &str, mod_id: &str, collection: Option<&str>, on: bool, cx: &mut Context<Self>) {
+        self.edit_enabled(game_key, mod_id, collection, on, cx);
     }
 
     pub fn rename(&mut self, game_key: &str, mod_id: &str, name: String, cx: &mut Context<Self>) {
@@ -397,6 +401,11 @@ impl ModsService {
     /// Installs the mod again from its kept archive (FOMOD: the wizard opens with the previous choices).
     pub fn reinstall(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
         self.start_reinstall(game_key, mod_id, cx);
+    }
+
+    pub(crate) fn reinstall_in(&mut self, game_key: &str, id: String, folder: Option<String>, cx: &mut Context<Self>) {
+        let key = game_key.to_string();
+        self.unless_mounted(game_key, cx, move |s, cx| s.reinstall_now(&key, &id, install::FolderChoice::Set(folder), cx));
     }
 
     /// Downloads and installs the newer version in place of the mod.

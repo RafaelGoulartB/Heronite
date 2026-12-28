@@ -72,7 +72,7 @@ impl CollectionView {
         FITS.with(|f| f.borrow_mut().remove(key));
         crate::dialogs::settings_panel::focus_reshade();
         let tab = crate::dialogs::game_settings::Tab::Category(crate::dialogs::settings_panel::Section::Graphics);
-        let view = cx.new(|cx| crate::dialogs::game_settings::GameSettingsDialog::new(ctx, g, tab, window, cx));
+        let view = self.new_game_settings(ctx, g, tab, window, cx);
         self.open_dialog(view, cx);
     }
 }

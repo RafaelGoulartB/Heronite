@@ -18,8 +18,8 @@ impl ModsService {
         cx.spawn(async move |this, cx| {
             let (info, list, support) = cx
                 .background_spawn(async move {
-                    let found = facts::resolve(&paths, &game);
                     let list = shared.ensure_loaded(&root, &game.key, &game.title);
+                    let found = facts::resolve(&paths, &game, &list.links);
                     let known = games::find(game.steam_app_id.as_deref(), &game.title);
                     let info = GameModInfo {
                         title: game.title.clone(),
@@ -122,6 +122,7 @@ impl ModsService {
         let steam = self.games.get(game_key).filter(|g| g.info.through_steam).and_then(|g| g.info.steam_app_id.clone());
         let game_dir = self.games.get(game_key).and_then(|g| g.info.game_dir.clone());
         let (through_steam, native) = self.games.get(game_key).map(|g| (g.info.through_steam, g.info.native)).unwrap_or_default();
+        let known = self.games.get(game_key).and_then(|g| g.info.known);
         let profile = self.games.get(game_key).map(|g| g.info.profile.clone());
         let source = self.sources.get(game_key).cloned();
         let (paths, key) = (self.data_paths.clone(), game_key.to_string());
@@ -141,7 +142,10 @@ impl ModsService {
                         (Some(game), Some(dir)) => super::loaders::cards(&loaders_paths, game, &dirs, &list, dir, through_steam, native),
                         _ => Vec::new(),
                     };
-                    (conflicts::compute(&dirs, &list), overwrite::summary(&dirs), changed, loaders, misplaced)
+                    let layout =
+                        source.as_ref().map(|game| heronite_mods::fluffy::loose::Layout::for_game(known, game)).unwrap_or_default();
+                    let found = conflicts::compute_for(&dirs, &list, known, layout, game_dir.as_deref());
+                    (found, overwrite::summary(&dirs), changed, loaders, misplaced)
                 })
                 .await;
             let k = key.clone();
@@ -193,7 +197,7 @@ impl ModsService {
                         .into_iter()
                         .map(|key| {
                             let list = store::load(&root.game(&key));
-                            let counts = (list.mods.len(), list.mods.iter().filter(|m| m.enabled).count());
+                            let counts = (list.mods.len(), list.enabled().count());
                             (key, counts)
                         })
                         .collect::<Vec<_>>()
@@ -221,18 +225,19 @@ fn misplaced_mods(
     game_dir: &std::path::Path,
     profile: &Profile,
 ) -> std::collections::HashSet<String> {
-    list.mods
-        .iter()
-        .filter(|m| heronite_mods::install::looks_misplaced(&dirs.mod_dir(&m.id), game_dir, profile))
-        .map(|m| m.id.clone())
-        .collect()
+    list.mods.iter().filter(|m| heronite_mods::install::entry_looks_misplaced(m, dirs, game_dir, profile)).map(|m| m.id.clone()).collect()
 }
 
 /// Looks again for the mods' proxy DLLs where the game has executables, so mods installed before a DLL was known as a proxy (or before the game folder was found) get their `WINEDLLOVERRIDES`.
 fn refresh_proxy_dlls(shared: &super::edit::GameShared, dirs: &heronite_mods::GameDirs, game_dir: &std::path::Path) -> bool {
     let exe_dirs = heronite_mods::install::exe_dirs(game_dir);
-    let found: Vec<(String, Vec<String>)> =
-        shared.list().mods.iter().map(|m| (m.id.clone(), heronite_mods::install::proxy_dlls(&dirs.mod_dir(&m.id), &exe_dirs))).collect();
+    let found: Vec<(String, Vec<String>)> = shared
+        .list()
+        .mods
+        .iter()
+        .filter(|m| m.fluffy.is_none())
+        .map(|m| (m.id.clone(), heronite_mods::install::proxy_dlls(&dirs.mod_dir(&m.id), &exe_dirs)))
+        .collect();
     let (changed, _) = shared.edit(|list| {
         let mut changed = false;
         for (id, dlls) in found {

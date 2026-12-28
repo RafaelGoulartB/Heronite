@@ -5,6 +5,7 @@ use heronite_i18n::tr;
 use heronite_launch::native::{effective_platform, Platform};
 use heronite_launch::settings::{load_game_settings, GlobalSettings};
 use heronite_launch::SystemProbe;
+use heronite_mods::GameLinks;
 
 use crate::services::game_folders::{game_folders, steam_locator, FolderKind};
 
@@ -17,9 +18,19 @@ pub(super) struct Facts {
     pub native: bool,
 }
 
-pub(super) fn resolve(paths: &DataPaths, game: &CollectionGame) -> Facts {
+pub(super) fn game_dir(paths: &DataPaths, game: &CollectionGame, links: &GameLinks) -> Option<PathBuf> {
+    match links.game_dir.as_deref() {
+        Some(dir) => {
+            let dir = PathBuf::from(dir);
+            (dir.is_absolute() && dir.is_dir()).then_some(dir)
+        }
+        None => game_folders(paths, game).into_iter().find(|(kind, _)| *kind == FolderKind::Install).map(|(_, dir)| dir),
+    }
+}
+
+pub(super) fn resolve(paths: &DataPaths, game: &CollectionGame, links: &GameLinks) -> Facts {
     let through_steam = game.launch_kind.as_deref() == Some("steam-uri");
-    let dir = game_folders(paths, game).into_iter().find(|(kind, _)| *kind == FolderKind::Install).map(|(_, dir)| dir);
+    let dir = game_dir(paths, game, links);
     // Windows: no prefix, and every PC game is a Windows game.
     if cfg!(windows) {
         return Facts { dir, prefix: None, through_steam, native: false };
@@ -52,12 +63,13 @@ fn wine_prefix(paths: &DataPaths, game: &CollectionGame) -> Option<PathBuf> {
 }
 
 fn is_native(game: &CollectionGame, through_steam: bool, dir: Option<&Path>, prefix: Option<&Path>) -> bool {
+    if through_steam {
+        // The imported platform describes the Steam client, so use the game
+        // files and Proton prefix for a Steam launch.
+        return prefix.is_none_or(|p| !p.is_dir()) && dir.is_some_and(|d| !has_windows_files(d));
+    }
     if game.game.is_linux_native == Some(true) {
         return true;
-    }
-    if through_steam {
-        // A Windows game Steam never ran has no prefix either: tell by the files.
-        return prefix.is_none_or(|p| !p.is_dir()) && dir.is_some_and(|d| !has_windows_files(d));
     }
     let exe = game.game.install.executable.as_deref().unwrap_or_default();
     effective_platform(&game.game, game.meta.as_deref(), exe, &SystemProbe) == Platform::Linux

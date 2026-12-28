@@ -3,7 +3,11 @@
 use std::borrow::Cow;
 
 pub(super) fn decode(bytes: &[u8]) -> String {
-    let text = match bytes {
+    trim_junk(&decode_text(bytes))
+}
+
+pub(crate) fn decode_text(bytes: &[u8]) -> String {
+    match bytes {
         [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
         [0xFE, 0xFF, rest @ ..] => utf16(rest, true),
         [0xEF, 0xBB, 0xBF, rest @ ..] => utf8_or_1252(rest),
@@ -11,8 +15,7 @@ pub(super) fn decode(bytes: &[u8]) -> String {
             Some(big_endian) => utf16(bytes, big_endian),
             None => utf8_or_1252(bytes),
         },
-    };
-    trim_junk(&text)
+    }
 }
 
 fn sniff_utf16(bytes: &[u8]) -> Option<bool> {

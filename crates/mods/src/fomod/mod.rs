@@ -4,7 +4,7 @@
 mod deps;
 mod parse;
 mod schema;
-mod text;
+pub(crate) mod text;
 mod wizard;
 
 use std::path::{Path, PathBuf};

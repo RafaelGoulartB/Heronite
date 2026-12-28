@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_mods::games::Profile;
+use heronite_mods::order::{self, LayerId};
 use heronite_mods::{overwrite, store, GameDirs, GameLinks, ModEntry, ModList, ModsRoot};
 
 use super::{ModsEvent, ModsService};
@@ -90,15 +91,8 @@ impl GameShared {
 }
 
 /// A mod built by a job goes where the one it replaces was (and keeps its switch); a new one goes last.
-pub(super) fn merge_installed(list: &mut ModList, mut entry: ModEntry, replace: Option<&str>) {
-    let at = replace.and_then(|r| list.mods.iter().position(|m| m.id == r)).or_else(|| list.mods.iter().position(|m| m.id == entry.id));
-    match at {
-        Some(pos) => {
-            entry.enabled = list.mods[pos].enabled;
-            list.mods[pos] = entry;
-        }
-        None => list.mods.push(entry),
-    }
+pub(super) fn merge_installed(list: &mut ModList, entry: ModEntry, replace: Option<&str>) {
+    list.put_installed(entry, replace);
 }
 
 impl ModsService {
@@ -153,11 +147,15 @@ impl ModsService {
         match self.games.get_mut(game_key) {
             Some(game) => game.list = list,
             None => {
-                self.counts.insert(game_key.to_string(), (list.mods.len(), list.mods.iter().filter(|m| m.enabled).count()));
+                self.counts.insert(game_key.to_string(), (list.mods.len(), list.enabled().count()));
             }
         }
         cx.emit(ModsEvent::Changed { game_key: game_key.to_string() });
         self.recheck(game_key, cx);
+    }
+
+    pub(crate) fn set_force_pak_mods(&mut self, game_key: &str, on: bool, cx: &mut Context<Self>) {
+        self.edit_list(game_key, false, |list| std::mem::replace(&mut list.force_pak_mods, on) != on, cx);
     }
 
     pub(super) fn edit_active(&mut self, game_key: &str, on: bool, cx: &mut Context<Self>) {
@@ -180,32 +178,109 @@ impl ModsService {
         }
     }
 
-    pub(super) fn edit_enabled(&mut self, game_key: &str, mod_id: &str, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn edit_enabled(&mut self, game_key: &str, mod_id: &str, collection: Option<&str>, on: bool, cx: &mut Context<Self>) {
         self.edit_list(
             game_key,
             true,
-            |l| match l.get_mut(mod_id) {
-                Some(m) if m.enabled != on => {
-                    m.enabled = on;
-                    true
+            |l| {
+                if collection.is_some_and(|id| l.paused_groups.contains(id)) {
+                    return false;
                 }
-                _ => false,
+                let Some(entry) = l.get_mut(mod_id) else { return false };
+                if on {
+                    if let Some([part]) = entry.fluffy.as_deref() {
+                        let key = part.key.clone();
+                        return heronite_mods::fluffy::select_part(l, mod_id, &key, true);
+                    }
+                }
+                let changed = entry.enabled != on;
+                entry.enabled = on;
+                changed
             },
             cx,
         );
     }
 
-    pub(super) fn edit_move(&mut self, game_key: &str, mod_id: &str, to_index: usize, cx: &mut Context<Self>) {
+    pub(crate) fn set_fluffy_part(&mut self, game_key: &str, scope: &str, id: &str, part_key: &str, on: bool, cx: &mut Context<Self>) {
         self.edit_list(
             game_key,
             true,
-            |l| {
-                let before: Vec<String> = l.mods.iter().map(|m| m.id.clone()).collect();
-                store::move_mod(l, mod_id, to_index);
-                before.iter().ne(l.mods.iter().map(|m| &m.id))
+            |list| !list.paused_groups.contains(scope) && heronite_mods::fluffy::select_part(list, id, part_key, on),
+            cx,
+        );
+    }
+
+    pub(crate) fn set_fluffy_archive_visible(&mut self, game_key: &str, scope: &str, id: &str, visible: bool, cx: &mut Context<Self>) {
+        self.edit_list(
+            game_key,
+            false,
+            |list| {
+                if list.paused_groups.contains(scope) {
+                    false
+                } else if visible {
+                    list.hidden_fluffy_archives.remove(id)
+                } else {
+                    list.get(id).is_some_and(|entry| entry.fluffy.is_some()) && list.hidden_fluffy_archives.insert(id.to_owned())
+                }
             },
             cx,
         );
+    }
+
+    pub(crate) fn set_group_paused(&mut self, game_key: &str, id: &str, paused: bool, cx: &mut Context<Self>) {
+        self.edit_list(
+            game_key,
+            true,
+            |list| if paused { list.paused_groups.insert(id.to_string()) } else { list.paused_groups.remove(id) },
+            cx,
+        );
+    }
+
+    pub(crate) fn save_loadout(&mut self, game_key: &str, name: String, cx: &mut Context<Self>) {
+        self.edit_list(
+            game_key,
+            false,
+            |list| {
+                let loadout = heronite_mods::loadout::Loadout::capture(name, list);
+                if let Some(old) = list.loadouts.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&loadout.name)) {
+                    *old = loadout;
+                } else {
+                    list.loadouts.push(loadout);
+                }
+                true
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn apply_loadout(&mut self, game_key: &str, name: &str, cx: &mut Context<Self>) {
+        self.edit_list(
+            game_key,
+            true,
+            |list| {
+                let Some(loadout) = list.loadouts.iter().find(|p| p.name == name).cloned() else { return false };
+                loadout.apply(list);
+                true
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn remove_loadout(&mut self, game_key: &str, name: &str, cx: &mut Context<Self>) {
+        self.edit_list(
+            game_key,
+            false,
+            |list| {
+                let count = list.loadouts.len();
+                list.loadouts.retain(|p| p.name != name);
+                count != list.loadouts.len()
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn move_layers(&mut self, game_key: &str, ids: &[LayerId], target: &[LayerId], after: bool, cx: &mut Context<Self>) {
+        self.edit_list(game_key, true, |list| order::move_layers(list, ids, target, after), cx);
     }
 
     pub(super) fn edit_rename(&mut self, game_key: &str, mod_id: &str, name: String, cx: &mut Context<Self>) {
@@ -265,39 +340,55 @@ impl ModsService {
     }
 
     pub(super) fn edit_remove(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
-        let (key, id) = (game_key.to_string(), mod_id.to_string());
-        self.unless_mounted(game_key, cx, move |s, cx| s.remove_now(&key, &id, cx));
+        self.remove_downloads(game_key, vec![mod_id.to_string()], cx);
     }
 
-    /// Takes the mod off the list at once; its folder and archive go in the background.
-    fn remove_now(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn remove_downloads(&mut self, game_key: &str, ids: Vec<String>, cx: &mut Context<Self>) {
         let Some(shared) = self.shared.get(game_key).cloned() else { return };
-        if let Some(flagged) = self.flagged.get_mut(game_key) {
-            flagged.remove(mod_id);
-        }
-        // The folder is removed from a copy that still has the entry.
-        let mut with_entry = shared.list();
-        if !self.edit_list(game_key, true, |l| remove_entry(l, mod_id), cx) {
-            return;
-        }
-        let (dirs, id, key) = (self.root.game(game_key), mod_id.to_string(), game_key.to_string());
+        let root = self.root.clone();
+        let dirs = root.game(game_key);
+        let game_dir = self.games.get(game_key).and_then(|game| game.info.game_dir.clone());
+        let key = game_key.to_string();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (removed, errors) = cx
                 .background_spawn(async move {
+                    let _turn = locked(&shared.install);
                     let _io = shared.lock_io();
-                    store::remove_mod(&dirs, &mut with_entry, &id)
+                    if let Err(message) = refuse_while_mounted(&root, game_dir.as_deref()) {
+                        return (Vec::new(), vec![message]);
+                    }
+                    let mut snapshot = shared.list();
+                    let mut removed = Vec::new();
+                    let mut errors = Vec::new();
+                    for id in ids {
+                        let name = snapshot.get(&id).map(|entry| entry.download_name().to_string()).unwrap_or_else(|| id.clone());
+                        match store::delete_mod(&dirs, &mut snapshot, &id) {
+                            Ok(true) => removed.push(id),
+                            Ok(false) => {}
+                            Err(error) => errors.push(tr!("Could not delete the files of {name}: {error}", name = name, error = error)),
+                        }
+                    }
+                    if !removed.is_empty() {
+                        let (_, list) = shared.edit(|list| list.remove_entries(&removed));
+                        if let Err(error) = store::save(&dirs, &list) {
+                            errors.push(tr!("Could not save the list of mods: {error}", error = error));
+                        }
+                    }
+                    (removed, errors)
                 })
                 .await;
-            if let Err(e) = result {
-                this.update(cx, |_, cx| {
-                    cx.emit(ModsEvent::Notice {
-                        game_key: key,
-                        message: tr!("Could not delete the files of the mod: {error}", error = e),
-                        error: true,
-                    })
-                })
-                .ok();
-            }
+            this.update(cx, |s, cx| {
+                if !removed.is_empty() {
+                    if let Some(flagged) = s.flagged.get_mut(&key) {
+                        flagged.retain(|id| !removed.contains(id));
+                    }
+                    s.refresh_from_shared(&key, cx);
+                }
+                for message in errors {
+                    s.notice(&key, message, true, cx);
+                }
+            })
+            .ok();
         })
         .detach();
     }
@@ -308,6 +399,7 @@ impl ModsService {
             game_key,
             false,
             |l| {
+                let links = GameLinks { game_dir: l.links.game_dir.clone(), ..links };
                 let changed = l.links != links;
                 l.links = links;
                 changed
@@ -323,6 +415,42 @@ impl ModsService {
             game.info.profile = Profile::of(&new, game.info.known);
         }
         self.find_links(game_key, false, cx);
+    }
+
+    pub(crate) fn set_game_dir(&mut self, game_key: &str, dir: Option<String>, cx: &mut Context<Self>) {
+        let key = game_key.to_string();
+        self.unless_mounted(game_key, cx, move |service, cx| {
+            let Some(source) = service.sources.get(&key).cloned() else { return };
+            let expected = dir.clone();
+            let changed = service.edit_list(
+                &key,
+                false,
+                |list| {
+                    let changed = list.links.game_dir != dir;
+                    list.links.game_dir = dir;
+                    changed
+                },
+                cx,
+            );
+            if !changed {
+                return;
+            }
+            let links = service.games[&key].list.links.clone();
+            let paths = service.data_paths.clone();
+            cx.spawn(async move |this, cx| {
+                let facts = cx.background_spawn(async move { super::facts::resolve(&paths, &source, &links) }).await;
+                this.update(cx, |service, cx| {
+                    let Some(game) = service.games.get_mut(&key).filter(|game| game.list.links.game_dir == expected) else { return };
+                    game.info.game_dir = facts.dir;
+                    game.info.prefix = facts.prefix;
+                    game.info.native = facts.native;
+                    service.recheck(&key, cx);
+                    cx.emit(ModsEvent::Changed { game_key: key });
+                })
+                .ok();
+            })
+            .detach();
+        });
     }
 
     pub(super) fn empty_overwrite(&mut self, game_key: &str, cx: &mut Context<Self>) {
@@ -411,12 +539,6 @@ impl ModsService {
         })
         .detach();
     }
-}
-
-fn remove_entry(list: &mut ModList, id: &str) -> bool {
-    let before = list.mods.len();
-    list.mods.retain(|m| m.id != id);
-    list.mods.len() != before
 }
 
 /// While the mods are applied (the game runs with them: the overlay is mounted on Linux, the files are in its folder on Windows) the mods' files are in use and what the game writes is not in the overwrite folder yet: nothing of them is deleted, replaced or emptied.

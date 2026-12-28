@@ -1,10 +1,11 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
+use heronite_mods::fluffy::loose::Warning;
 use heronite_mods::support::Level;
 
 use super::render_jobs::{tinted, Tone};
-use super::{ModsDialog, View};
+use super::{ModsPanel, View};
 use crate::icons::Icon;
 use crate::services::mods::{LoaderCard, LoaderStart};
 use crate::theme;
@@ -23,7 +24,7 @@ fn words(title: Option<SharedString>, text: impl Into<SharedString>) -> Div {
 
 const BAN_RISK: [&str; 2] = ["eldenring", "darksouls3"];
 
-impl ModsDialog {
+impl ModsPanel {
     /// What to expect of mods for this game: short, one card each.
     pub(super) fn limit_notices(&self, v: &View) -> Vec<AnyElement> {
         let info = &v.g.info;
@@ -37,7 +38,50 @@ impl ModsDialog {
             Level::Untested => Some((Tone::Info, Icon::InfoOutlined)),
             Level::Unsupported => Some((Tone::Error, Icon::Warning)),
         };
-        if let Some((tone, ic)) = look {
+        let checks = v.g.conflicts.as_ref().filter(|_| v.g.list.active);
+        if let Some(c) = checks.filter(|c| !c.compatibility_warnings.is_empty()) {
+            let details = div()
+                .id("mods-compatibility-warnings")
+                .max_h(px(150.))
+                .overflow_y_scroll()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .text_color(theme::text_muted())
+                .children(c.compatibility_warnings.iter().map(|warning| div().mb(px(4.)).child(warning.clone())));
+            out.push(
+                tinted(Tone::Warn, Icon::Warning)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_size(px(14.)).font_weight(theme::W_500).mb(px(4.)).child(tr!("Check mod compatibility")))
+                            .child(details),
+                    )
+                    .into_any_element(),
+            );
+        }
+        if let Some(warning) = checks.and_then(|c| c.loader_warning) {
+            let game = info.title.clone();
+            let (title, text) = match warning {
+                Warning::MissingFramework => (
+                    tr!("REFramework not detected"),
+                    tr!("Enabled mods for {game} include loose files in natives. Install REFramework for this game and turn on “Enable Loose File Loader” in its menu.", game),
+                ),
+                Warning::Disabled => (
+                    tr!("Loose File Loader is off"),
+                    tr!("Enabled mods for {game} include loose files in natives. In the REFramework menu, turn on “Enable Loose File Loader”.", game),
+                ),
+                Warning::Unconfirmed => (
+                    tr!("Check Loose File Loader"),
+                    tr!("Heronite could not confirm that {game} will load files from natives. Open the REFramework menu and check “Enable Loose File Loader”.", game),
+                ),
+                Warning::WorldPlugin => (
+                    tr!("Check the plugin loader for Monster Hunter: World"),
+                    tr!("Enabled mods include DLLs in nativePC/plugins. Heronite could not find loader.dll. Check that Stracker's Loader or another compatible plugin loader is installed.").to_string(),
+                ),
+            };
+            out.push(tinted(Tone::Warn, Icon::Warning).child(words(Some(title.into()), text)).into_any_element());
+        } else if let Some((tone, ic)) = look.filter(|_| checks.is_none_or(|c| c.compatibility_warnings.is_empty())) {
             out.push(tinted(tone, ic).child(words(Some(support.label().into()), support.explain())).into_any_element());
         }
         if BAN_RISK.contains(&domain) {

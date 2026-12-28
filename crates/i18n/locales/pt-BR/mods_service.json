@@ -13,11 +13,12 @@
   "Connected to Nexus Mods as {name}": "Conectado ao Nexus Mods como {name}",
   "Connecting…": "Conectando…",
   "Could not change the launch options in Steam: {error} {paste}": "Não foi possível mudar as opções de inicialização na Steam: {error} {paste}",
-  "Could not delete the files of the mod: {error}": "Não foi possível apagar os arquivos do mod: {error}",
+  "Could not delete the files of {name}: {error}": "Não foi possível excluir os arquivos de {name}: {error}",
   "Could not empty the overwrite folder: {error}": "Não foi possível esvaziar a pasta de sobrescrita: {error}",
   "Could not install {name}: {error}": "Não foi possível instalar {name}: {error}",
   "Could not keep the key: {error}": "Não foi possível guardar a chave: {error}",
   "Could not read the Collection: {error}": "Não foi possível ler a Coleção: {error}",
+  "Could not read the Fluffy package: {error}": "Não foi possível ler o pacote do Fluffy: {error}",
   "Could not save the list of mods: {error}": "Não foi possível salvar a lista de mods: {error}",
   "Download now": "Baixar agora",
   "Downloading fuse-overlayfs…": "Baixando o fuse-overlayfs…",
@@ -48,6 +49,7 @@
   "Paste your Nexus Mods API key first": "Cole primeiro sua chave de API do Nexus Mods",
   "Personal API key": "Chave de API pessoal",
   "Premium": "Premium",
+  "The Fluffy mod {name} has no files to install": "O mod do Fluffy {name} não contém arquivos para instalar",
   "account plan|Free": "Gratuita",
   "Something went wrong inside Heronite; the log has the details": "Algo deu errado dentro do Heronite; o registro tem os detalhes",
   "The \"Mod manager download\" button of Nexus Mods and \"Install with mod manager\" of Thunderstore start the download in Heronite.": "O botão \"Mod manager download\" do Nexus Mods e \"Install with mod manager\" da Thunderstore iniciam o download no Heronite.",
@@ -76,6 +78,7 @@
   "{name} has several newer files: pick one on its Nexus Mods page": "{name} tem vários arquivos mais novos: escolha um na página dele no Nexus Mods",
   "{name} installed for {game}": "{name} instalado para {game}",
   "{name} updated for {game}": "{name} atualizado para {game}",
+  "{name} was removed before the reinstall could start": "{name} foi removido antes que a reinstalação pudesse começar",
   "{n} mod has a newer version": "{n} mod tem uma versão mais nova",
   "{n} mods have a newer version": "{n} mods têm uma versão mais nova",
   "{path} is no longer there: add the mod once more": "{path} não está mais lá: adicione o mod outra vez",
@@ -85,5 +88,7 @@
   "{name} was installed, but its files don't match the game's folders. Check the mod's instructions; you can open its folder from the list.": "{name} foi instalado, mas os arquivos não combinam com as pastas do jogo. Veja as instruções do mod; dá para abrir a pasta dele pela lista.",
   "Install 7-Zip to install mods": "Instale o 7-Zip para instalar mods",
   "Install the 7zip package (p7zip on some distributions) with your package manager.": "Instale o pacote 7zip (p7zip em algumas distribuições) pelo seu gerenciador de pacotes.",
-  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "A maioria dos arquivos da Nexus Mods vem em .7z ou .rar, e este computador não tem nenhum programa que abra arquivos {kinds}: os mods seriam baixados e depois falhariam ao instalar. Instale o 7-Zip e depois clique em Procurar de novo."
+  "Most Nexus Mods files are .7z or .rar archives, and this computer has no program that opens {kinds} files: mods would download and then fail to install. Install 7-Zip, then press Look again.": "A maioria dos arquivos da Nexus Mods vem em .7z ou .rar, e este computador não tem nenhum programa que abra arquivos {kinds}: os mods seriam baixados e depois falhariam ao instalar. Instale o 7-Zip e depois clique em Procurar de novo.",
+  "Choose a folder inside the game folder.": "Escolha uma pasta dentro da pasta do jogo.",
+  "This mod has its own installer layout. Use the default install folder for this archive.": "Este mod tem sua própria estrutura de instalação. Use a pasta de instalação padrão para este arquivo."
 }

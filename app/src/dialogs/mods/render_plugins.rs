@@ -2,11 +2,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
-use super::{ModsDialog, View};
+use super::{ModsPanel, View};
 use crate::theme;
 use crate::ui::controls::{caption, card, row, toggle};
 
-impl ModsDialog {
+impl ModsPanel {
     pub(super) fn render_plugins(&mut self, v: &View, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap(px(4.)).child(
             div().mx(px(6.)).mb(px(6.)).text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(tr!(

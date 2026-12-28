@@ -259,9 +259,9 @@ impl CollectionView {
 
     /// The game settings on Details, where the time played is edited.
     pub(super) fn open_playtime_settings(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::dialogs::game_settings::{GameSettingsDialog, Tab};
+        use crate::dialogs::game_settings::Tab;
         let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.game_for(key)) else { return };
-        let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, Tab::Details, window, cx));
+        let view = self.new_game_settings(ctx, game, Tab::Details, window, cx);
         self.open_dialog(view, cx);
     }
 

@@ -8,7 +8,7 @@ use heronite_i18n::tr;
 use heronite_mods::nexus::{self, SearchMod, SearchSort};
 use heronite_mods::thunderstore::{self, Listing, Ordering};
 
-use super::{ModsDialog, View};
+use super::{ModsPanel, View};
 use crate::ui::fields;
 
 const PAGE: u32 = 24;
@@ -58,7 +58,7 @@ pub(super) struct Browse {
 }
 
 impl Browse {
-    pub fn new(window: &mut Window, cx: &mut Context<ModsDialog>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<ModsPanel>) -> Self {
         let input = fields::new_input(window, cx, "", tr!("Search mods"));
         cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -84,7 +84,7 @@ impl Browse {
     }
 }
 
-impl ModsDialog {
+impl ModsPanel {
     /// The sites this game can be searched on.
     pub(super) fn sources(v: &View) -> Vec<Source> {
         let mut s = Vec::new();

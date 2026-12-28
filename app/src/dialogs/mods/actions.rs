@@ -5,10 +5,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
-use super::{Confirm, ModsDialog, ModsDialogEvent, Rename, RowMenu, View};
+use super::{Confirm, ConflictRow, ModsPanel, ModsPanelEvent, Rename, RowMenu, View};
 use crate::ui::fields;
 
-impl ModsDialog {
+impl ModsPanel {
     /// Archives or folders dropped on the drawer, or picked.
     pub(super) fn install_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let key = self.key.clone();
@@ -22,7 +22,7 @@ impl ModsDialog {
     /// "Add from file…" (`folder` = false: archives) and "Add a folder…".
     pub(super) fn choose_mod(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = if folder { tr!("Add a folder as a mod") } else { tr!("Add a mod from a file") };
-        fields::choose_path(window, cx, folder, prompt, |this, path, _, cx| this.install_paths(vec![PathBuf::from(path)], cx));
+        fields::choose_path(window, cx, folder, prompt, |this, path, window, cx| this.add_picked_mod(PathBuf::from(path), window, cx));
     }
 
     /// Opens a folder of ours in the file manager, creating it first.
@@ -51,20 +51,21 @@ impl ModsDialog {
         cx.notify();
     }
 
-    pub(super) fn set_enabled(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_enabled(&mut self, id: &str, collection: Option<&str>, on: bool, cx: &mut Context<Self>) {
         let key = self.key.clone();
-        self.service.update(cx, |s, cx| s.set_enabled(&key, id, on, cx));
-    }
-
-    pub(super) fn move_to(&mut self, id: &str, index: usize, cx: &mut Context<Self>) {
-        let key = self.key.clone();
-        self.service.update(cx, |s, cx| s.move_mod(&key, id, index, cx));
+        self.service.update(cx, |s, cx| s.set_enabled(&key, id, collection, on, cx));
     }
 
     pub(super) fn remove_mod(&mut self, id: &str, cx: &mut Context<Self>) {
         let key = self.key.clone();
         self.confirm = None;
-        self.expanded.remove(id);
+        self.expanded.retain(|row| match row {
+            ConflictRow::Mod(key) => key != id,
+            ConflictRow::Layer(key) => key.mod_id != id,
+        });
+        if self.configuring.as_deref() == Some(id) {
+            self.configuring = None;
+        }
         self.service.update(cx, |s, cx| s.remove(&key, id, cx));
         cx.notify();
     }
@@ -134,7 +135,7 @@ impl ModsDialog {
     }
 
     pub(super) fn open_settings(&mut self, cx: &mut Context<Self>) {
-        cx.emit(ModsDialogEvent::OpenSettings);
+        cx.emit(ModsPanelEvent::OpenSettings);
     }
 
     pub(super) fn check_updates(&mut self, cx: &mut Context<Self>) {

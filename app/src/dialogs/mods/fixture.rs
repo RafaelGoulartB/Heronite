@@ -80,7 +80,7 @@ pub(super) fn load(ctx: &DialogCtx, game: &CollectionGame) -> Option<Fixture> {
         game: GameMods {
             info,
             list,
-            conflicts: Some(Arc::new(Conflicts { per_mod })),
+            conflicts: Some(Arc::new(Conflicts { per_mod, ..Default::default() })),
             overwrite: if has("deleted") {
                 Written { files: 0, bytes: 0, deleted: 2 }
             } else {

@@ -487,6 +487,14 @@
       "Usunąć kategorię „{name}”? Gry z tej kategorii pozostaną w Twojej bibliotece (liczba: {n})."
     ]
   },
+  "Remove {name} and its {n} download?": {
+    "Remove {name} and its {n} downloads?": [
+      "Usunąć {name} i {n} powiązany plik?",
+      "Usunąć {name} i {n} powiązane pliki?",
+      "Usunąć {name} i {n} powiązanych plików?",
+      "Usunąć {name} i {n} powiązanego pliku?"
+    ]
+  },
   "Remove {n} Steam game from the Collection?": {
     "Remove {n} Steam games from the Collection?": [
       "Usunąć {n} grę Steam z kolekcji?",
@@ -1037,6 +1045,14 @@
       "Ukończono: {n}",
       "Ukończono: {n}",
       "Ukończono: {n}"
+    ]
+  },
+  "{n} download": {
+    "{n} downloads": [
+      "{n} pobranie",
+      "{n} pobrania",
+      "{n} pobrań",
+      "{n} pobrania"
     ]
   },
   "{n} effect": {
@@ -2445,6 +2461,14 @@
       "Usunąć „{name}” i jego wartości w {n} grach?",
       "Usunąć „{name}” i jego wartości w {n} grach?",
       "Usunąć „{name}” i jego wartości w {n} gry?"
+    ]
+  },
+  "{packed} ({file}) and {other} both supply {path}. The loader determines which copy wins.": {
+    "{packed} ({file}) and {other} share {n} loose files, including {path}. The loader determines which copy wins.": [
+      "{packed} ({file}) i {other} zawierają plik {path}. Program ładujący decyduje, która kopia zostanie użyta.",
+      "{packed} ({file}) i {other} mają {n} wspólne luźne pliki, w tym {path}. Program ładujący decyduje, która kopia zostanie użyta.",
+      "{packed} ({file}) i {other} mają {n} wspólnych luźnych plików, w tym {path}. Program ładujący decyduje, która kopia zostanie użyta.",
+      "{packed} ({file}) i {other} mają {n} wspólnych luźnych plików, w tym {path}. Program ładujący decyduje, która kopia zostanie użyta."
     ]
   }
 }

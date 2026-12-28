@@ -7,7 +7,7 @@ use heronite_mods::thunderstore::{Listing, Ordering};
 use heronite_mods::{ModEntry, ModSource};
 
 use super::browse::Source;
-use super::{format, ModsDialog, Tab, View};
+use super::{format, ModsPanel, Tab, View};
 use crate::dialogs::art_images::picture;
 use crate::icons::Icon;
 use crate::services::widgets::busy_bar;
@@ -24,7 +24,7 @@ enum Have {
     Queued,
 }
 
-impl ModsDialog {
+impl ModsPanel {
     pub(super) fn render_browse(&mut self, v: Option<&View>, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Some(v) = v else { return self.render_loading() };
         let sources = Self::sources(v);
@@ -279,7 +279,7 @@ impl ModsDialog {
 
 fn have_nexus(v: &View, queued: &std::collections::HashSet<String>, mod_id: u64) -> Have {
     let found = v.g.list.mods.iter().find(|m| matches!(&m.source, ModSource::Nexus { mod_id: id, .. } if *id == mod_id));
-    have(found, queued.contains(&format!("n:{mod_id}")) && ModsDialog::busy(v))
+    have(found, queued.contains(&format!("n:{mod_id}")) && ModsPanel::busy(v))
 }
 
 fn have_ts(v: &View, queued: &std::collections::HashSet<String>, ns: &str, name: &str) -> Have {
@@ -288,7 +288,7 @@ fn have_ts(v: &View, queued: &std::collections::HashSet<String>, ns: &str, name:
             .mods
             .iter()
             .find(|m| matches!(&m.source, ModSource::Thunderstore { namespace, name: n, .. } if namespace == ns && n == name));
-    have(found, queued.contains(&format!("t:{ns}-{name}")) && ModsDialog::busy(v))
+    have(found, queued.contains(&format!("t:{ns}-{name}")) && ModsPanel::busy(v))
 }
 
 fn have(found: Option<&ModEntry>, queued: bool) -> Have {
@@ -307,8 +307,8 @@ fn action_button(id: &str, label: &'static str, kind: ButtonKind) -> Stateful<Di
 fn state_button(
     id: &str,
     have: &Have,
-    cx: &mut Context<ModsDialog>,
-    update: impl Fn(&mut ModsDialog, &mut Context<ModsDialog>) + 'static,
+    cx: &mut Context<ModsPanel>,
+    update: impl Fn(&mut ModsPanel, &mut Context<ModsPanel>) + 'static,
 ) -> Stateful<Div> {
     let id = SharedString::from(id.to_string());
     match have {
@@ -326,7 +326,7 @@ fn results_frame(
     loaded: bool,
     more: bool,
     total: u64,
-    cx: &mut Context<ModsDialog>,
+    cx: &mut Context<ModsPanel>,
 ) -> Div {
     let mut col = div().flex().flex_col().gap(px(10.));
     if let Some(e) = error {

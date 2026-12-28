@@ -35,13 +35,13 @@ pub(crate) fn extension(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
 }
 
-/// The entry of `dir` called `name` (exact spelling first, then ignoring
-/// case) and whether it is a real folder.
+/// Finds a regular file or folder by name (exact spelling first, then
+/// ignoring case), and reports whether it is a folder.
 pub(crate) fn find_ci(dir: &Path, name: &str) -> Option<(String, bool)> {
     let mut found = None;
     for e in fs::read_dir(dir).ok()?.flatten() {
         let Ok(t) = e.file_type() else { continue };
-        if t.is_symlink() {
+        if !t.is_file() && !t.is_dir() {
             continue;
         }
         let n = e.file_name().to_string_lossy().into_owned();
@@ -55,7 +55,7 @@ pub(crate) fn find_ci(dir: &Path, name: &str) -> Option<(String, bool)> {
     found
 }
 
-/// Entries of `dir` as `(name, is_dir)`, links left out, sorted by name.
+/// Regular files and folders of `dir` as `(name, is_dir)`, sorted by name.
 pub(crate) fn entries(dir: &Path) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = fs::read_dir(dir)
         .into_iter()
@@ -63,7 +63,7 @@ pub(crate) fn entries(dir: &Path) -> Vec<(String, bool)> {
         .flatten()
         .filter_map(|e| {
             let t = e.file_type().ok()?;
-            (!t.is_symlink()).then(|| (e.file_name().to_string_lossy().into_owned(), t.is_dir()))
+            (t.is_file() || t.is_dir()).then(|| (e.file_name().to_string_lossy().into_owned(), t.is_dir()))
         })
         .collect();
     out.sort();
@@ -117,5 +117,14 @@ mod tests {
         assert_eq!(find_ci(t.path(), "evil"), None);
         assert_eq!(entries(t.path()), vec![("Textures".to_string(), true), ("a.esp".to_string(), false)]);
         assert_eq!(totals(t.path()).0, if linked { 2 } else { 1 }, "the link counts as a file and is not entered");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ignores_special_files_when_looking_up_package_contents() {
+        let t = tempfile::tempdir().unwrap();
+        let _socket = std::os::unix::net::UnixListener::bind(t.path().join("package.sock")).unwrap();
+        assert_eq!(find_ci(t.path(), "package.sock"), None);
+        assert!(entries(t.path()).is_empty());
     }
 }

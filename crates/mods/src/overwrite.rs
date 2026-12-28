@@ -103,18 +103,21 @@ pub fn into_mod(dirs: &GameDirs, list: &mut ModList, name: &str) -> Result<Strin
     }
     let dest = dirs.mod_dir(&id);
     fs::rename(&partial, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    list.mods.push(ModEntry {
-        id: id.clone(),
-        name: name.trim().to_string(),
-        enabled: true,
-        source: ModSource::File,
-        installed_at: store::now_rfc3339(),
-        files: found.files,
-        size: found.size,
-        plugins: found.plugins,
-        dll_overrides: found.dll_overrides,
-        ..Default::default()
-    });
+    list.put_installed(
+        ModEntry {
+            id: id.clone(),
+            name: name.trim().to_string(),
+            enabled: true,
+            source: ModSource::File,
+            installed_at: store::now_rfc3339(),
+            files: found.files,
+            size: found.size,
+            plugins: found.plugins,
+            dll_overrides: found.dll_overrides,
+            ..Default::default()
+        },
+        None,
+    );
     store::save(dirs, list).map_err(|e| format!("{}: {e}", dirs.list_file().display()))?;
     Ok(id)
 }

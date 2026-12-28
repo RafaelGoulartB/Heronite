@@ -2,6 +2,7 @@
 //! files go to, Bethesda's plugin list, BepInEx, and the game's names on
 //! Nexus Mods and Thunderstore.
 
+use crate::fluffy::loose::Layout;
 use crate::model::GameLinks;
 use crate::support::{Block, Fit, Step};
 
@@ -53,6 +54,10 @@ pub struct KnownGame {
     pub loose: &'static [(&'static str, &'static str)],
     /// What to expect of the game's mods here ([`crate::support`]).
     pub fit: Fit,
+    /// Opt into Fluffy package metadata independently of how files are loaded.
+    pub(crate) fluffy: bool,
+    pub(crate) loader: LooseLoader,
+    pub(crate) paks: Option<PakLayout>,
 }
 
 const SKYRIM_SE_MASTERS: &[&str] = &["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
@@ -83,6 +88,9 @@ const fn bethesda(
         kind: Kind::Bethesda,
         mod_root: "Data",
         plugins: Some(plugins),
+        fluffy: false,
+        loader: LooseLoader::None,
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Steps(Step::ScriptExtender),
@@ -104,6 +112,9 @@ const fn bepinex(
         kind: Kind::BepInEx,
         mod_root: "BepInEx/plugins",
         plugins: None,
+        fluffy: false,
+        loader: LooseLoader::None,
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Folder,
@@ -120,6 +131,9 @@ const fn generic(name: &'static str, steam_app_ids: &'static [&'static str], nex
         kind: Kind::Generic,
         mod_root,
         plugins: None,
+        fluffy: false,
+        loader: LooseLoader::None,
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Folder,
@@ -134,7 +148,53 @@ const fn with_fit(game: KnownGame, fit: Fit) -> KnownGame {
     KnownGame { fit, ..game }
 }
 
-const RE_ENGINE: &[&str] = &["natives", "reframework"];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LooseLoader {
+    None,
+    World,
+    ReFramework { first_natives: bool, conversion: Layout },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PatchStyle {
+    Patch,
+    SubPatch,
+    /// Use sub_000 only on builds that ship it (Dragon's Dogma 2).
+    Detect,
+}
+
+/// The fallback patch naming scheme is independent of REFramework's
+/// ability to load numbered files from pak_mods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PakLayout {
+    pub patch: PatchStyle,
+    pub directory: bool,
+}
+
+const PATCH: PakLayout = PakLayout { patch: PatchStyle::Patch, directory: false };
+const PATCH_WITH_DIRECTORY: PakLayout = PakLayout { directory: true, ..PATCH };
+const SUB_PATCH: PakLayout = PakLayout { patch: PatchStyle::SubPatch, directory: true };
+const DETECT_PATCH: PakLayout = PakLayout { patch: PatchStyle::Detect, directory: true };
+
+const FRAMEWORK: LooseLoader = LooseLoader::ReFramework { first_natives: false, conversion: Layout::Original };
+const FIRST_NATIVES: LooseLoader = LooseLoader::ReFramework { first_natives: true, conversion: Layout::Original };
+
+const fn re_engine(
+    name: &'static str,
+    ids: &'static [&'static str],
+    nexus: &'static str,
+    paks: PakLayout,
+    loader: LooseLoader,
+) -> KnownGame {
+    KnownGame {
+        markers: &["natives", "reframework", "pak_mods"],
+        fit: Fit::Steps(Step::ReFramework),
+        fluffy: true,
+        loader,
+        paks: Some(paks),
+        ..generic(name, ids, nexus, "")
+    }
+}
 
 pub const KNOWN: &[KnownGame] = &[
     bethesda(
@@ -221,6 +281,9 @@ pub const KNOWN: &[KnownGame] = &[
         kind: Kind::Generic,
         mod_root: "Data Files",
         plugins: None,
+        fluffy: false,
+        loader: LooseLoader::None,
+        paks: None,
         markers: &[],
         loose: &[],
         fit: Fit::Steps(Step::PluginList),
@@ -241,8 +304,31 @@ pub const KNOWN: &[KnownGame] = &[
     with_fit(generic("Elden Ring", &["1245620"], "eldenring", "Game"), Fit::Steps(Step::ModEngine)),
     with_fit(generic("Dark Souls III", &["374320"], "darksouls3", "Game"), Fit::Steps(Step::ModEngine)),
     generic("Sekiro: Shadows Die Twice", &["814380"], "sekiro", ""),
-    with_markers(generic("Monster Hunter: World", &["582010"], "monsterhunterworld", ""), &["nativePC"]),
-    with_fit(with_markers(generic("Monster Hunter Rise", &["1446780"], "monsterhunterrise", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
+    KnownGame {
+        titles: &["Monster Hunter World: Iceborne"],
+        markers: &["nativePC"],
+        fluffy: true,
+        loader: LooseLoader::World,
+        ..generic("Monster Hunter: World", &["582010"], "monsterhunterworld", "")
+    },
+    re_engine(
+        "Monster Hunter Rise",
+        &["1446780"],
+        "monsterhunterrise",
+        PATCH,
+        LooseLoader::ReFramework { first_natives: true, conversion: Layout::RiseGamePass },
+    ),
+    re_engine("Monster Hunter Wilds", &["2246340"], "monsterhunterwilds", SUB_PATCH, FRAMEWORK),
+    KnownGame {
+        titles: &["Monster Hunter Stories 3"],
+        ..re_engine(
+            "Monster Hunter Stories 3: Twisted Reflection",
+            &["2852190"],
+            "monsterhunterstories3twistedreflection",
+            PATCH_WITH_DIRECTORY,
+            FRAMEWORK,
+        )
+    },
     generic("Mount & Blade II: Bannerlord", &["261550"], "mountandblade2bannerlord", "Modules"),
     generic("Mount & Blade: Warband", &["48700"], "mbwarband", "Modules"),
     generic("Kingdom Come: Deliverance", &["379430"], "kingdomcomedeliverance", "Mods"),
@@ -260,13 +346,41 @@ pub const KNOWN: &[KnownGame] = &[
     ),
     generic("Darkest Dungeon", &["262060"], "darkestdungeon", "mods"),
     generic("Subnautica", &["264710"], "subnautica", ""),
-    with_fit(with_markers(generic("Resident Evil 4", &["2050650"], "residentevil42023", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
-    with_fit(with_markers(generic("Resident Evil 2", &["883710"], "residentevil22019", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
-    with_fit(with_markers(generic("Resident Evil 3", &["952060"], "residentevil32020", ""), RE_ENGINE), Fit::Steps(Step::ReFramework)),
-    with_fit(
-        with_markers(generic("Resident Evil Village", &["1196590"], "residentevilvillage", ""), RE_ENGINE),
-        Fit::Steps(Step::ReFramework),
+    re_engine("Resident Evil 4", &["2050650"], "residentevil42023", PATCH, FIRST_NATIVES),
+    re_engine("Resident Evil 2", &["883710"], "residentevil22019", PATCH, FIRST_NATIVES),
+    re_engine("Resident Evil 3", &["952060"], "residentevil32020", PATCH, FIRST_NATIVES),
+    KnownGame { fluffy: true, ..generic("Resident Evil 5", &["21690"], "residentevil5goldedition", "") },
+    KnownGame { fluffy: true, ..generic("Resident Evil 6", &["221040"], "residentevil6", "") },
+    re_engine("Resident Evil 7 Biohazard", &["418370"], "residentevil7", PATCH, FIRST_NATIVES),
+    re_engine("Resident Evil Village", &["1196590"], "residentevilvillage", PATCH, FIRST_NATIVES),
+    re_engine(
+        "Resident Evil Requiem",
+        &["3764200"],
+        "residentevilrequiem",
+        SUB_PATCH,
+        LooseLoader::ReFramework { first_natives: false, conversion: Layout::RequiemEpic },
     ),
+    re_engine("Devil May Cry 5", &["601150"], "devilmaycry5", PATCH, FIRST_NATIVES),
+    re_engine("Dragon's Dogma 2", &["2054970"], "dragonsdogma2", DETECT_PATCH, FRAMEWORK),
+    re_engine("Street Fighter 6", &["1364780"], "streetfighter6", PATCH, FIRST_NATIVES),
+    re_engine("Dead Rising Deluxe Remaster", &["2527390"], "deadrisingdeluxeremaster", PATCH, FRAMEWORK),
+    re_engine("Kunitsu-Gami: Path of the Goddess", &["2510710"], "kunitsugamipathofthegoddess", PATCH, FRAMEWORK),
+    re_engine("Pragmata", &["3357650"], "pragmata", SUB_PATCH, FRAMEWORK),
+    KnownGame {
+        // Let the Nexus catalog lookup resolve this game when available.
+        nexus_domain: None,
+        ..re_engine("Ghosts 'n Goblins Resurrection", &["1375400"], "", PATCH, FRAMEWORK)
+    },
+    re_engine("Apollo Justice: Ace Attorney Trilogy", &["2187220"], "apollojusticeaceattorneytrilogy", PATCH, FRAMEWORK),
+    KnownGame {
+        titles: &["Onimusha 2"],
+        ..re_engine("Onimusha 2: Samurai's Destiny", &["3046600"], "onimusha2samuraisdestiny", PATCH, FRAMEWORK)
+    },
+    KnownGame {
+        titles: &["Onimusha 5"],
+        ..re_engine("Onimusha: Way of the Sword", &["2638890"], "onimushawayofthesword", PATCH_WITH_DIRECTORY, FRAMEWORK)
+    },
+    re_engine("Mega Man Star Force Legacy Collection", &["3500390"], "megamanstarforcelegacycollection", PATCH, FRAMEWORK),
     generic("Starbound", &["211820"], "starbound", "mods"),
     bepinex("Lethal Company", &["1966720"], "lethal-company", Some("lethalcompany")),
     bepinex("Risk of Rain 2", &["632360"], "riskofrain2", Some("riskofrain2")),
@@ -341,6 +455,7 @@ pub fn by_thunderstore(community: &str) -> Option<&'static KnownGame> {
 /// table entry with the user's choices of the manager on top.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
+    pub(crate) paks: Option<PakLayout>,
     pub kind: Kind,
     /// Relative to the game folder, `/`-separated, `""` = the game folder.
     pub mod_root: String,
@@ -352,6 +467,10 @@ pub struct Profile {
 }
 
 impl Profile {
+    pub fn supports_pak_directory(&self) -> bool {
+        self.paks.is_some_and(|p| p.directory)
+    }
+
     /// `known` from [`find`]; a game linked to a Thunderstore community and
     /// not in the table is a BepInEx game.
     pub fn of(links: &GameLinks, known: Option<&'static KnownGame>) -> Profile {
@@ -365,8 +484,10 @@ impl Profile {
             (None, Kind::BepInEx) => "BepInEx/plugins",
             _ => "",
         };
-        let mod_root = links.mod_root.as_deref().unwrap_or(default_root).trim_matches('/').to_string();
+        let mod_root = links.mod_root.as_deref().unwrap_or(default_root).trim_matches('/');
+        let mod_root = if mod_root == "." { String::new() } else { mod_root.to_string() };
         Profile {
+            paks: known.and_then(|k| k.paks),
             kind,
             mod_root,
             plugins: known.and_then(|k| k.plugins),
@@ -389,6 +510,33 @@ mod tests {
         assert_eq!(find(None, "Lethal Company").map(|g| g.thunderstore), Some(Some("lethal-company")));
         assert!(find(None, "Some Indie Game").is_none());
         assert!(find(None, "").is_none());
+    }
+
+    #[test]
+    fn re_engine_profiles_resolve_from_steam_store_titles_and_nexus() {
+        for (id, title, domain) in [
+            ("2852190", "Monster Hunter Stories 3: Twisted Reflection", Some("monsterhunterstories3twistedreflection")),
+            ("1375400", "Ghosts’n Goblins Resurrection", None),
+            ("2187220", "Apollo Justice: Ace Attorney Trilogy", Some("apollojusticeaceattorneytrilogy")),
+            ("3046600", "Onimusha 2: Samurai’s Destiny", Some("onimusha2samuraisdestiny")),
+            ("2638890", "Onimusha: Way of the Sword", Some("onimushawayofthesword")),
+            ("3500390", "Mega Man Star Force™ Legacy Collection", Some("megamanstarforcelegacycollection")),
+        ] {
+            let game = find(Some(id), "Edited title").unwrap();
+            assert_eq!(find(None, title), Some(game));
+            assert_eq!(game.nexus_domain, domain);
+            if let Some(domain) = domain {
+                assert_eq!(by_nexus_domain(domain), Some(game));
+            }
+            assert!(crate::fluffy::supported(Some(id), "Edited title"));
+            assert!(crate::fluffy::supported(None, title));
+            assert_eq!(game.fit, Fit::Steps(Step::ReFramework));
+            assert!(game.markers.contains(&"natives"));
+            assert!(crate::fluffy::loose::needs_loader(game, "natives/STM/test.mesh"));
+        }
+        assert_eq!(find(None, "Monster Hunter Stories 3"), find(Some("2852190"), ""));
+        assert_eq!(find(None, "Onimusha 5"), find(Some("2638890"), ""));
+        assert!(!crate::fluffy::supported(Some("3470630"), "Monster Hunter Stories 3"));
     }
 
     #[test]

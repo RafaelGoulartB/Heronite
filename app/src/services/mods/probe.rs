@@ -21,11 +21,14 @@ impl ModsProbe {
             return Self { game_dir: None, layers: Vec::new() };
         }
         let list = store::load(&dirs);
-        if !list.applies() {
+        if !list.active {
             return Self { game_dir: None, layers: Vec::new() };
         }
-        let layers = list.enabled().map(|m| dirs.mod_dir(&m.id)).collect();
-        Self { game_dir: facts::resolve(paths, game).dir, layers }
+        let layers: Vec<_> = heronite_mods::fluffy::enabled_layers(&list).iter().map(|layer| layer.path(&dirs)).collect();
+        if layers.is_empty() {
+            return Self { game_dir: None, layers };
+        }
+        Self { game_dir: facts::game_dir(paths, game, &list.links), layers }
     }
 
     /// Whether an enabled mod brings `path`, a file in the game's folder.

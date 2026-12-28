@@ -88,6 +88,15 @@ fn is_loader_file(name: &str) -> bool {
 
 /// The copy rules of an archive unpacked at `content`.
 pub fn auto(content: &Path, profile: &Profile, game_dir: Option<&Path>, source: &ModSource) -> Vec<CopyRule> {
+    rules(content, profile, game_dir, source, None)
+}
+
+pub(crate) fn custom(content: &Path, profile: &Profile, game_dir: Option<&Path>, folder: &str) -> Vec<CopyRule> {
+    let folder = if folder == "." { "" } else { folder };
+    rules(content, profile, game_dir, &ModSource::File, Some(folder))
+}
+
+fn rules(content: &Path, profile: &Profile, game_dir: Option<&Path>, source: &ModSource, custom: Option<&str>) -> Vec<CopyRule> {
     let thunderstore = matches!(source, ModSource::Thunderstore { .. });
     let game_root: HashSet<String> = game_dir.map(|d| entries(d).into_iter().map(|(n, _)| n.to_lowercase()).collect()).unwrap_or_default();
     let ctx = Ctx { profile, game_dir, game_root, thunderstore, package_files: thunderstore || profile.kind == Kind::BepInEx };
@@ -99,7 +108,7 @@ pub fn auto(content: &Path, profile: &Profile, game_dir: Option<&Path>, source: 
     // Docs next to a lone folder do not make it two things.
     while let [(name, true)] = ctx.core(&top).as_slice() {
         let child = cur.join(name);
-        if ctx.meaningful(name) || !ctx.may_unwrap(&child) || !ctx.is_wrapper(name, &child, wrapper.is_none()) {
+        if ctx.meaningful(name) || (custom.is_none() && !ctx.may_unwrap(&child)) || !ctx.is_wrapper(name, &child, wrapper.is_none()) {
             break;
         }
         prefix = format!("{prefix}{name}/");
@@ -112,7 +121,9 @@ pub fn auto(content: &Path, profile: &Profile, game_dir: Option<&Path>, source: 
     }
 
     let place = Placer { prefix: &prefix, dir: &cur };
-    if profile.kind == Kind::Bethesda {
+    if let Some(folder) = custom {
+        top.iter().map(|(name, is_dir)| place.rule(name, *is_dir, join(folder, name))).collect()
+    } else if profile.kind == Kind::Bethesda {
         ctx.bethesda(&top, &place)
     } else if profile.kind == Kind::BepInEx || thunderstore {
         ctx.package(&top, &place, source, wrapper.as_deref())

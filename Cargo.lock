@@ -3885,6 +3885,7 @@ dependencies = [
  "heronite-data",
  "heronite-i18n",
  "heronite-installer",
+ "image",
  "libc",
  "log",
  "roxmltree 0.21.1",

@@ -51,7 +51,15 @@ fn thunderstore_package_with_dependencies_mounts_over_the_game() {
         eprintln!("no fuse-overlayfs (set HERONITE_FUSE_OVERLAYFS): mount not checked");
         return;
     }
-    let req = ApplyRequest { root: &root, tools_bin: Path::new("/nonexistent"), game_key: key, game_dir: &game_dir, home: None, known };
+    let req = ApplyRequest {
+        root: &root,
+        tools_bin: Path::new("/nonexistent"),
+        game_key: key,
+        game_dir: &game_dir,
+        home: None,
+        known,
+        loose: Default::default(),
+    };
     let applied = apply(&req, &mut |_| {}, &cancel).expect("apply").expect("mods to apply");
     if cfg!(windows) {
         assert!(applied.env.is_empty(), "Windows loads the proxy DLL by itself");

@@ -135,7 +135,8 @@ impl JobEnv {
 
     /// A mod cannot be laid out without the game's folder to match against.
     pub fn require_game_dir(&self) -> Result<(), String> {
-        match super::facts::resolve(&self.paths, &self.game).dir {
+        let list = self.shared.ensure_loaded(&self.root, &self.key, &self.game.title);
+        match super::facts::game_dir(&self.paths, &self.game, &list.links) {
             Some(_) => Ok(()),
             None => Err(super::install::no_game_folder(&self.game.title)),
         }
