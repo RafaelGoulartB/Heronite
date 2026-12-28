@@ -103,16 +103,21 @@ function Test-Signing {
     return [bool]($env:WINDOWS_SIGN_COMMAND -or $env:WINDOWS_SIGN_PFX)
 }
 
-# Inno pads VERSIONINFO strings with spaces. Check the product and version
-# against this build, then preserve the exact fields in SignPath's JSON inputs.
+# Inno pads VERSIONINFO strings with spaces. The SignPath action preserves
+# whitespace inside JSON strings, so send the same values we validate.
 function Write-InnoMetadata([string]$Path) {
     $info = (Get-Item -LiteralPath $Path).VersionInfo
-    if ($info.ProductName.TrimEnd(' ') -cne 'Heronite' -or $info.ProductVersion.TrimEnd(' ') -cne $Version) {
+    $product = $info.ProductName.TrimEnd(' ')
+    $productVersion = $info.ProductVersion.TrimEnd(' ')
+    if (-not $product.Equals('Heronite', [StringComparison]::Ordinal) -or
+        -not $productVersion.Equals($Version, [StringComparison]::Ordinal)) {
         Fail "unexpected Inno product or version in $Path"
     }
+    Write-Host ("Inno {0} metadata lengths (raw -> normalized) product {1} -> {2}, version {3} -> {4}" -f
+        (Split-Path -Leaf $Path), $info.ProductName.Length, $product.Length, $info.ProductVersion.Length, $productVersion.Length)
     if ($env:GITHUB_OUTPUT) {
-        "product=$(ConvertTo-Json -Compress $info.ProductName)" >> $env:GITHUB_OUTPUT
-        "version=$(ConvertTo-Json -Compress $info.ProductVersion)" >> $env:GITHUB_OUTPUT
+        "product=$(ConvertTo-Json -Compress $product)" >> $env:GITHUB_OUTPUT
+        "version=$(ConvertTo-Json -Compress $productVersion)" >> $env:GITHUB_OUTPUT
     }
 }
 
