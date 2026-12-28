@@ -403,16 +403,16 @@ impl CollectionView {
         }
     }
 
-    /// Writes a changed focused game once the selection rests for a moment.
+    /// Coalesce selection and layout changes without writing during render.
     pub(super) fn schedule_ui_save(&mut self, cx: &mut Context<Self>) {
-        if !self.ui_focus_dirty || self.ui_save.is_some() {
+        if !self.ui_dirty || self.ui_save.is_some() {
             return;
         }
         self.ui_save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
             this.update(cx, |this, _| {
                 this.ui_save = None;
-                if std::mem::take(&mut this.ui_focus_dirty) {
+                if std::mem::take(&mut this.ui_dirty) {
                     this.save_ui();
                 }
             })
@@ -573,7 +573,7 @@ impl CollectionView {
         if persist {
             self.table.clear_cursor();
             self.ui.focused_game = Some(key.to_string());
-            self.ui_focus_dirty = true;
+            self.ui_dirty = true;
         }
     }
 }

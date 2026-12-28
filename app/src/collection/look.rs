@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::*;
-use heronite_data::appearance::{Accent, Appearance, BackgroundSource, SLIDESHOW_SECS};
+use heronite_data::appearance::{Accent, Appearance, AutoViewState, BackgroundSource, SLIDESHOW_SECS};
 use heronite_images::{ImageRef, Variant};
 
 use super::CollectionView;
@@ -14,8 +14,7 @@ pub(super) struct LookState {
     /// Count of slideshow steps; picks the screenshot behind the Collection.
     pub slide: usize,
     slideshow: Option<Task<()>>,
-    /// The view the window's width asked for last (`AutoView::grid_for`).
-    auto_grid: Option<bool>,
+    auto_view: AutoViewState,
     /// Light or not, and the custom colours, the widgets' theme was last applied with.
     scheme: Option<(bool, Option<heronite_data::appearance::Palette>)>,
     pub theme_epoch: u64,
@@ -128,16 +127,17 @@ impl CollectionView {
 
     /// Settings → Appearance → "Open the Collection in".
     pub(super) fn apply_start_view(&mut self) {
-        self.ui.mode = theme::appearance().start_view.resolve(self.ui.mode);
+        let mode = theme::appearance().start_view.resolve(self.ui.mode);
+        self.ui_dirty |= self.ui.mode != mode;
+        self.ui.mode = mode;
         self.grid.drawer_closed = self.ui.mode == super::CollectionMode::List || !self.ui.grid_open_on_select;
     }
 
     /// Settings → Appearance → "Switch with the window's width".
     pub(super) fn sync_auto_view(&mut self, viewport_w: f32, cx: &mut Context<Self>) {
-        let wanted = theme::appearance().auto_view.grid_for(viewport_w);
-        if std::mem::replace(&mut self.look.auto_grid, wanted) != wanted {
-            if let Some(grid) = wanted {
-                self.show_mode(super::CollectionMode::from_grid(grid), cx);
+        if let Some(mode) = self.look.auto_view.update(theme::appearance().auto_view, viewport_w) {
+            if self.show_mode(mode, cx) {
+                self.ui_dirty = true;
             }
         }
     }

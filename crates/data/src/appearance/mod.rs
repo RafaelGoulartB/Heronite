@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::json_store;
 use crate::paths::AppPaths;
+use crate::ui_state::CollectionMode;
 
 pub const COLLECTION_OPACITY_RANGE: (f32, f32) = (0., 100.);
 pub const INTERFACE_OPACITY_RANGE: (f32, f32) = (50., 100.);
@@ -44,6 +45,21 @@ impl AutoView {
     /// `Some(true)` for Grid, `Some(false)` for Focus; `None` while off.
     pub fn grid_for(self, window_w: f32) -> Option<bool> {
         self.on.then_some(window_w < self.width)
+    }
+}
+
+/// A window's first width leaves the startup view intact. After that, only
+/// enabling the rule or crossing its threshold overrides a manual choice.
+#[derive(Default)]
+pub struct AutoViewState {
+    previous: Option<(AutoView, f32)>,
+}
+
+impl AutoViewState {
+    pub fn update(&mut self, setting: AutoView, window_w: f32) -> Option<CollectionMode> {
+        let (before, old_w) = self.previous.replace((setting, window_w))?;
+        let grid = setting.grid_for(window_w)?;
+        (before.grid_for(old_w) != Some(grid)).then(|| CollectionMode::from_grid(grid))
     }
 }
 
@@ -467,6 +483,39 @@ mod tests {
 
     fn paths(dir: &std::path::Path) -> AppPaths {
         AppPaths { config: dir.join("cfg"), cache: dir.join("cache") }
+    }
+
+    #[test]
+    fn opening_a_window_keeps_the_saved_collection_view_on_either_side_of_the_threshold() {
+        use crate::ui_state::UiState;
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let auto = AutoView { on: true, width: 1720. };
+        for mode in [CollectionMode::Focus, CollectionMode::Grid, CollectionMode::List] {
+            UiState { mode, ..UiState::default() }.save(&paths).unwrap();
+            for width in [1000., 1720., 1920.] {
+                let mut window = AutoViewState::default();
+                let start = StartView::Last.resolve(UiState::load(&paths).mode);
+                assert_eq!(window.update(auto, width).unwrap_or(start), mode);
+                assert_eq!(window.update(auto, width), None);
+            }
+        }
+    }
+
+    #[test]
+    fn automatic_view_changes_only_on_crossing_or_enabling() {
+        let mut window = AutoViewState::default();
+        let auto = AutoView { on: true, width: 1400. };
+        assert_eq!(window.update(auto, 1600.), None);
+        assert_eq!(window.update(auto, 1500.), None);
+        assert_eq!(window.update(auto, 1399.), Some(CollectionMode::Grid));
+        assert_eq!(window.update(auto, 1200.), None);
+        assert_eq!(window.update(auto, 1400.), Some(CollectionMode::Focus));
+        assert_eq!(window.update(AutoView { width: 1600., ..auto }, 1400.), Some(CollectionMode::Grid));
+        assert_eq!(window.update(AutoView::DEFAULT, 1400.), None);
+        assert_eq!(window.update(AutoView::DEFAULT, 1200.), None);
+        assert_eq!(window.update(auto, 1200.), Some(CollectionMode::Grid));
     }
 
     #[test]

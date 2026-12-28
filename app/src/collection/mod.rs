@@ -191,7 +191,7 @@ pub struct CollectionView {
     /// Games whose HowLongToBeat times were looked up this session.
     hltb_tried: std::collections::HashSet<String>,
     ui: UiState,
-    ui_focus_dirty: bool,
+    ui_dirty: bool,
     ext_grid: crate::services::extensions::GridProposal,
     /// The window is black for an extension's boot moment (`boot.rs`).
     boot_cover: Option<boot::BootCover>,
@@ -480,7 +480,7 @@ impl CollectionView {
             wiki: Arc::new(WikiCache::default()),
             hltb_tried: Default::default(),
             ui,
-            ui_focus_dirty: false,
+            ui_dirty: false,
             ext_grid: Default::default(),
             boot_cover: None,
             ext_overlay: None,
@@ -845,9 +845,9 @@ impl Render for CollectionView {
         if self.boot_cover_active() {
             return self.render_boot_cover(cx);
         }
-        self.schedule_ui_save(cx);
         self.ensure_hltb_for_focus(cx);
         let main = self.render_desktop(window, cx);
+        self.schedule_ui_save(cx);
         crate::ui::hui::widgets::finish_desktop_frame(cx);
         self.with_ext_overlay(main)
     }
@@ -855,7 +855,7 @@ impl Render for CollectionView {
 
 impl Drop for CollectionView {
     fn drop(&mut self) {
-        if self.ui_focus_dirty {
+        if self.ui_dirty {
             self.save_ui();
         }
     }
@@ -906,7 +906,10 @@ impl CollectionView {
         let vw = f32::from(area.width);
         let vh = f32::from(area.height);
         let scale = window.scale_factor();
-        self.sync_auto_view(vw, cx);
+        // GPUI can draw at the restore size before the window is shown maximized.
+        if self.lib.is_some() && window.is_visible() {
+            self.sync_auto_view(vw, cx);
+        }
         self.sync_desktop_view(cx);
         // A custom shell or another page can show widgets without the stock header.
         crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);

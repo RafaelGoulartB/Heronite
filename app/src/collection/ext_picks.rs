@@ -126,8 +126,7 @@ impl CollectionView {
             .then(|| Contributed::of(service.installed().iter().map(|e| (e.id.as_str(), e.manifest.as_deref())), &hui::slots::prefs()));
         if self.ext_contributed.as_ref().is_some_and(|known| prune_picks(&mut self.ui, known)) {
             // Not written from `render`: saved shortly after.
-            self.ui_focus_dirty = true;
-            self.schedule_ui_save(cx);
+            self.ui_dirty = true;
         }
     }
 
