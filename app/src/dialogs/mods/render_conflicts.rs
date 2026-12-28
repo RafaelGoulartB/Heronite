@@ -104,6 +104,10 @@ pub(super) fn conflict_list<Id, Label: IntoElement>(c: &ModConflicts<Id>, layers
         .bg(theme::white_a(0.04))
         .border_1()
         .border_color(theme::white_a(0.07));
+    if !c.pak_files.is_empty() {
+        let files = c.pak_files.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+        col = col.child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(tr!("Shared assets in {files}", files)));
+    }
     if !c.overrides.is_empty() {
         let n = c.overrides.len();
         let title = if layers { tr!("Overrides {n}", n = n) } else { trn!(n, "Wins files from {n} mod", "Wins files from {n} mods") };

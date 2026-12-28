@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use heronite_i18n::{tr, trn};
 
 use crate::bethesda_ini::{self, IniGuard};
-use crate::fluffy::paks;
+use crate::fluffy::{game_build, paks};
 use crate::games::{KnownGame, Profile};
 use crate::model::Progress;
 use crate::paths::{GameDirs, ModsRoot};
@@ -119,6 +119,7 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     let _ = (progress, cancel);
     // Before mounting: the game's own folders, not the mods'.
     let exe_dirs = crate::install::exe_dirs(req.game_dir);
+    let build = req.known.and_then(|game| game_build::snapshot(game, &dirs, req.game_dir));
 
     // Before mounting too: old games are ordered by the time of the game's own
     // plugins, and once the mods are over the folder theirs would count.
@@ -162,6 +163,9 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     };
     #[cfg(windows)]
     let (deployment, how) = deploy_files(&dirs, req.game_dir, &layers, &paks).map_err(failed)?;
+    if let Some(build) = build {
+        game_build::record(&dirs, &build);
+    }
     let enabled_mods = enabled.iter().map(|layer| &layer.entry.id).collect::<std::collections::HashSet<_>>().len();
     let mut summary = format!("Mods: {} of {} enabled, {how}{summary}", enabled_mods, list.mods.len());
 

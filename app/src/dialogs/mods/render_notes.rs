@@ -38,7 +38,29 @@ impl ModsPanel {
             Level::Untested => Some((Tone::Info, Icon::InfoOutlined)),
             Level::Unsupported => Some((Tone::Error, Icon::Warning)),
         };
-        if let Some(warning) = v.g.conflicts.as_ref().and_then(|c| c.loader_warning).filter(|_| v.g.list.active) {
+        let checks = v.g.conflicts.as_ref().filter(|_| v.g.list.active);
+        if let Some(c) = checks.filter(|c| !c.compatibility_warnings.is_empty()) {
+            let details = div()
+                .id("mods-compatibility-warnings")
+                .max_h(px(150.))
+                .overflow_y_scroll()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .text_color(theme::text_muted())
+                .children(c.compatibility_warnings.iter().map(|warning| div().mb(px(4.)).child(warning.clone())));
+            out.push(
+                tinted(Tone::Warn, Icon::Warning)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_size(px(14.)).font_weight(theme::W_500).mb(px(4.)).child(tr!("Check mod compatibility")))
+                            .child(details),
+                    )
+                    .into_any_element(),
+            );
+        }
+        if let Some(warning) = checks.and_then(|c| c.loader_warning) {
             let game = info.title.clone();
             let (title, text) = match warning {
                 Warning::MissingFramework => (
@@ -59,7 +81,7 @@ impl ModsPanel {
                 ),
             };
             out.push(tinted(Tone::Warn, Icon::Warning).child(words(Some(title.into()), text)).into_any_element());
-        } else if let Some((tone, ic)) = look {
+        } else if let Some((tone, ic)) = look.filter(|_| checks.is_none_or(|c| c.compatibility_warnings.is_empty())) {
             out.push(tinted(tone, ic).child(words(Some(support.label().into()), support.explain())).into_any_element());
         }
         if BAN_RISK.contains(&domain) {

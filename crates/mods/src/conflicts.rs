@@ -1,6 +1,10 @@
 //! Which enabled mod wins each file: the later mod of the load order does.
 
-use std::collections::{HashMap, HashSet};
+#[cfg(test)]
+mod archive_tests;
+mod archives;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::fluffy::{self, loose, paks, InstalledGroup};
 use crate::games::{self, KnownGame};
@@ -12,6 +16,8 @@ use crate::paths::GameDirs;
 pub struct ModConflicts<Id = String> {
     /// Entries this one wins files from, and how many files, most files first.
     pub overrides: Vec<(Id, usize)>,
+    /// PAKs in this row sharing internal assets with another layer.
+    pub pak_files: BTreeSet<String>,
     /// Entries that win files from this one.
     pub overridden_by: Vec<(Id, usize)>,
     /// Every file of this entry is won by a later entry.
@@ -22,6 +28,7 @@ pub struct ModConflicts<Id = String> {
 pub struct Conflicts {
     /// Reported during the same scan, for effective layers only.
     pub loader_warning: Option<loose::Warning>,
+    pub compatibility_warnings: Vec<String>,
     /// One entry per enabled mod.
     pub per_mod: HashMap<String, ModConflicts>,
     /// Conflicts between a group's active files and downloads outside the group.
@@ -104,9 +111,9 @@ pub fn compute_for(
     for (position, layer) in layers.iter().enumerate() {
         let renumber = known.is_some_and(|p| p.paks.is_some()) && paks::automatic(layer.entry);
         layout.walk(layer, &layer.path(dirs), |_, rel, is_file| {
-            // Each numbered PAK gets a unique destination at launch.
+            // Numbered filenames differ, but assets inside can still conflict.
             if renumber && is_file && paks::is_pak(rel) {
-                numbered.push(FileOwners { layers: vec![position] });
+                numbered.push((position, rel.to_string()));
                 return;
             }
             if !needs_loader && is_file && known.is_some_and(|game| loose::needs_loader(game, rel)) {
@@ -119,6 +126,28 @@ pub fn compute_for(
         });
     }
 
+    let forced = list.force_pak_mods && known.and_then(|g| g.paks).is_some_and(games::PakLayout::supports_directory);
+    let mut scan = archives::scan(&layers, dirs, game_dir, forced, numbered, &owners);
+    if let Some((game, dir)) = known.zip(game_dir) {
+        if list.active && !layers.is_empty() && fluffy::game_build::changed(game, dirs, dir) {
+            scan.warnings.insert(
+                0,
+                heronite_i18n::tr!(
+                    "Game files changed since the last modded launch. Check that your mods and loader support the current game version."
+                )
+                .into(),
+            );
+        }
+    }
+    let mut mod_paks = vec![BTreeSet::new(); mods.len()];
+    let mut group_paks = vec![BTreeSet::new(); groups.len()];
+    for (&position, names) in &scan.conflicting {
+        mod_paks[layer_archives[position] as usize].extend(names.iter().cloned());
+        for &group in memberships[position] {
+            group_paks[group].extend(names.iter().cloned());
+        }
+    }
+
     let mut over: Vec<HashMap<u32, usize>> = vec![HashMap::new(); mods.len()];
     let mut under: Vec<HashMap<u32, usize>> = vec![HashMap::new(); mods.len()];
     let mut counts = vec![0usize; mods.len()];
@@ -127,19 +156,21 @@ pub fn compute_for(
     let mut who = Vec::new();
     let mut file_groups = Vec::new();
     let mut peers = HashSet::new();
-    for file in owners.values().chain(&numbered) {
-        for (i, &lower) in file.layers.iter().enumerate() {
-            let higher = &file.layers[i + 1..];
-            layer_stats[lower].files += 1;
-            layer_stats[lower].lost += usize::from(!higher.is_empty());
+    let loose_files = owners.values().map(|file| (&file.layers, 1));
+    let packed_files = scan.files.iter().map(|(layers, &count)| (layers, count));
+    for (writers, count) in loose_files.chain(packed_files) {
+        for (i, &lower) in writers.iter().enumerate() {
+            let higher = &writers[i + 1..];
+            layer_stats[lower].files += count;
+            layer_stats[lower].lost += count * usize::from(!higher.is_empty());
             for &upper in higher {
-                *layer_stats[upper].overrides.entry(lower as u32).or_default() += 1;
-                *layer_stats[lower].overridden_by.entry(upper as u32).or_default() += 1;
+                *layer_stats[upper].overrides.entry(lower as u32).or_default() += count;
+                *layer_stats[lower].overridden_by.entry(upper as u32).or_default() += count;
             }
         }
         who.clear();
         file_groups.clear();
-        for &position in file.layers.iter().rev() {
+        for &position in writers.iter().rev() {
             let archive = layer_archives[position];
             if !who.iter().any(|&(id, _)| id == archive) {
                 who.push((archive, position));
@@ -152,33 +183,33 @@ pub fn compute_for(
         }
         for &(group, last) in &file_groups {
             let stats = &mut groups[group].1;
-            stats.files += 1;
+            stats.files += count;
             let mut lost_to_outsider = false;
             peers.clear();
             // An archive may contribute options to several collections. For
             // this collection, consider each archive's last outside writer.
-            for &position in file.layers.iter().rev().filter(|&&position| !memberships[position].contains(&group)) {
+            for &position in writers.iter().rev().filter(|&&position| !memberships[position].contains(&group)) {
                 let peer = layer_archives[position];
                 if !peers.insert(peer) {
                     continue;
                 }
                 if position < last {
-                    *stats.overrides.entry(peer).or_default() += 1;
+                    *stats.overrides.entry(peer).or_default() += count;
                 } else {
-                    *stats.overridden_by.entry(peer).or_default() += 1;
+                    *stats.overridden_by.entry(peer).or_default() += count;
                     lost_to_outsider = true;
                 }
             }
-            stats.lost += usize::from(lost_to_outsider);
+            stats.lost += count * usize::from(lost_to_outsider);
         }
         for (k, &(w, _)) in who.iter().enumerate() {
-            counts[w as usize] += 1;
+            counts[w as usize] += count;
             if k > 0 {
-                lost[w as usize] += 1;
+                lost[w as usize] += count;
             }
             for &(l, _) in &who[k + 1..] {
-                *over[w as usize].entry(l).or_default() += 1;
-                *under[l as usize].entry(w).or_default() += 1;
+                *over[w as usize].entry(l).or_default() += count;
+                *under[l as usize].entry(w).or_default() += count;
             }
         }
     }
@@ -193,6 +224,7 @@ pub fn compute_for(
         .enumerate()
         .map(|(i, id)| {
             let c = ModConflicts {
+                pak_files: std::mem::take(&mut mod_paks[i]),
                 overrides: named(&over[i]),
                 overridden_by: named(&under[i]),
                 fully_overridden: counts[i] > 0 && lost[i] == counts[i],
@@ -202,8 +234,10 @@ pub fn compute_for(
         .collect();
     let per_group = groups
         .into_iter()
-        .map(|(id, stats)| {
+        .zip(group_paks)
+        .map(|((id, stats), pak_files)| {
             let c = ModConflicts {
+                pak_files,
                 overrides: named(&stats.overrides),
                 overridden_by: named(&stats.overridden_by),
                 fully_overridden: stats.files > 0 && stats.lost == stats.files,
@@ -221,10 +255,12 @@ pub fn compute_for(
         .iter()
         .cloned()
         .zip(layer_stats)
-        .map(|(id, stats)| {
+        .enumerate()
+        .map(|(position, (id, stats))| {
             (
                 id,
                 ModConflicts {
+                    pak_files: scan.conflicting.remove(&position).unwrap_or_default(),
                     overrides: layer_peers(stats.overrides),
                     overridden_by: layer_peers(stats.overridden_by),
                     fully_overridden: stats.files > 0 && stats.lost == stats.files,
@@ -236,7 +272,7 @@ pub fn compute_for(
         (Some(game), Some(dir)) if list.active && needs_loader => loose::warning(game, dir, dirs, &layers),
         _ => None,
     };
-    Conflicts { per_mod, per_group, per_layer, loader_warning }
+    Conflicts { per_mod, per_group, per_layer, loader_warning, compatibility_warnings: scan.warnings }
 }
 
 #[cfg(test)]
@@ -246,7 +282,7 @@ mod tests {
     use crate::paths::ModsRoot;
     use std::fs;
 
-    fn setup(mods: &[(&str, bool, &[&str])]) -> (tempfile::TempDir, GameDirs, ModList) {
+    pub(super) fn setup(mods: &[(&str, bool, &[&str])]) -> (tempfile::TempDir, GameDirs, ModList) {
         let t = tempfile::tempdir().unwrap();
         let dirs = ModsRoot::at(t.path()).game("g");
         let mut list = ModList::new("g", "G");

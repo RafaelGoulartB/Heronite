@@ -96,7 +96,7 @@ impl Layout {
     }
 }
 
-fn natives(rel: &str) -> Option<&str> {
+pub(crate) fn natives(rel: &str) -> Option<&str> {
     let (root, rest) = rel.split_once('/')?;
     let pak = rest.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pak"));
     (root.eq_ignore_ascii_case("natives") && !pak).then_some(rest)
@@ -122,7 +122,7 @@ pub(crate) fn needs_loader(game: &KnownGame, rel: &str) -> bool {
 }
 
 // Same precedence as the game sees: overwrite, highest layer first, game.
-pub(super) fn visible(roots: &[&Path], name: &str) -> Option<PathBuf> {
+pub(crate) fn visible(roots: &[&Path], name: &str) -> Option<PathBuf> {
     roots.iter().rev().find_map(|root| {
         let mut dir = root.to_path_buf();
         let mut parts = name.split('/').peekable();

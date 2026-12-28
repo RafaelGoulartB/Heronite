@@ -43,7 +43,7 @@ fn pak_files(root: &Path) -> Vec<String> {
     files
 }
 
-fn directory_enabled(roots: &[&Path]) -> Result<bool, String> {
+pub(crate) fn directory_enabled(roots: &[&Path]) -> Result<bool, String> {
     if loose::visible(roots, "dinput8.dll").is_none() {
         return Ok(false);
     }
