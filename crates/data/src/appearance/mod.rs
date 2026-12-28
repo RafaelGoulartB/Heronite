@@ -324,7 +324,7 @@ impl Appearance {
     pub fn list_row_height(&self) -> f32 {
         self.list_row_height.unwrap_or(match self.density {
             Density::Compact => 32.,
-            Density::Comfortable => 42.,
+            Density::Comfortable => 46.,
         })
     }
 
@@ -560,11 +560,14 @@ mod tests {
     #[test]
     fn list_rows_follow_density_until_a_height_is_chosen() {
         let height = |value: Value| Appearance::from_value(&value).list_row_height();
-        assert_eq!(height(json!({})), 42.);
+        assert_eq!(Appearance::DEFAULT.list_row_height(), 46.);
+        assert_eq!(height(json!({})), 46.);
+        assert_eq!(height(json!({"listRowHeight": null})), 46.);
+        assert_eq!(height(json!({"listRowHeight": 42})), 42.);
         assert_eq!(height(json!({"density": "compact"})), 32.);
         assert_eq!(height(json!({"density": "compact", "listRowHeight": 51.7})), 52.);
         assert_eq!(height(json!({"density": "compact", "listRowHeight": null})), 32.);
-        assert_eq!(height(json!({"listRowHeight": "bad"})), 42.);
+        assert_eq!(height(json!({"listRowHeight": "bad"})), 46.);
         assert_eq!(height(json!({"listRowHeight": -100})), LIST_ROW_HEIGHT_RANGE.0);
         assert_eq!(height(json!({"listRowHeight": 500})), LIST_ROW_HEIGHT_RANGE.1);
     }

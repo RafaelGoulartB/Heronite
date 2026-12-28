@@ -199,7 +199,7 @@ mod tests {
         let mut columns = ListColumns::default();
         columns.0[0].width = Some(36);
         let layout = Layout::fit(columns.0, 900., 0.);
-        for height in [24., 32., 42., 64.] {
+        for height in [24., 32., 46., 64.] {
             let (w, h) = layout.cover_size(height).unwrap();
             assert!(w <= 32. && h <= height - 6.);
             assert!((w / h - 0.7).abs() < 0.001);
