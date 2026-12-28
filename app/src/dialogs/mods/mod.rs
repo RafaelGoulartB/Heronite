@@ -139,6 +139,7 @@ pub(super) struct RowMenu {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ConflictRow {
     Mod(String),
+    Package { group: String, id: String },
     Layer(heronite_mods::order::LayerId),
 }
 

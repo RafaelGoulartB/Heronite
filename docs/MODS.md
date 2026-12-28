@@ -103,6 +103,11 @@ the last surviving slot of their package. New packages follow the last run
 of their logical mod. Unrelated downloads append. Disabled slots participate
 in these decisions.
 
+Mod and package badges count distinct installed mods. Package counts cover
+only the files that package supplies in the current mod. Two downloads
+from the same competing mod count once. Sibling packages can override
+files within the mod without increasing that count.
+
 **Overwrite** is always last. Game-created files and changed copies persist
 there between launches. Click a conflict badge to list the other layers under
 **Overrides** and **Overridden by**. Expand a layer to see the files it shares
@@ -111,7 +116,8 @@ close its details.
 
 Choose **Show in Load Order…** to select that layer and the current mod's
 layers that share its files. Within Load Order, **Select conflicts** selects
-all layers sharing the listed files and keeps the file list open. Drag the
+only the current layer and the layer on the clicked row, even when other
+layers share the same files. The file list stays open. Drag the
 selection by a handle, Ctrl-click to adjust it, click another row to replace
 it, or click empty space to clear it.
 

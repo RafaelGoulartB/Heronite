@@ -53,12 +53,24 @@ pub struct Conflicts {
     /// Reported during the same scan, for effective layers only.
     pub loader_warning: Option<loose::Warning>,
     pub compatibility_warnings: Vec<String>,
-    /// Package-level details for individual downloads.
+    /// Raw archive-to-archive stats. A download may span several installed mods.
     pub per_mod: HashMap<String, ModConflicts>,
     /// Conflicts between installed mods. Standalone rows use their package ID.
     pub per_group: HashMap<String, ModConflicts>,
+    /// Installed-mod conflicts restricted to one package in a multi-package mod.
+    pub per_package: HashMap<String, HashMap<String, ModConflicts>>,
     /// One entry per applied layer, including conflicts within a download.
     pub per_layer: HashMap<LayerId, ModConflicts<LayerId>>,
+}
+
+impl Conflicts {
+    /// Single-package mods already have the exact report for that package.
+    pub fn package(&self, group: &str, package: &str) -> Option<&ModConflicts> {
+        match self.per_package.get(group) {
+            Some(packages) => packages.get(package),
+            None => self.per_group.get(group),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -76,6 +88,22 @@ struct ConflictStats {
     overridden_by: HashMap<u32, usize>,
     files: usize,
     lost: usize,
+}
+
+impl ConflictStats {
+    // Writers are sorted from highest to lowest priority, once per installed mod.
+    fn record(&mut self, writers: &[usize], rank: usize, count: usize, masked: bool) {
+        self.files += count;
+        if masked || rank > 0 {
+            self.lost += count;
+        }
+        for &higher in &writers[..rank] {
+            *self.overridden_by.entry(higher as u32).or_default() += count;
+        }
+        for &lower in &writers[rank + 1..] {
+            *self.overrides.entry(lower as u32).or_default() += count;
+        }
+    }
 }
 
 /// Compares the files of the enabled mods (paths compared ignoring case, as
@@ -108,10 +136,13 @@ pub fn compute_for(
         })
         .collect();
     let mut groups = Vec::new();
+    let mut split = Vec::new();
     let mut layer_groups = HashMap::<(&str, Option<usize>), Vec<usize>>::new();
     for group in crate::catalog::installed_mods(list) {
         let index = groups.len();
-        let id = if group.is_standalone(list) { group.members()[0].1.id.clone() } else { group.id() };
+        let members = group.members();
+        let id = if group.is_standalone(list) { members[0].1.id.clone() } else { group.id() };
+        split.push(members.len() > 1);
         groups.push((id, ConflictStats::default()));
         match group {
             InstalledGroup::Downloads(downloads) => {
@@ -226,6 +257,8 @@ pub fn compute_for(
     let mut layer_stats: Vec<_> = layers.iter().map(|_| ConflictStats::default()).collect();
     let mut who = Vec::new();
     let mut file_groups = Vec::new();
+    let mut file_packages = Vec::new();
+    let mut package_stats = HashMap::<(usize, u32), ConflictStats>::new();
     let loose_files = owners.values().map(|file| (&file.layers, 1, file.written.is_some()));
     let packed_files = scan.files.iter().map(|(layers, &count)| (layers, count, false));
     for (writers, count, masked) in loose_files.chain(packed_files) {
@@ -240,28 +273,32 @@ pub fn compute_for(
         }
         who.clear();
         file_groups.clear();
+        file_packages.clear();
         for &position in writers.iter().rev() {
             let archive = layer_archives[position];
             if !who.iter().any(|&(id, _)| id == archive) {
                 who.push((archive, position));
             }
             for &group in memberships[position] {
-                if !file_groups.contains(&group) {
+                let rank = file_groups.iter().position(|&id| id == group).unwrap_or_else(|| {
                     file_groups.push(group);
+                    file_groups.len() - 1
+                });
+                if split[group] && !file_packages.contains(&(rank, archive)) {
+                    file_packages.push((rank, archive));
                 }
             }
         }
         // Each logical mod appears once, ordered by its last writer for this
         // path. Interleaved packages must not inflate a mod's badge count.
-        for (k, &group) in file_groups.iter().enumerate() {
-            groups[group].1.files += count;
-            if masked || k > 0 {
-                groups[group].1.lost += count;
-            }
-            for &lower in &file_groups[k + 1..] {
-                *groups[group].1.overrides.entry(lower as u32).or_default() += count;
-                *groups[lower].1.overridden_by.entry(group as u32).or_default() += count;
-            }
+        for (rank, &group) in file_groups.iter().enumerate() {
+            groups[group].1.record(&file_groups, rank, count, masked);
+        }
+        // Compare the same mods on just this package's paths. Siblings can
+        // mask a whole package without counting as another installed mod.
+        for &(rank, archive) in &file_packages {
+            let stats = package_stats.entry((file_groups[rank], archive)).or_default();
+            stats.record(&file_groups, rank, count, masked || who[0].0 != archive);
         }
         for (k, &(w, _)) in who.iter().enumerate() {
             counts[w as usize] += count;
@@ -297,6 +334,28 @@ pub fn compute_for(
         .collect();
     let group_ids: Vec<_> = groups.iter().map(|g| g.0.clone()).collect();
     let group_names: Vec<_> = group_ids.iter().map(String::as_str).collect();
+    let mut per_package = HashMap::<String, HashMap<String, ModConflicts>>::new();
+    for (group, &multiple) in split.iter().enumerate() {
+        if multiple {
+            per_package.insert(group_ids[group].clone(), HashMap::new());
+        }
+    }
+    for ((group, archive), stats) in package_stats {
+        let details = ModConflicts {
+            overrides: named(&stats.overrides, &group_names),
+            overridden_by: named(&stats.overridden_by, &group_names),
+            fully_overridden: stats.lost == stats.files,
+            ..Default::default()
+        };
+        per_package.entry(group_ids[group].clone()).or_default().insert(mods[archive as usize].to_owned(), details);
+    }
+    for (&position, names) in &scan.conflicting {
+        for &group in memberships[position] {
+            if let Some(package) = per_package.get_mut(&group_ids[group]).and_then(|m| m.get_mut(&layers[position].entry.id)) {
+                package.pak_files.extend(names.iter().cloned());
+            }
+        }
+    }
     let mut per_group: HashMap<_, _> = groups
         .into_iter()
         .zip(group_paks)
@@ -358,7 +417,15 @@ pub fn compute_for(
             layer.files.push(index);
             layer.overwritten += usize::from(file.written.is_some());
             packages.insert(layers[i].entry.id.as_str());
-            touched.extend(memberships[i].iter().copied());
+            for &group in memberships[i] {
+                touched.insert(group);
+                if let Some(package) = per_package.get_mut(&group_ids[group]).and_then(|m| m.get_mut(&layers[i].entry.id)) {
+                    if package.files.last() != Some(&index) {
+                        package.files.push(index);
+                        package.overwritten += usize::from(file.written.is_some());
+                    }
+                }
+            }
         }
         for id in packages {
             let entry = per_mod.get_mut(id).unwrap();
@@ -376,7 +443,7 @@ pub fn compute_for(
             overwrite: file.written,
         });
     }
-    Conflicts { files, per_mod, per_group, per_layer, loader_warning, compatibility_warnings: scan.warnings }
+    Conflicts { files, per_mod, per_group, per_package, per_layer, loader_warning, compatibility_warnings: scan.warnings }
 }
 
 #[cfg(test)]
@@ -486,11 +553,43 @@ mod tests {
         assert_eq!(conflicts.per_group[&armor].overridden_by, [("later".to_string(), 1)]);
         assert!(conflicts.per_group[&armor].fully_overridden);
         assert!(conflicts.per_mod["addon"].overrides.iter().any(|(id, _)| id == "base"));
+        let base = conflicts.package(&costumes, "base").unwrap();
+        let addon = conflicts.package(&costumes, "addon").unwrap();
+        assert!(base.overridden_by.is_empty(), "exclude sibling packages and the other menu's helmet");
+        assert!(base.fully_overridden, "a sibling still wins both files");
+        assert_eq!(base.files.len(), 2);
+        assert_eq!(addon.overridden_by, [("later".to_string(), 1)]);
+        assert_eq!(addon.overrides, [("earlier".to_string(), 1)]);
+        assert_eq!(conflicts.package(&armor, "base"), Some(&conflicts.per_group[&armor]));
 
         list.paused_groups.insert(costumes.clone());
         let conflicts = compute(&dirs, &list);
         assert_eq!(conflicts.per_group[&costumes], ModConflicts::default());
         assert!(conflicts.per_group[&armor].fully_overridden);
+    }
+
+    #[test]
+    fn package_badges_count_external_mods_instead_of_individual_downloads() {
+        let (_t, dirs, mut list) = setup(&[
+            ("physics", true, &["coat", "hair", "other"]),
+            ("extra", true, &["helm"]),
+            ("base", true, &["coat"]),
+            ("patch", true, &["hair"]),
+            ("second", true, &["coat"]),
+            ("third", true, &["hair"]),
+        ]);
+        for (index, entry) in list.mods.iter_mut().enumerate().take(4) {
+            entry.source = crate::ModSource::Nexus { domain: "game".into(), mod_id: 1 + index as u64 / 2, file_id: index as u64 + 1 };
+        }
+        let report = compute(&dirs, &list);
+        let group = "nexus-project-game-1";
+        let physics = report.package(group, "physics").unwrap();
+        assert_eq!(report.per_mod["physics"].overridden_by.len(), 4);
+        assert_eq!(physics.overridden_by.len(), 3);
+        assert_eq!(physics.overridden_by, report.per_group[group].overridden_by);
+        assert!(!physics.fully_overridden);
+        assert!(!report.package(group, "extra").unwrap().has_conflicts());
+        assert_eq!(report.package("nexus-project-game-2", "base").unwrap().overrides, [(group.to_owned(), 1)]);
     }
 
     #[test]

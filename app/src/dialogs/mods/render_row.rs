@@ -187,8 +187,14 @@ impl ModsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = m.id.clone();
-        let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&m.id).or_else(|| c.per_mod.get(&m.id))).filter(|_| m.enabled);
-        let conflict_row = ConflictRow::Mod(id.clone());
+        let conflicts = v.g.conflicts.as_ref().filter(|_| m.enabled).and_then(|c| match collection {
+            Some(group) => c.package(group, &id),
+            None => c.per_group.get(&id).or_else(|| c.per_mod.get(&id)),
+        });
+        let conflict_row = match collection {
+            Some(group) => ConflictRow::Package { group: group.to_owned(), id: id.clone() },
+            None => ConflictRow::Mod(id.clone()),
+        };
         let foreground = self.configuring.is_none() || kind != ModRowKind::Standalone;
         let expanded = foreground && self.mod_conflicts.expanded.as_ref() == Some(&conflict_row);
         let download = matches!(kind, ModRowKind::Download | ModRowKind::ManagedDownload);

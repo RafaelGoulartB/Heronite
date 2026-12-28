@@ -127,7 +127,7 @@ fn peers(report: &Conflicts, files: &[usize], focus: &HashSet<LayerId>, labels: 
 impl ModsPanel {
     fn details_for(&self, row: &ConflictRow) -> &super::ConflictDetails {
         match row {
-            ConflictRow::Mod(_) => &self.mod_conflicts,
+            ConflictRow::Mod(_) | ConflictRow::Package { .. } => &self.mod_conflicts,
             ConflictRow::Layer(_) => &self.layer_conflicts,
         }
     }
@@ -174,9 +174,9 @@ impl ModsPanel {
     fn file_details(&self, g: &GameMods, row: &ConflictRow, files: &[usize], cx: &mut Context<Self>) -> Div {
         let mut view = div().flex().flex_col().gap(px(4.)).mx(px(15.)).mb(px(8.));
         let Some(report) = &g.conflicts else { return view };
-        let focus: HashSet<_> = match row {
+        let mut focus: HashSet<_> = match row {
             ConflictRow::Layer(id) => [id.clone()].into_iter().collect(),
-            ConflictRow::Mod(key) => heronite_mods::catalog::installed_mods(&g.list)
+            ConflictRow::Mod(key) | ConflictRow::Package { group: key, .. } => heronite_mods::catalog::installed_mods(&g.list)
                 .into_iter()
                 .find(|m| m.id() == *key)
                 .map(|m| m.layer_ids())
@@ -186,6 +186,11 @@ impl ModsPanel {
         };
         let labels = super::render_order::layer_labels(&g.list, &heronite_mods::order::installed_layers(&g.list));
         let peers = peers(report, files, &focus, &labels);
+        // Compare the mod's final writer, but only select writers from the
+        // package the user opened. A third writer may share the same file.
+        if let ConflictRow::Package { id, .. } = row {
+            focus.retain(|layer| layer.mod_id == *id);
+        }
         for group in peers.chunk_by(|a, b| a.key.direction == b.key.direction) {
             let direction = group[0].key.direction;
             let (title, color) = match direction {
@@ -213,11 +218,7 @@ impl ModsPanel {
                 let id = format!("conflict-{direction:?}-{i}");
                 let in_order = matches!(row, ConflictRow::Layer(_));
                 let label = if in_order { tr!("Select conflicts") } else { tr!("Show in Load Order…") };
-                let selection = if in_order {
-                    peer.files.iter().flat_map(|&i| report.files[i].layers.iter().cloned()).collect()
-                } else {
-                    peer.participating_layers(report, &focus)
-                };
+                let selection = peer.participating_layers(report, &focus);
                 let button = button_sm(format!("{id}-order"), ButtonKind::Glass, label)
                     .flex_none()
                     .max_w(relative(0.52))
@@ -364,6 +365,17 @@ mod tests {
         assert_eq!(rows[2].key.direction, Direction::Overwrite);
         assert_eq!(rows[2].files, [2]);
         assert_eq!(rows[2].participating_layers(&report, &focus), focus);
+    }
+
+    #[test]
+    fn selecting_one_conflict_excludes_other_writers_of_the_same_file() {
+        let report = Conflicts { files: vec![file("coat", &["base", "target", "patch"])], ..Default::default() };
+        let focus = HashSet::from([layer("base")]);
+        let rows = peers(&report, &[0], &focus, &labels());
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row.participating_layers(&report, &focus), HashSet::from([layer("base"), layer(&row.name)]));
+        }
     }
 
     #[test]
