@@ -1,6 +1,6 @@
 # UI conventions (`app/`)
 
-The main Collection screen (sidebar list, header bar, stage art, Focus panel, and Grid cards) keeps Heronite's classic desktop library look (originally modelled on Heroic's `LocalLibrary`). Everything floating over or replacing it (menus, dropdowns, context menus, dialogs, drawers, pages, and Settings) follows the **Glass design system** below.
+The main Collection screen (sidebar list, header bar, stage art, Focus panel, Grid cards and List table) keeps Heronite's classic desktop library look (originally modelled on Heroic's `LocalLibrary`). Everything floating over or replacing it (menus, dropdowns, context menus, dialogs, drawers, pages, and Settings) follows the **Glass design system** below.
 
 ## Stack
 
@@ -11,7 +11,7 @@ The main Collection screen (sidebar list, header bar, stage art, Focus panel, an
 
 - `app/src/theme/`: all visual tokens (`color`, `font`, `layout`, `glass`, `scheme`, `component`, `pack`). Never hard-code a new colour twice; add a token here.
 - `app/src/ui/`: shared primitives (`heading` for heads, group labels and empty states, `controls`, `fields`, `dialog` (`dialog`, `dialog_scrolled`, `drawer`), `dropdown` (`dropdown`, `menu_panel`, `menu_item`, `menu_separator`), `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui` for extension UI rendering).
-- `app/src/collection/`: main Collection screen (`CollectionView`), View/filter menu, Focus/Grid views, context menu, command palette.
+- `app/src/collection/`: main Collection screen (`CollectionView`), View/filter menu, Focus/Grid/List views, context menu, command palette.
 - `app/src/dialogs/`: one dialog or drawer per file/directory (`Entity<V>` implementing `Render + EventEmitter<DialogEvent>`, built with `DialogCtx` and opened via `CollectionView::open_dialog`). Emit `DialogEvent::Changed` after data writes, `DialogEvent::Close` to dismiss.
 - `app/src/pages/`: `☰` pages emitting `PageEvent`. Settings lives in one place (`pages/settings/`, `Ctrl ,`); Emulators and ROM folders live on the dedicated `☰ Emulators` page.
 - `app/src/console/`, `app/src/overlay/`, `app/src/quick_launch/`: controller-first console mode, in-game overlay, and standalone quick launcher.
@@ -33,7 +33,7 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 - Respect the user's Motion preference through `theme::animations()` and `theme::fades()` (`HERONITE_NO_ANIMATIONS` forces animations off).
 
 ### The shape of every screen
-Pages, dialogs, drawers and popovers say the same things in the same places. Start from the helpers below: a new screen that draws its own title, tabs, error or empty list is a bug. The items of the Focus list and the Grid, the overlay and Console mode have looks of their own.
+Pages, dialogs, drawers and popovers say the same things in the same places. Start from the helpers below: a new screen that draws its own title, tabs, error or empty list is a bug. The rows in List and the items of the Focus list and the Grid, the overlay and Console mode have looks of their own.
 
 | Part | How it looks | Helper |
 | --- | --- | --- |
@@ -57,7 +57,9 @@ Pages, dialogs, drawers and popovers say the same things in the same places. Sta
 ### Surfaces, menus, dialogs, and pages
 - **Surfaces (`ui::glass`):** `glass_panel(radius)` (popovers 20, drawers 24, sheets/modals 26) and `glass_menu_surface(radius)` (menus/dropdowns 14). Children are not automatically clipped to rounded corners: give edge-to-edge children matching radii.
 - **Menus that hold controls (the filters in `collection/view_menu/`, View options)** read like the ☰ menu: names in `text_primary`, a muted icon before them in the filters, thin `menu_separator`s between groups and no headings in capitals. The control is beside its name (`menu_line`, `option_row`) and goes under it only when there is no room; no line is left with a single switch and nothing else. The controls themselves are the ones of the rest of the app: Glass pills, and `seg_track` + `seg_item` with the lifted grey for the choice in use. Leave about 10px between lines, and make the menu as wide as its controls need, not more.
-- **View options (`collection/view_options/`):** the menu of the Focus / Grid switch, one file per tab. What it changes shows on the Collection behind at once, so every row goes through `look_row`: while a slider or a section is held, the other rows and the menu's surface fade out. A new choice also goes in `state.rs` (`LookState`), which "Hold to compare", the resets and their Undo read.
+- **Collection views** share a segmented switch with Focus, Grid and List. Click a segment to switch views or the active segment to open its options. The chevron follows the active segment. `Ctrl L` focuses the switch. Use the arrow keys and Enter to choose a view. In List, Tab moves from the switch to the column picker.
+- **List** keeps its table independent of the rows in the Focus sidebar. The table header and virtual rows use one layout in `collection/table/`. Row height follows Density until the user sets it in Appearance or List options. Use the same height for rendered rows and scroll estimates. The picker (`dialogs/list_columns.rs`) edits an ordered draft, including custom fields by permanent ID. Apply saves it. Column order and widths belong to the user, while a saved View includes the sort and filters.
+- **View options (`collection/view_options/`):** the menu under the active view in the header, one file per tab. What it changes shows on the Collection behind at once, so every row goes through `look_row`: while a slider or a section is held, the other rows and the menu's surface fade out. A new choice also goes in `state.rs` (`LookState`), which "Hold to compare", the resets and their Undo read.
 - **Menus (`ui::dropdown`):** `menu_panel(min_w)`, `menu_item(id, active)`, `menu_separator()`, `dropdown(..)`. A list opened from inside a menu, a dialog or a page has a `press_catcher` under it: a click anywhere else closes that list and nothing more (the fields of `ui::fields` have it). Context menu rows must use `collection/context_menu.rs::item` and fit into the grouped action layout (`menu_place`).
 - **Dialogs (`ui::dialog`):** `dialog(DialogProps::new(id, icon, title, width), body, footer, on_close)`, with `.lead(text)`, `.bar(tabs)` and `.height(h)` for a dialog that keeps its size while its content changes. The head, the lines, the scroll of the body and its bar come with it, and it never gets wider than the window; `dialog_scrolled` is for a dialog that needs the scroll handle itself. Size a list inside one from `CHROME_H` (+ `LEAD_H`), not from a number of your own.
 - **Drawers (`ui::dialog`):** `drawer(DrawerProps, header, body, footer, on_close)` for right-hand sheets (e.g. Mods); `drawer_with_menu` adds a menu column beside the body, drawn like the lists of the pages (Game settings). The mark of `drawer_header` is the game's cover, or `drawer_icon`. A drawer is for what is edited while the Collection stays in view; anything else is a dialog.
@@ -72,7 +74,7 @@ Pages, dialogs, drawers and popovers say the same things in the same places. Sta
   - Switches: `toggle`, `toggle_row`, `toggle_row_info`, `inline_switch` (a small one with its name, in a line), `mini_checkbox`. No square checkboxes: what is picked among many has the round `tick`.
   - Buttons: `button(id, kind, label)` / `button_sm` / `action_button`: pill-shaped, sentence case (`Glass`, `Primary`, `Ghost`, `Danger`; no outlined buttons).
   - Tabs: `tabs(id, items, active, on_select)` or `icon_tabs` (with icons, for the views of a dialog or a page): segmented pills (no underlined tabs). In a menu, `seg_track` + `seg_item` make the same control in its smaller size.
-  - Header tabs (`collection/nav_tabs.rs`, a theme's `[interface] tabs` or an extension's `[[contributes.nav_tabs]]`): a strip after ☰ drawn like the Focus / Grid switch, the Collection's tab first and the page on screen marked; the tabs that do not fit are left out from the end. Every other page's top bar shows the same strip and no title: a page names itself in its own sheet (only an extension's page without a tab keeps its title there).
+  - Header tabs (`collection/nav_tabs.rs`, a theme's `[interface] tabs` or an extension's `[[contributes.nav_tabs]]`): a strip of tabs after ☰, the Collection's tab first and the page on screen marked; the tabs that do not fit are left out from the end. Every other page's top bar shows the same strip and no title: a page names itself in its own sheet (only an extension's page without a tab keeps its title there).
   - Structure: `card` / `card_box` + `row(label, desc, control)` + `with_sub_rows(parent, rows)`, `caption`, `help_text`, `kbd`, `close_button`, `nav_pill` (the rows of a list of pages, with the accent bar on the open one).
   - Corners: cards, fields and rows take `r_card()`, `r_input()` and `r_item()`, which follow the desktop theme, never the constants.
   - Avoid flat grey modals and hard-coded colours outside `app/src/theme/`.

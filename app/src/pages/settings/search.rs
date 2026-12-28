@@ -104,6 +104,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Open the Collection in",
             "Open with the last game selected",
             "Switch with the window's width",
+            "List row height",
             "Panel widths",
             "Game sections",
             "Store media",

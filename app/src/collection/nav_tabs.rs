@@ -38,7 +38,7 @@ use crate::ui::hidden_parts::Hidden;
 use crate::ui::hui::{self, contribution_slot, Contribution, ExtWhenGame};
 use crate::ui::icon;
 
-// The Focus / Grid switch's track and segments (`view_mode.rs`).
+// The track and segments of the page tabs.
 const TRACK_PAD: f32 = 3.;
 const SEG_GAP: f32 = 2.;
 const SEG_H: f32 = 26.;
@@ -395,9 +395,11 @@ fn tab_width(tab: &Tab, icons: bool, window: &Window) -> f32 {
 pub(super) struct Room {
     /// The Collection's header.
     header: Rc<Cell<f32>>,
-    /// What follows the header's middle lane: pills, actions, the Focus /
-    /// Grid switch, the window's controls.
+    /// What follows the header's middle lane: pills, actions, the view
+    /// switch and the window's controls.
     right: Rc<Cell<f32>>,
+    /// The switch itself, so changing its width does not change its budget.
+    switch: Rc<Cell<f32>>,
     /// A page's top bar.
     bar: Rc<Cell<f32>>,
     /// The window's controls in a page's top bar.
@@ -607,6 +609,19 @@ impl CollectionView {
     /// Measures the Collection's header (an absolute child of it).
     pub(super) fn header_watch(&self, cx: &mut Context<Self>) -> impl IntoElement {
         watch(self.nav_tab_room.header.clone(), cx.entity_id())
+    }
+
+    /// Keep the menu, the search field and the filter usable even with
+    /// long translated view names and all three window controls.
+    pub(super) fn mode_switch_room(&self, window: &Window) -> f32 {
+        let other = self.nav_tab_room.right.get() - self.nav_tab_room.switch.get();
+        let left = 2. * (f32::from(theme::TOOL_BTN) + 6.) + 164.;
+        // Header padding and the gaps around the middle lane.
+        f32::from(crate::ui::content_size(window).width) - 24. - (10. - 4.) - 10. - left - other
+    }
+
+    pub(super) fn mode_switch_watch(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        watch(self.nav_tab_room.switch.clone(), cx.entity_id())
     }
 
     /// Holds what follows the header's middle lane, measured.

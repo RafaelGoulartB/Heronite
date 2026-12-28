@@ -1,10 +1,19 @@
 use heronite_i18n::tr;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::json_store;
 use crate::paths::DataPaths;
 use crate::text::remove_special_characters;
+
+/// Each HowLongToBeat estimate can be present independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HltbTime {
+    MainStory,
+    MainExtra,
+    Completionist,
+}
 
 /// `HeroicHowLongToBeatEntry`, hours.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -152,11 +161,20 @@ impl WikiCache {
         self.lookup(title, store_title)?.hltb.filter(HltbEntry::is_displayable)
     }
 
-    /// HowLongToBeat's main story hours, when above 0: what smart groups
-    /// read for every game, without parsing the rest of the entry.
-    pub fn main_story(&self, title: &str, store_title: &str) -> Option<f64> {
-        let hours = self.entry(title, store_title)?.get("howlongtobeat")?.get("mainStory")?.as_f64()?;
+    /// Read a single estimate for a table column or smart group without
+    /// deserializing the entire wiki entry for every game in a sort.
+    pub fn hours(&self, title: &str, store_title: &str, time: HltbTime) -> Option<f64> {
+        let key = match time {
+            HltbTime::MainStory => "mainStory",
+            HltbTime::MainExtra => "mainExtra",
+            HltbTime::Completionist => "completionist",
+        };
+        let hours = self.entry(title, store_title)?.get("howlongtobeat")?.get(key)?.as_f64()?;
         (hours > 0.).then_some(hours)
+    }
+
+    pub fn main_story(&self, title: &str, store_title: &str) -> Option<f64> {
+        self.hours(title, store_title, HltbTime::MainStory)
     }
 
     pub fn len(&self) -> usize {

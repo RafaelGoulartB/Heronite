@@ -3,7 +3,7 @@
 use crate::ui::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::appearance::{INTERFACE_BLUR_RANGE, INTERFACE_BLUR_STEP, INTERFACE_OPACITY_RANGE};
+use heronite_data::appearance::{INTERFACE_BLUR_RANGE, INTERFACE_BLUR_STEP, INTERFACE_OPACITY_RANGE, LIST_ROW_HEIGHT_RANGE};
 use heronite_data::ui_state::GRID_COVER_W;
 
 use super::Held;
@@ -14,6 +14,7 @@ use crate::theme;
 pub(super) enum LookField {
     /// The grid's cover width (`ui-state.json`).
     GridCover,
+    ListRowHeight,
     /// The Collection art's opacity (`appearance.json`).
     Opacity,
     /// The rest of the background is `local_library/settings.json`.
@@ -31,6 +32,7 @@ impl LookField {
     fn range(self) -> (f32, f32, f32) {
         match self {
             Self::GridCover => (GRID_COVER_W.0, GRID_COVER_W.1, 2.),
+            Self::ListRowHeight => (LIST_ROW_HEIGHT_RANGE.0, LIST_ROW_HEIGHT_RANGE.1, 1.),
             Self::Opacity => (0., 100., 1.),
             Self::Dimming => (0., 90., 1.),
             Self::Blur => (0., 40., 1.),
@@ -42,7 +44,7 @@ impl LookField {
 
     fn unit(self) -> &'static str {
         match self {
-            Self::GridCover | Self::Blur | Self::PanelBlur => " px",
+            Self::GridCover | Self::ListRowHeight | Self::Blur | Self::PanelBlur => " px",
             _ => "%",
         }
     }
@@ -65,6 +67,11 @@ pub(super) struct LookSlider {
 }
 
 impl CollectionView {
+    /// Keep the live preview independent of earlier writes coming back from the file watcher.
+    pub(in crate::collection) fn list_row_height(&self) -> f32 {
+        self.view_look.list_height_drag.unwrap_or_else(|| theme::appearance().list_row_height())
+    }
+
     /// A slider that changes how the background is drawn is being dragged.
     pub(in crate::collection) fn stage_look_in_hand(&self) -> bool {
         matches!(self.view_look.held, Some(Held::Slider(f)) if f.redraws_stage())
@@ -99,6 +106,7 @@ impl CollectionView {
         let a = theme::appearance();
         match field {
             LookField::GridCover => self.ui.grid_cover_w,
+            LookField::ListRowHeight => self.list_row_height(),
             LookField::Opacity => a.collection_opacity,
             LookField::Dimming => self.scrim.dim * 100.,
             LookField::Blur => self.blur_px,
@@ -138,6 +146,12 @@ impl CollectionView {
         self.view_look.held = (!release && field.seen_behind()).then_some(Held::Slider(field));
         match field {
             LookField::GridCover => self.ui.grid_cover_w = v,
+            LookField::ListRowHeight => {
+                self.view_look.list_height_drag = (!release).then_some(v);
+                if release {
+                    self.set_look(|a| a.list_row_height = Some(v), cx);
+                }
+            }
             LookField::Dimming => {
                 self.scrim.dim = v / 100.;
                 self.rolloff = heronite_images::backdrop_rolloff(self.scrim.dim);
@@ -157,7 +171,7 @@ impl CollectionView {
             match field {
                 LookField::GridCover => self.save_ui(),
                 LookField::Dimming | LookField::Scrim | LookField::Blur | LookField::Saturation => self.save_background(cx),
-                LookField::Opacity | LookField::PanelOpacity | LookField::PanelBlur => {}
+                LookField::ListRowHeight | LookField::Opacity | LookField::PanelOpacity | LookField::PanelBlur => {}
             }
         }
         cx.notify();

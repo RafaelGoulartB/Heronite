@@ -231,7 +231,20 @@ choice! {
         Last = "last",
         Focus = "focus",
         Grid = "grid",
+        List = "list",
     } default Last
+}
+
+impl StartView {
+    pub fn resolve(self, last: crate::ui_state::CollectionMode) -> crate::ui_state::CollectionMode {
+        use crate::ui_state::CollectionMode;
+        match self {
+            Self::Last => last,
+            Self::Focus => CollectionMode::Focus,
+            Self::Grid => CollectionMode::Grid,
+            Self::List => CollectionMode::List,
+        }
+    }
 }
 
 choice! {

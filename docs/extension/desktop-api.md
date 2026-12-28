@@ -103,8 +103,10 @@ drawer. Put the theme's own words in [translation tables](theme-translations.md)
 - `library.count` counts library entries, `library.visible` counts cards
   in expanded groups and `library.selected` counts selected items.
   `view.filtered`, `view.searching`, `view.drawer` and `view.expanded` are flags.
-  In theme expressions the existing `view.mode` uses `grid` and `list`.
-  Extension view presets use `grid` and `focus`.
+  Theme expressions keep the existing layout names. `view.mode` is `grid`
+  for the full-width Grid and List layouts and `list` for the Focus sidebar.
+  Check `view.table` to identify the full-width List specifically.
+  In extension presets, `mode` selects `grid`, `focus` or `list`.
 - On a game, `game.score` is a number out of 100. Values such as
   `game.playtime` and `game.lastPlayed` are already display strings.
   `game.status` is the id, `game.statusLabel` the name. Cards have their own
@@ -193,10 +195,15 @@ export async function onCommand({ command }, ctx) {
 
 | Operation or event | Data |
 | --- | --- |
-| `app.view` | Returns `mode`, `list`, `sort`, `descending`, `group`, `install`, `favourites`, `updates` and `offline`. A custom extension sort yields `null`. |
+| `app.view` | Returns `mode`, `list`, `sort`, `descending`, `group`, `install`, `favourites`, `updates` and `offline`. An extension or table column order outside the built-in sort choices yields `null`. |
 | `app.setView` | Supply one or more of those fields, or write `search` (up to 256 characters, empty to clear). Omitted fields keep their values. Unknown fields, nulls and invalid choices reject the entire patch. Applying a preset returns to the library. |
 | `app.runAction` | Supply an `id` from `desktopActions`. Opens the native control directly. Game-specific actions use the existing explicit game operations with their own permission checks. |
 | `view.changed` | Subscribe to `event:view.changed` in `[activation].on` or use `ctx.on`. The payload matches `app.view`. The first desktop frame publishes a value. If extensions are still loading, the latest view is delivered after registration. Rapid changes can coalesce. Reading it requires the desktop permission. |
+
+Use `{ mode: "list" }` or the `view.list` action to open the full table.
+The user controls its columns. For the compact rows next to a game in
+Focus, use `{ mode: "focus", list: "rows" }` or `view.rows`.
+The `list` property only changes the Focus sidebar.
 
 Both write calls return `true` on success. A button inside your own open
 HUI dialog, sheet or wizard can call either operation to hand off to the

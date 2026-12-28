@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::json_store;
 use crate::paths::AppPaths;
+use crate::ui_state::CollectionMode;
 
 pub const COLLECTION_OPACITY_RANGE: (f32, f32) = (0., 100.);
 pub const INTERFACE_OPACITY_RANGE: (f32, f32) = (50., 100.);
@@ -25,6 +26,8 @@ pub const INTERFACE_BLUR_STEP: f32 = 5.;
 /// Window widths [`AutoView`] can switch at, logical px.
 pub const AUTO_VIEW_WIDTH_RANGE: (f32, f32) = (800., 2560.);
 pub const AUTO_VIEW_WIDTH_STEP: f32 = 20.;
+/// Height of one game in the Collection table, in logical pixels.
+pub const LIST_ROW_HEIGHT_RANGE: (f32, f32) = (24., 64.);
 /// The interface scale picked by hand, %: 50 lets a 4K screen at 300% show
 /// what a 1080p one does at 150%, 300 makes a 1080p TV read from the couch.
 pub const INTERFACE_SCALE_RANGE: (f32, f32) = (50., 300.);
@@ -44,6 +47,24 @@ impl AutoView {
     /// `Some(true)` for Grid, `Some(false)` for Focus; `None` while off.
     pub fn grid_for(self, window_w: f32) -> Option<bool> {
         self.on.then_some(window_w < self.width)
+    }
+}
+
+/// A window's first width leaves the startup view intact. After that, only
+/// enabling the rule or crossing its threshold overrides a manual choice.
+#[derive(Default)]
+pub struct AutoViewState {
+    previous: Option<(AutoView, f32)>,
+}
+
+impl AutoViewState {
+    pub fn update(&mut self, setting: AutoView, window_w: f32, placing: bool) -> Option<CollectionMode> {
+        let (before, old_w) = self.previous.replace((setting, window_w))?;
+        let grid = setting.grid_for(window_w)?;
+        // While the compositor places the window, ignore changes to its width
+        // but still honor explicit changes to the rule at the current width.
+        let baseline = if placing { window_w } else { old_w };
+        (before.grid_for(baseline) != Some(grid)).then(|| CollectionMode::from_grid(grid))
     }
 }
 
@@ -192,6 +213,8 @@ pub struct Appearance {
     pub interface_scale: Option<f32>,
     pub font: FontChoice,
     pub density: Density,
+    /// The List view follows the interface density until a height is chosen.
+    pub list_row_height: Option<f32>,
     pub cover_corners: Corners,
     pub cover_fit: CoverFit,
     pub cover_label: CoverLabel,
@@ -248,6 +271,7 @@ impl Appearance {
         interface_scale: None,
         font: FontChoice::DEFAULT,
         density: Density::DEFAULT,
+        list_row_height: None,
         cover_corners: Corners::DEFAULT,
         cover_fit: CoverFit::DEFAULT,
         cover_label: CoverLabel::DEFAULT,
@@ -300,6 +324,13 @@ fn clamp((lo, hi): (f32, f32), v: f32) -> f32 {
 }
 
 impl Appearance {
+    pub fn list_row_height(&self) -> f32 {
+        self.list_row_height.unwrap_or(match self.density {
+            Density::Compact => 32.,
+            Density::Comfortable => 46.,
+        })
+    }
+
     /// "Cover fit" → "Whole cover": covers are never cropped, so the
     /// screens that say a cover is cropped say where it comes from instead.
     pub fn whole_covers(&self) -> bool {
@@ -313,6 +344,7 @@ impl Appearance {
         self.interface_blur = clamp(INTERFACE_BLUR_RANGE, (self.interface_blur / INTERFACE_BLUR_STEP).round() * INTERFACE_BLUR_STEP);
         self.auto_view.width = clamp(AUTO_VIEW_WIDTH_RANGE, (self.auto_view.width / AUTO_VIEW_WIDTH_STEP).round() * AUTO_VIEW_WIDTH_STEP);
         self.interface_scale = self.interface_scale.filter(|v| v.is_finite()).map(interface_scale_step);
+        self.list_row_height = self.list_row_height.filter(|v| v.is_finite()).map(|v| clamp(LIST_ROW_HEIGHT_RANGE, v.round()));
         self
     }
 
@@ -361,6 +393,7 @@ impl Appearance {
             interface_scale: value.get("interfaceScale").and_then(Value::as_f64).map(|v| v as f32),
             font: name("font").and_then(FontChoice::parse).unwrap_or_default(),
             density: name("density").and_then(Density::parse).unwrap_or_default(),
+            list_row_height: value.get("listRowHeight").and_then(Value::as_f64).map(|v| v as f32),
             cover_corners: name("coverCorners").and_then(Corners::parse).unwrap_or_default(),
             cover_fit: name("coverFit").and_then(CoverFit::parse).unwrap_or_default(),
             cover_label: name("coverLabel").and_then(CoverLabel::parse).unwrap_or_default(),
@@ -408,6 +441,7 @@ impl Appearance {
             "interfaceScale": self.interface_scale,
             "font": self.font.as_str(),
             "density": self.density.as_str(),
+            "listRowHeight": self.list_row_height,
             "coverCorners": self.cover_corners.as_str(),
             "coverFit": self.cover_fit.as_str(),
             "coverLabel": self.cover_label.as_str(),
@@ -470,6 +504,56 @@ mod tests {
     }
 
     #[test]
+    fn opening_a_window_keeps_the_saved_collection_view_on_either_side_of_the_threshold() {
+        use crate::ui_state::UiState;
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let auto = AutoView { on: true, width: 1720. };
+        for mode in [CollectionMode::Focus, CollectionMode::Grid, CollectionMode::List] {
+            UiState { mode, ..UiState::default() }.save(&paths).unwrap();
+            for width in [1000., 1720., 1920.] {
+                let mut window = AutoViewState::default();
+                let start = StartView::Last.resolve(UiState::load(&paths).mode);
+                assert_eq!(window.update(auto, width, false).unwrap_or(start), mode);
+                assert_eq!(window.update(auto, width, false), None);
+            }
+        }
+    }
+
+    #[test]
+    fn automatic_view_changes_only_on_crossing_or_enabling() {
+        let mut window = AutoViewState::default();
+        let auto = AutoView { on: true, width: 1400. };
+        assert_eq!(window.update(auto, 1600., false), None);
+        assert_eq!(window.update(auto, 1500., false), None);
+        assert_eq!(window.update(auto, 1399., false), Some(CollectionMode::Grid));
+        assert_eq!(window.update(auto, 1200., false), None);
+        assert_eq!(window.update(auto, 1400., false), Some(CollectionMode::Focus));
+        assert_eq!(window.update(AutoView { width: 1600., ..auto }, 1400., false), Some(CollectionMode::Grid));
+        assert_eq!(window.update(AutoView::DEFAULT, 1400., false), None);
+        assert_eq!(window.update(AutoView::DEFAULT, 1200., false), None);
+        assert_eq!(window.update(auto, 1200., false), Some(CollectionMode::Grid));
+    }
+
+    #[test]
+    fn window_placement_ignores_resizes_but_not_changes_to_the_rule() {
+        let mut window = AutoViewState::default();
+        let auto = AutoView { on: true, width: 1400. };
+        assert_eq!(window.update(auto, 960., false), None);
+        assert_eq!(window.update(auto, 1920., true), None);
+        assert_eq!(window.update(auto, 1920., false), None);
+        assert_eq!(window.update(auto, 960., false), Some(CollectionMode::Grid));
+
+        // The saved bounds may already fill the screen, leaving no resize
+        // event to signal the end of maximization.
+        let mut window = AutoViewState::default();
+        assert_eq!(window.update(AutoView::DEFAULT, 1920., true), None);
+        assert_eq!(window.update(auto, 1920., true), Some(CollectionMode::Focus));
+        assert_eq!(window.update(AutoView { width: 2000., ..auto }, 1920., true), Some(CollectionMode::Grid));
+    }
+
+    #[test]
     fn missing_or_corrupt_file_gives_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let p = paths(dir.path());
@@ -491,6 +575,21 @@ mod tests {
         assert_eq!(a.interface_mode, InterfaceMode::Solid);
         let a = Appearance::from_value(&json!({"collectionOpacity": -5, "interfaceOpacity": 400, "interfaceBlur": 999}));
         assert_eq!((a.collection_opacity, a.interface_opacity, a.interface_blur), (0., 100., 60.));
+    }
+
+    #[test]
+    fn list_rows_follow_density_until_a_height_is_chosen() {
+        let height = |value: Value| Appearance::from_value(&value).list_row_height();
+        assert_eq!(Appearance::DEFAULT.list_row_height(), 46.);
+        assert_eq!(height(json!({})), 46.);
+        assert_eq!(height(json!({"listRowHeight": null})), 46.);
+        assert_eq!(height(json!({"listRowHeight": 42})), 42.);
+        assert_eq!(height(json!({"density": "compact"})), 32.);
+        assert_eq!(height(json!({"density": "compact", "listRowHeight": 51.7})), 52.);
+        assert_eq!(height(json!({"density": "compact", "listRowHeight": null})), 32.);
+        assert_eq!(height(json!({"listRowHeight": "bad"})), 46.);
+        assert_eq!(height(json!({"listRowHeight": -100})), LIST_ROW_HEIGHT_RANGE.0);
+        assert_eq!(height(json!({"listRowHeight": 500})), LIST_ROW_HEIGHT_RANGE.1);
     }
 
     #[test]
@@ -517,6 +616,7 @@ mod tests {
             interface_scale: Some(120.),
             font: FontChoice::System,
             density: Density::Compact,
+            list_row_height: Some(47.),
             cover_corners: Corners::Round,
             cover_fit: CoverFit::Whole,
             cover_label: CoverLabel::LastPlayed,

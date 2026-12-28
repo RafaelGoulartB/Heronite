@@ -6,7 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{
     Appearance, InterfaceMode, SolidTint, AUTO_VIEW_WIDTH_RANGE, AUTO_VIEW_WIDTH_STEP, INTERFACE_BLUR_RANGE, INTERFACE_BLUR_STEP,
-    INTERFACE_OPACITY_RANGE, INTERFACE_SCALE_RANGE, INTERFACE_SCALE_STEP,
+    INTERFACE_OPACITY_RANGE, INTERFACE_SCALE_RANGE, INTERFACE_SCALE_STEP, LIST_ROW_HEIGHT_RANGE,
 };
 use heronite_data::settings::{self, CoverAspect, EffectiveSettings, PartialBackground};
 use heronite_i18n::{n_, tr};
@@ -43,6 +43,7 @@ enum Field {
     PanelOpacity,
     PanelBlur,
     AutoViewWidth,
+    ListRowHeight,
     InterfaceScale,
 }
 
@@ -77,6 +78,7 @@ pub struct State {
     accent_picker: Entity<crate::ui::colour_picker::ColourPicker>,
     accent_picker_open: bool,
     scale_drag: Option<f32>,
+    list_height_drag: Option<f32>,
 }
 
 const ASPECTS: [(CoverAspect, &str); 6] = [
@@ -108,6 +110,7 @@ impl State {
             (Field::PanelOpacity, INTERFACE_OPACITY_RANGE.0, INTERFACE_OPACITY_RANGE.1, 1., ui.interface_opacity as f64),
             (Field::PanelBlur, INTERFACE_BLUR_RANGE.0, INTERFACE_BLUR_RANGE.1, INTERFACE_BLUR_STEP, ui.interface_blur as f64),
             (Field::AutoViewWidth, AUTO_VIEW_WIDTH_RANGE.0, AUTO_VIEW_WIDTH_RANGE.1, AUTO_VIEW_WIDTH_STEP, ui.auto_view.width as f64),
+            (Field::ListRowHeight, LIST_ROW_HEIGHT_RANGE.0, LIST_ROW_HEIGHT_RANGE.1, 1., ui.list_row_height() as f64),
             (
                 Field::InterfaceScale,
                 INTERFACE_SCALE_RANGE.0,
@@ -138,15 +141,26 @@ impl State {
                     Field::PanelOpacity => a.ui.interface_opacity = v,
                     Field::PanelBlur => a.ui.interface_blur = v,
                     Field::AutoViewWidth => a.ui.auto_view.width = v,
+                    Field::ListRowHeight => {
+                        // Keep the preview even if an earlier reset reaches disk mid-drag.
+                        a.list_height_drag = (!release).then_some(v);
+                        if !release {
+                            cx.notify();
+                            return;
+                        }
+                        a.ui.list_row_height = Some(v);
+                    }
                     Field::InterfaceScale => {}
                 }
                 if matches!(field, Field::Blur | Field::Saturation | Field::Dimming) {
                     schedule_preview(d, cx);
                 }
-                if matches!(field, Field::CollectionOpacity | Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth) {
+                if matches!(
+                    field,
+                    Field::CollectionOpacity | Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth | Field::ListRowHeight
+                ) {
                     apply_interface(d, release, cx);
-                    // The Collection behind switches its view live as the width moves past the window.
-                    if field == Field::AutoViewWidth {
+                    if matches!(field, Field::AutoViewWidth | Field::ListRowHeight) {
                         cx.emit(crate::pages::PageEvent::AppearanceChanged);
                     }
                 } else if release {
@@ -190,6 +204,7 @@ impl State {
             accent_picker: look::new_accent_picker(window, cx),
             accent_picker_open: false,
             scale_drag: None,
+            list_height_drag: None,
         };
         this.preview_task = None;
         follow_file(ctx, window, cx);
@@ -202,14 +217,7 @@ fn follow_file(ctx: &PageCtx, window: &mut Window, cx: &mut Context<SettingsPage
     cx.spawn_in(window, async move |this, cx| {
         use futures::StreamExt;
         while let Some(a) = changes.next().await {
-            let open = this.update_in(cx, |d, window, cx| {
-                if d.appearance.ui != a {
-                    d.appearance.ui = a;
-                    custom::sync_controls(d, window, cx);
-                    set_sliders(&d.appearance, &[(Field::InterfaceScale, ui_scale::percent_of(&a))], window, cx);
-                    cx.notify();
-                }
-            });
+            let open = this.update_in(cx, |d, window, cx| sync_appearance(d, a, window, cx));
             if open.is_err() {
                 break;
             }
@@ -218,7 +226,35 @@ fn follow_file(ctx: &PageCtx, window: &mut Window, cx: &mut Context<SettingsPage
     .detach();
 }
 
+/// Settings is cached. A quick setting can already be live when this page
+/// reopens, before the file watcher has delivered the write.
+pub(super) fn refresh(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
+    d.appearance.list_height_drag = None;
+    sync_appearance(d, theme::appearance(), window, cx);
+}
+
+fn sync_appearance(d: &mut SettingsPage, a: Appearance, window: &mut Window, cx: &mut Context<SettingsPage>) {
+    if d.appearance.ui == a {
+        return;
+    }
+    d.appearance.ui = a;
+    custom::sync_controls(d, window, cx);
+    let values = [
+        (Field::InterfaceScale, ui_scale::percent_of(&a)),
+        (Field::CollectionOpacity, a.collection_opacity),
+        (Field::PanelOpacity, a.interface_opacity),
+        (Field::PanelBlur, a.interface_blur),
+        (Field::AutoViewWidth, a.auto_view.width),
+    ];
+    set_sliders(&d.appearance, &values, window, cx);
+    cx.notify();
+}
+
 impl State {
+    fn list_row_height(&self) -> f32 {
+        self.list_height_drag.unwrap_or_else(|| self.ui.list_row_height())
+    }
+
     /// The focused game's art and how pictures load (Settings → MangoHud draws its preview on it).
     pub(super) fn art(&self) -> (Vec<ImageRef>, Opts) {
         (self.preview_chain.clone(), self.opts.clone())
@@ -412,6 +448,11 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         Some(Topic::Covers) => covers_view(d, window, cx),
         Some(Topic::Reading) => col.child(caption(tr!("Text and motion"))).child(look::reading_group(d, cx)),
         Some(Topic::Layout) => {
+            // A density change, profile or the List menu can move this slider.
+            let height = d.appearance.list_row_height();
+            if slider_of(&d.appearance, Field::ListRowHeight).read(cx).value() != SliderValue::Single(height) {
+                set_sliders(&d.appearance, &[(Field::ListRowHeight, height)], window, cx);
+            }
             col.child(caption(tr!("Layout"))).child(look::layout_group(d, f32::from(crate::ui::content_size(window).width), cx))
         }
         _ => {
@@ -520,7 +561,7 @@ fn background_view(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div 
                     ));
                     continue;
                 }
-                Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth | Field::InterfaceScale => continue,
+                Field::PanelOpacity | Field::PanelBlur | Field::AutoViewWidth | Field::ListRowHeight | Field::InterfaceScale => continue,
             };
             rows.push(row);
         }

@@ -2,7 +2,7 @@ use gpui_kit::SharedString;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
 use heronite_data::collection::{contains_name, FacetOption, FacetOptions, FACET_KINDS};
 use heronite_data::custom_fields::CustomFields;
-use heronite_data::ui_state::UiState;
+use heronite_data::ui_state::{CollectionMode, UiState};
 use heronite_data::{FacetKind, GroupBy, InstallFilter, SortMode};
 use heronite_i18n::{tr, trn};
 
@@ -114,7 +114,8 @@ pub(crate) enum ViewCmd {
     Show(InstallFilter),
     Group(GroupBy),
     Fold(GroupFold),
-    GridView,
+    Mode(CollectionMode),
+    Columns,
     /// The Focus list as rows or as covers (in the grid, Focus with it).
     FocusList,
     ShowHidden,
@@ -640,17 +641,26 @@ pub(super) fn view_entries(
                 "order view list sort ordenar visualizacao lista"
             },
         );
-        if ui.sort == mode {
+        if ui.builtin_sort() == Some(mode) {
             e.disable(tr!("Current order"));
         }
         v.push(e);
     }
+    // The saved flag reverses the natural order. Dates and scores start
+    // high-to-low, while titles, text columns and extension ranks start low.
+    let descending = if ui.ext_sort.is_some() {
+        ui.sort_descending
+    } else if let Some(field) = ui.column_sort.as_ref().filter(|field| field.available(custom, protondb_on)) {
+        field.descending(ui.sort_descending)
+    } else {
+        (ui.sort != SortMode::Title) != ui.sort_descending
+    };
     v.push(cmd(
         ViewCmd::SortDirection,
         "view:sort:direction".into(),
-        if ui.sort_descending { tr!("Sort ascending") } else { tr!("Sort descending") },
+        if descending { tr!("Sort ascending") } else { tr!("Sort descending") },
         tr!("Order of the Collection list"),
-        if ui.sort_descending { Icon::ArrowUpward } else { Icon::ArrowDownward },
+        if descending { Icon::ArrowUpward } else { Icon::ArrowDownward },
         "order reverse direction ascending descending ordem inverter crescente decrescente",
     ));
     for (only, on_title, off_title, kw) in [
@@ -796,18 +806,43 @@ pub(super) fn view_entries(
         }
         v.push(e);
     }
-    let (grid, grid_sub, grid_icon) = if ui.grid_view {
-        (tr!("Show as list with details"), tr!("The list next to the selected game's page"), Icon::ViewSidebar)
-    } else {
-        (tr!("Show as grid"), tr!("Covers across the window, the game in a side panel"), Icon::GridView)
-    };
+    for (mode, id, label, description, glyph, aliases) in [
+        (
+            CollectionMode::Focus,
+            "view:focus",
+            tr!("Show as list with details"),
+            tr!("The list next to the selected game's page"),
+            Icon::ViewSidebar,
+            "focus foco",
+        ),
+        (
+            CollectionMode::Grid,
+            "view:grid",
+            tr!("Show as grid"),
+            tr!("Covers across the window, the game in a side panel"),
+            Icon::GridView,
+            "grid covers grade capas",
+        ),
+        (
+            CollectionMode::List,
+            "view:list",
+            tr!("Show as list"),
+            tr!("Compare games in columns"),
+            Icon::ViewList,
+            "list table columns lista tabela colunas",
+        ),
+    ] {
+        if ui.mode != mode {
+            v.push(cmd(ViewCmd::Mode(mode), id.into(), label, description, glyph, aliases));
+        }
+    }
     v.push(cmd(
-        ViewCmd::GridView,
-        "view:grid".into(),
-        grid,
-        grid_sub,
-        grid_icon,
-        "view grid layout covers focus list mode visualizacao grade capas lista modo foco",
+        ViewCmd::Columns,
+        "view:columns".into(),
+        tr!("Choose columns…"),
+        tr!("List"),
+        Icon::Tune,
+        "list table columns lista tabela colunas",
     ));
     let (list, list_icon) =
         if ui.focus_list { (tr!("Show the list as covers"), Icon::ViewCovers) } else { (tr!("Show the list as rows"), Icon::ViewList) };
@@ -1163,6 +1198,28 @@ mod tests {
         groups[1].collapsed = true;
         let [open, close] = fold_entries(&groups);
         assert!(open.disabled.is_none() && close.disabled.is_some());
+    }
+
+    #[test]
+    fn list_commands_keep_the_active_mode_and_sort_direction_clear() {
+        use heronite_data::table::Column;
+        let entries =
+            |ui: &UiState| view_entries(ui, &FacetOptions::default(), &CustomFields::default(), &Categories::default(), &[], false);
+        let direction = |ui: &UiState| entries(ui).into_iter().find(|e| e.id.as_ref() == "view:sort:direction").unwrap().title;
+        let mut ui = UiState::default();
+        assert!(entries(&ui).iter().any(|e| e.id.as_ref() == "view:list"));
+        ui.mode = CollectionMode::List;
+        let list = entries(&ui);
+        for id in ["view:grid", "view:focus", "view:columns"] {
+            assert!(list.iter().any(|e| e.id.as_ref() == id));
+        }
+        assert!(list.iter().all(|e| e.id.as_ref() != "view:list"));
+        ui.sort_by_column(Column::Playtime);
+        assert_eq!(direction(&ui).as_ref(), "Sort ascending");
+        ui.sort_by_column(Column::Store);
+        assert_eq!(direction(&ui).as_ref(), "Sort descending");
+        ui.sort_by_column(Column::Store);
+        assert_eq!(direction(&ui).as_ref(), "Sort ascending");
     }
 
     #[test]

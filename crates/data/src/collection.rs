@@ -693,24 +693,23 @@ pub fn filter_games_where(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&Coll
 }
 
 pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&CollectionGame) -> bool, organize: &Organize) -> Vec<Game> {
-    filter_games_in_order(games, query, keep, organize, None)
+    filter_games_in_order::<usize>(games, query, keep, organize, None)
 }
 
-/// A sort order from outside the library's own (an extension's), as
-/// [`filter_games_in_order`] takes it: each game's rank, lower first, read
+/// A column's sort key or an extension's rank, lower first, read
 /// once per game listed; a game without one goes last in both directions,
 /// and equal ranks go by title.
-pub struct RankedOrder<'a> {
-    pub rank: &'a dyn Fn(&CollectionGame) -> Option<usize>,
+pub struct RankedOrder<'a, K = usize> {
+    pub rank: &'a dyn Fn(&CollectionGame) -> Option<K>,
     pub descending: bool,
 }
 
-impl RankedOrder<'_> {
-    fn compare(&self, a: (Option<usize>, &CollectionGame), b: (Option<usize>, &CollectionGame)) -> std::cmp::Ordering {
+impl<K: Ord> RankedOrder<'_, K> {
+    fn compare(&self, a: (&Option<K>, &CollectionGame), b: (&Option<K>, &CollectionGame)) -> std::cmp::Ordering {
         use std::cmp::Ordering;
         let by_rank = match (a.0, b.0) {
-            (Some(x), Some(y)) if self.descending => y.cmp(&x),
-            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(x), Some(y)) if self.descending => y.cmp(x),
+            (Some(x), Some(y)) => x.cmp(y),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => Ordering::Equal,
@@ -721,12 +720,12 @@ impl RankedOrder<'_> {
 
 /// [`filter_games_organized`] with `order` in the place of the query's sort
 /// when it is given. While searching, the best matches still come first.
-pub fn filter_games_in_order(
+pub fn filter_games_in_order<K: Ord>(
     games: &[Game],
     query: &ViewQuery,
     keep: &dyn Fn(&CollectionGame) -> bool,
     organize: &Organize,
-    order: Option<&RankedOrder<'_>>,
+    order: Option<&RankedOrder<'_, K>>,
 ) -> Vec<Game> {
     let folded = crate::fuzzy::fold(query.search.trim());
     let tokens = crate::fuzzy::tokens(&folded);
@@ -751,8 +750,8 @@ pub fn filter_games_in_order(
     // What each game sorts by is read once, not per comparison.
     match order {
         Some(order) => {
-            let mut out: Vec<(i32, Option<usize>, &Game)> = kept.map(|(s, g)| (s, (order.rank)(g), g)).collect();
-            out.sort_by(|(sa, ra, a), (sb, rb, b)| sb.cmp(sa).then_with(|| order.compare((*ra, a), (*rb, b))));
+            let mut out: Vec<(i32, Option<K>, &Game)> = kept.map(|(s, g)| (s, (order.rank)(g), g)).collect();
+            out.sort_by(|(sa, ra, a), (sb, rb, b)| sb.cmp(sa).then_with(|| order.compare((ra, a), (rb, b))));
             out.into_iter().map(|(_, _, g)| g.clone()).collect()
         }
         None => {

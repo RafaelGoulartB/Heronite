@@ -1,4 +1,4 @@
-//! The menu of the Focus / Grid switch: how the active view looks, seen on
+//! The active view’s options: how the active view looks, seen on
 //! the Collection as it is changed.
 
 mod background;
@@ -63,10 +63,9 @@ impl LookTab {
         }
     }
 
-    fn icon(self, grid: bool) -> Icon {
+    fn icon(self, mode: super::CollectionMode) -> Icon {
         match self {
-            Self::Layout if grid => Icon::GridView,
-            Self::Layout => Icon::ViewSidebar,
+            Self::Layout => super::view_mode::mode_label(mode).0,
             Self::Sections => Icon::ViewAgenda,
             Self::Background => Icon::Image,
             Self::Covers => Icon::ViewCovers,
@@ -97,6 +96,7 @@ enum Dropdown {
 pub(super) struct LookMenu {
     tab: LookTab,
     sliders: Vec<LookSlider>,
+    list_height_drag: Option<f32>,
     held: Option<Held>,
     dropdown: Option<Dropdown>,
     /// The look when the menu was opened; `None` while it is closed.
@@ -147,6 +147,7 @@ impl CollectionView {
             self.end_compare(cx);
             self.view_look.base = None;
             self.view_look.held = None;
+            self.view_look.list_height_drag = None;
             self.view_look.dropdown = None;
             scroll_of("view-options", cx).set_offset(point(px(0.), px(0.)));
         }
@@ -195,7 +196,7 @@ impl CollectionView {
         let rows = div().relative().flex().flex_col().gap(px(11.)).min_h(px(TAB_MIN_H)).children(rows);
         // `top` moves the rows without laying the menu out again.
         if theme::animations() {
-            let id = SharedString::from(format!("view-tab-{tab:?}-{}", self.ui.grid_view));
+            let id = SharedString::from(format!("view-tab-{tab:?}-{:?}", self.ui.mode));
             rows.with_animation(id, Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()), |el, t| {
                 el.opacity(t).top(px(-6. * (1. - t)))
             })
@@ -206,7 +207,7 @@ impl CollectionView {
     }
 
     fn look_tabs(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let grid = self.ui.grid_view;
+        let mode = self.ui.mode;
         let current = self.view_look.tab;
         let n = LookTab::ALL.len() as f32;
         let at = LookTab::ALL.iter().position(|t| *t == current).unwrap_or_default() as f32;
@@ -245,7 +246,7 @@ impl CollectionView {
                     .line_height(px(15.))
                     .text_color(if on { theme::text_bright() } else { theme::seg_text().into() })
                     .when(!on, |d| d.cursor_pointer().hover(|s| s.text_color(theme::text_bright())))
-                    .child(icon(tab.icon(grid), px(17.), ink))
+                    .child(icon(tab.icon(mode), px(17.), ink))
                     .child(div().max_w_full().truncate().child(tab.name()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.view_look.tab = tab;
@@ -340,6 +341,7 @@ impl CollectionView {
     }
 
     fn relayout_cards(&mut self, cx: &mut Context<Self>) {
+        self.row_heights.clear_core();
         self.rebuild_items();
         self.grid.reveal = true;
         cx.notify();

@@ -64,6 +64,7 @@ struct Fit {
     list_w: f32,
     card_w: f32,
     card_aspect: f32,
+    table_row_h: Option<f32>,
     layout: RowLayout,
 }
 
@@ -87,7 +88,11 @@ impl RowHeights {
 
 impl CollectionView {
     fn row_layout(&self) -> RowLayout {
-        RowLayout { focus_rows: self.focus_rows(), columns: self.columns, gap_y: self.list_metrics().gap_y }
+        RowLayout {
+            focus_rows: self.focus_rows() || self.ui.mode == super::CollectionMode::List,
+            columns: self.columns,
+            gap_y: self.list_metrics().gap_y,
+        }
     }
 
     /// Padding above and below the row of `group` that starts at its game `start`.
@@ -108,7 +113,15 @@ impl CollectionView {
     /// The height an item not drawn yet counts as (see the module).
     fn row_hint(&self) -> f32 {
         // Before a row is drawn: the cover and the lines under it.
-        let estimate = || if self.focus_rows() { list_row::ROW_H } else { self.cover_h() + 44. };
+        let estimate = || {
+            if self.ui.mode == super::CollectionMode::List {
+                self.list_row_height()
+            } else if self.focus_rows() {
+                list_row::ROW_H
+            } else {
+                self.cover_h() + 44.
+            }
+        };
         average_height(self.row_layout(), &self.items, &self.groups, self.row_heights.core.unwrap_or_else(estimate))
     }
 
@@ -132,8 +145,12 @@ impl CollectionView {
         if self.list_state.is_scrollbar_dragging() {
             return;
         }
-        let fit = Some(Fit { list_w, card_w: self.card_w, card_aspect: self.card_aspect, layout: self.row_layout() });
+        let table_row_h = (self.ui.mode == super::CollectionMode::List).then(|| self.list_row_height());
+        let fit = Some(Fit { list_w, card_w: self.card_w, card_aspect: self.card_aspect, table_row_h, layout: self.row_layout() });
         if self.row_heights.fit != fit {
+            if self.row_heights.fit.is_some_and(|old| old.table_row_h != table_row_h) {
+                self.row_heights.clear_core();
+            }
             // The rows on screen are still the old size: they are checked
             // once drawn at the new one.
             self.row_heights.fit = fit;

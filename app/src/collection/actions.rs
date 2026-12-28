@@ -84,7 +84,7 @@ impl CollectionView {
     }
 
     /// The custom fields removed since the library was loaded last (`before`)
-    /// leave the filters, the saved views, the smart categories and the hidden rows.
+    /// leave the table, filters, saved views, smart categories and hidden rows.
     pub(super) fn forget_removed_fields(&mut self, before: &CustomFields, now: &CustomFields) {
         let removed = now.removed_since(before);
         if removed.is_empty() {
@@ -94,6 +94,7 @@ impl CollectionView {
         let mut changed = self.ui.forget_facet_values(FacetKind::Custom, &gone);
         for id in &removed {
             changed |= self.ui.detail_rows_hidden.remove(&vm::custom_row_key(id));
+            changed |= self.ui.forget_column(id);
         }
         if changed {
             self.save_ui();
@@ -138,7 +139,8 @@ impl CollectionView {
         let ext_order = views.order(&self.ui);
         let rank = ext_order.as_ref().map(|o| move |g: &heronite_data::CollectionGame| o.rank(&g.key));
         let order = rank.as_ref().map(|rank| heronite_data::collection::RankedOrder { rank, descending: self.ui.sort_descending });
-        let mut groups = data::build_groups(&lib, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart, order.as_ref());
+        let mut groups =
+            data::build_groups(&lib, &self.wiki, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart, order.as_ref());
         if self.ui.group_by == GroupBy::Category {
             // A manual category's header has its colour's dot, a smart one's the sparkle.
             for g in &mut groups {
@@ -402,16 +404,16 @@ impl CollectionView {
         }
     }
 
-    /// Writes a changed focused game once the selection rests for a moment.
+    /// Coalesce selection and layout changes without writing during render.
     pub(super) fn schedule_ui_save(&mut self, cx: &mut Context<Self>) {
-        if !self.ui_focus_dirty || self.ui_save.is_some() {
+        if !self.ui_dirty || self.ui_save.is_some() {
             return;
         }
         self.ui_save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
             this.update(cx, |this, _| {
                 this.ui_save = None;
-                if std::mem::take(&mut this.ui_focus_dirty) {
+                if std::mem::take(&mut this.ui_dirty) {
                     this.save_ui();
                 }
             })
@@ -479,6 +481,11 @@ impl CollectionView {
 
     fn scroll_anchor(&self) -> Option<vm::ScrollAnchor> {
         let top = self.list_state.logical_scroll_top();
+        // Stay at the top when a value such as the user's rating arrives
+        // asynchronously and the provisional first row moves down the table.
+        if self.ui.mode == super::CollectionMode::List && top.item_ix == 0 && top.offset_in_item == px(0.) {
+            return None;
+        }
         vm::scroll_anchor(&self.items, &self.groups, top.item_ix, top.offset_in_item)
     }
 
@@ -537,7 +544,7 @@ impl CollectionView {
             if let Some(row) = self.list_state.bounds_for_item(ix).filter(|_| h > 0.) {
                 // A cover can be taller than the strip above the expanded
                 // panel. Show the top of that row, including its selection.
-                if self.ui.grid_view && self.grid.bar_expanded && row.size.height > px(h) {
+                if self.ui.mode.uses_drawer() && self.grid.bar_expanded && row.size.height > px(h) {
                     self.list_state.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
                 } else {
                     self.list_state.scroll_to_reveal_item(ix);
@@ -561,12 +568,13 @@ impl CollectionView {
         crate::services::extensions::selection_changed(&key);
         self.selected = Some(key.clone());
         // Off, the drawer stays as it is: closed until a double click opens it.
-        if self.ui.grid_open_on_select {
+        if self.ui.grid_open_on_select && (persist || self.ui.mode != super::CollectionMode::List) {
             self.grid.drawer_closed = false;
         }
         if persist {
+            self.table.clear_cursor();
             self.ui.focused_game = Some(key.to_string());
-            self.ui_focus_dirty = true;
+            self.ui_dirty = true;
         }
     }
 }

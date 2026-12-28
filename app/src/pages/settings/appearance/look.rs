@@ -15,7 +15,7 @@ use crate::pages::PageEvent;
 use crate::system::ui_scale;
 use crate::theme;
 use crate::ui::colour_picker::{ColourPicker, PickerEvent};
-use crate::ui::controls::{button, card, row, tabs, toggle_row, with_sub_rows, ButtonKind};
+use crate::ui::controls::{button, card, icon_button, row, tabs, toggle_row, with_sub_rows, ButtonKind};
 use crate::ui::fields::select_field;
 
 /// Changes the look, applies it and saves it.
@@ -90,8 +90,8 @@ pub(super) fn tab_style_items() -> [(TabStyle, &'static str); 2] {
     [(TabStyle::Labels, tr!("Icon and name")), (TabStyle::Icons, tr!("Icons only"))]
 }
 
-pub(super) fn start_items() -> [(StartView, &'static str); 3] {
-    [(StartView::Last, tr!("Last used")), (StartView::Focus, tr!("Focus")), (StartView::Grid, tr!("Grid"))]
+pub(super) fn start_items() -> [(StartView, &'static str); 4] {
+    [(StartView::Last, tr!("Last used")), (StartView::Focus, tr!("Focus")), (StartView::Grid, tr!("Grid")), (StartView::List, tr!("List"))]
 }
 
 pub(crate) fn label_items() -> [(CoverLabel, &'static str); 6] {
@@ -763,8 +763,23 @@ pub(crate) fn pick_picture_into<V: 'static>(
     .detach();
 }
 
-/// Start view, the switch by the window's width, panel widths and the
-/// sections of a game's details.
+fn list_row_height(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
+    let a = d.appearance.ui;
+    let slider = Slider::new(slider_of(&d.appearance, Field::ListRowHeight)).bg(theme::accent()).text_color(theme::accent());
+    let custom = a.list_row_height.is_some();
+    let reset = icon_button("list-height-reset", Icon::Refresh, 16., custom)
+        .tooltip(crate::ui::tooltip(tr!("Use the row height set by Density")))
+        .when(custom, |b| b.on_click(cx.listener(|d, _, _, cx| set_look(d, cx, |a| a.list_row_height = None))));
+    let control = div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(div().w(px(40.)).text_size(px(13.)).text_color(theme::text_bright()).child(format!("{} px", d.appearance.list_row_height())))
+        .child(div().w(px(180.)).child(slider))
+        .child(reset);
+    row(tr!("List row height"), None, control).into_any_element()
+}
+
 pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<SettingsPage>) -> Div {
     let a = d.appearance.ui;
     let auto = a.auto_view;
@@ -804,7 +819,7 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
             "auto-view",
             tr!("Switch with the window's width"),
             Some(tr!(
-                "Grid while the window is narrower than the width below, Focus once it is wider. The Focus / Grid switch in the header still works until the window crosses it again."
+                "Use Grid below this width and Focus above it. A view you pick in the header stays active until the window crosses this width again."
             )),
             auto.on,
         )
@@ -824,7 +839,7 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
     }
     let widths = row(
         tr!("Panel widths"),
-        Some(tr!("The Focus list and the grid's game panel grow when you drag their edge.")),
+        Some(tr!("Drag the edge of the Focus sidebar or the details panel in Grid and List to resize it.")),
         button("reset-widths", ButtonKind::Glass, tr!("Reset widths"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::ResetPanelWidths))),
     )
@@ -836,6 +851,7 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
         start,
         with_game,
         with_sub_rows(switch, width),
+        list_row_height(d, cx),
         widths,
         super::sections::game_sections(d, cx),
     ])

@@ -7,7 +7,7 @@ use gpui_kit::*;
 use heronite_data::appearance::{Appearance, ExtSections, Sections};
 use heronite_data::models::BackgroundSettings;
 use heronite_data::settings::{self, CoverAspect, EffectiveSettings, PartialBackground, StoreMediaKinds};
-use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridArt, GridGap, GridLabel, UiState};
+use heronite_data::ui_state::{CollectionMode, DrawerMode, FocusCoverSize, GridAlign, GridArt, GridGap, GridLabel, UiState};
 use heronite_i18n::tr;
 
 use super::{Held, LookTab};
@@ -41,17 +41,19 @@ pub(in crate::collection) struct LookState {
 
 impl LookState {
     /// `tab`'s choices back to their defaults; "Layout" only for the view on
-    /// screen (`grid`).
-    fn reset(&mut self, tab: LookTab, grid: bool) {
+    /// screen.
+    fn reset(&mut self, tab: LookTab, mode: CollectionMode) {
         let (a, d, ui) = (&mut self.look, Appearance::DEFAULT, UiState::default());
         match tab {
             LookTab::Layout => {
-                if grid {
+                if mode == CollectionMode::Grid {
                     self.grid_cover_w = ui.grid_cover_w;
                     self.grid_label = ui.grid_label;
                     self.grid_columns = ui.grid_columns;
                     self.grid_gap = ui.grid_gap;
                     self.grid_align = ui.grid_align;
+                }
+                if mode.uses_drawer() {
                     self.grid_art = ui.grid_art;
                     self.grid_drawer_mode = ui.grid_drawer_mode;
                     self.grid_open_on_select = ui.grid_open_on_select;
@@ -60,7 +62,12 @@ impl LookState {
                     self.focus_cover_size = ui.focus_cover_size;
                 }
                 self.group_copies = ui.group_copies;
-                (a.cover_label, a.density) = (d.cover_label, d.density);
+                a.density = d.density;
+                if mode == CollectionMode::List {
+                    a.list_row_height = d.list_row_height;
+                } else {
+                    a.cover_label = d.cover_label;
+                }
             }
             LookTab::Sections => {
                 (a.sections, a.dlc_view) = (Sections::DEFAULT, d.dlc_view);
@@ -193,7 +200,7 @@ impl CollectionView {
     pub(super) fn reset_state(&self, tabs: &[LookTab]) -> LookState {
         let mut s = self.look_state();
         for tab in tabs {
-            s.reset(*tab, self.ui.grid_view);
+            s.reset(*tab, self.ui.mode);
         }
         s
     }
@@ -278,7 +285,7 @@ mod tests {
     use heronite_data::appearance::{Accent, Appearance, BackgroundSource, Corners, InterfaceMode, Section, Sections};
     use heronite_data::models::BackgroundSettings;
     use heronite_data::settings::CoverAspect;
-    use heronite_data::ui_state::{DrawerMode, GridAlign, UiState};
+    use heronite_data::ui_state::{CollectionMode, DrawerMode, GridAlign, UiState};
 
     use super::{LookState, LookTab, Scrim};
 
@@ -313,25 +320,31 @@ mod tests {
         let mut s = defaults();
         (s.focus_list, s.grid_columns, s.grid_align) = (true, Some(6), GridAlign::Centre);
         s.grid_drawer_mode = Some(DrawerMode::Reflow);
+        s.look.list_row_height = Some(58.);
         s.look.sections = Sections::DEFAULT.moved(Section::Related, -5).toggled(Section::Links);
         (s.blur, s.look.background) = (31., BackgroundSource::Cover);
         (s.grey, s.look.cover_corners) = (true, Corners::Round);
         (s.look.accent, s.look.interface_mode) = (Accent::Mint, InterfaceMode::Solid);
         let changed = s.clone();
 
-        s.reset(LookTab::Sections, false);
+        s.reset(LookTab::Sections, CollectionMode::Focus);
         assert!(s == LookState { look: Appearance { sections: Sections::DEFAULT, ..changed.look }, ..changed.clone() });
 
         // The layout of the view that is not on screen stays.
-        s.reset(LookTab::Layout, false);
+        s.reset(LookTab::Layout, CollectionMode::Focus);
         assert_eq!((s.focus_list, s.grid_columns, s.grid_align), (false, Some(6), GridAlign::Centre));
         assert_eq!(s.grid_drawer_mode, Some(DrawerMode::Reflow));
-        s.reset(LookTab::Layout, true);
+        assert_eq!(s.look.list_row_height, Some(58.));
+        s.reset(LookTab::Layout, CollectionMode::List);
+        assert_eq!(s.look.list_row_height, None);
+        assert_eq!(s.grid_columns, Some(6));
+        assert_eq!(s.grid_drawer_mode, None);
+        s.reset(LookTab::Layout, CollectionMode::Grid);
         assert_eq!(s.grid_drawer_mode, None);
 
         for tab in [LookTab::Background, LookTab::Covers, LookTab::Colour] {
             assert!(s != defaults(), "{tab:?} was changed too");
-            s.reset(tab, false);
+            s.reset(tab, CollectionMode::Focus);
         }
         assert!(s == defaults());
     }

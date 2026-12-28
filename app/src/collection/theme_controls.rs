@@ -142,8 +142,9 @@ impl CollectionView {
         let mut values = Values::from([
             ("page.route".into(), json!(self.page.route())),
             ("page.title".into(), json!(self.page.title())),
+            ("view.table".into(), json!(ui.mode == super::CollectionMode::List)),
             ("view.list".into(), json!(if ui.focus_list { "rows" } else { "covers" })),
-            ("view.sort".into(), json!(ui.ext_sort.is_none().then_some(ui.sort))),
+            ("view.sort".into(), json!(ui.builtin_sort())),
             ("view.group".into(), json!(ui.group_by.as_str())),
             ("view.descending".into(), json!(ui.sort_descending)),
             ("view.install".into(), json!(ui.install_filter)),
@@ -236,7 +237,7 @@ impl CollectionView {
         let mut values = self.theme_values(&tree, None);
         let layout = self.theme_state.resolve_layout(&tree, &mut values, &mut self.theme_tabs, |values, tabs| {
             let mut ctx = drawn.eval_ctx((w, h), w);
-            ctx.is_grid = self.ui.grid_view;
+            ctx.is_grid = self.ui.mode.uses_drawer();
             ctx.values = Some(values);
             let mut root = tree.evaluate(&ctx);
             theme_layout::page_frame(&mut root);

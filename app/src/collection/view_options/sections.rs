@@ -97,7 +97,7 @@ impl CollectionView {
 
     pub(super) fn sections_tab(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let a = theme::appearance();
-        let target = if self.ui.grid_view { LayoutTarget::Drawer } else { LayoutTarget::Focus };
+        let target = if self.ui.mode.uses_drawer() { LayoutTarget::Drawer } else { LayoutTarget::Focus };
         let hint = if theme_layout::layout_of(target).is_some() {
             tr!("The theme in use places the sections itself. Click to show or hide.")
         } else {
@@ -105,7 +105,7 @@ impl CollectionView {
         };
         let exts = ext_section_labels();
         let places = theme::ext_sections();
-        let columns = section_columns(self.view_look.two_columns && !self.ui.grid_view);
+        let columns = section_columns(self.view_look.two_columns && !self.ui.mode.uses_drawer());
         let two = columns.len() > 1;
         let all = columns.iter().flat_map(|(_, c)| c);
         let shown = |b: &Block| match b {
@@ -195,7 +195,7 @@ impl CollectionView {
     fn drag_section(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(block) = self.view_look.drag.as_ref().map(|d| d.block.clone()) else { return };
         cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
-        let two = self.view_look.two_columns && !self.ui.grid_view;
+        let two = self.view_look.two_columns && !self.ui.mode.uses_drawer();
         let Some((side, column)) = section_columns(two).into_iter().find(|(_, c)| c.contains(&block)) else { return };
         let mut order: Vec<Block> = column.iter().filter(|b| **b != block).cloned().collect();
         let to = {

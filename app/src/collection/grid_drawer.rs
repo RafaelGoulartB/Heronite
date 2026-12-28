@@ -36,7 +36,11 @@ impl CollectionView {
         if bar_mode {
             self.grid.bar_size.resize(px(vh));
         }
-        let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
+        let list = if self.ui.mode == super::CollectionMode::List {
+            self.render_table(grid_w, cx)
+        } else {
+            self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx)
+        };
         if bar_mode {
             // Keep the compact bar's row even while its panel is absolute.
             // The sides of the footer and the grid's clip never change.
@@ -273,7 +277,7 @@ impl CollectionView {
             self.focus_actions(cx),
         );
         let open_page = button("grid-open-page", ButtonKind::Glass, tr!("Open game page"))
-            .on_click(cx.listener(|this, _, _, cx| this.set_grid_view(false, cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.set_mode(super::CollectionMode::Focus, cx)));
 
         let scroll = self.focus_scroll.clone();
         let scrollbar = crate::ui::scrollbar_draggable(

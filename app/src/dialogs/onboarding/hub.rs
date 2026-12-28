@@ -205,12 +205,13 @@ impl OnboardingDialog {
             StartView::Last => tr!("Last used"),
             StartView::Focus => tr!("Focus"),
             StartView::Grid => tr!("Grid"),
+            StartView::List => tr!("List"),
         };
         // The default look is a fine answer too.
         let keep = !self.facts.is_done(Step::Appearance) && self.facts.counted().contains(&Step::Appearance);
         card(
             "onb-card-look",
-            framed(art::collection_preview(art, VISUAL_W, self.preview_grid())),
+            framed(art::collection_preview(art, VISUAL_W, self.preview_mode())),
             tr!("Your look").into(),
             Some(
                 div()

@@ -101,6 +101,7 @@ actions! {
     Search = "library.search";
     ClearSearch = "library.clearSearch";
     Grid = "view.grid";
+    List = "view.list";
     Focus = "view.focus";
     Rows = "view.rows";
     Covers = "view.covers";

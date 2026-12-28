@@ -1,7 +1,7 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use heronite_data::appearance::{Accent, Appearance, BackgroundSource, SLIDESHOW_SECS};
+use heronite_data::appearance::{Accent, Appearance, AutoViewState, BackgroundSource, SLIDESHOW_SECS};
 use heronite_images::{ImageRef, Variant};
 
 use super::CollectionView;
@@ -14,11 +14,41 @@ pub(super) struct LookState {
     /// Count of slideshow steps; picks the screenshot behind the Collection.
     pub slide: usize,
     slideshow: Option<Task<()>>,
-    /// The view the window's width asked for last (`AutoView::grid_for`).
-    auto_grid: Option<bool>,
+    auto_view: AutoViewState,
+    opening: Option<(WindowBounds, Instant)>,
     /// Light or not, and the custom colours, the widgets' theme was last applied with.
     scheme: Option<(bool, Option<heronite_data::appearance::Palette>)>,
     pub theme_epoch: u64,
+}
+
+impl LookState {
+    pub(super) fn new(opening: WindowBounds) -> Self {
+        let opening = (!matches!(opening, WindowBounds::Windowed(_))).then(|| (opening, Instant::now()));
+        Self { opening, ..Self::default() }
+    }
+
+    /// A visible window can still have its restore size. Remember these widths
+    /// but don't treat the compositor's maximize/fullscreen as a user resize.
+    fn placing(&mut self, size: Size<Pixels>, maximized: bool, fullscreen: bool, now: Instant) -> bool {
+        let Some((request, since)) = self.opening else { return false };
+        let placed = match request {
+            WindowBounds::Maximized(_) => maximized,
+            WindowBounds::Fullscreen(_) => fullscreen,
+            WindowBounds::Windowed(_) => false,
+        };
+        // Repainting at the restore size says nothing about whether the
+        // request was accepted. Even a slow maximize must still be observed.
+        if size == request.get_bounds().size {
+            return placed;
+        }
+        // The size can arrive before the native state. Only use the timeout
+        // for a different size without that state (e.g. a tiling WM).
+        if !placed && now.duration_since(since) < Duration::from_secs(2) {
+            return true;
+        }
+        self.opening = None;
+        placed
+    }
 }
 
 /// Size the accent is measured on: a cover shrunk to a few pixels.
@@ -128,20 +158,19 @@ impl CollectionView {
 
     /// Settings → Appearance → "Open the Collection in".
     pub(super) fn apply_start_view(&mut self) {
-        use heronite_data::appearance::StartView;
-        match theme::appearance().start_view {
-            StartView::Last => {}
-            StartView::Focus => self.ui.grid_view = false,
-            StartView::Grid => self.ui.grid_view = true,
-        }
+        let mode = theme::appearance().start_view.resolve(self.ui.mode);
+        self.ui_dirty |= self.ui.mode != mode;
+        self.ui.mode = mode;
+        self.grid.drawer_closed = self.ui.mode == super::CollectionMode::List || !self.ui.grid_open_on_select;
     }
 
     /// Settings → Appearance → "Switch with the window's width".
-    pub(super) fn sync_auto_view(&mut self, viewport_w: f32, cx: &mut Context<Self>) {
-        let wanted = theme::appearance().auto_view.grid_for(viewport_w);
-        if std::mem::replace(&mut self.look.auto_grid, wanted) != wanted {
-            if let Some(grid) = wanted {
-                self.show_grid_view(grid, cx);
+    pub(super) fn sync_auto_view(&mut self, viewport_w: f32, window: &Window, cx: &mut Context<Self>) {
+        let placing = self.look.opening.is_some()
+            && self.look.placing(window.viewport_size(), window.is_maximized(), window.is_fullscreen(), Instant::now());
+        if let Some(mode) = self.look.auto_view.update(theme::appearance().auto_view, viewport_w, placing) {
+            if self.show_mode(mode, cx) {
+                self.ui_dirty = true;
             }
         }
     }
@@ -185,4 +214,50 @@ pub(super) fn accent_from_bgra(bgra: &[u8]) -> Option<(u8, u8, u8)> {
     let c = hsla(hue / 360., 0.75, 0.74, 1.).to_rgb();
     let to = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
     Some((to(c.r), to(c.g), to(c.b)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LookState;
+    use gpui_kit::{px, size, Bounds, Point, WindowBounds};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn opening_ignores_both_orders_of_the_window_state_and_size_events() {
+        let restore = Bounds { origin: Point::default(), size: size(px(960.), px(700.)) };
+        let screen = size(px(1920.), px(1080.));
+        for request in [WindowBounds::Maximized(restore), WindowBounds::Fullscreen(restore)] {
+            let full = matches!(request, WindowBounds::Fullscreen(_));
+            for state_first in [false, true] {
+                let mut look = LookState::new(request);
+                let now = Instant::now();
+                assert!(!look.placing(restore.size, false, false, now));
+                let interim = if state_first { restore.size } else { screen };
+                assert!(look.placing(interim, state_first && !full, state_first && full, now));
+                assert!(look.placing(screen, !full, full, now));
+                assert!(!look.placing(restore.size, false, false, now));
+            }
+        }
+    }
+
+    #[test]
+    fn redraws_at_the_restore_size_cannot_expire_a_slow_maximize() {
+        let restore = Bounds { origin: Point::default(), size: size(px(850.), px(630.)) };
+        let mut look = LookState::new(WindowBounds::Maximized(restore));
+        let later = Instant::now() + Duration::from_secs(5);
+        assert!(!look.placing(restore.size, false, false, later));
+        assert!(look.placing(size(px(3440.), px(1440.)), true, false, later));
+        assert!(!look.placing(restore.size, false, false, later));
+    }
+
+    #[test]
+    fn an_ignored_maximize_request_does_not_disable_width_switching() {
+        let restore = Bounds { origin: Point::default(), size: size(px(960.), px(700.)) };
+        let mut look = LookState::new(WindowBounds::Maximized(restore));
+        let now = Instant::now();
+        let tiled = size(px(1600.), px(900.));
+        assert!(look.placing(tiled, false, false, now));
+        assert!(!look.placing(tiled, false, false, now + Duration::from_secs(3)));
+        assert!(!look.placing(size(px(1920.), px(1080.)), true, false, now + Duration::from_secs(4)));
+    }
 }

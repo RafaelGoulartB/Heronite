@@ -517,7 +517,10 @@ impl CollectionView {
     pub(super) fn sort_shown(&self) -> (Icon, SharedString) {
         match self.ext_views.order(&self.ui) {
             Some(o) => (if matches!(o, ExtOrder::Listed(_)) { Icon::ViewList } else { Icon::Extension }, o.label().into()),
-            None => (super::view_menu::organize::sort_icon(self.ui.sort), super::view_menu::organize::sort_label(self.ui.sort).into()),
+            None => match self.active_column_sort() {
+                Some(field) => (Icon::ViewList, self.column_label(field)),
+                None => (super::view_menu::organize::sort_icon(self.ui.sort), super::view_menu::organize::sort_label(self.ui.sort).into()),
+            },
         }
     }
 
@@ -528,6 +531,13 @@ impl CollectionView {
             Some(o) => (if descending { Icon::ArrowDownward } else { Icon::ArrowUpward }, o.direction(descending)),
             None => {
                 use super::view_menu::organize::{sort_direction, sort_direction_icon};
+                if let Some(field) = self.active_column_sort() {
+                    return if field.descending(descending) {
+                        (Icon::ArrowDownward, tr!("Descending"))
+                    } else {
+                        (Icon::ArrowUpward, tr!("Ascending"))
+                    };
+                }
                 (sort_direction_icon(self.ui.sort, descending), sort_direction(self.ui.sort, descending))
             }
         }

@@ -108,7 +108,7 @@ impl CollectionView {
                 self.ui.group_by = by;
             }
             if let Some(mode) = heronite_data::SortMode::parse(sort) {
-                self.ui.sort = mode;
+                self.ui.set_sort(mode);
             }
             self.refresh_groups();
         }

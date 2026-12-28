@@ -29,7 +29,9 @@ pub(super) enum Menu {
     Ffmpeg,
     /// The metadata pill's update (`metadata_pill.rs`).
     Metadata,
-    /// The active view mode's options (`view_mode.rs`); opens on click only.
+    /// Keyboard focus on the Collection switch or the table's column picker.
+    Switch(super::view_mode::SwitchTarget),
+    /// Options for the active view.
     Display,
     /// The Software tab's tools (`nav_tabs.rs`); opens on click only.
     Software,
@@ -303,7 +305,7 @@ impl CollectionView {
                 }
                 div().flex().flex_wrap().items_center().gap(px(6.)).min_w_0().children(chips).into_any_element()
             }
-            "view.mode_switch" => self.view_mode_controls(window, cx).into_any_element(),
+            "view.mode_switch" => self.view_mode_controls(Some(w), window, cx).into_any_element(),
             "status.pills" => {
                 let pills: Vec<AnyElement> =
                     [self.ffmpeg_pill(cx), self.steam_pill(cx), self.update_pill(cx), self.downloads_pill(window, cx)]
@@ -361,12 +363,10 @@ impl CollectionView {
             .map(IntoElement::into_any_element)
             .chain(if pills { self.ext_status_pills() } else { Vec::new() })
             .chain(self.ext_header_actions_row(cx))
-            .chain((!hidden(UiPart::ModeSwitch)).then(|| self.view_mode_controls(window, cx).into_any_element()))
+            .chain((!hidden(UiPart::ModeSwitch)).then(|| self.view_mode_controls(None, window, cx).into_any_element()))
             .chain(self.metadata_pill(window, cx).filter(|_| pills).map(IntoElement::into_any_element))
             .chain(window_controls::controls(window, cx).map(IntoElement::into_any_element))
             .collect();
-        let measured = !tabs.is_empty();
-
         div()
             .relative()
             .flex()
@@ -402,10 +402,9 @@ impl CollectionView {
                         .children(chips.into_iter().map(|chip| chip.occlude())),
                     ),
             )
-            // With tabs, the header and what follows the middle lane are
-            // measured for the room the tabs have; without, it is as it was.
-            .when(measured, |h| h.child(self.header_watch(cx)))
-            .map(|h| if measured { h.child(self.header_right(right, cx)) } else { h.children(right) })
+            .when(!tabs.is_empty(), |h| h.child(self.header_watch(cx)))
+            // The tabs and the view switch share this measurement.
+            .when(!right.is_empty(), |h| h.child(self.header_right(right, cx)))
     }
 
     fn ext_header_actions_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

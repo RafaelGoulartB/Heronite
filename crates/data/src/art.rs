@@ -153,13 +153,15 @@ fn cover_by_hand(game: &CollectionGame) -> bool {
     })
 }
 
-/// Card / Focus cover chain (`collectionCoverSources`), in order: the cover
-/// set by hand (`art.json`), the metadata's, the store's... A cover a store
-/// extension's server gave ([`EXT_COVER_KEY`]) goes before a fetched metadata
-/// cover, never before one chosen by hand. The Steam store's portrait
-/// ([`STEAM_CAPSULE_KEY`]) replaces the plain CDN path of its app, and goes
-/// before any wide picture.
-pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
+/// Whether a source is assigned, without looking up files or fetching pictures.
+/// An offline game with a cover still has one for the purpose of the list.
+pub fn has_cover_source(game: &CollectionGame) -> bool {
+    let mut found = false;
+    visit_covers(game, |value| found |= value != "fallback");
+    found
+}
+
+fn visit_covers(game: &CollectionGame, mut visit: impl FnMut(&str)) {
     let info = &game.game;
     let steam_cover = game.steam_app_id.as_deref().map(steam_library_cover);
     let steam_header = game.steam_app_id.as_deref().map(steam_header_image);
@@ -183,22 +185,34 @@ pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> 
         .chain(defaults.into_iter().filter(|v| v.is_some_and(|v| !v.is_empty() && !is_managed_art(v))))
         .chain([store_header]);
 
-    let mut chain = Vec::new();
     for value in candidates.flatten().filter(|v| !v.is_empty()) {
         let value = match &capsule {
             Some((plain, url)) if value == plain.as_str() => *url,
             _ => value,
         };
+        visit(value);
+    }
+}
+
+/// Card / Focus cover chain (`collectionCoverSources`), in order: the cover
+/// set by hand (`art.json`), the metadata's, the store's... A cover a store
+/// extension's server gave ([`EXT_COVER_KEY`]) goes before a fetched metadata
+/// cover, never before one chosen by hand. The Steam store's portrait
+/// ([`STEAM_CAPSULE_KEY`]) replaces the plain CDN path of its app, and goes
+/// before any wide picture.
+pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
+    let mut chain = Vec::new();
+    visit_covers(game, |value| {
         let item = if ArtContext::is_local(value) {
             match ctx.resolve(value) {
                 Some(item) => item,
-                None => continue,
+                None => return,
             }
         } else {
             format_remote(value, &game.runner)
         };
         push_unique(&mut chain, item);
-    }
+    });
     if chain.last() != Some(&ImageRef::Fallback) {
         chain.push(ImageRef::Fallback);
     }

@@ -15,6 +15,7 @@
 /// the two together), and the text-editing ones every field answers.
 pub const RESERVED: &[(&str, &str)] = &[
     ("ctrl+k", "the command palette"),
+    ("ctrl+l", "switch Collection view"),
     ("ctrl+n", "add a game"),
     ("ctrl+0", "zoom back to the system's"),
     ("ctrl+1", "the Collection"),

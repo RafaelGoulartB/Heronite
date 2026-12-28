@@ -749,7 +749,7 @@ pub fn stage_ink_a(a: f32) -> Hsla {
     }
 }
 
-/// The strongest pill: white on the dark theme, ink on the light one (Play, the active half of the Focus / Grid switch).
+/// The strongest pill: white on the dark theme, ink on the light one (Play, the active tab).
 pub fn solid_pill() -> Hsla {
     if let Some(c) = token(TokenId::SolidPill) {
         return c;

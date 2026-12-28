@@ -362,6 +362,7 @@ impl SettingsPage {
     /// Called when the page is shown again: lists and flags may have changed
     /// from the Collection (context menu, header).
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        appearance::refresh(self, window, cx);
         if cx.has_global::<Offer>() {
             // Another game may be focused now; the settings are re-read below.
             let offer = cx.remove_global::<Offer>();

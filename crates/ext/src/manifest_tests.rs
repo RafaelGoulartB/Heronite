@@ -530,7 +530,9 @@ fn keybindings_run_its_own_commands_and_are_kept_in_one_order() {
     assert_refused(&keys(&["key = \"ctrl+alt\""]), "\"ctrl+alt\" has no key");
     // One of Heronite's own shortcuts still loads (it never fires): a later
     // release that takes a key must not stop an installed extension.
-    for own in ["ctrl+k", "ctrl+3", "ctrl+f", "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "shift+ctrl+z", "alt+f4"] {
+    for own in
+        ["ctrl+k", "ctrl+l", "ctrl+3", "ctrl+f", "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "shift+ctrl+z", "alt+f4"]
+    {
         let m = parse(&keys(&[&format!("key = \"{own}\"")])).unwrap();
         assert!(crate::keybinding::reserved(&m.contributes.keybindings[0].key).is_some(), "{own}");
     }
