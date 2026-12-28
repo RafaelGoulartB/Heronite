@@ -2,8 +2,10 @@
 
 **Installed** shows logical mods alphabetically. A mod can combine a project's
 downloads or expose a Fluffy menu spanning several archives. Configure opens
-a centered dialog with that mod's options. Changes to switches save immediately. Pausing the mod
-preserves its choices. A package switch affects every menu using that archive.
+a centered dialog with that mod's options. Install folder and Load Order
+open on top of Configure. Close the top dialog to return to the same options.
+Changes to switches save immediately. Pausing the mod preserves its choices.
+A package switch affects every menu using that archive.
 Disabling a package locks its options in place and preserves their selections
 and Fluffy menu order. Hover over a locked option to see which package to enable.
 
@@ -75,7 +77,9 @@ to see its packages and individual layers. Redundant levels are skipped.
 Each group represents a contiguous run. In `AAA BBB C B`, dragging the first
 B group moves only those three slots. The final B stays independent.
 
-**Active only** hides disabled and unmet requirements. **Conflicts only**
+Each layer has a switch. Inactive layers have dimmed names. A locked
+switch preserves its choice while its package or group is disabled.
+Turn off **Active only** to see and re-enable disabled layers. **Conflicts only**
 limits the view to competing entries. Groups are formed before filtering.
 A group handle moves its entire run, including hidden members. The count
 shows visible and total layers when they differ. Dragging individual rows
@@ -100,12 +104,11 @@ there between launches. Click a conflict badge to list the other layers under
 with the current mod. Overwrite has its own row. Click outside the mod to
 close its details.
 
-Choose **Show in Load Order…** beside a layer name to reveal that
-layer and the current mod's layers that share those files. Other open
-dropdowns do not affect the highlight. In Load Order, **Show conflicts**
-highlights all layers sharing the listed files and keeps the file list open.
-Highlighting leaves layers unselected.
-Use the handles in the left column to change their priority.
+Choose **Show in Load Order…** to select that layer and the current mod's
+layers that share its files. Within Load Order, **Show conflicts** selects
+all layers sharing the listed files and keeps the file list open. Drag the
+selection by a handle, Ctrl-click to adjust it, click another row to replace
+it, or click empty space to clear it.
 
 ## Provider boundary
 

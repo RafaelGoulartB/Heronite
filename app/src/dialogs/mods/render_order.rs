@@ -18,7 +18,7 @@ use super::reorder::{OrderList, OrderRow, OrderView};
 use super::{ConflictRow, ModsPanel, View};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::card_box;
+use crate::ui::controls::{card_box, toggle, toggle_inactive};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::{scroll_of, tooltip, tooltip_titled};
 
@@ -141,15 +141,21 @@ impl ModsPanel {
         })
     }
 
-    pub(super) fn open_order(&mut self, highlighted: HashSet<LayerId>, cx: &mut Context<Self>) {
+    pub(super) fn open_order(&mut self, selection: HashSet<LayerId>, cx: &mut Context<Self>) {
         self.menu = None;
         self.confirm = None;
-        self.close_conflicts();
         self.reorder.clear_selection(OrderList::Advanced);
-        self.reorder.reveal_highlights = !highlighted.is_empty();
-        self.reorder.highlighted = highlighted;
+        self.reorder.pending_selection = selection;
         self.advanced_order = true;
         cx.notify();
+    }
+
+    pub(super) fn close_order(&mut self) {
+        self.advanced_order = false;
+        self.layer_conflicts = Default::default();
+        self.reorder.pending_selection.clear();
+        self.reorder.clear_selection(OrderList::Advanced);
+        self.reorder.cancel();
     }
 
     fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
@@ -169,6 +175,14 @@ impl ModsPanel {
             self.reorder.clear_selection(OrderList::Advanced);
         }
         let active: HashSet<_> = layers::enabled_layers(&v.g.list).into_iter().map(|l| l.id()).collect();
+        let mut paused = HashSet::new();
+        if !v.g.list.paused_groups.is_empty() {
+            for group in heronite_mods::catalog::installed_mods(&v.g.list) {
+                if v.g.list.paused_groups.contains(&group.id()) {
+                    paused.extend(group.layer_ids());
+                }
+            }
+        }
         let visible: Vec<_> = ids
             .iter()
             .map(|id| {
@@ -178,21 +192,33 @@ impl ModsPanel {
             })
             .collect();
         let tree = order::hierarchy(&v.g.list, &layers);
-        let reveal = std::mem::take(&mut self.reorder.reveal_highlights);
-        // In-place highlights keep the open file list and its scroll position.
-        let scroll_to_highlight = reveal && self.expanded.is_none();
-        if reveal {
+        // Resolve the conflict shortcut once. From here on it is an ordinary
+        // selection, with only visible leaf rows as drag and bulk-action targets.
+        let pending = std::mem::take(&mut self.reorder.pending_selection);
+        if !pending.is_empty() {
             for run in tree.iter().flat_map(|run| std::iter::once(run).chain(&run.children)) {
-                if !run.children.is_empty() && ids[run.range.clone()].iter().any(|id| self.reorder.highlighted.contains(id)) {
+                if !run.children.is_empty() && ids[run.range.clone()].iter().any(|id| pending.contains(id)) {
                     self.reorder.open.insert(run_key(run, &layers));
                 }
             }
         }
         let mut shown = Vec::new();
         flatten(&tree, 0, &layers, &self.reorder.open, &visible, &mut shown);
+        if !pending.is_empty() {
+            self.reorder.select_layers(
+                shown
+                    .iter()
+                    .filter(|(run, _)| run.level == Level::Layer && pending.contains(&ids[run.range.start]))
+                    .map(|(run, _)| run_key(run, &layers)),
+            );
+        }
         let labels = layer_labels(&v.g.list, &layers);
         let scroll = scroll_of(format!("mods-advanced-order:{}", self.key), cx);
-        let mut body = div().flex().flex_col().gap(px(12.));
+        let mut body =
+            div().id("mods-order-body").flex().flex_col().gap(px(12.)).min_h(relative(1.)).on_click(cx.listener(|this, _, _, cx| {
+                this.reorder.clear_selection(OrderList::Advanced);
+                cx.notify();
+            }));
         if !v.g.list.active {
             body = body
                 .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("Turn on Play with mods to use this order.")));
@@ -268,9 +294,8 @@ impl ModsPanel {
                     .collect(),
                 scroll.clone(),
             );
-            if scroll_to_highlight {
-                if let Some(index) =
-                    shown.iter().position(|(run, _)| run.level == Level::Layer && self.reorder.highlighted.contains(&ids[run.range.start]))
+            if !pending.is_empty() && self.layer_conflicts.expanded.is_none() {
+                if let Some(index) = shown.iter().position(|(run, _)| run.level == Level::Layer && pending.contains(&ids[run.range.start]))
                 {
                     view.reveal(index, window);
                 }
@@ -281,11 +306,20 @@ impl ModsPanel {
                 let first = run.range.start;
                 let indent = px(depth as f32 * 16.);
                 let row = if run.level == Level::Layer {
-                    let enabled = active.contains(&ids[first]);
-                    self.advanced_layer(layers[first], &view, index, first, indent, &dirs, &labels, &v.g, cx)
-                        .when(self.reorder.highlighted.contains(&ids[first]), |r| r.bg(theme::accent_alpha(0.21)))
-                        .when(!enabled, |r| r.opacity(0.52).child(div().pl(px(52.)).text_xs().child(tr!("Disabled"))))
-                        .into_any_element()
+                    self.advanced_layer(
+                        layers[first],
+                        &view,
+                        index,
+                        first,
+                        indent,
+                        &dirs,
+                        &labels,
+                        &v.g,
+                        active.contains(&ids[first]),
+                        paused.contains(&ids[first]),
+                        cx,
+                    )
+                    .into_any_element()
                 } else {
                     let key = run_key(run, &layers);
                     let open = self.reorder.open.contains(&key);
@@ -336,9 +370,7 @@ impl ModsPanel {
             move |_, cx| {
                 entity
                     .update(cx, |this, cx| {
-                        this.close_conflicts();
-                        this.advanced_order = false;
-                        this.reorder.cancel();
+                        this.close_order();
                         cx.notify();
                     })
                     .ok();
@@ -356,6 +388,8 @@ impl ModsPanel {
         dirs: &GameDirs,
         labels: &HashMap<LayerId, String>,
         game: &crate::services::mods::GameMods,
+        active: bool,
+        paused: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let layer_id = layer.id();
@@ -376,12 +410,50 @@ impl ModsPanel {
         let conflict_row = ConflictRow::Layer(layer_id.clone());
         let conflicts = game.conflicts.as_ref().and_then(|conflicts| conflicts.per_layer.get(&layer_id));
         let badges = conflicts.map(|c| self.conflict_badges(&id, &conflict_row, c, true, cx)).unwrap_or_default();
-        let title = div().id(format!("{id}-label")).min_w_0().truncate().text_size(px(12.5)).child(label.clone());
+        let title = div()
+            .id(format!("{id}-label"))
+            .min_w_0()
+            .truncate()
+            .text_size(px(12.5))
+            .when(!active, |title| title.text_color(theme::text_dim()))
+            .child(label.clone());
         let title = if details.is_empty() {
             title.tooltip(tooltip(label.clone()))
         } else {
             title.tooltip(tooltip_titled(label.clone(), details.trim().to_owned()))
         };
+        // Reflect the saved switch even when a paused group, a package lock
+        // or an unmet requirement keeps the layer out of the overlay.
+        let requested = layer.part.map_or(layer.entry.enabled, |(_, part)| part.enabled);
+        let locked = paused || (layer.part.is_some() && !layer.entry.enabled);
+        let switch_id = format!("{id}-toggle");
+        let switch = if requested && !active && !locked { toggle_inactive(switch_id, true) } else { toggle(switch_id, requested, locked) };
+        let tip = if paused {
+            super::render_fluffy::paused_group_message().to_owned()
+        } else if locked {
+            tr!(
+                "To configure {option}, you must enable {package}.",
+                option = layer.name().to_owned(),
+                package = layer.entry.download_name().to_owned()
+            )
+        } else if let Some((_, part)) = layer.part.filter(|(_, part)| requested && !active && !part.requirements.is_empty()) {
+            tr!("Waiting for required mods: {names}", names = part.requirements.join(", "))
+        } else if requested {
+            tr!("Disable").to_owned()
+        } else {
+            tr!("Enable").to_owned()
+        };
+        let switch = switch.tooltip(tooltip(tip)).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            if locked {
+                return;
+            }
+            this.reorder.clear_selection(OrderList::Advanced);
+            this.close_conflicts();
+            this.service
+                .update(cx, |service, cx| service.set_layers_enabled(&this.key, &HashSet::from([layer_id.clone()]), !requested, cx));
+            cx.notify();
+        }));
         let header = div()
             .flex()
             .items_center()
@@ -400,9 +472,10 @@ impl ModsPanel {
                     .child((position + 1).to_string()),
             )
             .child(title_with_conflicts(title, badges).flex_1())
-            .child(self.layer_files_button(&id, layer, dirs, cx).h(px(24.)));
+            .child(self.layer_files_button(&id, layer, dirs, cx).h(px(24.)))
+            .child(switch);
         let mut row = div().id(id).flex().flex_col().rounded(px(theme::R_ITEM)).child(header);
-        if let Some(conflicts) = conflicts.filter(|_| self.expanded.as_ref() == Some(&conflict_row)) {
+        if let Some(conflicts) = conflicts.filter(|_| self.layer_conflicts.expanded.as_ref() == Some(&conflict_row)) {
             row = self.expanded_row(row, game, &conflict_row, &conflicts.files, cx);
         }
         row

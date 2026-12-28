@@ -78,7 +78,7 @@ struct Peer {
 }
 
 impl Peer {
-    fn highlights(&self, report: &Conflicts, focus: &HashSet<LayerId>) -> HashSet<LayerId> {
+    fn participating_layers(&self, report: &Conflicts, focus: &HashSet<LayerId>) -> HashSet<LayerId> {
         self.files
             .iter()
             .flat_map(|&index| &report.files[index].layers)
@@ -125,9 +125,23 @@ fn peers(report: &Conflicts, files: &[usize], focus: &HashSet<LayerId>, labels: 
 }
 
 impl ModsPanel {
+    fn details_for(&self, row: &ConflictRow) -> &super::ConflictDetails {
+        match row {
+            ConflictRow::Mod(_) => &self.mod_conflicts,
+            ConflictRow::Layer(_) => &self.layer_conflicts,
+        }
+    }
+
+    fn active_details(&mut self) -> &mut super::ConflictDetails {
+        if self.advanced_order {
+            &mut self.layer_conflicts
+        } else {
+            &mut self.mod_conflicts
+        }
+    }
+
     pub(super) fn close_conflicts(&mut self) {
-        self.expanded = None;
-        self.conflict_peers.clear();
+        *self.active_details() = super::ConflictDetails::default();
     }
 
     pub(super) fn expanded_row(
@@ -139,12 +153,21 @@ impl ModsPanel {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let current = key.clone();
-        row.on_mouse_down_out(cx.listener(move |this, _, _, cx| {
-            if this.expanded.as_ref() == Some(&current) {
-                this.close_conflicts();
-                cx.notify();
-            }
-        }))
+        // Closing on press would move the next badge out from under the
+        // cursor before it can receive the click.
+        row.on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                if this.placement.is_none()
+                    && this.fluffy_screenshot.is_none()
+                    && this.menu.is_none()
+                    && this.active_details().expanded.as_ref() == Some(&current)
+                {
+                    this.close_conflicts();
+                    cx.notify();
+                }
+            }),
+        )
         .child(self.file_details(game, key, files, cx))
     }
 
@@ -186,14 +209,14 @@ impl ModsPanel {
             }
             for (i, peer) in group.iter().enumerate() {
                 let key = peer.key.clone();
-                let expanded = self.conflict_peers.contains(&key);
+                let expanded = self.details_for(row).peers.contains(&key);
                 let id = format!("conflict-{direction:?}-{i}");
                 let in_order = matches!(row, ConflictRow::Layer(_));
                 let label = if in_order { tr!("Show conflicts") } else { tr!("Show in Load Order…") };
-                let highlight = if in_order {
+                let selection = if in_order {
                     peer.files.iter().flat_map(|&i| report.files[i].layers.iter().cloned()).collect()
                 } else {
-                    peer.highlights(report, &focus)
+                    peer.participating_layers(report, &focus)
                 };
                 let button = button_sm(format!("{id}-order"), ButtonKind::Glass, label)
                     .flex_none()
@@ -206,11 +229,10 @@ impl ModsPanel {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if in_order {
-                            this.reorder.highlighted = highlight.clone();
-                            this.reorder.reveal_highlights = true;
+                            this.reorder.pending_selection = selection.clone();
                             cx.notify();
                         } else {
-                            this.open_order(highlight.clone(), cx);
+                            this.open_order(selection.clone(), cx);
                         }
                     }));
                 let header = div()
@@ -230,8 +252,9 @@ impl ModsPanel {
                     .child(button)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        if !this.conflict_peers.remove(&key) {
-                            this.conflict_peers.insert(key.clone());
+                        let peers = &mut this.active_details().peers;
+                        if !peers.remove(&key) {
+                            peers.insert(key.clone());
                         }
                         cx.notify();
                     }));
@@ -275,7 +298,7 @@ impl ModsPanel {
         show_both: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let expanded = self.expanded.as_ref() == Some(row);
+        let expanded = self.details_for(row).expanded.as_ref() == Some(row);
         conflict_badge_labels(c, show_both, matches!(row, ConflictRow::Layer(_)))
             .map(|(direction, text, color)| {
                 let row = row.clone();
@@ -290,7 +313,7 @@ impl ModsPanel {
                         cx.stop_propagation();
                         this.close_conflicts();
                         if !expanded {
-                            this.expanded = Some(row.clone());
+                            this.active_details().expanded = Some(row.clone());
                         }
                         cx.notify();
                     }))
@@ -333,18 +356,18 @@ mod tests {
         assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
         assert_eq!(rows[0].name, "patch");
         assert_eq!(rows[0].files, [0]);
-        assert_eq!(rows[0].highlights(&report, &focus), HashSet::from([layer("target"), layer("patch")]));
+        assert_eq!(rows[0].participating_layers(&report, &focus), HashSet::from([layer("target"), layer("patch")]));
         assert_eq!(rows[1].key.direction, Direction::Overrides);
         assert_eq!(rows[1].name, "base");
         assert_eq!(rows[1].files, [0, 1]);
-        assert_eq!(rows[1].highlights(&report, &focus), HashSet::from([layer("base"), layer("target")]));
+        assert_eq!(rows[1].participating_layers(&report, &focus), HashSet::from([layer("base"), layer("target")]));
         assert_eq!(rows[2].key.direction, Direction::Overwrite);
         assert_eq!(rows[2].files, [2]);
-        assert_eq!(rows[2].highlights(&report, &focus), focus);
+        assert_eq!(rows[2].participating_layers(&report, &focus), focus);
     }
 
     #[test]
-    fn interleaved_layers_split_by_direction_and_highlight_only_their_writers() {
+    fn interleaved_layers_split_by_direction_and_select_only_their_writers() {
         let report = Conflicts {
             files: vec![file("coat", &["base", "target", "patch"]), file("helm", &["base", "target"]), file("trim", &["base", "patch"])],
             ..Default::default()
@@ -354,13 +377,13 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
         assert_eq!(rows[0].files, [1]);
-        assert_eq!(rows[0].highlights(&report, &focus), HashSet::from([layer("base"), layer("target")]));
+        assert_eq!(rows[0].participating_layers(&report, &focus), HashSet::from([layer("base"), layer("target")]));
         assert_eq!(rows[1].key.direction, Direction::Overrides);
         assert_eq!(rows[1].files, [0]);
-        assert_eq!(rows[1].highlights(&report, &focus), HashSet::from([layer("base"), layer("target"), layer("patch")]));
+        assert_eq!(rows[1].participating_layers(&report, &focus), HashSet::from([layer("base"), layer("target"), layer("patch")]));
         assert_eq!(rows[2].key.direction, Direction::Internal);
         assert_eq!(rows[2].name, "patch");
         assert_eq!(rows[2].files, [2]);
-        assert_eq!(rows[2].highlights(&report, &focus), focus);
+        assert_eq!(rows[2].participating_layers(&report, &focus), focus);
     }
 }

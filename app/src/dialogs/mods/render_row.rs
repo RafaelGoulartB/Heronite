@@ -154,7 +154,7 @@ impl ModsPanel {
         let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&m.id).or_else(|| c.per_mod.get(&m.id))).filter(|_| m.enabled);
         let conflict_row = ConflictRow::Mod(id.clone());
         let foreground = self.configuring.is_none() || kind != ModRowKind::Standalone;
-        let expanded = foreground && self.expanded.as_ref() == Some(&conflict_row);
+        let expanded = foreground && self.mod_conflicts.expanded.as_ref() == Some(&conflict_row);
         let download = matches!(kind, ModRowKind::Download | ModRowKind::ManagedDownload);
         let paused = collection.is_some_and(|group| v.g.list.paused_groups.contains(group));
         let zip = heronite_mods::providers::Zip::configurable(m);

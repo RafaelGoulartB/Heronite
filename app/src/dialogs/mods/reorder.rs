@@ -152,8 +152,7 @@ pub(super) struct Reorder {
     pub show_inactive: bool,
     pub conflicts_only: bool,
     pub open: HashSet<String>,
-    pub highlighted: HashSet<LayerId>,
-    pub reveal_highlights: bool,
+    pub pending_selection: HashSet<LayerId>,
     pub history: OrderHistory,
 }
 
@@ -177,6 +176,12 @@ impl Reorder {
 
     pub(super) fn clear_selection(&mut self, list: OrderList) {
         self.list(list).selection = Selection::default();
+    }
+
+    pub(super) fn select_layers(&mut self, mut keys: impl Iterator<Item = String>) {
+        let anchor = keys.next();
+        let keys = anchor.iter().cloned().chain(keys).collect();
+        self.advanced.selection = Selection { keys, anchor };
     }
 
     pub(super) fn dragging(&self) -> bool {
@@ -303,6 +308,7 @@ impl ModsPanel {
             .flex_none()
             .when(position > 0, |row| row.border_t_1().border_color(theme::row_separator()))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                cx.stop_propagation();
                 this.select_order_row(&clicked, index, event.modifiers());
                 cx.notify();
             }))
@@ -566,6 +572,25 @@ mod tests {
             assert!(history.step(true, |_, _| true));
         }
         assert!(!history.can_step(true));
+    }
+
+    #[test]
+    fn conflict_selection_is_replaced_by_normal_clicks_and_can_be_cleared() {
+        let mut reorder = super::Reorder::default();
+        let rows = ["a", "b", "c", "d"].map(|key| OrderRow { key: key.to_owned(), layers: ids(key), anchors: Vec::new() });
+        reorder.select_layers(["a".to_string(), "c".to_string()].into_iter());
+        let selection = &mut reorder.advanced.selection;
+        assert_eq!(selection.anchor.as_deref(), Some("a"));
+        assert_eq!(selection.keys.len(), 2);
+        selection.click(&rows, 2, Modifiers { control: true, ..Default::default() });
+        assert_eq!(selection.keys.len(), 1);
+        assert!(selection.keys.contains("a"));
+        selection.click(&rows, 3, Modifiers::default());
+        assert_eq!(selection.keys.len(), 1);
+        assert!(selection.keys.contains("d"));
+        reorder.clear_selection(super::OrderList::Advanced);
+        assert!(reorder.advanced.selection.keys.is_empty());
+        assert!(reorder.advanced.selection.anchor.is_none());
     }
 
     #[test]

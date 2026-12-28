@@ -73,7 +73,7 @@ impl ModsPanel {
         };
         let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&id)).filter(|c| !paused && c.has_conflicts());
         let conflict_row = ConflictRow::Mod(id.clone());
-        let expanded = foreground && self.expanded.as_ref() == Some(&conflict_row);
+        let expanded = foreground && self.mod_conflicts.expanded.as_ref() == Some(&conflict_row);
         let thumb = self.thumb(first, MOD_THUMB_SIZE, cx);
         let mut meta = row_meta(false).child(metadata_badge(
             format!("mods-source-{id}"),

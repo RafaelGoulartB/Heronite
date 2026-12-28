@@ -142,6 +142,12 @@ enum ConflictRow {
     Layer(heronite_mods::order::LayerId),
 }
 
+#[derive(Default)]
+struct ConflictDetails {
+    expanded: Option<ConflictRow>,
+    peers: HashSet<render_conflicts::PeerKey>,
+}
+
 pub struct ModsPanel {
     game: Arc<CollectionGame>,
     key: String,
@@ -152,8 +158,8 @@ pub struct ModsPanel {
     menu: Option<RowMenu>,
     rename: Option<Rename>,
     confirm: Option<Confirm>,
-    expanded: Option<ConflictRow>,
-    conflict_peers: HashSet<render_conflicts::PeerKey>,
+    mod_conflicts: ConflictDetails,
+    layer_conflicts: ConflictDetails,
     _order_keys: Subscription,
     configuring: Option<String>,
     fluffy_submenus: HashSet<(String, usize)>,
@@ -214,8 +220,8 @@ impl ModsPanel {
             menu: None,
             rename: None,
             confirm: None,
-            expanded: None,
-            conflict_peers: HashSet::new(),
+            mod_conflicts: ConflictDetails::default(),
+            layer_conflicts: ConflictDetails::default(),
             _order_keys: Self::order_shortcuts(window, cx),
             configuring: None,
             fluffy_submenus: HashSet::new(),
@@ -260,19 +266,24 @@ impl ModsPanel {
             cx.notify();
             return true;
         }
-        if self.expanded.is_some() {
+        let used = if self.placement.take().is_some() || self.fluffy_screenshot.take().is_some() || self.menu.take().is_some() {
+            true
+        } else if self.advanced_order {
+            if self.layer_conflicts.expanded.is_some() {
+                self.close_conflicts();
+            } else {
+                self.close_order();
+            }
+            true
+        } else if self.mod_conflicts.expanded.is_some() {
             self.close_conflicts();
-            cx.notify();
-            return true;
-        }
-        let used = self.placement.take().is_some()
-            || self.fluffy_screenshot.take().is_some()
-            || std::mem::take(&mut self.advanced_order)
-            || self.menu.take().is_some()
-            || self.rename.take().is_some()
-            || self.confirm.take().is_some()
-            || self.naming_overwrite.take().is_some()
-            || self.configuring.take().is_some();
+            true
+        } else {
+            self.rename.take().is_some()
+                || self.confirm.take().is_some()
+                || self.naming_overwrite.take().is_some()
+                || self.configuring.take().is_some()
+        };
         if used {
             cx.notify();
         }
@@ -313,7 +324,7 @@ impl ModsPanel {
     }
 
     pub(in crate::dialogs) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        self.reorder.cancel();
+        self.close_order();
         self.close_conflicts();
         self.configuring = None;
         self.tab = tab;
@@ -321,7 +332,6 @@ impl ModsPanel {
         self.confirm = None;
         self.placement = None;
         self.fluffy_screenshot = None;
-        self.advanced_order = false;
         if tab == Tab::Browse {
             self.browse_shown(cx);
         }
@@ -410,22 +420,18 @@ impl ModsPanel {
             let header = div().flex().flex_col().child(div().px(px(20.)).pt(px(10.)).child(status)).child(drawer_bar(tab_bar));
             (Some(header.into_any_element()), body.into_any_element(), footer)
         };
-        let overlay = view
-            .as_ref()
-            .and_then(|v| self.delete_dialog(v, cx))
-            .or_else(|| self.placement_dialog(window, cx))
-            .or_else(|| self.fluffy_screenshot_dialog(window, cx))
-            .or_else(|| view.as_ref().and_then(|v| self.advanced_order_dialog(v, window, cx)))
-            .or_else(|| {
-                view.as_ref().and_then(|v| {
-                    let config = self.configure_dialog(v, cx);
-                    let menu = self.render_row_menu(v, cx);
-                    match (config, menu) {
-                        (Some(config), Some(menu)) => Some(div().absolute().inset_0().child(config).child(menu).into_any_element()),
-                        (config, menu) => config.or(menu),
-                    }
-                })
-            });
+        // Keep parent dialogs mounted so their scrollers and open rows survive
+        // a child dialog. Each deferred backdrop intercepts input at its priority.
+        let mut stack = Vec::new();
+        if let Some(v) = &view {
+            stack.extend(self.configure_dialog(v, cx));
+            stack.extend(self.render_row_menu(v, cx));
+            stack.extend(self.advanced_order_dialog(v, window, cx));
+            stack.extend(self.delete_dialog(v, cx));
+        }
+        stack.extend(self.placement_dialog(window, cx));
+        stack.extend(self.fluffy_screenshot_dialog(window, cx));
+        let overlay = (!stack.is_empty()).then(|| div().absolute().inset_0().children(stack).into_any_element());
         Parts { header, body, footer, overlay }
     }
 
