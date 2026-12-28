@@ -91,6 +91,19 @@ fn old_preferences_and_a_themes_temporary_override_preserve_the_list() {
 }
 
 #[test]
+fn only_as_listed_temporarily_overrides_a_column_sort() {
+    let mut ui = UiState::default();
+    ui.sort_by_column(Column::Store);
+    ui.sort_as_listed();
+    ui.end_sort_as_listed();
+    assert_eq!(ui.column_sort, Some(Column::Store));
+    ui.set_ext_sort(Some("ext:other.test"));
+    assert_eq!(ui.view_filters().column_sort, None);
+    ui.set_ext_sort(None);
+    assert_eq!(ui.builtin_sort(), Some(SortMode::Title));
+}
+
+#[test]
 fn clicks_switch_between_builtin_and_column_sorts_and_views_restore_them() {
     let dir = tempfile::tempdir().unwrap();
     let paths = crate::AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };

@@ -975,6 +975,9 @@ impl UiState {
         if id == Some(EXT_SORT_LISTED) {
             self.sort_as_listed();
         } else {
+            if id.is_some() {
+                self.column_sort = None;
+            }
             self.ext_sort = id.map(str::to_owned);
             self.ext_sort_before_listed = None;
         }

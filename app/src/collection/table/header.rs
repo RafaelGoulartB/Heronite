@@ -15,6 +15,14 @@ struct ResizeColumn(Column);
 
 impl CollectionView {
     pub(super) fn sort_table(&mut self, field: Column, cx: &mut Context<Self>) {
+        // Reverse the order shown by the header even when a saved extension
+        // or custom field is unavailable and the built-in sort is in use.
+        if self.ext_views.order(&self.ui).is_none() {
+            self.ui.set_ext_sort(None);
+            if self.active_column_sort().is_none() {
+                self.ui.column_sort = None;
+            }
+        }
         self.ui.sort_by_column(field);
         self.refresh_groups();
         self.scroll_list_to_top();

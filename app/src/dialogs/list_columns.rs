@@ -46,6 +46,7 @@ pub struct ColumnDialog {
     columns: ListColumns,
     choices: Vec<Choice>,
     input: Entity<InputState>,
+    shown_focus: FocusHandle,
     search: String,
     all: ScrollHandle,
     shown: ScrollHandle,
@@ -103,6 +104,7 @@ impl ColumnDialog {
             columns,
             choices,
             input,
+            shown_focus: cx.focus_handle(),
             search: String::new(),
             all: ScrollHandle::new(),
             shown: ScrollHandle::new(),
@@ -157,6 +159,7 @@ impl ColumnDialog {
                 self.ordering = !self.ordering;
                 self.cursor = Some(0);
                 if self.ordering {
+                    window.focus(&self.shown_focus, cx);
                     self.shown.scroll_to_item(0);
                 } else {
                     self.input.update(cx, |input, cx| input.focus(window, cx));
@@ -240,7 +243,15 @@ impl ColumnDialog {
 
     fn visible(&self, cx: &mut Context<Self>) -> Div {
         let count = self.columns.0.len();
-        let mut list = div().id("visible-fields").overflow_y_scroll().track_scroll(&self.shown).flex_1().min_h_0().px(px(6.)).py(px(6.));
+        let mut list = div()
+            .id("visible-fields")
+            .track_focus(&self.shown_focus)
+            .overflow_y_scroll()
+            .track_scroll(&self.shown)
+            .flex_1()
+            .min_h_0()
+            .px(px(6.))
+            .py(px(6.));
         for (i, spec) in self.columns.0.iter().enumerate() {
             let field = spec.field.clone();
             let Some(choice) = self.choices.iter().find(|c| c.field == field) else { continue };
@@ -335,11 +346,12 @@ impl Render for ColumnDialog {
             .justify_end()
             .items_center()
             .gap(px(8.))
-            .child(button("columns-reset", ButtonKind::Ghost, tr!("Reset to defaults")).on_click(cx.listener(|this, _, _, cx| {
+            .child(button("columns-reset", ButtonKind::Ghost, tr!("Reset to defaults")).on_click(cx.listener(|this, _, window, cx| {
                 this.columns = ListColumns::default();
                 this.shown.set_offset(Point::default());
                 this.cursor = None;
                 this.ordering = false;
+                this.input.update(cx, |input, cx| input.focus(window, cx));
                 cx.notify();
             })))
             .child(div().flex_1())
