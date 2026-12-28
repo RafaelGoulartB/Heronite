@@ -10,7 +10,7 @@
   "Mods load through ModEngine 2: add it as a mod, start the game through its launcher with its arguments, and play offline.": "模组通过 ModEngine 2 加载：将其作为模组添加，用其启动器及其参数启动游戏，并离线游玩。",
   "Archive mods and the frameworks (Cyber Engine Tweaks, RED4ext) work as they are. REDmod mods also need the game started with REDmod on, which Heronite does not set.": "归档类模组和框架（Cyber Engine Tweaks、RED4ext）可直接使用。REDmod 模组还需要在开启 REDmod 的情况下启动游戏，而 Heronite 不会设置这一点。",
   "Mods work from the Mods folder. When two mods change the same script, the game needs them merged with Script Merger, which Heronite does not run.": "模组从 Mods 文件夹生效。当两个模组修改同一脚本时，需要用 Script Merger 合并，而 Heronite 不会运行它。",
-  "Most mods need REFramework: add it as a mod first. Mods packed for Fluffy Mod Manager may not load.": "大多数模组需要 REFramework：请先将其作为模组添加。为 Fluffy Mod Manager 打包的模组可能无法加载。",
+  "Some mods require REFramework. Check the mod’s instructions for the version and settings it needs.": "部分模组需要 REFramework。请查看模组说明中所需的版本和设置。",
   "Mods need SMAPI, which has its own installer: run it on the game first. Mods added here then go into Mods.": "模组需要 SMAPI，它有自己的安装程序：请先对游戏运行它。之后在此添加的模组会放入 Mods。",
   "Most mods for this game live outside its folder (Documents or AppData), where Heronite cannot put them. Only mods that go into the game's folder work.": "此游戏的大多数模组位于其文件夹之外（文档或 AppData），Heronite 无法将它们放到那里。只有放入游戏文件夹的模组才可用。",
   "Mods for this game are installed by a tool of its own that rewrites the game's files, which Heronite does not do.": "此游戏的模组由其专用工具安装，该工具会重写游戏文件，而 Heronite 不做这件事。",
