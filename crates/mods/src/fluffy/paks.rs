@@ -3,13 +3,12 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use heronite_i18n::tr;
 
-use super::Layer;
-use crate::fsutil::{entries, extension, find_ci};
+use super::{loose, Layer};
+use crate::fsutil::{entries, extension};
 use crate::games::PakLayout;
 use crate::model::{ModEntry, ModSource};
 
@@ -45,27 +44,11 @@ fn pak_files(root: &Path) -> Vec<String> {
 }
 
 fn directory_enabled(roots: &[&Path]) -> Result<bool, String> {
-    // Same precedence as the game sees: overwrite, highest layer first, game.
-    let visible = |name: &str| {
-        roots.iter().rev().find_map(|root| {
-            let (file, false) = find_ci(root, name)? else { return None };
-            Some(root.join(file))
-        })
-    };
-    if visible("dinput8.dll").is_none() {
+    if loose::visible(roots, "dinput8.dll").is_none() {
         return Ok(false);
     }
     // REFramework enables directory loading by default on a fresh install.
-    let Some(config) = visible("re2_fw_config.txt") else { return Ok(true) };
-    let mut bytes = Vec::new();
-    fs::File::open(&config).and_then(|f| f.take(1024 * 1024).read_to_end(&mut bytes)).map_err(|e| format!("{}: {e}", config.display()))?;
-    for line in String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines() {
-        let Some((key, value)) = line.split_once('=') else { continue };
-        if key.trim().eq_ignore_ascii_case("IntegrityCheckBypass_LoadPakDirectory") {
-            return Ok(value.trim().eq_ignore_ascii_case("true") || value.trim() == "1");
-        }
-    }
-    Ok(true)
+    Ok(loose::setting(roots, "IntegrityCheckBypass_LoadPakDirectory")?.unwrap_or(true))
 }
 
 fn numbered_stem(stem: &str) -> Option<(usize, &str)> {
@@ -91,6 +74,7 @@ pub(crate) type Renames = HashMap<String, String>;
 
 #[derive(Default)]
 pub(crate) struct Setup<'a> {
+    pub loose: loose::Layout,
     pub layout: Option<PakLayout>,
     pub force_directory: bool,
     pub enabled: &'a [Layer<'a>],
@@ -100,6 +84,17 @@ impl Setup<'_> {
     /// Called after removing any stale deployment, so its PAKs do not
     /// count towards the game's patch numbers.
     pub fn plan(&self, game: &Path, layers: &[PathBuf], overwrite: &Path) -> Result<HashMap<usize, Renames>, String> {
+        let mut plan = self.pak_renames(game, layers, overwrite)?;
+        for (i, (layer, root)) in self.enabled.iter().zip(layers).enumerate() {
+            let names = self.loose.renames(layer, root);
+            if !names.is_empty() {
+                plan.entry(i).or_default().extend(names);
+            }
+        }
+        Ok(plan)
+    }
+
+    fn pak_renames(&self, game: &Path, layers: &[PathBuf], overwrite: &Path) -> Result<HashMap<usize, Renames>, String> {
         let Some(layout) = self.layout else { return Ok(HashMap::new()) };
         let mut sources = Vec::new();
         let mut reserved = Vec::new();
@@ -209,7 +204,7 @@ mod tests {
         let deploy = |list: &ModList| {
             let enabled = fluffy::enabled_layers(list);
             let paths: Vec<_> = enabled.iter().map(|l| l.path(&dirs)).collect();
-            let setup = Setup { layout: profile.paks, enabled: &enabled, force_directory: list.force_pak_mods };
+            let setup = Setup { loose: Default::default(), layout: profile.paks, enabled: &enabled, force_directory: list.force_pak_mods };
             journal_deploy::deploy_with_paks(&dirs, &game, &paths, &setup).unwrap()
         };
         let deployed = deploy(&list);
@@ -238,8 +233,15 @@ mod tests {
         #[cfg(not(windows))]
         if Path::new("/dev/fuse").exists() && crate::tool::fusermount().is_some() && crate::tool::find(temp.path()).is_some() {
             crate::store::save(&dirs, &list).unwrap();
-            let req =
-                crate::apply::ApplyRequest { root: &root, tools_bin: temp.path(), game_key: "wilds", game_dir: &game, home: None, known };
+            let req = crate::apply::ApplyRequest {
+                root: &root,
+                tools_bin: temp.path(),
+                game_key: "wilds",
+                game_dir: &game,
+                home: None,
+                known,
+                loose: Default::default(),
+            };
             let mounted = crate::apply::apply(&req, &mut |_| {}, &cancel).unwrap().unwrap();
             assert!(crate::deploy::is_mounted(&game));
             check_order();
@@ -290,7 +292,7 @@ mod tests {
             let list = crate::store::load(&dirs);
             let enabled = fluffy::enabled_layers(&list);
             let layout = games::find(Some(id), "").and_then(|g| g.paks);
-            let setup = Setup { layout, enabled: &enabled, force_directory: list.force_pak_mods };
+            let setup = Setup { loose: Default::default(), layout, enabled: &enabled, force_directory: list.force_pak_mods };
             setup.plan(&game, &[dirs.mod_dir("mod")], &dirs.overwrite()).unwrap()[&0]["cape.pak"].clone()
         };
         assert_eq!(target("2246340"), "pak_mods/x0000-cape.pak");
@@ -322,7 +324,7 @@ mod tests {
         let enabled = fluffy::enabled_layers(&list);
         let plan = |id| {
             let layout = games::find(Some(id), "").and_then(|g| g.paks);
-            Setup { layout, enabled: &enabled, force_directory: false }.plan(&game, &layers, &overwrite).unwrap()
+            Setup { loose: Default::default(), layout, enabled: &enabled, force_directory: false }.plan(&game, &layers, &overwrite).unwrap()
         };
         assert_eq!(plan("2246340")[&1]["foo.pak"], format!("{SUB_PATCH}016.pak"));
         put(game.join("DINPUT8.DLL"), "loader");

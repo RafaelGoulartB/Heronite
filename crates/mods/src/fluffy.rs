@@ -9,6 +9,7 @@ use crate::games::normalize_title;
 use crate::model::{ModEntry, ModList};
 use crate::paths::GameDirs;
 
+pub mod loose;
 mod package;
 pub(crate) mod paks;
 

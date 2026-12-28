@@ -2,9 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::fluffy::{self, paks, InstalledGroup};
-use crate::fsutil::walk_files;
-use crate::games::{self, Profile};
+use crate::fluffy::{self, loose, paks, InstalledGroup};
+use crate::games::{self, KnownGame};
 use crate::model::ModList;
 use crate::order::LayerId;
 use crate::paths::GameDirs;
@@ -21,6 +20,8 @@ pub struct ModConflicts<Id = String> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conflicts {
+    /// Reported during the same scan, for effective layers only.
+    pub loader_warning: Option<loose::Warning>,
     /// One entry per enabled mod.
     pub per_mod: HashMap<String, ModConflicts>,
     /// Conflicts between a group's active files and downloads outside the group.
@@ -47,12 +48,18 @@ struct ConflictStats {
 /// Compares the files of the enabled mods (paths compared ignoring case, as
 /// the game would see them).
 pub fn compute(dirs: &GameDirs, list: &ModList) -> Conflicts {
-    let profile = Profile::of(&list.links, games::find(None, &list.title));
-    compute_for(dirs, list, Some(&profile))
+    compute_for(dirs, list, games::find(None, &list.title), loose::Layout::Original, None)
 }
 
 /// Use the resolved game profile even when the user renamed a Steam game.
-pub fn compute_for(dirs: &GameDirs, list: &ModList, profile: Option<&Profile>) -> Conflicts {
+pub fn compute_for(
+    dirs: &GameDirs,
+    list: &ModList,
+    known: Option<&KnownGame>,
+    layout: loose::Layout,
+    game_dir: Option<&std::path::Path>,
+) -> Conflicts {
+    let mut needs_loader = false;
     let layers = crate::fluffy::enabled_layers(list);
     let mut mods = Vec::new();
     let mut archives = HashMap::new();
@@ -95,12 +102,15 @@ pub fn compute_for(dirs: &GameDirs, list: &ModList, profile: Option<&Profile>) -
         .collect();
     let mut numbered = Vec::new();
     for (position, layer) in layers.iter().enumerate() {
-        let renumber = profile.is_some_and(|p| p.paks.is_some()) && paks::automatic(layer.entry);
-        walk_files(&layer.path(dirs), &mut |rel, meta| {
+        let renumber = known.is_some_and(|p| p.paks.is_some()) && paks::automatic(layer.entry);
+        layout.walk(layer, &layer.path(dirs), |_, rel, is_file| {
             // Each numbered PAK gets a unique destination at launch.
-            if renumber && meta.is_file() && paks::is_pak(rel) {
+            if renumber && is_file && paks::is_pak(rel) {
                 numbered.push(FileOwners { layers: vec![position] });
                 return;
+            }
+            if !needs_loader && is_file && known.is_some_and(|game| loose::needs_loader(game, rel)) {
+                needs_loader = true;
             }
             let writers = &mut owners.entry(rel.to_lowercase()).or_default().layers;
             if writers.last() != Some(&position) {
@@ -222,7 +232,11 @@ pub fn compute_for(dirs: &GameDirs, list: &ModList, profile: Option<&Profile>) -
             )
         })
         .collect();
-    Conflicts { per_mod, per_group, per_layer }
+    let loader_warning = match (known, game_dir) {
+        (Some(game), Some(dir)) if list.active && needs_loader => loose::warning(game, dir, dirs, &layers),
+        _ => None,
+    };
+    Conflicts { per_mod, per_group, per_layer, loader_warning }
 }
 
 #[cfg(test)]

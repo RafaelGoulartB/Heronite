@@ -90,13 +90,15 @@ fn apply_to(paths: &DataPaths, game_key: &str, status: &mut dyn FnMut(&str)) -> 
     } else {
         found.prefix.as_deref().filter(|_| !found.native).map(UserHome::Prefix)
     };
+    let known = games::find(game.steam_app_id.as_deref(), &game.title);
     let request = ApplyRequest {
         root: &root,
         tools_bin: &tools_bin,
         game_key,
         game_dir: &game_dir,
         home,
-        known: games::find(game.steam_app_id.as_deref(), &game.title),
+        known,
+        loose: heronite_mods::fluffy::loose::Layout::for_game(known, &game),
     };
     // Progress only comes while fuse-overlayfs downloads (first use).
     let mut downloading = false;

@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
+use heronite_mods::fluffy::loose::Warning;
 use heronite_mods::support::Level;
 
 use super::render_jobs::{tinted, Tone};
@@ -37,7 +38,28 @@ impl ModsPanel {
             Level::Untested => Some((Tone::Info, Icon::InfoOutlined)),
             Level::Unsupported => Some((Tone::Error, Icon::Warning)),
         };
-        if let Some((tone, ic)) = look {
+        if let Some(warning) = v.g.conflicts.as_ref().and_then(|c| c.loader_warning).filter(|_| v.g.list.active) {
+            let game = info.title.clone();
+            let (title, text) = match warning {
+                Warning::MissingFramework => (
+                    tr!("REFramework not detected"),
+                    tr!("Enabled mods for {game} include loose files in natives. Install REFramework for this game and turn on “Enable Loose File Loader” in its menu.", game),
+                ),
+                Warning::Disabled => (
+                    tr!("Loose File Loader is off"),
+                    tr!("Enabled mods for {game} include loose files in natives. In the REFramework menu, turn on “Enable Loose File Loader”.", game),
+                ),
+                Warning::Unconfirmed => (
+                    tr!("Check Loose File Loader"),
+                    tr!("Heronite could not confirm that {game} will load files from natives. Open the REFramework menu and check “Enable Loose File Loader”.", game),
+                ),
+                Warning::WorldPlugin => (
+                    tr!("Check the plugin loader for Monster Hunter: World"),
+                    tr!("Enabled mods include DLLs in nativePC/plugins. Heronite could not find loader.dll. Check that Stracker's Loader or another compatible plugin loader is installed.").to_string(),
+                ),
+            };
+            out.push(tinted(Tone::Warn, Icon::Warning).child(words(Some(title.into()), text)).into_any_element());
+        } else if let Some((tone, ic)) = look {
             out.push(tinted(tone, ic).child(words(Some(support.label().into()), support.explain())).into_any_element());
         }
         if BAN_RISK.contains(&domain) {

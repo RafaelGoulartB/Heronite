@@ -122,6 +122,7 @@ impl ModsService {
         let steam = self.games.get(game_key).filter(|g| g.info.through_steam).and_then(|g| g.info.steam_app_id.clone());
         let game_dir = self.games.get(game_key).and_then(|g| g.info.game_dir.clone());
         let (through_steam, native) = self.games.get(game_key).map(|g| (g.info.through_steam, g.info.native)).unwrap_or_default();
+        let known = self.games.get(game_key).and_then(|g| g.info.known);
         let profile = self.games.get(game_key).map(|g| g.info.profile.clone());
         let source = self.sources.get(game_key).cloned();
         let (paths, key) = (self.data_paths.clone(), game_key.to_string());
@@ -141,7 +142,10 @@ impl ModsService {
                         (Some(game), Some(dir)) => super::loaders::cards(&loaders_paths, game, &dirs, &list, dir, through_steam, native),
                         _ => Vec::new(),
                     };
-                    (conflicts::compute_for(&dirs, &list, profile.as_ref()), overwrite::summary(&dirs), changed, loaders, misplaced)
+                    let layout =
+                        source.as_ref().map(|game| heronite_mods::fluffy::loose::Layout::for_game(known, game)).unwrap_or_default();
+                    let found = conflicts::compute_for(&dirs, &list, known, layout, game_dir.as_deref());
+                    (found, overwrite::summary(&dirs), changed, loaders, misplaced)
                 })
                 .await;
             let k = key.clone();

@@ -156,7 +156,7 @@ fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf], paks: &paks:
 }
 
 // A lowerdir cannot rename individual files. Give just the affected layers
-// their own tree of hard links so the original PAK names never reach the game.
+// their own tree of hard links under their game-relative names.
 fn project_layer(root: &Path, into: &Path, rel: &Path, names: &paks::Renames) -> std::io::Result<()> {
     fs::create_dir_all(into.join(rel))?;
     for item in fs::read_dir(root.join(rel))? {
@@ -168,7 +168,11 @@ fn project_layer(root: &Path, into: &Path, rel: &Path, names: &paks::Renames) ->
         } else if kind.is_file() {
             let target = into.join(path.to_str().and_then(|s| names.get(s)).map_or(path.as_path(), Path::new));
             fs::create_dir_all(target.parent().unwrap())?;
-            if fs::hard_link(item.path(), &target).is_err() {
+            if let Err(err) = fs::hard_link(item.path(), &target) {
+                // Copying over an existing hard link would modify the stored mod.
+                if err.kind() == std::io::ErrorKind::AlreadyExists {
+                    return Err(err);
+                }
                 fs::copy(item.path(), target)?;
             }
         }

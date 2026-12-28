@@ -126,7 +126,7 @@ impl Support {
                 "Mods work from the Mods folder. When two mods change the same script, the game needs them merged with Script Merger, which Heronite does not run."
             ),
             Reason::Step(Step::ReFramework) => {
-                tr!("Most mods need REFramework: add it as a mod first. Mods packed for Fluffy Mod Manager may not load.")
+                tr!("Some mods require REFramework. Check the mod’s instructions for the version and settings it needs.")
             }
             Reason::Step(Step::Smapi) => {
                 tr!("Mods need SMAPI, which has its own installer: run it on the game first. Mods added here then go into Mods.")
