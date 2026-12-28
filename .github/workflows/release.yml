@@ -67,7 +67,36 @@ jobs:
           contains(github.event.pull_request.labels.*.name, 'release:major')))
     outputs:
       tag: ${{ steps.out.outputs.tag }}
+      version: ${{ steps.out.outputs.version }}
+      windows-signing: ${{ steps.signing.outputs.mode }}
     steps:
+      # Staging SignPath secrets ahead of approval must not affect releases.
+      # Decide once for both architectures, before creating the tag.
+      - name: Select Windows signing
+        id: signing
+        env:
+          ENABLED: ${{ vars.SIGNPATH_ENABLED }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          CERTIFICATE: ${{ vars.SIGNPATH_CERTIFICATE_SHA256 }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          HAS_PFX: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 != '' }}
+        run: |
+          case "$ENABLED" in
+            true)
+              if [[ -z $ORGANIZATION || -z $PROJECT || $HAS_TOKEN != true || ! $CERTIFICATE =~ ^[[:xdigit:]]{64}$ ]]; then
+                echo "::error::Incomplete SignPath release configuration. See packaging/windows/SIGNING.md."
+                exit 1
+              fi
+              mode=signpath
+              ;;
+            false|'')
+              mode=unsigned
+              if [[ $HAS_PFX == true ]]; then mode=pfx; fi
+              ;;
+            *) echo "::error::SIGNPATH_ENABLED must be true, false or unset"; exit 1 ;;
+          esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       # Always main (or the pushed tag), never the pull request's own code.
       - uses: actions/checkout@v7
         with:
@@ -111,7 +140,9 @@ jobs:
           fi
           echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - id: out
-        run: echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
   appimage:
     name: AppImage and packages (x86_64)
@@ -193,6 +224,11 @@ jobs:
   windows:
     name: Windows installer and portable zip (${{ matrix.arch }})
     needs: version
+    # SignPath reads job metadata and the uploaded artifacts with this job's
+    # short-lived token. It never receives the publisher's write token.
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -202,6 +238,13 @@ jobs:
           - arch: aarch64
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      SIGNING: ${{ needs.version.outputs.windows-signing }}
+      SIGNPATH_CERTIFICATE_SHA256: ${{ vars.SIGNPATH_CERTIFICATE_SHA256 }}
+    outputs:
+      verified_x86_64: ${{ steps.check.outputs.verified_x86_64 }}
+      verified_aarch64: ${{ steps.check.outputs.verified_aarch64 }}
     defaults:
       run:
         shell: pwsh
@@ -239,34 +282,74 @@ jobs:
           if ($hash -ne '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0') { throw "Inno Setup installer checksum mismatch: $hash" }
           $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/ALLUSERS' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Inno Setup installer failed ($($p.ExitCode))" }
-      # Authenticode, once there is a certificate: the secrets
-      # WINDOWS_SIGN_PFX_BASE64 (a base64 .pfx) and WINDOWS_SIGN_PASSWORD
-      # sign heronite-rs.exe, heronite-epic-login.exe, heronite-ext-host.exe,
-      # the setup and its uninstaller (see scripts/windows/sign.ps1, which
-      # also takes a WINDOWS_SIGN_COMMAND, for Azure Trusted Signing for
-      # example).
-      # Without them nothing is signed and the release notes warn about
-      # SmartScreen.
-      - name: Code signing certificate
+      - name: Package with optional PFX
+        if: env.SIGNING != 'signpath'
         env:
           PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
-        run: |
-          if (-not $env:PFX_BASE64) {
-            Write-Host 'No WINDOWS_SIGN_PFX_BASE64 secret: the Windows files are not Authenticode-signed.'
-            exit 0
-          }
-          $pfx = Join-Path $env:RUNNER_TEMP 'heronite-sign.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
-          "WINDOWS_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
-      - name: Package
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
           WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
-        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:TAG.Substring(1)
-      # The zip's layout and its login window (--smoke); a silent install,
-      # an update over it with /WAITPID and a silent uninstall on the runner.
+        run: |
+          try {
+            if ($env:SIGNING -eq 'pfx') {
+              $env:WINDOWS_SIGN_PFX = Join-Path $env:RUNNER_TEMP 'heronite-sign.pfx'
+              [IO.File]::WriteAllBytes($env:WINDOWS_SIGN_PFX, [Convert]::FromBase64String($env:PFX_BASE64))
+              Remove-Item Env:PFX_BASE64
+            }
+            ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:VERSION
+          } finally {
+            if ($env:WINDOWS_SIGN_PFX) { Remove-Item -LiteralPath $env:WINDOWS_SIGN_PFX -Force }
+          }
+
+      # Keep the remote signing action inside a local composite so even its
+      # download is skipped until SignPath is enabled. Each response goes to
+      # a fresh directory, separate from the unsigned inputs.
+      - name: Build programs and prepare the Inno uninstaller
+        id: prepare
+        if: env.SIGNING == 'signpath'
+        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:VERSION -SignPathStage Prepare
+      - name: Sign programs and uninstaller
+        if: env.SIGNING == 'signpath'
+        uses: ./.github/actions/signpath
+        with:
+          arch: ${{ matrix.arch }}
+          stage: payload
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+            innoProduct: ${{ steps.prepare.outputs.product }}
+            innoVersion: ${{ steps.prepare.outputs.version }}
+      - name: Build the portable ZIP and Setup from the signed programs
+        id: package
+        if: env.SIGNING == 'signpath'
+        run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -Version $env:VERSION -SignPathStage Package
+      - name: Sign Setup
+        if: env.SIGNING == 'signpath'
+        uses: ./.github/actions/signpath
+        with:
+          arch: ${{ matrix.arch }}
+          stage: setup
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          parameters: |
+            innoProduct: ${{ steps.package.outputs.product }}
+            innoVersion: ${{ steps.package.outputs.version }}
+            arch: ${{ toJSON(matrix.arch) }}
+      - name: Use the returned installer
+        if: env.SIGNING == 'signpath'
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'signpath/signed-setup/Heronite-Setup-${{ matrix.arch }}.exe'
+          Move-Item -LiteralPath $setup -Destination dist/
+
+      # Check the actual downloads, including a silent install, update and
+      # uninstall. Each architecture reports its own result to publish.
       - name: Check the packages
-        run: ./scripts/windows/smoke.ps1 -Arch ${{ matrix.arch }}
+        id: check
+        run: |
+          ./scripts/windows/smoke.ps1 -Arch ${{ matrix.arch }} -Signing $env:SIGNING
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "verified_${{ matrix.arch }}=$env:SIGNING" >> $env:GITHUB_OUTPUT
       # Not minisign-signed yet: the publish job signs them with the Linux
       # files.
       - uses: actions/upload-artifact@v7
@@ -281,7 +364,18 @@ jobs:
     name: Sign and publish
     needs: [version, appimage, flatpak, windows]
     runs-on: ubuntu-24.04
+    env:
+      WINDOWS_SIGNING: ${{ needs.windows.outputs.verified_x86_64 }}
     steps:
+      - name: Check Windows signing results before minisign
+        env:
+          EXPECTED: ${{ needs.version.outputs.windows-signing }}
+          ARM_SIGNING: ${{ needs.windows.outputs.verified_aarch64 }}
+        run: |
+          if [[ -z $EXPECTED || $WINDOWS_SIGNING != "$EXPECTED" || $ARM_SIGNING != "$EXPECTED" ]]; then
+            echo "::error::Both Windows packages must pass the requested signing checks"
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
@@ -293,8 +387,11 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v8
         with:
-          pattern: Heronite-windows-*
-          merge-multiple: true
+          name: Heronite-windows-x86_64
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: Heronite-windows-aarch64
           path: dist
       - name: minisign
         run: |
@@ -328,7 +425,6 @@ jobs:
       - name: Release notes
         env:
           TAG: ${{ needs.version.outputs.tag }}
-          WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 != '' }}
         run: |
           # cliff.toml groups the commits since the previous tag by type
           # (feat, fix, perf...). The first release has no previous tag, so it
@@ -345,10 +441,12 @@ jobs:
           | Windows 10 and 11 (Intel/AMD) | `Heronite-Setup-x86_64.exe` | `Heronite-Portable-x86_64.zip` |
           | Windows 11 on ARM (Snapdragon) | `Heronite-Setup-aarch64.exe` | `Heronite-Portable-aarch64.zip` |
           EOF
-          # Until the Windows files are code-signed (see the windows job).
-          if [[ $WINDOWS_SIGNED != true ]]; then
-            printf '\nThe Windows downloads are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.\n' >> notes.md
-          fi
+          case "$WINDOWS_SIGNING" in
+            unsigned) printf '\nThe Windows downloads are not code-signed yet, so Windows SmartScreen may warn about them.\n' >> notes.md ;;
+            pfx|signpath) printf '\nThe Windows installer, uninstaller and programs in both packages have verified Authenticode signatures.\n' >> notes.md ;;
+            *) echo "::error::Missing Windows signing result"; exit 1 ;;
+          esac
+          printf '\n[Code signing policy](https://github.com/RafaelGoulartB/Heronite/blob/%s/CODE_SIGNING_POLICY.md)\n' "$TAG" >> notes.md
           printf '\nIf you use a version of Heronite earlier than 1.1.0, download and install this release manually once to resume in-app updates.\n\n`SHA256SUMS.minisig` signs the list of download hashes in `SHA256SUMS`. AppImage update tools use the `.zsync` file.\n\n' >> notes.md
           if [[ $(git tag --list 'v*' | wc -l) -le 1 ]]; then
             printf 'First public release of Heronite. See the [README](https://github.com/RafaelGoulartB/Heronite#readme) for what it can do.\n' >> notes.md

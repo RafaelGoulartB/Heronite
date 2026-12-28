@@ -52,7 +52,7 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 
 </div>
 
-The Windows files are not code-signed yet, so SmartScreen may warn about them: choose **More info**, then **Run anyway**.
+Check the [release notes](https://github.com/RafaelGoulartB/Heronite/releases) for the Windows signing status of your version. SmartScreen may warn about unsigned downloads. See the [Code signing policy](CODE_SIGNING_POLICY.md).
 
 ---
 

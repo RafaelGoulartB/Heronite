@@ -1,0 +1,12 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="innoProduct" required="true" />
+    <parameter name="innoVersion" required="true" />
+    <parameter name="arch" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Heronite-Setup-${arch}.exe" product-name="${innoProduct}" product-version="${innoVersion}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
