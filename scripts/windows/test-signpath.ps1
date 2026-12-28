@@ -12,10 +12,12 @@ $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $configs = Join-Path $Root 'packaging\windows\signpath'
 $previousTemp = $env:RUNNER_TEMP
+$previousOutput = $env:GITHUB_OUTPUT
 $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
     $env:RUNNER_TEMP = $temp
+    $env:GITHUB_OUTPUT = Join-Path $temp 'prepare-outputs.txt'
     & "$PSScriptRoot/package.ps1" -NoBuild -Arch $Arch -CargoProfile $CargoProfile -SignPathStage Prepare
     if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare SignPath inputs' }
 
@@ -28,6 +30,13 @@ try {
     $name = $setup.'artifact-configuration'.'zip-file'.'pe-file'.path.Replace('${arch}', $Arch)
     $installer = Get-Item -LiteralPath (Join-Path $Root "dist/$name")
     $version = $installer.VersionInfo.ProductVersion.TrimEnd(' ')
+    # Inspect the actual JSON sent to the action. Trimming the PE fields
+    # below alone would miss padding inside the quoted parameter values.
+    $outputs = @(Get-Content -LiteralPath $env:GITHUB_OUTPUT)
+    if ($outputs.Count -ne 2 -or $outputs[0] -cne 'product="Heronite"' -or
+        $outputs[1] -cne ('version="{0}"' -f $version)) {
+        throw 'Expected canonical Inno product and version JSON outputs from Prepare'
+    }
     foreach ($file in @($files) + $installer) {
         $info = $file.VersionInfo
         if ($info.ProductName.TrimEnd(' ') -cne 'Heronite' -or $info.ProductVersion.TrimEnd(' ') -cne $version) {
@@ -43,6 +52,7 @@ try {
     }
     Write-Host "SignPath inputs and unsigned file rejection passed ($Arch)"
 } finally {
+    $env:GITHUB_OUTPUT = $previousOutput
     $env:RUNNER_TEMP = $previousTemp
     Remove-Item -LiteralPath $temp -Recurse -Force
 }

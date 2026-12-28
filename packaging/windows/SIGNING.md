@@ -21,7 +21,7 @@ Only verified production signatures on **both** architectures qualify for the si
    | [`windows-payload`](signpath/windows-payload.xml) | `heronite-rs.exe`, `heronite-epic-login.exe`, `heronite-ext-host.exe`, `heronite-uninstaller.exe` | `version`, `innoProduct`, `innoVersion` |
    | [`windows-setup`](signpath/windows-setup.xml) | `Heronite-Setup-<arch>.exe` | `arch`, `innoProduct`, `innoVersion` |
 
-   The programs use product name `Heronite` and the Cargo version `X.Y.Z`. Inno pads its PE strings with spaces. The workflow checks the same name and version and sends the original fields as JSON strings for exact matching. Check the [metadata constraints](https://docs.signpath.io/artifact-configuration/reference#file-metadata-restrictions) against an approved sample before activation.
+   The programs use product name `Heronite` and the Cargo version `X.Y.Z`. For both the uninstaller and Setup, strip only trailing ASCII spaces added by Inno to the PE strings. Check the resulting name and version against this build and send those same strings as `innoProduct` and `innoVersion`. JSON preserves spaces inside the quotes. The uninstaller's [include restrictions](https://docs.signpath.io/artifact-configuration/reference#file-metadata-restrictions) override the file set defaults. Confirm the active XML and both requests against an approved sample before activation.
 
 4. Review the following GitHub Actions settings with the release owner. Keep credentials in Actions secrets. Never paste them into a workflow, log, issue or PR.
 
