@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use heronite_i18n::Lang;
 
@@ -26,8 +27,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn sources() -> Vec<PathBuf> {
-    let root = workspace();
+fn sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     rust_files(&root.join("app/src"), &mut files);
     for c in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
@@ -133,23 +133,45 @@ fn comma_after(s: &str, at: &mut usize) -> Option<()> {
     (rest[ws..].starts_with(',')).then(|| *at += ws + 1)
 }
 
+const MACROS: [&str; 4] = ["tr!(", "trn!(", "trc!(", "n_!("];
+
+static USES: LazyLock<Vec<Use>> = LazyLock::new(|| {
+    let root = workspace();
+    let mut uses = Vec::new();
+    for path in sources(&root) {
+        let text = std::fs::read_to_string(&path).unwrap();
+        if MACROS.iter().any(|mac| text.contains(mac)) {
+            scan(path.strip_prefix(&root).unwrap_or(&path), &text.replace("\r\n", "\n"), &mut uses);
+        }
+    }
+    uses
+});
+
 fn scan(path: &Path, text: &str, uses: &mut Vec<Use>) {
-    let rel = path.strip_prefix(workspace()).unwrap_or(path).display().to_string();
+    let rel = path.display();
     let text = text.find("#[cfg(test)]\nmod tests").map_or(text, |end| &text[..end]);
-    let code: String = text
-        .lines()
-        .map(|l| if l.trim_start().starts_with("//") { " ".repeat(l.len()) } else { l.to_string() })
-        .collect::<Vec<_>>()
-        .join("\n");
-    for mac in ["tr!(", "trn!(", "trc!(", "n_!("] {
+    let mut code = String::with_capacity(text.len());
+    for line in text.lines() {
+        if line.trim_start().starts_with("//") {
+            code.push_str(&" ".repeat(line.len()));
+        } else {
+            code.push_str(line);
+        }
+        code.push('\n');
+    }
+    for mac in MACROS {
         let mut from = 0;
+        let mut line = 1;
+        let mut counted = 0;
         while let Some(found) = code[from..].find(mac) {
             let start = from + found;
             from = start + mac.len();
             if code[..start].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
                 continue;
             }
-            let line = code[..start].matches('\n').count() + 1;
+            // Matches for this macro advance in source order.
+            line += code[counted..start].matches('\n').count();
+            counted = start;
             let at = format!("{rel}:{line}");
             let mut i = from;
             let mut keys = Vec::new();
@@ -178,6 +200,24 @@ fn scan(path: &Path, text: &str, uses: &mut Vec<Use>) {
     }
 }
 
+#[test]
+fn scan_keeps_source_locations_across_comments_and_skipped_matches() {
+    let mut uses = Vec::new();
+    let text = r#"tr!("One"); tr!("Two");
+    // tr!("Comment")
+    other_tr!("Skip");
+    trn!(count, "Game", "Games");
+    tr!("Three");
+    #[cfg(test)]
+mod tests { tr!("Ignore"); }"#;
+    scan(Path::new("sample.rs"), text, &mut uses);
+    let locations: Vec<_> = uses.iter().map(|u| (u.key.as_str(), u.at.as_str())).collect();
+    assert_eq!(
+        locations,
+        [("One", "sample.rs:1"), ("Two", "sample.rs:1"), ("Three", "sample.rs:5"), ("Game", "sample.rs:4"), ("Games", "sample.rs:4")]
+    );
+}
+
 fn placeholders(s: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut rest = s;
@@ -200,15 +240,12 @@ fn placeholders(s: &str) -> BTreeSet<String> {
 
 #[test]
 fn every_key_is_translated_and_every_translation_used() {
-    let mut uses = Vec::new();
-    for f in sources() {
-        scan(&f, &std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n"), &mut uses);
-    }
-    assert!(uses.len() > 10, "the scan found almost nothing ({} keys)", uses.len());
-    let mut problems = Vec::new();
-    for lang in Lang::TRANSLATED {
-        check_language(lang, &uses, &mut problems);
-    }
+    assert!(USES.len() > 10, "the scan found almost nothing ({} keys)", USES.len());
+    // Each catalog is independent. Join in language order so diagnostics stay reproducible.
+    let problems: Vec<_> = std::thread::scope(|scope| {
+        let checks = Lang::TRANSLATED.map(|lang| scope.spawn(move || check_language(lang, &USES)));
+        checks.into_iter().flat_map(|check| check.join().unwrap()).collect()
+    });
     assert!(problems.is_empty(), "{} problem(s):\n{}", problems.len(), problems.join("\n"));
 }
 
@@ -216,12 +253,8 @@ fn every_key_is_translated_and_every_translation_used() {
 /// `other`) of each `trn!` pair, keyed by its English singular, then plural.
 #[test]
 fn every_plural_pair_has_its_polish_forms() {
-    let mut uses = Vec::new();
-    for f in sources() {
-        scan(&f, &std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n"), &mut uses);
-    }
     // `scan` pushes the singular and plural of each `trn!` one after the other.
-    let plurals: Vec<&Use> = uses.iter().filter(|u| u.plural).collect();
+    let plurals: Vec<&Use> = USES.iter().filter(|u| u.plural).collect();
     assert!(plurals.len() > 10 && plurals.len().is_multiple_of(2), "the scan found {} plural keys", plurals.len());
     let mut pairs: BTreeMap<(&str, &str), &str> = BTreeMap::new();
     for pair in plurals.as_chunks::<2>().0 {
@@ -286,7 +319,8 @@ fn locale_files(lang: Lang) -> Vec<(String, String)> {
         .collect()
 }
 
-fn check_language(lang: Lang, uses: &[Use], problems: &mut Vec<String>) {
+fn check_language(lang: Lang, uses: &[Use]) -> Vec<String> {
+    let mut problems = Vec::new();
     let code = lang.code();
     let files = locale_files(lang);
     let mut translations: BTreeMap<String, (String, &str)> = BTreeMap::new();
@@ -352,6 +386,7 @@ fn check_language(lang: Lang, uses: &[Use], problems: &mut Vec<String>) {
     for (k, u) in &missing {
         problems.push(format!("{}: {k:?} has no {code} translation", u.at));
     }
+    problems
 }
 
 fn marked_runs(s: &str) -> Vec<&str> {
