@@ -186,6 +186,15 @@ impl CollectionView {
         if busy || queued {
             return v;
         }
+        if itch {
+            v.push(item(
+                EpicAction::Files,
+                "files",
+                Icon::Folder,
+                tr!("Files and versions\u{2026}"),
+                "itch upload download version choose another arquivo versao escolher outro",
+            ));
+        }
         match crate::services::launch_blocker::game_presence(cx, game) {
             heronite_data::install_health::InstallPresence::StorageUnavailable { .. }
             | heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::FolderGone) => {
@@ -276,15 +285,6 @@ impl CollectionView {
                 ));
             }
         }
-        if itch {
-            v.push(item(
-                EpicAction::Files,
-                "files",
-                Icon::Folder,
-                tr!("Files and versions\u{2026}"),
-                "itch upload download version choose another arquivo versao escolher outro",
-            ));
-        }
         if has_dlcs && !third_party {
             v.push(item(EpicAction::Modify, "modify", Icon::Tune, tr!("Modify installation"), "dlc content modificar instalacao conteudo"));
         }
@@ -308,6 +308,13 @@ impl CollectionView {
                 tr!("Cloud saves sync"),
                 "upload download saves sincronizar nuvem salvamentos",
             ));
+        }
+        if heronite_itch::itch_app::has_links(&game.game) {
+            // Mixed installs are managed individually in Files and versions.
+            if game.game.other_installs().is_empty() && !playing {
+                v.push(item(EpicAction::Forget, "forget", Icon::Close, tr!("Unlink"), "unlink remove desvincular remover"));
+            }
+            return v;
         }
         v.push(item(
             EpicAction::Uninstall,

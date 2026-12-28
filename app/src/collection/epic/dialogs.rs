@@ -131,6 +131,10 @@ impl CollectionView {
 
     pub(super) fn epic_open_uninstall(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
+        if heronite_itch::itch_app::has_links(&game.game) {
+            self.itch_open_files(key, cx);
+            return;
+        }
         if self.epic_busy_guard(cx, tr!("Uninstalling is not possible while an Epic game is being installed.")) {
             return;
         }
@@ -299,18 +303,27 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// Takes a game whose folder is gone off the installed games.
+    /// Forgets a missing install or unlinks a game managed by the itch app.
     pub(super) fn epic_open_forget(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
         if self.epic_busy_guard(cx, tr!("Changing the installed games is not possible while a game is being installed.")) {
             return;
         }
-        let mut spec = Confirm::new(
-            "epic-forget",
-            tr!("Remove from installed games"),
-            tr!("{title}\nThe game leaves the installed games and stays in your library. No file is deleted.", title = game.title),
-        );
-        spec.confirm = Some(tr!("Remove").into());
+        let has_links = heronite_itch::itch_app::has_links(&game.game);
+        let linked =
+            has_links && game.game.other_installs().is_empty() && crate::services::launch_blocker::game_presence(cx, &game).is_present();
+        let mut spec = if linked {
+            Confirm::new("epic-forget", game.title.clone(), tr!("Unlink this file? It stays on disk."))
+        } else if has_links {
+            Confirm::new("epic-forget", tr!("Remove from installed games"), game.title.clone())
+        } else {
+            Confirm::new(
+                "epic-forget",
+                tr!("Remove from installed games"),
+                tr!("{title}\nThe game leaves the installed games and stays in your library. No file is deleted.", title = game.title),
+            )
+        };
+        spec.confirm = Some(if linked { tr!("Unlink") } else { tr!("Remove") }.into());
         spec.danger = true;
         let (runner, app) = (game.runner.clone(), game.app_name.clone());
         let view = cx.new(|cx| {

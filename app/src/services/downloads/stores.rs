@@ -441,6 +441,9 @@ impl Downloads {
         if !crate::services::store_libraries::enabled(store.source(), cx) {
             return;
         }
+        if store == Store::Itch && !quiet {
+            self.itch_refresh_links(cx);
+        }
         let st = self.store_mut(store);
         if st.refreshing || !st.account.logged_in || st.logging_in {
             return;
@@ -592,18 +595,25 @@ impl Downloads {
         );
     }
 
-    /// Uninstalls one of the installed files of an itch.io game (`cave`: its install).
-    pub fn itch_uninstall_file(&mut self, app_name: &str, cave: &str, cx: &mut Context<Self>) {
+    /// Uninstalls a file we manage, or unlinks a copy owned by the itch app.
+    pub fn itch_remove_file(&mut self, app_name: &str, cave: &str, cx: &mut Context<Self>) {
         if self.files_in_use(app_name, cx) {
             return;
         }
         let (app, cave) = (app_name.to_string(), cave.to_string());
+        let linked = heronite_itch::itch_app::linked(&cave);
         self.run_task_then(
             app_name,
-            tr!("Uninstalling"),
+            if linked { tr!("Unlinking file") } else { tr!("Uninstalling") },
             false,
             cx,
-            move |paths, _, _| heronite_itch::ops::uninstall(paths, &app, Some(&cave)).map_or_else(failed, |()| done(tr!("Uninstalled"))),
+            move |paths, _, _| {
+                if linked {
+                    heronite_itch::itch_app::unlink(paths, &app, &cave).map_or_else(failed, |()| done(tr!("File unlinked")))
+                } else {
+                    heronite_itch::ops::uninstall(paths, &app, Some(&cave)).map_or_else(failed, |()| done(tr!("Uninstalled")))
+                }
+            },
             |_, _, _| {},
         );
     }

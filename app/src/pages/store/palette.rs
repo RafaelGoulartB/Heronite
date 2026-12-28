@@ -79,6 +79,20 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
         ];
         if store == Store::Itch {
             commands.retain(|c| c.id != "import");
+            commands.push(
+                PageCommand::new(
+                    "itch-scan",
+                    tr!("Scan the itch.io install folder"),
+                    tr!("Games installed by the itch app"),
+                    Icon::FolderOpen,
+                )
+                .keywords(keywords(store))
+                .disabled(
+                    crate::pages::store_reading::disabled_reason(store.source(), cx)
+                        .or_else(|| s.itch_scanning().then(|| tr!("Scanning…").to_string())),
+                )
+                .stay(),
+            );
         }
         commands
     }
@@ -91,6 +105,7 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
             "refresh" => self.svc.update(cx, |s, cx| s.store_refresh(store, false, false, cx)),
             "update-all" => self.svc.update(cx, |s, cx| s.store_update_all(store, cx)),
             "import" => self.open_import(window, cx),
+            "itch-scan" => self.svc.update(cx, |s, cx| s.itch_scan_folder(false, cx)),
             _ => {}
         }
         cx.notify();

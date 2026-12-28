@@ -71,6 +71,7 @@ pub fn reading(source: Source, cx: &App) -> bool {
                     || st.logging_in
                     || (store == Store::Amazon && s.amazon_app_importing())
                     || (store == Store::Gog && s.gog_galaxy_importing())
+                    || (store == Store::Itch && s.itch_scanning())
             } else {
                 s.refreshing || s.logging_in || s.logging_out || s.busy_of(LAUNCHER_IMPORT).is_some()
             }
@@ -183,6 +184,9 @@ fn refresh(source: Source, on: bool, cx: &mut App) {
         _ => super::downloads(cx).update(cx, |s, cx| {
             if let Some(store) = Store::from_runner(source.runner()) {
                 if on {
+                    if store == Store::Itch {
+                        s.itch_scan_folder(true, cx);
+                    }
                     s.store_refresh(store, true, false, cx);
                 } else {
                     s.store_reload_local(store, cx);

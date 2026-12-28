@@ -8,9 +8,12 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::DataPaths;
+use heronite_i18n::tr;
 use heronite_itch::files::{self, GameFile, InstalledFile, System};
+use heronite_itch::itch_app;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::services::downloads::{Downloads, DownloadsEvent};
 
 /// What the Collection does for the dialog.
@@ -29,6 +32,7 @@ pub struct ItchFilesDialog {
     title: String,
     actions: Actions,
     installed: Vec<InstalledFile>,
+    signed_in: bool,
     /// `None` while itch.io is asked.
     available: Option<Result<Vec<GameFile>, String>>,
     load_token: u64,
@@ -61,6 +65,7 @@ impl ItchFilesDialog {
             title,
             actions,
             installed: Vec::new(),
+            signed_in: false,
             available: None,
             load_token: 0,
             confirm: None,
@@ -78,18 +83,28 @@ impl ItchFilesDialog {
         let token = self.load_token;
         let (paths, app) = (self.data_paths.clone(), self.app_name.clone());
         cx.spawn(async move |this, cx| {
-            let installed = {
+            let (installed, signed_in) = {
                 let (paths, app) = (paths.clone(), app.clone());
-                cx.background_spawn(async move { files::installed(&paths, &app) }).await
+                cx.background_spawn(async move { (files::installed(&paths, &app), heronite_itch::user::is_logged_in(&paths)) }).await
             };
-            this.update(cx, |this, cx| {
-                match installed {
-                    Ok(list) => this.installed = list,
-                    Err(err) => this.error = Some(format!("{err:#}")),
-                }
-                cx.notify();
-            })
-            .ok();
+            let fetch = this
+                .update(cx, |this, cx| {
+                    if this.load_token != token {
+                        return false;
+                    }
+                    this.signed_in = signed_in;
+                    match installed {
+                        Ok(list) if list.is_empty() && !signed_in => cx.emit(DialogEvent::Close),
+                        Ok(list) => this.installed = list,
+                        Err(err) => this.error = Some(format!("{err:#}")),
+                    }
+                    cx.notify();
+                    signed_in
+                })
+                .unwrap_or(false);
+            if !fetch {
+                return;
+            }
             let available = cx.background_spawn(async move { files::available(&paths, &app) }).await;
             this.update(cx, |this, cx| {
                 if this.load_token == token {
@@ -137,10 +152,10 @@ impl ItchFilesDialog {
         .detach();
     }
 
-    fn uninstall(&mut self, cave: String, cx: &mut Context<Self>) {
+    fn remove(&mut self, cave: String, cx: &mut Context<Self>) {
         self.confirm = None;
         let app = self.app_name.clone();
-        self.svc.update(cx, |s, cx| s.itch_uninstall_file(&app, &cave, cx));
+        self.svc.update(cx, |s, cx| s.itch_remove_file(&app, &cave, cx));
         cx.notify();
     }
 
@@ -156,10 +171,29 @@ impl ItchFilesDialog {
     }
 }
 
-/// The system and size of an installed file.
+struct Removal {
+    label: &'static str,
+    message: &'static str,
+    icon: Icon,
+}
+
+fn removal(cave: &str) -> Removal {
+    if itch_app::linked(cave) {
+        Removal { label: tr!("Unlink"), message: tr!("Unlink this file? It stays on disk."), icon: Icon::Close }
+    } else {
+        Removal { label: tr!("Uninstall"), message: tr!("Uninstall this file? Its folder is deleted."), icon: Icon::DeleteOutline }
+    }
+}
+
 fn installed_note(file: &InstalledFile) -> String {
     let system = if file.system == System::Windows { "Windows" } else { "Linux" };
-    let size = heronite_epic::util::file_size_local(file.size as f64);
-    let cpu = if file.foreign { " \u{b7} ARM" } else { "" };
-    format!("{system}{cpu} \u{b7} {size}")
+    let cpu = if file.foreign { " ARM" } else { "" };
+    let mut parts = vec![format!("{system}{cpu}")];
+    if file.size > 0 {
+        parts.push(heronite_epic::util::file_size_local(file.size as f64));
+    }
+    if itch_app::linked(&file.cave) {
+        parts.push(tr!("Managed by the itch app").to_string());
+    }
+    parts.join(" \u{b7} ")
 }

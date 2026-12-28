@@ -43,7 +43,7 @@ use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_config::{self, Settings};
-use heronite_data::DataPaths;
+use heronite_data::{store_folders, DataPaths};
 use heronite_i18n::{n_, tr};
 use heronite_wine::WineInstallation;
 use serde_json::{json, Value};
@@ -770,6 +770,9 @@ impl SettingsPanel {
         let batch = std::mem::take(&mut self.queue);
         let (paths, home) = (self.paths.clone(), self.home.clone());
         let app = self.facts().map(|f| (f.app_name.clone(), f.client));
+        let itch_folder_changed = app.is_none()
+            && batch.iter().any(|(key, _)| key == "defaultInstallPath")
+            && store_folders::own(&self.settings, store_folders::ITCH, &home).is_none();
         let outside_games = batch
             .iter()
             .any(|(key, _)| matches!(key.as_str(), heronite_launch::KEY_OUTSIDE_GAMES | heronite_launch::outside::KEY_OUTSIDE_PROGRAMS));
@@ -783,6 +786,9 @@ impl SettingsPanel {
                     }
                 })
                 .await;
+            if itch_folder_changed && res.is_ok() {
+                cx.update(|cx| crate::services::downloads(cx).update(cx, |s, cx| s.itch_scan_folder(true, cx)));
+            }
             if outside_games && res.is_ok() {
                 cx.update(crate::services::outside_games::apply);
             }

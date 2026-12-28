@@ -40,6 +40,9 @@ impl Downloads {
         let move_first = heronite_platform::supported(heronite_platform::Feature::EpicStore) && self.resume_interrupted_move(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
+            if this.update(cx, |this, cx| this.itch_refresh_links(cx)).is_err() {
+                return;
+            }
             if heronite_platform::supported(heronite_platform::Feature::GogStore) {
                 heronite_gog::playtime::flush_queue_in_background(&data_paths);
             }
@@ -154,9 +157,16 @@ impl Downloads {
         }
     }
 
-    /// Whether at least one supported store is signed in and can be refreshed.
+    /// A local itch install can also be refreshed while signed out.
     pub fn can_refresh_any(&self, cx: &App) -> bool {
-        self.can_refresh_epic(cx) || Store::ALL.into_iter().any(|store| self.can_refresh_store(store, cx))
+        self.can_refresh_epic(cx)
+            || self.can_refresh_local_itch(cx)
+            || Store::ALL.into_iter().any(|store| self.can_refresh_store(store, cx))
+    }
+
+    fn can_refresh_local_itch(&self, cx: &App) -> bool {
+        let itch = self.store(Store::Itch);
+        Store::Itch.available() && !itch.account.logged_in && itch.installed > 0 && enabled(Source::Itch, cx)
     }
 
     fn can_refresh_epic(&self, cx: &App) -> bool {
@@ -169,11 +179,14 @@ impl Downloads {
 
     /// Whether any store library refresh is currently running.
     pub fn is_refreshing_any(&self) -> bool {
-        self.refreshing || Store::ALL.into_iter().any(|s| self.store(s).refreshing)
+        self.refreshing || self.itch_scanning || Store::ALL.into_iter().any(|s| self.store(s).refreshing)
     }
 
-    /// Refreshes every signed-in store library (manual trigger from Downloads).
+    /// Refreshes the store libraries (manual trigger from Downloads).
     pub fn refresh_all_stores(&mut self, cx: &mut Context<Self>) {
+        if self.can_refresh_local_itch(cx) {
+            self.itch_refresh_links(cx);
+        }
         if !self.refreshing && self.can_refresh_epic(cx) {
             self.quiet_refresh = false;
             self.auto_update_after_refresh = false;
