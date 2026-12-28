@@ -77,12 +77,21 @@ fn game_paths(g: &CollectionGame) -> Vec<PathBuf> {
     [g.install_path(), g.game.install.install_path.as_deref(), g.game.install.executable.as_deref()]
         .into_iter()
         .flatten()
+        .chain(g.game.other_installs())
         .chain(meta.and_then(|m| m.selected_rom_path.as_deref()))
         .chain(meta.and_then(|m| m.roms.as_ref()).into_iter().flatten().map(|r| r.path.as_str()))
         .map(|p| PathBuf::from(p.trim()))
         .filter(|p| p.is_absolute())
         .chain(games::install_dir(g))
         .collect()
+}
+
+/// The itch app owns its staging area and all folders with its metadata,
+/// including downloads we cannot launch, unlinked games and unreadable
+/// receipts. A library entry is not required for this protection.
+pub(crate) fn reserved(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("downloads"))
+        || !matches!(fs::symlink_metadata(dir.join(".itch")), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
 fn candidates(root: &Path) -> Vec<PathBuf> {
@@ -95,7 +104,7 @@ fn candidates(root: &Path) -> Vec<PathBuf> {
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .map(|e| e.path())
         .filter(|p| fs::read_dir(p).is_ok_and(|mut d| d.next().is_some()))
-        .filter(|p| old_enough(p))
+        .filter(|p| old_enough(p) && !reserved(p))
         .collect();
     out.sort();
     out
@@ -135,6 +144,44 @@ mod tests {
         #[cfg(unix)]
         open.read(true);
         open.open(dir).unwrap().set_modified(when).unwrap();
+    }
+
+    #[test]
+    fn the_itch_apps_files_and_other_versions_are_never_leftovers() {
+        use heronite_data::{store_folders, AppPaths, DataPaths};
+        use serde_json::json;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(tmp.path().join("data"));
+        let ctx = Ctx { home: tmp.path().into(), app: AppPaths::for_data(&paths), data_paths: paths, updating: false };
+        let root = tmp.path().join("itch");
+        store_folders::set(&ctx.data_paths, &ctx.home_str(), store_folders::ITCH, root.to_str()).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3 * 3600);
+        for name in ["main", "second", "unlinked", "not-playable", "downloads", "leftover"] {
+            let folder = root.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("data"), b"data").unwrap();
+            if matches!(name, "unlinked" | "not-playable") {
+                fs::create_dir(folder.join(".itch")).unwrap();
+            }
+            age(&folder, old);
+        }
+        json_store::write(
+            &ctx.data_paths.itch_library(),
+            &json!({"__timestamp":{"library":"now"},"library":[{
+                "runner":"itch","app_name":"7","title":"Game","is_installed":true,
+                "install":{"install_path":root.join("main")},"heroniteOtherInstalls":[root.join("second")]
+            }]}),
+        )
+        .unwrap();
+        let lib = Library::load(&ctx.data_paths).unwrap();
+        assert!(lib.get("itch_7").unwrap().store_installed());
+        let found = items(&ctx, &lib, &[], &SizeCache::default());
+        assert_eq!(found.iter().map(|i| i.path()).collect::<Vec<_>>(), [root.join("leftover")]);
+        // A previous storage scan cannot remove a newly installed game.
+        fs::create_dir(root.join("leftover/.itch")).unwrap();
+        assert!(crate::remove(&ctx, &found[0]).is_err());
+        assert!(root.join("leftover/data").is_file());
     }
 
     #[test]
