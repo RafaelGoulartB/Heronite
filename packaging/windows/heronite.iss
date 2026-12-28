@@ -53,7 +53,12 @@ AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
 AppCopyright=GPL-3.0-only
 VersionInfoVersion={#AppVersion}
+#ifdef SignPathProduct
+VersionInfoProductName={#SignPathProduct}
+VersionInfoProductTextVersion={#SignPathTextVersion}
+#else
 VersionInfoProductName=Heronite
+#endif
 VersionInfoProductVersion={#AppVersion}
 VersionInfoDescription=Heronite Setup
 PrivilegesRequired=lowest

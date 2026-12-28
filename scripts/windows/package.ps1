@@ -103,21 +103,16 @@ function Test-Signing {
     return [bool]($env:WINDOWS_SIGN_COMMAND -or $env:WINDOWS_SIGN_PFX)
 }
 
-# Inno pads VERSIONINFO strings with spaces. The SignPath action preserves
-# whitespace inside JSON strings, so send the same values we validate.
+# Compare the actual PE strings, including any padding, before either request.
 function Write-InnoMetadata([string]$Path) {
     $info = (Get-Item -LiteralPath $Path).VersionInfo
-    $product = $info.ProductName.TrimEnd(' ')
-    $productVersion = $info.ProductVersion.TrimEnd(' ')
-    if (-not $product.Equals('Heronite', [StringComparison]::Ordinal) -or
-        -not $productVersion.Equals($Version, [StringComparison]::Ordinal)) {
-        Fail "unexpected Inno product or version in $Path"
+    if (-not [string]::Equals($info.ProductName, $innoProduct, [StringComparison]::Ordinal) -or
+        -not [string]::Equals($info.ProductVersion, $innoVersion, [StringComparison]::Ordinal)) {
+        Fail "unexpected Inno product or version in $Path (lengths $($info.ProductName.Length), $($info.ProductVersion.Length))"
     }
-    Write-Host ("Inno {0} metadata lengths (raw -> normalized) product {1} -> {2}, version {3} -> {4}" -f
-        (Split-Path -Leaf $Path), $info.ProductName.Length, $product.Length, $info.ProductVersion.Length, $productVersion.Length)
     if ($env:GITHUB_OUTPUT) {
-        "product=$(ConvertTo-Json -Compress $product)" >> $env:GITHUB_OUTPUT
-        "version=$(ConvertTo-Json -Compress $productVersion)" >> $env:GITHUB_OUTPUT
+        "product=$(ConvertTo-Json -Compress $innoProduct)" >> $env:GITHUB_OUTPUT
+        "version=$(ConvertTo-Json -Compress $innoVersion)" >> $env:GITHUB_OUTPUT
     }
 }
 
@@ -133,6 +128,14 @@ $Signing = Test-Signing
 $SetupDir = $Dist
 if ($SignPathStage) {
     if ($Signing) { Fail 'SignPath and local signing cannot be combined' }
+    # Inno 6.7.1 overwrites the start of fixed 60/50-character fields.
+    # Fill them exactly in both passes. Keep the numeric version at X.Y.Z.
+    $innoProduct = 'Heronite - Windows application installer and removal utility'
+    $revision = & git -C $Root rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0 -or $revision -cnotmatch '^[0-9a-f]{40}$' -or $Version.Length -gt 17) {
+        Fail 'expected a Git checkout and a three-part Inno version'
+    }
+    $innoVersion = "$Version+git.$revision".Substring(0, 50)
     $Work = Join-Path $env:RUNNER_TEMP 'signpath'
     $UninstallerDir = Join-Path $Work 'uninstaller'
     $SetupDir = Join-Path $Work 'unsigned-setup'
@@ -197,6 +200,7 @@ $Installer = Join-Path $Packaging 'heronite.iss'
 $SignScript = Join-Path $PSScriptRoot 'sign.ps1'
 if ($SignPathStage) {
     $isccArgs += "/DSignPathUninstallerDir=$UninstallerDir"
+    $isccArgs += @("/DSignPathProduct=$innoProduct", "/DSignPathTextVersion=$innoVersion")
     if ($SignPathStage -eq 'Prepare') {
         # A fresh directory is essential: ISCC reuses an existing signed file.
         New-Item -ItemType Directory -Path $Work | Out-Null
