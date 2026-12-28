@@ -128,15 +128,27 @@ impl ModsPanel {
             .as_ref()
             .and_then(|(id, key)| rows.iter().position(|option| option.row.entry.id == *id && option.row.part.key == *key))
             .or(first_screenshot);
+        let preview_option = first_screenshot.and(focus).and_then(|i| rows.get(i));
+        // The drawer and installed-mod card add padding around this browser.
+        let width = (self.content_width - BROWSER_INSET).max(120.);
+        // Reserve the sidebar at the breakpoint so it cannot squeeze the preview
+        // back above the options when the drawer switches to two columns.
+        let side_by_side = preview_option.is_some() && self.column_content_width - BROWSER_INSET >= INLINE_PREVIEW_MIN_WIDTH;
+        let split_width = width - PREVIEW_GAP;
+        let options_width = (split_width * 0.57).min(OPTIONS_MAX_WIDTH);
+        let preview_width = if side_by_side { split_width - options_width } else { width };
+        let preview_height = if side_by_side { (preview_width * 0.70).max(140.) } else { 140. };
+        let list_height = if side_by_side { preview_height } else { OPTIONS_MAX_HEIGHT };
         let scroll = scroll_of(format!("fluffy-options:{}:{id}", self.key), cx);
         let wheel_scroll = scroll.clone();
-        let overflowing = rows.len() as f32 * (OPTION_HEIGHT + OPTION_GAP) - OPTION_GAP > OPTIONS_MAX_HEIGHT;
+        let overflowing = rows.len() as f32 * (OPTION_HEIGHT + OPTION_GAP) - OPTION_GAP > list_height;
         let mut list = div()
             .id(format!("fluffy-options-{id}"))
             .flex()
             .flex_col()
             .w_full()
-            .max_h(px(OPTIONS_MAX_HEIGHT))
+            .max_h(px(list_height))
+            .when(side_by_side, |d| d.h(px(list_height)))
             .overflow_hidden()
             .track_scroll(&scroll)
             .gap(px(OPTION_GAP))
@@ -157,18 +169,9 @@ impl ModsPanel {
             list = list.child(self.fluffy_option(option, &dirs, id, effective, paused, focus == Some(i), cx));
         }
         let list = with_scrollbar(div().flex_1().min_w_0().child(list), "fluffy-options-scrollbar", &scroll, 0., 2.);
-        let Some(option) = first_screenshot.and(focus).and_then(|i| rows.get(i)) else {
+        let Some(option) = preview_option else {
             return div().child(list);
         };
-        // The drawer and installed-mod card add padding around this browser.
-        let width = (self.content_width - BROWSER_INSET).max(120.);
-        // Reserve the sidebar at the breakpoint so it cannot squeeze the preview
-        // back above the options when the drawer switches to two columns.
-        let side_by_side = self.column_content_width - BROWSER_INSET >= INLINE_PREVIEW_MIN_WIDTH;
-        let split_width = width - PREVIEW_GAP;
-        let options_width = (split_width * 0.57).min(OPTIONS_MAX_WIDTH);
-        let preview_width = if side_by_side { split_width - options_width } else { width };
-        let preview_height = if side_by_side { (preview_width * 0.70).max(140.) } else { 140. };
         let mut preview = div().flex().flex_col().flex_none().min_w_0().gap(px(4.)).when(side_by_side, |d| d.w(px(preview_width)));
         preview = preview.child(div().text_size(px(12.)).text_color(theme::text_muted()).truncate().child(option.row.part.name.clone()));
         preview = preview.child(match &option.screenshot {
