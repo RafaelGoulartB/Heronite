@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
 use crate::ui::input_widget::Textarea;
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use gpui_kit::prelude::*;
@@ -7,6 +10,7 @@ use heronite_data::fuzzy::fold;
 use heronite_data::journal::{Entry, JournalDay};
 use heronite_data::timeline::TimelineDay;
 use heronite_i18n::{tr, trn};
+use heronite_media::Screenshot;
 
 use super::{Edit, Target};
 use crate::collection::focus::panel;
@@ -30,6 +34,13 @@ const CLIP_CARD_MIN_W: f32 = 430.;
 const CLIP_CARD_PAD: f32 = 8.;
 const TEXT: f32 = 14.4;
 const LINE: f32 = 22.;
+
+/// Achievement cards already show their screenshots. Keep the day's count
+/// and gallery intact, and fill the mosaic from the remaining pictures.
+fn mosaic_shots<'a>(day: &[usize], shots: &[Screenshot], cards: impl Iterator<Item = &'a PathBuf>) -> Vec<usize> {
+    let shown: HashSet<_> = cards.collect();
+    day.iter().copied().filter(|&i| shots.get(i).is_some_and(|s| !shown.contains(&s.path))).take(MOSAIC).collect()
+}
 
 /// "Sunday, July 5" ("…, 2025" outside the current year).
 fn long_date(date: NaiveDate, this_year: i32) -> String {
@@ -109,9 +120,12 @@ impl CollectionView {
         let editing_new = |d: &JournalDay| new_date == Some(d.date);
         let matches = |d: &JournalDay| {
             if !query.is_empty() {
-                return d.entries.iter().any(|i| fold(&data.entries[*i].text).contains(&query));
+                return d.entries.iter().any(|i| {
+                    let e = &data.entries[*i];
+                    fold(&e.text).contains(&query) || e.achievements.iter().any(|a| fold(&a.name).contains(&query))
+                });
             }
-            !self.journal.only_notes || !d.entries.is_empty() || editing_new(d)
+            !self.journal.only_notes || d.entries.iter().any(|i| data.entries[*i].counts_as_note()) || editing_new(d)
         };
         let shown: Vec<JournalDay> = days.iter().filter(|d| matches(d)).cloned().collect();
         let more = shown.len().saturating_sub(self.journal.days_shown);
@@ -279,7 +293,9 @@ impl CollectionView {
                     .child(long_date(day.date, this_year)),
             )
             .child(div().text_size(px(12.5)).text_color(theme::ink_a(0.5)).child(day_meta(t)))
-            .children(Some(day.entries.iter().filter(|i| entries[**i].clip.is_some()).count()).filter(|n| *n > 0).map(replays_badge))
+            .children(
+                Some(day.entries.iter().filter(|i| self.journal.has_clip(&entries[**i])).count()).filter(|n| *n > 0).map(replays_badge),
+            )
             .child(div().flex_1())
             .child(
                 add_button(SharedString::from(format!("jday-add-{n}")), tr!("Note"))
@@ -307,7 +323,9 @@ impl CollectionView {
             col = col.child(margin_row(div().text_color(theme::accent()).child(now), editor(edit, TEXT, cx)));
         }
         if let Some(t) = t {
-            col = col.children(self.journal_mosaic(n, t, entries, content_w, cx));
+            let cards = day.entries.iter().filter_map(|i| self.journal.media.get(&entries[*i].id));
+            let shots = mosaic_shots(&t.shots, &self.shots.items, cards);
+            col = col.children(self.journal_mosaic(n, &shots, entries, content_w, cx));
         }
         col.into_any_element()
     }
@@ -321,12 +339,16 @@ impl CollectionView {
             .items_center()
             .gap(px(3.))
             .text_color(if e.is_moment() { theme::readable(theme::console_btn_y()) } else { theme::ink_a(0.42) })
-            .when(e.is_moment(), |d| {
+            .when(e.is_moment() && !e.is_achievement(), |d| {
                 d.child(icon(if e.clip.is_some() { Icon::Videocam } else { Icon::Flag }, px(11.), theme::readable(theme::console_btn_y())))
             })
             .child(time_of(e));
-        if let Some(clip) = e.clip.clone() {
-            return self.journal_clip(e, clip, time, content_w, cx);
+        if e.is_achievement() {
+            let file = self.journal.media.get(&id).cloned();
+            return self.journal_media(e, file, time, content_w, cx);
+        }
+        if let Some(clip) = &e.clip {
+            return self.journal_media(e, Some(clip.into()), time, content_w, cx);
         }
         let editing = self.journal.edit.as_ref().filter(|ed| ed.target == Target::Entry(id.clone()));
         if let Some(edit) = editing {
@@ -375,10 +397,10 @@ impl CollectionView {
         margin_row(time, body).group(group)
     }
 
-    fn journal_clip(&mut self, e: &Entry, clip: String, time: Div, content_w: f32, cx: &mut Context<Self>) -> Div {
+    fn journal_media(&mut self, e: &Entry, file: Option<PathBuf>, time: Div, content_w: f32, cx: &mut Context<Self>) -> Div {
         let id = e.id.clone();
         let group: SharedString = format!("jp-{id}").into();
-        let path = std::path::PathBuf::from(&clip);
+        let replay = e.clip.is_some();
         let narrow = content_w < CLIP_CARD_MIN_W;
         let (w, h) = if narrow {
             let w = (content_w - 2. * CLIP_CARD_PAD - 2.).max(120.);
@@ -386,10 +408,32 @@ impl CollectionView {
         } else {
             (CLIP_W, CLIP_H)
         };
-        let tile = ClipTile { id: SharedString::from(format!("jp-clip-{id}")), path: path.clone(), w, h, time: None, caption: None };
-        let poster = self.clip_tile(tile, cx);
-        let ink = theme::readable(theme::replay());
-        let kind = tr!("Replay").to_uppercase();
+        let poster = file.as_ref().map(|path| {
+            let tile_id = SharedString::from(format!("jp-media-{id}"));
+            if replay {
+                let tile = ClipTile { id: tile_id, path: path.clone(), w, h, time: None, caption: None };
+                return self.clip_tile(tile, cx);
+            }
+            let file = path.clone();
+            div()
+                .id(tile_id)
+                .flex_none()
+                .w(px(w))
+                .h(px(h))
+                .rounded(px(6.))
+                .overflow_hidden()
+                .bg(theme::ink_a(0.06))
+                .cursor_pointer()
+                .children(self.shots.thumb(path).map(|src| img(src).size_full().object_fit(ObjectFit::Cover)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_journal_photo(file.clone(), window, cx)))
+        });
+        let (ic, ink) = if e.is_achievement() {
+            (Icon::Trophy, theme::readable(theme::achievement_gold()))
+        } else {
+            (Icon::Videocam, theme::readable(theme::replay()))
+        };
+        let kind = if replay { tr!("Replay") } else { tr!("Screenshot") }.to_uppercase();
+        let duration = file.as_ref().filter(|_| replay).and_then(|path| self.shots.clip_seconds(path));
         let kicker = div()
             .flex()
             .items_center()
@@ -398,8 +442,8 @@ impl CollectionView {
             .line_height(px(16.))
             .font_weight(theme::W_BOLD)
             .text_color(ink)
-            .child(icon(Icon::Videocam, px(13.), ink))
-            .child(match self.shots.clip_seconds(&path) {
+            .child(icon(ic, px(13.), ink))
+            .child(match duration {
                 Some(s) => format!("{kind} · {}", clip_length(s)),
                 None => kind,
             })
@@ -410,7 +454,9 @@ impl CollectionView {
             Some(edit) => editor(edit, TEXT, cx).into_any_element(),
             None => {
                 let edit_id = id.clone();
-                let text = if e.is_moment() {
+                let text = if e.is_achievement() && e.is_moment() {
+                    div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("Write a note"))
+                } else if e.is_moment() {
                     div().text_color(theme::ink_a(0.38)).child(tr!("A replay saved in-game. Click to write about it."))
                 } else {
                     div().text_color(theme::ink_a(0.9)).child(e.text.clone())
@@ -423,21 +469,42 @@ impl CollectionView {
                     .into_any_element()
             }
         };
-        let folder = path.parent().map(|p| p.to_path_buf());
-        let actions = div()
+        let actions = match file {
+            Some(path) => {
+                let folder = path.parent().map(|p| p.to_path_buf());
+                let (ic, label) = if replay { (Icon::PlayArrow, tr!("Watch")) } else { (Icon::Image, tr!("View")) };
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .mt(px(6.))
+                    .child(card_button(SharedString::from(format!("jp-view-{id}")), ic, label, true).on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            if replay {
+                                this.open_replay(path.clone(), cx);
+                            } else {
+                                this.open_journal_photo(path.clone(), window, cx);
+                            }
+                        },
+                    )))
+                    .children(folder.map(|dir| {
+                        card_button(SharedString::from(format!("jp-folder-{id}")), Icon::FolderOpen, tr!("Open folder"), false)
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_folder(dir.clone(), cx)))
+                    }))
+            }
+            None => div().text_size(px(12.)).text_color(theme::text_muted()).child(tr!("File not found")),
+        };
+        let side = div()
             .flex()
-            .flex_wrap()
-            .gap(px(6.))
-            .mt(px(6.))
-            .child(
-                card_button(SharedString::from(format!("jp-watch-{id}")), Icon::PlayArrow, tr!("Watch"), true)
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_replay(path.clone(), cx))),
-            )
-            .children(folder.map(|dir| {
-                card_button(SharedString::from(format!("jp-folder-{id}")), Icon::FolderOpen, tr!("Open folder"), false)
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_folder(dir.clone(), cx)))
-            }));
-        let side = div().flex().flex_col().flex_1().min_w_0().gap(px(4.)).child(kicker).child(words).child(div().flex_1()).child(actions);
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(4.))
+            .child(kicker)
+            .when(e.is_achievement(), |d| d.child(div().font_weight(theme::W_BOLD).child(e.achievement_names())))
+            .child(words)
+            .child(div().flex_1())
+            .child(actions);
         let card = div()
             .flex()
             .when(narrow, |d| d.flex_col())
@@ -447,9 +514,18 @@ impl CollectionView {
             .bg(theme::ink_a(0.035))
             .border_1()
             .border_color(theme::ink_a(0.07))
-            .child(poster)
+            .children(poster)
             .child(side);
         margin_row(time, card).group(group)
+    }
+
+    fn open_journal_photo(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.shots.items.iter().position(|s| s.path == path) {
+            self.shots_open_view(i, window, cx);
+        } else {
+            // The capture folder may have changed since this unlock.
+            self.open_moment(path, cx);
+        }
     }
 }
 
@@ -502,15 +578,15 @@ fn card_button(id: SharedString, ic: Icon, label: &'static str, primary: bool) -
 }
 
 impl CollectionView {
-    fn journal_mosaic(&mut self, n: usize, t: &TimelineDay, entries: &[Entry], content_w: f32, cx: &mut Context<Self>) -> Option<Div> {
-        if t.shots.is_empty() {
+    fn journal_mosaic(&mut self, n: usize, shots: &[usize], entries: &[Entry], content_w: f32, cx: &mut Context<Self>) -> Option<Div> {
+        if shots.is_empty() {
             return None;
         }
         let small_w = ((content_w.min(640.) - 3. * MOSAIC_GAP) / 4.).max(60.);
         let small_h = small_w * 9. / 16.;
         let big = (2. * small_w + MOSAIC_GAP, 2. * small_h + MOSAIC_GAP);
         let mut tiles = Vec::new();
-        for (j, &idx) in t.shots.iter().take(MOSAIC).enumerate() {
+        for (j, &idx) in shots.iter().enumerate() {
             let Some(path) = self.shots.items.get(idx).map(|s| s.path.clone()) else { continue };
             let src = self.shots.thumb(&path);
             let note = entries
@@ -688,4 +764,23 @@ fn add_button(id: SharedString, label: &'static str) -> Stateful<Div> {
         .text_color(theme::ink_a(0.75))
         .child(icon(Icon::Add, px(14.), theme::ink_a(0.75)))
         .child(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mosaic_shots, Screenshot};
+
+    #[test]
+    fn a_moment_appears_once_and_does_not_displace_manual_pictures() {
+        let shots = ["sky/a.moment.webp", "other/a.moment.webp", "b.png", "c.png", "d.png", "e.png", "f.png"].map(|path| Screenshot {
+            id: path.into(),
+            name: path.into(),
+            path: path.into(),
+            taken_at: None,
+        });
+        let card = || std::iter::once(&shots[0].path);
+        assert!(mosaic_shots(&[0], &shots, card()).is_empty());
+        assert_eq!(mosaic_shots(&[0, 1, 2, 3, 4, 5, 6], &shots, card()), [1, 2, 3, 4, 5]);
+        assert_eq!(mosaic_shots(&[0, 1], &shots, std::iter::empty()), [0, 1]);
+    }
 }

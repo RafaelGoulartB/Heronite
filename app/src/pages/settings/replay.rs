@@ -368,7 +368,7 @@ fn encoder_text(d: Option<&Detected>) -> Option<(String, bool)> {
     })
 }
 
-fn status_text(st: &State, cx: &App) -> (String, bool) {
+pub(super) fn status_text(st: &State, cx: &App) -> (String, bool) {
     let Some(service) = crate::services::replay::get(cx) else { return (String::new(), true) };
     match service.read(cx).status() {
         Status::Off => (tr!("Off").into(), true),

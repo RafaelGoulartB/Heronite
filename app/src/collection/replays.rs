@@ -29,7 +29,7 @@ impl CollectionView {
         let Some((_, days)) = self.journal_days(key) else { return HashMap::new() };
         days.iter()
             .filter_map(|d| {
-                let clips: Vec<usize> = d.entries.iter().copied().filter(|i| data.entries[*i].clip.is_some()).collect();
+                let clips: Vec<usize> = d.entries.iter().copied().filter(|i| self.journal.has_clip(&data.entries[*i])).collect();
                 (!clips.is_empty()).then_some((d.date, clips))
             })
             .collect()

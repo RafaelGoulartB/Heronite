@@ -1,3 +1,5 @@
+mod moments;
+
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,7 +22,8 @@ use crate::pages::PageEvent;
 use crate::theme;
 use crate::ui::icon;
 
-pub(super) const SLIDES: usize = 7;
+const WRAP: usize = 6;
+const SLIDES: usize = WRAP + 1;
 
 thread_local! {
     static DEBUG_SLIDE: Cell<usize> = const { Cell::new(0) };
@@ -28,7 +31,7 @@ thread_local! {
 
 /// `HERONITE_DEBUG_PAGE=stats:year:review:N` opens on slide N (1-based).
 pub(super) fn set_debug_slide(n: usize) {
-    DEBUG_SLIDE.with(|s| s.set(n.clamp(1, SLIDES) - 1));
+    DEBUG_SLIDE.with(|s| s.set(n.clamp(1, SLIDES + 1) - 1));
 }
 
 pub(super) struct Review {
@@ -39,20 +42,42 @@ pub(super) struct Review {
     prev: Option<usize>,
     epoch: usize,
     focused: bool,
+    moments: Vec<moments::Moment>,
+    selected_moment: usize,
+    _loading: Task<()>,
 }
 
 impl Review {
-    pub fn new(year: i32, h: &History, lib: Option<&Library>, shots: Option<&HashMap<usize, Vec<Shot>>>) -> Self {
+    pub fn new(year: i32, h: &History, lib: &Arc<Library>, shots: Option<&HashMap<usize, Vec<Shot>>>, cx: &mut Context<StatsPage>) -> Self {
+        let slide = DEBUG_SLIDE.with(|s| s.replace(0));
+        let library = lib.clone();
+        // Read on each opening, even when the library did not change. Closing
+        // this review drops the task, so a late result cannot reach another year.
+        let loading = cx.spawn(async move |this, cx| {
+            let moments = cx.background_spawn(async move { moments::load(&library, year) }).await;
+            this.update(cx, |this, cx| {
+                let Some(review) = &mut this.review else { return };
+                review.moments = moments;
+                if slide == SLIDES && review.epoch == 0 {
+                    review.slide = review.slides() - 1;
+                }
+                cx.notify();
+            })
+            .ok();
+        });
         let mut r = Review {
             year,
             st: Arc::new(Stats::empty_like()),
             derived: Arc::default(),
-            slide: DEBUG_SLIDE.with(|s| s.replace(0)),
+            slide: slide.min(WRAP),
+            moments: Vec::new(),
+            selected_moment: 0,
+            _loading: loading,
             prev: None,
             epoch: 0,
             focused: false,
         };
-        r.refresh(h, lib, shots);
+        r.refresh(h, Some(lib), shots);
         r
     }
 
@@ -63,8 +88,12 @@ impl Review {
         self.st = Arc::new(st);
     }
 
+    fn slides(&self) -> usize {
+        SLIDES + usize::from(!self.moments.is_empty())
+    }
+
     fn go(&mut self, slide: usize) {
-        if slide != self.slide && slide < SLIDES {
+        if slide != self.slide && slide < self.slides() {
             self.prev = Some(self.slide);
             self.slide = slide;
             self.epoch += 1;
@@ -236,7 +265,7 @@ impl StatsPage {
     fn review_go(&mut self, delta: isize, cx: &mut Context<Self>) {
         if let Some(r) = self.review.as_mut() {
             let next = r.slide as isize + delta;
-            if (0..SLIDES as isize).contains(&next) {
+            if (0..r.slides() as isize).contains(&next) {
                 r.go(next as usize);
                 cx.notify();
             }
@@ -246,8 +275,17 @@ impl StatsPage {
     /// Controller / keys while the review is open.
     pub(super) fn review_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         match key {
+            "up" | "down" => return self.step_moment(key == "down", cx),
             "left" => self.review_go(-1, cx),
-            "right" | "space" | "enter" => self.review_go(1, cx),
+            "enter" => {
+                let moment = self.review.as_ref().filter(|r| r.slide == WRAP).and_then(|r| r.moments.get(r.selected_moment));
+                if let Some(m) = moment {
+                    cx.emit(PageEvent::OpenMoment(m.path.clone()));
+                } else {
+                    self.review_go(1, cx);
+                }
+            }
+            "right" | "space" => self.review_go(1, cx),
             "escape" => self.close_review(cx),
             "home" => {
                 if let Some(r) = self.review.as_mut() {
@@ -294,6 +332,7 @@ impl StatsPage {
             self.focus.focus(window, cx);
         }
         let (year, slide, prev, epoch) = (r.year, r.slide, r.prev, r.epoch);
+        let slides = r.slides();
         let st = r.st.clone();
         let derived = r.derived.clone();
         let vp = crate::ui::content_size(window);
@@ -355,6 +394,7 @@ impl StatsPage {
             3 => self.slide_podium(&st, z, epoch, window),
             4 => self.slide_habits(&st, z, epoch),
             5 => self.slide_records(&st, z, epoch, window),
+            WRAP if slides > SLIDES => self.slide_moments(z, epoch, window, cx),
             _ => self.slide_wrap(&st, &derived, year, z, epoch, window, cx),
         };
         let stage = div().absolute().top_0().bottom_0().left(px(((w - 1600. * z.0) / 2.).max(0.))).w(z.p(1600.)).child(body);
@@ -371,7 +411,7 @@ impl StatsPage {
         };
         root = root.child(stage);
 
-        let progress = div().absolute().left(px(36.)).right(px(36.)).top(px(26.)).flex().gap(px(6.)).children((0..SLIDES).map(|i| {
+        let progress = div().absolute().left(px(36.)).right(px(36.)).top(px(26.)).flex().gap(px(6.)).children((0..slides).map(|i| {
             let fill = if i < slide {
                 theme::white_a(0.9)
             } else if i == slide {
@@ -463,7 +503,7 @@ impl StatsPage {
             .text_color(theme::text_dim())
             .child(keycap("\u{2190}"))
             .child(keycap("\u{2192}"))
-            .child(format!("{} / {SLIDES}", slide + 1));
+            .child(format!("{} / {slides}", slide + 1));
         root = root
             .child(div().absolute().left_0().right_0().top_0().h(px(150.)).bg(linear_gradient(
                 180.,
@@ -473,7 +513,7 @@ impl StatsPage {
             .child(progress)
             .child(head)
             .child(arrow("review-prev", Icon::ChevronLeft, slide > 0, -1, cx).left(px(22.)))
-            .child(arrow("review-next", Icon::ChevronRight, slide + 1 < SLIDES, 1, cx).right(px(22.)))
+            .child(arrow("review-next", Icon::ChevronRight, slide + 1 < slides, 1, cx).right(px(22.)))
             .child(foot);
         div()
             .size_full()

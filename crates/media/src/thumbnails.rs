@@ -206,6 +206,9 @@ impl ThumbnailCache {
 
     /// Makes sure the preview exists and returns its JPEG path.
     pub fn thumbnail_path(&self, source: &Path) -> Result<PathBuf, ThumbError> {
+        if posters::is_video(source) {
+            return self.ensure_poster(source).map(|(p, _)| p);
+        }
         self.ensure(source).map(|(p, _)| p)
     }
 
@@ -226,15 +229,19 @@ impl ThumbnailCache {
     /// Poster of a replay (see [`crate::posters`]): a frame of the video as a
     /// 320x180 preview, and its length.
     pub fn poster(&self, video: &Path) -> Result<Poster, ThumbError> {
-        let len = fs::metadata(video)?.len();
-        let cache = self.inner.root.join(format!("{}.jpg", posters::key(video, len)));
-        match self.ensure_with(video, &cache, posters::render)? {
+        match self.ensure_poster(video)? {
             (_, Some((image, meta))) => Ok(Poster { image, seconds: posters::seconds_in(&meta) }),
             (path, None) => {
                 let meta = fs::read_to_string(sidecar(&path)).ok().and_then(|t| serde_json::from_str::<Meta>(&t).ok()).unwrap_or_default();
                 Ok(Poster { image: decode_cached(&path)?, seconds: posters::seconds_in(&meta) })
             }
         }
+    }
+
+    fn ensure_poster(&self, video: &Path) -> Result<(PathBuf, Option<(Decoded, Meta)>), ThumbError> {
+        let len = fs::metadata(video)?.len();
+        let cache = self.inner.root.join(format!("{}.jpg", posters::key(video, len)));
+        self.ensure_with(video, &cache, posters::render)
     }
 
     fn ensure_with(

@@ -292,7 +292,10 @@ impl PadTarget for StatsPage {
         if self.review.is_some() {
             match pad {
                 Pad::Left => self.review_key("left", cx),
-                Pad::Right | Pad::A => self.review_key("right", cx),
+                Pad::Right => self.review_key("right", cx),
+                Pad::Up => self.review_key("up", cx),
+                Pad::Down => self.review_key("down", cx),
+                Pad::A => self.review_key("enter", cx),
                 Pad::B => self.review_key("escape", cx),
                 _ => false,
             };

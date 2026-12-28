@@ -272,6 +272,17 @@ impl Recorder {
         save_replay(&self.shared.socket, seconds)
     }
 
+    /// Like `save`, but only from a running buffer, without a startup grace period.
+    pub fn save_now(&self, seconds: u32) -> Result<PathBuf, String> {
+        #[cfg(target_os = "linux")]
+        if matches!(self.state(), State::Recording { .. }) {
+            return super::ipc::save_now(&self.shared.socket, seconds);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = seconds;
+        Err("no active replay buffer".into())
+    }
+
     /// Ends it and waits for it.
     pub fn stop(mut self) {
         self.end();
@@ -625,6 +636,17 @@ fn describe(code: Option<i32>, last_error: Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_automatic_save_never_waits_for_a_recorder_to_start_or_recover() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = Arc::new(Shared::new(dir.path().join("inactive.sock"), |_| {}));
+        let recorder = Recorder { shared, thread: None };
+        for state in [State::Starting, State::Failed("disconnected".into()), State::Stopped] {
+            recorder.shared.set(state);
+            assert_eq!(recorder.save_now(30), Err("no active replay buffer".into()));
+        }
+    }
 
     #[test]
     fn exit_codes_say_why() {

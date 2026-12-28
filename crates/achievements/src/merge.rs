@@ -33,10 +33,10 @@ pub fn merge(old: Option<&AchievementSet>, mut fresh: AchievementSet, now: DateT
             }
             _ if a.unlocked => {
                 a.noticed_at = Some(now);
-                // Sources without unlock times (RetroAchievements without
-                // the Web API key): it happened in the session just read.
-                a.unlocked_at = a.unlocked_at.or(Some(now));
+                // A missing time can be estimated for the history and notices.
+                // Keep the event's original time so it cannot trigger a capture.
                 new_unlocks.push(a.clone());
+                a.unlocked_at = a.unlocked_at.or(Some(now));
             }
             _ => {}
         }
@@ -68,14 +68,13 @@ pub fn merge_live(
     since: DateTime<Utc>,
 ) -> (AchievementSet, Vec<Achievement>) {
     let cutoff = since - SESSION_SLACK;
-    let in_session = |a: &Achievement| a.unlocked_at.is_some_and(|t| t >= cutoff);
     if old.is_some() {
         let (merged, new) = merge(old, fresh, now);
-        return (merged, new.into_iter().filter(in_session).collect());
+        return (merged, new.into_iter().filter(|a| a.unlocked_at.or(a.noticed_at).is_some_and(|t| t >= cutoff)).collect());
     }
     // Without times nothing tells a first read's unlocks apart: history.
     let mut new = Vec::new();
-    for a in fresh.achievements.iter_mut().filter(|a| a.unlocked && in_session(a)) {
+    for a in fresh.achievements.iter_mut().filter(|a| a.unlocked && a.unlocked_at.is_some_and(|t| t >= cutoff)) {
         a.noticed_at = Some(now);
         new.push(a.clone());
     }
@@ -225,5 +224,14 @@ mod tests {
         let noticed: Vec<_> = merged.achievements.iter().filter(|a| a.noticed_at.is_some()).map(|a| a.id.as_str()).collect();
         assert_eq!(noticed, ["now"]);
         assert_eq!(merged.achievements[3].unlocked_at, None);
+    }
+
+    #[test]
+    fn an_undated_unlock_can_still_be_announced_but_has_no_capture_time() {
+        let old = set(vec![a("a", None)]);
+        let fresh = set(vec![Achievement { unlocked: true, ..a("a", None) }]);
+        let (merged, new) = merge_live(Some(&old), fresh, at(20), at(19));
+        assert_eq!(merged.achievements[0].unlocked_at, Some(at(20)));
+        assert_eq!((new[0].noticed_at, new[0].unlocked_at), (Some(at(20)), None));
     }
 }

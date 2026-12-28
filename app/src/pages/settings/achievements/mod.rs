@@ -3,16 +3,17 @@ mod retro;
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_achievements::prefs::{NoticeFields, Prefs};
+use heronite_achievements::prefs::{MomentMode, NoticeFields, Prefs};
+use heronite_achievements::AchievementSet;
 use heronite_data::appearance::Section;
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trc};
 use heronite_platform::{supported, Feature};
 
 use super::SettingsPage;
 use crate::pages::status_pill;
 use crate::services::achievements as service;
 use crate::theme;
-use crate::ui::controls::{button_sm, caption, card, row, toggle_row, with_sub_rows, ButtonKind};
+use crate::ui::controls::{button_sm, caption, card, row, tabs, toggle_row, with_sub_rows, ButtonKind};
 use crate::ui::fields::{input_box, labeled, meta_text, on_commit};
 
 pub struct State {
@@ -20,6 +21,8 @@ pub struct State {
     steam_key: Entity<InputState>,
     galaxy_service: Option<bool>,
     galaxy_busy: bool,
+    can_identify_game: Option<bool>,
+    has_ffmpeg: Option<bool>,
 }
 
 fn masked(window: &mut Window, cx: &mut Context<SettingsPage>, value: &str) -> Entity<InputState> {
@@ -40,7 +43,14 @@ impl State {
         on_commit(&steam_key, window, cx, |_: &mut SettingsPage, value, _, cx| {
             service::get(cx).update(cx, |s, cx| s.set_steam_key(Some(value), cx));
         });
-        Self { retro: retro::State::new(window, cx), steam_key, galaxy_service: None, galaxy_busy: false }
+        Self {
+            retro: retro::State::new(window, cx),
+            steam_key,
+            galaxy_service: None,
+            galaxy_busy: false,
+            can_identify_game: None,
+            has_ffmpeg: None,
+        }
     }
 }
 
@@ -52,6 +62,21 @@ pub fn reveal(d: &mut SettingsPage, label: &str) {
 /// Reads the account's points and the emulators' state when the section shows.
 pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     retro::shown(d, cx);
+    cx.spawn(async move |this, cx| {
+        let (supported, ffmpeg) = cx
+            .background_spawn(async {
+                use heronite_data::ffmpeg::{find, Tool};
+                (heronite_overlay::game_window::capture::supported(), find(Tool::Ffmpeg).is_some())
+            })
+            .await;
+        this.update(cx, |this, cx| {
+            this.achievements.can_identify_game = Some(supported);
+            this.achievements.has_ffmpeg = Some(ffmpeg);
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
     if cfg!(windows) {
         // A registry read: GOG Galaxy may have been installed meanwhile.
         d.achievements.galaxy_service = Some(heronite_launch::galaxy::windows_service_registered());
@@ -212,6 +237,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
             div().flex().flex_col().child(caption("RetroAchievements")).child(retro::card_view(d, super::room(window), cx))
         }
         Some(Topic::Files) => files(&prefs, cx),
+        Some(Topic::Moments) => moments(d, &prefs, cx),
         Some(Topic::Alerts) => notifications(&prefs, cx),
         _ => stores(d, &prefs, cx),
     };
@@ -303,6 +329,80 @@ fn files(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
         )
         .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.emulator_trophies = !p.emulator_trophies)))
         .into_any_element()]))
+}
+
+fn moments(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
+    let mut modes =
+        vec![(MomentMode::Off, trc!("automatic capture", "Disabled")), (MomentMode::Screenshot, trc!("automatic capture", "Screenshot"))];
+    if MomentMode::Replay.available() {
+        modes.push((MomentMode::Replay, tr!("Replay")));
+    }
+    let page = cx.entity().downgrade();
+    let choice = tabs("ach-moments", &modes, prefs.moments, move |mode, _, cx| {
+        page.update(cx, |_, cx| set_prefs(cx, |p| p.moments = mode)).ok();
+    });
+    let detail = if !prefs.moments.available() {
+        Some(tr!("Replay is only available on Linux. Your saved choice is inactive here."))
+    } else if d.achievements.can_identify_game == Some(false) {
+        Some(tr!("Heronite cannot identify the focused game on this desktop. Automatic capture is unavailable."))
+    } else {
+        match prefs.moments {
+            MomentMode::Off => None,
+            MomentMode::Screenshot => Some(tr!("Captures the focused game before the achievement notification.")),
+            MomentMode::Replay => Some(tr!("Saves the last 30 seconds when Replay is already recording with the selected audio and the game has stayed in fullscreen on the recorded monitor. This option never starts recording.")),
+        }
+    };
+    let capture = row(
+        tr!("Automatic capture"),
+        Some(tr!("Save recent unlocks locally in the Journal and your year in review, even with notifications off.")),
+        choice,
+    );
+    let rare = toggle_row(
+        "ach-rare-moments",
+        tr!("Rare achievements only"),
+        Some(&tr!(
+            "Only capture achievements unlocked by less than {percent}% of players. Skip those with no percentage.",
+            percent = AchievementSet::RARE_BELOW
+        )),
+        prefs.rare_moments_only,
+    )
+    .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.rare_moments_only = !p.rare_moments_only)));
+    let first = div()
+        .child(capture)
+        .children(detail.map(|text| meta_text(text).pb(px(12.))))
+        .when(cfg!(target_os = "linux") && prefs.moments == MomentMode::Screenshot && d.achievements.can_identify_game == Some(true), |d| {
+            d.child(meta_text(tr!("Requires grim. If Hyprland reports a window ID, grim needs -T even in fullscreen. Without an ID, the game must be fullscreen.")).pb(px(12.)))
+        })
+        .when(
+            prefs.live_epic
+                && prefs.moments != MomentMode::Off
+                && prefs.moments.available()
+                && d.achievements.can_identify_game == Some(true),
+            |d| {
+                d.child(
+                    meta_text(tr!(
+                        "Unlocks reported after {seconds} seconds are skipped. Epic updates can take longer.",
+                        seconds = service::MOMENT_MAX_AGE.num_seconds()
+                    ))
+                    .pb(px(12.)),
+                )
+            },
+        )
+        .when(prefs.moments != MomentMode::Off && d.settings.screenshots.folder.trim().is_empty(), |d| {
+            d.child(meta_text(tr!("Choose a screenshots folder in {place}", place = super::Section::Screenshots.place())).pb(px(12.)))
+        });
+    let mut rows = vec![first.into_any_element(), rare.into_any_element()];
+    if prefs.moments == MomentMode::Replay && super::Section::Replay.available() {
+        let (status, _) = super::replay::status_text(&d.replay, cx);
+        let warning = crate::services::replay::get(cx).and_then(|s| s.read(cx).moment_warning());
+        let open = button_sm("ach-open-replay", ButtonKind::Glass, tr!("Open"))
+            .on_click(cx.listener(|d, _, window, cx| d.select(super::Section::Replay, window, cx)));
+        let row = div().child(row(tr!("Replay"), Some(&status), open)).when(d.achievements.has_ffmpeg == Some(false), |d| {
+            d.child(meta_text(tr!("Replays with extra frames need FFmpeg to be saved as 30-second moments.")).pb(px(12.)))
+        });
+        rows.push(row.children(warning.map(|text| meta_text(text).pb(px(12.)))).into_any_element());
+    }
+    div().flex().flex_col().child(caption(tr!("Achievement moments"))).child(card(rows))
 }
 
 fn notifications(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {

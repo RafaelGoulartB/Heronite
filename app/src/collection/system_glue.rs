@@ -110,6 +110,10 @@ impl CollectionView {
         use crate::services::compression::CompressionEvent;
         match ev {
             CompressionEvent::Converted(renamed) => {
+                if renamed.iter().any(|(from, _)| from.to_string_lossy().ends_with(".moment.png")) {
+                    // Also invalidate a load that began before the rename.
+                    self.load_journal(cx);
+                }
                 if self.shots.follow_renames(renamed) {
                     cx.notify();
                 }

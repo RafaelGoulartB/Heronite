@@ -9,9 +9,21 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// Uses its own reader threads instead of `heronite_data::proc::Run`, whose
 /// stdout capture limit (4 MiB) would truncate large 4K PNGs.
 pub fn capture_png(output: Option<&str>) -> Result<Vec<u8>, String> {
+    capture(output.map(|name| ("-o", name)), TIMEOUT)
+}
+
+/// A specific game window, or its verified fullscreen output. Never ask
+/// the portal or retry on another monitor for an automatic capture.
+pub fn game_png(toplevel: Option<&str>, fullscreen_output: Option<&str>) -> Result<Vec<u8>, String> {
+    let target = toplevel.map(|id| ("-T", id)).or_else(|| fullscreen_output.map(|name| ("-o", name)));
+    let target = target.filter(|(_, value)| !value.is_empty()).ok_or("no game window")?;
+    capture(Some(target), Duration::from_secs(2))
+}
+
+fn capture(target: Option<(&str, &str)>, timeout: Duration) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("grim");
-    if let Some(name) = output {
-        cmd.args(["-o", name]);
+    if let Some((flag, name)) = target {
+        cmd.args([flag, name]);
     }
     cmd.arg("-");
     let mut cmd = heronite_platform::flatpak::host(cmd);
@@ -30,7 +42,7 @@ pub fn capture_png(output: Option<&str>) -> Result<Vec<u8>, String> {
         s
     });
 
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,

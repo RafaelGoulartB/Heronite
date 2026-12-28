@@ -382,11 +382,11 @@ impl StatsPage {
 
     /// Shows the Year in review of `year` (once the history is read).
     pub fn open_review(&mut self, year: i32, cx: &mut Context<Self>) {
-        let Some(h) = self.history.clone() else {
+        let (Some(h), Some(lib)) = (&self.history, &self.lib) else {
             self.review_wanted = Some(year);
             return;
         };
-        self.review = Some(review::Review::new(year, &h, self.lib.as_deref(), self.shots.as_deref()));
+        self.review = Some(review::Review::new(year, h, lib, self.shots.as_deref(), cx));
         self.hover = None;
         cx.notify();
     }

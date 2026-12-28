@@ -163,6 +163,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
         Topic::Files,
         &["Game files", "Read achievements from game files", "Emulator trophies", "Read trophies from emulators"],
     ),
+    (Section::Achievements, Topic::Moments, &["Achievement moments", "Automatic capture", "Rare achievements only"]),
     (
         Section::Achievements,
         Topic::Alerts,

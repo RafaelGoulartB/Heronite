@@ -164,6 +164,7 @@ impl CollectionView {
                 match res {
                     Ok(_) => {
                         this.shots.items.retain(|s| s.path != item.path);
+                        this.journal.media.retain(|_, path| *path != item.path);
                         this.shots.reset_transform();
                         this.shots.fit = false;
                         this.shots.discard_full();

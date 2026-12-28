@@ -250,6 +250,10 @@ impl OverlayPanel {
         let at = entry_local(e).map(time_label).unwrap_or_default();
         let id = SharedString::from(format!("note:{}", e.id));
         let image = self.note_image(e);
+        if e.is_achievement() {
+            let row = Row::info(id, e.achievement_names(), at).icon(Icon::Trophy).image(image);
+            return if e.is_moment() { row } else { row.desc(e.text.clone()) };
+        }
         if e.is_moment() {
             let (label, icon) = match e.clip {
                 Some(_) => (tr!("Replay at {time}", time = at), Icon::Videocam),

@@ -24,6 +24,20 @@ impl CollectionView {
         self.open_external(move || xdg_open(&dir), cx);
     }
 
+    /// A local capture opened outside the current game's gallery.
+    pub(super) fn open_moment(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_external(
+            move || {
+                if path.is_file() {
+                    xdg_open(&path)
+                } else {
+                    Err(tr!("File not found").into())
+                }
+            },
+            cx,
+        );
+    }
+
     /// Plays a saved replay in the desktop's video player.
     pub(crate) fn open_replay(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.open_external(

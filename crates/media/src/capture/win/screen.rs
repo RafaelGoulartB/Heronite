@@ -35,6 +35,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::pixels::{self, Format, Frame, Rgb};
 
+mod window;
+pub use window::game_png;
+
 /// How a capture was made (for the logs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -192,14 +195,13 @@ fn find_output(monitor: HMONITOR) -> Result<(IDXGIAdapter1, IDXGIOutput, DXGI_OU
     Err("no graphics adapter shows this monitor".into())
 }
 
-fn duplicate(monitor: HMONITOR) -> Result<Rgb, String> {
-    let (adapter, output, desc) = find_output(monitor)?;
+fn create_device(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
     let mut device: Option<ID3D11Device> = None;
     let mut context: Option<ID3D11DeviceContext> = None;
     // SAFETY: out pointers to locals; the adapter is the monitor's.
     unsafe {
         D3D11CreateDevice(
-            &adapter,
+            adapter,
             D3D_DRIVER_TYPE_UNKNOWN,
             HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -211,7 +213,12 @@ fn duplicate(monitor: HMONITOR) -> Result<Rgb, String> {
         )
     }
     .map_err(|e| format!("D3D11CreateDevice: {e}"))?;
-    let (device, context) = device.zip(context).ok_or("D3D11CreateDevice gave no device")?;
+    device.zip(context).ok_or_else(|| "D3D11CreateDevice gave no device".into())
+}
+
+fn duplicate(monitor: HMONITOR) -> Result<Rgb, String> {
+    let (adapter, output, desc) = find_output(monitor)?;
+    let (device, context) = create_device(&adapter)?;
     // SAFETY: COM calls on live interfaces.
     let hdr = unsafe { output.cast::<IDXGIOutput6>().ok().and_then(|o| o.GetDesc1().ok()) }
         .is_some_and(|d| d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
@@ -228,23 +235,34 @@ fn duplicate(monitor: HMONITOR) -> Result<Rgb, String> {
     if format == Format::Rgba16Float {
         log::info!("HDR monitor: tone mapping the capture (SDR white {:.0} nits)", white * 80.);
     }
-    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-    // SAFETY: a CPU-readable staging texture of this device; unmapped below.
-    unsafe { context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }.map_err(|e| format!("Map: {e}"))?;
-    let pitch = mapped.RowPitch as usize;
-    let bytes = pitch * tex.Height as usize;
-    // SAFETY: the mapping holds `RowPitch * Height` bytes until Unmap.
-    let data = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, bytes) };
-    let image = pixels::to_rgb(&Frame { data, width: tex.Width, height: tex.Height, pitch, format }, white);
-    // SAFETY: mapped above.
-    unsafe { context.Unmap(&staging, 0) };
+    let image = read_staging(&context, &staging, tex, format, white)?;
     let turns = match rotation {
         DXGI_MODE_ROTATION_ROTATE90 => 1,
         DXGI_MODE_ROTATION_ROTATE180 => 2,
         DXGI_MODE_ROTATION_ROTATE270 => 3,
         _ => 0,
     };
-    Ok(pixels::rotate(image?, turns))
+    Ok(pixels::rotate(image, turns))
+}
+
+fn read_staging(
+    context: &ID3D11DeviceContext,
+    staging: &ID3D11Texture2D,
+    tex: D3D11_TEXTURE2D_DESC,
+    format: Format,
+    white: f32,
+) -> Result<Rgb, String> {
+    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+    // SAFETY: a CPU-readable staging texture of this device; unmapped below.
+    unsafe { context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }.map_err(|e| format!("Map: {e}"))?;
+    let pitch = mapped.RowPitch as usize;
+    let bytes = pitch * tex.Height as usize;
+    // SAFETY: the mapping holds `RowPitch * Height` bytes until Unmap.
+    let data = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, bytes) };
+    let image = pixels::to_rgb(&Frame { data, width: tex.Width, height: tex.Height, pitch, format }, white);
+    // SAFETY: mapped above.
+    unsafe { context.Unmap(staging, 0) };
+    image
 }
 
 fn open_duplication(output: &IDXGIOutput, device: &ID3D11Device, hdr: bool) -> Result<IDXGIOutputDuplication, String> {

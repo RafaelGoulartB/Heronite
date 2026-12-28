@@ -167,6 +167,11 @@ impl CaptureService {
         }
     }
 
+    /// The game currently receiving captures, including the identity of its run.
+    pub fn active_game(&self) -> Option<ActiveGame> {
+        current_game(self.inner.state.lock().unwrap().games.values()).cloned()
+    }
+
     pub fn status(&self) -> CaptureStatus {
         let st = self.inner.state.lock().unwrap();
         CaptureStatus {

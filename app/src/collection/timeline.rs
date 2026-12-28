@@ -50,12 +50,11 @@ impl CollectionView {
         if days.is_empty() {
             return None;
         }
-        // A replay is counted as a note once something is written about it.
         let journal = self.journal.data.clone().filter(|_| current);
         let notes: HashMap<chrono::NaiveDate, usize> = match (self.journal_days(key), &journal) {
             (Some((_, jdays)), Some(data)) => jdays
                 .iter()
-                .map(|d| (d.date, d.entries.iter().filter(|i| !data.entries[**i].is_bare_replay()).count()))
+                .map(|d| (d.date, d.entries.iter().filter(|i| data.entries[**i].counts_as_note()).count()))
                 .filter(|(_, n)| *n > 0)
                 .collect(),
             _ => HashMap::new(),
@@ -161,7 +160,7 @@ impl CollectionView {
                 None => tr!("{day} · not played", day),
             }
         } else if journal {
-            let n = self.journal.data.as_ref().map_or(0, |d| d.entries.iter().filter(|e| !e.is_bare_replay()).count());
+            let n = self.journal.data.as_ref().map_or(0, |d| d.entries.iter().filter(|e| e.counts_as_note()).count());
             if n == 0 {
                 String::new()
             } else {
@@ -294,7 +293,7 @@ impl CollectionView {
                 w: CLIP_W,
                 h: CLIP_H,
                 time: more.is_none().then(|| time_label(entry)).flatten(),
-                caption: (!entry.is_moment() && more.is_none()).then(|| entry.text.clone()),
+                caption: (more.is_none() && (entry.is_achievement() || !entry.is_moment())).then(|| entry.caption()),
             };
             let mut tile = self.clip_tile(tile, cx);
             if let Some(more) = more {

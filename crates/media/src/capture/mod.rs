@@ -34,13 +34,15 @@ mod unsupported;
 mod win;
 
 #[cfg(target_os = "linux")]
+pub use grim::game_png;
+#[cfg(target_os = "linux")]
 pub use hotkey::GlobalHotkey;
 #[cfg(target_os = "linux")]
 pub use service::CaptureService;
 #[cfg(not(any(target_os = "linux", windows)))]
 pub use unsupported::{CaptureService, GlobalHotkey};
 #[cfg(windows)]
-pub use win::{CaptureService, GlobalHotkey};
+pub use win::{game_png, CaptureService, GlobalHotkey};
 
 /// Description used for the Hyprland bind and the portal shortcut.
 pub const BIND_DESCRIPTION: &str = "Heronite game screenshot";
@@ -101,6 +103,18 @@ pub fn unique_capture_path(folder: &Path, now: NaiveDateTime, extension: &str) -
 /// captures folder.
 pub fn replay_folder(game: &ActiveGame, root: &Path) -> PathBuf {
     capture_folder(game, root).join(crate::list::REPLAYS_FOLDER)
+}
+
+/// Write a verified game frame with the usual capture timestamp. A separate
+/// suffix and temporary file keep simultaneous manual saves independent.
+pub fn save_moment(game: &ActiveGame, root: &Path, png: &[u8]) -> std::io::Result<PathBuf> {
+    let root = crate::list::resolve_path(root);
+    std::fs::create_dir_all(&root)?;
+    let folder = capture_folder(game, &root);
+    std::fs::create_dir_all(&folder)?;
+    let target = unique_capture_path(&folder, chrono::Local::now().naive_local(), "moment.png");
+    heronite_data::temps::write_atomic(&target, png, Some(0o600))?;
+    Ok(target)
 }
 
 /// Temp file used while the PNG is written (`.<app>-capture.tmp`; hidden so

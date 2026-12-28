@@ -4,6 +4,7 @@ mod pixels;
 mod screen;
 
 pub use hotkey::GlobalHotkey;
+pub use screen::game_png;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -76,6 +77,11 @@ impl CaptureService {
     pub fn shutdown(&self) {
         self.inner.state.lock().unwrap().games.clear();
         self.unregister();
+    }
+
+    /// The game currently receiving captures, including the identity of its run.
+    pub fn active_game(&self) -> Option<ActiveGame> {
+        current_game(self.inner.state.lock().unwrap().games.values()).cloned()
     }
 
     pub fn status(&self) -> CaptureStatus {

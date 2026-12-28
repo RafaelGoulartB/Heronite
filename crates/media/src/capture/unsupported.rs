@@ -24,6 +24,11 @@ impl CaptureService {
 
     pub fn shutdown(&self) {}
 
+    /// The game currently receiving captures, including the identity of its run.
+    pub fn active_game(&self) -> Option<ActiveGame> {
+        None
+    }
+
     pub fn status(&self) -> CaptureStatus {
         CaptureStatus {
             registered: false,

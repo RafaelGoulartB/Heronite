@@ -14,7 +14,7 @@ use heronite_launch::settings::GlobalSettings;
 use heronite_launch::steam::SteamLocator;
 
 use crate::model::{LocalPin, Source};
-use crate::prefs::Prefs;
+use crate::prefs::{MomentMode, Prefs};
 use crate::sources::{comet, local, steam, trophies, Ctx};
 use crate::sync::Problem;
 use crate::target::SourceTarget;
@@ -59,9 +59,10 @@ pub fn sources(prefs: &Prefs) -> Vec<Source> {
     out
 }
 
-/// A running game is checked at all: something would announce what it finds.
+/// Notices and automatic captures can each need a live check on their own.
 pub fn wanted(prefs: &Prefs) -> bool {
-    (prefs.overlay_notices || prefs.notify) && !sources(prefs).is_empty()
+    let capture = prefs.moments != MomentMode::Off && prefs.moments.available();
+    (prefs.overlay_notices || prefs.notify || capture) && !sources(prefs).is_empty()
 }
 
 /// The sources of a game a live check reads.
@@ -268,6 +269,10 @@ mod tests {
         assert!(!wanted(&Prefs { gog_comet: false, emulator_trophies: false, live_epic: false, ..Prefs::default() }));
         assert!(wanted(&Prefs { gog_comet: false, emulator_trophies: false, ..Prefs::default() }));
         assert!(!wanted(&Prefs { overlay_notices: false, notify: false, ..p }));
+        let silent = Prefs { overlay_notices: false, notify: false, moments: MomentMode::Screenshot, ..p };
+        assert!(wanted(&silent));
+        assert!(!wanted(&Prefs { game_files: false, ..silent }));
+        assert_eq!(wanted(&Prefs { moments: MomentMode::Replay, ..silent }), MomentMode::Replay.available());
         assert!(wanted(&Prefs { overlay_notices: false, notify: true, ..p }));
         let targets = [
             SourceTarget::Gog { product_id: "1".into() },

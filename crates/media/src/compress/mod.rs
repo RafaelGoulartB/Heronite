@@ -28,6 +28,26 @@ pub enum Outcome {
 /// Converts one PNG. `Err` means something unexpected (unreadable file,
 /// pixel mismatch): the PNG is left as it was.
 pub fn compress_file(path: &Path, cancel: &AtomicBool) -> Result<Outcome, String> {
+    compress_with(path, cancel, |_, _| Ok(()))
+}
+
+/// Update durable references once the verified WebP is on disk, while
+/// the PNG still exists. A failed update leaves the original usable and
+/// the next run can resume from the WebP marker.
+pub fn compress_with(
+    path: &Path,
+    cancel: &AtomicBool,
+    before_remove: impl FnOnce(&Path, &Path) -> Result<(), String>,
+) -> Result<Outcome, String> {
+    let outcome = convert(path, cancel)?;
+    if let Outcome::Converted { from, to, .. } = &outcome {
+        before_remove(from, to)?;
+        fs::remove_file(from).map_err(|e| format!("removing {}: {e}", from.display()))?;
+    }
+    Ok(outcome)
+}
+
+fn convert(path: &Path, cancel: &AtomicBool) -> Result<Outcome, String> {
     let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Ok(kept("not a regular file"));
@@ -90,8 +110,7 @@ fn finish_interrupted(png_path: &Path, webp_path: &Path, meta: &fs::Metadata, na
     if !same_pixels(&bytes, &img) {
         return Ok(None);
     }
-    fs::remove_file(png_path).map_err(|e| e.to_string())?;
-    log::info!("finished an interrupted conversion of {}", png_path.display());
+    log::info!("resuming an interrupted conversion of {}", png_path.display());
     let saved = meta.len() as i64 - bytes.len() as i64;
     Ok(Some(Outcome::Converted { from: png_path.to_path_buf(), to: webp_path.to_path_buf(), saved }))
 }
@@ -141,7 +160,7 @@ fn replace(png_path: &Path, target: &Path, meta: &fs::Metadata, bytes: &[u8]) ->
         // The new name must be on disk before the PNG goes.
         let _ = fs::File::open(dir).and_then(|d| d.sync_all());
     }
-    fs::remove_file(png_path).map_err(|e| format!("removing {}: {e}", png_path.display()))
+    Ok(())
 }
 
 fn times_of(meta: &fs::Metadata) -> fs::FileTimes {
@@ -207,6 +226,30 @@ mod tests {
         let m = webp::read_marker(&to).unwrap().unwrap();
         assert_eq!((m.source_name.as_str(), m.source_size), ("shot.png", size));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_moment_survives_a_failed_journal_update_and_resumes_before_removing_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("flight.moment.png");
+        shot(&p, 80, 50);
+        let cancel = AtomicBool::new(false);
+        let out = compress_with(&p, &cancel, |from, to| {
+            assert!(from.is_file() && to.is_file());
+            Err("journal unavailable".into())
+        });
+        assert!(out.is_err() && p.is_file());
+        let mut link = p.clone();
+        let out = compress_with(&p, &cancel, |from, to| {
+            assert_eq!(from, link);
+            assert!(from.is_file() && to.is_file());
+            to.clone_into(&mut link);
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(out, Outcome::Converted { to, .. } if to == link));
+        assert_eq!(link, p.with_extension("webp"));
+        assert!(link.is_file() && !p.exists());
     }
 
     #[test]

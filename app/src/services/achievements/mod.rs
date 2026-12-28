@@ -1,4 +1,5 @@
 mod emulators;
+mod moments;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -18,6 +19,10 @@ use heronite_launch::LaunchEvent;
 use heronite_metadata::{Endpoints, Http};
 
 use crate::overlay::Unlock;
+
+/// Maximum age of the source timestamp for an automatic capture.
+/// A late poll can still deliver the normal achievement notice.
+pub(crate) const MOMENT_MAX_AGE: chrono::Duration = chrono::Duration::seconds(10);
 
 /// A copy read this long ago is refreshed when the game is focused.
 const STALE: chrono::Duration = chrono::Duration::hours(6);
@@ -101,8 +106,17 @@ struct Known {
     targets: Vec<SourceTarget>,
 }
 
+/// Which session authorized a read. Its notification window may include
+/// a previous session. Only the current session can authorize a capture.
+struct LiveRead {
+    sources: Vec<Source>,
+    since: DateTime<Utc>,
+    permission: std::sync::Weak<()>,
+}
+
 struct Live {
     key: String,
+    moments: moments::Session,
     /// When the session started: what was unlocked before is history.
     since: DateTime<Utc>,
     /// The sources it reads (the ones the options allow).
@@ -130,6 +144,7 @@ pub struct Achievements {
     app_paths: AppPaths,
     accounts: Accounts,
     prefs: Prefs,
+    writing_prefs: Option<Task<()>>,
     games: HashMap<String, GameEntry>,
     known: HashMap<String, Known>,
     queue: VecDeque<String>,
@@ -144,6 +159,8 @@ pub struct Achievements {
     home: std::path::PathBuf,
     /// The games that run, and which of them are checked live.
     sessions: live::Sessions,
+    /// Cancel pending lookups on exit or a change of capture preferences.
+    starting: HashMap<String, Task<()>>,
     lives: HashMap<String, Live>,
     /// When each running game started (its live check counts from there, even one that starts later, when the options change mid-session).
     started_at: HashMap<String, DateTime<Utc>>,
@@ -232,6 +249,7 @@ impl Achievements {
             app_paths,
             accounts,
             prefs,
+            writing_prefs: None,
             games: HashMap::new(),
             known: HashMap::new(),
             queue: VecDeque::new(),
@@ -241,6 +259,7 @@ impl Achievements {
             emulator_sign_out: None,
             home: dirs::home_dir().unwrap_or_default(),
             sessions: live::Sessions::default(),
+            starting: HashMap::new(),
             lives: HashMap::new(),
             started_at: HashMap::new(),
             ended: HashMap::new(),
@@ -357,18 +376,19 @@ impl Achievements {
         entry.refreshing = true;
         cx.notify();
         // The game runs: its live sources are read as its live check reads them (from the start of the session that just ended, when it started again within `AFTER_EXIT`).
-        let session = self.lives.values().find(|l| l.key == key).map(|l| match &after {
-            Some(a) => {
-                let mut sources = l.sources.clone();
+        let read = self.lives.values().find(|l| l.key == key).map(|l| {
+            let mut sources = l.sources.clone();
+            let mut since = l.since;
+            if let Some(a) = &after {
                 sources.extend(a.sources.iter().filter(|s| !l.sources.contains(s)));
-                (sources, l.since.min(a.since))
+                since = since.min(a.since);
             }
-            None => (l.sources.clone(), l.since),
+            LiveRead { sources, since, permission: l.moments.permission() }
         });
         let (paths, accounts, http, key) = (self.data_paths.clone(), self.accounts.clone(), self.http.clone(), key.to_string());
         let lang = heronite_i18n::current().code();
         let after_since = after.as_ref().map(|a| a.since);
-        let read_session = session.clone();
+        let session = read.as_ref().map(|r| (r.sources.clone(), r.since));
         cx.spawn(async move |this, cx| {
             let out = cx
                 .background_spawn(async move {
@@ -384,7 +404,7 @@ impl Achievements {
                     (out, known.title)
                 })
                 .await;
-            this.update(cx, |this, cx| this.refreshed(&key, out, read_session, after, cx)).ok();
+            this.update(cx, |this, cx| this.refreshed(&key, out, read, after, cx)).ok();
         })
         .detach();
     }
@@ -394,7 +414,7 @@ impl Achievements {
         &mut self,
         key: &str,
         (out, title): (sync::Outcome, String),
-        session: Option<(Vec<Source>, DateTime<Utc>)>,
+        session: Option<LiveRead>,
         after: Option<AfterSession>,
         cx: &mut Context<Self>,
     ) {
@@ -406,14 +426,12 @@ impl Achievements {
         entry.refreshed_at = Some(Instant::now());
         // A refresh while the game runs (the overlay's panel asked) may find the session's unlocks before its live check does; one after it ended, what its live check missed (to the desktop, the game is gone).
         let in_it = match (&session, &after) {
-            (Some((sources, since)), _) => in_session(&out.new_unlocks, *since, sources),
+            (Some(read), _) => in_session(&out.new_unlocks, read.since, &read.sources),
             (None, Some(a)) => in_session(&out.new_unlocks, a.since, &a.sources),
             (None, None) => Vec::new(),
         };
         let over_game = over_game(&entry.game, &title, in_it);
-        let running = self.lives.values().any(|l| l.key == key);
-        self.announce(&title, &out.new_unlocks, &over_game, running, cx);
-        tell_extensions(key, &out.new_unlocks, None, cx);
+        self.deliver(key, title, out.new_unlocks, over_game, session.map(|r| r.permission), cx);
         cx.notify();
         self.run_waiting_refresh(key, cx);
         self.next_in_queue(cx);
@@ -444,6 +462,7 @@ impl Achievements {
             match change {
                 live::Change::Start(app_name) => self.start_live(app_name, cx),
                 live::Change::Stop(app_name) => {
+                    self.starting.remove(&app_name);
                     if let Some(l) = self.lives.remove(&app_name) {
                         log::info!("achievements: stopped the live check of {}", l.key);
                     }
@@ -468,22 +487,26 @@ impl Achievements {
 
     /// Finds the running game (the Collection may never have shown it), then starts its check.
     fn start_live(&mut self, app_name: String, cx: &mut Context<Self>) {
-        let known = self.known.get(&app_name).cloned();
+        let armed_at = Utc::now();
+        if let Some(known) = self.known.get(&app_name).cloned() {
+            self.begin_live(app_name, Some(known), armed_at, cx);
+            return;
+        }
         let (paths, prefs) = (self.data_paths.clone(), self.prefs);
-        cx.spawn(async move |this, cx| {
-            let known = match known {
-                Some(k) => Some(k),
-                None => {
-                    let name = app_name.clone();
-                    cx.background_spawn(async move { find_game(&paths, &name, &prefs) }).await
-                }
-            };
-            this.update(cx, |this, cx| this.begin_live(app_name, known, cx)).ok();
-        })
-        .detach();
+        let name = app_name.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let lookup = name.clone();
+            let known = cx.background_spawn(async move { find_game(&paths, &lookup, &prefs) }).await;
+            this.update(cx, |this, cx| {
+                this.starting.remove(&name);
+                this.begin_live(name, known, armed_at, cx);
+            })
+            .ok();
+        });
+        self.starting.insert(app_name, task);
     }
 
-    fn begin_live(&mut self, app_name: String, known: Option<Known>, cx: &mut Context<Self>) {
+    fn begin_live(&mut self, app_name: String, known: Option<Known>, armed_at: DateTime<Utc>, cx: &mut Context<Self>) {
         // The game ended, or the options changed, while it was found.
         if !self.sessions.is_watched(&app_name) || self.lives.contains_key(&app_name) {
             return;
@@ -502,10 +525,12 @@ impl Achievements {
         let targets: Vec<SourceTarget> = known.targets.iter().filter(|t| sources.contains(&t.source())).cloned().collect();
         let task = self.poll_files(app_name.clone(), known, targets, cx);
         let polled = live::polled(&sources);
+        let moments = moments::Session::new(since.max(armed_at), &key, &app_name, &self.prefs, cx);
         self.lives.insert(
             app_name,
             Live {
                 key,
+                moments,
                 since,
                 sources,
                 pending: Vec::new(),
@@ -600,6 +625,9 @@ impl Achievements {
     fn live_check(&mut self, app_name: &str, wanted: &[Source], cx: &mut Context<Self>) {
         let (Some(live), Some(known)) = (self.lives.get_mut(app_name), self.known.get(app_name).cloned()) else { return };
         let key = live.key.clone();
+        if key_of(&known.runner, &known.app_name) != key {
+            return;
+        }
         let entry = self.games.entry(key.clone()).or_insert_with(|| GameEntry { order: order_of(&known.targets), ..Default::default() });
         if entry.busy() {
             for source in wanted {
@@ -617,7 +645,7 @@ impl Achievements {
         entry.live_reading = true;
         let since = live.since;
         // What this read covers, kept for when it ends: the check may have stopped by then (the game ended, the options changed).
-        let read = sources.clone();
+        let read = LiveRead { sources: sources.clone(), since, permission: live.moments.permission() };
         let (paths, accounts, http, app_name) = (self.data_paths.clone(), self.accounts.clone(), self.http.clone(), app_name.to_string());
         let lang = heronite_i18n::current().code();
         cx.spawn(async move |this, cx| {
@@ -628,7 +656,7 @@ impl Achievements {
                     (out, known.title)
                 })
                 .await;
-            this.update(cx, |this, cx| this.live_checked(&app_name, &key, &read, since, out, cx)).ok();
+            this.update(cx, |this, cx| this.live_checked(&app_name, &key, read, out, cx)).ok();
         })
         .detach();
     }
@@ -638,11 +666,11 @@ impl Achievements {
         &mut self,
         app_name: &str,
         key: &str,
-        read: &[Source],
-        since: DateTime<Utc>,
+        session: LiveRead,
         (out, title): (sync::Outcome, String),
         cx: &mut Context<Self>,
     ) {
+        let read = &session.sources;
         let game = Arc::new(out.game);
         // A read that found nothing new changes nothing on screen: the views are not drawn again.
         let mut changed = false;
@@ -659,19 +687,19 @@ impl Achievements {
             }
         }
         let mut again = Vec::new();
-        let over_game = self::over_game(&game, &title, in_session(&out.new_unlocks, since, read));
-        let running = self.lives.contains_key(app_name);
-        if let Some(l) = self.lives.get_mut(app_name) {
-            for (source, e) in l.failures.after_read(read, &out.problems) {
-                log::warn!("achievements of {key} from {} while it runs: {e}", source.label());
-            }
+        let over_game = self::over_game(&game, &title, in_session(&out.new_unlocks, session.since, read));
+        if let Some(l) = self.lives.get_mut(app_name).filter(|l| l.key == key) {
             again = std::mem::take(&mut l.pending);
-            if let Some((polled, every)) = after_poll(&l.polled, l.poll_every, read, &out.problems, &game) {
-                (l.polled, l.poll_every, l.poll_at) = (polled, every, Instant::now() + every);
+            if session.permission.ptr_eq(&l.moments.permission()) {
+                for (source, e) in l.failures.after_read(read, &out.problems) {
+                    log::warn!("achievements of {key} from {} while it runs: {e}", source.label());
+                }
+                if let Some((polled, every)) = after_poll(&l.polled, l.poll_every, read, &out.problems, &game) {
+                    (l.polled, l.poll_every, l.poll_at) = (polled, every, Instant::now() + every);
+                }
             }
         }
-        self.announce(&title, &out.new_unlocks, &over_game, running, cx);
-        tell_extensions(key, &out.new_unlocks, None, cx);
+        self.deliver(key, title, out.new_unlocks, over_game, Some(session.permission), cx);
         if changed {
             cx.notify();
         }
@@ -892,16 +920,18 @@ impl Achievements {
         let emulators_changed = (prefs.emulators, prefs.hardcore) != (self.prefs.emulators, self.prefs.hardcore);
         let sources_changed = (prefs.game_files, prefs.emulator_trophies) != (self.prefs.game_files, self.prefs.emulator_trophies);
         let live_changed = (
-            prefs.overlay_notices,
-            prefs.notify,
+            live::wanted(&prefs),
+            prefs.moments,
+            prefs.rare_moments_only,
             prefs.live_steam,
             prefs.live_epic,
             prefs.game_files,
             prefs.gog_comet,
             prefs.emulator_trophies,
         ) != (
-            self.prefs.overlay_notices,
-            self.prefs.notify,
+            live::wanted(&self.prefs),
+            self.prefs.moments,
+            self.prefs.rare_moments_only,
             self.prefs.live_steam,
             self.prefs.live_epic,
             self.prefs.game_files,
@@ -922,12 +952,16 @@ impl Achievements {
             self.restart_live(cx);
         }
         let app = self.app_paths.clone();
-        cx.background_spawn(async move {
+        // Rapid changes to the mode and the filter must reach disk in order.
+        let before = self.writing_prefs.take();
+        self.writing_prefs = Some(cx.background_spawn(async move {
+            if let Some(previous) = before {
+                previous.await;
+            }
             if let Err(e) = prefs::write(&app, &prefs) {
                 log::warn!("saving the achievement options: {e:#}");
             }
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
@@ -1108,9 +1142,12 @@ fn after_poll(
 /// The unlocks of a running game's session, from its live sources, oldest first: the ones to show over the game.
 fn in_session(unlocks: &[(Source, Achievement)], since: DateTime<Utc>, sources: &[Source]) -> Vec<(Source, Achievement)> {
     let cutoff = since - heronite_achievements::merge::SESSION_SLACK;
-    let mut out: Vec<(Source, Achievement)> =
-        unlocks.iter().filter(|(s, a)| sources.contains(s) && a.unlocked_at.is_some_and(|t| t >= cutoff)).cloned().collect();
-    out.sort_by_key(|(_, a)| a.unlocked_at);
+    let mut out: Vec<(Source, Achievement)> = unlocks
+        .iter()
+        .filter(|(s, a)| sources.contains(s) && a.unlocked_at.or(a.noticed_at).is_some_and(|t| t >= cutoff))
+        .cloned()
+        .collect();
+    out.sort_by_key(|(_, a)| a.unlocked_at.or(a.noticed_at));
     out
 }
 
