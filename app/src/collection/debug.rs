@@ -344,6 +344,8 @@ impl CollectionView {
             "batchedit" => self.open_batch_edit(window, cx),
             "batchremove" => self.open_batch_remove(cx),
             "categories" => self.open_manage_categories(window, cx),
+            // categories:pick[:<name>] or categories:custom[:<name>]: opens Manage categories with a colour picker expanded.
+            w if w.starts_with("categories:") => self.debug_manage_categories(&w["categories:".len()..], window, cx),
             "merge-versions" => self.open_merge_versions(cx),
             // smartgroup (a new one), smartgroup:<id> (that one), smartgroup-filters (from the filters on screen)
             "smartgroup" => self.open_group_editor(None, None, window, cx),

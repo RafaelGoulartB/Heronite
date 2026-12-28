@@ -315,7 +315,11 @@ impl ManageStatusesDialog {
             }
             self.preview = None;
             self.error = None;
-            self.custom_picker = None;
+            if let Some(picker) = self.custom_picker.take() {
+                if picker.read(cx).is_focused(window, cx) {
+                    window.blur(cx);
+                }
+            }
             cx.notify();
             return true;
         }

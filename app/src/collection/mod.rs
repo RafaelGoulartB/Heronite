@@ -805,9 +805,14 @@ impl CollectionView {
         }
         if ev.keystroke.key == "escape" {
             if let Some(dialog) = self.dialog.clone() {
-                if !crate::dialogs::handle_escape(&dialog, window, cx) {
+                if crate::dialogs::handle_escape(&dialog, window, cx) {
+                    if window.focused(cx).is_none() {
+                        window.focus(&self.focus_handle, cx);
+                    }
+                } else {
                     self.dialog = None;
                     self.dialog_sub = None;
+                    window.focus(&self.focus_handle, cx);
                 }
             } else if self.context_menu.is_some() {
                 self.context_menu = None;

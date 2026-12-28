@@ -1,8 +1,11 @@
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::appearance::{self, Rgb};
 use heronite_data::categories::{self, Categories};
 use heronite_data::ui_state::CategoryLook;
 use heronite_i18n::{tr, trn};
@@ -11,6 +14,7 @@ use super::{DialogCtx, DialogEvent};
 use crate::collection::category_badges::colour_of;
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::colour_picker::{ColourPicker, PickerEvent};
 use crate::ui::controls::{button, button_sm, caption, card_box, error_box, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::fields::input_box;
@@ -57,6 +61,11 @@ pub struct ManageCategoriesDialog {
     rows: Vec<Row>,
     looks: Looks,
     picking: Option<String>,
+    custom_picker: Option<Entity<ColourPicker>>,
+    /// Unsaved `(category_name, #rrggbb)` while dragging in `custom_picker`.
+    preview: Option<(String, String)>,
+    picker_bounds: Rc<Cell<Bounds<Pixels>>>,
+    reveal_picker: bool,
     new_name: Entity<InputState>,
     error: Option<SharedString>,
     confirm: Option<String>,
@@ -75,6 +84,15 @@ pub struct CategoryRenamed {
 }
 
 impl EventEmitter<CategoryRenamed> for ManageCategoriesDialog {}
+
+fn bounds_probe(cell: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
+    canvas(move |b, _, _| cell.set(b), |_, _, _, _| {}).absolute().size_full()
+}
+
+fn rgba_to_rgb(c: Rgba) -> Rgb {
+    let ch = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    (ch(c.r), ch(c.g), ch(c.b))
+}
 
 fn text_input(window: &mut Window, cx: &mut App, value: &str, placeholder: &str) -> Entity<InputState> {
     let value = value.to_string();
@@ -101,6 +119,10 @@ impl ManageCategoriesDialog {
             rows: Vec::new(),
             looks,
             picking: None,
+            custom_picker: None,
+            preview: None,
+            picker_bounds: Rc::new(Cell::new(Bounds::default())),
+            reveal_picker: false,
             new_name,
             error: None,
             confirm: None,
@@ -113,6 +135,25 @@ impl ManageCategoriesDialog {
             this.new_name.update(cx, |s, cx| s.focus(window, cx));
         }
         this
+    }
+
+    /// Opens a category's colour swatches (and optionally the custom picker) for debug captures.
+    pub fn debug_open_picker(&mut self, name: Option<&str>, custom: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = name
+            .and_then(|wanted| self.rows.iter().find(|r| r.name == wanted).map(|r| r.name.clone()))
+            .or_else(|| self.rows.first().map(|r| r.name.clone()))
+        else {
+            return;
+        };
+        if custom {
+            self.toggle_custom_picker(target, window, cx);
+        } else {
+            self.toggle_picking(target, cx);
+        }
+    }
+
+    fn start_rgb(&self, idx: usize, name: &str) -> Rgb {
+        self.row_custom_colour(name).as_deref().and_then(appearance::parse_hex).unwrap_or_else(|| rgba_to_rgb(colour_of(idx)))
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -134,6 +175,18 @@ impl ManageCategoriesDialog {
                 Row { name: name.to_string(), games, input }
             })
             .collect();
+        if let Some(picking) = self.picking.clone() {
+            if let Some(idx) = self.rows.iter().position(|r| r.name == picking) {
+                if let Some(picker) = self.custom_picker.clone() {
+                    let c = self.start_rgb(idx, &picking);
+                    picker.update(cx, |p, cx| p.set(c, window, cx));
+                }
+            } else {
+                self.picking = None;
+                self.custom_picker = None;
+                self.preview = None;
+            }
+        }
     }
 
     fn apply(&mut self, result: anyhow::Result<()>, window: &mut Window, cx: &mut Context<Self>) {
@@ -152,6 +205,7 @@ impl ManageCategoriesDialog {
         if new.is_empty() || new == old {
             return;
         }
+        self.flush_pending_colour(cx);
         // Another category has that name: the two would become one. Ask.
         if self.rows.iter().any(|r| r.name == new) {
             self.confirm = None;
@@ -163,11 +217,26 @@ impl ManageCategoriesDialog {
     }
 
     fn do_rename(&mut self, old: &str, new: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_pending_colour(cx);
         self.merge = None;
         let res = categories::rename_category(&self.ctx.data_paths, old, &new);
         if res.is_ok() {
+            if self.picking.as_deref() == Some(old) {
+                self.picking = None;
+                self.custom_picker = None;
+            }
             if let Some(look) = self.looks.manual.remove(old) {
-                self.looks.manual.entry(new.clone()).or_insert(look);
+                match self.looks.manual.get_mut(&new) {
+                    Some(into) => {
+                        into.pinned |= look.pinned;
+                        if into.colour.is_none() {
+                            into.colour = look.colour;
+                        }
+                    }
+                    None => {
+                        self.looks.manual.insert(new.clone(), look);
+                    }
+                }
             }
             cx.emit(CategoryRenamed { from: old.to_owned(), to: new });
         }
@@ -175,17 +244,29 @@ impl ManageCategoriesDialog {
     }
 
     /// Esc, offered by the host before it closes the dialog: answers the
-    /// question about removing or merging a category (no).
+    /// question about removing or merging a category (no), or closes an open colour picker.
     pub fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.merge.is_some() {
             self.cancel_merge(window, cx);
             return true;
         }
-        let asking = self.confirm.take().is_some();
-        if asking {
+        if self.confirm.take().is_some() {
             cx.notify();
+            return true;
         }
-        asking
+        if let Some(picker) = self.custom_picker.take() {
+            self.flush_pending_colour(cx);
+            if picker.read(cx).is_focused(window, cx) {
+                window.blur(cx);
+            }
+            cx.notify();
+            return true;
+        }
+        if self.picking.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        false
     }
 
     fn cancel_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -197,7 +278,12 @@ impl ManageCategoriesDialog {
     }
 
     fn delete(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_pending_colour(cx);
         self.confirm = None;
+        if self.picking.as_ref() == Some(&name) {
+            self.picking = None;
+            self.custom_picker = None;
+        }
         let res = categories::remove_category(&self.ctx.data_paths, &name);
         if res.is_ok() {
             self.looks.manual.remove(&name);
@@ -206,8 +292,12 @@ impl ManageCategoriesDialog {
         self.apply(res, window, cx);
     }
 
-    fn set_colour(&mut self, name: String, colour: Option<String>, cx: &mut Context<Self>) {
-        self.picking = None;
+    fn set_colour(&mut self, name: String, colour: Option<String>, close: bool, cx: &mut Context<Self>) {
+        self.preview = None;
+        if close {
+            self.picking = None;
+            self.custom_picker = None;
+        }
         let mut look = self.looks.manual.remove(&name).unwrap_or_default();
         look.colour = colour.clone();
         if !look.is_plain() {
@@ -215,6 +305,55 @@ impl ManageCategoriesDialog {
         }
         cx.emit(CategoryAction::Colour { name, colour });
         cx.notify();
+    }
+
+    fn preview_custom_colour(&mut self, name: &str, c: Rgb, cx: &mut Context<Self>) {
+        self.preview = Some((name.to_owned(), appearance::hex(c)));
+        cx.notify();
+    }
+
+    fn flush_pending_colour(&mut self, cx: &mut Context<Self>) {
+        let Some((name, hex)) = self.preview.take() else { return };
+        self.set_colour(name, Some(hex), false, cx);
+    }
+
+    fn toggle_picking(&mut self, name: String, cx: &mut Context<Self>) {
+        self.flush_pending_colour(cx);
+        self.custom_picker = None;
+        if self.picking.as_ref() == Some(&name) {
+            self.picking = None;
+        } else {
+            self.picking = Some(name);
+            self.reveal_picker = true;
+        }
+        cx.notify();
+    }
+
+    fn toggle_custom_picker(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_pending_colour(cx);
+        if self.picking.as_ref() == Some(&name) && self.custom_picker.is_some() {
+            self.custom_picker = None;
+            cx.notify();
+            return;
+        }
+        self.picking = Some(name.clone());
+        let idx = self.rows.iter().position(|r| r.name == name).unwrap_or(0);
+        let start = self.start_rgb(idx, &name);
+        let picker = cx.new(|cx| ColourPicker::new(start, window, cx));
+        let target_name = name;
+        cx.subscribe(&picker, move |this, _, ev: &PickerEvent, cx| match *ev {
+            PickerEvent::Change(c) => this.preview_custom_colour(&target_name, c, cx),
+            PickerEvent::Commit(c) => this.set_colour(target_name.clone(), Some(appearance::hex(c)), false, cx),
+        })
+        .detach();
+        self.custom_picker = Some(picker);
+        self.reveal_picker = true;
+        cx.notify();
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.flush_pending_colour(cx);
+        cx.emit(DialogEvent::Close);
     }
 
     fn set_manual_pinned(&mut self, name: String, pinned: bool, cx: &mut Context<Self>) {
@@ -235,12 +374,42 @@ impl ManageCategoriesDialog {
         cx.notify();
     }
 
+    fn row_custom_colour(&self, name: &str) -> Option<String> {
+        if let Some((preview_name, hex)) = &self.preview {
+            if preview_name == name {
+                return Some(hex.clone());
+            }
+        }
+        self.looks.manual.get(name).and_then(|l| l.colour.clone())
+    }
+
     fn colour_of(&self, i: usize, name: &str) -> Rgba {
-        self.looks.manual.get(name).and_then(|l| l.colour.as_deref()).and_then(theme::parse_hex).unwrap_or_else(|| colour_of(i))
+        self.row_custom_colour(name).as_deref().and_then(theme::parse_hex).unwrap_or_else(|| colour_of(i))
+    }
+
+    fn scroll_picker_into_view(&mut self, cx: &mut Context<Self>) {
+        let vp = self.scroll.bounds();
+        let panel = self.picker_bounds.get();
+        if vp.size.height <= px(0.) || panel.size.height <= px(0.) {
+            cx.notify();
+            return;
+        }
+        self.reveal_picker = false;
+        let pad = px(8.);
+        let at = self.scroll.offset();
+        let next_y = if panel.bottom() + pad > vp.bottom() {
+            at.y - (panel.bottom() + pad - vp.bottom())
+        } else if panel.top() - pad < vp.top() {
+            at.y + (vp.top() - (panel.top() - pad))
+        } else {
+            return;
+        };
+        self.scroll.set_offset(point(at.x, next_y.min(px(0.))));
+        cx.notify();
     }
 
     fn render_swatches(&self, i: usize, name: &str, cx: &mut Context<Self>) -> Div {
-        let current = self.looks.manual.get(name).and_then(|l| l.colour.clone());
+        let current = self.row_custom_colour(name);
         let swatch = |id: SharedString, fill: Rgba, colour: Option<String>, on: bool| {
             let name = name.to_owned();
             div()
@@ -250,12 +419,34 @@ impl ManageCategoriesDialog {
                 .rounded_full()
                 .bg(fill)
                 .cursor_pointer()
-                .border_2()
-                .border_color(if on { theme::text_bright() } else { theme::ink_a(0.) })
-                .on_click(cx.listener(move |this, _, _, cx| this.set_colour(name.clone(), colour.clone(), cx)))
+                .when(on, |d| d.border_2().border_color(theme::text_bright()))
+                .when(!on, |d| d.border_1().border_color(theme::ink_a(0.18)))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_colour(name.clone(), colour.clone(), true, cx)))
         };
-        div()
+        let own_fill =
+            current.as_deref().filter(|cur| !theme::GROUP_COLOURS.iter().any(|p| p.eq_ignore_ascii_case(cur))).and_then(theme::parse_hex);
+        let custom_open = self.custom_picker.is_some();
+        let custom_name = name.to_owned();
+        let custom_btn = div()
+            .id(SharedString::from(format!("cat-colour-{i}-custom")))
             .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(20.))
+            .rounded_full()
+            .bg(own_fill.map(Hsla::from).unwrap_or_else(|| theme::ink_a(if custom_open { 0.16 } else { 0.1 })))
+            .cursor_pointer()
+            .when(own_fill.is_some(), |d| d.border_2().border_color(theme::text_bright()))
+            .when(own_fill.is_none() && custom_open, |d| d.border_2().border_color(theme::accent()))
+            .when(own_fill.is_none() && !custom_open, |d| d.border_1().border_color(theme::ink_a(0.18)))
+            .when(own_fill.is_none(), |d| d.hover(|s| s.bg(theme::ink_a(0.16))).child(icon(Icon::Palette, px(12.), theme::text_primary())))
+            .tooltip(tooltip(tr!("Your own colour")))
+            .on_click(cx.listener(move |this, _, w, cx| this.toggle_custom_picker(custom_name.clone(), w, cx)));
+
+        let strip = div()
+            .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .pl(px(34.))
@@ -266,11 +457,43 @@ impl ManageCategoriesDialog {
             )
             .children(theme::GROUP_COLOURS.iter().enumerate().map(|(k, c)| {
                 let fill = theme::parse_hex(c).unwrap_or_else(theme::accent);
-                swatch(format!("cat-colour-{i}-{k}").into(), fill, Some((*c).to_owned()), current.as_deref() == Some(*c))
+                swatch(
+                    format!("cat-colour-{i}-{k}").into(),
+                    fill,
+                    Some((*c).to_owned()),
+                    current.as_deref().is_some_and(|cur| cur.eq_ignore_ascii_case(c)),
+                )
             }))
+            .child(div().w(px(1.)).h(px(16.)).mx(px(2.)).bg(theme::ink_a(0.12)))
+            .child(custom_btn);
+
+        let mut panel = div().relative().flex().flex_col().gap(px(4.)).child(bounds_probe(self.picker_bounds.clone())).child(strip);
+        if let Some(picker) = &self.custom_picker {
+            let close_picker = button_sm(SharedString::from(format!("cat-colour-{i}-done")), ButtonKind::Glass, tr!("Done")).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.flush_pending_colour(cx);
+                    this.custom_picker = None;
+                    cx.notify();
+                }),
+            );
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_end()
+                    .gap(px(10.))
+                    .pl(px(34.))
+                    .pt(px(4.))
+                    .pb(px(6.))
+                    .child(div().flex_1().min_w(px(220.)).max_w(px(300.)).child(picker.clone()))
+                    .child(close_picker),
+            );
+        }
+        panel
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_pending_colour(cx);
         let name = self.new_name.read(cx).value().trim().to_string();
         if name.is_empty() {
             return;
@@ -370,12 +593,11 @@ impl Render for ManageCategoriesDialog {
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::ink_a(0.1)))
                             .when(picking, |s| s.bg(theme::ink_a(0.1)))
-                            .child(div().size(px(12.)).rounded_full().bg(self.colour_of(i, &name)))
+                            .child(
+                                div().size(px(12.)).rounded_full().bg(self.colour_of(i, &name)).border_1().border_color(theme::ink_a(0.18)),
+                            )
                             .tooltip(tooltip(tr!("Colour")))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.picking = if this.picking.as_ref() == Some(&pick_name) { None } else { Some(pick_name.clone()) };
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_picking(pick_name.clone(), cx))),
                     )
                     .child(div().flex_1().min_w_0().child(input_box(&row.input, false)))
                     .child(games_label(row.games))
@@ -385,6 +607,11 @@ impl Render for ManageCategoriesDialog {
                     )
                     .child(crate::pages::icon_action(SharedString::from(format!("cat-del-{i}")), Icon::DeleteOutline, true).on_click(
                         cx.listener(move |this, _, _, cx| {
+                            this.flush_pending_colour(cx);
+                            if this.picking.as_ref() == Some(&name) {
+                                this.picking = None;
+                                this.custom_picker = None;
+                            }
                             this.confirm = Some(name.clone());
                             cx.notify();
                         }),
@@ -445,14 +672,19 @@ impl Render for ManageCategoriesDialog {
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(CategoryAction::EditSmart(None)))),
                 ),
             );
-        let footer = button("cat-close", ButtonKind::Glass, tr!("Done"))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))
-            .into_any_element();
+        let footer =
+            button("cat-close", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.close(cx))).into_any_element();
         // The body's size is known only after it is laid out: draw once more
         // so the scrollbar shows from the start.
         if self.scroll.bounds().size.height <= px(0.) {
             let view = cx.entity_id();
             cx.defer(move |cx| cx.notify(view));
+        }
+        if self.reveal_picker && self.picking.is_some() {
+            let entity = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                entity.update(cx, |this, cx| this.scroll_picker_into_view(cx)).ok();
+            });
         }
         let entity = cx.entity().downgrade();
         dialog_scrolled(
@@ -463,7 +695,7 @@ impl Render for ManageCategoriesDialog {
             body.into_any_element(),
             Some(footer),
             move |_, cx| {
-                entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
+                entity.update(cx, |this, cx| this.close(cx)).ok();
             },
         )
     }

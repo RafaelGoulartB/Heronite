@@ -27,13 +27,25 @@ pub fn colour_of(index: usize) -> Rgba {
     rgb(COLOURS[index % COLOURS.len()])
 }
 
-/// Text that reads on `bg`: near-black on light colours, white on the rest.
+/// Text that reads on `bg`: picks the candidate with >= 4.5:1 WCAG contrast.
 fn ink_on(bg: Rgba) -> Rgba {
-    let lum = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
-    if lum > 0.55 {
-        rgb(0x1a1407)
+    let to8 = |c: Rgba| {
+        ((c.r.clamp(0., 1.) * 255.).round() as u8, (c.g.clamp(0., 1.) * 255.).round() as u8, (c.b.clamp(0., 1.) * 255.).round() as u8)
+    };
+    let bg8 = to8(bg);
+    let dark = rgb(0x1a1407);
+    let white = rgb(0xffffff);
+    let c_dark = heronite_data::appearance::contrast(bg8, to8(dark));
+    let c_white = heronite_data::appearance::contrast(bg8, to8(white));
+    let (best, best_c) = if c_dark >= c_white { (dark, c_dark) } else { (white, c_white) };
+    if best_c >= 4.5 {
+        return best;
+    }
+    let black = rgb(0x000000);
+    if heronite_data::appearance::contrast(bg8, (0, 0, 0)) > best_c {
+        black
     } else {
-        rgb(0xffffff)
+        best
     }
 }
 
@@ -263,23 +275,21 @@ fn bookmarks(cats: &[CategoryBadge], a: Area) -> AnyElement {
         .into_any_element()
 }
 
-fn corner(cats: &[CategoryBadge], a: Area) -> AnyElement {
+fn corner_svg_body(cats: &[CategoryBadge], s: f32, r: f32) -> String {
     let first = &cats[0];
-    let s = (a.w * 0.32).clamp(36., 52.);
-    let r = a.radius.min(s / 3.);
     let fg = hex(ink_on(first.color));
     let rest = more(cats, 1)
         .map(|m| {
             format!(
                 "<text x='{x}' y='{y}' dy='.36em' text-anchor='middle' font-family='Rubik, Cabin, sans-serif' \
-                 font-weight='600' font-size='{fs}' fill='{fg}' opacity='.85'>{m}</text>",
+                 font-weight='600' font-size='{fs}' fill='{fg}'>{m}</text>",
                 x = s * 0.8,
                 y = s * 0.56,
                 fs = s * 0.17,
             )
         })
         .unwrap_or_default();
-    let body = format!(
+    format!(
         "<path d='M0 0H{a}A{r} {r} 0 0 1 {s} {r}V{s}Z' fill='{bg}'/>\
          <path d='M0 0L{s} {s}' stroke='#000' stroke-opacity='.22' stroke-width='1.2'/>\
          <text x='{tx}' y='{ty}' dy='.36em' text-anchor='middle' font-family='Rubik, Cabin, sans-serif' \
@@ -290,7 +300,13 @@ fn corner(cats: &[CategoryBadge], a: Area) -> AnyElement {
         ty = s * 0.28,
         fs = s * 0.24,
         text = xml(&initials(&first.name)),
-    );
+    )
+}
+
+fn corner(cats: &[CategoryBadge], a: Area) -> AnyElement {
+    let s = (a.w * 0.32).clamp(36., 52.);
+    let r = a.radius.min(s / 3.);
+    let body = corner_svg_body(cats, s, r);
     svg_img(&body, s, s, a).absolute().top_0().right_0().into_any_element()
 }
 
@@ -323,4 +339,34 @@ fn svg_img(body: &str, w: f32, h: f32, a: Area) -> Img {
         m.entry(src).or_insert_with_key(|src| Arc::new(Image::from_bytes(ImageFormat::Svg, src.clone().into_bytes()))).clone()
     });
     img(image).w(a.u(w)).h(a.u(h)).flex_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{corner_svg_body, hex, ink_on, CategoryBadge};
+    use gpui_kit::{rgb, Rgba};
+    use heronite_data::appearance::contrast;
+
+    fn to8(c: Rgba) -> (u8, u8, u8) {
+        ((c.r.clamp(0., 1.) * 255.).round() as u8, (c.g.clamp(0., 1.) * 255.).round() as u8, (c.b.clamp(0., 1.) * 255.).round() as u8)
+    }
+
+    #[test]
+    fn ink_on_keeps_arbitrary_category_colours_readable() {
+        for value in [0x000000, 0x767676, 0x797979, 0xffffff, 0xf2c75c, 0x9085e9, 0xd55181] {
+            let bg = rgb(value);
+            assert!(contrast(to8(bg), to8(ink_on(bg))) >= 4.5, "text on #{value:06x} badge");
+        }
+    }
+
+    #[test]
+    fn corner_overflow_text_stays_fully_opaque_for_contrast() {
+        let cats =
+            [CategoryBadge { name: "ARPG".into(), color: rgb(0x797979) }, CategoryBadge { name: "Action".into(), color: rgb(0x3987e5) }];
+        let svg = corner_svg_body(&cats, 44., 8.);
+        let expected_fill = format!("fill='{}'", hex(ink_on(rgb(0x797979))));
+        assert!(svg.contains("+1"));
+        assert!(svg.contains(&expected_fill));
+        assert!(!svg.contains("opacity='.85'"), "overflow text must not fade below 4.5:1");
+    }
 }
