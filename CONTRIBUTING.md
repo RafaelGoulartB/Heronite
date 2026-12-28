@@ -45,6 +45,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+### Fast checks while editing
+
+With Python 3.11+, run one check against changes since the merge base with `origin/main`. This includes staged, unstaged and untracked files. Pass `--base REF` for a different branch.
+
+```bash
+python3 scripts/check-changed.py fmt
+python3 scripts/check-changed.py test
+python3 scripts/check-changed.py clippy
+```
+
+`fmt` checks changed Rust files without following child modules. Changes to Cargo manifests or rustfmt configuration trigger a full formatting check. Tests and Clippy use [the pull request scope](scripts/ci-affected.py). Tests cover directly changed crates and translation coverage for Rust source edits. Clippy also checks dependent crates. Global or unmapped edits fall back to the workspace. Use the full commands above for workspace verification.
+
 ### Prerequisites
 
 The three release binaries require Rust 1.95.0 or newer. CI checks the [workspace minimum](Cargo.toml) on Linux with `cargo check --locked -p heronite -p heronite-epic-login -p heronite-ext-host`.
