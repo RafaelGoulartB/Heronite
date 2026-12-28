@@ -784,6 +784,12 @@ impl CollectionView {
             cx.stop_propagation();
             return;
         }
+        // Dismiss the section menu before Esc clears a selection or closes the game drawer.
+        if ev.keystroke.key == "escape" && self.list_free() && self.facts.titles.open.take().is_some() {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if ev.keystroke.key != "escape" {
             if let Some(dialog) = self.dialog.clone() {
                 if crate::dialogs::handle_key(&dialog, ev, window, cx) {

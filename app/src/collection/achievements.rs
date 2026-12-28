@@ -4,7 +4,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_achievements::{Achievement, AchievementSet, Problem, Source};
 
-use super::focus::{h3, panel};
+use super::focus::{h3, hover_section, panel, section_title, MenuEntry, OnTitle, TitleMenu, TitleState};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::achievements::{badge, bar, gold_a, long_day, rarity_pill, set_chip, short_day, source_chip, synced_label};
@@ -63,6 +63,8 @@ pub(super) enum Body<'a> {
     },
     /// The copy is being read for the first time.
     Loading,
+    /// Keep setup reachable before detection, including after a forget.
+    Local,
     /// A ROM, and no RetroAchievements account yet.
     Connect,
     /// A ROM whose hash no set knows.
@@ -81,6 +83,13 @@ pub(super) struct Actions {
     pub remove_imported: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
+/// The same command opens the files tab from the title or the empty card.
+pub(super) struct FileMenu {
+    pub titles: TitleState,
+    pub on_title: OnTitle,
+    pub open: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
 /// The panel's body for an entry of the service (`None`: nothing to show).
 pub(super) fn body_of<'a>(
     entry: &'a crate::services::achievements::GameEntry,
@@ -95,11 +104,10 @@ pub(super) fn body_of<'a>(
         Some((Source::RetroAchievements, Problem::Unmatched { hash, file })) => {
             Some(Body::Unmatched { file: file.clone().into(), hash: hash.clone().map(Into::into) })
         }
-        // Only while a game is read for the first time: one checked before
-        // and found without achievements shows nothing.
         _ if entry.refreshing && entry.problems.is_empty() && entry.order.iter().all(|s| entry.game.checked_at(*s).is_none()) => {
             Some(Body::Loading)
         }
+        _ if entry.loaded && entry.order.contains(&Source::Local) => Some(Body::Local),
         _ => None,
     }
 }
@@ -108,13 +116,13 @@ pub(super) fn picks(set: &AchievementSet) -> (Vec<&Achievement>, Vec<&Achievemen
     (set.recent().into_iter().take(RECENT).collect(), set.up_next().into_iter().take(NEXT).collect())
 }
 
-pub(super) fn view(body: Body<'_>, actions: Actions) -> AnyElement {
-    match body {
+pub(super) fn view(body: Body<'_>, actions: Actions, files: Option<FileMenu>) -> AnyElement {
+    let (meta, panel) = match body {
         Body::Set { set, recent, next, refreshing } => set_view(set, recent, next, refreshing, actions),
-        Body::Loading => section(
-            None,
-            panel(false).child(div().text_size(px(12.5)).text_color(theme::ink_a(0.52)).child(tr!("Reading the achievements…"))),
-        ),
+        Body::Loading => {
+            (None, panel(false).child(div().text_size(px(12.5)).text_color(theme::ink_a(0.52)).child(tr!("Reading the achievements…"))))
+        }
+        Body::Local => (None, empty_local(files.as_ref())),
         Body::Connect => notice(
             Source::RetroAchievements,
             tr!("Connect your RetroAchievements account to see and track this game's achievements."),
@@ -136,10 +144,36 @@ pub(super) fn view(body: Body<'_>, actions: Actions) -> AnyElement {
                 move |_, w, cx| open(w, cx)
             }),
         ),
+    };
+    let heading = |title: Div| div().flex().justify_between().items_start().gap(px(8.)).child(title).children(meta);
+    if let Some(files) = files {
+        let entry = MenuEntry { id: "files", icon: Icon::FolderOpen, label: tr!("Find files").into(), run: files.open, separated: false };
+        let menu = TitleMenu::Achievements;
+        let title = section_title(menu, tr!("Achievements"), files.titles, vec![entry], &files.on_title);
+        hover_section("focus-achievements", menu, &files.on_title).child(heading(title)).child(panel).into_any_element()
+    } else {
+        div().flex().flex_col().child(heading(h3(tr!("Achievements")))).child(panel).into_any_element()
     }
 }
 
-fn set_view(set: &AchievementSet, recent: Vec<Row>, next: Vec<Row>, refreshing: bool, actions: Actions) -> AnyElement {
+fn empty_local(files: Option<&FileMenu>) -> Div {
+    let label = div()
+        .flex()
+        .flex_1()
+        .flex_basis(px(170.))
+        .min_w_0()
+        .items_center()
+        .gap(px(9.))
+        .child(icon(Icon::Trophy, px(16.), theme::text_muted()).flex_none())
+        .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("No achievements to show yet.")));
+    let button = files.map(|files| {
+        let open = files.open.clone();
+        button_sm("ach-local", ButtonKind::Glass, tr!("Find files")).on_click(move |_, w, cx| open(w, cx))
+    });
+    panel(true).child(div().flex().flex_wrap().items_center().gap(px(8.)).child(label).children(button))
+}
+
+fn set_view(set: &AchievementSet, recent: Vec<Row>, next: Vec<Row>, refreshing: bool, actions: Actions) -> (Option<AnyElement>, Div) {
     let (unlocked, total) = (set.unlocked(), set.total());
     let complete = set.is_complete();
     let pct = (unlocked * 100).checked_div(total).unwrap_or(0);
@@ -244,7 +278,7 @@ fn set_view(set: &AchievementSet, recent: Vec<Row>, next: Vec<Row>, refreshing: 
                     .child(refresh_link(status, refreshing, actions.refresh.clone())),
             ),
     );
-    section(Some(count.into_any_element()), body)
+    (Some(count.into_any_element()), body)
 }
 
 fn refresh_link(status: String, refreshing: bool, refresh: Rc<dyn Fn(&mut Window, &mut App)>) -> Stateful<Div> {
@@ -260,17 +294,8 @@ fn refresh_link(status: String, refreshing: bool, refresh: Rc<dyn Fn(&mut Window
         .on_click(move |_, w, cx| refresh(w, cx))
 }
 
-fn section(meta: Option<AnyElement>, panel: Div) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .child(h3(tr!("Achievements")).flex().justify_between().items_center().gap(px(12.8)).children(meta))
-        .child(panel)
-        .into_any_element()
-}
-
 /// A panel with only a message and a button (no set to show).
-fn notice(source: Source, text: &str, detail: Option<SharedString>, button: Stateful<Div>) -> AnyElement {
+fn notice(source: Source, text: &str, detail: Option<SharedString>, button: Stateful<Div>) -> (Option<AnyElement>, Div) {
     let body = panel(false)
         .child(
             div()
@@ -294,7 +319,7 @@ fn notice(source: Source, text: &str, detail: Option<SharedString>, button: Stat
                 ),
         )
         .child(div().mt(px(12.)).flex().child(button));
-    section(Some(source_chip(source).into_any_element()), body)
+    (Some(source_chip(source).into_any_element()), body)
 }
 
 fn caption(text: &str) -> Div {
@@ -322,4 +347,40 @@ fn row(r: Row) -> Div {
                 .child(div().text_size(px(12.)).text_color(theme::ink_a(0.55)).truncate().child(r.description)),
         )
         .child(right)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::{body_of, Achievement, AchievementSet, Body, Source};
+    use crate::services::achievements::GameEntry;
+
+    #[test]
+    fn the_empty_card_requires_a_loaded_local_source_and_yields_to_real_lists() {
+        let mut entry = GameEntry::default();
+        let rows = |_: &AchievementSet| (Vec::new(), Vec::new());
+        entry.order = vec![Source::Local, Source::Extension];
+        assert!(body_of(&entry, rows).is_none());
+        entry.loaded = true;
+        assert!(matches!(body_of(&entry, rows), Some(Body::Local)));
+        entry.refreshing = true;
+        assert!(matches!(body_of(&entry, rows), Some(Body::Loading)));
+        entry.refreshing = false;
+        Arc::make_mut(&mut entry.game).sets.push(AchievementSet {
+            source: Source::Extension,
+            external_id: "import".into(),
+            title: None,
+            fetched_at: chrono::Utc::now(),
+            lang: None,
+            achievements: vec![Achievement { id: "first".into(), ..Default::default() }],
+            groups: Vec::new(),
+            unknown: Default::default(),
+        });
+        assert!(matches!(body_of(&entry, rows), Some(Body::Set { set, .. }) if set.source == Source::Extension));
+        Arc::make_mut(&mut entry.game).sets.clear();
+        assert!(matches!(body_of(&entry, rows), Some(Body::Local)));
+        entry.order = vec![Source::Extension];
+        assert!(body_of(&entry, rows).is_none());
+    }
 }

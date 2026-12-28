@@ -1,7 +1,7 @@
 //! Which sources a game of the Collection can have achievements on, and
 //! what each source needs to find it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use heronite_data::CollectionGame;
 
@@ -213,12 +213,17 @@ fn plays_its_own_files(source: &str, launch_kind: &str, via_steam: bool) -> bool
     !(via_steam || matches!(source, "steam" | "emulator") || matches!(launch_kind, "steam-uri" | "emulator"))
 }
 
-fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
+/// The UI can offer setup before the first file exists, without building
+/// a target (including copies of all the paths) on every frame.
+pub fn supports_local(game: &CollectionGame) -> bool {
+    let source = game.meta.as_deref().map(|m| m.source.as_str()).unwrap_or("");
+    !game.game.install.platform.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("browser"))
+        && plays_its_own_files(source, game.launch_kind.as_deref().unwrap_or(""), game.via_steam)
+        && (game.installed || local_folders(game).next().is_some())
+}
+
+fn local_folders(game: &CollectionGame) -> impl Iterator<Item = &Path> {
     let meta = game.meta.as_deref();
-    let source = meta.map(|m| m.source.as_str()).unwrap_or("");
-    if !plays_its_own_files(source, game.launch_kind.as_deref().unwrap_or(""), game.via_steam) {
-        return None;
-    }
     let exe = [
         meta.and_then(|m| m.remapped_executable.as_deref()),
         meta.and_then(|m| m.windows_executable.as_deref()),
@@ -226,21 +231,28 @@ fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
     ]
     .into_iter()
     .flatten()
-    .map(PathBuf::from)
+    .map(Path::new)
     .find(|p| p.is_absolute())
-    .and_then(|p| p.parent().map(PathBuf::from));
+    .and_then(Path::parent);
     let installs = [meta.and_then(|m| m.windows_install_directory.as_deref()), game.game.install.install_path.as_deref()]
         .into_iter()
         .flatten()
-        .map(PathBuf::from);
-    let mut folders: Vec<PathBuf> = Vec::new();
-    for f in exe.into_iter().chain(installs) {
-        if f.is_absolute() && !folders.contains(&f) {
-            folders.push(f);
-        }
-    }
-    if folders.is_empty() {
+        .map(Path::new);
+    exe.into_iter().chain(installs).filter(|p| p.is_absolute())
+}
+
+/// Local files this game can use, independently of the global option
+/// and whether any saves have been detected yet.
+pub fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
+    if !supports_local(game) {
         return None;
+    }
+    let meta = game.meta.as_deref();
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for f in local_folders(game) {
+        if !folders.iter().any(|p| p == f) {
+            folders.push(f.to_owned());
+        }
     }
     let launcher_prefix = meta
         .and_then(|m| m.extra.get(heronite_data::launchers::PREFIX_KEY))
@@ -261,6 +273,39 @@ pub fn order_of(targets: &[SourceTarget]) -> Vec<Source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_setup_and_scanning_agree_before_the_first_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = heronite_data::DataPaths::at(dir.path());
+        let library = paths.sideload_library();
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(&library, br#"{"games":[{"runner":"sideload","app_name":"Beacon","title":"Beacon"}]}"#).unwrap();
+        let lib = heronite_data::Library::load(&paths).unwrap();
+        let mut game = (**lib.get("sideload_Beacon").unwrap()).clone();
+        let check = |game: &CollectionGame, expected: bool| {
+            assert_eq!(supports_local(game), expected);
+            assert_eq!(local_target(game).is_some(), expected);
+        };
+        game.installed = false;
+        check(&game, false);
+        game.installed = true;
+        check(&game, true);
+        game.installed = false;
+        let install = &mut std::sync::Arc::make_mut(&mut game.game).install;
+        install.install_path = Some(dir.path().to_string_lossy().into_owned());
+        install.executable = Some(dir.path().join("Beacon").to_string_lossy().into_owned());
+        check(&game, true);
+        assert_eq!(local_target(&game).unwrap().folders, [dir.path()]);
+        game.via_steam = true;
+        check(&game, false);
+        game.via_steam = false;
+        game.launch_kind = Some("emulator".into());
+        check(&game, false);
+        game.launch_kind = None;
+        std::sync::Arc::make_mut(&mut game.game).install.platform = Some("Browser".into());
+        check(&game, false);
+    }
 
     #[test]
     fn the_emulator_comes_from_its_name_then_the_platform() {

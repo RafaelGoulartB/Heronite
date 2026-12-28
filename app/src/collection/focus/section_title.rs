@@ -17,6 +17,7 @@ pub(in crate::collection) enum TitleMenu {
     Overview,
     Details,
     Hltb,
+    Achievements,
     Links,
 }
 
@@ -27,6 +28,7 @@ impl TitleMenu {
             Self::Overview => "overview",
             Self::Details => "details",
             Self::Hltb => "hltb",
+            Self::Achievements => "achievements",
             Self::Links => "links",
         }
     }

@@ -32,7 +32,7 @@ fn is_steam_missing(error: &str) -> bool {
 
 #[derive(Default)]
 pub(super) struct Extras {
-    ach_key: Option<SharedString>,
+    ach_game: Option<(Arc<CollectionGame>, bool, bool)>,
     steam_missing: bool,
     /// A Windows game could not start: no Wine/Proton on this PC.
     wine_missing: bool,
@@ -169,15 +169,22 @@ impl CollectionView {
 
     /// Asks the achievements service for the newly focused game.
     fn sync_achievements(&mut self, cx: &mut Context<Self>) {
-        // Off: ask again for the focused game once they are turned on.
-        let target = self.selected.clone().filter(|_| crate::services::achievements::enabled());
-        if self.extras.ach_key == target {
+        // A game can be installed while it stays selected. Its new copy
+        // in the Collection and newly enabled sources both need a read.
+        let game = self.selected.as_ref().and_then(|key| self.lib.as_ref()?.get(key));
+        let Some(game) = game.filter(|_| crate::services::achievements::enabled()) else {
+            self.extras.ach_game = None;
             return;
+        };
+        let service = crate::services::achievements::get(cx);
+        let prefs = service.read(cx).prefs();
+        if let Some((previous, files, trophies)) = &self.extras.ach_game {
+            if Arc::ptr_eq(previous, game) && *files == prefs.game_files && *trophies == prefs.emulator_trophies {
+                return;
+            }
         }
-        self.extras.ach_key = target.clone();
-        let (Some(lib), Some(key)) = (self.lib.clone(), target) else { return };
-        let Some(game) = lib.get(&key).cloned() else { return };
-        crate::services::achievements::get(cx).update(cx, |s, cx| s.want(&game, cx));
+        self.extras.ach_game = Some((game.clone(), prefs.game_files, prefs.emulator_trophies));
+        service.update(cx, |s, cx| s.want(game, cx));
     }
 
     pub(super) fn report_launch_error(&mut self, error: String, cx: &mut Context<Self>) {
@@ -214,6 +221,18 @@ impl CollectionView {
             v.push(
                 item(A::EditPlaytime, "playtime", tr!("Edit playtime"), Icon::AccessTime, "hours time played editar tempo horas jogado")
                     .palette_only(),
+            );
+        }
+        if crate::ui::achievements::can_find_files(game) {
+            v.push(
+                item(
+                    A::LocalAchievements,
+                    "local-achievements",
+                    tr!("Local achievements"),
+                    Icon::Trophy,
+                    "achievements find files game files scan folder steam app id goldberg gse json ini codex rune conquistas locais pasta procurar",
+                )
+                .palette_only(),
             );
         }
         if heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
@@ -415,7 +434,18 @@ impl CollectionView {
                 weak.update(cx, |this, cx| this.confirm_remove_imported(&k, window, cx)).ok();
             }),
         };
-        extras.achievements = Some(achievements::view(body, actions));
+        let files = crate::ui::achievements::can_find_files(&game).then(|| {
+            let weak = cx.entity().downgrade();
+            let key = game.key.clone();
+            achievements::FileMenu {
+                titles: self.facts.titles,
+                on_title: self.on_title(cx),
+                open: Rc::new(move |window, cx| {
+                    weak.update(cx, |this, cx| this.open_achievement_files(&key, window, cx)).ok();
+                }),
+            }
+        });
+        extras.achievements = Some(achievements::view(body, actions, files));
         extras
     }
 
@@ -452,11 +482,17 @@ impl CollectionView {
 
     /// "All achievements" of a game (`key` = its Collection key).
     pub(super) fn open_achievements(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.achievements_dialog(key, false, window, cx);
+    }
+
+    pub(super) fn open_achievement_files(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.achievements_dialog(key, true, window, cx);
+    }
+
+    fn achievements_dialog(&mut self, key: &str, files: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)).cloned() else { return };
         let Some(ctx) = self.dialog_ctx() else { return };
-        let service_key = crate::services::achievements::key_of(&game.runner, &game.app_name);
-        let title = game.title.clone();
-        let view = cx.new(|cx| crate::dialogs::achievements::AchievementsDialog::new(ctx, service_key, title, window, cx));
+        let view = cx.new(|cx| crate::dialogs::achievements::AchievementsDialog::new(ctx, game, files, window, cx));
         self.open_dialog(view, cx);
     }
 

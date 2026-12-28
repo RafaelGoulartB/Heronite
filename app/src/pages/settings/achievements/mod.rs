@@ -312,12 +312,17 @@ fn files(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
             "ach-game-files",
             tr!("Read achievements from game files"),
             Some(tr!(
-                "For DRM-free and offline copies that keep their Steam achievements next to the game, as the open-source Steam API emulators do. Heronite only reads them; names and icons may come from Steam's public pages."
+                "Read achievements.json (GSE/Goldberg) or achievements.ini (CODEX/RUNE) without changing the files. Heronite may send the App ID to Steam for names, icons and rarity."
             )),
             prefs.game_files,
         )
         .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.game_files = !p.game_files)))
-        .into_any_element()]))
+        .into_any_element(),
+        row(
+            tr!("Local achievements"),
+            Some(tr!("On the game page, click the Achievements heading and choose Find files, or go to Game settings → Saves. On Linux, Heronite also checks the game’s Wine or Proton prefix.")),
+            div(),
+        ).into_any_element()]))
         .child(caption(tr!("Emulator trophies")))
         .child(card([toggle_row(
             "ach-emulator-trophies",

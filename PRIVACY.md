@@ -41,6 +41,8 @@ Steam needs no sign-in. Heronite reads the files Steam keeps on your PC. With **
 
 **Also check running programs** is a separate choice. Both switches are off by default. Every five seconds, Heronite compares the paths and package IDs of running programs with games in your Collection. It can read launch arguments to identify scripts, Wine programs, ROMs and games that share a launcher, and environment variables such as the Wine prefix, AppImage path and Flatpak ID on Linux. Matching happens on your PC. Heronite does not save or send the process list, command lines or environments. It keeps the matched game's session and the process IDs, start times and any matched ROM path needed to resume tracking after a restart. The usual settings for play time, add-ons and sync apply to these sessions too.
 
+Local achievements are off by default. Enabling them lets Heronite read existing achievement files and save a copy of the results, the folder you choose and the Steam App ID in your library. Heronite can ask Steam for the achievement list, icons and rarity using the App ID. It does not send your save files or their paths to Steam. Extensions with permission to read games can query the saved achievement lists and progress. That call does not expose file paths or grant access to the files.
+
 The **Recomps** page reads the lists of installed recomps that RecompLauncher and Quiver Launcher keep on your PC, to offer to import them. Nothing of them is sent.
 
 ## What Heronite sends, and where

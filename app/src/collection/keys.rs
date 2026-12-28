@@ -72,6 +72,7 @@ impl CollectionView {
 
     pub(super) fn focus_search(&mut self, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         self.table.clear_cursor();
+        self.facts.titles.open = None;
         self.search_input.update(cx, |s, cx| {
             match text {
                 Some(text) => s.set_value(text.to_string(), window, cx),

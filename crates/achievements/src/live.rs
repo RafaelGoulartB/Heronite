@@ -94,7 +94,9 @@ pub fn watched_files(ctx: &Ctx, target: &SourceTarget, pin: Option<&LocalPin>) -
             }
             let mut t = t.clone();
             t.pin = pin.cloned();
-            local::locate::locate_watching(&t, &local::places(ctx, &t)).map(|(_, files)| files).unwrap_or_default()
+            let mut found = local::locate::locate(&t, &local::places(ctx, &t));
+            found.candidates.extend(found.schema);
+            found.candidates
         }
         SourceTarget::Steam { app_id } => {
             let locator = SteamLocator::detect(&GlobalSettings::load(ctx.paths), &SystemProbe);

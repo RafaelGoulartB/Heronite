@@ -891,8 +891,8 @@ mod tests {
         fn game_sessions(&self, k: &str) -> Result<Vec<SessionRecord>, String> {
             self.0.game_sessions(k)
         }
-        fn game_achievements(&self, k: &str) -> Result<Vec<AchievementRecord>, String> {
-            self.0.game_achievements(k)
+        fn game_achievements(&self, k: &str, source: Option<&str>) -> Result<Vec<AchievementRecord>, String> {
+            self.0.game_achievements(k, source)
         }
         fn stats_period(&self, d: u32) -> Result<PeriodStats, String> {
             self.0.stats_period(d)

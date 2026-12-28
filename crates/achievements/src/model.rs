@@ -28,8 +28,8 @@ pub enum Source {
     Xenia,
     /// Achievements an extension brought for the game (`games.setAchievements`:
     /// from a program the user moves from, a tracker site). Never read from a
-    /// store nor sent to one, and last in every game's order: shown only when
-    /// none of the game's own sources has any ([`crate::imported`]).
+    /// store nor sent to one. It supplies the default totals only if the
+    /// game's own sources are empty ([`crate::imported`]).
     Extension,
 }
 

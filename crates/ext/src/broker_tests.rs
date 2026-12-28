@@ -82,8 +82,15 @@ impl LibraryHost for Fake {
     fn game_sessions(&self, _: &str) -> Result<Vec<SessionRecord>, String> {
         Ok(Vec::new())
     }
-    fn game_achievements(&self, _: &str) -> Result<Vec<AchievementRecord>, String> {
-        Ok(Vec::new())
+    fn game_achievements(&self, _: &str, source: Option<&str>) -> Result<Vec<AchievementRecord>, String> {
+        Ok(vec![AchievementRecord {
+            source: source.unwrap_or("primary").to_string(),
+            id: "A".into(),
+            name: "Alpha".into(),
+            progress: Some((3, 4)),
+            unlocked: false,
+            unlocked_at: None,
+        }])
     }
     fn stats_period(&self, days: u32) -> Result<PeriodStats, String> {
         Ok(PeriodStats { days, ..Default::default() })
@@ -1217,6 +1224,19 @@ fn importer() -> Rig {
 
 fn achievements(n: usize) -> Value {
     json!((0..n).map(|i| json!({ "id": format!("a{i}"), "name": format!("A {i}"), "unlocked": i == 0 })).collect::<Vec<_>>())
+}
+
+#[test]
+fn reading_an_achievement_list_keeps_the_games_and_hidden_permission_checks() {
+    let args = json!({ "key": "alpha", "source": "local" });
+    assert!(rig("").call("games.achievements", args.clone(), 0).unwrap_err().contains("library.read.games"));
+    let r = importer();
+    let got = r.call("games.achievements", args, 0).unwrap();
+    assert_eq!(got[0]["source"], "local");
+    assert_eq!(got[0]["progress"], json!([3, 4]));
+    assert_eq!(r.call("library.achievements", json!({ "key": "alpha" }), 0).unwrap()[0]["source"], "primary");
+    assert_eq!(r.call("games.achievements", json!({ "key": "secret", "source": "imported" }), 0).unwrap(), json!([]));
+    assert!(r.call("games.achievements", json!({ "key": "alpha", "source": 42 }), 0).is_err());
 }
 
 #[test]

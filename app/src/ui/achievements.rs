@@ -7,17 +7,35 @@ use crate::theme;
 use crate::ui::icon;
 use heronite_i18n::tr;
 
+/// Let an eligible desktop game open setup even when the reader is still off.
+pub fn can_find_files(game: &heronite_data::CollectionGame) -> bool {
+    !crate::console::active()
+        && crate::services::achievements::enabled()
+        && !crate::ui::hidden_parts::hidden(heronite_package::ui_parts::UiPart::Achievements)
+        && heronite_achievements::target::supports_local(game)
+}
+
 /// An achievement's icon; a locked one is dimmed and gets a small lock.
 pub fn badge(image: Option<ImageSource>, unlocked: bool, grey: bool, size: f32) -> Div {
     let radius = px((size * 0.22).round());
     let mut d = div().relative().flex_none().size(px(size)).rounded(radius).bg(theme::ink_a(0.08));
+    let art = match image {
+        Some(src) => img(src).size_full().rounded(radius).object_fit(ObjectFit::Cover).grayscale(grey).into_any_element(),
+        None => {
+            let tint = if unlocked { theme::achievement_gold() } else { theme::text_muted() };
+            icon(Icon::Trophy, px(size * 0.55), tint).into_any_element()
+        }
+    };
     d = d.child(
         div()
+            .flex()
+            .items_center()
+            .justify_center()
             .size_full()
             .rounded(radius)
             .overflow_hidden()
             .when(!unlocked, |d| d.opacity(0.55))
-            .children(image.map(|src| img(src).size_full().rounded(radius).object_fit(ObjectFit::Cover).grayscale(grey))),
+            .child(art),
     );
     if !unlocked && size >= 26. {
         let lock = (size * 0.44).min(18.);
@@ -34,7 +52,8 @@ pub fn badge(image: Option<ImageSource>, unlocked: bool, grey: bool, size: f32) 
                 .bg(theme::rgb_a(26, 30, 37, 1.))
                 .border_1()
                 .border_color(theme::ink_a(0.12))
-                .child(icon(Icon::Lock, px(lock * 0.6), theme::ink_a(0.7))),
+                // The disc over the artwork stays dark even in light themes.
+                .child(icon(Icon::Lock, px(lock * 0.6), theme::white_a(0.7))),
         );
     }
     d

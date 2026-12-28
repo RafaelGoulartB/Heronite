@@ -21,6 +21,7 @@ sha2.workspace = true
 aes = "0.8"
 cbc = "0.1"
 base64.workspace = true
+encoding_rs.workspace = true
 chrono = { workspace = true, features = ["serde"] }
 rusqlite.workspace = true
 roxmltree.workspace = true

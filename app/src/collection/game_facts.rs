@@ -125,6 +125,7 @@ impl CollectionView {
             self.reload_ratings(cx);
         }
 
+        self.sync_section_titles(cx);
         let target = self.selected.clone();
         if self.facts.key == target {
             return;

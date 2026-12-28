@@ -10,7 +10,8 @@ use super::{GameSettingsDialog, Tab, DRAWER_ID};
 use crate::dialogs::settings_panel::{Section, View};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{caption, card_box, count_badge, help_text, icon_button, nav_pill};
+use crate::ui::achievements::can_find_files;
+use crate::ui::controls::{button_sm, caption, card_box, count_badge, help_text, icon_button, nav_pill, row, ButtonKind};
 use crate::ui::dialog::drawer_to_top;
 use crate::ui::fields::search_box_with;
 use crate::ui::{icon, scroll_of, with_scrollbar};
@@ -39,13 +40,13 @@ fn details_words() -> Vec<&'static str> {
 
 impl GameSettingsDialog {
     /// The categories this game has: Start always (Play and its actions), the
-    /// panel's, and Saves for its backups or its cloud saves.
+    /// panel's, and Saves for its local achievements, backups or cloud saves.
     pub(super) fn categories(&self, cx: &App) -> Vec<Section> {
         use Section::*;
         let panel = self.panel.as_ref().map(|p| p.read(cx));
         let has = |s: Section| match s {
             Start => true,
-            Saves if self.backups.is_some() => true,
+            Saves if self.backups.is_some() || can_find_files(&self.game) => true,
             s => panel.is_some_and(|p| p.offers(s)),
         };
         [Start, Compatibility, Graphics, Performance, Controller, Saves, Sandbox].into_iter().filter(|s| has(*s)).collect()
@@ -104,7 +105,7 @@ impl GameSettingsDialog {
     }
 
     /// Ctrl F: the keyboard in the search. False where there is none.
-    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.panel.is_none() || self.nested.is_some() || crate::console::active() {
             return false;
         }
@@ -131,8 +132,7 @@ impl GameSettingsDialog {
         }
     }
 
-    /// Whether the search finds Play and its actions, or the backups: what the
-    /// drawer has beside the panel's settings.
+    /// The drawer's own rows, beside the panel's settings.
     fn finds(query: &str, words: &[&str]) -> bool {
         let text = heronite_data::fuzzy::fold(&words.join(" "));
         heronite_data::fuzzy::fold(query).split_whitespace().all(|w| text.contains(w))
@@ -141,8 +141,26 @@ impl GameSettingsDialog {
     pub(super) fn category_content(&mut self, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col();
         let view = self.view(cx);
+        let files = can_find_files(&self.game)
+            && match &view {
+                View::Section => self.tab == Tab::Category(Section::Saves),
+                View::Changed => false,
+                View::Search(q) => Self::finds(
+                    q,
+                    &[
+                        "Saves Local achievements Find files Save folder Steam App ID GSE Goldberg CODEX RUNE",
+                        tr!("Saves"),
+                        tr!("Local achievements"),
+                        tr!("Find files"),
+                        tr!("Save folder"),
+                        tr!("Steam App ID"),
+                    ],
+                ),
+            };
         let (play, tracking, backups) = match &view {
-            View::Section => (self.tab == Tab::START, self.tab == Tab::START, self.tab == Tab::Category(Section::Saves)),
+            View::Section => {
+                (self.tab == Tab::START, self.tab == Tab::START, self.backups.is_some() && self.tab == Tab::Category(Section::Saves))
+            }
             View::Changed => (false, false, false),
             View::Search(q) => (
                 Self::finds(
@@ -175,7 +193,7 @@ impl GameSettingsDialog {
         }
         let details = details_words();
         let details = matches!(&view, View::Search(q) if Self::finds(q, &details)).then_some(details);
-        let beside = play || tracking || backups || details.is_some();
+        let beside = play || tracking || files || backups || details.is_some();
         if let Some(words) = details {
             col = col.child(caption(tr!("Details"))).child(
                 card_box()
@@ -192,14 +210,23 @@ impl GameSettingsDialog {
                     .on_click(cx.listener(|this, _, window, cx| this.show(Tab::Details, window, cx))),
             );
         }
-        // The panel says nothing of a category that is only the backups.
+        if files {
+            let find = button_sm("gs-achievement-files", ButtonKind::Glass, tr!("Find files"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_achievement_files(window, cx)));
+            col = col.child(card_box().mb(px(6.)).child(row(
+                tr!("Local achievements"),
+                Some(tr!("Choose a save folder or check what Heronite found for this game.")),
+                find,
+            )));
+        }
+        // The panel has no settings for a category with just the drawer's own rows.
         let own = self.tab.category().is_some_and(|s| self.panel.as_ref().is_some_and(|p| p.read(cx).offers(s)));
         if backups {
             if let Some(b) = &self.backups {
                 b.update(cx, |b, cx| b.shown(cx));
             }
             col = col
-                .when(own || view != View::Section, |d| d.child(caption(tr!("Backups"))))
+                .when(files || own || view != View::Section, |d| d.child(caption(tr!("Backups"))))
                 .children(self.backups.clone().map(|b| div().mb(px(6.)).child(b)));
         }
         // Nor "No matches" under what was found here.

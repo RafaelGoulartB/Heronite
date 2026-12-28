@@ -3426,6 +3426,7 @@ dependencies = [
  "cbc",
  "cc",
  "chrono",
+ "encoding_rs",
  "heronite-data",
  "heronite-epic",
  "heronite-gog",
