@@ -67,9 +67,10 @@ The app finds out it runs in a sandbox (`heronite_platform::flatpak`):
   sandbox numbers its processes apart from the desktop's, so the window that
   has the focus cannot be matched to a game. Every game counts the whole
   time it runs.
-- The data of an emulator installed as a Flatpak (`~/.var/app/<emulator>`)
-  is out of reach, as the home folder leaves `~/.var/app` out: what Heronite
-  reads there (save states, RetroAchievements settings) is not found for it.
+- The home permission excludes `~/.var/app`. Heronite has read-only access to
+  the DuckStation and PCSX2 data folders there for memory card discovery.
+  Choose an accessible folder for exports. RetroAchievements sign-in skips
+  read-only folders. Other emulators' Flatpak data remains out of reach.
 
 - ReShade (game settings → Performance) writes into the game's folder: the
   DLL, `d3dcompiler_47.dll`, `reshade-shaders/`, `ReShade.ini` and the preset

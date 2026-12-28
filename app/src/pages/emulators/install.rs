@@ -98,7 +98,7 @@ impl EmulatorsPage {
         )
     }
 
-    /// No emulator yet: the two main ways to get one first, the other three under them.
+    /// No emulator yet: the two main ways to get one first, then the other options.
     pub(super) fn render_empty(&self, cx: &mut Context<Self>) -> Div {
         let way = |id: &'static str, ic: Icon, title: &'static str, line: &'static str, big: bool| {
             let text = div()
@@ -162,6 +162,10 @@ impl EmulatorsPage {
             .flex()
             .flex_col()
             .gap(px(8.))
+            .child(
+                way("emus-empty-cards", Icon::Save, tr!("Memory cards"), tr!("Browse and export PS1 and PS2 saves"), false)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_memory_cards(None, window, cx))),
+            )
             .child(
                 way("emus-empty-add", Icon::Add, tr!("Add emulator\u{2026}"), tr!("From the catalog, or any program"), false)
                     .on_click(cx.listener(|this, _, window, cx| this.open_add_emulator(window, cx))),

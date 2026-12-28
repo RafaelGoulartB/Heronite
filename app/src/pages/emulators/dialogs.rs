@@ -136,6 +136,13 @@ impl EmulatorsPage {
         self.open_dialog(view, window, cx);
     }
 
+    pub(super) fn open_memory_cards(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = self.ctx.data_paths.clone();
+        let emulators = self.emulators();
+        let view = cx.new(|cx| crate::dialogs::memory_cards::MemoryCardsDialog::new(paths, emulators, path.map(Into::into), cx));
+        self.open_dialog(view, window, cx);
+    }
+
     pub(super) fn open_detect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = self.ctx.data_paths.clone();
         let view = cx.new(|cx| DetectEmulatorsDialog::new(paths, cx));

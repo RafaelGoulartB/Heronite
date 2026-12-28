@@ -33,6 +33,7 @@ pub fn hook_for(view: &AnyView) -> Option<PadHook> {
         crate::dialogs::emulator_detect::DetectEmulatorsDialog,
         crate::dialogs::emulator_install::EmulatorInstallDialog,
         crate::dialogs::emulator_confirm::EmulatorConfirmDialog,
+        crate::dialogs::memory_cards::MemoryCardsDialog,
         crate::dialogs::rom_folder::RomFolderDialog,
         crate::dialogs::scan_roms::ScanRomsDialog,
         crate::dialogs::srm_import::SrmImportDialog,

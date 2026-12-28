@@ -11,6 +11,7 @@ mod iso;
 pub mod jobs;
 pub mod ludusavi;
 pub mod manager;
+pub mod memory_cards;
 pub mod names;
 pub mod pathutil;
 pub mod save_states;

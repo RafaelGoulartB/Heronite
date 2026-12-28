@@ -70,6 +70,8 @@ impl EmulatorsPage {
             Row::action("srm-import", tr!("Import from Steam ROM Manager\u{2026}"))
                 .desc(tr!("Bring over emulators, ROM folders and globs"))
                 .icon(Icon::Inbox),
+            Row::header(tr!("Memory cards")),
+            Row::action("memory-cards", tr!("Browse and export PS1 and PS2 saves")).desc("DuckStation · PCSX2").icon(Icon::Save),
             Row::header(tr!("ROM folders")),
             Row::action("add-folder", tr!("Add ROM folder")).desc(tr!("Games found in it are added to the Collection")).icon(Icon::Folder),
             Row::action("scan-all", if busy { tr!("Scanning\u{2026}") } else { tr!("Scan all ROM folders") })
@@ -114,6 +116,7 @@ impl EmulatorsPage {
 
     fn console_activate(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
+            "memory-cards" => self.open_memory_cards(None, window, cx),
             "install" => self.open_install(window, cx),
             "add" => self.open_add_emulator(window, cx),
             "detect" => self.open_detect(window, cx),

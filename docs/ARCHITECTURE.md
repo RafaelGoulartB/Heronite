@@ -41,7 +41,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-steam` | Steam library and DLC reading and per-game Steam settings (launch options, Proton) without signing in to Steam. |
 | `heronite-xbox` | Microsoft Store and PC Game Pass games on Windows (`Feature::XboxStore`). |
 | `heronite-clients` | Third-party store clients (Battle.net, EA app, Ubisoft Connect, Rockstar Games Launcher): native on Windows, managed Wine prefixes on Linux. |
-| `heronite-emulation` | Emulator detection/management, ROM scanning, disc IDs, save states, and Ludusavi save backups. |
+| `heronite-emulation` | Emulator detection/management, ROM scanning, disc IDs, save states, read-only PlayStation memory cards and individual save exports, and Ludusavi save backups. |
 | `heronite-recomp` | Fan recompilations and ports of console games (recomps): the RecompLauncher and Quiver catalogues merged by project, choosing the build for the PC, installing and updating it (over `heronite-emulation`'s downloads), the record of the installed ones, and importing those RecompLauncher and Quiver Launcher installed (`import/`). |
 | `heronite-import` | Read-only/synced library imports from Heroic, Lutris, Bottles, Faugus (Linux), and Heroic/Playnite (Windows). |
 | `heronite-installer` | Installs local games from YAML/JSON install scripts. |

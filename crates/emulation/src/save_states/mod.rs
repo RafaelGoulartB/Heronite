@@ -4,7 +4,7 @@
 //! that boot into a chosen state.
 
 mod engine;
-mod layouts;
+pub(crate) mod layouts;
 mod listing;
 mod pending;
 mod thumbnails;

@@ -93,6 +93,8 @@ impl EmulatorsPage {
                 });
                 self.open_dialog(view, window, cx);
             }
+            // `memory-cards[:<path>]` opens the list or a read-only card.
+            "memory-cards" => self.open_memory_cards(arg, window, cx),
             "launch-state" => {
                 use crate::dialogs::launch_state::{LaunchStateDialog, StateRow, ThumbRaw};
                 let thumb = |shade: u8| ThumbRaw {

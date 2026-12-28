@@ -31,6 +31,7 @@ pub mod ludusavi_backup;
 pub mod manage_categories;
 pub mod manage_fields;
 pub mod manage_statuses;
+pub mod memory_cards;
 pub mod merge_versions;
 pub mod metadata;
 pub mod metadata_review;
@@ -92,6 +93,9 @@ pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool 
     }
     if let Ok(d) = view.clone().downcast::<add_game::AddGameDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));
+    }
+    if let Ok(d) = view.clone().downcast::<memory_cards::MemoryCardsDialog>() {
+        return d.update(cx, |d, cx| d.back(cx));
     }
     if let Ok(d) = view.clone().downcast::<emulator_install::EmulatorInstallDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));

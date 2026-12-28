@@ -31,6 +31,16 @@ pub struct HostEnv {
 }
 
 impl HostEnv {
+    /// Native emulators run on the host even when Heronite is a Flatpak.
+    pub fn for_host_emulators() -> Self {
+        let mut env = Self::system();
+        if heronite_platform::flatpak::active() {
+            env.xdg_config_home_var = heronite_platform::flatpak::host_xdg("XDG_CONFIG_HOME", ".config");
+            env.xdg_data_home_var = heronite_platform::flatpak::host_xdg("XDG_DATA_HOME", ".local/share");
+        }
+        env
+    }
+
     pub fn system() -> Self {
         let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         let mut env = Self::sandbox(dirs_home(), std::env::temp_dir());

@@ -3540,6 +3540,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "dirs 6.0.0",
+ "encoding_rs",
  "flate2",
  "heronite-data",
  "heronite-i18n",
