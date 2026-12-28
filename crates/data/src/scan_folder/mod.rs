@@ -1,10 +1,15 @@
+//! Detect games and rank their launch programs for folder imports.
+
+mod titles;
+
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, Metadata};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::dialogs::add_game::dropped::{title_from_executable, title_from_name, GENERIC_DIRS, GENERIC_STEMS};
+pub use titles::{clean_title, title_from_executable, title_from_name};
+use titles::{GENERIC_DIRS, GENERIC_STEMS};
 
 const MAX_DEPTH: usize = 6;
 /// Files and folders read before a search stops, unless the whole folder was
@@ -411,7 +416,7 @@ fn simple(s: &str) -> String {
 }
 
 fn path_key(p: &Path) -> String {
-    heronite_data::scan_hidden::path_key(&p.to_string_lossy())
+    crate::scan_hidden::path_key(&p.to_string_lossy())
 }
 
 fn is_generic_dir(dir: &Path) -> bool {

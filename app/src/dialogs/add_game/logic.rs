@@ -11,21 +11,7 @@ use heronite_wine::WineInstallation;
 
 use crate::dialogs::settings_panel::logic::{wine_of, wine_to_value};
 
-/// Heroic's title field is limited to 40 characters.
-pub const TITLE_MAX: usize = 40;
-
-/// Heroic's `handleTitle` without its `removeSpecialcharacters` step: control
-/// characters go and the title is cut to 40 characters. Punctuation stays
-/// (`Tom Clancy's`, `Ratchet & Clank`); what needs a file-safe name (the Wine
-/// prefix, see [`suggested_prefix`]) strips it itself. Spaces are left alone,
-/// as this runs on every keystroke of the title field; saving trims them.
-///
-/// A ROM's tags stay (`Game (NA)`) and long names are cut, so the Ludusavi
-/// save lookup also tries the ROM file name — see
-/// `crates/emulation/src/ludusavi/titles.rs`.
-pub fn clean_title(raw: &str) -> String {
-    raw.chars().filter(|c| !c.is_control()).take(TITLE_MAX).collect()
-}
+pub use heronite_data::scan_folder::clean_title;
 
 /// The title to store as the Collection title when editing: the typed one,
 /// only if it differs from the one the game was showing. The shown title comes

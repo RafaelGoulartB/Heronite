@@ -63,6 +63,7 @@ pub mod ratings;
 pub mod removed_games;
 pub mod replay_prefs;
 pub mod rich_text;
+pub mod scan_folder;
 pub mod scan_hidden;
 pub mod screenshot_prefs;
 pub mod sessions;

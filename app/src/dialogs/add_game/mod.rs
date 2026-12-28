@@ -2,7 +2,7 @@ mod actions;
 mod art;
 mod console;
 mod debug;
-pub(crate) mod dropped;
+mod dropped;
 mod form;
 mod logic;
 pub mod picker;
