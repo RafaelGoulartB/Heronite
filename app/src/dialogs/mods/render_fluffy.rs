@@ -74,10 +74,6 @@ pub(super) fn paused_group_message() -> &'static str {
     tr!("This group is paused. Turn it back on to edit its settings.")
 }
 
-fn option_section(contents: Div) -> Div {
-    div().flex().flex_col().gap(px(4.)).mx(px(6.)).mb(px(8.)).child(caption(tr!("Options")).m_0().pl(px(18.))).child(contents)
-}
-
 impl ModsPanel {
     pub(super) fn layer_files_button(&self, id: &str, layer: fluffy::Layer<'_>, dirs: &GameDirs, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = layer.path(dirs);
@@ -88,7 +84,7 @@ impl ModsPanel {
     }
 
     pub(super) fn fluffy_group_options(&mut self, v: &View, group: &Group<'_>, cx: &mut Context<Self>) -> Div {
-        option_section(self.fluffy_option_browser(v, &group.id(), &group.rows, cx))
+        self.fluffy_option_browser(v, &group.id(), &group.rows, cx)
     }
 
     pub(super) fn fluffy_options(&mut self, v: &View, id: &str, ids: &[&str], cx: &mut Context<Self>) -> Div {
@@ -105,18 +101,21 @@ impl ModsPanel {
                     .child(tr!("Import an add-on for this package to see its options."))
             });
         }
-        option_section(self.fluffy_option_browser(v, id, &rows, cx))
+        self.fluffy_option_browser(v, id, &rows, cx)
     }
 
     fn fluffy_option_browser(&mut self, v: &View, id: &str, rows: &[OptionRow<'_>], cx: &mut Context<Self>) -> Div {
+        let section = div().flex().flex_col().gap(px(4.)).mx(px(6.)).mb(px(8.));
+        let heading = caption(tr!("Options")).m_0().pl(px(18.));
         let shown = fluffy::filter_rows(rows, |row| !v.g.list.hidden_fluffy_archives.contains(&row.entry.id));
         if shown.is_empty() {
-            return div()
+            let message = div()
                 .px(px(8.))
                 .py(px(10.))
                 .text_size(px(12.5))
                 .text_color(theme::text_muted())
                 .child(tr!("All archive options are hidden."));
+            return section.child(heading).child(message);
         }
         let active = active_options(v);
         let paused = v.g.list.paused_groups.contains(id);
@@ -147,8 +146,8 @@ impl ModsPanel {
             .flex()
             .flex_col()
             .w_full()
-            .max_h(px(list_height))
-            .when(side_by_side, |d| d.h(px(list_height)))
+            .when(side_by_side, |d| d.h_full())
+            .when(!side_by_side, |d| d.max_h(px(OPTIONS_MAX_HEIGHT)))
             .overflow_hidden()
             .track_scroll(&scroll)
             .gap(px(OPTION_GAP))
@@ -170,11 +169,10 @@ impl ModsPanel {
         }
         let list = with_scrollbar(div().flex_1().min_w_0().child(list), "fluffy-options-scrollbar", &scroll, 0., 2.);
         let Some(option) = preview_option else {
-            return div().child(list);
+            return section.child(heading).child(div().child(list));
         };
-        let mut preview = div().flex().flex_col().flex_none().min_w_0().gap(px(4.)).when(side_by_side, |d| d.w(px(preview_width)));
-        preview = preview.child(div().text_size(px(12.)).text_color(theme::text_muted()).truncate().child(option.row.part.name.clone()));
-        preview = preview.child(match &option.screenshot {
+        let title = div().text_size(px(12.)).text_color(theme::text_muted()).truncate().child(option.row.part.name.clone());
+        let picture = match &option.screenshot {
             Some(screenshot) => {
                 let screenshot = screenshot.clone();
                 self.fluffy_picture(&screenshot, preview_width, preview_height, cx)
@@ -201,12 +199,18 @@ impl ModsPanel {
                 .text_color(theme::text_dim())
                 .child(tr!("No screenshot for this option"))
                 .into_any_element(),
-        });
+        };
         let frame = div().flex().gap(px(PREVIEW_GAP));
         if side_by_side {
-            frame.items_start().child(list.flex_none().w(px(options_width))).child(preview)
+            // Keep both labels above the shared viewport so the first option
+            // and the bottom of the scrollbar line up with the image.
+            let left = |d: Div| d.flex_none().w(px(options_width));
+            let labels = div().flex().items_center().gap(px(PREVIEW_GAP)).child(left(heading)).child(title.flex_1().min_w_0());
+            let row = frame.flex_none().h(px(preview_height)).child(left(list).h_full()).child(div().flex_1().min_w_0().child(picture));
+            section.child(labels).child(row)
         } else {
-            frame.flex_col().child(preview).child(list.w_full())
+            let preview = div().flex().flex_col().flex_none().min_w_0().gap(px(4.)).child(title).child(picture);
+            section.child(heading).child(frame.flex_col().child(preview).child(list.w_full()))
         }
     }
 
