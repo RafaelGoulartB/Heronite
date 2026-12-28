@@ -1436,7 +1436,7 @@ which puts back what each field held before.
 ### Reading achievement lists
 
 `games.achievements({ key })` returns the game's default list. Pass
-`source: "local"` to inspect [game files](../LOCAL-ACHIEVEMENTS.md) or
+`source: "local"` to inspect game files or
 `source: "imported"` for an extension's list even when a store takes
 precedence. Other selectors are `"steam"`, `"gog"`, `"epic"`,
 `"retroachievements"`, `"rpcs3"`, `"shadps4"` and `"xenia"`.
