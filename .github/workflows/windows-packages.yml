@@ -12,6 +12,7 @@ on:
         options:
           - unsigned
           - test-signing
+          - inno-metadata
 
 permissions: {}
 
@@ -173,6 +174,41 @@ jobs:
             echo "::error::Missing or unexpected test-signing result"
             exit 1
           fi
+
+  inno-metadata:
+    name: Inno metadata only (${{ matrix.arch }})
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'RafaelGoulartB/Heronite' &&
+      github.ref == 'refs/heads/t3/signpath-e2e' &&
+      inputs.mode == 'inno-metadata'
+    permissions:
+      contents: read
+    strategy: *windows-strategy
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *checkout
+      - *workspace-version
+      - name: Install the pinned Inno Setup 6.7.1 in a private runner directory
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.1.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe' -OutFile $exe
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0') {
+            throw 'Inno Setup installer checksum mismatch'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'inno-6.7.1'
+          if (Test-Path -LiteralPath $dir) { throw 'Expected a fresh compiler directory' }
+          $argsList = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', ('/DIR="{0}"' -f $dir))
+          $p = Start-Process $exe -ArgumentList $argsList -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Inno Setup installation failed ($($p.ExitCode))" }
+      - name: Inspect both PE resources and require rejection of the unsigned return
+        run: |
+          $iscc = Join-Path $env:RUNNER_TEMP 'inno-6.7.1/ISCC.exe'
+          ./scripts/windows/test-inno-metadata.ps1 -Arch ${{ matrix.arch }} -Iscc $iscc -WorkspaceVersion $env:VERSION
 
   select-unsigned:
     name: Select unsigned with SIGNPATH_ENABLED absent and false
