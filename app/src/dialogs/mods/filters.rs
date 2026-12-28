@@ -20,6 +20,12 @@ pub(super) enum Filter {
 }
 
 impl Filter {
+    pub(super) fn matches_overwrite(self, terms: &[&str], has_writes: bool) -> bool {
+        self != Self::Disabled
+            && (self != Self::Conflicts || has_writes)
+            && terms.iter().all(|term| tr!("Overwrite").to_lowercase().contains(term))
+    }
+
     pub(super) fn matches_layer(self, entry: &ModEntry, label: &str, terms: &[&str], active: bool, conflict: bool) -> bool {
         let visible = match self {
             Self::All => true,
@@ -175,6 +181,16 @@ impl ModsPanel {
 mod tests {
     use super::{Conflicts, Filter, ModEntry, ModList};
     use heronite_mods::{catalog::installed_mods, conflicts::ModConflicts, fluffy::Part};
+
+    #[test]
+    fn overwrite_is_always_active_and_only_conflicts_when_paths_overlap() {
+        assert!(Filter::All.matches_overwrite(&[], false));
+        assert!(Filter::Enabled.matches_overwrite(&[], false));
+        assert!(!Filter::Disabled.matches_overwrite(&[], true));
+        assert!(!Filter::Conflicts.matches_overwrite(&[], false));
+        assert!(Filter::Conflicts.matches_overwrite(&[], true));
+        assert!(!Filter::All.matches_overwrite(&["not-a-folder-name"], true));
+    }
 
     #[test]
     fn layer_filters_combine_breadcrumbs_and_package_metadata() {

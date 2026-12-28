@@ -29,7 +29,18 @@ fn order_header() -> Div {
 }
 
 fn number_width(total: usize) -> Pixels {
-    px((total.max(1).ilog10() as f32 + 1.).max(3.) * 8.)
+    px(((total + 1).ilog10() as f32 + 1.).max(3.) * 8.)
+}
+
+fn order_number(position: usize, total: usize) -> Div {
+    div()
+        .flex_none()
+        .w(number_width(total))
+        .text_center()
+        .text_size(px(11.5))
+        .font_family(theme::font_mono())
+        .text_color(theme::text_dim())
+        .child((position + 1).to_string())
 }
 
 fn breadcrumbs(list: &ModList) -> HashMap<LayerId, String> {
@@ -167,6 +178,7 @@ impl ModsPanel {
         self.advanced_order = false;
         self.layer_conflicts = Default::default();
         self.reorder.pending_selection.clear();
+        self.reorder.pending_overwrite = None;
         self.reorder.clear_selection(OrderList::Advanced);
         self.reorder.cancel();
     }
@@ -237,6 +249,15 @@ impl ModsPanel {
             );
         }
         let keys: Vec<_> = shown.iter().map(|(run, _)| run_key(run, &layers)).collect();
+        // The Overwrite shortcut originates on a visible leaf. Resolve its
+        // row key without ever manufacturing a layer ID for the writable folder.
+        let mut reveal_overwrite = false;
+        if let Some(source) = self.reorder.pending_overwrite.take() {
+            if let Some(index) = shown.iter().position(|(run, _)| run.level == Level::Layer && ids[run.range.start] == source) {
+                self.reorder.select_overwrite(keys[index].clone());
+                reveal_overwrite = true;
+            }
+        }
         self.reorder.retain_visible(OrderList::Advanced, &keys);
         let scroll = scroll_of(format!("mods-advanced-order:{}", self.key), cx);
         let mut body =
@@ -293,13 +314,9 @@ impl ModsPanel {
             tools = tools.child(div().flex().flex_1().min_w(px(195.)).justify_end().child(super::render_selection::selection_hint()));
         }
         body = body.child(tools);
-        // Overwrite is pinned outside the reorderable list. Its highlight
-        // follows the expanded file list without changing the selection.
-        let overwrite_source = self
-            .layer_conflicts
-            .overwrite_source()
-            .and_then(|source| shown.iter().position(|(run, _)| run.level == Level::Layer && &ids[run.range.start] == source));
-        if shown.is_empty() {
+        let has_writes = v.g.conflicts.as_ref().is_some_and(|c| c.per_layer.values().any(|row| row.overwritten > 0));
+        let show_overwrite = self.reorder.overwrite_selected() || self.order_filter.mode.matches_overwrite(&terms, has_writes);
+        if shown.is_empty() && !show_overwrite {
             body = body.child(self.no_matches(OrderList::Advanced, cx));
         } else {
             let dirs = self.service.read(cx).root().game(&self.key);
@@ -385,31 +402,19 @@ impl ModsPanel {
                     .rounded(px(theme::R_ITEM))
                     .when(depth > 0 || open, |row| row.bg(theme::white_a(0.045)))
                     .when(inherited[index], |row| row.bg(theme::accent_alpha(0.18)))
-                    .when(overwrite_source == Some(index), |row| row.bg(Rgba { a: 0.12, ..theme::warning() }))
                     .child(row)
                     .into_any_element();
                 rows = rows.child(self.order_row(&view, index, position, row, cx));
             }
+            // Render in the same card, outside the movable row indices.
+            if show_overwrite {
+                rows = rows.child(self.overwrite_row(ids.len(), !shown.is_empty(), &dirs, cx));
+                if reveal_overwrite {
+                    scroll.scroll_to_bottom();
+                }
+            }
             body = body.child(self.order_drop_area(rows, &view, cx));
         }
-        let color = if overwrite_source.is_some() { theme::warning() } else { theme::text_muted() };
-        let overwrite = div()
-            .id("mods-locked-overwrite")
-            .flex()
-            .flex_1()
-            .items_center()
-            .gap(px(10.))
-            .px(px(12.))
-            .py(px(6.))
-            .rounded(px(theme::R_ITEM))
-            .bg(theme::white_a(0.04))
-            .when(overwrite_source.is_some(), |row| row.bg(Rgba { a: 0.12, ..color }))
-            .child(icon(Icon::Lock, px(16.), color).flex_none())
-            .child(div().text_sm().text_color(color).child(tr!("Overwrite · Always last")))
-            .tooltip(tooltip_titled(
-                tr!("Overwrite · Always last"),
-                tr!("Heronite keeps changes the game or a mod makes to the game folder here, including deletions. They persist between launches and take priority over all mods."),
-            ));
         let width = (f32::from(crate::ui::content_size(window).width) - 24.).clamp(310., 800.);
         let entity = cx.entity().downgrade();
         Some(dialog_scrolled(
@@ -419,7 +424,7 @@ impl ModsPanel {
                 .priority(50),
             &scroll,
             body.into_any_element(),
-            Some(overwrite.into_any_element()),
+            None,
             move |_, cx| {
                 entity
                     .update(cx, |this, cx| {
@@ -429,6 +434,29 @@ impl ModsPanel {
                     .ok();
             },
         ))
+    }
+
+    fn overwrite_row(&self, total: usize, separator: bool, dirs: &GameDirs, cx: &mut Context<Self>) -> Div {
+        let title = div()
+            .id("mods-overwrite-title")
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(px(12.5))
+            .child(tr!("Overwrite"))
+            .tooltip(tooltip_titled(
+                tr!("Overwrite · Always last"),
+                tr!("Heronite keeps changes the game or a mod makes to the game folder here, including deletions. They persist between launches and take priority over all mods."),
+            ));
+        let header = order_header()
+            .rounded(px(theme::R_ITEM))
+            .when(self.reorder.overwrite_selected(), |row| row.bg(theme::accent_alpha(0.18)))
+            .child(div().flex_none().flex().items_center().justify_center().w(px(20.)).child(icon(Icon::Lock, px(15.), theme::text_dim())))
+            .child(order_number(total, total))
+            .child(title)
+            .child(self.layer_files_button("mods-overwrite", dirs.overwrite(), cx).h(px(24.)))
+            .child(toggle("mods-overwrite-toggle", true, true).tooltip(tooltip(tr!("Always enabled"))));
+        div().flex_none().when(separator, |row| row.border_t_1().border_color(theme::row_separator())).child(header)
     }
 
     fn advanced_layer(
@@ -509,18 +537,9 @@ impl ModsPanel {
         }));
         let header = order_header()
             .child(self.reorder_handle(&id, view, index, layer.name().to_owned().into(), cx).h(px(24.)))
-            .child(
-                div()
-                    .flex_none()
-                    .w(number_width(labels.len()))
-                    .text_center()
-                    .text_size(px(11.5))
-                    .font_family(theme::font_mono())
-                    .text_color(theme::text_dim())
-                    .child((position + 1).to_string()),
-            )
+            .child(order_number(position, labels.len()))
             .child(title_with_conflicts(title, badges).ml(indent).flex_1())
-            .child(self.layer_files_button(&id, layer, dirs, cx).h(px(24.)))
+            .child(self.layer_files_button(&id, layer.path(dirs), cx).h(px(24.)))
             .child(switch);
         let mut row = div().id(id).flex().flex_col().rounded(px(theme::R_ITEM)).child(header);
         if let Some(conflicts) = conflicts.filter(|_| self.layer_conflicts.expanded.as_ref() == Some(&conflict_row)) {

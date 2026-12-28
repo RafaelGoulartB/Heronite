@@ -124,10 +124,10 @@ with the current mod. Click outside the mod to close its details.
 
 **Overwrite** counts paths where a saved file or deletion takes priority
 over a mod. The saved copy can have identical contents. Expand **Overwrite**
-to see the paths or choose **Open folder** to inspect the game's writable
-folder. In Load Order, the locked Overwrite row stays at the bottom as
-you scroll. Expanding an Overwrite conflict highlights both that row and
-the affected layer. The locked row never participates in bulk actions.
+to see the paths. In Load Order, **Select conflicts** highlights the affected
+layer and the locked **Overwrite** entry at the end of the list. Its folder
+icon opens the game's writable folder. Overwrite is always enabled and
+cannot be dragged, disabled or deleted. It never participates in bulk actions.
 
 Choose **Show in Load Order…** to select that layer and the current mod's
 layers that share its files. Within Load Order, **Select conflicts** selects

@@ -30,10 +30,13 @@ pub(super) struct OrderRow {
 struct Selection {
     keys: HashSet<String>,
     anchor: Option<String>,
+    // The fixed writable row is highlighted but never a drag or bulk target.
+    overwrite: bool,
 }
 
 impl Selection {
     fn click(&mut self, rows: &[OrderRow], row: usize, modifiers: Modifiers) {
+        self.overwrite = false;
         let key = &rows[row].key;
         let additive = modifiers.control || modifiers.platform;
         if modifiers.shift {
@@ -152,6 +155,7 @@ pub(super) struct Reorder {
     before_search: Option<(String, HashSet<String>)>,
     pub open: HashSet<String>,
     pub pending_selection: HashSet<LayerId>,
+    pub pending_overwrite: Option<LayerId>,
     pub history: OrderHistory,
 }
 
@@ -198,6 +202,7 @@ impl Reorder {
         }
         let visible: HashSet<_> = keys.iter().collect();
         selection.keys.retain(|key| visible.contains(key));
+        selection.overwrite &= !selection.keys.is_empty();
         if selection.anchor.as_ref().is_some_and(|key| !visible.contains(key)) {
             selection.anchor = None;
         }
@@ -206,7 +211,16 @@ impl Reorder {
     pub(super) fn select_layers(&mut self, mut keys: impl Iterator<Item = String>) {
         let anchor = keys.next();
         let keys = anchor.iter().cloned().chain(keys).collect();
-        self.advanced.selection = Selection { keys, anchor };
+        self.advanced.selection = Selection { keys, anchor, overwrite: false };
+    }
+
+    pub(super) fn select_overwrite(&mut self, key: String) {
+        self.select_layers(std::iter::once(key));
+        self.advanced.selection.overwrite = true;
+    }
+
+    pub(super) fn overwrite_selected(&self) -> bool {
+        self.advanced.selection.overwrite
     }
 
     pub(super) fn dragging(&self) -> bool {
@@ -644,6 +658,24 @@ mod tests {
         assert!(reorder.selected(super::OrderList::Advanced, "mod"));
         assert!(!reorder.selected(super::OrderList::Advanced, "package"));
         assert!(reorder.advanced.selection.anchor.is_none());
+    }
+
+    #[test]
+    fn overwrite_is_highlighted_but_never_becomes_an_editable_row() {
+        let mut reorder = super::Reorder::default();
+        let rows = ["a", "b"].map(|key| OrderRow { key: key.to_owned(), layers: ids(key), anchors: Vec::new() });
+        reorder.select_overwrite("a".into());
+        assert!(reorder.overwrite_selected());
+        assert_eq!(reorder.advanced.selection.keys.len(), 1);
+        assert!(reorder.selected(super::OrderList::Advanced, "a"));
+        reorder.advanced.selection.click(&rows, 1, Modifiers::default());
+        assert!(!reorder.overwrite_selected());
+        reorder.select_overwrite("a".into());
+        reorder.select_layers(["b".to_owned(), "a".to_owned()].into_iter());
+        assert!(!reorder.overwrite_selected());
+        reorder.select_overwrite("a".into());
+        reorder.retain_visible(super::OrderList::Advanced, &["b".to_owned()]);
+        assert!(!reorder.overwrite_selected());
     }
 
     #[test]

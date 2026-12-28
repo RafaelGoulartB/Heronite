@@ -71,15 +71,6 @@ pub(super) struct PeerKey {
     layer: Option<LayerId>,
 }
 
-impl super::ConflictDetails {
-    pub(super) fn overwrite_source(&self) -> Option<&LayerId> {
-        match &self.expanded {
-            Some(ConflictRow::Layer(id)) if self.peers.iter().any(|peer| peer.direction == Direction::Overwrite) => Some(id),
-            _ => None,
-        }
-    }
-}
-
 struct Peer {
     key: PeerKey,
     name: String,
@@ -231,10 +222,16 @@ impl ModsPanel {
                 let id = format!("conflict-{direction:?}-{i}");
                 let in_order = matches!(row, ConflictRow::Layer(_));
                 let selection = peer.participating_layers(report, &focus);
-                let label = match &selection {
-                    None => tr!("Open folder"),
-                    Some(_) if in_order => tr!("Select conflicts"),
-                    Some(_) => tr!("Show in Load Order…"),
+                let overwrite_source = match row {
+                    ConflictRow::Layer(id) if direction == Direction::Overwrite => Some(id.clone()),
+                    _ => None,
+                };
+                let label = if in_order {
+                    tr!("Select conflicts")
+                } else if selection.is_some() {
+                    tr!("Show in Load Order…")
+                } else {
+                    tr!("Open folder")
                 };
                 let button = button_sm(format!("{id}-order"), ButtonKind::Glass, label)
                     .flex_none()
@@ -246,6 +243,11 @@ impl ModsPanel {
                     .text_center()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
+                        if let Some(source) = &overwrite_source {
+                            this.reorder.pending_overwrite = Some(source.clone());
+                            cx.notify();
+                            return;
+                        }
                         if selection.is_some() {
                             // A conflict shortcut must reveal both active peers.
                             if this.order_filter.mode == super::filters::Filter::Disabled {
@@ -409,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn overwrite_has_no_selection_even_when_two_mods_share_the_path() {
+    fn overwrite_does_not_select_a_third_party_writer_of_the_same_path() {
         let report = Conflicts {
             files: vec![
                 ConflictFile { overwrite: Some(Write::File), ..file("language.json", &["base", "patch"]) },
@@ -424,14 +426,6 @@ mod tests {
         assert_eq!(rows[1].key.direction, Direction::Overwrite);
         assert_eq!(rows[1].files, [0, 1]);
         assert_eq!(rows[1].participating_layers(&report, &focus), None);
-
-        let mut details = super::super::ConflictDetails { expanded: Some(super::ConflictRow::Layer(layer("base"))), ..Default::default() };
-        details.peers.insert(rows[0].key.clone());
-        assert_eq!(details.overwrite_source(), None);
-        details.peers.insert(rows[1].key.clone());
-        assert_eq!(details.overwrite_source(), Some(&layer("base")));
-        details.peers.remove(&rows[1].key);
-        assert_eq!(details.overwrite_source(), None);
     }
 
     #[test]

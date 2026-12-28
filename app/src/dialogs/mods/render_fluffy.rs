@@ -75,14 +75,7 @@ pub(super) fn paused_group_message() -> &'static str {
 }
 
 impl ModsPanel {
-    pub(super) fn layer_files_button(
-        &self,
-        id: &str,
-        layer: heronite_mods::layers::Layer<'_>,
-        dirs: &GameDirs,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let path = layer.path(dirs);
+    pub(super) fn layer_files_button(&self, id: &str, path: PathBuf, cx: &mut Context<Self>) -> Stateful<Div> {
         option_button(format!("{id}-files"), Icon::FolderOpen, tr!("Open files")).on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.open_dir(path.clone(), cx);
@@ -334,7 +327,7 @@ impl ModsPanel {
                 .when(!locked, |name| name.tooltip(tooltip_titled(part.name.clone(), details.join("\n")))),
         );
         let files = (!part.dummy)
-            .then(|| self.layer_files_button(&row_id, heronite_mods::layers::Layer { entry, part: Some((index, part)) }, dirs, cx));
+            .then(|| self.layer_files_button(&row_id, heronite_mods::layers::Layer { entry, part: Some((index, part)) }.path(dirs), cx));
         let homepage = part.homepage.clone().map(|url| {
             option_button(format!("{row_id}-homepage"), Icon::OpenInNew, tr!("Mod homepage")).on_click(cx.listener(
                 move |this, _, _, cx| {

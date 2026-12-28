@@ -12,6 +12,7 @@
   "Add-on for {name}": "{name} のアドオン",
   "All archive options are hidden.": "すべてのアーカイブのオプションが非表示です。",
   "All of these are installed": "これらはすべてインストール済みです",
+  "Always enabled": "常に有効",
   "Another program opens the \"Mod manager download\" links of Nexus Mods. Use Heronite to install them here.": "別のプログラムが Nexus Mods の \"Mod manager download\" リンクを開きます。ここでは Heronite を使ってインストールしてください。",
   "Archive: {name}": "アーカイブ：{name}",
   "Browse Nexus Mods": "Nexus Mods を開く",
