@@ -9,13 +9,14 @@ use heronite_data::json_store;
 use heronite_data::models::{GameInfo, LocalGameMeta, LocalMetaFile, StoreConfigFile};
 use heronite_data::paths::DataPaths;
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::confidence::YEAR_SLACK;
 use crate::http::Http;
 use crate::steam_capsules::{self, Listed, Picture};
 use crate::types::{ArtKind, Lookup, MatchedBy, SourceHit, WebImage};
-use crate::util::{encode_uri_component, normalize_title, pick_best_match, re, MIN_MATCH_SCORE};
+use crate::util::{encode_uri_component, normalize_title, now_ms, pick_best_match, re, MIN_MATCH_SCORE};
 
 const SGDB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Heronite/0.1";
 const ENCRYPTED_PREFIX: &str = "sgdb:v1:";
@@ -208,7 +209,7 @@ pub fn steam_app_id_exact(http: &Http, title: &str) -> Option<String> {
 }
 
 fn search_steam_app_id(http: &Http, title: &str, strict: bool) -> Option<String> {
-    search_app(http, title, if strict { Mode::Strict } else { Mode::Loose }).lookup.into_option()
+    search_app(http, title, if strict { Mode::Strict } else { Mode::Loose }).0.lookup.into_option()
 }
 
 /// What a search for a Steam app by title found, and how sure its "no".
@@ -226,10 +227,11 @@ pub struct Searched {
 /// as `title` ([`Mode::Exact`]; an edition listed first does not stop the
 /// search), saying whether the "no" is Steam's own and whether it is busy.
 pub fn search_exact_app(http: &Http, title: &str) -> Searched {
-    search_app(http, title, Mode::Exact)
+    search_app(http, title, Mode::Exact).0
 }
 
-fn search_app(http: &Http, title: &str, mode: Mode) -> Searched {
+// The second result requires well-formed, empty lists for every query.
+fn search_app(http: &Http, title: &str, mode: Mode) -> (Searched, bool) {
     let mut best = BestApp(None, mode);
     let (mut answered, mut failed, mut busy, mut complete) = (false, None, None::<std::time::Duration>, true);
     let mut note = |r: &Result<Value>, answered: &mut bool, array: bool| match r {
@@ -246,11 +248,14 @@ fn search_app(http: &Http, title: &str, mode: Mode) -> Searched {
             failed = Some(Lookup::<String>::from_error(e));
         }
     };
-    for query in title_queries(title) {
+    let queries = title_queries(title);
+    let mut empty = !queries.is_empty();
+    for query in queries {
         let community = http
             .get(format!("{}/actions/SearchApps/{}", http.endpoints.steam_community, encode_uri_component(&query)))
             .send_ok()
             .and_then(|r| r.json::<Value>());
+        empty &= community.as_ref().is_ok_and(|v| v.as_array().is_some_and(Vec::is_empty));
         note(&community, &mut answered, true);
         match community {
             Ok(Value::Array(hits)) => best_from_search_apps(&mut best, &hits, title),
@@ -266,6 +271,9 @@ fn search_app(http: &Http, title: &str, mode: Mode) -> Searched {
             .query(&[("term", query.as_str()), ("l", "english"), ("cc", "US")])
             .send_ok()
             .and_then(|r| r.json::<Value>());
+        empty &= store.as_ref().is_ok_and(|v| {
+            v.get("total").and_then(Value::as_u64) == Some(0) && v.get("items").and_then(Value::as_array).is_some_and(Vec::is_empty)
+        });
         note(&store, &mut answered, false);
         match store {
             Ok(v) => best_from_store_search(&mut best, &v, title),
@@ -281,7 +289,7 @@ fn search_app(http: &Http, title: &str, mode: Mode) -> Searched {
         (None, false, Some(failure)) => failure,
         _ => Lookup::NotFound,
     };
-    Searched { lookup, complete, busy }
+    (Searched { lookup, complete, busy }, empty)
 }
 
 /// The Steam app a typed store or community page names
@@ -787,25 +795,54 @@ pub fn steamgrid_id_from_steam_app(http: &Http, api_key: &str, steam_app_id: &st
     }
 }
 
-fn bottles_grid(http: &Http, title: &str) -> Option<String> {
+/// The optional cover and a server retry delay. The Bottles proxy's 404
+/// conflates a missing game/grid with upstream failures.
+fn bottles_grid(http: &Http, title: &str) -> (Option<String>, Option<Duration>) {
     let resp =
         http.get(format!("{}/api/search/{}", http.endpoints.bottles_steamgrid, encode_uri_component(title))).timeout_secs(5).send_ok();
     match resp {
         Ok(r) => {
             let text = r.text();
             let text = text.trim().trim_matches('"').to_owned();
-            text.starts_with("http").then_some(text)
+            (text.starts_with("http").then_some(text), None)
         }
         Err(e) => {
             log::warn!("Bottles SteamGrid search failed for {title}: {e}");
-            None
+            (None, crate::http::busy_for(&e))
         }
+    }
+}
+
+// A busy server has not confirmed that a cover is missing; its deadline is
+// kept separately from the short cache of successful, empty searches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum RetryReason {
+    Missing,
+    Busy,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Retry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    steam: Option<Deadline>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bottles: Option<Deadline>,
+}
+
+impl Retry {
+    fn is_empty(&self) -> bool {
+        self.steam.is_none() && self.bottles.is_none()
     }
 }
 
 /// `fetchCoversForGame`. Falls back step by step (Steam CDN, SteamGridDB,
 /// Steam title search, Bottles) and finally keeps the game's own covers.
+/// Explicit searches (including Find art) do not use the automatic retry cache.
 pub fn fetch_covers_for_game(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: &GameInfo) -> Covers {
+    fetch_covers(http, api_key, meta, game, &mut Retry::default())
+}
+
+fn fetch_covers(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: &GameInfo, retry: &mut Retry) -> Covers {
     let api_key = api_key.filter(|k| !k.is_empty());
 
     if let Some(steam_id) = meta.steam_app_id.as_deref().filter(|s| !s.is_empty()) {
@@ -843,11 +880,25 @@ pub fn fetch_covers_for_game(http: &Http, api_key: Option<&str>, meta: &LocalGam
         }
     }
 
-    if let Some(id) = steam_app_id_from_title(http, &meta.title) {
-        return steam_covers(&id);
+    if !retry.steam.as_ref().is_some_and(|d| d.active(now_ms())) {
+        let (steam, empty) = search_app(http, &meta.title, Mode::Loose);
+        if let Lookup::Found(id) = steam.lookup {
+            return steam_covers(&id);
+        }
+        retry.steam = match steam.busy {
+            Some(wait) => Some(Deadline::after(RetryReason::Busy, wait)),
+            None if empty => Some(Deadline::after(RetryReason::Missing, MISSING_COVER_RETRY)),
+            None => None,
+        };
     }
-    if let Some(grid) = bottles_grid(http, &meta.title) {
-        return Covers { art_square: Some(grid.clone()), art_cover: Some(grid) };
+    if !retry.bottles.as_ref().is_some_and(|d| d.active(now_ms())) {
+        let (grid, busy) = bottles_grid(http, &meta.title);
+        if let Some(grid) = grid {
+            return Covers { art_square: Some(grid.clone()), art_cover: Some(grid) };
+        }
+        // A Bottles miss is not necessarily a successful empty search.
+        // Retry it next time, unless the server explicitly asked us to wait.
+        retry.bottles = busy.map(|wait| Deadline::after(RetryReason::Busy, wait));
     }
     Covers { art_cover: game.art_cover.clone(), art_square: game.art_square.clone() }
 }
@@ -856,6 +907,55 @@ pub fn fetch_covers_for_game(http: &Http, api_key: Option<&str>, meta: &LocalGam
 /// fetches after the sync: not looked for here, unless fetching it failed.
 fn store_cover_pending(meta: &LocalGameMeta) -> bool {
     meta.extra.get(heronite_data::art::EXT_COVER_KEY).is_some_and(|c| c.get("failed").and_then(Value::as_bool) != Some(true))
+}
+
+// Match Steam details' 30-minute negative cache. The existing store cache
+// location survives quick restarts without adding to backed-up user data.
+const MISSING_COVER_RETRY: Duration = Duration::from_secs(30 * 60);
+const BUSY_COVER_MAX: Duration = Duration::from_secs(60 * 60);
+const COVER_RETRIES: &str = "local_cover_retries";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Deadline {
+    reason: RetryReason,
+    retry_at_ms: i64,
+}
+
+impl Deadline {
+    fn after(reason: RetryReason, wait: Duration) -> Self {
+        Self { reason, retry_at_ms: now_ms().saturating_add(wait.as_millis() as i64) }
+    }
+
+    fn active(&self, now: i64) -> bool {
+        let limit = match self.reason {
+            RetryReason::Missing => MISSING_COVER_RETRY,
+            RetryReason::Busy => BUSY_COVER_MAX,
+        };
+        self.retry_at_ms > now
+            // A clock moving backwards must not extend a retry indefinitely.
+            && self.retry_at_ms.saturating_sub(now) <= limit.as_millis() as i64
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CoverRetry {
+    title: String,
+    source: String,
+    store_id: Option<String>,
+    retry: Retry,
+}
+
+impl CoverRetry {
+    fn new(meta: &LocalGameMeta, retry: Retry) -> Self {
+        Self { title: meta.title.clone(), source: meta.source.clone(), store_id: meta.store_game_id.clone(), retry }
+    }
+
+    fn matches(&self, meta: &LocalGameMeta) -> bool {
+        self.title == meta.title
+            && self.source == meta.source
+            && self.store_id == meta.store_game_id
+            && meta.steam_app_id.as_deref().is_none_or(str::is_empty)
+    }
 }
 
 /// `refreshMissingLocalCovers`: finds sideloaded games with an overlay entry but no
@@ -886,12 +986,17 @@ pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<us
         .filter_map(|g| overlay.games.get(&g.app_name).map(|m| (g, m)))
         .filter(|(_, m)| !store_cover_pending(m))
         .collect();
-    if missing.is_empty() {
-        return Ok(0);
-    }
-    log::info!("Fetching covers for {} local game(s) without artwork", missing.len());
     let api_key = steamgrid_key_if_on(paths);
+    let retry_file = paths.store_cache(COVER_RETRIES);
+    let old: HashMap<String, CoverRetry> = json_store::read(&retry_file).unwrap_or_else(|e| {
+        log::warn!("Reading local cover retry cache: {e:#}");
+        HashMap::new()
+    });
+    if !missing.is_empty() {
+        log::info!("Fetching covers for {} local game(s) without artwork", missing.len());
+    }
 
+    let retries = Mutex::new(HashMap::new());
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(String, Covers)>> = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -899,13 +1004,27 @@ pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<us
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some((game, meta)) = missing.get(i) else { break };
-                let covers = fetch_covers_for_game(http, api_key.as_deref(), meta, game);
+                // A new Steam ID, changed identity, or enabled SteamGridDB
+                // must use the real lookup. Do not store API keys or infer
+                // anything from their presence during a previous run.
+                let mut retry =
+                    old.get(&game.app_name).filter(|r| api_key.is_none() && r.matches(meta)).map(|r| r.retry.clone()).unwrap_or_default();
+                let covers = fetch_covers(http, api_key.as_deref(), meta, game, &mut retry);
                 if covers.has_cover() {
                     results.lock().push((game.app_name.clone(), covers));
+                } else if api_key.is_none() && !retry.is_empty() {
+                    retries.lock().insert(game.app_name.clone(), CoverRetry::new(meta, retry));
                 }
             });
         }
     });
+    let retries = retries.into_inner();
+    if retries != old {
+        if let Err(e) = json_store::write(&retry_file, &retries) {
+            log::warn!("Saving local cover retry cache: {e:#}");
+        }
+    }
+
     let results = results.into_inner();
     if results.is_empty() {
         return Ok(0);
