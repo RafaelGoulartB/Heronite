@@ -140,6 +140,42 @@ impl ModsPanel {
             .when(!enabled, |button| button.opacity(0.4).tooltip(crate::ui::tooltip(paused_group_message())))
     }
 
+    pub(super) fn group_switch(&self, switch_id: String, id: &str, paused: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = id.to_owned();
+        let label = if paused { tr!("Resume mod group") } else { tr!("Pause mod group") };
+        toggle(switch_id, !paused, false).tooltip(crate::ui::tooltip(label)).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.service.update(cx, |service, cx| service.set_group_paused(&this.key, &id, !paused, cx));
+        }))
+    }
+
+    pub(super) fn package_switch(
+        &self,
+        switch_id: String,
+        package: &ModEntry,
+        collection: Option<&str>,
+        paused: bool,
+        cx: &mut Context<Self>,
+    ) -> (Stateful<Div>, bool) {
+        let has_choices = package.components.as_ref().is_none_or(|parts| parts.iter().any(|part| part.enabled && !part.dummy));
+        let enabled = package.enabled && (collection.is_some() || has_choices);
+        let needs_choices = package.enabled
+            && collection.is_none()
+            && !has_choices
+            && package.components.as_deref().is_some_and(|parts| !matches!(parts, [part] if !part.dummy));
+        let id = package.id.clone();
+        let collection = collection.map(str::to_owned);
+        let switch = toggle(switch_id, enabled, paused || needs_choices)
+            .when(paused, |switch| switch.tooltip(crate::ui::tooltip(paused_group_message())))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if !paused && !needs_choices {
+                    this.set_enabled(&id, collection.as_deref(), !enabled, cx);
+                }
+            }));
+        (switch, enabled)
+    }
+
     pub(super) fn mod_row(
         &mut self,
         v: &View,
@@ -161,9 +197,6 @@ impl ModsPanel {
         let configurable = !download && (m.components.is_some() || zip);
         let configuring = kind == ModRowKind::Configure;
         let name: SharedString = if download { m.download_name().to_string() } else { m.name.clone() }.into();
-        let has_selected_parts = m.components.as_ref().is_none_or(|parts| parts.iter().any(|part| part.enabled && !part.dummy));
-        let enabled = m.enabled && (download || has_selected_parts);
-
         let mut row = self.row_frame(&id);
         if foreground && !paused && self.confirm == Some(Confirm::Remove(id.clone())) {
             let rid = id.clone();
@@ -179,18 +212,7 @@ impl ModsPanel {
                 .into_any_element();
         }
 
-        let sw = {
-            let id = id.clone();
-            let needs_choices = m.enabled
-                && !download
-                && m.components.as_ref().is_some_and(|parts| !has_selected_parts && !matches!(parts.as_slice(), [part] if !part.dummy));
-            let collection = collection.map(str::to_owned);
-            toggle(SharedString::from(format!("mods-sw-{id}")), enabled, paused || needs_choices)
-                .when(paused, |switch| switch.tooltip(crate::ui::tooltip(paused_group_message())))
-                .when(!paused, |switch| {
-                    switch.on_click(cx.listener(move |this, _, _, cx| this.set_enabled(&id, collection.as_deref(), !enabled, cx)))
-                })
-        };
+        let (sw, enabled) = self.package_switch(format!("mods-sw-{id}"), m, collection, paused, cx);
         let thumb = self.thumb(m, if download { FILE_THUMB_SIZE } else { MOD_THUMB_SIZE }, cx);
 
         let title: AnyElement = match &self.rename {

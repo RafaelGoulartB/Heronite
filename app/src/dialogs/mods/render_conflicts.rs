@@ -212,7 +212,7 @@ impl ModsPanel {
                 let expanded = self.details_for(row).peers.contains(&key);
                 let id = format!("conflict-{direction:?}-{i}");
                 let in_order = matches!(row, ConflictRow::Layer(_));
-                let label = if in_order { tr!("Show conflicts") } else { tr!("Show in Load Order…") };
+                let label = if in_order { tr!("Select conflicts") } else { tr!("Show in Load Order…") };
                 let selection = if in_order {
                     peer.files.iter().flat_map(|&i| report.files[i].layers.iter().cloned()).collect()
                 } else {

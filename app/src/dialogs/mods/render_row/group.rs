@@ -61,16 +61,7 @@ impl ModsPanel {
             return row.child(self.removal_prompt(&id, message, confirm, cx));
         }
         let paused = v.g.list.paused_groups.contains(&id);
-        let switch = {
-            let id = id.clone();
-            let label = if paused { tr!("Resume mod group") } else { tr!("Pause mod group") };
-            toggle(format!("mods-sw-{id}"), !paused, false).tooltip(crate::ui::tooltip(label)).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let key = this.key.clone();
-                    this.service.update(cx, |service, cx| service.set_group_paused(&key, &id, !paused, cx));
-                },
-            ))
-        };
+        let switch = self.group_switch(format!("mods-sw-{id}"), &id, paused, cx);
         let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&id)).filter(|c| !paused && c.has_conflicts());
         let conflict_row = ConflictRow::Mod(id.clone());
         let expanded = foreground && self.mod_conflicts.expanded.as_ref() == Some(&conflict_row);

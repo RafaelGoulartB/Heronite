@@ -77,6 +77,11 @@ to see its packages and individual layers. Redundant levels are skipped.
 Each group represents a contiguous run. In `AAA BBB C B`, dragging the first
 B group moves only those three slots. The final B stays independent.
 
+Selecting a group highlights its visible descendants. Expanding a group
+keeps the current selection. Mod and package switches work just as they do
+in Installed and Configure. Switching a mod or package affects every run
+of that mod or package, even when other mods separate its layers.
+
 Each layer has a switch. Inactive layers have dimmed names. A locked
 switch preserves its choice while its package or group is disabled.
 Turn off **Active only** to see and re-enable disabled layers. **Conflicts only**
@@ -105,7 +110,7 @@ with the current mod. Overwrite has its own row. Click outside the mod to
 close its details.
 
 Choose **Show in Load Order…** to select that layer and the current mod's
-layers that share its files. Within Load Order, **Show conflicts** selects
+layers that share its files. Within Load Order, **Select conflicts** selects
 all layers sharing the listed files and keeps the file list open. Drag the
 selection by a handle, Ctrl-click to adjust it, click another row to replace
 it, or click empty space to clear it.

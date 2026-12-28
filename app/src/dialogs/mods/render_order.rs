@@ -22,6 +22,16 @@ use crate::ui::controls::{card_box, toggle, toggle_inactive};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::{scroll_of, tooltip, tooltip_titled};
 
+// Handles, numbers (or expanders), and switches use the same columns at
+// every depth. Only the name reflects the nesting level.
+fn order_header() -> Div {
+    div().flex().items_center().gap(px(6.)).px(px(5.)).h(px(26.)).flex_none()
+}
+
+fn number_width(total: usize) -> Pixels {
+    px((total.max(1).ilog10() as f32 + 1.).max(3.) * 8.)
+}
+
 fn breadcrumbs(list: &ModList) -> HashMap<LayerId, String> {
     let mut result = HashMap::new();
     for group in heronite_mods::catalog::installed_mods(list) {
@@ -175,12 +185,13 @@ impl ModsPanel {
             self.reorder.clear_selection(OrderList::Advanced);
         }
         let active: HashSet<_> = layers::enabled_layers(&v.g.list).into_iter().map(|l| l.id()).collect();
-        let mut paused = HashSet::new();
-        if !v.g.list.paused_groups.is_empty() {
-            for group in heronite_mods::catalog::installed_mods(&v.g.list) {
-                if v.g.list.paused_groups.contains(&group.id()) {
-                    paused.extend(group.layer_ids());
-                }
+        // Split runs of a mod share its switch, including when a single
+        // archive supplies options to several different Fluffy menus.
+        let mut owners = HashMap::new();
+        for group in heronite_mods::catalog::installed_mods(&v.g.list) {
+            if !group.is_standalone(&v.g.list) {
+                let id = group.id();
+                owners.extend(group.layer_ids().into_iter().map(|layer| (layer, id.clone())));
             }
         }
         let visible: Vec<_> = ids
@@ -212,6 +223,8 @@ impl ModsPanel {
                     .map(|(run, _)| run_key(run, &layers)),
             );
         }
+        let keys: Vec<_> = shown.iter().map(|(run, _)| run_key(run, &layers)).collect();
+        self.reorder.retain_visible_layers(&keys);
         let labels = layer_labels(&v.g.list, &layers);
         let scroll = scroll_of(format!("mods-advanced-order:{}", self.key), cx);
         let mut body =
@@ -252,16 +265,27 @@ impl ModsPanel {
             tools = tools.child(
                 button_sm("mods-all-groups", ButtonKind::Ghost, if open { tr!("Collapse all") } else { tr!("Expand all") }).on_click(
                     cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         this.reorder.open = if open { HashSet::new() } else { groups.clone() };
-                        this.reorder.clear_selection(OrderList::Advanced);
                         cx.notify();
                     }),
                 ),
             );
         }
-        let selected: Vec<_> = shown.iter().filter(|(run, _)| self.reorder.selected(OrderList::Advanced, &run_key(run, &layers))).collect();
+        let mut selected = Vec::new();
+        let mut inherited = Vec::with_capacity(shown.len());
+        let mut selected_end = 0;
+        // In preorder, descendants occupy the rest of their parent's span.
+        // They get the same visual selection without becoming extra targets.
+        for ((run, _), key) in shown.iter().zip(&keys) {
+            inherited.push(run.range.start < selected_end);
+            if self.reorder.selected(OrderList::Advanced, key) {
+                selected.push(run);
+                selected_end = selected_end.max(run.range.end);
+            }
+        }
         if selected.len() > 1 {
-            let ids = std::rc::Rc::new(selected.iter().flat_map(|(run, _)| ids[run.range.clone()].iter().cloned()).collect::<HashSet<_>>());
+            let ids = std::rc::Rc::new(selected.iter().flat_map(|run| ids[run.range.clone()].iter().cloned()).collect::<HashSet<_>>());
             let mut actions = div().flex().flex_1().flex_wrap().justify_end().gap(px(5.));
             for (on, label) in [(true, tr!("Enable")), (false, tr!("Disable"))] {
                 let ids = ids.clone();
@@ -287,9 +311,10 @@ impl ModsPanel {
                 OrderList::Advanced,
                 shown
                     .iter()
-                    .map(|(r, _)| {
+                    .zip(&keys)
+                    .map(|((r, _), key)| {
                         let span = ids[r.range.clone()].to_vec();
-                        OrderRow { key: run_key(r, &layers), layers: span.clone(), anchors: span }
+                        OrderRow { key: key.clone(), layers: span.clone(), anchors: span }
                     })
                     .collect(),
                 scroll.clone(),
@@ -305,6 +330,10 @@ impl ModsPanel {
                 let (run, depth) = shown[index];
                 let first = run.range.start;
                 let indent = px(depth as f32 * 16.);
+                let key = &keys[index];
+                let open = self.reorder.open.contains(key);
+                let owner = owners.get(&ids[first]).map(String::as_str);
+                let paused = owner.is_some_and(|id| v.g.list.paused_groups.contains(id));
                 let row = if run.level == Level::Layer {
                     self.advanced_layer(
                         layers[first],
@@ -316,42 +345,52 @@ impl ModsPanel {
                         &labels,
                         &v.g,
                         active.contains(&ids[first]),
-                        paused.contains(&ids[first]),
+                        paused,
                         cx,
                     )
                     .into_any_element()
                 } else {
-                    let key = run_key(run, &layers);
-                    let open = self.reorder.open.contains(&key);
+                    let switch_id = format!("mods-order-toggle-{key}");
+                    let switch = match (run.level, owner) {
+                        (Level::Mod, Some(id)) => self.group_switch(switch_id, id, paused, cx),
+                        _ => self.package_switch(switch_id, layers[first].entry, owner, paused, cx).0,
+                    };
+                    let key = key.clone();
                     let n = run.range.len();
                     let shown = visible[run.range.clone()].iter().filter(|x| **x).count();
                     let label = if run.level == Level::Mod { tr!("Mod") } else { tr!("Package") };
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(5.))
-                        .py(px(3.))
-                        .child(self.reorder_handle(&key, &view, index, run.name.clone().into(), cx).h(px(28.)))
-                        .child(button_sm(format!("open-{key}"), ButtonKind::Ghost, if open { "▾" } else { "▸" }).ml(indent).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                if !this.reorder.open.remove(&key) {
-                                    this.reorder.open.insert(key.clone());
-                                }
-                                this.reorder.clear_selection(OrderList::Advanced);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(div().text_xs().text_color(theme::text_dim()).child(label))
+                    order_header()
+                        .child(self.reorder_handle(&key, &view, index, run.name.clone().into(), cx).h(px(24.)))
+                        .child(
+                            button_sm(format!("open-{key}"), ButtonKind::Ghost, if open { "▾" } else { "▸" })
+                                .flex_none()
+                                .h(px(24.))
+                                .w(number_width(ids.len()))
+                                .px_0()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if !this.reorder.open.remove(&key) {
+                                        this.reorder.open.insert(key.clone());
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .child(div().ml(indent).text_xs().text_color(theme::text_dim()).child(label))
                         .child(div().flex_1().min_w_0().truncate().text_sm().child(run.name.clone()))
                         .child(div().text_xs().text_color(theme::text_muted()).child(if shown == n {
                             format!("{n}")
                         } else {
                             format!("{shown} / {n}")
                         }))
+                        .child(switch)
                         .into_any_element()
                 };
+                let row = div()
+                    .rounded(px(theme::R_ITEM))
+                    .when(depth > 0 || open, |row| row.bg(theme::white_a(0.045)))
+                    .when(inherited[index], |row| row.bg(theme::accent_alpha(0.18)))
+                    .child(row)
+                    .into_any_element();
                 rows = rows.child(self.order_row(&view, index, position, row, cx));
             }
             body = body.child(self.order_drop_area(rows, &view, cx));
@@ -454,24 +493,19 @@ impl ModsPanel {
                 .update(cx, |service, cx| service.set_layers_enabled(&this.key, &HashSet::from([layer_id.clone()]), !requested, cx));
             cx.notify();
         }));
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .px(px(5.))
-            .py(px(1.))
+        let header = order_header()
             .child(self.reorder_handle(&id, view, index, layer.name().to_owned().into(), cx).h(px(24.)))
             .child(
                 div()
                     .flex_none()
-                    .ml(indent)
-                    .min_w(px(20.))
+                    .w(number_width(labels.len()))
+                    .text_center()
                     .text_size(px(11.5))
                     .font_family(theme::font_mono())
                     .text_color(theme::text_dim())
                     .child((position + 1).to_string()),
             )
-            .child(title_with_conflicts(title, badges).flex_1())
+            .child(title_with_conflicts(title, badges).ml(indent).flex_1())
             .child(self.layer_files_button(&id, layer, dirs, cx).h(px(24.)))
             .child(switch);
         let mut row = div().id(id).flex().flex_col().rounded(px(theme::R_ITEM)).child(header);

@@ -178,6 +178,18 @@ impl Reorder {
         self.list(list).selection = Selection::default();
     }
 
+    pub(super) fn retain_visible_layers(&mut self, keys: &[String]) {
+        let selection = &mut self.advanced.selection;
+        if selection.keys.is_empty() && selection.anchor.is_none() {
+            return;
+        }
+        let visible: HashSet<_> = keys.iter().collect();
+        selection.keys.retain(|key| visible.contains(key));
+        if selection.anchor.as_ref().is_some_and(|key| !visible.contains(key)) {
+            selection.anchor = None;
+        }
+    }
+
     pub(super) fn select_layers(&mut self, mut keys: impl Iterator<Item = String>) {
         let anchor = keys.next();
         let keys = anchor.iter().cloned().chain(keys).collect();
@@ -315,7 +327,10 @@ impl ModsPanel {
             .child(canvas(move |area, _, _| bounds.borrow_mut()[index] = Some(area), |_, _, _, _| {}).absolute().inset_0());
         let tile = div()
             .rounded(px(theme::R_ITEM))
-            .when(selected, |tile| tile.bg(theme::accent_wash()))
+            .when(selected, |tile| match view.list {
+                OrderList::Basic => tile.bg(theme::accent_wash()),
+                OrderList::Advanced => tile.bg(theme::accent_alpha(0.18)),
+            })
             .when(moving, |tile| tile.opacity(0.42))
             .child(content);
         let tile = match drag.and_then(|drag| drag.shifts.get(&index).map(|&delta| (drag.revision, delta))) {
@@ -572,6 +587,22 @@ mod tests {
             assert!(history.step(true, |_, _| true));
         }
         assert!(!history.can_step(true));
+    }
+
+    #[test]
+    fn expanding_keeps_group_selection_and_collapsing_drops_hidden_targets() {
+        let mut reorder = super::Reorder::default();
+        let keys = ["mod", "package", "layer"].map(String::from);
+        reorder.select_layers([keys[0].clone()].into_iter());
+        reorder.retain_visible_layers(&keys);
+        assert!(reorder.selected(super::OrderList::Advanced, "mod"));
+        assert_eq!(reorder.advanced.selection.keys.len(), 1);
+
+        reorder.select_layers([keys[1].clone(), keys[0].clone()].into_iter());
+        reorder.retain_visible_layers(&keys[..1]);
+        assert!(reorder.selected(super::OrderList::Advanced, "mod"));
+        assert!(!reorder.selected(super::OrderList::Advanced, "package"));
+        assert!(reorder.advanced.selection.anchor.is_none());
     }
 
     #[test]
