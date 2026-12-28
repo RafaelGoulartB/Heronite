@@ -228,6 +228,20 @@ pub(super) fn game_edits(batch: &mut Vec<(String, Value)>, settings: &Map<String
             continue;
         }
         let reset = print(group, settings) == print(group, base);
+        if reset && group.id == "fps" {
+            // Editing a limit disables the legacy limiters. Only drop the
+            // modern keys if the same cap still applies after reloading.
+            let mut restored = settings.clone();
+            for &key in group.keys {
+                restored.remove(key);
+                if let Some(value) = base.get(key) {
+                    restored.insert(key.into(), value.clone());
+                }
+            }
+            if fps_limit::FpsLimit::from_map(&restored) != fps_limit::FpsLimit::from_map(base) {
+                continue;
+            }
+        }
         if reset && !(group.id == "sync" && heronite_data::game_config::ntsync_by_variable(settings)) {
             batch.retain(|(key, _)| !group.keys.contains(&key.as_str()));
             batch.extend(group.keys.iter().map(|&key| (key.into(), Value::Null)));
@@ -541,6 +555,15 @@ mod tests {
         let mut batch = vec![("heroniteLsfg".into(), json!(true))];
         game_edits(&mut batch, &map(json!({"heroniteLsfg":true})), &Map::new());
         assert_eq!(batch.into_iter().collect::<Map<_, _>>(), map(json!({"heroniteLsfg":true,"heroniteMako":false})));
+    }
+
+    #[test]
+    fn matching_a_legacy_limit_keeps_the_cap_if_the_old_limiter_is_disabled() {
+        let base = map(json!({"enableDXVKFpsLimit":true, "DXVKFpsCap":"40"}));
+        let current = map(json!({"enableDXVKFpsLimit":false, "heroniteFpsLimit":"40", "heroniteFpsLimitMethod":"dxvk"}));
+        let mut batch = vec![("heroniteFpsLimit".into(), json!("40"))];
+        game_edits(&mut batch, &current, &base);
+        assert_eq!(batch[0].1, "40");
     }
 
     #[test]

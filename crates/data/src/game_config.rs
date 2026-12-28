@@ -392,6 +392,17 @@ pub fn set_game_settings(paths: &DataPaths, app_name: &str, home: &str, changes:
             obj.insert("version".into(), Value::String("v0".into()));
         }
         let Some(Value::Object(section)) = obj.get_mut(app_name) else { unreachable!() };
+        // Lutris scripts can specify only Esync or Fsync. Complete the choice
+        // before writing so a new file isn't read as a pre-NTSync config.
+        if changes.iter().any(|(k, v)| matches!(k.as_str(), "enableEsync" | "enableFsync") && v.is_boolean())
+            && !changes.iter().any(|(k, _)| k == "enableNtsync")
+        {
+            let nt = implied_ntsync(section).map(Value::Bool).unwrap_or_else(|| global["enableNtsync"].clone());
+            section.entry("enableNtsync").or_insert(nt);
+            for key in ["enableEsync", "enableFsync"] {
+                section.entry(key).or_insert_with(|| global[key].clone());
+            }
+        }
         for (k, v) in changes {
             if (inherits(k) && v.is_null()) || (k == "wineVersion" && global.get(k) == Some(v)) {
                 section.remove(k);
@@ -547,6 +558,18 @@ mod tests {
     }
 
     const GLOBAL: &str = "{\n  \"defaultSettings\": {\n    \"useGameMode\": true,\n    \"winePrefix\": \"~/pfx\",\n    \"wineVersion\": {\n      \"bin\": \"/w/wine\",\n      \"name\": \"W\",\n      \"type\": \"wine\"\n    },\n    \"zzCustom\": [\n      1,\n      2\n    ]\n  },\n  \"version\": \"v0\"\n}";
+
+    #[test]
+    fn installer_fsync_choice_does_not_change_ntsync() {
+        for fsync in [true, false] {
+            let (_d, paths) = setup();
+            set_global_setting(&paths, "/home/u", "enableNtsync", json!(!fsync)).unwrap();
+            set_game_setting(&paths, "g", "/home/u", "enableFsync", json!(fsync)).unwrap();
+            let game = load_game(&paths, "g", "/home/u");
+            assert_eq!(game["enableFsync"], fsync);
+            assert_eq!(game["enableNtsync"], !fsync);
+        }
+    }
 
     #[test]
     fn legacy_game_sync_takes_precedence_over_global_ntsync() {
