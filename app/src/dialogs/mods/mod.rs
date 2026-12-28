@@ -115,6 +115,7 @@ impl View {
 pub(super) enum Confirm {
     Remove(String),
     RemoveGroup(String),
+    RemoveMany(Vec<String>),
     ClearOverwrite,
     ForgetGame,
 }
@@ -130,7 +131,7 @@ pub(super) struct RowMenu {
     pub at: Point<Pixels>,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ConflictRow {
     Mod(String),
     Layer(heronite_mods::order::LayerId),
@@ -147,6 +148,7 @@ pub struct ModsPanel {
     rename: Option<Rename>,
     confirm: Option<Confirm>,
     expanded: HashSet<ConflictRow>,
+    conflict_file: Option<(ConflictRow, String)>,
     configuring: Option<String>,
     fluffy_submenus: HashSet<(String, usize)>,
     fluffy_focus: Option<(String, String)>,
@@ -208,6 +210,7 @@ impl ModsPanel {
             rename: None,
             confirm: None,
             expanded: HashSet::new(),
+            conflict_file: None,
             configuring: None,
             fluffy_submenus: HashSet::new(),
             fluffy_focus: None,
@@ -253,7 +256,8 @@ impl ModsPanel {
             || self.menu.take().is_some()
             || self.rename.take().is_some()
             || self.confirm.take().is_some()
-            || self.naming_overwrite.take().is_some();
+            || self.naming_overwrite.take().is_some()
+            || self.configuring.take().is_some();
         if used {
             cx.notify();
         }

@@ -3,6 +3,7 @@
 
 pub mod apply;
 mod bethesda_ini;
+pub mod catalog;
 pub mod conflicts;
 #[cfg(not(windows))]
 pub mod deploy;
@@ -16,6 +17,7 @@ pub mod games;
 pub mod http;
 pub mod install;
 pub mod journal_deploy;
+pub mod layers;
 pub mod layout;
 pub mod links;
 pub mod loaders;
@@ -26,6 +28,7 @@ pub mod order;
 pub mod overwrite;
 pub mod paths;
 pub mod plugins;
+pub use install::providers;
 pub mod store;
 pub mod support;
 pub mod thunderstore;

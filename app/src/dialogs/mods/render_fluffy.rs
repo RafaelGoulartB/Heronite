@@ -26,7 +26,7 @@ const INLINE_PREVIEW_MIN_WIDTH: f32 = 466.;
 const PREVIEW_GAP: f32 = 10.;
 
 fn active_options(v: &View) -> HashSet<(&str, usize)> {
-    fluffy::enabled_layers(&v.g.list)
+    heronite_mods::layers::enabled_layers(&v.g.list)
         .into_iter()
         .filter_map(|layer| layer.part.map(|(index, _)| (layer.entry.id.as_str(), index)))
         .collect()
@@ -75,7 +75,13 @@ pub(super) fn paused_group_message() -> &'static str {
 }
 
 impl ModsPanel {
-    pub(super) fn layer_files_button(&self, id: &str, layer: fluffy::Layer<'_>, dirs: &GameDirs, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn layer_files_button(
+        &self,
+        id: &str,
+        layer: heronite_mods::layers::Layer<'_>,
+        dirs: &GameDirs,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let path = layer.path(dirs);
         option_button(format!("{id}-files"), Icon::FolderOpen, tr!("Open files")).on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
@@ -326,7 +332,8 @@ impl ModsPanel {
                 .child(part.name.clone())
                 .tooltip(tooltip_titled(part.name.clone(), details.join("\n"))),
         );
-        let files = (!part.dummy).then(|| self.layer_files_button(&row_id, fluffy::Layer { entry, part: Some((index, part)) }, dirs, cx));
+        let files = (!part.dummy)
+            .then(|| self.layer_files_button(&row_id, heronite_mods::layers::Layer { entry, part: Some((index, part)) }, dirs, cx));
         let homepage = part.homepage.clone().map(|url| {
             option_button(format!("{row_id}-homepage"), Icon::OpenInNew, tr!("Mod homepage")).on_click(cx.listener(
                 move |this, _, _, cx| {

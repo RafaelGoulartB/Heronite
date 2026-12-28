@@ -1,8 +1,8 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
-use heronite_mods::fluffy::{self, InstalledGroup};
-use heronite_mods::order;
+use heronite_mods::catalog::installed_mods;
+use heronite_mods::catalog::InstalledMod as InstalledGroup;
 
 use super::browse::Source;
 use super::render_row::ModRowKind;
@@ -26,39 +26,95 @@ impl ModsPanel {
             let col = if v.jobs.is_empty() { col.child(self.empty_state(v, cx)) } else { col.child(self.overwrite_card(v, window, cx)) };
             return col.when(!v.g.list.loadouts.is_empty(), |col| col.child(self.saved_loadouts(v, cx)));
         }
-        let supported = fluffy::supported(v.g.info.steam_app_id.as_deref(), &v.g.info.title);
-        let rows = order::basic_rows(&v.g.list, supported);
-        let hint = if rows.iter().any(|row| row.split) {
-            tr!("See individual positions in Advanced Load Order.")
-        } else {
-            tr!("A mod lower in the list wins a file when two have it")
-        };
-        col = col.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(caption(tr!("Load order")).m_0())
-                        .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(hint)),
-                )
-                .when(supported, |header| {
-                    header.child(button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Advanced Load Order…")).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.menu = None;
-                            this.advanced_order = true;
-                            cx.notify();
-                        }),
-                    ))
-                }),
+        let mut rows = installed_mods(&v.g.list);
+        rows.sort_by_cached_key(|m| m.name().to_lowercase());
+        if let Some(id) = &self.configuring {
+            if let Some(i) = rows.iter().position(|m| if m.is_standalone(&v.g.list) { &m.members()[0].1.id == id } else { &m.id() == id }) {
+                let row = rows.remove(i);
+                return col
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .child(button_sm("mod-config-back", ButtonKind::Glass, tr!("Back")).on_click(cx.listener(|this, _, _, cx| {
+                                this.configuring = None;
+                                this.menu = None;
+                                this.confirm = None;
+                                cx.notify();
+                            })))
+                            .child(caption(tr!("Configure"))),
+                    )
+                    .child(self.mod_list(v, vec![row], scroll, cx));
+            }
+            self.configuring = None;
+        }
+        let selected: Vec<_> = rows.iter().filter(|m| self.reorder.selected(OrderList::Basic, &m.id())).collect();
+        let mut header = div().flex().flex_wrap().items_center().gap(px(8.)).justify_between().child(
+            button_sm("mods-advanced-order-open", ButtonKind::Glass, tr!("Advanced Load Order…")).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.menu = None;
+                    this.advanced_order = true;
+                    cx.notify();
+                },
+            )),
         );
-        col.child(self.mod_list(v, rows, scroll, cx)).child(self.saved_loadouts(v, cx)).child(self.overwrite_card(v, window, cx))
+        if !selected.is_empty() {
+            let ids: Vec<_> = selected.iter().map(|m| m.id()).collect();
+            let packages: std::collections::BTreeSet<_> = selected.iter().flat_map(|m| m.members()).map(|(_, p)| p.id.clone()).collect();
+            let shared =
+                rows.iter().any(|group| !ids.contains(&group.id()) && group.members().iter().any(|(_, p)| packages.contains(&p.id)));
+            let mut bar = div().flex().flex_wrap().items_center().gap(px(5.)).child(format!("{}", ids.len()));
+            for (on, label) in [(true, tr!("Enable")), (false, tr!("Disable"))] {
+                let ids = ids.clone();
+                bar = bar.child(button_sm(format!("mods-bulk-{on}"), ButtonKind::Glass, label).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.service.update(cx, |s, cx| s.set_mods_enabled(&this.key, &ids, on, cx));
+                    },
+                )));
+            }
+            let packages: Vec<_> = packages.into_iter().collect();
+            let confirm = self.confirm == Some(Confirm::RemoveMany(packages.clone()));
+            if confirm {
+                let mut warning = format!("{} ({})?", tr!("Remove"), packages.len());
+                if shared {
+                    warning.push(' ');
+                    warning.push_str(tr!("This also removes options from other menus that use these downloads."));
+                }
+                bar = bar.child(warning).child(button_sm("mods-bulk-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.confirm = None;
+                        cx.notify()
+                    },
+                )));
+            }
+            bar = bar.child(
+                button_sm("mods-bulk-remove", if confirm { ButtonKind::Danger } else { ButtonKind::Ghost }, tr!("Remove")).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        if confirm {
+                            this.confirm = None;
+                            this.reorder.clear_selection(OrderList::Basic);
+                            this.service.update(cx, |s, cx| s.remove_downloads(&this.key, packages.clone(), cx));
+                        } else {
+                            this.ask(Confirm::RemoveMany(packages.clone()), cx);
+                        }
+                        cx.notify();
+                    }),
+                ),
+            );
+            header = header.child(bar);
+        } else {
+            header = header.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::text_dim())
+                    .child(tr!("Ctrl-click to select several rows. Shift-click to select a range.")),
+            );
+        }
+        col.child(header)
+            .child(self.mod_list(v, rows, scroll, cx))
+            .child(self.saved_loadouts(v, cx))
+            .child(self.overwrite_card(v, window, cx))
     }
 
     fn saved_loadouts(&self, v: &View, cx: &mut Context<Self>) -> Div {
@@ -111,28 +167,26 @@ impl ModsPanel {
         )
     }
 
-    fn mod_list(&mut self, v: &View, rows: Vec<order::BasicRow<'_>>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn mod_list(&mut self, v: &View, rows: Vec<InstalledGroup<'_>>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Div {
         let needed = super::render_row::needed_by(&v.g);
         let mut card = card_box().px(px(6.)).py(px(4.));
         let view = self.order_view(
             OrderList::Basic,
-            rows.iter().map(|row| OrderRow { key: row.group.id(), layers: row.layers.clone(), anchors: row.anchors.clone() }).collect(),
+            rows.iter().map(|group| OrderRow { key: group.id(), layers: group.layer_ids(), anchors: vec![] }).collect(),
             scroll,
         );
-        let mut rows: Vec<_> = rows.into_iter().map(Some).collect();
-        for (position, &index) in view.order.iter().enumerate() {
-            let row = rows[index].take().expect("each reorder row appears once");
-            let item = match &row.group {
-                InstalledGroup::Downloads(files) if row.group.is_standalone(&v.g.list) => {
+        for (i, group) in rows.into_iter().enumerate() {
+            let item = match &group {
+                InstalledGroup::Downloads(files) if group.is_standalone(&v.g.list) => {
                     let (_, m) = files[0];
                     let by = needed.get(&m.id).map(Vec::as_slice).unwrap_or(&[]);
-                    self.mod_row(v, m, by, ModRowKind::Standalone, Some((&view, index, row.split)), None, cx)
+                    self.mod_row(v, m, by, ModRowKind::Standalone, None, cx)
                 }
-                _ => self.group_row(v, row, &view, index, &needed, cx).into_any_element(),
+                _ => self.group_row(v, group, &needed, cx).into_any_element(),
             };
-            card = card.child(self.order_row(&view, index, position, item, cx));
+            card = if self.configuring.is_some() { card.child(item) } else { card.child(self.order_row(&view, i, i, item, cx)) };
         }
-        self.order_drop_area(card, &view, cx)
+        card
     }
 
     fn empty_state(&mut self, v: &View, cx: &mut Context<Self>) -> Div {

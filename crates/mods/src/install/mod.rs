@@ -8,18 +8,17 @@ mod stage;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use heronite_i18n::tr;
-use heronite_installer::engine::CANCELLED;
 
-use crate::fluffy::{self, Payload, SourcePart};
-use crate::fsutil::{entries, extension, remove_any};
-use crate::games::{Kind, Profile};
-use crate::model::{CopyRule, ModEntry, ModList, ModSource};
+use crate::fluffy;
+use crate::fsutil::{entries, remove_any};
+use crate::games::Profile;
+use crate::model::{ModEntry, ModList};
 use crate::paths::{safe_name, GameDirs};
-use crate::{layout, store};
-use place::{components, resolve, Placer, Transfer};
+use crate::store;
+use place::components;
 pub(crate) use scan::scan;
 
 pub use scan::{exe_dirs, is_proxy_dll, proxy_dlls, PROXY_DLLS};
@@ -65,28 +64,14 @@ pub fn looks_misplaced(mod_dir: &Path, game_dir: &Path, profile: &Profile) -> bo
     !top.iter().any(fits)
 }
 
-/// What goes where.
-pub enum Plan {
-    /// [`layout::auto`] decides.
-    Auto,
-    /// The FOMOD wizard's result: sources relative to [`Staged::fomod`],
-    /// destinations relative to the mod root of the game (`Data`).
-    Rules(Vec<CopyRule>),
-    /// Independent, game-relative file trees from a Fluffy package.
-    Fluffy(Vec<SourcePart>),
-}
+pub mod providers;
+pub use providers::Plan;
 
 pub struct InstallCtx<'a> {
     pub dirs: &'a GameDirs,
     /// The game's folder, read for the spelling of its folders; never written.
     pub game_dir: Option<&'a Path>,
     pub profile: &'a Profile,
-}
-
-struct Job {
-    source: String,
-    destination: String,
-    priority: i64,
 }
 
 /// Builds `mods/<id>` from `staged` and adds `entry` to the list (saved).
@@ -108,33 +93,9 @@ pub fn commit(
     fs::create_dir(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
 
     let previous = replace.and_then(|old| list.get(old)).or_else(|| list.get(&id));
-    let plan = match plan {
-        // An old multi-option install does not record which option was used.
-        // Keep its original placement on reinstall.
-        Plan::Fluffy(parts)
-            if previous.is_some_and(|mod_entry| mod_entry.fluffy.is_none())
-                && parts.iter().filter(|part| !part.part.dummy).take(2).count() != 1 =>
-        {
-            Plan::Auto
-        }
-        plan => plan,
-    };
     let seeds = spelling_seeds(ctx, list, &[replace.unwrap_or(""), &id]);
-    let scanned = match plan {
-        Plan::Fluffy(parts) => build_fluffy(ctx, staged, parts, &mut entry, &partial, seeds, cancel),
-        plan => build(ctx, staged, plan, &entry, &partial, seeds, cancel).and_then(|()| {
-            entry.fluffy = None;
-            let exe_dirs = ctx.game_dir.map(scan::exe_dirs).unwrap_or_default();
-            let found = scan(&partial, (ctx.profile.kind == Kind::Bethesda).then_some(ctx.profile.mod_root.as_str()), &exe_dirs);
-            // A Thunderstore modpack is only a manifest: it stays in the list so
-            // its dependencies keep meaning.
-            if found.files == 0 && !matches!(entry.source, ModSource::Thunderstore { .. }) {
-                Err(tr!("The archive has no files to install").to_string())
-            } else {
-                Ok(found)
-            }
-        }),
-    };
+    let job = providers::Build { ctx, staged, into: &partial, seeds, cancel };
+    let scanned = plan.build(job, &mut entry, previous);
     let found = match scanned {
         Ok(f) => f,
         Err(e) => {
@@ -171,95 +132,14 @@ fn spelling_seeds(ctx: &InstallCtx, list: &ModList, except: &[&str]) -> Vec<Path
         .mods
         .iter()
         .filter(|m| !except.contains(&m.id.as_str()))
-        .flat_map(fluffy::layers)
+        .flat_map(crate::layers::layers)
         .map(|layer| layer.path(ctx.dirs))
         .filter(|d| d.is_dir());
     ctx.game_dir.map(Path::to_path_buf).into_iter().chain(mods).collect()
 }
 
-fn build_fluffy(
-    ctx: &InstallCtx,
-    staged: &Staged,
-    sources: Vec<SourcePart>,
-    entry: &mut ModEntry,
-    into: &Path,
-    mut seeds: Vec<PathBuf>,
-    cancel: &AtomicBool,
-) -> Result<scan::Scan, String> {
-    let exe_dirs = ctx.game_dir.map(scan::exe_dirs).unwrap_or_default();
-    let mut parts = Vec::new();
-    let mut total = scan::Scan::default();
-    for (index, SourcePart { mut part, payload, preview }) in sources.into_iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(CANCELLED.to_string());
-        }
-        let dir = fluffy::part_dir(into, index);
-        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        if let Some(preview) = preview {
-            if let Err(error) = copy_preview(&preview, &dir, &mut part) {
-                log::warn!("mods: couldn't import the preview of {}: {error}", part.name);
-            }
-        }
-        if !part.dummy {
-            let files = dir.join("files");
-            fs::create_dir(&files).map_err(|e| format!("{}: {e}", files.display()))?;
-            match payload {
-                Payload::Automatic => build(ctx, staged, Plan::Auto, entry, &files, seeds.clone(), cancel)?,
-                Payload::Relative { root, entries } => {
-                    let mut placer = Placer::new(&files, seeds.clone(), Transfer::Copy, cancel);
-                    for name in entries {
-                        let Some((source, is_dir)) = resolve(&root, &name)? else { continue };
-                        placer.place(&source, is_dir, &components(&name)?)?;
-                    }
-                }
-            }
-            let found = scan(&files, None, &exe_dirs);
-            if found.files == 0 {
-                return Err(tr!("The Fluffy mod {name} has no files to install", name = part.name.clone()));
-            }
-            part.dll_overrides = found.dll_overrides;
-            total.files += found.files;
-            total.size += found.size;
-            seeds.push(files);
-        }
-        parts.push(part);
-    }
-    if let [part] = parts.as_slice() {
-        if matches!(entry.source, ModSource::File) && entry.id.is_empty() && entry.fluffy.is_none() {
-            entry.name.clone_from(&part.name);
-        }
-        entry.author = entry.author.take().or_else(|| part.author.clone());
-        entry.summary = entry.summary.take().or_else(|| part.description.clone());
-        entry.version = entry.version.take().or_else(|| part.version.clone());
-    }
-    entry.fluffy = Some(parts);
-    Ok(total)
-}
-
-fn copy_preview(source: &Path, dir: &Path, part: &mut fluffy::Part) -> image::ImageResult<()> {
-    if source.metadata()?.len() > 16 * 1024 * 1024 {
-        return Ok(());
-    }
-    let mut ext = extension(source.to_str().unwrap_or_default());
-    if ext == "tga" {
-        let mut reader = image::ImageReader::open(source)?;
-        reader.set_format(image::ImageFormat::Tga);
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(8192);
-        limits.max_image_height = Some(8192);
-        limits.max_alloc = Some(48 * 1024 * 1024);
-        reader.limits(limits);
-        reader.decode()?.save(dir.join("preview.png"))?;
-        ext = "png".into();
-    } else {
-        fs::copy(source, dir.join(format!("preview.{ext}")))?;
-    }
-    part.screenshot = Some(ext);
-    Ok(())
-}
-
 pub fn entry_looks_misplaced(entry: &ModEntry, dirs: &GameDirs, game_dir: &Path, profile: &Profile) -> bool {
-    if entry.fluffy.is_some() {
+    if entry.components.is_some() {
         // The package specifies explicit game-relative paths, including
         // directories the game may only create once the mod is loaded.
         return false;
@@ -269,63 +149,6 @@ pub fn entry_looks_misplaced(entry: &ModEntry, dirs: &GameDirs, game_dir: &Path,
         profile.mod_root.clone_from(folder);
     }
     looks_misplaced(&dirs.mod_dir(&entry.id), game_dir, &profile)
-}
-
-fn build(
-    ctx: &InstallCtx,
-    staged: &Staged,
-    plan: Plan,
-    entry: &ModEntry,
-    into: &Path,
-    seeds: Vec<PathBuf>,
-    cancel: &AtomicBool,
-) -> Result<(), String> {
-    let (src_root, rules, mode) = match plan {
-        Plan::Auto => {
-            let rules = match entry.install_folder.as_deref() {
-                Some(folder) => layout::custom(&staged.root, ctx.profile, ctx.game_dir, folder),
-                None => layout::auto(&staged.root, ctx.profile, ctx.game_dir, &entry.source),
-            };
-            (staged.root.as_path(), rules, if staged.owned { Transfer::Move } else { Transfer::Copy })
-        }
-        Plan::Rules(rules) => {
-            let root = staged.fomod.as_deref().unwrap_or(&staged.root);
-            let rules =
-                rules.into_iter().map(|r| CopyRule { destination: join_root(&ctx.profile.mod_root, &r.destination), ..r }).collect();
-            (root, rules, if staged.owned { Transfer::Link } else { Transfer::Copy })
-        }
-        Plan::Fluffy(_) => unreachable!("Fluffy parts are built separately"),
-    };
-    let mut jobs: Vec<Job> =
-        rules.into_iter().map(|r| Job { source: r.source, destination: r.destination, priority: r.priority }).collect();
-    jobs.sort_by_key(|j| j.priority);
-
-    let mut placer = Placer::new(into, seeds, mode, cancel);
-    for job in &jobs {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(CANCELLED.to_string());
-        }
-        let Some((src, is_dir)) = resolve(src_root, &job.source)? else {
-            log::info!("mods: skipping {}: not in the archive", job.source);
-            continue;
-        };
-        let mut dest = components(&job.destination)?;
-        let names_the_file = job.destination.is_empty() || job.destination.ends_with(['/', '\\']);
-        if !is_dir && names_the_file {
-            dest.push(src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-        }
-        placer.place(&src, is_dir, &dest)?;
-    }
-    Ok(())
-}
-
-fn join_root(mod_root: &str, destination: &str) -> String {
-    let dest = destination.trim_start_matches(['/', '\\']);
-    match (mod_root.is_empty(), dest.is_empty()) {
-        (true, _) => dest.to_string(),
-        (false, true) => format!("{mod_root}/"),
-        (false, false) => format!("{mod_root}/{dest}"),
-    }
 }
 
 fn put_in_place(dirs: &GameDirs, list: &mut ModList, partial: &Path, entry: ModEntry, replace: Option<&str>) -> Result<(), String> {
@@ -368,7 +191,7 @@ fn put_in_place(dirs: &GameDirs, list: &mut ModList, partial: &Path, entry: ModE
 mod tests {
     use super::*;
     use crate::games::find;
-    use crate::model::GameLinks;
+    use crate::model::{CopyRule, GameLinks};
     use crate::paths::ModsRoot;
     use std::path::PathBuf;
 
@@ -420,6 +243,39 @@ mod tests {
     static NO: AtomicBool = AtomicBool::new(false);
 
     #[test]
+    fn zip_inheritance_rebuilds_only_automatic_paths_and_preserves_the_layer_slot() {
+        let mut e = env("2246340");
+        put(e.src.join("cape.pak"), "cape");
+        put(e.src.join("data.bin"), "other");
+        let staged = e.folder();
+        let mut list = ModList::new("g", "Wilds");
+        let mut package = entry("simple");
+        package.archive = Some("simple.zip".into());
+        let detect =
+            |package: &ModEntry| providers::inspect(providers::Import { staged: &staged, package, steam_id: Some("2246340"), title: "" });
+        let install = |e: &Env, list: &mut ModList, package: ModEntry, replace: Option<&str>| {
+            commit(&e.ctx(), list, &staged, detect(&package).unwrap(), package, replace, &NO).unwrap()
+        };
+        let id = install(&e, &mut list, package, None);
+        let order = list.layer_order.clone();
+        e.profile.mod_root = "my/mods".into();
+        let mut updated = list.get(&id).unwrap().clone();
+        assert!(providers::Zip::configurable(&updated));
+        install(&e, &mut list, updated.clone(), Some(&id));
+        assert_eq!(e.files(&id), ["cape.pak", "my/mods/data.bin"]);
+        updated.install_folder = Some("custom".into());
+        install(&e, &mut list, updated.clone(), Some(&id));
+        assert_eq!(e.files(&id), ["custom/cape.pak", "custom/data.bin"]);
+        assert_eq!(list.layer_order, order);
+        put(e.src.join("modinfo.ini"), "Name=Cape");
+        assert!(detect(&updated).is_err());
+        updated.install_folder = None;
+        install(&e, &mut list, updated, Some(&id));
+        assert!(!providers::Zip::configurable(list.get(&id).unwrap()));
+        assert_eq!(crate::layers::enabled_layers(&list).len(), 1);
+    }
+
+    #[test]
     fn install_folders_are_relative_to_the_game() {
         assert_eq!(normalize_install_folder("reframework\\autorun/").unwrap(), "reframework/autorun");
         assert_eq!(normalize_install_folder(".").unwrap(), ".");
@@ -449,7 +305,7 @@ mod tests {
         assert_eq!((rows[1].part.name.as_str(), rows[1].depth), ("Blue", 1));
         assert!(fluffy::select_part(&mut list, &id, "Pack/Base", true));
         assert!(fluffy::select_part(&mut list, &id, "Pack/Color", true));
-        let layers: Vec<_> = fluffy::enabled_layers(&list).iter().map(|layer| layer.path(&e.dirs)).collect();
+        let layers: Vec<_> = crate::layers::enabled_layers(&list).iter().map(|layer| layer.path(&e.dirs)).collect();
         let deployed = crate::journal_deploy::deploy(&e.dirs, &e.game, &layers).unwrap();
         assert_eq!(fs::read(e.game.join("nativePC/pl/armor.mod3")).unwrap(), b"base");
         assert_eq!(fs::read(e.game.join("nativePC/pl/armor.tex")).unwrap(), b"blue");
@@ -484,7 +340,7 @@ mod tests {
         let mut list = ModList::new("g", "Rise");
         let plan = || Plan::Fluffy(fluffy::discover(&staged.root, "Costume archive").unwrap());
         let id = commit(&e.ctx(), &mut list, &staged, plan(), entry("Pack"), None, &NO).unwrap();
-        assert_eq!(fluffy::enabled_layers(&list).len(), 0, "options start off");
+        assert_eq!(crate::layers::enabled_layers(&list).len(), 0, "options start off");
         let groups = fluffy::groups(&list);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "Costume options");
@@ -497,10 +353,10 @@ mod tests {
             assert_eq!(image::open(preview).unwrap().width(), 2);
         }
         let package = list.get_mut(&id).unwrap();
-        assert_eq!(package.fluffy.as_ref().unwrap()[0].description.as_deref(), Some("One\nTwo"));
+        assert_eq!(package.components.as_ref().unwrap()[0].description.as_deref(), Some("One\nTwo"));
         assert!(fluffy::select(package, "Pack/Blue", true));
         assert!(fluffy::select(package, "Pack/Red", true));
-        let chosen = fluffy::enabled_layers(&list);
+        let chosen = crate::layers::enabled_layers(&list);
         assert_eq!(chosen.iter().map(|layer| layer.name()).collect::<Vec<_>>(), ["Blue"], "Red requires Core");
         let selected = chosen[0].path(&e.dirs);
         assert_eq!(fs::read_to_string(selected.join("natives/STM/model.tex")).unwrap(), "blue");
@@ -509,7 +365,7 @@ mod tests {
 
         list.mods.push(ModEntry { id: "core".into(), ..entry("Core") });
         fs::create_dir_all(e.dirs.mod_dir("core")).unwrap();
-        assert_eq!(fluffy::enabled_layers(&list).iter().map(|layer| layer.name()).collect::<Vec<_>>(), ["Blue", "Red", "Core"]);
+        assert_eq!(crate::layers::enabled_layers(&list).iter().map(|layer| layer.name()).collect::<Vec<_>>(), ["Blue", "Red", "Core"]);
         list.loadouts.push(crate::loadout::Loadout::capture("Costumes".into(), &list));
         let next = ModEntry { id: "pack-v2".into(), ..entry("Pack") };
         let new_id = commit(&e.ctx(), &mut list, &staged, plan(), next, Some(&id), &NO).unwrap();
@@ -518,10 +374,10 @@ mod tests {
         let package = list.get_mut(&new_id).unwrap();
         assert!(fluffy::select(package, "Pack/Blue", false));
         assert!(fluffy::select(package, "Pack/Blue", true));
-        assert_eq!(fluffy::enabled_layers(&list).iter().map(|layer| layer.name()).collect::<Vec<_>>(), ["Red", "Blue", "Core"]);
+        assert_eq!(crate::layers::enabled_layers(&list).iter().map(|layer| layer.name()).collect::<Vec<_>>(), ["Blue", "Red", "Core"]);
         let saved = list.loadouts[0].clone();
         saved.apply(&mut list);
-        let paths = fluffy::enabled_layers(&list).iter().map(|layer| layer.path(&e.dirs)).collect::<Vec<_>>();
+        let paths = crate::layers::enabled_layers(&list).iter().map(|layer| layer.path(&e.dirs)).collect::<Vec<_>>();
         let layer_files = crate::journal_deploy::deploy(&e.dirs, &e.game, &paths).unwrap();
         assert_eq!(fs::read_to_string(e.game.join("natives/STM/model.tex")).unwrap(), "red");
         layer_files.restore().unwrap();
@@ -560,7 +416,7 @@ mod tests {
         }
         let visible = fluffy::filter_rows(rows, |row| !saved.hidden_fluffy_archives.contains(&row.entry.id));
         assert_eq!(visible.iter().map(|row| row.entry.id.as_str()).collect::<Vec<_>>(), [second.as_str(), second.as_str()]);
-        let layers = fluffy::enabled_layers(&saved);
+        let layers = crate::layers::enabled_layers(&saved);
         assert_eq!(layers.len(), 1);
         assert_eq!(layers[0].name(), "-1- Helm 01");
         assert_eq!(layers[0].entry.id, first);
@@ -577,7 +433,7 @@ mod tests {
         let legacy = commit(&e.ctx(), &mut list, &e.folder(), Plan::Auto, entry("Automatic"), None, &NO).unwrap();
         let parts = fluffy::discover(&e.src, "With preview").unwrap();
         let imported = commit(&e.ctx(), &mut list, &e.folder(), Plan::Fluffy(parts), entry("With preview"), None, &NO).unwrap();
-        let layer = fluffy::layers(list.get(&imported).unwrap()).next().unwrap();
+        let layer = crate::layers::layers(list.get(&imported).unwrap()).next().unwrap();
         let (_, part) = layer.part.expect("the package preview is available in Mods");
         assert!(part.preview(&e.dirs, &imported, 0).unwrap().is_file());
         let file = Path::new("CustomMods/Loose Pack 1.0/custom.bin");
@@ -624,7 +480,7 @@ mod tests {
         assert_eq!(parts.len(), 2);
         let id = commit(&e.ctx(), &mut list, &e.folder(), Plan::Fluffy(parts), entry("Old archive"), Some(&id), &NO).unwrap();
         assert_eq!(e.files(&id), original);
-        assert!(list.get(&id).is_some_and(|entry| entry.enabled && entry.fluffy.is_none()));
+        assert!(list.get(&id).is_some_and(|entry| entry.enabled && entry.components.is_none()));
     }
 
     #[test]

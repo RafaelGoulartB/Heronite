@@ -8,7 +8,7 @@ use heronite_mods::{ModEntry, ModSource};
 
 use super::render_conflicts::mod_conflict_list;
 use super::render_fluffy::paused_group_message;
-use super::reorder::OrderView;
+
 use super::{format, Confirm, ConflictRow, ModsPanel, View};
 use crate::dialogs::art_images::picture;
 use crate::icons::Icon;
@@ -33,14 +33,6 @@ pub(super) enum ModRowKind {
 
 fn metadata_badge(id: String, label: &'static str, hint: &'static str) -> Stateful<Div> {
     div().id(id).flex_none().tooltip(crate::ui::tooltip(hint)).child(tag_pill(label))
-}
-
-fn split_order_badge(id: &str) -> Stateful<Div> {
-    metadata_badge(
-        format!("mods-split-order-{id}"),
-        tr!("Split load order"),
-        tr!("Other layers sit between this collection’s options. See Advanced Load Order for their positions."),
-    )
 }
 
 fn row_title(name: impl Into<SharedString>, version: Option<&str>) -> Div {
@@ -100,11 +92,11 @@ impl ModsPanel {
         div().id(format!("mods-row-{id}")).flex().flex_col().rounded(px(theme::R_ITEM))
     }
 
-    fn configure_button(&self, id: String, configuring: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let label = if configuring { tr!("Hide options") } else { tr!("Configure") };
-        let kind = if configuring { ButtonKind::Glass } else { ButtonKind::Ghost };
-        button_sm(format!("mods-configure-{id}"), kind, label).on_click(cx.listener(move |this, _, _, cx| {
-            this.configuring = (this.configuring.as_deref() != Some(id.as_str())).then(|| id.clone());
+    fn configure_button(&self, id: String, cx: &mut Context<Self>) -> Stateful<Div> {
+        button_sm(format!("mods-configure-{id}"), ButtonKind::Ghost, tr!("Configure")).on_click(cx.listener(move |this, _, _, cx| {
+            this.configuring = Some(id.clone());
+            this.menu = None;
+            this.confirm = None;
             cx.notify();
         }))
     }
@@ -151,7 +143,7 @@ impl ModsPanel {
         m: &ModEntry,
         needed: &[String],
         kind: ModRowKind,
-        basic: Option<(&OrderView, usize, bool)>,
+
         collection: Option<&str>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -161,16 +153,14 @@ impl ModsPanel {
         let expanded = self.expanded.contains(&conflict_row);
         let download = kind != ModRowKind::Standalone;
         let paused = collection.is_some_and(|group| v.g.list.paused_groups.contains(group));
-        let configurable = !download && m.fluffy.is_some();
+        let zip = heronite_mods::providers::Zip::configurable(m);
+        let configurable = !download && (m.components.is_some() || zip);
         let configuring = configurable && self.configuring.as_deref() == Some(id.as_str());
         let name: SharedString = if download { m.download_name().to_string() } else { m.name.clone() }.into();
-        let has_selected_parts = m.fluffy.as_ref().is_none_or(|parts| parts.iter().any(|part| part.enabled && !part.dummy));
-        let enabled = m.enabled && has_selected_parts;
+        let has_selected_parts = m.components.as_ref().is_none_or(|parts| parts.iter().any(|part| part.enabled && !part.dummy));
+        let enabled = m.enabled && (download || has_selected_parts);
 
         let mut row = self.row_frame(&id);
-        let split = basic.is_some_and(|(_, _, split)| split);
-        let handle = basic.map(|(view, index, _)| self.reorder_handle(&id, view, index, name.clone(), cx));
-
         if !paused && self.confirm == Some(Confirm::Remove(id.clone())) {
             let rid = id.clone();
             let confirm = button_sm(format!("mods-rm-yes-{id}"), ButtonKind::Danger, tr!("Remove"))
@@ -185,17 +175,17 @@ impl ModsPanel {
                 .into_any_element();
         }
 
-        let sw = (kind != ModRowKind::ManagedDownload).then(|| {
+        let sw = {
             let id = id.clone();
-            let needs_choices =
-                m.fluffy.as_ref().is_some_and(|parts| !has_selected_parts && !matches!(parts.as_slice(), [part] if !part.dummy));
+            let needs_choices = !download
+                && m.components.as_ref().is_some_and(|parts| !has_selected_parts && !matches!(parts.as_slice(), [part] if !part.dummy));
             let collection = collection.map(str::to_owned);
             toggle(SharedString::from(format!("mods-sw-{id}")), enabled, paused || needs_choices)
                 .when(paused, |switch| switch.tooltip(crate::ui::tooltip(paused_group_message())))
                 .when(!paused, |switch| {
                     switch.on_click(cx.listener(move |this, _, _, cx| this.set_enabled(&id, collection.as_deref(), !enabled, cx)))
                 })
-        });
+        };
         let thumb = self.thumb(m, if download { FILE_THUMB_SIZE } else { MOD_THUMB_SIZE }, cx);
 
         let title: AnyElement = match &self.rename {
@@ -216,7 +206,7 @@ impl ModsPanel {
         if !download {
             meta = meta.child(metadata_badge(format!("mods-source-{id}"), format::source_label(&m.source), tr!("Download source")));
         }
-        if m.fluffy.is_some() && kind != ModRowKind::ManagedDownload {
+        if m.components.is_some() && kind != ModRowKind::ManagedDownload {
             meta = meta.child(metadata_badge(
                 format!("mods-fluffy-{id}"),
                 tr!("Fluffy"),
@@ -226,11 +216,8 @@ impl ModsPanel {
         if let Some(author) = m.author.clone().filter(|a| !download && !a.is_empty()) {
             meta = meta.child(div().min_w_0().max_w(px(150.)).truncate().child(author));
         }
-        if split {
-            meta = meta.child(split_order_badge(&id));
-        }
         if kind == ModRowKind::Download {
-            if let Some([part]) = m.fluffy.as_deref() {
+            if let Some([part]) = m.components.as_deref() {
                 if let Some(parent) = &part.addon_for {
                     meta = meta.child(div().truncate().child(tr!("Add-on for {name}", name = parent.clone())));
                 }
@@ -304,10 +291,10 @@ impl ModsPanel {
                 .when(paused, |button| button.opacity(0.4).tooltip(crate::ui::tooltip(paused_group_message())))
         });
 
-        let configure = configurable.then(|| self.configure_button(id.clone(), configuring, cx));
+        let configure = (configurable && !configuring).then(|| self.configure_button(id.clone(), cx));
         let visibility = collection
             .or(configuring.then_some(id.as_str()))
-            .filter(|_| m.fluffy.is_some())
+            .filter(|_| m.components.is_some())
             .map(|scope| self.fluffy_archive_visibility_button(v, scope, &id, cx));
         let more = self.more_button(&id, !paused, cx);
 
@@ -318,8 +305,7 @@ impl ModsPanel {
                 .gap(px(if download { 6. } else { 10. }))
                 .px(px(if download { 4. } else { 6. }))
                 .py(px(if download { 2. } else { 8. }))
-                .children(handle)
-                .children(sw)
+                .child(sw)
                 .child(row_details(thumb, title, meta, download).when(!m.enabled || paused, |d| d.opacity(0.55)))
                 .children(update)
                 .children(configure)
@@ -331,10 +317,34 @@ impl ModsPanel {
         }
         if expanded {
             if let Some(c) = conflicts {
-                row = row.child(mod_conflict_list(&v.g, c));
+                row = row.child(mod_conflict_list(&v.g, c)).child(self.file_details(&v.g, &conflict_row, &c.files, cx));
             }
         }
-        if configuring {
+        if configuring && zip {
+            let folder = m.install_folder.clone();
+            let path = match folder.as_deref().unwrap_or(&v.g.info.profile.mod_root) {
+                "" | "." => tr!("Game folder"),
+                path => path,
+            };
+            let entry_id = id.clone();
+            let label = m.name.clone();
+            let source = if folder.is_some() { tr!("Install folder") } else { tr!("Use default") };
+            row = row.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .p(px(10.))
+                    .child(div().min_w_0().flex_1().text_sm().child(format!("{source} · {path}")))
+                    .child(button_sm(format!("mods-zip-edit-{id}"), ButtonKind::Glass, tr!("Install folder")).on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            this.edit_zip_folder(entry_id.clone(), &label, folder.as_deref(), window, cx);
+                        },
+                    ))),
+            );
+        }
+        if configuring && m.components.is_some() {
             row = row.child(self.fluffy_options(v, &id, &[id.as_str()], cx));
         }
         row.into_any_element()
@@ -409,7 +419,7 @@ impl ModsPanel {
     fn thumb(&mut self, m: &ModEntry, size: f32, cx: &mut Context<Self>) -> Div {
         let (radius, initial_size) = if size == FILE_THUMB_SIZE { (6., 11.) } else { (10., 17.) };
         let dirs = self.service.read(cx).root().game(&self.key);
-        let preview = m.fluffy.iter().flatten().enumerate().find_map(|(i, part)| part.preview(&dirs, &m.id, i));
+        let preview = m.components.iter().flatten().enumerate().find_map(|(i, part)| part.preview(&dirs, &m.id, i));
         let mut chain: Vec<_> = preview.into_iter().map(ImageRef::File).collect();
         chain.extend(m.picture.as_ref().filter(|url| url.starts_with("http")).cloned().map(ImageRef::Url));
         let src = if chain.is_empty() {

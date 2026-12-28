@@ -14,7 +14,7 @@ pub(super) fn wanted(list: &ModList) -> Vec<String> {
     if !list.active || cfg!(windows) {
         return Vec::new();
     }
-    let mut dlls: Vec<String> = heronite_mods::fluffy::enabled_layers(list)
+    let mut dlls: Vec<String> = heronite_mods::layers::enabled_layers(list)
         .iter()
         .flat_map(|layer| layer.dll_overrides().iter().map(|d| d.to_lowercase()))
         .collect();

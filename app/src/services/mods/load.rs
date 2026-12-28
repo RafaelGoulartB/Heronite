@@ -235,7 +235,7 @@ fn refresh_proxy_dlls(shared: &super::edit::GameShared, dirs: &heronite_mods::Ga
         .list()
         .mods
         .iter()
-        .filter(|m| m.fluffy.is_none())
+        .filter(|m| m.components.is_none())
         .map(|m| (m.id.clone(), heronite_mods::install::proxy_dlls(&dirs.mod_dir(&m.id), &exe_dirs)))
         .collect();
     let (changed, _) = shared.edit(|list| {

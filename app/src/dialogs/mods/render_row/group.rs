@@ -3,14 +3,13 @@ use std::collections::HashMap;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
-use heronite_mods::fluffy::{self, InstalledGroup};
-use heronite_mods::order::BasicRow;
+use heronite_mods::catalog::InstalledMod as InstalledGroup;
 
 use super::super::render_conflicts::{mod_conflict_list, title_with_conflicts};
 use super::super::render_fluffy::paused_group_message;
-use super::super::reorder::OrderView;
+
 use super::super::{format, Confirm, ConflictRow, ModsPanel, View};
-use super::{metadata_badge, row_details, row_meta, row_title, split_order_badge, ModRowKind, FILE_THUMB_SIZE, MOD_THUMB_SIZE};
+use super::{metadata_badge, row_details, row_meta, row_title, ModRowKind, FILE_THUMB_SIZE, MOD_THUMB_SIZE};
 use crate::theme;
 use crate::ui::controls::{button_sm, caption, toggle, ButtonKind};
 
@@ -18,18 +17,15 @@ impl ModsPanel {
     pub(in crate::dialogs::mods) fn group_row(
         &mut self,
         v: &View,
-        basic: BasicRow<'_>,
-        view: &OrderView,
-        index: usize,
+        group: InstalledGroup<'_>,
         needed: &HashMap<String, Vec<String>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let BasicRow { group, split, .. } = basic;
         let id = group.id();
         let title = group.name();
         let members = group.members();
         let downloads = members.len();
-        let has_fluffy = members.iter().any(|(_, entry)| entry.fluffy.is_some());
+        let has_fluffy = members.iter().any(|(_, entry)| entry.components.is_some());
         let source = format::source_label(&members[0].1.source);
         let mixed_sources = members.iter().any(|(_, entry)| format::source_label(&entry.source) != source);
         let author = members[0]
@@ -44,7 +40,7 @@ impl ModsPanel {
         let mut row = self.row_frame(&id);
         if self.confirm == Some(Confirm::RemoveGroup(id.clone())) {
             let ids: Vec<_> = members.iter().map(|(_, entry)| entry.id.clone()).collect();
-            let shared = fluffy::installed_groups(&v.g.list, true)
+            let shared = heronite_mods::catalog::installed_mods(&v.g.list)
                 .into_iter()
                 .any(|group| group.id() != id && group.members().iter().any(|(_, entry)| ids.contains(&entry.id)));
             let mut message =
@@ -74,11 +70,7 @@ impl ModsPanel {
             ))
         };
         let configuring = self.configuring.as_deref() == Some(id.as_str());
-        let conflicts =
-            v.g.conflicts
-                .as_ref()
-                .and_then(|c| c.per_group.get(&id))
-                .filter(|c| !paused && (!c.overrides.is_empty() || !c.overridden_by.is_empty()));
+        let conflicts = v.g.conflicts.as_ref().and_then(|c| c.per_group.get(&id)).filter(|c| !paused && c.has_conflicts());
         let conflict_row = ConflictRow::Mod(id.clone());
         let expanded = self.expanded.contains(&conflict_row);
         let thumb = self.thumb(first, MOD_THUMB_SIZE, cx);
@@ -97,9 +89,6 @@ impl ModsPanel {
         if downloads > 1 {
             meta = meta.child(div().flex_none().child(trn!(downloads, "{n} download", "{n} downloads")));
         }
-        if split {
-            meta = meta.child(split_order_badge(&id));
-        }
         if let Some(author) = author {
             meta = meta.child(div().min_w_0().max_w(px(150.)).truncate().child(author.to_string()));
         }
@@ -112,15 +101,14 @@ impl ModsPanel {
                 .gap(px(10.))
                 .px(px(6.))
                 .py(px(8.))
-                .child(self.reorder_handle(&id, view, index, title.to_string().into(), cx))
                 .child(switch)
                 .child(row_details(thumb, heading, meta, false))
-                .child(self.configure_button(id.clone(), configuring, cx))
+                .when(!configuring, |row| row.child(self.configure_button(id.clone(), cx)))
                 .child(self.more_button(&id, true, cx)),
         );
         if expanded {
             if let Some(c) = conflicts {
-                row = row.child(mod_conflict_list(&v.g, c));
+                row = row.child(mod_conflict_list(&v.g, c)).child(self.file_details(&v.g, &conflict_row, &c.files, cx));
             }
         }
         if configuring {
@@ -135,12 +123,17 @@ impl ModsPanel {
                 .mx(px(6.))
                 .ml(px(20.))
                 .mb(px(6.))
-                .child(caption(tr!("Files")).m_0().ml(px(4.)).mb(px(2.)));
+                .child(caption(tr!("Packages")).m_0().ml(px(4.)).mb(px(2.)));
             for &(_, entry) in &members {
                 if !files.iter().any(|(_, file)| file.id == entry.id) {
                     // Shared archives have file actions in one collection.
                     // Keep the visibility button within reach in each.
                     let thumb = self.thumb(entry, FILE_THUMB_SIZE, cx);
+                    let package = entry.id.clone();
+                    let group_id = id.clone();
+                    let enabled = entry.enabled;
+                    let switch = toggle(format!("mods-shared-switch-{package}"), enabled, paused)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_enabled(&package, Some(&group_id), !enabled, cx)));
                     downloads = downloads.child(
                         div()
                             .id(format!("mods-shared-file-{}", entry.id))
@@ -149,6 +142,7 @@ impl ModsPanel {
                             .gap(px(6.))
                             .px(px(4.))
                             .py(px(2.))
+                            .child(switch)
                             .child(row_details(
                                 thumb,
                                 row_title(entry.download_name().to_owned(), entry.version.as_deref()),
@@ -161,14 +155,14 @@ impl ModsPanel {
                     continue;
                 }
                 let by = needed.get(&entry.id).map(Vec::as_slice).unwrap_or(&[]);
-                let fluffy = entry.fluffy.is_some();
+                let fluffy = entry.components.is_some();
                 let kind = if fluffy { ModRowKind::ManagedDownload } else { kind };
-                downloads = downloads.child(self.mod_row(v, entry, by, kind, None, Some(&id), cx));
+                downloads = downloads.child(self.mod_row(v, entry, by, kind, Some(&id), cx));
             }
             row = row.child(downloads);
             if let Some(options) = options {
                 row = row.child(self.fluffy_group_options(v, options, cx));
-            } else if files.iter().any(|(_, entry)| entry.fluffy.is_some()) {
+            } else if files.iter().any(|(_, entry)| entry.components.is_some()) {
                 let ids = files.iter().map(|(_, entry)| entry.id.as_str()).collect::<Vec<_>>();
                 row = row.child(self.fluffy_options(v, &id, &ids, cx));
             }

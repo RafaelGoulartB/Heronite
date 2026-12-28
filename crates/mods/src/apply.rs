@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use heronite_i18n::{tr, trn};
 
 use crate::bethesda_ini::{self, IniGuard};
-use crate::fluffy::{game_build, paks};
+use crate::fluffy::game_build;
 use crate::games::{KnownGame, Profile};
 use crate::model::Progress;
 use crate::paths::{GameDirs, ModsRoot};
@@ -81,7 +81,7 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     }
     let failed = |e: String| tr!("Mods could not be applied: {error}", error = e);
 
-    let enabled = crate::fluffy::enabled_layers(&list);
+    let enabled = crate::layers::enabled_layers(&list);
     let mut layers: Vec<PathBuf> = Vec::new();
     let mut missing: Vec<&str> = Vec::new();
     for layer in &enabled {
@@ -125,7 +125,7 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     // plugins, and once the mods are over the folder theirs would count.
     let mut summary = String::new();
     let profile = Profile::of(&list.links, req.known);
-    let paks = paks::Setup { loose: req.loose, layout: profile.paks, enabled: &enabled, force_directory: list.force_pak_mods };
+    let planner = crate::providers::planner(req.known, req.loose, &enabled, list.force_pak_mods);
     let spec = profile.plugins;
     let mut guard = None;
     if let (Some(spec), Some(home)) = (spec, req.home) {
@@ -157,12 +157,12 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     }
     #[cfg(not(windows))]
     let (deployment, how) = {
-        let mount = crate::deploy::mount_with_paks(&overlay, &dirs, req.game_dir, &layers, &paks).map_err(failed)?;
+        let mount = crate::deploy::mount_planned(&overlay, &dirs, req.game_dir, &layers, &planner).map_err(failed)?;
         let how = format!("mounted over {} with fuse-overlayfs", mount.game_dir().display());
         (Deployment::Mount(mount), how)
     };
     #[cfg(windows)]
-    let (deployment, how) = deploy_files(&dirs, req.game_dir, &layers, &paks).map_err(failed)?;
+    let (deployment, how) = deploy_files(&dirs, req.game_dir, &layers, &planner).map_err(failed)?;
     if let Some(build) = build {
         game_build::record(&dirs, &build);
     }
@@ -184,8 +184,13 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn deploy_files(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf], paks: &paks::Setup) -> Result<(Deployment, String), String> {
-    let deployed = crate::journal_deploy::deploy_with_paks(dirs, game_dir, layers, paks)?;
+fn deploy_files(
+    dirs: &GameDirs,
+    game_dir: &Path,
+    layers: &[PathBuf],
+    planner: &dyn crate::deployment::Planner,
+) -> Result<(Deployment, String), String> {
+    let deployed = crate::journal_deploy::deploy_planned(dirs, game_dir, layers, planner)?;
     let s = deployed.summary();
     let how = format!(
         "{} files put into {} ({} linked, {} copied, {} game files set aside until the game ends)",
@@ -337,7 +342,7 @@ mod tests {
             id: "colors".into(),
             name: "Colors".into(),
             enabled: true,
-            fluffy: Some(vec![
+            components: Some(vec![
                 Part { key: "blue".into(), name: "Blue".into(), bundle: Some("Colors".into()), enabled: true, ..Default::default() },
                 Part { key: "red".into(), name: "Red".into(), bundle: Some("Colors".into()), ..Default::default() },
                 Part {
@@ -371,12 +376,12 @@ mod tests {
             assert!(!game.join("disabled.txt").exists());
             assert!(!game.join("unselected.txt").exists());
         };
-        let group = fluffy::installed_groups(&list, true).into_iter().find(|group| group.name() == "Colors").unwrap();
+        let group = crate::catalog::installed_mods(&list).into_iter().find(|group| group.name() == "Colors").unwrap();
         let mut paused = list.clone();
         paused.paused_groups.insert(group.id());
         let mut interleaved = list.clone();
-        let blue = fluffy::layers(list.get("colors").unwrap()).next().unwrap().id();
-        let loose = fluffy::layers(list.get("old-loose").unwrap()).next().unwrap().id();
+        let blue = crate::layers::layers(list.get("colors").unwrap()).next().unwrap().id();
+        let loose = crate::layers::layers(list.get("old-loose").unwrap()).next().unwrap().id();
         assert!(order::move_layers(&mut interleaved, std::slice::from_ref(&loose), std::slice::from_ref(&blue), true));
         let conflicts = crate::conflicts::compute(&dirs, &interleaved);
         let colors = &conflicts.per_group[&group.id()];
@@ -384,7 +389,7 @@ mod tests {
         assert_eq!(colors.overridden_by, [("old-loose".into(), 1)]);
         assert_eq!(conflicts.per_mod["old-loose"].overrides, [("colors".into(), 1)]);
         assert_eq!(conflicts.per_mod["old-loose"].overridden_by, [("colors".into(), 1)]);
-        let patch = fluffy::layers(list.get("colors").unwrap()).last().unwrap().id();
+        let patch = crate::layers::layers(list.get("colors").unwrap()).last().unwrap().id();
         let layer = &conflicts.per_layer[&loose];
         assert_eq!(layer.overrides, [(blue, 1)]);
         assert_eq!(layer.overridden_by, [(patch, 1)]);
@@ -395,7 +400,7 @@ mod tests {
             (&interleaved, "legacy loose file", "Fluffy patch"),
         ];
         for (list, winner, details) in states {
-            let paths: Vec<_> = fluffy::enabled_layers(list).into_iter().map(|layer| layer.path(&dirs)).collect();
+            let paths: Vec<_> = crate::layers::enabled_layers(list).into_iter().map(|layer| layer.path(&dirs)).collect();
             let deployed = crate::journal_deploy::deploy(&dirs, &game, &paths).unwrap();
             assert_deployed(winner);
             assert_eq!(read("natives/STM/details.bin"), details);

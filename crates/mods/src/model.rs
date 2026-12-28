@@ -22,8 +22,8 @@ pub struct ModList {
     /// Use pak_mods on compatible games even when REFramework isn't detected.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub force_pak_mods: bool,
-    /// Installed downloads, in their default load order.
-    pub mods: Vec<ModEntry>,
+    /// Packages in installation order. The serialized field predates explicit layers.
+    pub mods: Vec<Package>,
     /// Explicit layer order, including disabled options. Empty uses the
     /// original download order and each archive's saved option priorities.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -58,11 +58,11 @@ impl ModList {
     /// The enabled mods in load order (lowest priority first).
     pub fn enabled(&self) -> impl Iterator<Item = &ModEntry> {
         let mut seen = HashSet::new();
-        crate::fluffy::enabled_layers(self).into_iter().map(|layer| layer.entry).filter(move |entry| seen.insert(&entry.id))
+        crate::layers::enabled_layers(self).into_iter().map(|layer| layer.entry).filter(move |entry| seen.insert(&entry.id))
     }
 
     pub fn applies(&self) -> bool {
-        self.active && !crate::fluffy::enabled_layers(self).is_empty()
+        self.active && !crate::layers::enabled_layers(self).is_empty()
     }
 
     /// Display related downloads together without moving their overlay layers.
@@ -91,29 +91,28 @@ impl ModList {
     /// Installs a replacement in the old position and preserves current
     /// switches, including choices edited while the new files were staged.
     pub fn put_installed(&mut self, mut entry: ModEntry, replace: Option<&str>) {
+        crate::order::reconcile(self);
         let index =
             replace.and_then(|id| self.mods.iter().position(|m| m.id == id)).or_else(|| self.mods.iter().position(|m| m.id == entry.id));
         let Some(index) = index else {
-            if !self.layer_order.is_empty() {
-                self.layer_order.extend(crate::fluffy::layers(&entry).map(|layer| layer.id()));
-            }
             self.mods.push(entry);
+            crate::order::reconcile(self);
             return;
         };
         crate::fluffy::migrate_pauses(self, index, &entry);
         let old = &self.mods[index];
-        if (old.id != entry.id || entry.fluffy.is_none()) && self.hidden_fluffy_archives.remove(&old.id) && entry.fluffy.is_some() {
+        if (old.id != entry.id || entry.components.is_none()) && self.hidden_fluffy_archives.remove(&old.id) && entry.components.is_some() {
             self.hidden_fluffy_archives.insert(entry.id.clone());
         }
         entry.enabled = old.enabled;
-        for part in entry.fluffy.iter_mut().flatten() {
-            if let Some(previous) = old.fluffy.iter().flatten().find(|p| p.key == part.key) {
+        for part in entry.components.iter_mut().flatten() {
+            if let Some(previous) = old.components.iter().flatten().find(|p| p.key == part.key) {
                 part.enabled = !part.dummy && previous.enabled;
                 part.priority = previous.priority;
             }
         }
-        let legacy_part = if old.fluffy.is_none() {
-            let mut selectable = entry.fluffy.iter_mut().flatten().filter(|part| !part.dummy);
+        let legacy_part = if old.components.is_none() {
+            let mut selectable = entry.components.iter_mut().flatten().filter(|part| !part.dummy);
             match (selectable.next(), selectable.next()) {
                 (Some(part), None) => {
                     part.enabled = old.enabled;
@@ -124,7 +123,7 @@ impl ModList {
         } else {
             None
         };
-        let became_plain = old.fluffy.is_some() && entry.fluffy.is_none();
+        let became_plain = old.components.is_some() && entry.components.is_none();
         if old.id != entry.id || legacy_part.is_some() || became_plain {
             for layer in self.layer_order.iter_mut().filter(|layer| layer.mod_id == old.id) {
                 layer.mod_id.clone_from(&entry.id);
@@ -154,9 +153,7 @@ impl ModList {
             }
         }
         self.mods[index] = entry;
-        if !self.layer_order.is_empty() {
-            self.layer_order = crate::order::installed_ids(self);
-        }
+        crate::order::reconcile(self);
     }
 
     pub fn remove_entries(&mut self, ids: &[String]) {
@@ -184,7 +181,7 @@ pub struct GameLinks {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct ModEntry {
+pub struct Package {
     /// Folder name under `mods/`: `nexus-<modId>-<fileId>`,
     /// `ts-<namespace>-<name>`, `file-<slug>`; unique in the list.
     pub id: String,
@@ -204,6 +201,9 @@ pub struct ModEntry {
     /// Game-relative destination for this mod's generic payload.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_folder: Option<String>,
+    /// Absent on legacy installs. Infer authored layouts conservatively.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<crate::providers::Provider>,
     /// Display name of this particular download on the mod page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_title: Option<String>,
@@ -218,16 +218,37 @@ pub struct ModEntry {
     /// Proxy DLLs at the game folder's root that need `WINEDLLOVERRIDES`
     /// (`winhttp`, `version`, `dinput8`, …), lower case without `.dll`.
     pub dll_overrides: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fluffy: Option<Vec<crate::fluffy::Part>>,
+    /// A flat package contributes one layer. Multi-component packages
+    /// store one tree per selectable component. Preserve the legacy JSON key.
+    #[serde(rename = "fluffy", skip_serializing_if = "Option::is_none")]
+    pub components: Option<Vec<crate::layers::Component>>,
 }
 
-impl ModEntry {
+/// Compatibility name for callers and existing serialized package records.
+pub type ModEntry = Package;
+
+impl Package {
+    /// The package switch preserves every option. A standalone single-option
+    /// mod has just one switch, so enabling it also selects that option.
+    pub fn set_enabled(&mut self, on: bool, standalone: bool) -> bool {
+        let mut changed = self.enabled != on;
+        self.enabled = on;
+        if standalone && on {
+            if let Some([part]) = self.components.as_deref_mut() {
+                if !part.dummy && !part.enabled {
+                    part.enabled = true;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     pub fn download_name(&self) -> &str {
         if let Some(title) = self.file_title.as_deref().filter(|title| !title.is_empty() && *title != self.name) {
             return title;
         }
-        if let Some([part]) = self.fluffy.as_deref() {
+        if let Some([part]) = self.components.as_deref() {
             return &part.name;
         }
         let Some(archive) = &self.archive else { return &self.name };

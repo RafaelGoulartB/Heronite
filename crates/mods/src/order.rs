@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::fluffy::{self, InstalledGroup, Layer};
+use crate::layers::Layer;
 use crate::ModList;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -33,40 +33,110 @@ pub(super) fn sort(list: &ModList, layers: &mut [Layer<'_>]) {
     }
 }
 
-pub(crate) fn installed_ids(list: &ModList) -> Vec<LayerId> {
-    let mut layers: Vec<_> = list.mods.iter().flat_map(fluffy::layers).collect();
+pub fn installed_ids(list: &ModList) -> Vec<LayerId> {
+    let mut layers: Vec<_> = list.mods.iter().flat_map(crate::layers::layers).collect();
     sort(list, &mut layers);
     layers.into_iter().map(|layer| layer.id()).collect()
 }
 
-pub struct BasicRow<'a> {
-    pub group: InstalledGroup<'a>,
-    pub layers: Vec<LayerId>,
-    pub anchors: Vec<LayerId>,
-    pub split: bool,
+/// Preserve every surviving slot. Insert new components after their
+/// package, or after the last run of the same logical mod. Disabled slots
+/// are real anchors too. A download may contribute to several mods.
+pub(crate) fn reconcile(list: &mut ModList) {
+    let all = installed_ids(list);
+    if list.layer_order.is_empty() {
+        list.layer_order = all;
+        return;
+    }
+    let mut missing: HashSet<_> = all.iter().collect();
+    list.layer_order.retain(|id| missing.remove(id));
+    if missing.is_empty() {
+        return;
+    }
+    let owners: HashMap<_, _> = crate::catalog::installed_mods(list)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(n, group)| group.layer_ids().into_iter().map(move |id| (id, n)))
+        .collect();
+    let mut packages = HashMap::new();
+    let mut mods = HashMap::new();
+    for (i, id) in list.layer_order.iter().enumerate() {
+        packages.insert(id.mod_id.as_str(), i + 1);
+        if let Some(owner) = owners.get(id) {
+            mods.insert(owner, i + 1);
+        }
+    }
+    let mut insertions = vec![Vec::new(); list.layer_order.len() + 1];
+    for id in all.iter().filter(|id| missing.contains(id)) {
+        let after = packages
+            .get(id.mod_id.as_str())
+            .or_else(|| owners.get(id).and_then(|owner| mods.get(owner)))
+            .copied()
+            .unwrap_or(list.layer_order.len());
+        insertions[after].push(id.clone());
+    }
+    list.layer_order = list
+        .layer_order
+        .drain(..)
+        .enumerate()
+        .flat_map(|(i, id)| std::iter::once(id).chain(std::mem::take(&mut insertions[i + 1])))
+        .collect();
 }
 
-/// Place each collection at its first active layer. An inactive row keeps
-/// its first installed slot. Dropping next to a collection uses the same
-/// active span, so hidden slots cannot pull a drop past unrelated active rows.
-pub fn basic_rows(list: &ModList, supported: bool) -> Vec<BasicRow<'_>> {
-    let positions: HashMap<_, _> = installed_ids(list).into_iter().enumerate().map(|(i, id)| (id, i)).collect();
-    let active: HashMap<_, _> = fluffy::enabled_layers(list).into_iter().enumerate().map(|(i, layer)| (layer.id(), i)).collect();
-    let mut rows: Vec<_> = fluffy::installed_groups(list, supported)
-        .into_iter()
-        .map(|group| {
-            let layers = group.layer_ids();
-            let active_layers: Vec<_> = layers.iter().filter_map(|id| active.get(id).map(|&position| (id, position))).collect();
-            let active_positions = || active_layers.iter().map(|(_, position)| *position);
-            let split =
-                active_positions().min().zip(active_positions().max()).is_some_and(|(first, last)| last - first + 1 > active_layers.len());
-            let anchors =
-                if active_layers.is_empty() { layers.clone() } else { active_layers.into_iter().map(|(id, _)| id.clone()).collect() };
-            BasicRow { group, layers, anchors, split }
-        })
-        .collect();
-    rows.sort_by_cached_key(|row| row.anchors.iter().filter_map(|id| positions.get(id)).min().copied().unwrap_or(usize::MAX));
-    rows
+/// Return maximal runs before applying visibility filters. A group can never
+/// swallow an unrelated hidden slot. Singletons render as leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Mod,
+    Package,
+    Layer,
+}
+
+#[derive(Debug)]
+pub struct Run {
+    pub level: Level,
+    pub name: String,
+    pub range: std::ops::Range<usize>,
+    pub children: Vec<Run>,
+}
+
+pub fn installed_layers(list: &ModList) -> Vec<Layer<'_>> {
+    let mut layers: Vec<_> = list.mods.iter().flat_map(crate::layers::layers).collect();
+    sort(list, &mut layers);
+    layers
+}
+
+pub fn hierarchy(list: &ModList, layers: &[Layer<'_>]) -> Vec<Run> {
+    let mods = crate::catalog::installed_mods(list);
+    let owners: HashMap<_, _> = mods.iter().enumerate().flat_map(|(i, m)| m.layer_ids().into_iter().map(move |id| (id, i))).collect();
+    let mut result = Vec::new();
+    let mut start = 0;
+    let keys: Vec<_> = layers.iter().map(|l| owners.get(&l.id()).copied()).collect();
+    for span in keys.chunk_by(|a, b| a.is_some() && a == b) {
+        let end = start + span.len();
+        let mut packages = Vec::new();
+        let mut offset = start;
+        for pack in layers[start..end].chunk_by(|a, b| a.entry.id == b.entry.id) {
+            let range = offset..offset + pack.len();
+            let mut children: Vec<_> = range
+                .clone()
+                .map(|i| Run { level: Level::Layer, name: layers[i].name().to_owned(), range: i..i + 1, children: vec![] })
+                .collect();
+            offset = range.end;
+            if pack.len() == 1 || pack.len() == span.len() {
+                packages.append(&mut children);
+            } else {
+                packages.push(Run { level: Level::Package, name: pack[0].entry.download_name().to_owned(), range, children });
+            }
+        }
+        if let Some(owner) = span[0].filter(|_| span.len() > 1) {
+            result.push(Run { level: Level::Mod, name: mods[owner].name().to_owned(), range: start..end, children: packages });
+        } else {
+            result.append(&mut packages);
+        }
+        start = end;
+    }
+    result
 }
 
 /// Move a layer or collection across the stack. A collection moves as a block
@@ -83,20 +153,14 @@ pub fn move_layers(list: &mut ModList, moving: &[LayerId], target: &[LayerId], a
     if rest.iter().copied().eq(&ordered) {
         return false;
     }
-    if list.layer_order.is_empty() && list.mods.iter().all(|entry| entry.fluffy.is_none()) {
-        // Ordinary mods still store their order in the download list.
-        let positions: HashMap<_, _> = rest.iter().enumerate().map(|(i, id)| (id.mod_id.as_str(), i)).collect();
-        list.mods.sort_by_key(|entry| positions[entry.id.as_str()]);
-    } else {
-        list.layer_order = rest.into_iter().cloned().collect();
-    }
+    list.layer_order = rest.into_iter().cloned().collect();
     true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fluffy::Part;
+    use crate::fluffy::{self, Part};
     use crate::loadout::Loadout;
     use crate::ModEntry;
 
@@ -108,7 +172,7 @@ mod tests {
             ModEntry {
                 id: "armor".into(),
                 enabled: true,
-                fluffy: Some(vec![
+                components: Some(vec![
                     part("Base"),
                     Part { priority: 1, ..part("Patch") },
                     Part { bundle: Some("Extras".into()), ..part("Extras") },
@@ -122,7 +186,7 @@ mod tests {
     }
 
     fn active_names(list: &ModList) -> Vec<String> {
-        fluffy::enabled_layers(list).into_iter().map(|layer| layer.name().to_owned()).collect()
+        crate::layers::enabled_layers(list).into_iter().map(|layer| layer.name().to_owned()).collect()
     }
 
     #[test]
@@ -140,7 +204,7 @@ mod tests {
 
         let mut updated = list.get("armor").unwrap().clone();
         updated.id = "armor-update".into();
-        updated.fluffy.as_mut().unwrap().reverse();
+        updated.components.as_mut().unwrap().reverse();
         list.put_installed(updated, Some("armor"));
         assert_eq!(active_names(&list), ["Base", "Extras", "External", "Patch"]);
         assert!(!list.layer_order.contains(&base));
@@ -171,34 +235,74 @@ mod tests {
     }
 
     #[test]
-    fn moving_a_collection_reunites_only_its_own_options() {
+    fn hidden_slots_split_runs_before_filtering() {
         let mut list = list();
-        let rows = basic_rows(&list, true);
-        let armor = rows.iter().find(|row| row.group.name() == "Armor").unwrap();
-        let external = rows.iter().find(|row| row.group.name() == "External").unwrap();
-        assert!(armor.split);
-        let block = armor.layers.clone();
-        let anchor = external.anchors.clone();
-        assert!(move_layers(&mut list, &block, &anchor, true));
-        assert_eq!(active_names(&list), ["Extras", "External", "Base", "Patch"]);
-        let rows = basic_rows(&list, true);
-        assert_eq!(rows.iter().map(|row| row.group.name()).collect::<Vec<_>>(), ["Extras", "External", "Armor"]);
-        assert!(!rows[2].split);
+        let [base, extra, waiting, patch, external] = installed_ids(&list).try_into().unwrap();
+        list.layer_order = vec![base, waiting, external, patch, extra];
+        list.get_mut("external").unwrap().enabled = false;
+        let layers = installed_layers(&list);
+        let runs = hierarchy(&list, &layers);
+        assert_eq!(runs.iter().map(|r| r.range.clone()).collect::<Vec<_>>(), [0..2, 2..3, 3..4, 4..5]);
+        assert_eq!(runs[0].level, Level::Mod);
     }
 
     #[test]
-    fn ordinary_downloads_keep_their_order_in_the_legacy_list() {
+    fn package_and_mod_insertion_preserve_interleaving() {
+        let mut list = list();
+        let mut b = list.mods[0].clone();
+        b.id = "addon".into();
+        b.components.as_mut().unwrap().truncate(1);
+        reconcile(&mut list);
+        list.put_installed(b.clone(), None);
+        assert_eq!(list.layer_order[4].mod_id, "addon");
+        b.components.as_mut().unwrap().push(Part { key: "new".into(), bundle: Some("Armor".into()), ..Default::default() });
+        list.put_installed(b, Some("addon"));
+        assert_eq!(list.layer_order[5].option.as_deref(), Some("new"));
+        assert_eq!(list.layer_order[6].mod_id, "external");
+        let layers = installed_layers(&list);
+        assert!(hierarchy(&list, &layers).iter().any(|r| r.children.iter().any(|c| c.level == Level::Package)));
+    }
+
+    #[test]
+    fn a_package_switch_preserves_opt_out_while_a_standalone_switch_selects_its_only_option() {
+        let mut package = list().mods.remove(0);
+        let components = package.components.as_mut().unwrap();
+        components.truncate(1);
+        components[0].enabled = false;
+        assert!(package.set_enabled(false, false));
+        assert!(package.set_enabled(true, false));
+        assert!(!package.components.as_ref().unwrap()[0].enabled);
+        assert!(package.set_enabled(true, true));
+        assert!(package.components.as_ref().unwrap()[0].enabled);
+    }
+
+    #[test]
+    fn bulk_switches_preserve_order_and_unmet_requirements() {
+        let mut list = list();
+        reconcile(&mut list);
+        let before = list.layer_order.clone();
+        let selection = before.iter().filter(|id| id.option.as_deref() != Some("Extras")).cloned().collect();
+        assert!(crate::layers::set_enabled(&mut list, &selection, false));
+        assert_eq!(active_names(&list), ["Extras"]);
+        assert!(crate::layers::set_enabled(&mut list, &selection, true));
+        assert_eq!(active_names(&list), ["Base", "Extras", "Patch", "External"]);
+        assert_eq!(list.layer_order, before);
+    }
+
+    #[test]
+    fn ordinary_downloads_use_layer_order_too() {
         let mut list = ModList::new("g", "G");
         list.mods = ["a", "b", "c", "d", "e"].into_iter().map(|id| ModEntry { id: id.into(), ..Default::default() }).collect();
         let [a, b, c, d, _] = installed_ids(&list).try_into().expect("five downloads");
         let group = [c.clone(), a];
-        let order = |list: &ModList| list.mods.iter().map(|entry| entry.id.as_str()).collect::<String>();
+        let order = |list: &ModList| installed_ids(list).into_iter().map(|id| id.mod_id).collect::<String>();
         assert!(move_layers(&mut list, &group, &[d], true));
         assert_eq!(order(&list), "bdace");
         assert!(move_layers(&mut list, &group, std::slice::from_ref(&b), false));
         assert_eq!(order(&list), "acbde");
         assert!(!move_layers(&mut list, &group, &[b], false));
         assert!(!move_layers(&mut list, &group, &[c], true));
-        assert!(list.layer_order.is_empty());
+        assert_eq!(list.layer_order.len(), 5);
+        assert_eq!(list.mods[0].id, "a");
     }
 }

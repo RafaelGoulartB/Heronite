@@ -64,8 +64,11 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     }
     if replace.is_none() && matches!(entry.source, ModSource::File) && fluffy::supported(env.game.steam_app_id.as_deref(), &env.game.title)
     {
-        replace =
-            list.mods.iter().find(|m| m.fluffy.is_some() && m.source == entry.source && m.archive == entry.archive).map(|m| m.id.clone());
+        replace = list
+            .mods
+            .iter()
+            .find(|m| m.components.is_some() && m.source == entry.source && m.archive == entry.archive)
+            .map(|m| m.id.clone());
     }
     // A mod that takes the place of another deletes the old one's files.
     if replace.is_some() {
@@ -83,7 +86,7 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     let plan = match staged.fomod.as_deref() {
         Some(_) if custom_requested => return Err(unsupported_folder()),
         Some(root) => {
-            let mod_dirs = fluffy::enabled_layers(&list)
+            let mod_dirs = heronite_mods::layers::enabled_layers(&list)
                 .iter()
                 .filter(|layer| replace.as_deref() != Some(layer.entry.id.as_str()))
                 .map(|layer| layer.path(&dirs))
@@ -101,21 +104,13 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
                     false,
                 );
                 Plan::Auto
-            } else if fluffy::supported(env.game.steam_app_id.as_deref(), &env.game.title)
-                && !matches!(entry.source, ModSource::Thunderstore { .. })
-            {
-                let parts = fluffy::discover(&staged.root, &entry.name)
-                    .map_err(|error| tr!("Could not read the Fluffy package: {error}", error = error))?;
-                if custom_requested && parts.iter().any(fluffy::SourcePart::has_package_layout) {
-                    return Err(unsupported_folder());
-                }
-                if parts.is_empty() {
-                    Plan::Auto
-                } else {
-                    Plan::Fluffy(parts)
-                }
             } else {
-                Plan::Auto
+                heronite_mods::providers::inspect(heronite_mods::providers::Import {
+                    staged: &staged,
+                    package: &entry,
+                    steam_id: env.game.steam_app_id.as_deref(),
+                    title: &env.game.title,
+                })?
             }
         }
     };

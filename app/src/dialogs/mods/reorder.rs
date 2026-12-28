@@ -93,6 +93,12 @@ pub(super) struct Reorder {
     advanced: ListState,
     drag: Option<Drag>,
     revision: u64,
+    pub show_inactive: bool,
+    pub conflicts_only: bool,
+    pub open: HashSet<String>,
+    pub undo: Vec<Vec<LayerId>>,
+    pub redo: Vec<Vec<LayerId>>,
+    pub last_order: Option<Vec<LayerId>>,
 }
 
 impl Reorder {
@@ -101,6 +107,20 @@ impl Reorder {
             OrderList::Basic => &mut self.basic,
             OrderList::Advanced => &mut self.advanced,
         }
+    }
+
+    pub(super) fn selected(&self, list: OrderList, key: &str) -> bool {
+        match list {
+            OrderList::Basic => &self.basic,
+            OrderList::Advanced => &self.advanced,
+        }
+        .selection
+        .keys
+        .contains(key)
+    }
+
+    pub(super) fn clear_selection(&mut self, list: OrderList) {
+        self.list(list).selection = Selection::default();
     }
 
     pub(super) fn cancel(&mut self) -> bool {
@@ -112,7 +132,8 @@ impl Reorder {
 pub(super) struct OrderView {
     list: OrderList,
     layout: Layout,
-    pub order: Vec<usize>,
+    pub order: Rc<Vec<usize>>,
+    dragging: bool,
 }
 
 #[derive(Clone)]
@@ -143,15 +164,12 @@ impl Render for DragChip {
 
 impl ModsPanel {
     pub(super) fn order_view(&mut self, list: OrderList, rows: Vec<OrderRow>, scroll: ScrollHandle) -> OrderView {
-        let order = self
-            .reorder
-            .drag
-            .as_ref()
-            .filter(|drag| drag.list == list && *drag.rows == rows)
-            .map_or_else(|| (0..rows.len()).collect(), |drag| drag.order.clone());
+        let drag = self.reorder.drag.as_ref().filter(|drag| drag.list == list && *drag.rows == rows);
+        let dragging = drag.is_some();
+        let order = Rc::new(drag.map_or_else(|| (0..rows.len()).collect(), |drag| drag.order.clone()));
         let layout = Layout { bounds: Rc::new(RefCell::new(vec![None; rows.len()])), rows: Rc::new(rows), scroll };
         self.reorder.list(list).layout = Some(layout.clone());
-        OrderView { list, layout, order }
+        OrderView { list, layout, order, dragging }
     }
 
     pub(super) fn reorder_handle(
@@ -198,7 +216,7 @@ impl ModsPanel {
     ) -> AnyElement {
         let key = &view.layout.rows[index].key;
         let selected = self.reorder.list(view.list).selection.keys.contains(key);
-        let drag = self.reorder.drag.as_ref().filter(|drag| drag.list == view.list && *drag.rows == *view.layout.rows);
+        let drag = self.reorder.drag.as_ref().filter(|_| view.dragging);
         let moving = drag.is_some_and(|drag| drag.selected.binary_search(&index).is_ok());
         let bounds = view.layout.bounds.clone();
         let clicked = view.clone();
@@ -259,9 +277,10 @@ impl ModsPanel {
             self.select_order_row(view, source, Modifiers::default());
         }
         let keys = &self.reorder.list(view.list).selection.keys;
-        let selected: Vec<_> = (0..rows.len()).filter(|&i| keys.contains(&rows[i].key)).collect();
-        let layers = selected.iter().flat_map(|&i| rows[i].layers.iter().cloned()).collect();
-        let count = selected.len();
+        let layers: HashSet<_> = rows.iter().filter(|r| keys.contains(&r.key)).flat_map(|r| r.layers.iter().cloned()).collect();
+        // Carry expanded descendants with their header in the live preview.
+        let selected: Vec<_> = (0..rows.len()).filter(|&i| rows[i].layers.iter().all(|l| layers.contains(l))).collect();
+        let count = layers.len();
         let order = (0..rows.len()).collect();
         self.reorder.drag = Some(Drag {
             list: view.list,
@@ -337,7 +356,7 @@ impl ModsPanel {
             .order
             .iter()
             .copied()
-            .filter(|&i| drag.selected.binary_search(&i).is_err() && drag.rows[i].anchors.iter().any(|id| !drag.layers.contains(id)));
+            .filter(|&i| drag.selected.binary_search(&i).is_err() && drag.rows[i].anchors.iter().all(|id| !drag.layers.contains(id)));
         let insertion = insertion_at(targets.filter_map(|i| bounds[i].map(|b| (i, b.center().y))), pointer.y);
         if insertion == drag.insertion {
             return;
@@ -369,7 +388,17 @@ impl ModsPanel {
             let key = self.key.clone();
             let moving: Vec<_> = drag.layers.into_iter().collect();
             let anchors = &drag.rows[insertion.row].anchors;
-            self.service.update(cx, |service, cx| service.move_layers(&key, &moving, anchors, insertion.after, cx));
+            if let Some((old, new)) =
+                self.service.update(cx, |service, cx| service.move_layers(&key, &moving, anchors, insertion.after, cx))
+            {
+                if self.reorder.undo.len() >= 50 {
+                    self.reorder.undo.remove(0);
+                }
+                self.reorder.undo.push(old);
+                self.reorder.redo.clear();
+                self.reorder.last_order = Some(new);
+                self.reorder.clear_selection(OrderList::Advanced);
+            }
         }
         cx.notify();
     }

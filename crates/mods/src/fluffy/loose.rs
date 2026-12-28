@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use heronite_data::CollectionGame;
 
 use super::paks::{self, Renames};
-use super::Layer;
 use crate::fsutil::{find_ci, walk_files};
 use crate::games::{KnownGame, LooseLoader};
+use crate::layers::Layer;
 use crate::paths::GameDirs;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -174,7 +174,7 @@ pub(crate) fn warning(game: &KnownGame, dir: &Path, dirs: &GameDirs, layers: &[L
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{conflicts, fluffy, games, journal_deploy, ModEntry, ModList, ModsRoot};
+    use crate::{conflicts, games, journal_deploy, ModEntry, ModList, ModsRoot};
 
     fn put(path: PathBuf, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -229,14 +229,14 @@ mod tests {
             let found = conflicts::compute_for(&dirs, &list, known, loose, Some(&game));
             assert!(found.per_mod["native"].fully_overridden);
             assert!(!conflicts::compute(&dirs, &list).per_mod["native"].fully_overridden);
-            let enabled = fluffy::enabled_layers(&list);
+            let enabled = crate::layers::enabled_layers(&list);
             let paths: Vec<_> = enabled.iter().map(|layer| layer.path(&dirs)).collect();
             let setup = paks::Setup { layout: known.unwrap().paks, loose, enabled: &enabled, force_directory: false };
             let check = || {
                 assert_eq!(fs::read(game.join(target)).unwrap(), b"converted");
                 assert!(!game.join(source).exists());
             };
-            let deployed = journal_deploy::deploy_with_paks(&dirs, &game, &paths, &setup).unwrap();
+            let deployed = journal_deploy::deploy_planned(&dirs, &game, &paths, &setup).unwrap();
             check();
             deployed.restore().unwrap();
             assert!(!game.join(target).exists());
@@ -274,7 +274,7 @@ mod tests {
             put(dirs.mod_dir("steam").join("natives/STM/pl/b.mesh"), "second");
             assert_eq!(loose.renames(&enabled[1], &paths[1]).len(), 1);
             list.mods[1].install_folder = Some(".".into());
-            assert!(loose.renames(&fluffy::enabled_layers(&list)[1], &paths[1]).is_empty());
+            assert!(loose.renames(&crate::layers::enabled_layers(&list)[1], &paths[1]).is_empty());
         }
     }
 

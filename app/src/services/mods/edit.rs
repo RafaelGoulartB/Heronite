@@ -186,16 +186,7 @@ impl ModsService {
                 if collection.is_some_and(|id| l.paused_groups.contains(id)) {
                     return false;
                 }
-                let Some(entry) = l.get_mut(mod_id) else { return false };
-                if on {
-                    if let Some([part]) = entry.fluffy.as_deref() {
-                        let key = part.key.clone();
-                        return heronite_mods::fluffy::select_part(l, mod_id, &key, true);
-                    }
-                }
-                let changed = entry.enabled != on;
-                entry.enabled = on;
-                changed
+                l.get_mut(mod_id).is_some_and(|entry| entry.set_enabled(on, collection.is_none()))
             },
             cx,
         );
@@ -220,8 +211,34 @@ impl ModsService {
                 } else if visible {
                     list.hidden_fluffy_archives.remove(id)
                 } else {
-                    list.get(id).is_some_and(|entry| entry.fluffy.is_some()) && list.hidden_fluffy_archives.insert(id.to_owned())
+                    list.get(id).is_some_and(|entry| entry.components.is_some()) && list.hidden_fluffy_archives.insert(id.to_owned())
                 }
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn set_mods_enabled(&mut self, key: &str, ids: &[String], on: bool, cx: &mut Context<Self>) {
+        self.edit_list(
+            key,
+            true,
+            |list| {
+                let selected: Vec<_> = heronite_mods::catalog::installed_mods(list)
+                    .into_iter()
+                    .filter(|m| ids.contains(&m.id()))
+                    .map(|m| (m.id(), m.is_standalone(list).then(|| m.members()[0].1.id.clone())))
+                    .collect();
+                let mut changed = false;
+                for (id, single) in selected {
+                    changed |= if let Some(package) = single {
+                        list.get_mut(&package).is_some_and(|m| m.set_enabled(on, true))
+                    } else if on {
+                        list.paused_groups.remove(&id)
+                    } else {
+                        list.paused_groups.insert(id)
+                    };
+                }
+                changed
             },
             cx,
         );
@@ -279,8 +296,51 @@ impl ModsService {
         );
     }
 
-    pub(crate) fn move_layers(&mut self, game_key: &str, ids: &[LayerId], target: &[LayerId], after: bool, cx: &mut Context<Self>) {
-        self.edit_list(game_key, true, |list| order::move_layers(list, ids, target, after), cx);
+    pub(crate) fn set_layers_enabled(&mut self, key: &str, ids: &std::collections::HashSet<LayerId>, on: bool, cx: &mut Context<Self>) {
+        self.edit_list(key, true, |list| heronite_mods::layers::set_enabled(list, ids, on), cx);
+    }
+
+    pub(crate) fn move_layers(
+        &mut self,
+        key: &str,
+        ids: &[LayerId],
+        target: &[LayerId],
+        after: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<(Vec<LayerId>, Vec<LayerId>)> {
+        let mut result = None;
+        self.edit_list(
+            key,
+            true,
+            |list| {
+                let previous = order::installed_ids(list);
+                if !order::move_layers(list, ids, target, after) {
+                    return false;
+                }
+                result = Some((previous, list.layer_order.clone()));
+                true
+            },
+            cx,
+        );
+        result
+    }
+
+    pub(crate) fn restore_order(&mut self, key: &str, current: &[LayerId], next: &[LayerId], cx: &mut Context<Self>) -> bool {
+        self.edit_list(
+            key,
+            true,
+            |list| {
+                if order::installed_ids(list) != current
+                    || next.len() != current.len()
+                    || current.iter().collect::<std::collections::HashSet<_>>() != next.iter().collect()
+                {
+                    return false;
+                }
+                list.layer_order = next.to_vec();
+                true
+            },
+            cx,
+        )
     }
 
     pub(super) fn edit_rename(&mut self, game_key: &str, mod_id: &str, name: String, cx: &mut Context<Self>) {
@@ -394,6 +454,26 @@ impl ModsService {
     }
 
     pub(super) fn edit_links(&mut self, game_key: &str, links: GameLinks, cx: &mut Context<Self>) {
+        let mut links = links;
+        if let Some(folder) = links.mod_root.take() {
+            match heronite_mods::install::normalize_install_folder(&folder) {
+                Ok(folder) => links.mod_root = Some(folder),
+                Err(error) => {
+                    self.notice(game_key, error, true, cx);
+                    return;
+                }
+            }
+        }
+        let root_changed = self.games.get(game_key).is_some_and(|g| g.list.links.mod_root != links.mod_root);
+        if root_changed {
+            let key = game_key.to_owned();
+            self.unless_mounted(game_key, cx, move |service, cx| service.update_links(&key, links, true, cx));
+        } else {
+            self.update_links(game_key, links, false, cx);
+        }
+    }
+
+    fn update_links(&mut self, game_key: &str, links: GameLinks, root_changed: bool, cx: &mut Context<Self>) {
         let new = links.clone();
         if !self.edit_list(
             game_key,
@@ -413,6 +493,18 @@ impl ModsService {
             game.info.nexus_domain = new.nexus_domain.clone();
             game.info.thunderstore = new.thunderstore.clone();
             game.info.profile = Profile::of(&new, game.info.known);
+        }
+        if root_changed {
+            let ids: Vec<_> = self.games[game_key]
+                .list
+                .mods
+                .iter()
+                .filter(|m| m.install_folder.is_none() && heronite_mods::providers::Zip::configurable(m))
+                .map(|m| m.id.clone())
+                .collect();
+            if !ids.is_empty() {
+                self.reinstall_downloads(game_key, ids, cx);
+            }
         }
         self.find_links(game_key, false, cx);
     }

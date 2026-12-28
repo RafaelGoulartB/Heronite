@@ -8,13 +8,16 @@ use std::path::{Path, PathBuf};
 use heronite_i18n::{tr, trn};
 
 use super::FileOwners;
-use crate::fluffy::{loose, pak_index, paks, Layer};
+use crate::fluffy::{loose, pak_index, paks};
+use crate::layers::Layer;
 use crate::paths::GameDirs;
 
 #[derive(Default)]
 pub(super) struct Scan {
     // Aggregate assets with the same writers, often thousands per mod.
     pub files: HashMap<Vec<usize>, usize>,
+    // Keep archive names per competing chain, never a row for every hash.
+    pub overlaps: BTreeMap<Vec<usize>, BTreeSet<String>>,
     pub warnings: Vec<String>,
     pub conflicting: HashMap<usize, BTreeSet<String>>,
 }
@@ -110,8 +113,12 @@ pub(super) fn scan(
             previous = Some(index);
         }
         if writers.len() > 1 {
+            let names = scan.overlaps.entry(writers.clone()).or_default();
             for &(_, index) in group {
                 let (position, name) = &sources[index];
+                if !names.contains(name) {
+                    names.insert(name.clone());
+                }
                 let files = scan.conflicting.entry(*position).or_default();
                 if !files.contains(name) {
                     files.insert(name.clone());

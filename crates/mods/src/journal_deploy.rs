@@ -11,7 +11,7 @@ use heronite_data::temps::write_atomic;
 use heronite_i18n::tr;
 use serde::{Deserialize, Serialize};
 
-use crate::fluffy::paks;
+use crate::deployment::{Planner, Renames};
 use crate::fsutil::{extension, remove_any};
 use crate::overwrite::is_whiteout;
 use crate::paths::GameDirs;
@@ -122,10 +122,10 @@ pub fn deployed_game_dir(dirs: &GameDirs) -> Option<PathBuf> {
 /// Puts `layers` (mod folders, lowest priority first) into `game_dir`, with
 /// the overwrite folder on top.
 pub fn deploy(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<Deployed, String> {
-    deploy_with_paks(dirs, game_dir, layers, &paks::Setup::default())
+    deploy_planned(dirs, game_dir, layers, &())
 }
 
-pub(crate) fn deploy_with_paks(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf], paks: &paks::Setup) -> Result<Deployed, String> {
+pub(crate) fn deploy_planned(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf], planner: &dyn Planner) -> Result<Deployed, String> {
     if is_deployed(dirs) {
         log::warn!("mods: mods from an earlier run are still in the game folder; taking them out first");
         restore(dirs).map_err(|e| tr!("The mods of an earlier run could not be taken out of the game folder: {error}", error = e))?;
@@ -137,7 +137,7 @@ pub(crate) fn deploy_with_paks(dirs: &GameDirs, game_dir: &Path, layers: &[PathB
     fs::create_dir_all(dirs.root()).map_err(|e| format!("{}: {e}", dirs.root().display()))?;
     check_places(&game, &dirs.root().canonicalize().map_err(|e| e.to_string())?)?;
 
-    let renames = paks.plan(&game, layers, &dirs.overwrite())?;
+    let renames = planner.resolve(&game, layers, &dirs.overwrite())?;
     let snapshot = list_tree(&game);
     let mut all_layers = layers.to_vec();
     if dirs.overwrite().is_dir() {
@@ -182,7 +182,7 @@ pub(crate) fn deploy_with_paks(dirs: &GameDirs, game_dir: &Path, layers: &[PathB
     Ok(Deployed { dirs: dirs.clone(), game_dir: game, summary, done: false })
 }
 
-fn plan(layers: &[PathBuf], game_files: &BTreeSet<String>, renames: &HashMap<usize, paks::Renames>) -> Vec<Entry> {
+fn plan(layers: &[PathBuf], game_files: &BTreeSet<String>, renames: &HashMap<usize, Renames>) -> Vec<Entry> {
     let game_spelling: HashMap<String, &String> = game_files.iter().map(|f| (f.to_lowercase(), f)).collect();
     let mut order: Vec<String> = Vec::new();
     let mut winners: HashMap<String, (String, PathBuf)> = HashMap::new();

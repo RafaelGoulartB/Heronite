@@ -30,7 +30,7 @@ impl Loadout {
             .mods
             .iter()
             .map(|m| {
-                let mut parts: Vec<_> = m.fluffy.iter().flatten().filter(|part| part.enabled).collect();
+                let mut parts: Vec<_> = m.components.iter().flatten().filter(|part| part.enabled).collect();
                 parts.sort_by_key(|part| part.priority);
                 let parts = parts.into_iter().map(|part| part.key.clone()).collect();
                 (m.id.clone(), Selection { enabled: m.enabled, parts })
@@ -44,7 +44,7 @@ impl Loadout {
         for entry in &mut list.mods {
             let state = self.mods.get(&entry.id);
             entry.enabled = state.is_some_and(|s| s.enabled);
-            for part in entry.fluffy.iter_mut().flatten() {
+            for part in entry.components.iter_mut().flatten() {
                 let priority = state.and_then(|s| s.parts.iter().position(|key| key == &part.key));
                 part.enabled = !part.dummy && priority.is_some();
                 part.priority = priority.map_or(0, |index| index as u64 + 1);

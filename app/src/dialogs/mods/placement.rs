@@ -138,6 +138,21 @@ impl ModsPanel {
             div().flex().flex_col().gap(px(9.)).children(path).child(input_box_with(&placement.input, browse.into_any_element())).child(
                 div().text_sm().text_color(theme::text_muted()).child(tr!("A folder inside the game folder. Blank uses the default.")),
             );
+        let input = placement.input.clone();
+        body = body.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.))
+                .child(button_sm("inherit", ButtonKind::Glass, tr!("Use default")).on_click(cx.listener(move |_, _, window, cx| {
+                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                })))
+                .child(button_sm("game-root", ButtonKind::Glass, tr!("Game folder")).on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(p) = &this.placement {
+                        p.input.update(cx, |input, cx| input.set_value(".", window, cx));
+                    }
+                }))),
+        );
         if let Some(error) = &placement.error {
             body = body.child(div().text_sm().text_color(theme::danger_text()).child(error.clone()));
         }

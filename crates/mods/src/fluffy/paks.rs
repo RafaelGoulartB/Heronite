@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 
 use heronite_i18n::tr;
 
-use super::{loose, Layer};
+use super::loose;
 use crate::fsutil::{entries, extension};
 use crate::games::{PakLayout, PatchStyle};
+use crate::layers::Layer;
 use crate::model::{ModEntry, ModSource};
 
 const PATCH: &str = "re_chunk_000.pak.patch_";
@@ -70,7 +71,7 @@ fn patch_index(file: &str, prefix: &str) -> Option<usize> {
 
 /// Per layer, map installed paths to game-relative paths. The stored mods
 /// keep their original names even when two options ship the same PAK.
-pub(crate) type Renames = HashMap<String, String>;
+pub(crate) use crate::deployment::Renames;
 
 #[derive(Default)]
 pub(crate) struct Setup<'a> {
@@ -78,6 +79,12 @@ pub(crate) struct Setup<'a> {
     pub layout: Option<PakLayout>,
     pub force_directory: bool,
     pub enabled: &'a [Layer<'a>],
+}
+
+impl crate::deployment::Planner for Setup<'_> {
+    fn resolve(&self, game: &Path, roots: &[PathBuf], overwrite: &Path) -> Result<crate::deployment::DeploymentPlan, String> {
+        self.plan(game, roots, overwrite)
+    }
 }
 
 impl Setup<'_> {
@@ -174,6 +181,7 @@ mod tests {
         let game = temp.path().join("game");
         let known = games::find(Some("2246340"), "");
         let mut list = ModList::new("wilds", "Monster Hunter Wilds");
+        list.links.mod_root = Some("other/mods".into());
         let profile = games::Profile::of(&list.links, known);
         let ctx = install::InstallCtx { dirs: &dirs, game_dir: Some(&game), profile: &profile };
         let cancel = AtomicBool::new(false);
@@ -188,24 +196,32 @@ mod tests {
         put(src.join("Armor/natives/STM/a.tex"), "loose");
         put(src.join("Other/modinfo.ini"), "Name=Other");
         put(src.join("Other/ignored.pak"), "disabled");
-        let parts = fluffy::discover(&src, "bundle").unwrap();
+        let detect = |staged: &install::Staged, package: &ModEntry| {
+            crate::providers::inspect(crate::providers::Import {
+                staged,
+                package,
+                steam_id: Some("2246340"),
+                title: "Monster Hunter Wilds",
+            })
+            .unwrap()
+        };
         let staged = install::stage(&dirs, &install::Source::Folder(src), &cancel).unwrap();
-        install::commit(&ctx, &mut list, &staged, install::Plan::Fluffy(parts), entry("bundle"), None, &cancel).unwrap();
+        install::commit(&ctx, &mut list, &staged, detect(&staged, &entry("bundle")), entry("bundle"), None, &cancel).unwrap();
         assert!(fluffy::select_part(&mut list, "bundle", "Armor", true));
 
         let bare = temp.path().join("Cape.pak");
         put(bare.clone(), "bare");
         let staged = install::stage(&dirs, &install::Source::Archive(bare), &cancel).unwrap();
-        install::commit(&ctx, &mut list, &staged, install::Plan::Auto, entry("bare"), None, &cancel).unwrap();
+        install::commit(&ctx, &mut list, &staged, detect(&staged, &entry("bare")), entry("bare"), None, &cancel).unwrap();
         assert!(!install::entry_looks_misplaced(list.get("bare").unwrap(), &dirs, &game, &profile));
         let conflicts = conflicts::compute(&dirs, &list);
         assert!(conflicts.per_mod["bare"].overrides.is_empty());
         let read = |name: &str| fs::read_to_string(game.join(name)).unwrap();
         let deploy = |list: &ModList| {
-            let enabled = fluffy::enabled_layers(list);
+            let enabled = crate::layers::enabled_layers(list);
             let paths: Vec<_> = enabled.iter().map(|l| l.path(&dirs)).collect();
-            let setup = Setup { loose: Default::default(), layout: profile.paks, enabled: &enabled, force_directory: list.force_pak_mods };
-            journal_deploy::deploy_with_paks(&dirs, &game, &paths, &setup).unwrap()
+            let setup = crate::providers::planner(known, Default::default(), &enabled, list.force_pak_mods);
+            journal_deploy::deploy_planned(&dirs, &game, &paths, &setup).unwrap()
         };
         let deployed = deploy(&list);
         assert_eq!(read("pak_mods/x0000-Cape.pak"), "bundle");
@@ -216,7 +232,7 @@ mod tests {
         assert_eq!(pak_files(&game).len(), 4);
         deployed.restore().unwrap();
 
-        let layers = fluffy::enabled_layers(&list);
+        let layers = crate::layers::enabled_layers(&list);
         let (bundle, bare) = (layers[1].id(), layers[2].id());
         assert!(order::move_layers(&mut list, &[bare], &[bundle], false));
         let check_order = || {
@@ -295,13 +311,13 @@ mod tests {
             let parts = fluffy::discover(&src, "package").unwrap();
             let staged = install::stage(&dirs, &install::Source::Folder(src), &cancel).unwrap();
             install::commit(&ctx, &mut list, &staged, install::Plan::Fluffy(parts), entry("package"), None, &cancel).unwrap();
-            let enabled = fluffy::enabled_layers(&list);
+            let enabled = crate::layers::enabled_layers(&list);
             let paths: Vec<_> = enabled.iter().map(|l| l.path(&dirs)).collect();
             let setup = Setup { layout: profile.paks, enabled: &enabled, ..Default::default() };
             for setting in [true, false] {
                 put(game.join("re2_fw_config.txt"), &format!("IntegrityCheckBypass_LoadPakDirectory={setting}"));
                 let target = if directory && setting { "pak_mods/x0000-test.pak" } else { "re_chunk_000.pak.patch_004.pak" };
-                let deployed = journal_deploy::deploy_with_paks(&dirs, &game, &paths, &setup).unwrap();
+                let deployed = journal_deploy::deploy_planned(&dirs, &game, &paths, &setup).unwrap();
                 assert_eq!(fs::read(game.join(target)).unwrap(), b"pack", "{id}");
                 assert_eq!(fs::read(game.join(loose)).unwrap(), b"mesh");
                 assert!(!game.join("modinfo.ini").exists());
@@ -320,7 +336,7 @@ mod tests {
         let layers = [temp.path().join("mod")];
         let mut list = ModList::new("g", "Test");
         list.mods.push(entry("mod"));
-        let enabled = fluffy::enabled_layers(&list);
+        let enabled = crate::layers::enabled_layers(&list);
         put(layers[0].join("foo.pak"), "mod");
         put(game.join("dinput8.dll"), "loader");
         let target = |patch, directory| {
@@ -355,7 +371,7 @@ mod tests {
         assert!(!crate::store::load(&root.game("other")).force_pak_mods);
         let target = |id| {
             let list = crate::store::load(&dirs);
-            let enabled = fluffy::enabled_layers(&list);
+            let enabled = crate::layers::enabled_layers(&list);
             let layout = games::find(Some(id), "").and_then(|g| g.paks);
             let setup = Setup { loose: Default::default(), layout, enabled: &enabled, force_directory: list.force_pak_mods };
             setup.plan(&game, &[dirs.mod_dir("mod")], &dirs.overwrite()).unwrap()[&0]["cape.pak"].clone()
@@ -386,7 +402,7 @@ mod tests {
         let mut list = ModList::new("g", "Test");
         list.mods.push(ModEntry { install_folder: Some("pak_mods".into()), ..entry("custom") });
         list.mods.push(entry("mod"));
-        let enabled = fluffy::enabled_layers(&list);
+        let enabled = crate::layers::enabled_layers(&list);
         let plan = |id| {
             let layout = games::find(Some(id), "").and_then(|g| g.paks);
             Setup { loose: Default::default(), layout, enabled: &enabled, force_directory: false }.plan(&game, &layers, &overwrite).unwrap()

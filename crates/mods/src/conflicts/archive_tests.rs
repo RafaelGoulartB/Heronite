@@ -7,7 +7,7 @@ use std::fs;
 fn wilds_overlaps_follow_asset_ids_and_order_across_fluffy_parts() {
     let (_t, dirs, mut list) = setup(&[("pack", true, &[]), ("hat", true, &[]), ("off", false, &[])]);
     list.title = "Monster Hunter Wilds".into();
-    list.mods[0].fluffy = Some(vec![
+    list.mods[0].components = Some(vec![
         fluffy::Part { name: "Base".into(), bundle: Some("Outfit".into()), key: "a".into(), enabled: true, ..Default::default() },
         fluffy::Part { name: "Extra".into(), bundle: Some("Outfit".into()), key: "b".into(), enabled: false, ..Default::default() },
     ]);
@@ -18,7 +18,7 @@ fn wilds_overlaps_follow_asset_ids_and_order_across_fluffy_parts() {
     }
     fs::write(dirs.mod_dir("hat").join("other.pak"), sample(4, &[1, 2, 2, 0x100000003])).unwrap();
     fs::write(dirs.mod_dir("off").join("off.pak"), b"invalid").unwrap();
-    let group = fluffy::installed_groups(&list, true).iter().find(|g| g.name() == "Outfit").unwrap().id();
+    let group = crate::catalog::installed_mods(&list).iter().find(|g| g.name() == "Outfit").unwrap().id();
     let c = compute(&dirs, &list);
     assert!(c.compatibility_warnings.is_empty());
     let pack = &c.per_mod["pack"];
@@ -26,9 +26,12 @@ fn wilds_overlaps_follow_asset_ids_and_order_across_fluffy_parts() {
     assert!(!pack.fully_overridden);
     assert!(pack.pak_files.contains("pak_mods/A.PAK"));
     assert_eq!(c.per_group[&group].overridden_by, pack.overridden_by);
-    let layers = fluffy::enabled_layers(&list);
+    let layers = crate::layers::enabled_layers(&list);
     let (base, hat) = (layers[0].id(), layers[1].id());
     assert_eq!(c.per_layer[&hat].overrides, [(base.clone(), 2)]);
+    let overlap = &c.files[pack.files[0]];
+    assert_eq!(overlap.layers, [base.clone(), hat.clone()]);
+    assert!(overlap.path.contains("A.PAK") && overlap.path.contains("other.pak"));
     list.layer_order = vec![hat, base];
     assert_eq!(compute(&dirs, &list).per_mod["hat"].overridden_by, [("pack".into(), 2)]);
 }

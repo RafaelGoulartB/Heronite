@@ -6,6 +6,19 @@ use std::path::{Path, PathBuf};
 
 use crate::paths::ModsRoot;
 
+/// Resolve mappings after stale deployments have been recovered. Both
+/// backends project the same game-relative names, regardless of provider.
+pub(crate) type Renames = std::collections::HashMap<String, String>;
+pub(crate) type DeploymentPlan = std::collections::HashMap<usize, Renames>;
+pub(crate) trait Planner {
+    fn resolve(&self, game: &Path, roots: &[PathBuf], overwrite: &Path) -> Result<DeploymentPlan, String>;
+}
+impl Planner for () {
+    fn resolve(&self, _: &Path, _: &[PathBuf], _: &Path) -> Result<DeploymentPlan, String> {
+        Ok(DeploymentPlan::new())
+    }
+}
+
 /// Whether the game in `dir` runs with mods of ours applied (or a crash left
 /// them for the next start): its mods and overwrite folder are not to be
 /// changed meanwhile.

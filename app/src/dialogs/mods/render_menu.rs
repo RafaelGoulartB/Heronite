@@ -1,8 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
-use heronite_mods::order::LayerId;
-use heronite_mods::{fluffy, order};
 
 use super::{Confirm, ModsPanel, View};
 use crate::icons::Icon;
@@ -59,11 +57,7 @@ impl ModsPanel {
                 cx.notify();
             })));
         }
-        if m.archive
-            .as_deref()
-            .is_some_and(|path| m.install_folder.is_some() || (m.fomod.is_none() && super::placement::is_zip(std::path::Path::new(path))))
-            && !matches!(m.source, heronite_mods::ModSource::Thunderstore { .. })
-        {
+        if heronite_mods::providers::Zip::configurable(m) {
             let (id, name, folder) = (id.clone(), name.clone(), m.install_folder.clone());
             panel =
                 panel.child(item("install-folder", Icon::FolderOpen, tr!("Install folder")).on_click(
@@ -75,10 +69,6 @@ impl ModsPanel {
             item("rename", Icon::Edit, tr!("Rename"))
                 .on_click(cx.listener(move |this, _, window, cx| this.start_rename(&id, &name, window, cx)))
         });
-        let moves = self.basic_move_items(v, &id, cx);
-        if !moves.is_empty() {
-            panel = panel.child(menu_separator()).children(moves);
-        }
         panel = panel.child(menu_separator()).child(remove_item().on_click(cx.listener(move |this, _, _, cx| {
             this.ask(Confirm::Remove(id.clone()), cx);
         })));
@@ -87,7 +77,7 @@ impl ModsPanel {
 
     fn render_group_menu(&self, v: &View, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
-        let groups = fluffy::installed_groups(&v.g.list, true);
+        let groups = heronite_mods::catalog::installed_mods(&v.g.list);
         let group = groups.iter().find(|group| group.id() == menu.id)?;
         if group.is_standalone(&v.g.list) {
             return None;
@@ -104,47 +94,10 @@ impl ModsPanel {
                 cx.notify();
             })));
         }
-        panel = panel.children(self.basic_move_items(v, &menu.id, cx));
+
         let id = menu.id.clone();
         panel = panel.child(remove_item().on_click(cx.listener(move |this, _, _, cx| this.ask(Confirm::RemoveGroup(id.clone()), cx))));
         Some(self.anchor_row_menu(menu.at, panel, cx))
-    }
-
-    fn basic_move_items(&self, v: &View, id: &str, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let supported = fluffy::supported(v.g.info.steam_app_id.as_deref(), &v.g.info.title);
-        let rows = order::basic_rows(&v.g.list, supported);
-        let Some(index) =
-            rows.iter().position(
-                |row| {
-                    if row.group.is_standalone(&v.g.list) {
-                        row.group.members()[0].1.id == id
-                    } else {
-                        row.group.id() == id
-                    }
-                },
-            )
-        else {
-            return Vec::new();
-        };
-        let source = &rows[index].layers;
-        if source.is_empty() {
-            return Vec::new();
-        }
-        let movable = |row: &&order::BasicRow<'_>| row.anchors.iter().any(|id| !source.contains(id));
-        let up = rows[..index].iter().rev().find(movable).map(|row| (row, false));
-        let down = rows[index + 1..].iter().find(movable).map(|row| (row, true));
-        up.into_iter().chain(down).map(|(row, after)| self.move_item(source.clone(), row.anchors.clone(), after, cx)).collect()
-    }
-
-    fn move_item(&self, ids: Vec<LayerId>, target: Vec<LayerId>, down: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (key, icon, label) =
-            if down { ("down", Icon::ArrowDownward, tr!("Move down")) } else { ("up", Icon::ArrowUpward, tr!("Move up")) };
-        item(key, icon, label).on_click(cx.listener(move |this, _, _, cx| {
-            this.menu = None;
-            let key = this.key.clone();
-            this.service.update(cx, |service, cx| service.move_layers(&key, &ids, &target, down, cx));
-            cx.notify();
-        }))
     }
 
     fn anchor_row_menu(&self, at: Point<Pixels>, panel: impl IntoElement, cx: &mut Context<Self>) -> AnyElement {

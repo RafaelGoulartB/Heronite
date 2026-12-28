@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use heronite_data::temps::write_atomic;
 use heronite_i18n::tr;
 
-use crate::fluffy::paks;
+use crate::deployment::{Planner, Renames};
 use crate::fsutil::remove_any;
 use crate::paths::{GameDirs, ModsRoot};
 use crate::tool;
@@ -67,15 +67,15 @@ impl Drop for Mount {
 /// Mounts `layers` (mod folders, lowest priority first) over `game_dir`; what
 /// the game writes lands in `dirs.overwrite()`.
 pub fn mount(overlay_bin: &Path, dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<Mount, String> {
-    mount_with_paks(overlay_bin, dirs, game_dir, layers, &paks::Setup::default())
+    mount_planned(overlay_bin, dirs, game_dir, layers, &())
 }
 
-pub(crate) fn mount_with_paks(
+pub(crate) fn mount_planned(
     overlay_bin: &Path,
     dirs: &GameDirs,
     game_dir: &Path,
     layers: &[PathBuf],
-    paks: &paks::Setup,
+    planner: &dyn Planner,
 ) -> Result<Mount, String> {
     let fusermount =
         tool::fusermount().ok_or_else(|| tr!("Heronite needs FUSE (fusermount3) to apply mods. Install the fuse3 package.").to_string())?;
@@ -96,7 +96,7 @@ pub(crate) fn mount_with_paks(
     fs::create_dir_all(dirs.root()).map_err(|e| format!("{}: {e}", dirs.root().display()))?;
     check_places(&game, &dirs.root().canonicalize().map_err(|e| e.to_string())?)?;
 
-    let layer_dir = prepare_layers(dirs, &game, layers, paks)?;
+    let layer_dir = prepare_layers(dirs, &game, layers, planner)?;
     let log_file = dirs.root().join(".mount.log");
     let stderr = fs::File::create(&log_file).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
     let options = options(layers.len());
@@ -131,8 +131,8 @@ fn options(count: usize) -> String {
     format!("lowerdir={},upperdir=upper,workdir=work,squash_to_uid={uid},squash_to_gid={gid}", lower.join(":"))
 }
 
-fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf], paks: &paks::Setup) -> Result<PathBuf, String> {
-    let renames = paks.plan(game, layers, &dirs.overwrite())?;
+fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf], planner: &dyn Planner) -> Result<PathBuf, String> {
+    let renames = planner.resolve(game, layers, &dirs.overwrite())?;
     let dir = dirs.layers();
     let err = |e: std::io::Error| format!("{}: {e}", dir.display());
     remove_any(&dir).map_err(err)?;
@@ -157,7 +157,7 @@ fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf], paks: &paks:
 
 // A lowerdir cannot rename individual files. Give just the affected layers
 // their own tree of hard links under their game-relative names.
-fn project_layer(root: &Path, into: &Path, rel: &Path, names: &paks::Renames) -> std::io::Result<()> {
+fn project_layer(root: &Path, into: &Path, rel: &Path, names: &Renames) -> std::io::Result<()> {
     fs::create_dir_all(into.join(rel))?;
     for item in fs::read_dir(root.join(rel))? {
         let item = item?;
@@ -433,6 +433,40 @@ garbage";
     fn put(path: PathBuf, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn projected_lowerdirs_follow_active_order_without_rewriting_packages() {
+        let t = tempfile::tempdir().unwrap();
+        let dirs = ModsRoot::at(t.path().join("mods")).game("g");
+        let game = t.path().join("game");
+        put(game.join("dinput8.dll"), "loader");
+        put(dirs.overwrite().join("pak_mods/x0002-reserved.pak"), "reserved");
+        let mut list = crate::ModList::new("g", "Monster Hunter Wilds");
+        for id in ["first", "disabled", "last"] {
+            put(dirs.mod_dir(id).join("Armor.pak"), id);
+            put(dirs.mod_dir(id).join("nested/common.bin"), id);
+            list.put_installed(crate::Package { id: id.into(), enabled: id != "disabled", ..Default::default() }, None);
+        }
+        let project = |list: &crate::ModList| {
+            let enabled = crate::layers::enabled_layers(list);
+            let roots: Vec<_> = enabled.iter().map(|l| l.path(&dirs)).collect();
+            let planner = crate::providers::planner(crate::games::find(Some("2246340"), ""), Default::default(), &enabled, false);
+            prepare_layers(&dirs, &game, &roots, &planner).unwrap()
+        };
+        let tree = project(&list);
+        assert!(options(2).starts_with("lowerdir=001:000:game,upperdir=upper,workdir=work,"));
+        assert_eq!(fs::read_to_string(tree.join("000/pak_mods/x0003-Armor.pak")).unwrap(), "first");
+        assert_eq!(fs::read_to_string(tree.join("001/pak_mods/x0004-Armor.pak")).unwrap(), "last");
+        assert!(!tree.join("002").exists());
+        assert_eq!(fs::read_to_string(tree.join("001/nested/common.bin")).unwrap(), "last");
+        put(tree.join("upper/nested/cache.bin"), "cache");
+        list.layer_order.reverse();
+        let tree = project(&list);
+        assert_eq!(fs::read_to_string(tree.join("000/pak_mods/x0003-Armor.pak")).unwrap(), "last");
+        assert_eq!(fs::read_to_string(tree.join("upper/nested/cache.bin")).unwrap(), "cache");
+        assert_eq!(fs::read_to_string(dirs.mod_dir("last").join("Armor.pak")).unwrap(), "last");
+        assert!(!game.join("pak_mods").exists());
     }
 
     #[test]

@@ -1,0 +1,95 @@
+# Mods, packages and layers
+
+**Installed** shows logical mods alphabetically. A mod can combine a project's
+downloads or expose a Fluffy menu spanning several archives. Configure opens
+that mod's options. Changes to switches save immediately. Pausing the mod
+preserves its choices. A package switch affects every menu using that archive.
+Ctrl-click or Shift-click selects multiple mods for bulk actions. Removing
+a shared download also removes its contributions to other menus.
+
+A **package** owns the installed files, the archive reference, update identity
+and installer settings. A **layer** is one game-root-relative file tree in
+the load order. A flat ZIP contributes one layer. A Fluffy package can
+contribute several, one per installable option. A menu-only heading has no
+layer. A loadout saves choices independently of order.
+
+## ZIP placement
+
+Heronite extracts downloads into staging. A ZIP that uses the game default
+inherits changes to **Mods go into**. Changing that setting queues reinstalls
+for inherited ZIPs, so keep the original archives available. A failed rebuild
+leaves the previous installed files in place. Explicitly choosing the game
+folder or another relative folder pins the destination across updates.
+Choose **Use default** to resume inheritance.
+
+The automatic layout handles recognizable archive wrappers, game folders
+and loader files. A destination such as `mods/tools` becomes parent directories
+in the layer, so `example.bin` appears as `mods/tools/example.bin` under the game.
+There is one overlay at the game root. An authored Fluffy layout supplies its
+own paths.
+
+## Fluffy PAK compatibility
+
+**Bare PAKs are a Fluffy compatibility case.** A supported game's PAK rules
+also apply to a standalone `.pak` or a ZIP without `modinfo.ini` containing
+a PAK at the payload root or directly under `pak_mods/`. An inherited ZIP
+folder leaves these files available to Fluffy. Explicit ZIP destinations
+opt out, including an explicit game-root destination. PAKs inside unrelated
+subdirectories, FOMOD placements and Thunderstore packages keep their paths.
+Games without a PAK profile, including Monster Hunter World, skip allocation.
+
+At launch Fluffy reads the effective REFramework settings, including active
+layers and persistent game writes. When the game supports directory loading
+and it is enabled, files use names such as `pak_mods/x0000-Cape.pak`. The
+per-game **Force pak_mods** option overrides detection on compatible games.
+Otherwise the game profile selects the root patch or sub-patch pattern,
+for example `re_chunk_000.pak.patch_001.pak` or
+`re_chunk_000.pak.sub_000.pak.patch_001.pak`.
+
+Numbers follow active layer order, then case-insensitive source path within
+each layer. Existing game files, fixed placements and persistent writes
+reserve numbers. Reordering or disabling a layer recalculates the names
+without changing the stored payload. PAK conflicts use shared asset IDs.
+The details show the competing archives when asset paths are unavailable.
+
+## Advanced Load Order
+
+The list runs from lowest to highest priority. Later files win. Expand a mod
+to see its packages and individual layers. Redundant levels are skipped.
+Each group represents a contiguous run. In `AAA BBB C B`, dragging the first
+B group moves only those three slots. The final B stays independent.
+
+**Active only** hides disabled and unmet requirements. **Conflicts only**
+limits the view to competing entries. Groups are formed before filtering.
+A group handle moves its entire run, including hidden members. The count
+shows visible and total layers when they differ. Dragging individual rows
+preserves the relative order of unselected slots. Ctrl-click and Shift-click
+select multiple rows. Undo and Redo operate on the complete order.
+
+Surviving layer IDs retain their slots across updates. New options follow
+the last surviving slot of their package. New packages follow the last run
+of their logical mod. Unrelated downloads append. Disabled slots participate
+in these decisions.
+
+**Overwrite** is always last. Game-created files and changed copies persist
+there between launches. Click a conflict badge, then a path, to inspect
+its writers in order, including a persistent replacement or deletion.
+
+## Provider boundary
+
+- `install/providers.rs` inspects staged files and builds into a temporary
+  package directory. A recognized but invalid package reports an error.
+  The core owns cancellation cleanup, replacement, registration and order.
+- `catalog.rs` builds the Installed view. `layers.rs` resolves switches,
+  pauses and requirements. `order.rs` maintains the single ordered list.
+  Legacy JSON keys and component storage paths remain readable.
+- Provider-specific target names belong in a deployment planner. Fluffy
+  resolves PAKs and store-specific loose-file conversions here. Conflict
+  analysis and deployment consume the same game-relative mapping.
+- Linux prepares lower directories for fuse-overlayfs with a writable
+  upper directory. Windows uses journaled deployment and restoration.
+  Keep game-specific placement rules out of both backends.
+
+A new provider should define its detection and build recipe, stable component
+keys and any configuration UI it needs. Test replacement, inactive slots,
+conflict reporting and deployment against the same root-relative trees.
