@@ -200,16 +200,17 @@ fn open_main_window(cx: &mut App, started: Instant, fullscreen: bool) -> Option<
     let picked = screens::find(cx, &screens::load(&data_paths));
     let (open_size, min_size) = fitted_sizes(picked.as_ref().map(|d| d.visible_bounds().size).or_else(|| screen(cx)));
     let (bounds, display_id, maximized) = opening_bounds(saved.as_ref(), picked.map(|d| d.id()), open_size, min_size, cx);
+    // Fullscreen keeps `bounds` for when F11 switches back.
+    let opening = if fullscreen {
+        WindowBounds::Fullscreen(bounds)
+    } else if maximized {
+        WindowBounds::Maximized(bounds)
+    } else {
+        WindowBounds::Windowed(bounds)
+    };
     let options = WindowOptions {
         display_id,
-        // Fullscreen keeps `bounds` for when F11 switches back.
-        window_bounds: Some(if fullscreen {
-            WindowBounds::Fullscreen(bounds)
-        } else if maximized {
-            WindowBounds::Maximized(bounds)
-        } else {
-            WindowBounds::Windowed(bounds)
-        }),
+        window_bounds: Some(opening),
         // No system title bar: the app draws its own controls (`ui::window_controls`).
         titlebar: None,
         window_decorations: Some(WindowDecorations::Client),
@@ -229,7 +230,7 @@ fn open_main_window(cx: &mut App, started: Instant, fullscreen: bool) -> Option<
         cx.new(|cx| {
             // Moves, resizes, maximizing and restoring; the observer goes with the view.
             cx.observe_window_bounds(window, |_, window, cx| remember_placement(window, cx)).detach();
-            CollectionView::new(started, window, cx)
+            CollectionView::new(started, opening, window, cx)
         })
     });
     crate::collection::discard_preload();

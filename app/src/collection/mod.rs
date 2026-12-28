@@ -353,7 +353,7 @@ pub struct CollectionView {
 }
 
 impl CollectionView {
-    pub fn new(started: Instant, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(started: Instant, opening: WindowBounds, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list_state = ListState::new(0, ListAlignment::Top, px(500.));
         let weak = cx.entity().downgrade();
         list_state.set_scroll_handler(move |_, _, cx| {
@@ -553,7 +553,7 @@ impl CollectionView {
             card_w: theme::CARD_W,
             table: Default::default(),
             grid: grid::GridUi { drawer_closed, ..Default::default() },
-            look: Default::default(),
+            look: look::LookState::new(opening),
             home: Default::default(),
             resizing: None,
             theme_resizing: None,
@@ -906,9 +906,8 @@ impl CollectionView {
         let vw = f32::from(area.width);
         let vh = f32::from(area.height);
         let scale = window.scale_factor();
-        // GPUI can draw at the restore size before the window is shown maximized.
         if self.lib.is_some() && window.is_visible() {
-            self.sync_auto_view(vw, cx);
+            self.sync_auto_view(vw, window, cx);
         }
         self.sync_desktop_view(cx);
         // A custom shell or another page can show widgets without the stock header.
