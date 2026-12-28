@@ -130,7 +130,7 @@ fn cell(values: &TableGame, slot: &Slot, card: &CardVm, locale: DateLocale, desc
         }
         Column::Status => {
             if let Some(status) = display_status(game.status_raw.as_deref(), &values.lib.statuses) {
-                row = row.child(div().size(px(7.)).flex_none().rounded_full().bg(theme::status_color(&status.slug)));
+                row = row.child(div().size(px(7.)).flex_none().rounded_full().bg(theme::status_color_of(status)));
             }
         }
         Column::Rating => {
