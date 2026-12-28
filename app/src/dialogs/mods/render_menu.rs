@@ -57,13 +57,6 @@ impl ModsPanel {
                 cx.notify();
             })));
         }
-        if heronite_mods::providers::Zip::configurable(m) {
-            let (id, name, folder) = (id.clone(), name.clone(), m.install_folder.clone());
-            panel =
-                panel.child(item("install-folder", Icon::FolderOpen, tr!("Install folder")).on_click(
-                    cx.listener(move |this, _, window, cx| this.edit_zip_folder(id.clone(), &name, folder.as_deref(), window, cx)),
-                ));
-        }
         panel = panel.child({
             let id = id.clone();
             item("rename", Icon::Edit, tr!("Rename"))

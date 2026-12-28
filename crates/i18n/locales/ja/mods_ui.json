@@ -75,7 +75,7 @@
   "Mods cannot be applied yet": "MODはまだ適用できません",
   "Mods folder": "MODフォルダー",
   "Mods go into": "MODの保存先",
-  "Mods load from top to bottom. If two mods provide the same file, the later mod overrides the earlier one.": "MOD は上から順に読み込まれます。複数の MOD に同じファイルが含まれている場合は、リストの下にある MOD が優先されます。",
+  "Mods load from top to bottom. If two mods provide the same file, the later mod wins.": "MOD は上から順に読み込まれます。複数の MOD に同じファイルが含まれている場合は、リストの下にある MOD が優先されます。",
   "Most downloaded": "最多ダウンロード",
   "Most endorsed": "最多エンドース",
   "Needed by {names}": "{names} が必要としています",

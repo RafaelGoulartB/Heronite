@@ -75,7 +75,7 @@
   "Mods cannot be applied yet": "Применение модов пока недоступно",
   "Mods folder": "Папка модов",
   "Mods go into": "Папка назначения модов",
-  "Mods load from top to bottom. If two mods provide the same file, the later mod overrides the earlier one.": "Моды загружаются сверху вниз. Если два мода содержат один и тот же файл, приоритет получает мод, расположенный ниже в списке.",
+  "Mods load from top to bottom. If two mods provide the same file, the later mod wins.": "Моды загружаются сверху вниз. Если два мода содержат один и тот же файл, приоритет получает мод, расположенный ниже в списке.",
   "Most downloaded": "Самые скачиваемые",
   "Most endorsed": "Самые популярные",
   "Needed by {names}": "Требуется для: {names}",

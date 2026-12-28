@@ -75,7 +75,7 @@
   "Mods cannot be applied yet": "Modlar henüz uygulanamıyor",
   "Mods folder": "Mod klasörü",
   "Mods go into": "Modların yükleme konumu",
-  "Mods load from top to bottom. If two mods provide the same file, the later mod overrides the earlier one.": "Modlar yukarıdan aşağıya doğru yüklenir. İki mod aynı dosyayı içeriyorsa listede daha aşağıda olan mod öncelik kazanır.",
+  "Mods load from top to bottom. If two mods provide the same file, the later mod wins.": "Modlar yukarıdan aşağıya doğru yüklenir. İki mod aynı dosyayı içeriyorsa listede daha aşağıda olan mod öncelik kazanır.",
   "Most downloaded": "En çok indirilenler",
   "Most endorsed": "En çok beğenilenler",
   "Needed by {names}": "{names} için gerekli",

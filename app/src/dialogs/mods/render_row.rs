@@ -357,30 +357,6 @@ impl ModsPanel {
                 row = self.expanded_row(row, &v.g, &conflict_row, &c.files, cx);
             }
         }
-        if configuring && zip {
-            let folder = m.install_folder.clone();
-            let path = match folder.as_deref().unwrap_or(&v.g.info.profile.mod_root) {
-                "" | "." => tr!("Game folder"),
-                path => path,
-            };
-            let entry_id = id.clone();
-            let label = m.name.clone();
-            let source = if folder.is_some() { tr!("Install folder") } else { tr!("Use default") };
-            row = row.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .p(px(10.))
-                    .child(div().min_w_0().flex_1().text_sm().child(format!("{source} · {path}")))
-                    .child(button_sm(format!("mods-zip-edit-{id}"), ButtonKind::Glass, tr!("Install folder")).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            this.edit_zip_folder(entry_id.clone(), &label, folder.as_deref(), window, cx);
-                        },
-                    ))),
-            );
-        }
         if configuring && m.components.is_some() {
             row = row.child(self.fluffy_options(v, &id, &[id.as_str()], cx));
         }

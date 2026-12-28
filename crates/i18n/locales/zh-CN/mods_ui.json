@@ -75,7 +75,7 @@
   "Mods cannot be applied yet": "模组暂时无法应用",
   "Mods folder": "模组文件夹",
   "Mods go into": "模组放入",
-  "Mods load from top to bottom. If two mods provide the same file, the later mod overrides the earlier one.": "模组按从上到下的顺序加载。如果两个模组提供相同的文件，则优先使用列表中靠下的模组所提供的文件。",
+  "Mods load from top to bottom. If two mods provide the same file, the later mod wins.": "模组按从上到下的顺序加载。如果两个模组提供相同的文件，则优先使用列表中靠下的模组所提供的文件。",
   "Most downloaded": "下载最多",
   "Most endorsed": "推荐最多",
   "Needed by {names}": "{names} 需要",

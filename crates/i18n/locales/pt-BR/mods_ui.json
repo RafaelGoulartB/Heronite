@@ -72,7 +72,7 @@
   "Mixed sources": "Várias origens",
   "Mod": "Mod",
   "Mod homepage": "Página inicial do mod",
-  "Mods load from top to bottom. If two mods provide the same file, the later mod overrides the earlier one.": "Os mods são carregados de cima para baixo. Se dois mods incluírem o mesmo arquivo, o que estiver mais abaixo na lista terá prioridade.",
+  "Mods load from top to bottom. If two mods provide the same file, the later mod wins.": "Os mods são carregados de cima para baixo. Se dois mods incluírem o mesmo arquivo, o que estiver mais abaixo na lista terá prioridade.",
   "Mods": "Mods",
   "Mods are added here and applied only when you play from Heronite: the game's own files are never changed. Find some online, or drop an archive on this window.": "Os mods são adicionados aqui e aplicados apenas quando você joga pelo Heronite: os arquivos do jogo nunca são alterados. Procure alguns online ou solte um arquivo nesta janela.",
   "Mods cannot be applied yet": "Os mods ainda não podem ser aplicados",

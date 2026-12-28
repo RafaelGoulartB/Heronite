@@ -140,7 +140,7 @@ impl ModsPanel {
         card
     }
 
-    pub(super) fn configure_dialog(&mut self, v: &View, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn configure_dialog(&mut self, v: &View, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = self.configuring.as_ref()?;
         let group = installed_mods(&v.g.list).into_iter().find(|group| {
             if group.is_standalone(&v.g.list) {
@@ -155,6 +155,7 @@ impl ModsPanel {
         };
         let scroll = scroll_of(format!("mods-config:{}:{id}", self.key), cx);
         let needed = super::render_row::needed_by(&v.g);
+        let placement = self.configured_folders(&group, v, window, cx);
         let body = match &group {
             InstalledGroup::Downloads(files) if group.is_standalone(&v.g.list) => {
                 let m = files[0].1;
@@ -162,6 +163,10 @@ impl ModsPanel {
                 self.mod_row(v, m, by, ModRowKind::Configure, None, cx)
             }
             _ => self.group_row(v, group, true, &needed, cx).into_any_element(),
+        };
+        let body = match placement {
+            Some(folders) => div().flex().flex_col().gap(px(12.)).child(body).child(folders).into_any_element(),
+            None => body,
         };
         let entity = cx.entity().downgrade();
         Some(dialog_scrolled(

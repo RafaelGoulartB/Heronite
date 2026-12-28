@@ -430,7 +430,7 @@ impl ModsPanel {
         // a child dialog. Each deferred backdrop intercepts input at its priority.
         let mut stack = Vec::new();
         if let Some(v) = &view {
-            stack.extend(self.configure_dialog(v, cx));
+            stack.extend(self.configure_dialog(v, window, cx));
             stack.extend(self.render_row_menu(v, cx));
             stack.extend(self.advanced_order_dialog(v, window, cx));
             stack.extend(self.delete_dialog(v, cx));

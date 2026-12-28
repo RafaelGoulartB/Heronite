@@ -75,7 +75,7 @@
   "Mods cannot be applied yet": "Les mods ne peuvent pas encore être appliqués",
   "Mods folder": "Dossier des mods",
   "Mods go into": "Installer les mods dans",
-  "Mods load from top to bottom. If two mods provide the same file, the later mod overrides the earlier one.": "Les mods se chargent de haut en bas. Si deux mods fournissent le même fichier, celui qui apparaît le plus bas dans la liste a priorité.",
+  "Mods load from top to bottom. If two mods provide the same file, the later mod wins.": "Les mods se chargent de haut en bas. Si deux mods fournissent le même fichier, celui qui apparaît le plus bas dans la liste a priorité.",
   "Most downloaded": "Les plus téléchargés",
   "Most endorsed": "Les plus recommandés",
   "Needed by {names}": "Nécessaire pour {names}",

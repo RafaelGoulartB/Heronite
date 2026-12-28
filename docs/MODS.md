@@ -2,8 +2,8 @@
 
 **Installed** shows logical mods alphabetically. A mod can combine a project's
 downloads or expose a Fluffy menu spanning several archives. Configure opens
-a centered dialog with that mod's options. Install folder and Load Order
-open on top of Configure. Close the top dialog to return to the same options.
+a centered dialog with that mod's options. You can open Load Order from
+Configure and close it to return to the same options.
 Changes to switches save immediately. Pausing the mod preserves its choices.
 A package switch affects every menu using that archive.
 Disabling a package locks its options in place and preserves their selections
@@ -37,12 +37,17 @@ keep the current one. Save again under the same name to record the order.
 
 ## ZIP placement
 
-Heronite extracts downloads into staging. A ZIP that uses the game default
-inherits changes to **Mods go into**. Changing that setting queues reinstalls
-for inherited ZIPs, so keep the original archives available. A failed rebuild
-leaves the previous installed files in place. Explicitly choosing the game
-folder or another relative folder pins the destination across updates.
-Choose **Use default** to resume inheritance.
+Open **Configure** to change the **Install folder** for an installed ZIP.
+Each supported package has its own destination. Enter a path relative to the
+game folder or choose **Browse**, then click **Reinstall** to rebuild that
+package. Choosing **Game folder** pins the destination to the game root.
+Explicit destinations persist across updates.
+
+Choose **Use default** and click **Reinstall** to follow the game's **Mods go
+into** setting again. Changing that setting queues reinstalls for all ZIPs
+that inherit it. Heronite extracts downloads into staging, so keep the
+original archives available. A failed rebuild leaves the previous installed
+files in place.
 
 The automatic layout handles recognizable archive wrappers, game folders
 and loader files. A destination such as `mods/tools` becomes parent directories

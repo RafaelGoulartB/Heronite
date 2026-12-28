@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use gpui_kit::base::input::{InputState, TextareaState};
+use gpui_kit::base::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
-use heronite_mods::install::normalize_install_folder;
+use heronite_mods::{catalog::InstalledMod, install::normalize_install_folder, providers::Zip};
 
-use super::{ModsPanel, Tab};
+use super::{ModsPanel, Tab, View};
 use crate::icons::Icon;
 use crate::services::mods::ModsEvent;
 use crate::theme;
@@ -15,17 +15,46 @@ use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::fields::{self, input_box_with, labeled};
 use crate::ui::input_widget::Textarea;
 
-enum Target {
-    Add(PathBuf),
-    Reinstall(String),
+pub(super) struct Placement {
+    path: PathBuf,
+    root: Option<PathBuf>,
+    editor: Entity<FolderEditor>,
 }
 
-pub(super) struct Placement {
-    target: Target,
-    name: String,
+struct FolderEditor {
     input: Entity<InputState>,
-    root: Option<PathBuf>,
     error: Option<String>,
+}
+
+fn folder_choice(value: &str) -> Result<Option<String>, String> {
+    match value.trim() {
+        "" => Ok(None),
+        folder => normalize_install_folder(folder).map(Some),
+    }
+}
+
+impl FolderEditor {
+    fn new(folder: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = fields::new_input(window, cx, folder.unwrap_or_default(), tr!("Use default"));
+        cx.subscribe(&input, |editor, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                editor.error = None;
+                cx.notify();
+            }
+        })
+        .detach();
+        Self { input, error: None }
+    }
+
+    fn set(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        self.input.update(cx, |input, cx| input.set_value(value.to_owned(), window, cx));
+        cx.notify();
+    }
+
+    fn choice(&self, cx: &App) -> Result<Option<String>, String> {
+        folder_choice(&self.input.read(cx).value())
+    }
 }
 
 pub(super) fn is_zip(path: &Path) -> bool {
@@ -48,16 +77,14 @@ pub(super) fn selectable_game_path(id: &'static str, path: String, window: &mut 
 impl ModsPanel {
     pub(super) fn add_picked_mod(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if is_zip(&path) && !path.is_dir() {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            self.open_placement(Target::Add(path), name, "", window, cx);
+            let root = self.snapshot(cx).and_then(|view| view.g.info.game_dir);
+            let editor = cx.new(|cx| FolderEditor::new(None, window, cx));
+            cx.observe(&editor, |_, _, cx| cx.notify()).detach();
+            self.placement = Some(Placement { path, root, editor });
+            cx.notify();
         } else {
             self.install_paths(vec![path], cx);
         }
-    }
-
-    pub(super) fn edit_zip_folder(&mut self, id: String, name: &str, folder: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
-        self.open_placement(Target::Reinstall(id), name.to_string(), folder.unwrap_or_default(), window, cx);
     }
 
     pub(super) fn browse_game_mod_root(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -74,88 +101,128 @@ impl ModsPanel {
         });
     }
 
-    fn open_placement(&mut self, target: Target, name: String, folder: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let view = self.snapshot(cx);
-        let root = view.and_then(|view| view.g.info.game_dir);
-        let input = fields::new_input(window, cx, folder, tr!("Use default"));
-        self.placement = Some(Placement { target, name, input, root, error: None });
-        cx.notify();
+    fn folder_controls(
+        &self,
+        editor: &Entity<FolderEditor>,
+        root: Option<&Path>,
+        action: Option<Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let root = root.map(Path::to_owned);
+        let id = editor.entity_id();
+        let weak = editor.downgrade();
+        let browse = button_sm_enabled(("mods-placement-browse", id), ButtonKind::Glass, tr!("Browse"), root.is_some()).on_click(
+            cx.listener(move |_, _, window, cx| {
+                let Some(root) = root.clone() else { return };
+                let weak = weak.clone();
+                choose_destination(root, window, cx, move |_, result, window, cx| {
+                    weak.update(cx, |editor, cx| match result {
+                        Ok(folder) => editor.set(&folder, window, cx),
+                        Err(message) => {
+                            editor.error = Some(message);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                    cx.notify();
+                });
+            }),
+        );
+        let mut buttons = div().flex().flex_wrap().items_center().gap(px(6.));
+        for (key, label, value) in [("inherit", tr!("Use default"), ""), ("game-root", tr!("Game folder"), ".")] {
+            let editor = editor.clone();
+            buttons = buttons.child(button_sm((key, id), ButtonKind::Glass, label).on_click(cx.listener(move |_, _, window, cx| {
+                editor.update(cx, |editor, cx| editor.set(value, window, cx));
+                cx.notify();
+            })));
+        }
+        if let Some(action) = action {
+            buttons = buttons.child(div().flex_1()).child(action);
+        }
+        let state = editor.read(cx);
+        let error = state.error.clone().or_else(|| state.choice(cx).err());
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(input_box_with(&state.input, browse.into_any_element()))
+            .children(error.map(|error| div().text_sm().text_color(theme::danger_text()).child(error)))
+            .child(buttons)
     }
 
-    fn browse_placement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(placement) = &self.placement else { return };
-        let Some(root) = placement.root.clone() else { return };
-        let id = placement.input.entity_id();
-        choose_destination(root, window, cx, move |this, folder, window, cx| {
-            let Some(placement) = this.placement.as_mut().filter(|p| p.input.entity_id() == id) else { return };
-            match folder {
-                Ok(folder) => {
-                    placement.input.update(cx, |input, cx| input.set_value(folder, window, cx));
-                    placement.error = None;
-                }
-                Err(message) => placement.error = Some(message),
-            }
-            cx.notify();
-        });
+    pub(super) fn configured_folders(
+        &self,
+        group: &InstalledMod<'_>,
+        v: &View,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let members = group.members();
+        let mut packages = members.iter().map(|(_, m)| *m).filter(|m| Zip::configurable(m)).peekable();
+        packages.peek()?;
+        let root = v.g.info.game_dir.as_deref();
+        let default = match v.g.info.profile.mod_root.as_str() {
+            "" | "." => tr!("the game folder"),
+            path => path,
+        };
+        let mut panel = fields::panel()
+            .gap(px(10.))
+            .child(crate::ui::controls::caption(tr!("Install folder")).m_0())
+            .children(root.map(|root| {
+                labeled(tr!("Game folder"), selectable_game_path("mods-config-game-path", root.display().to_string(), window, cx))
+            }))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::text_muted())
+                    .child(tr!("A folder inside the game's folder. Empty uses the usual one for this game: {folder}.", folder = default)),
+            );
+        for entry in packages {
+            // One draft per installed package. Closing Configure or a successful
+            // reinstall discards the draft. A failed reinstall keeps it editable.
+            let key = format!("mods-zip-folder-{}-{:?}", entry.id, entry.install_folder);
+            let editor = window.use_keyed_state(key, cx, |window, cx| FolderEditor::new(entry.install_folder.as_deref(), window, cx));
+            let choice = editor.read(cx).choice(cx);
+            let changed = choice.as_ref().is_ok_and(|folder| *folder != entry.install_folder);
+            let id = entry.id.clone();
+            let action = button_sm_enabled(format!("mods-zip-reinstall-{id}"), ButtonKind::Primary, tr!("Reinstall"), changed).when(
+                changed,
+                |button| {
+                    button.on_click(cx.listener(move |this, _, _, cx| {
+                        if let Ok(folder) = &choice {
+                            this.service.update(cx, |service, cx| service.reinstall_in(&this.key, id.clone(), folder.clone(), cx));
+                        }
+                    }))
+                },
+            );
+            let controls = self.folder_controls(&editor, root, Some(action), cx);
+            panel = panel.child(if members.len() > 1 { labeled(entry.download_name().to_owned(), controls) } else { controls });
+        }
+        Some(panel)
     }
 
     fn commit_placement(&mut self, cx: &mut Context<Self>) {
-        let Some(placement) = self.placement.as_mut() else { return };
-        let text = placement.input.read(cx).value();
-        let folder = if text.trim().is_empty() { Ok(None) } else { normalize_install_folder(text.trim()).map(Some) };
-        let folder = match folder {
-            Ok(folder) => folder,
-            Err(message) => {
-                placement.error = Some(message);
-                cx.notify();
-                return;
-            }
-        };
+        let Some(placement) = &self.placement else { return };
+        let Ok(folder) = placement.editor.read(cx).choice(cx) else { return };
         let placement = self.placement.take().unwrap();
-        let key = self.key.clone();
-        match placement.target {
-            Target::Add(path) => {
-                self.service.update(cx, |s, cx| s.install_zip(&key, path, folder, cx));
-                self.tab = Tab::Installed;
-            }
-            Target::Reinstall(id) => self.service.update(cx, |s, cx| s.reinstall_in(&key, id, folder, cx)),
-        }
+        self.service.update(cx, |s, cx| s.install_zip(&self.key, placement.path, folder, cx));
+        self.tab = Tab::Installed;
         cx.notify();
     }
 
     pub(super) fn placement_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let placement = self.placement.as_ref()?;
-        let action = match placement.target {
-            Target::Add(_) => tr!("Install"),
-            Target::Reinstall(_) => tr!("Reinstall"),
-        };
-        let browse = button_sm_enabled("mods-placement-browse", ButtonKind::Glass, tr!("Browse"), placement.root.is_some())
-            .on_click(cx.listener(|this, _, window, cx| this.browse_placement(window, cx)));
+        let name = placement.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let path = placement.root.as_ref().map(|root| {
             labeled(tr!("Game folder"), selectable_game_path("mods-placement-game-path", root.display().to_string(), window, cx))
         });
-        let mut body =
-            div().flex().flex_col().gap(px(9.)).children(path).child(input_box_with(&placement.input, browse.into_any_element())).child(
-                div().text_sm().text_color(theme::text_muted()).child(tr!("A folder inside the game folder. Blank uses the default.")),
-            );
-        let input = placement.input.clone();
-        body = body.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(6.))
-                .child(button_sm("inherit", ButtonKind::Glass, tr!("Use default")).on_click(cx.listener(move |_, _, window, cx| {
-                    input.update(cx, |input, cx| input.set_value("", window, cx));
-                })))
-                .child(button_sm("game-root", ButtonKind::Glass, tr!("Game folder")).on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(p) = &this.placement {
-                        p.input.update(cx, |input, cx| input.set_value(".", window, cx));
-                    }
-                }))),
-        );
-        if let Some(error) = &placement.error {
-            body = body.child(div().text_sm().text_color(theme::danger_text()).child(error.clone()));
-        }
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(9.))
+            .children(path)
+            .child(div().text_sm().text_color(theme::text_muted()).child(tr!("A folder inside the game folder. Blank uses the default.")))
+            .child(self.folder_controls(&placement.editor, placement.root.as_deref(), None, cx));
         let footer = div()
             .flex()
             .justify_end()
@@ -165,14 +232,14 @@ impl ModsPanel {
                 cx.notify();
             })))
             .child(
-                button_sm("mods-placement-apply", ButtonKind::Primary, action)
+                button_sm("mods-placement-apply", ButtonKind::Primary, tr!("Install"))
                     .on_click(cx.listener(|this, _, _, cx| this.commit_placement(cx))),
             );
         let width = (f32::from(crate::ui::content_size(window).width) - 24.).clamp(280., 490.);
         let scroll = crate::ui::scroll_of("mods-placement", cx);
         let entity = cx.entity().downgrade();
         Some(dialog_scrolled(
-            DialogProps::new("mods-placement", Icon::FolderOpen, tr!("Install folder"), width).lead(placement.name.clone()).priority(50),
+            DialogProps::new("mods-placement", Icon::FolderOpen, tr!("Install folder"), width).lead(name).priority(50),
             &scroll,
             body.into_any_element(),
             Some(footer.into_any_element()),
@@ -227,8 +294,17 @@ fn relative_destination(root: &Path, selected: &Path) -> Result<String, String> 
 
 #[cfg(test)]
 mod tests {
-    use super::relative_destination;
+    use super::{folder_choice, relative_destination};
     use std::fs;
+
+    #[test]
+    fn install_folder_distinguishes_inheritance_from_an_explicit_game_root() {
+        assert_eq!(folder_choice("  ").unwrap(), None);
+        assert_eq!(folder_choice(".").unwrap().as_deref(), Some("."));
+        assert_eq!(folder_choice(r" mods\scripts ").unwrap().as_deref(), Some("mods/scripts"));
+        assert!(folder_choice("../outside").is_err());
+        assert!(folder_choice("/outside").is_err());
+    }
 
     #[test]
     fn native_picker_destinations_are_relative_to_the_game_folder() {
