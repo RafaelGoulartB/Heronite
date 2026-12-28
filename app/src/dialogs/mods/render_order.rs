@@ -446,7 +446,7 @@ impl ModsPanel {
             .child(tr!("Overwrite"))
             .tooltip(tooltip_titled(
                 tr!("Overwrite · Always last"),
-                tr!("Heronite keeps changes the game or a mod makes to the game folder here, including deletions. They persist between launches and take priority over all mods."),
+                tr!("Some games and mods write cache files, logs, or test data to the game folder. Since the other layers are read-only, Heronite saves those changes here and keeps them between launches."),
             ));
         let header = order_header()
             .rounded(px(theme::R_ITEM))
