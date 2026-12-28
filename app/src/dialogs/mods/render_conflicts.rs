@@ -8,8 +8,8 @@ use crate::pages::status_pill;
 use crate::services::mods::GameMods;
 use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
-use heronite_mods::{conflicts::Conflicts, order::LayerId, ModList};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use heronite_mods::{conflicts::Conflicts, order::LayerId};
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn title_with_conflicts(title: impl IntoElement, badges: Vec<AnyElement>) -> Div {
     div().flex().items_center().min_w_0().gap(px(6.)).child(title).when(!badges.is_empty(), |row| {
@@ -68,79 +68,59 @@ enum Direction {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PeerKey {
     direction: Direction,
-    owner: Option<String>,
+    layer: Option<LayerId>,
 }
 
 struct Peer {
     key: PeerKey,
     name: String,
-    // Paths with the same participating layer slots share one list of writers.
-    chains: BTreeMap<Vec<usize>, Vec<usize>>,
+    files: Vec<usize>,
 }
 
 impl Peer {
-    fn count(&self) -> usize {
-        self.chains.values().map(Vec::len).sum()
+    fn highlights(&self, report: &Conflicts, focus: &HashSet<LayerId>) -> HashSet<LayerId> {
+        self.files
+            .iter()
+            .flat_map(|&index| &report.files[index].layers)
+            .filter(|id| focus.contains(*id) || self.key.layer.as_ref() == Some(*id))
+            .cloned()
+            .collect()
     }
 }
 
-// Each logical mod appears once per direction even when it owns several
-// packages. Use the last writer from each side to classify interleaved mods.
-fn peers(
-    list: &ModList,
-    report: &Conflicts,
-    files: &[usize],
-    focus: &HashSet<LayerId>,
-    order: &[heronite_mods::layers::Layer<'_>],
-) -> Vec<Peer> {
-    let positions: HashMap<_, _> = order.iter().enumerate().map(|(i, l)| (l.id(), i)).collect();
-    let mut owners = HashMap::new();
-    let mods = heronite_mods::catalog::installed_mods(list);
-    for (i, m) in mods.iter().enumerate() {
-        for id in m.layer_ids() {
-            owners.insert(id, i);
-        }
-    }
+fn peers(report: &Conflicts, files: &[usize], focus: &HashSet<LayerId>, labels: &HashMap<LayerId, String>) -> Vec<Peer> {
     let mut peers = HashMap::new();
     for &index in files {
         let Some(file) = report.files.get(index) else { continue };
-        let mut ours = Vec::new();
-        let mut others = HashMap::<usize, Vec<usize>>::new();
-        for id in &file.layers {
-            let Some(&slot) = positions.get(id) else { continue };
-            if focus.contains(id) {
-                ours.push(slot);
-            } else if let Some(&owner) = owners.get(id) {
-                others.entry(owner).or_default().push(slot);
+        // Writers are already in load order. Compare each other layer with
+        // the current mod's last writer for this particular file.
+        let Some(last) = file.layers.iter().rposition(|id| focus.contains(id)) else { continue };
+        let mut add = |direction, layer: Option<&LayerId>| {
+            let key = PeerKey { direction, layer: layer.cloned() };
+            let name = match layer {
+                Some(id) => {
+                    let Some(name) = labels.get(id) else { return };
+                    name.as_str()
+                }
+                None => tr!("Overwrite"),
+            };
+            peers.entry(key.clone()).or_insert_with(|| Peer { key, name: name.to_owned(), files: Vec::new() }).files.push(index);
+        };
+        let mut internal = true;
+        for (position, id) in file.layers.iter().enumerate() {
+            if !focus.contains(id) {
+                internal = false;
+                add(if position > last { Direction::OverriddenBy } else { Direction::Overrides }, Some(id));
             }
         }
-        let Some(&last) = ours.last() else { continue };
-        let mut add = |key: PeerKey, name: &str, slots: Vec<usize>| {
-            peers
-                .entry(key.clone())
-                .or_insert_with(|| Peer { key, name: name.to_owned(), chains: BTreeMap::new() })
-                .chains
-                .entry(slots)
-                .or_default()
-                .push(index);
-        };
-        if others.is_empty() && ours.len() > 1 && file.overwrite.is_none() {
-            // Internal overlaps have no opposing mod to attach to.
-            let name = file.layers.iter().find_map(|id| owners.get(id)).map_or(tr!("Conflicts"), |&idx| mods[idx].name());
-            add(PeerKey { direction: Direction::Internal, owner: None }, name, ours.clone());
-        }
-        for (owner, mut slots) in others {
-            let direction = if slots.last().is_some_and(|slot| *slot > last) { Direction::OverriddenBy } else { Direction::Overrides };
-            slots.extend_from_slice(&ours);
-            slots.sort_unstable();
-            add(PeerKey { direction, owner: Some(mods[owner].id()) }, mods[owner].name(), slots);
-        }
         if file.overwrite.is_some() {
-            add(PeerKey { direction: Direction::Overwrite, owner: None }, tr!("Overwrite"), ours);
+            add(Direction::Overwrite, None);
+        } else if internal && file.layers.len() > 1 {
+            add(Direction::Internal, Some(&file.layers[last]));
         }
     }
     let mut peers = peers.into_values().collect::<Vec<_>>();
-    peers.sort_by_cached_key(|p| (p.key.direction, p.name.to_lowercase()));
+    peers.sort_by_cached_key(|p| (p.key.direction, p.name.to_lowercase(), p.files[0]));
     peers
 }
 
@@ -171,7 +151,7 @@ impl ModsPanel {
     fn file_details(&self, g: &GameMods, row: &ConflictRow, files: &[usize], cx: &mut Context<Self>) -> Div {
         let mut view = div().flex().flex_col().gap(px(4.)).mx(px(15.)).mb(px(8.));
         let Some(report) = &g.conflicts else { return view };
-        let focus: std::collections::HashSet<_> = match row {
+        let focus: HashSet<_> = match row {
             ConflictRow::Layer(id) => [id.clone()].into_iter().collect(),
             ConflictRow::Mod(key) => heronite_mods::catalog::installed_mods(&g.list)
                 .into_iter()
@@ -181,29 +161,14 @@ impl ModsPanel {
                 .into_iter()
                 .collect(),
         };
-        let order = heronite_mods::order::installed_layers(&g.list);
-        let peers = peers(&g.list, report, files, &focus, &order);
-        if matches!(row, ConflictRow::Mod(_)) {
-            let filtered = peers.iter().any(|p| self.conflict_peers.contains(&p.key));
-            let highlight = peers
-                .iter()
-                .filter(|p| !filtered || self.conflict_peers.contains(&p.key))
-                .flat_map(|p| p.chains.keys().flatten())
-                .map(|&slot| order[slot].id())
-                .collect::<HashSet<_>>();
-            view = view.child(div().flex().justify_end().child(
-                button_sm("conflict-order", ButtonKind::Glass, tr!("Advanced Load Order…")).on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.open_order(highlight.clone(), cx);
-                })),
-            ));
-        }
+        let labels = super::render_order::layer_labels(&g.list, &heronite_mods::order::installed_layers(&g.list));
+        let peers = peers(report, files, &focus, &labels);
         for group in peers.chunk_by(|a, b| a.key.direction == b.key.direction) {
             let direction = group[0].key.direction;
             let (title, color) = match direction {
-                Direction::OverriddenBy => (Some(overridden_by(group.len(), false)), theme::warning()),
-                Direction::Overrides => (Some(overrides(group.len(), false)), theme::accent()),
-                Direction::Internal => (Some(tr!("Conflicts").to_owned()), theme::text_muted()),
+                Direction::OverriddenBy => (Some(tr!("Overridden by")), theme::warning()),
+                Direction::Overrides => (Some(tr!("Overrides")), theme::accent()),
+                Direction::Internal => (Some(tr!("Conflicts")), theme::text_muted()),
                 Direction::Overwrite => (None, theme::warning()),
             };
             let mut section = div()
@@ -236,8 +201,7 @@ impl ModsPanel {
                     .hover(|s| s.bg(theme::accent_wash()))
                     .text_size(px(12.5))
                     .child(if expanded { "▾" } else { "▸" })
-                    .child(div().flex_1().min_w_0().truncate().child(peer.name.clone()))
-                    .child(div().flex_none().text_color(theme::text_dim()).child(super::format::files(peer.count() as u64)))
+                    .child(div().flex_1().min_w_0().child(peer.name.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if !this.conflict_peers.remove(&key) {
@@ -249,49 +213,35 @@ impl ModsPanel {
                 if !expanded {
                     continue;
                 }
-                let mut details = div()
-                    .id(format!("{id}-details"))
+                let paths = div()
+                    .id(format!("{id}-files"))
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
-                    .ml(px(15.))
-                    .max_h(px(285.))
+                    .ml(px(24.))
+                    .max_h(px(220.))
                     .overflow_y_scroll()
-                    .on_click(|_, _, cx| cx.stop_propagation());
-                for (slots, paths) in &peer.chains {
-                    let mut chain = div().flex_none().flex().flex_col().gap(px(2.)).text_size(px(12.)).mb(px(4.));
-                    for &slot in slots {
-                        let layer = order[slot];
-                        let name = if layer.name() == layer.entry.name {
-                            layer.entry.name.clone()
-                        } else {
-                            format!("{} › {}", layer.entry.download_name(), layer.name())
-                        };
-                        chain = chain.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .px(px(6.))
-                                .py(px(3.))
-                                .rounded(px(5.))
-                                .when(focus.contains(&layer.id()), |d| d.bg(theme::accent_wash()).text_color(theme::accent()))
-                                .child(div().min_w(px(20.)).font_family(theme::font_mono()).child((slot + 1).to_string()))
-                                .child(name),
-                        );
-                    }
-                    for &index in paths {
+                    .text_size(px(12.))
+                    .text_color(theme::text_muted())
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .children(peer.files.iter().map(|&index| {
                         let file = &report.files[index];
                         let path = match file.overwrite {
                             Some(heronite_mods::conflicts::Write::Deleted) => format!("{} · {}", file.path, tr!("Deleted by game")),
-                            Some(heronite_mods::conflicts::Write::File) => format!("{} · {}", file.path, tr!("Overwrite")),
-                            None => file.path.clone(),
+                            Some(heronite_mods::conflicts::Write::File) if direction != Direction::Overwrite => {
+                                format!("{} · {}", file.path, tr!("Overwrite"))
+                            }
+                            _ => file.path.clone(),
                         };
-                        chain = chain.child(div().ml(px(34.)).py(px(2.)).text_color(theme::text_muted()).child(path));
-                    }
-                    details = details.child(chain);
-                }
-                section = section.child(details);
+                        div().flex_none().py(px(2.)).child(path)
+                    }));
+                let highlight = peer.highlights(report, &focus);
+                let button = button_sm(format!("{id}-order"), ButtonKind::Glass, tr!("Show in Advanced Load Order")).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_order(highlight.clone(), cx);
+                    },
+                ));
+                section = section.child(paths).child(div().flex().justify_end().child(button));
             }
             view = view.child(section);
         }
@@ -333,24 +283,23 @@ impl ModsPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{peers, Conflicts, Direction, HashSet, LayerId, ModList};
+    use super::{peers, Conflicts, Direction, HashMap, HashSet, LayerId};
     use heronite_mods::conflicts::{ConflictFile, Write};
-    use heronite_mods::{ModSource, Package};
+
+    fn layer(name: &str) -> LayerId {
+        LayerId { mod_id: "pack".into(), option: Some(name.into()) }
+    }
+
+    fn file(path: &str, ids: &[&str]) -> ConflictFile {
+        ConflictFile { path: path.into(), layers: ids.iter().map(|id| layer(id)).collect(), overwrite: None }
+    }
+
+    fn labels() -> HashMap<LayerId, String> {
+        ["base", "target", "patch"].into_iter().map(|name| (layer(name), name.to_owned())).collect()
+    }
 
     #[test]
-    fn peer_rows_group_interleaved_layers_and_paths_by_mod_and_direction() {
-        let mut list = ModList::new("g", "Game");
-        for (id, file_id) in [("target", 0), ("base", 1), ("patch", 2)] {
-            let source = if file_id == 0 { ModSource::File } else { ModSource::Nexus { domain: "game".into(), mod_id: 21, file_id } };
-            list.put_installed(Package { id: id.into(), name: id.into(), enabled: true, source, ..Default::default() }, None);
-        }
-        let layer = |name: &str| LayerId { mod_id: name.into(), option: None };
-        list.layer_order = vec![layer("base"), layer("target"), layer("patch")];
-        let file = |path: &str, ids: &[&str]| ConflictFile {
-            path: path.into(),
-            layers: ids.iter().map(|id| layer(id)).collect(),
-            overwrite: None,
-        };
+    fn each_layer_gets_its_own_files_and_shortcut_even_within_one_package() {
         let report = Conflicts {
             files: vec![
                 file("coat", &["base", "target", "patch"]),
@@ -360,19 +309,39 @@ mod tests {
             ..Default::default()
         };
         let focus = HashSet::from([layer("target")]);
-        let order = heronite_mods::order::installed_layers(&list);
-        let mods = peers(&list, &report, &[0, 1, 2], &focus, &order);
-        assert_eq!(mods.len(), 3);
-        assert_eq!(mods[0].key.direction, Direction::OverriddenBy);
-        assert_eq!(mods[0].chains[&vec![0, 1, 2]], [0]);
-        assert_eq!(mods[1].key.direction, Direction::Overrides);
-        assert_eq!(mods[1].chains[&vec![0, 1]], [1]);
-        assert_eq!(mods[0].key.owner, mods[1].key.owner);
-        assert_eq!(mods[2].key.direction, Direction::Overwrite);
-        assert_eq!(mods[2].chains[&vec![1]], [2]);
+        let rows = peers(&report, &[0, 1, 2], &focus, &labels());
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
+        assert_eq!(rows[0].name, "patch");
+        assert_eq!(rows[0].files, [0]);
+        assert_eq!(rows[0].highlights(&report, &focus), HashSet::from([layer("target"), layer("patch")]));
+        assert_eq!(rows[1].key.direction, Direction::Overrides);
+        assert_eq!(rows[1].name, "base");
+        assert_eq!(rows[1].files, [0, 1]);
+        assert_eq!(rows[1].highlights(&report, &focus), HashSet::from([layer("base"), layer("target")]));
+        assert_eq!(rows[2].key.direction, Direction::Overwrite);
+        assert_eq!(rows[2].files, [2]);
+        assert_eq!(rows[2].highlights(&report, &focus), focus);
+    }
+
+    #[test]
+    fn interleaved_layers_split_by_direction_and_highlight_only_their_writers() {
+        let report = Conflicts {
+            files: vec![file("coat", &["base", "target", "patch"]), file("helm", &["base", "target"]), file("trim", &["base", "patch"])],
+            ..Default::default()
+        };
         let focus = HashSet::from([layer("base"), layer("patch")]);
-        let mods = peers(&list, &report, &[0, 1], &focus, &order);
-        assert_eq!(mods[0].chains[&vec![0, 1]], [1]);
-        assert_eq!(mods[1].chains[&vec![0, 1, 2]], [0]);
+        let rows = peers(&report, &[0, 1, 2], &focus, &labels());
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
+        assert_eq!(rows[0].files, [1]);
+        assert_eq!(rows[0].highlights(&report, &focus), HashSet::from([layer("base"), layer("target")]));
+        assert_eq!(rows[1].key.direction, Direction::Overrides);
+        assert_eq!(rows[1].files, [0]);
+        assert_eq!(rows[1].highlights(&report, &focus), HashSet::from([layer("base"), layer("target"), layer("patch")]));
+        assert_eq!(rows[2].key.direction, Direction::Internal);
+        assert_eq!(rows[2].name, "patch");
+        assert_eq!(rows[2].files, [2]);
+        assert_eq!(rows[2].highlights(&report, &focus), focus);
     }
 }

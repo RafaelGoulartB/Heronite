@@ -93,15 +93,14 @@ of their logical mod. Unrelated downloads append. Disabled slots participate
 in these decisions.
 
 **Overwrite** is always last. Game-created files and changed copies persist
-there between launches. Click a conflict badge to list the other mods under
-**Overrides** and **Overridden by**. Expand a mod to compare the participating
-layers in load order, with the current mod highlighted. The paths under each
-set of layers are the files those layers share. Overwrite has its own row.
-Click outside the mod to close its details.
+there between launches. Click a conflict badge to list the other layers under
+**Overrides** and **Overridden by**. Expand a layer to see the files it shares
+with the current mod. Overwrite has its own row. Click outside the mod to
+close its details.
 
-Choose **Advanced Load Order** from the panel to expand and highlight the
-layers of the expanded conflicts. If all rows are collapsed, the shortcut
-highlights every conflict for this mod. Highlighting leaves layers unselected.
+Choose **Show in Advanced Load Order** inside a dropdown to reveal that
+layer and the current mod's layers that share those files. Other open
+dropdowns do not affect the highlight. Highlighting leaves layers unselected.
 Use the handles in the left column to change their priority.
 
 ## Provider boundary

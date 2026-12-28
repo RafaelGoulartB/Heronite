@@ -65,6 +65,31 @@ fn layer_source<'a>(layer: &'a Layer<'_>) -> Option<&'a str> {
     layer.entry.archive.as_deref().and_then(|archive| Path::new(archive).file_stem()?.to_str()).filter(|stem| *stem != name)
 }
 
+pub(super) fn layer_labels(list: &ModList, layers: &[Layer<'_>]) -> HashMap<LayerId, String> {
+    let paths = breadcrumbs(list);
+    let mut path_counts = HashMap::new();
+    let mut labels: HashMap<_, _> = layers
+        .iter()
+        .map(|layer| {
+            let id = layer.id();
+            let path = paths.get(&id).filter(|path| !path.is_empty());
+            let label = path.map_or_else(|| layer.name().to_owned(), |path| format!("{path} › {}", layer.name()));
+            *path_counts.entry(label.clone()).or_insert(0) += 1;
+            (id, label)
+        })
+        .collect();
+    for layer in layers {
+        let label = labels.get_mut(&layer.id()).expect("each enabled layer has a label");
+        if path_counts.get(label).is_some_and(|&count| count > 1) {
+            if let Some(source) = layer_source(layer) {
+                label.push_str(" · ");
+                label.push_str(source);
+            }
+        }
+    }
+    labels
+}
+
 fn run_key(run: &Run, layers: &[Layer<'_>]) -> String {
     format!("{:?}-{}-{}", run.level, advanced_id(layers[run.range.start]), run.range.len())
 }
@@ -162,27 +187,7 @@ impl ModsPanel {
         }
         let mut shown = Vec::new();
         flatten(&tree, 0, &layers, &self.reorder.open, &visible, &mut shown);
-        let paths = breadcrumbs(&v.g.list);
-        let mut path_counts = HashMap::new();
-        let mut labels: HashMap<_, _> = layers
-            .iter()
-            .map(|layer| {
-                let id = layer.id();
-                let path = paths.get(&id).filter(|path| !path.is_empty());
-                let label = path.map_or_else(|| layer.name().to_owned(), |path| format!("{path} › {}", layer.name()));
-                *path_counts.entry(label.clone()).or_insert(0) += 1;
-                (id, label)
-            })
-            .collect();
-        for layer in &layers {
-            let label = labels.get_mut(&layer.id()).expect("each enabled layer has a label");
-            if path_counts.get(label).is_some_and(|&count| count > 1) {
-                if let Some(source) = layer_source(layer) {
-                    label.push_str(" · ");
-                    label.push_str(source);
-                }
-            }
-        }
+        let labels = layer_labels(&v.g.list, &layers);
         let scroll = scroll_of(format!("mods-advanced-order:{}", self.key), cx);
         let mut body = div().flex().flex_col().gap(px(12.));
         if !v.g.list.active {
