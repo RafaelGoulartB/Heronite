@@ -13,12 +13,14 @@ use heronite_i18n::tr;
 use super::info::{Info, Screen};
 #[cfg(target_os = "linux")]
 use super::ipc::save_replay;
-use super::plan::Plan;
+use super::plan::{AudioSources, Plan};
+use super::routes::{self, Routes};
 
 const FLATPAK_ID: &str = "com.dec05eba.gpu_screen_recorder";
 const BINARY: &str = "gpu-screen-recorder";
 /// Running this long, it is taken as recording (it only exits early on errors).
 const READY_AFTER: Duration = Duration::from_secs(2);
+const AUDIO_CHECK: Duration = Duration::from_secs(2);
 const MIN_RUN: Duration = Duration::from_secs(5);
 const RESTART_AFTER: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
 const HEALTHY_AFTER: Duration = Duration::from_secs(120);
@@ -48,12 +50,22 @@ impl Program {
         found.then_some(Program::Flatpak)
     }
 
-    fn command(&self) -> Command {
+    fn command(&self, properties: Option<&str>) -> Command {
         match self {
-            Program::Native(path) => Command::new(path),
+            Program::Native(path) => {
+                let mut cmd = Command::new(path);
+                if let Some(properties) = properties {
+                    cmd.env("PULSE_PROP", properties);
+                }
+                cmd
+            }
             Program::Flatpak => {
                 let mut cmd = Command::new("flatpak");
-                cmd.args(["run", &format!("--command={BINARY}"), FLATPAK_ID]);
+                cmd.arg("run");
+                if let Some(properties) = properties {
+                    cmd.arg(format!("--env=PULSE_PROP={properties}"));
+                }
+                cmd.args([&format!("--command={BINARY}"), FLATPAK_ID]);
                 cmd
             }
         }
@@ -61,7 +73,7 @@ impl Program {
 
     /// What it can do here (`--info`). Blocking.
     pub fn info(&self) -> Result<Info, String> {
-        let mut cmd = self.command();
+        let mut cmd = self.command(None);
         cmd.arg("--info");
         clean_env(&mut cmd);
         let out = Run::new().timeout(Duration::from_secs(15)).run(&mut cmd).map_err(|e| e.to_string())?;
@@ -75,7 +87,7 @@ impl Program {
     /// Connected monitors only (`--list-monitors`): much faster than `--info`
     /// when codecs and vendor are already cached. Blocking.
     pub fn monitors(&self) -> Result<Vec<Screen>, String> {
-        let mut cmd = self.command();
+        let mut cmd = self.command(None);
         cmd.arg("--list-monitors");
         clean_env(&mut cmd);
         let out = Run::new().timeout(Duration::from_secs(5)).run(&mut cmd).map_err(|e| e.to_string())?;
@@ -84,6 +96,19 @@ impl Program {
             return Err(err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("--list-monitors failed").trim().to_string());
         }
         Ok(Info::parse_monitors(&out.stdout_text()))
+    }
+
+    /// Source IDs visible to this installation, including output monitors.
+    /// A sandboxed recorder may see fewer devices than the host.
+    pub fn audio_devices(&self) -> Result<Vec<String>, String> {
+        let mut cmd = self.command(None);
+        cmd.arg("--list-audio-devices");
+        clean_env(&mut cmd);
+        let out = Run::new().timeout(Duration::from_secs(5)).run(&mut cmd).map_err(|e| e.to_string())?;
+        if !out.success() {
+            return Err(tr!("The audio source was not found").into());
+        }
+        Ok(out.stdout_text().lines().filter_map(|l| l.split_once('|')).map(|(id, _)| id.to_owned()).collect())
     }
 
     /// A new socket path both sides see (a Flatpak shares only its own
@@ -169,6 +194,7 @@ fn connector_is_nvidia(screen_name: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
     Starting,
+    WaitingForAudio(String),
     Recording { vulkan: bool },
     Failed(String),
     Stopped,
@@ -176,6 +202,7 @@ pub enum State {
 
 struct Shared {
     socket: PathBuf,
+    routes: Mutex<Option<Arc<Routes>>>,
     cancel: AtomicBool,
     #[cfg(target_os = "linux")]
     wake_fd: Option<std::os::fd::OwnedFd>,
@@ -191,6 +218,7 @@ impl Shared {
     fn new(socket: PathBuf, on_state: impl Fn(&State) + Send + Sync + 'static) -> Self {
         Self {
             socket,
+            routes: Mutex::default(),
             cancel: AtomicBool::new(false),
             #[cfg(target_os = "linux")]
             wake_fd: create_eventfd(),
@@ -247,6 +275,8 @@ impl Shared {
 /// A running recorder.
 pub struct Recorder {
     shared: Arc<Shared>,
+    custom_audio: bool,
+    out_dir: PathBuf,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -254,10 +284,12 @@ impl Recorder {
     /// Starts recording; `on_state` hears every change (from the recorder's
     /// thread).
     pub fn start(program: Program, plan: Plan, on_state: impl Fn(&State) + Send + Sync + 'static) -> std::io::Result<Self> {
+        let custom_audio = matches!(plan.audio, AudioSources::Custom(_));
+        let out_dir = plan.out_dir.clone();
         let shared = Arc::new(Shared::new(plan.socket.clone(), on_state));
         let s = shared.clone();
         let thread = std::thread::Builder::new().name("replay-recorder".into()).spawn(move || supervise(&s, &program, plan))?;
-        Ok(Self { shared, thread: Some(thread) })
+        Ok(Self { shared, custom_audio, out_dir, thread: Some(thread) })
     }
 
     pub fn state(&self) -> State {
@@ -266,17 +298,37 @@ impl Recorder {
 
     /// Saves the last `seconds` into the plan's folder and returns the file.
     pub fn save(&self, seconds: u32) -> Result<PathBuf, String> {
-        if let State::Failed(why) = self.state() {
-            return Err(why);
+        match self.state() {
+            State::Failed(why) | State::WaitingForAudio(why) => return Err(why),
+            // Simple modes can still let the IPC client wait for the socket.
+            State::Starting | State::Stopped if self.custom_audio => return Err(tr!("Still starting: try again in a moment").into()),
+            _ => {}
         }
-        save_replay(&self.shared.socket, seconds)
+        self.checked_save(|| save_replay(&self.shared.socket, seconds))
+    }
+
+    // Manual and achievement saves must both reject a device change during IPC.
+    fn checked_save(&self, save: impl FnOnce() -> Result<PathBuf, String>) -> Result<PathBuf, String> {
+        let routes = self.shared.routes.lock().unwrap().clone();
+        if routes.as_ref().is_some_and(|r| !r.intact()) {
+            return Err(routes::unavailable());
+        }
+        let path = save()?;
+        // A disconnect during IPC invalidates the staged file too.
+        if routes.as_ref().is_some_and(|r| !r.intact()) {
+            if path.parent() == Some(&self.out_dir) {
+                let _ = std::fs::remove_file(&path);
+            }
+            return Err(routes::unavailable());
+        }
+        Ok(path)
     }
 
     /// Like `save`, but only from a running buffer, without a startup grace period.
     pub fn save_now(&self, seconds: u32) -> Result<PathBuf, String> {
         #[cfg(target_os = "linux")]
         if matches!(self.state(), State::Recording { .. }) {
-            return super::ipc::save_now(&self.shared.socket, seconds);
+            return self.checked_save(|| super::ipc::save_now(&self.shared.socket, seconds));
         }
         #[cfg(not(target_os = "linux"))]
         let _ = seconds;
@@ -305,14 +357,32 @@ impl Drop for Recorder {
 fn supervise(shared: &Shared, program: &Program, mut plan: Plan) {
     let _ = std::fs::create_dir_all(&plan.out_dir);
     let mut restarts = 0;
-    loop {
+    let mut unverified = 0;
+    while !shared.is_cancelled() {
         let _ = std::fs::remove_file(&plan.socket);
+        let prepared = plan.audio.resolve(program).and_then(|audio| {
+            let routes = match &plan.audio {
+                AudioSources::Custom(_) => Some(Arc::new(Routes::new(&audio)?)),
+                AudioSources::Simple(_) => None,
+            };
+            Ok((audio, routes))
+        });
+        let (audio, routes) = match prepared {
+            Ok(prepared) => prepared,
+            Err(why) => {
+                shared.set(State::WaitingForAudio(why));
+                shared.pause(AUDIO_CHECK);
+                continue;
+            }
+        };
         shared.set(State::Starting);
+        *shared.routes.lock().unwrap() = routes.clone();
         let started = Instant::now();
         let vulkan = plan.encoding.vulkan;
         let mut last_error: Option<String> = None;
-        let mut cmd = program.command();
-        cmd.args(plan.args());
+        let properties = routes.as_ref().map(|r| r.properties());
+        let mut cmd = program.command(properties.as_deref());
+        cmd.args(plan.args(&audio));
         clean_env(&mut cmd);
         tune_env(&mut cmd, program, &plan.screen.name, plan.nvidia_gpu);
         log::info!(
@@ -322,11 +392,31 @@ fn supervise(shared: &Shared, program: &Program, mut plan: Plan) {
             plan.buffer_seconds,
             plan.storage.as_str(),
             plan.video_kbps,
-            if plan.audio.is_empty() { "none".to_string() } else { plan.audio.join(", ") }
+            if audio.is_empty() { "none".to_string() } else { audio.join(", ") }
         );
         let out = run_recorder(shared, cmd, vulkan, &mut last_error);
         if shared.is_cancelled() {
             break;
+        }
+        // An endpoint can disappear after preflight but before GSR opens
+        // it. Exit 50 is a missing audio source, even with Vulkan enabled.
+        if routes.is_some() && matches!(out, Ok(Some(50))) {
+            shared.set(State::WaitingForAudio(routes::unavailable()));
+            shared.pause(AUDIO_CHECK);
+            continue;
+        }
+        if let Some(routes) = routes.as_ref().filter(|r| r.lost()) {
+            // Never reuse the previous buffer, even after a quick reconnect.
+            // Avoid a restart loop on a backend that never exposes our streams.
+            unverified = if routes.verified() { 0 } else { unverified + 1 };
+            if unverified >= RESTART_AFTER.len() {
+                shared.set(State::Failed(tr!("The audio source was not found").into()));
+                remove_socket(&plan.socket);
+                return;
+            }
+            shared.set(State::WaitingForAudio(routes::unavailable()));
+            shared.pause(AUDIO_CHECK);
+            continue;
         }
         let why = match out {
             Ok(code) => describe(code, last_error),
@@ -373,10 +463,9 @@ fn create_eventfd() -> Option<std::os::fd::OwnedFd> {
     }
 }
 
-/// Zero-polling Linux supervisor for the recorder: merges stdout and stderr
-/// into a single pipe, sleeps in `poll(2)` with an infinite timeout once
-/// `READY_AFTER` has elapsed (0 wakeups/s, 1 thread total), and wakes
-/// immediately via `eventfd` on cancellation or `pidfd` on process exit.
+/// Linux supervisor. Once ready, sleep in `poll(2)` until cancellation
+/// (eventfd) or process exit (pidfd). Only custom mixes need a deadline
+/// to detect displaced streams while the rolling buffer is being recorded.
 #[cfg(target_os = "linux")]
 fn run_recorder(shared: &Shared, mut cmd: Command, vulkan: bool, last_error: &mut Option<String>) -> std::io::Result<Option<i32>> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -425,7 +514,9 @@ fn run_recorder(shared: &Shared, mut cmd: Command, vulkan: bool, last_error: &mu
     let pid = child.id() as libc::pid_t;
     let pidfd = open_pidfd(pid);
 
-    let started = Instant::now();
+    let routes = shared.routes.lock().unwrap().clone();
+    let mut next_check = Some(Instant::now() + READY_AFTER);
+    let mut first_probe = true;
     let mut ready = false;
     let mut term_sent_at: Option<Instant> = None;
     let mut pipe_open = true;
@@ -433,13 +524,26 @@ fn run_recorder(shared: &Shared, mut cmd: Command, vulkan: bool, last_error: &mu
     let mut read_buf = [0u8; 4096];
 
     loop {
-        if !ready && started.elapsed() >= READY_AFTER && !shared.is_cancelled() {
-            ready = true;
-            shared.set(State::Recording { vulkan });
+        if term_sent_at.is_none() && !shared.is_cancelled() && next_check.is_some_and(|at| Instant::now() >= at) {
+            // GSR may still be waiting for the user's portal permission.
+            let verified = match &routes {
+                Some(_) if !ready && !shared.socket.exists() => false,
+                Some(routes) => routes.probe(std::mem::take(&mut first_probe)),
+                None => true,
+            };
+            if verified && !ready && !shared.is_cancelled() {
+                ready = true;
+                shared.set(State::Recording { vulkan });
+            }
+            next_check = routes.as_ref().map(|_| Instant::now() + AUDIO_CHECK);
         }
-        if shared.is_cancelled() {
+        if shared.is_cancelled() || routes.as_ref().is_some_and(|r| r.lost()) {
             match term_sent_at {
                 None => {
+                    if !shared.is_cancelled() {
+                        // End this process without cancelling the supervisor.
+                        shared.set(State::WaitingForAudio(routes::unavailable()));
+                    }
                     term_sent_at = Some(Instant::now());
                     // SAFETY: `guard` placed the child in its own process group.
                     unsafe {
@@ -462,8 +566,7 @@ fn run_recorder(shared: &Shared, mut cmd: Command, vulkan: bool, last_error: &mu
             return Ok(status.code());
         }
 
-        // Compute the exact timeout: infinite (-1) during normal steady-state
-        // recording when both `pidfd` and `eventfd` are present (0 wakeups/s).
+        // With both notification fds, ordinary recording has no timer.
         let no_notify = pidfd.is_none() || shared.wake_fd.is_none();
         let timeout_ms: libc::c_int = if let Some(at) = term_sent_at {
             let rem = STOP_GRACE.saturating_sub(at.elapsed()).as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
@@ -472,8 +575,8 @@ fn run_recorder(shared: &Shared, mut cmd: Command, vulkan: bool, last_error: &mu
             } else {
                 rem
             }
-        } else if !ready {
-            let rem = READY_AFTER.saturating_sub(started.elapsed()).as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
+        } else if let Some(check_at) = next_check {
+            let rem = check_at.saturating_duration_since(Instant::now()).as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
             if no_notify {
                 rem.min(100)
             } else {
@@ -641,8 +744,8 @@ mod tests {
     fn an_automatic_save_never_waits_for_a_recorder_to_start_or_recover() {
         let dir = tempfile::tempdir().unwrap();
         let shared = Arc::new(Shared::new(dir.path().join("inactive.sock"), |_| {}));
-        let recorder = Recorder { shared, thread: None };
-        for state in [State::Starting, State::Failed("disconnected".into()), State::Stopped] {
+        let recorder = Recorder { shared, custom_audio: true, out_dir: dir.path().to_owned(), thread: None };
+        for state in [State::Starting, State::WaitingForAudio("unplugged".into()), State::Failed("disconnected".into()), State::Stopped] {
             recorder.shared.set(state);
             assert_eq!(recorder.save_now(30), Err("no active replay buffer".into()));
         }

@@ -172,5 +172,19 @@
   "{m} min": "{m} min",
   "{n} controller found": "{n} manette trouvée",
   "{n} controllers found": "{n} manettes trouvées",
-  "{percent}% · charging": "{percent}% · en charge"
+  "{percent}% · charging": "{percent}% · en charge",
+  "Audio mixer": "Mélangeur audio",
+  "Add channel": "Ajouter un canal",
+  "Show playing apps": "Afficher les applications qui diffusent du son",
+  "Show individual apps below your channels.": "Affichez chaque application sous vos canaux.",
+  "Control existing devices without changing where apps play.": "Réglez vos périphériques sans modifier la sortie audio des applications.",
+  "Game audio": "Son du jeu",
+  "Default microphone": "Microphone par défaut",
+  "Default output": "Sortie par défaut",
+  "Choose output": "Choisir la sortie",
+  "Audio device unavailable: {device}": "Périphérique audio indisponible : {device}",
+  "Chat": "Discussion",
+  "Media": "Médias",
+  "Default mic": "Micro par défaut",
+  "Unmute": "Rétablir le son"
 }

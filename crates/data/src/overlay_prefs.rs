@@ -1,6 +1,7 @@
 use anyhow::Result;
 use serde_json::{json, Value};
 
+use crate::audio_prefs::MixerPrefs;
 use crate::json_store;
 use crate::paths::AppPaths;
 
@@ -368,6 +369,7 @@ pub struct OverlayPrefs {
     pub keyboard_accelerator: String,
     pub without_game: bool,
     pub tabs: PanelTabs,
+    pub mixer: MixerPrefs,
 }
 
 impl Default for OverlayPrefs {
@@ -387,6 +389,7 @@ impl Default for OverlayPrefs {
             keyboard_accelerator: DEFAULT_KEYBOARD_ACCELERATOR.into(),
             without_game: false,
             tabs: PanelTabs::default(),
+            mixer: MixerPrefs::default(),
         }
     }
 }
@@ -443,6 +446,7 @@ impl OverlayPrefs {
                 .map_or(d.keyboard_accelerator, str::to_string),
             without_game: flag("withoutGame", d.without_game),
             tabs: PanelTabs::read(value.get("tabs")),
+            mixer: MixerPrefs::read(&value["mixer"]),
         }
     }
 
@@ -466,6 +470,7 @@ impl OverlayPrefs {
             doc["keyboardAccelerator"] = json!(self.keyboard_accelerator);
             doc["withoutGame"] = json!(self.without_game);
             doc["tabs"] = self.tabs.to_value();
+            doc["mixer"] = json!(self.mixer);
             Ok(())
         })
     }

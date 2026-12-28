@@ -5,7 +5,7 @@ use heronite_i18n::tr;
 use super::super::super::CollectionView;
 use super::super::hero::{card_surface, played_time};
 use super::super::layouts::step;
-use super::hero::{detail_facts, facts_table, hltb_line, note_card, window_start};
+use super::hero::{detail_facts, facts_table, hltb_line, note_card};
 use crate::console::kit::{self, u};
 use crate::console::list::{ListNav, Outcome, Row, Value};
 use crate::console::{hint, Btn, Hint, Pad};
@@ -16,7 +16,7 @@ enum Tab {
     #[default]
     Play,
     About,
-    Screenshots,
+    Captures,
     Journal,
     Manage,
 }
@@ -26,7 +26,7 @@ impl Tab {
         match self {
             Tab::Play => tr!("Play"),
             Tab::About => tr!("About"),
-            Tab::Screenshots => tr!("Screenshots"),
+            Tab::Captures => tr!("Captures"),
             Tab::Journal => tr!("Journal"),
             Tab::Manage => tr!("Manage"),
         }
@@ -38,20 +38,8 @@ pub(super) struct Nav {
     tab: Tab,
     play: ListNav,
     manage: ListNav,
-    /// Focused screenshot, and the first row of thumbnails shown.
-    shot: usize,
-    shot_row: usize,
 }
 
-impl Nav {
-    /// The screenshot the viewer moved to.
-    pub(super) fn focus_shot(&mut self, i: usize) {
-        self.shot = i;
-    }
-}
-
-const COLS: usize = 3;
-const ROWS: usize = 2;
 const NOTES: usize = 6;
 
 /// The actions before the "Manage" header, and those after it.
@@ -67,27 +55,11 @@ fn split_rows(mut rows: Vec<Row>) -> (Vec<Row>, Vec<Row>) {
     }
 }
 
-/// `focus` moved by a press in a grid of `n` items, `COLS` to a row.
-fn grid_step(focus: usize, n: usize, pad: Pad) -> usize {
-    let to = match pad {
-        Pad::Left => focus.saturating_sub(1),
-        Pad::Right => focus + 1,
-        Pad::Up => focus.saturating_sub(COLS),
-        Pad::Down => focus + COLS,
-        _ => focus,
-    };
-    if to < n {
-        to
-    } else {
-        focus
-    }
-}
-
 impl CollectionView {
     fn game_tabs(&self, key: &SharedString) -> Vec<Tab> {
         let mut tabs = vec![Tab::Play, Tab::About];
-        if self.game_shot_count(key) > 0 {
-            tabs.push(Tab::Screenshots);
+        if self.capture_count(key) > 0 {
+            tabs.push(Tab::Captures);
         }
         if !self.game_notes(key, 1).is_empty() {
             tabs.push(Tab::Journal);
@@ -140,7 +112,7 @@ impl CollectionView {
                 }
             }
             Tab::About => self.tabs_about(key),
-            Tab::Screenshots => self.tabs_shots(key),
+            Tab::Captures => self.capture_grid(),
             Tab::Journal => self.tabs_journal(key),
         };
         div()
@@ -215,26 +187,6 @@ impl CollectionView {
         div().flex_1().min_h_0().px(u(46.)).pt(u(18.)).pb(u(10.)).child(scroll)
     }
 
-    fn tabs_shots(&mut self, key: &SharedString) -> Div {
-        let n = self.game_shot_count(key);
-        let nav = &mut self.console.game.tabs;
-        nav.shot = nav.shot.min(n.saturating_sub(1));
-        let total = n.div_ceil(COLS);
-        nav.shot_row = window_start(nav.shot_row, nav.shot / COLS, ROWS).min(total.saturating_sub(ROWS));
-        let (focus, first) = (nav.shot, nav.shot_row);
-        // 1280 design px wide, 46 of margin each side, 16 between.
-        let w = (1280. - 92. - 16. * (COLS as f32 - 1.)) / COLS as f32;
-        let mut grid = div().flex().flex_col().gap(u(16.)).px(u(46.)).pt(u(18.));
-        for r in first..(first + ROWS).min(total) {
-            let mut row = div().flex().gap(u(16.));
-            for i in r * COLS..((r + 1) * COLS).min(n) {
-                row = row.child(self.shot_thumb(i, w, w * 9. / 16., i == focus));
-            }
-            grid = grid.child(row);
-        }
-        grid.flex_1().min_h_0()
-    }
-
     fn tabs_journal(&self, key: &SharedString) -> Div {
         let notes = self.game_notes(key, NOTES);
         let rows = notes.chunks(2).map(|pair| {
@@ -269,8 +221,7 @@ impl CollectionView {
             let at = tabs.iter().position(|t| *t == tab).unwrap_or(0);
             let nav = &mut self.console.game.tabs;
             nav.tab = tabs[step(at, tabs.len(), pad.dir(), true)];
-            nav.shot = 0;
-            nav.shot_row = 0;
+            self.console.captures.focus(0);
             self.console.game.about.reset();
             return true;
         }
@@ -286,19 +237,7 @@ impl CollectionView {
                 }
                 true
             }
-            Tab::Screenshots => {
-                let n = self.game_shot_count(key);
-                let nav = &mut self.console.game.tabs;
-                match pad {
-                    Pad::Left | Pad::Right | Pad::Up | Pad::Down => nav.shot = grid_step(nav.shot, n, pad),
-                    Pad::A if n > 0 => {
-                        let i = nav.shot.min(n - 1);
-                        self.shot_open(i, window, cx);
-                    }
-                    _ => return false,
-                }
-                true
-            }
+            Tab::Captures => self.capture_grid_pad(pad, window, cx),
             Tab::About | Tab::Journal => false,
         }
     }
@@ -311,7 +250,12 @@ impl CollectionView {
         let mut h = Vec::new();
         match self.console.game.tabs.tab {
             Tab::Play | Tab::Manage => h.extend([hint(Btn::A, tr!("Select")), hint(Btn::LeftRight, tr!("Change"))]),
-            Tab::Screenshots => h.push(hint(Btn::A, tr!("Open"))),
+            Tab::Captures => {
+                h.push(hint(Btn::A, tr!("Open")));
+                if self.console.captures.mixed() {
+                    h.push(hint(Btn::Y, tr!("Filter")));
+                }
+            }
             Tab::About | Tab::Journal => {}
         }
         h.push(hint(Btn::Bumpers, tr!("Tabs")));

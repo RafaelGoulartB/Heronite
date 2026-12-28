@@ -121,9 +121,19 @@ impl OverlayPanel {
     /// Reads the audio state again (after a change, or when the panel opens).
     pub(super) fn load_audio(&mut self, cx: &mut Context<Self>) {
         let pid = self.game.as_ref().and_then(|g| g.game.pid);
+        let steam = self.steam_app_id();
+        self.audio_epoch += 1;
+        let epoch = self.audio_epoch;
+        let writes = self.audio_writes.clone();
         cx.spawn(async move |this, cx| {
-            let state = cx.background_spawn(async move { audio::read(pid) }).await;
+            if let Some(writes) = writes {
+                writes.await;
+            }
+            let state = cx.background_spawn(async move { audio::read(pid, steam.as_deref()) }).await;
             this.update(cx, |this, cx| {
+                if this.audio_epoch != epoch {
+                    return;
+                }
                 this.data.audio = Some(state);
                 cx.notify();
             })

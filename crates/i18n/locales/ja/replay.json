@@ -129,5 +129,11 @@
   "Picture and sound": "映像と音声",
   "{n} replay": "{n} 件のリプレイ",
   "{n} replays": "{n} 件のリプレイ",
-  "recording quality|Light": "軽量"
+  "recording quality|Light": "軽量",
+  "Audio tracks": "音声トラック",
+  "Add track": "トラックを追加",
+  "Choose at least one source for each audio track.": "各音声トラックに少なくとも1つの音源を選択してください。",
+  "Track {n}": "トラック {n}",
+  "Choose the outputs and microphones for each track. Recording needs every selected device.": "各トラックの出力とマイクを選択します。録画には選択したすべてのデバイスの接続が必要です。",
+  "Replay paused. Waiting for the selected audio devices.": "リプレイを一時停止しました。選択したオーディオデバイスを待っています。"
 }

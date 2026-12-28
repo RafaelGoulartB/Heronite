@@ -198,6 +198,7 @@ impl Watch {
                 return None;
             };
             let guard = self.coverage.borrow().continuity.clone()?;
+            let titles = s.track_titles();
             let request = s.request_save(
                 Saving::Moment(None),
                 move |recorder, root| {
@@ -221,10 +222,10 @@ impl Watch {
             );
             Some(cx.spawn(async move |_, _| {
                 let result = match request.await {
-                    Ok((file, game, root)) => publish(file, game, root, covered).await,
+                    Ok((file, game, root)) => publish(file, game, root, covered, titles).await,
                     Err(e) => Err(e),
                 };
-                Saved::complete(result, SECONDS, Duration::ZERO)
+                Saved::complete(result, SECONDS)
             }))
         })
     }
@@ -250,21 +251,21 @@ fn stage(path: PathBuf, staging: &Path, uninterrupted: bool) -> Result<PathBuf, 
 
 /// The recorder is free. Use a dedicated thread because idle priority
 /// would also slow unrelated work on a shared executor.
-async fn publish(file: PathBuf, game: ActiveGame, root: PathBuf, covered: Duration) -> Result<PathBuf, String> {
+async fn publish(file: PathBuf, game: ActiveGame, root: PathBuf, covered: Duration, titles: Vec<String>) -> Result<PathBuf, String> {
     let (done, result) = oneshot::channel();
     std::thread::Builder::new()
         .name("moment-trim".into())
         .spawn(move || {
             heronite_data::proc::idle_priority();
-            let saved = prepare(&file, &replay_folder(&game, &root), covered);
+            let saved = prepare(&file, &replay_folder(&game, &root), covered, &titles);
             let _ = done.send(saved);
         })
         .map_err(|e| e.to_string())?;
     result.await.map_err(|e| e.to_string())?
 }
 
-fn prepare(file: &Path, folder: &Path, covered: Duration) -> Result<PathBuf, String> {
-    if let Err(e) = heronite_overlay::replay::trim::keep_last(file, SECONDS, covered) {
+fn prepare(file: &Path, folder: &Path, covered: Duration, titles: &[String]) -> Result<PathBuf, String> {
+    if let Err(e) = heronite_overlay::replay::trim::keep_last(file, SECONDS, covered, titles) {
         std::fs::remove_file(file).map_err(|why| format!("{e}, removing {}: {why}", file.display()))?;
         return Err(e);
     }
@@ -332,7 +333,7 @@ mod tests {
         let pending = stage(name.clone(), root.path(), true).unwrap();
         std::fs::write(&name, b"manual").unwrap();
         assert_eq!(std::fs::read(&pending).unwrap(), b"truncated");
-        assert!(prepare(&pending, &folder, Duration::from_secs(60)).is_err());
+        assert!(prepare(&pending, &folder, Duration::from_secs(60), &[]).is_err());
         assert!(!pending.exists());
         assert!(!folder.exists());
         assert_eq!(std::fs::read(name).unwrap(), b"manual");

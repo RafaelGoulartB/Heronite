@@ -129,5 +129,11 @@
   "{n} games have it on or off on its own (Game settings → Performance).": "{n} jogos têm o replay ligado ou desligado por conta própria (Configurações do jogo → Desempenho).",
   "{n} replay": "{n} replay",
   "{n} replays": "{n} replays",
-  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h} a {fps} FPS, {mbps} Mbit/s {codec} por {encoder}"
+  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h} a {fps} FPS, {mbps} Mbit/s {codec} por {encoder}",
+  "Audio tracks": "Faixas de áudio",
+  "Add track": "Adicionar faixa",
+  "Choose at least one source for each audio track.": "Escolha pelo menos uma fonte para cada faixa de áudio.",
+  "Track {n}": "Faixa {n}",
+  "Choose the outputs and microphones for each track. Recording needs every selected device.": "Escolha as saídas e os microfones de cada faixa. Para gravar, conecte todos os dispositivos selecionados.",
+  "Replay paused. Waiting for the selected audio devices.": "Replay em pausa. Aguardando os dispositivos de áudio selecionados."
 }

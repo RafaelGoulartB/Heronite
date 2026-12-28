@@ -1,4 +1,9 @@
 {
   "Full page": "整页",
-  "Time to beat": "通关时长"
+  "Time to beat": "通关时长",
+  "Captures": "捕获内容",
+  "Replays": "回放",
+  "Play again": "重新播放",
+  "Open externally": "用外部播放器打开",
+  "Could not play this replay. Check the file and FFmpeg.": "无法播放此回放。请检查文件和 FFmpeg。"
 }

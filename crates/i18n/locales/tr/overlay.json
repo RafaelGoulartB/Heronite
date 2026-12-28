@@ -172,5 +172,19 @@
   "{m} min": "{m} dk.",
   "{n} controller found": "{n} kumanda bulundu",
   "{n} controllers found": "{n} kontrolcü bulundu",
-  "{percent}% · charging": "%{percent} · şarj oluyor"
+  "{percent}% · charging": "%{percent} · şarj oluyor",
+  "Audio mixer": "Ses mikseri",
+  "Add channel": "Kanal ekle",
+  "Show playing apps": "Ses çalan uygulamaları göster",
+  "Show individual apps below your channels.": "Uygulamaları kanalların altında ayrı ayrı gösterir.",
+  "Control existing devices without changing where apps play.": "Uygulamaların ses çıkışını değiştirmeden mevcut cihazların sesini ayarlayın.",
+  "Game audio": "Oyun sesi",
+  "Default microphone": "Varsayılan mikrofon",
+  "Default output": "Varsayılan çıkış",
+  "Choose output": "Çıkış seç",
+  "Audio device unavailable: {device}": "Ses cihazı kullanılamıyor: {device}",
+  "Chat": "Sohbet",
+  "Media": "Medya",
+  "Default mic": "Varsayılan mik.",
+  "Unmute": "Sesi aç"
 }

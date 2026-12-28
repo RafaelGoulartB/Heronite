@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use serde_json::{json, Value};
 
+use crate::audio_prefs::Track;
 use crate::json_store;
 use crate::paths::AppPaths;
 
@@ -69,6 +70,7 @@ named!(
         Game = "game",
         All = "all",
         Off = "none",
+        Custom = "custom",
     }
 );
 
@@ -97,6 +99,8 @@ pub struct Options {
     pub panel_margin: u32,
     pub audio: Audio,
     pub microphone: bool,
+    /// Explicit devices only. Kept when switching back to simple audio.
+    pub tracks: Vec<Track>,
     /// Connector name; empty = the monitor the game is on.
     pub monitor: String,
 }
@@ -114,6 +118,7 @@ impl Default for Options {
             panel_margin: 5,
             audio: Audio::Game,
             microphone: false,
+            tracks: Vec::new(),
             monitor: String::new(),
         }
     }
@@ -136,6 +141,9 @@ impl Options {
             storage: text("storage").and_then(Storage::parse).unwrap_or(d.storage),
             panel_margin: number("panelMargin", &PANEL_MARGINS, d.panel_margin),
             audio: text("audio").and_then(Audio::parse).unwrap_or(d.audio),
+            // An invalid custom mix stays custom and fails validation at launch.
+            // Falling back to automatic could record unrelated audio.
+            tracks: serde_json::from_value(value["tracks"].clone()).unwrap_or_default(),
             microphone: value.get("microphone").and_then(Value::as_bool).unwrap_or(d.microphone),
             monitor: text("monitor").map(str::trim).unwrap_or_default().to_string(),
         }
@@ -152,6 +160,7 @@ impl Options {
         doc["panelMargin"] = json!(self.panel_margin);
         doc["audio"] = json!(self.audio.as_str());
         doc["microphone"] = json!(self.microphone);
+        doc["tracks"] = json!(self.tracks);
         doc["monitor"] = json!(self.monitor);
     }
 }
@@ -233,6 +242,15 @@ mod tests {
     }
 
     #[test]
+    fn malformed_custom_tracks_cannot_enable_automatic_audio() {
+        let (_dir, paths) = paths();
+        std::fs::write(paths.replay_prefs(), r#"{"audio":"custom","tracks":[{"sources":[{"bad":"device"}]}]}"#).unwrap();
+        let prefs = ReplayPrefs::load(&paths);
+        assert_eq!(prefs.options.audio, Audio::Custom);
+        assert!(prefs.options.tracks.is_empty());
+    }
+
+    #[test]
     fn defaults_round_trip_and_lenient_load() {
         let (_dir, paths) = paths();
         let d = ReplayPrefs::load(&paths);
@@ -265,6 +283,7 @@ mod tests {
                 panel_margin: 0,
                 audio: Audio::All,
                 microphone: true,
+                tracks: vec![Track { name: "Game".into(), sources: vec![crate::audio_prefs::Device::Output("game".into())] }],
                 monitor: "DP-1".into(),
             },
             games: BTreeMap::new(),

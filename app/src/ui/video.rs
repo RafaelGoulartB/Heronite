@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures::channel::mpsc::unbounded;
@@ -45,6 +46,8 @@ enum State {
 
 pub struct VideoPlayer {
     stream: Option<Stream>,
+    start: f64,
+    frames: Arc<AtomicU64>,
     /// The newest frame decoded, waiting for the next draw.
     slot: Arc<Mutex<Option<Decoded>>>,
     frame: Option<Arc<RenderImage>>,
@@ -59,7 +62,21 @@ impl EventEmitter<VideoEvent> for VideoPlayer {}
 impl VideoPlayer {
     /// Starts playing `opts` (whether sound can play is asked off the UI thread first: on Linux it runs ffmpeg once per app run).
     pub fn new(opts: VideoOptions, cx: &mut Context<Self>) -> Self {
-        let this = Self { stream: None, slot: Arc::default(), frame: None, old: Vec::new(), state: State::Starting, fill: opts.fill };
+        Self::at(opts, 0., cx)
+    }
+
+    /// Resume a local video at a position in seconds.
+    pub fn at(opts: VideoOptions, start: f64, cx: &mut Context<Self>) -> Self {
+        let this = Self {
+            stream: None,
+            start,
+            frames: Arc::default(),
+            slot: Arc::default(),
+            frame: None,
+            old: Vec::new(),
+            state: State::Starting,
+            fill: opts.fill,
+        };
         cx.spawn(async move |this, cx| {
             let want_sound = opts.sound;
             let (available, sound) = cx
@@ -79,11 +96,14 @@ impl VideoPlayer {
     }
 
     fn start(&mut self, opts: VideoOptions, sound: bool, cx: &mut Context<Self>) {
+        if self.state == State::Done {
+            return;
+        }
         let (width, height) = fit_frame(opts.width, opts.height);
         let spec = StreamSpec {
             video: opts.path.to_string_lossy().into_owned(),
             audio: None,
-            start: 0.,
+            start: self.start,
             width,
             height,
             fps: FPS,
@@ -96,8 +116,10 @@ impl VideoPlayer {
         };
         let (tx, mut rx) = unbounded::<Option<StreamEvent>>();
         let slot = self.slot.clone();
+        let frames = self.frames.clone();
         self.stream = Some(Stream::start(spec, move |ev| match ev {
             StreamEvent::Frame(f) => {
+                frames.fetch_add(1, Ordering::Relaxed);
                 // Only a frame that found the slot empty asks for a draw.
                 if slot.lock().unwrap_or_else(|e| e.into_inner()).replace(f).is_none() {
                     let _ = tx.unbounded_send(None);
@@ -138,6 +160,11 @@ impl VideoPlayer {
         }
         cx.emit(ev);
         cx.notify();
+    }
+
+    /// The stream produces frames at a fixed rate, even for variable-rate input.
+    pub fn position(&self) -> f64 {
+        self.start + self.frames.load(Ordering::Relaxed) as f64 / f64::from(FPS)
     }
 
     /// Stops it now (nothing more is told).

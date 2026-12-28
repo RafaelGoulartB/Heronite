@@ -255,3 +255,24 @@ pub fn pad_open_desc() -> &'static str {
         ),
     }
 }
+
+pub(crate) fn audio_role(role: heronite_data::audio_prefs::Role) -> (&'static str, crate::icons::Icon) {
+    use crate::icons::Icon;
+    use heronite_data::audio_prefs::Role;
+    match role {
+        Role::System => (tr!("System"), Icon::VolumeUp),
+        Role::Game => (tr!("Game"), Icon::SportsEsports),
+        Role::Chat => (tr!("Chat"), Icon::Notes),
+        Role::Media => (tr!("Media"), Icon::MusicNote),
+        Role::Microphone => (tr!("Microphone"), Icon::Mic),
+        Role::Other => (tr!("Output"), Icon::Headphones),
+    }
+}
+
+pub(crate) fn channel_name(channel: &heronite_data::audio_prefs::Channel) -> &str {
+    if channel.name.is_empty() {
+        audio_role(channel.role).0
+    } else {
+        &channel.name
+    }
+}
