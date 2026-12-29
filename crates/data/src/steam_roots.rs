@@ -4,10 +4,8 @@ use std::path::{Path, PathBuf};
 /// Flatpak id of the Steam client (Fedora, Bazzite and other immutable setups).
 pub const FLATPAK_STEAM_ID: &str = "com.valvesoftware.Steam";
 
-/// How a Steam client is installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SteamKind {
-    /// Steam's own install on Linux (the distribution's package, Valve's `.deb`).
     Native,
     Flatpak,
     Snap,
@@ -22,7 +20,6 @@ fn unsandboxed() -> SteamKind {
     }
 }
 
-/// The home of Steam's Flatpak, the one folder in the user's home its sandbox always has.
 pub fn flatpak_steam_home(home: &Path) -> PathBuf {
     home.join(".var/app").join(FLATPAK_STEAM_ID)
 }
@@ -31,7 +28,6 @@ fn snap_home(home: &Path) -> PathBuf {
     home.join("snap/steam/common")
 }
 
-/// Steam's folder inside the Flatpak sandbox data.
 pub fn flatpak_steam_root(home: &Path) -> PathBuf {
     flatpak_steam_home(home).join(".local/share/Steam")
 }
@@ -82,7 +78,6 @@ fn windows_spelling(path: &Path) -> String {
     }
 }
 
-/// The folders of the `steam.exe` processes that run now.
 pub fn windows_running_steam_roots() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
@@ -103,9 +98,6 @@ pub fn windows_running_steam_roots() -> Vec<PathBuf> {
     }
 }
 
-/// The ordered Windows candidates: what Steam wrote into the registry
-/// (`registry_roots`), where it runs from (`running_roots`), then the usual
-/// folders under `%ProgramFiles(x86)%` and `%ProgramFiles%`, and `C:\Steam`.
 pub fn windows_candidates_from(
     registry_roots: Vec<PathBuf>,
     running_roots: &[PathBuf],
@@ -126,9 +118,6 @@ pub fn windows_candidates_from(
         .collect()
 }
 
-/// Where the Steam client is on Windows, the surest answer first: the
-/// registry (the user's `SteamPath` and `SteamExe`, then the installer's
-/// `InstallPath`), the running client, then the usual folders.
 pub fn windows_roots() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
@@ -137,7 +126,6 @@ pub fn windows_roots() -> Vec<PathBuf> {
         let value = |hive: Hive, key: &str, name: &str| string(hive, key, name).filter(|v| !v.trim().is_empty()).map(PathBuf::from);
         let registry: Vec<PathBuf> = [
             value(Hive::CurrentUser, USER_KEY, "SteamPath"),
-            // `SteamExe` names the program: its folder is the install.
             value(Hive::CurrentUser, USER_KEY, "SteamExe").and_then(|exe| exe.parent().map(Path::to_path_buf)),
             value(Hive::LocalMachine, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
             value(Hive::LocalMachine, r"SOFTWARE\Valve\Steam", "InstallPath"),
@@ -165,8 +153,6 @@ fn xdg_data_home(home: &Path) -> Option<PathBuf> {
     std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute())
 }
 
-/// Where Steam installs itself on this system, the usual place first: on
-/// Linux [`linux_candidates`], on Windows [`windows_roots`].
 pub fn platform_roots(home: &Path) -> Vec<PathBuf> {
     #[cfg(windows)]
     {

@@ -49,7 +49,6 @@ impl CollectionView {
     }
 }
 
-/// The size of the game and the folder row it goes under.
 fn measure(
     game: &CollectionGame,
     folders: &[(FolderKind, PathBuf)],

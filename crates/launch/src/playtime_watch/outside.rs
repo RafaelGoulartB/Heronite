@@ -1,5 +1,3 @@
-//! Steam games that run without Heronite having started them, as Steam's own logs name them.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -16,51 +14,31 @@ use crate::procs::{ticks_age, ticks_ago, Procs};
 /// Steam's logs needs [`crate::outside::KEY_OUTSIDE_PROGRAMS`] as well.
 pub const KEY_OUTSIDE_GAMES: &str = "heroniteCountOutsideGames";
 
-/// How much of a log's end the first look reads: a game may run since before Heronite opened.
 const FIRST_LOOK_BYTES: u64 = 1024 * 1024;
-
-/// Steam names a process at most this long after it started.
 const STARTS_WITHIN: Duration = Duration::from_secs(10);
-
-/// The programs that open a game's launcher follow each other within this, and Steam says that the app
-/// runs within this of naming one.
 const ONE_LAUNCH: chrono::Duration = chrono::Duration::minutes(2);
 
-/// A Steam app that Steam says runs.
 #[derive(Debug, Clone, Default)]
 pub struct RunningApp {
     pub app_id: String,
-    /// Its processes that run. None when only Steam says that the app does (Windows): the program it
-    /// started may have opened the game's own launcher and ended.
+    /// Live PIDs; may be empty on Windows when Steam's registry reports the app running after its stub exited.
     pub pids: BTreeSet<u32>,
-    /// The processes Steam named that ended, without `pids`. None when it only named a store client,
-    /// which the game is still to come from.
     pub ended: BTreeSet<u32>,
-    /// No process of the app started before this ([`Procs::start_ticks`]).
     pub since: u64,
-    /// When Steam named the last of `ended`: a program from between the two is only of the app when one
-    /// of its processes started it.
     pub named: u64,
 }
 
-/// Follows Steam's logs from one look to the next.
 #[derive(Debug, Default)]
 pub struct SteamGames {
-    /// Where the next look at each log starts.
     read: HashMap<PathBuf, u64>,
-    /// Each app's processes that run, with when each started.
     known: HashMap<String, BTreeMap<u32, u64>>,
-    /// What Steam named lately of any app and since the start of the one it says runs.
     named: HashMap<String, BTreeMap<u32, Seen>>,
-    /// The app Steam said runs at the last look.
     said: Option<String>,
-    /// The apps that need no more telling while they run: a launcher left open is not a new session.
     settled: HashSet<String>,
 }
 
 impl SteamGames {
-    /// The Steam apps that run, as Steam's logs name them. An app is told at each look until
-    /// [`Self::settle`], and again once Steam starts it after all its processes ended.
+    /// Scans Steam logs for running apps not yet passed to [`Self::settle`].
     pub fn look(&mut self, logs: &[PathBuf], procs: &dyn Procs) -> Vec<RunningApp> {
         let steam_says = procs.steam_running_app().map(|id| id.to_string());
         if self.said != steam_says {
@@ -112,17 +90,14 @@ impl SteamGames {
         apps
     }
 
-    /// `app` needs no more telling for as long as it runs.
     pub fn settle(&mut self, app: &str) {
         self.settled.insert(app.to_string());
     }
 
-    /// Its per-game tracking rule changed while it was running.
     pub fn reconsider(&mut self, app: &str) {
         self.settled.remove(app);
     }
 
-    /// The whole lines written to `log` since the last look.
     fn read_on(&mut self, log: &Path) -> String {
         let read = || -> std::io::Result<(u64, Vec<u8>)> {
             let mut file = File::open(log)?;
@@ -152,15 +127,12 @@ impl SteamGames {
     }
 }
 
-/// A process Steam named.
 #[derive(Debug, Clone, Copy)]
 struct Seen {
     at: DateTime<Local>,
-    /// A store client the game is still to come from: what else it opens is not the game's launcher.
     client: bool,
 }
 
-/// The last launch of `app` among the processes Steam `named`: the log holds the ones before too.
 fn last_launch(app: &str, named: &BTreeMap<u32, Seen>) -> Option<RunningApp> {
     let last = named.values().map(|seen| seen.at).max()?;
     let its: Vec<(u32, Seen)> = named.iter().map(|(pid, seen)| (*pid, *seen)).filter(|(_, seen)| last - seen.at <= ONE_LAUNCH).collect();
@@ -175,16 +147,13 @@ fn last_launch(app: &str, named: &BTreeMap<u32, Seen>) -> Option<RunningApp> {
     })
 }
 
-/// When Steam wrote `line` (`[2026-12-24 20:11:01] …`).
 fn written_at(line: &str) -> Option<DateTime<Local>> {
     let time = line.trim_start().strip_prefix('[')?.split(']').next()?;
     Local.from_local_datetime(&NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").ok()?).latest()
 }
 
-/// Processes by app and as the log calls them, with when it named them and whether it says they ended.
 type Named = BTreeMap<(String, u32), (Option<DateTime<Local>>, bool)>;
 
-/// The processes `chunk` names.
 fn named_in(chunk: &str) -> Named {
     let re = regexes();
     let app_id = |text: &str| text.parse::<u64>().ok().map(|n| (n % 4_294_967_296).to_string());
@@ -204,8 +173,6 @@ fn named_in(chunk: &str) -> Named {
     named
 }
 
-/// Those of `named` that run, with their real pids and when each started. A crash reporter the game left
-/// open is none.
 fn running_of(named: &Named, log: &Path, procs: &dyn Procs) -> Vec<(String, u32, u64)> {
     if named.is_empty() {
         return Vec::new();
@@ -243,12 +210,10 @@ mod tests {
     }
 
     impl SteamGames {
-        /// What a look tells: each app with its processes that run.
         fn told(&mut self, log: &Path, procs: &FakeProcs) -> Vec<(String, Vec<u32>)> {
             self.look(&[log.to_path_buf()], procs).into_iter().map(|app| (app.app_id, app.pids.into_iter().collect())).collect()
         }
 
-        /// The same, each then taken in by a session.
         fn taken(&mut self, log: &Path, procs: &FakeProcs) -> Vec<(String, Vec<u32>)> {
             let told = self.told(log, procs);
             told.iter().for_each(|(app, _)| self.settle(app));

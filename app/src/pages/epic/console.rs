@@ -3,17 +3,16 @@ use gpui_kit::*;
 use heronite_epic::eos_overlay;
 use heronite_i18n::{tr, trn};
 
-use super::{installed_count, EpicPage};
+use super::EpicPage;
 use crate::console::kit::{self, u};
-use crate::console::layers::HasLayer;
+use crate::console::layers::{open_osk, open_sheet, HasLayer};
 use crate::console::list::{Outcome, Row};
-use crate::console::osk::{Osk, OskEvent};
-use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::Layer;
-use crate::console::{hint, Btn, Hint, Pad, PadTarget};
+use crate::console::{Hint, Pad, PadTarget};
 use crate::icons::Icon;
+use crate::pages::store::installed_count;
 use crate::pages::store_folder::StoreFolder;
-use crate::pages::{stores, Page, PageEvent};
+use crate::pages::{console_page, stores, Page, PageEvent};
 
 impl HasLayer for EpicPage {
     fn layer_mut(&mut self) -> &mut Layer {
@@ -145,20 +144,16 @@ impl EpicPage {
         title: &str,
         message: &str,
         yes: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
         on_yes: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) {
         let rows = vec![Row::action("no", tr!("Cancel")), Row::action("yes", yes.to_string()).danger()];
-        let sheet = cx.new(|_| Sheet::new(title.to_string(), Some(message.to_string()), rows));
-        let sub = cx.subscribe(&sheet, move |this, _, ev: &SheetEvent, cx| {
-            let SheetEvent::Activate(id) = ev;
-            this.layer.close();
-            if id.as_ref() == "yes" {
+        open_sheet(&mut self.layer, title.to_string(), Some(message.to_string()), rows, window, cx, move |this: &mut Self, id, _, cx| {
+            if id == "yes" {
                 on_yes(this, cx);
             }
-            cx.notify();
         });
-        self.layer.open(&sheet, sub);
     }
 
     fn console_activate(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -173,27 +168,22 @@ impl EpicPage {
                 let picker = cx.new(|cx| super::EpicImportPicker::new(data_paths, window, cx));
                 self.open_dialog(picker, window, cx);
             }
-            "logout" => {
-                self.confirm(tr!("Log out of Epic Games?"), tr!("Your installed games stay on disk."), tr!("Log out"), cx, |this, cx| {
-                    this.svc.update(cx, |s, cx| s.logout(cx));
-                })
-            }
+            "logout" => self.confirm(
+                tr!("Log out of Epic Games?"),
+                tr!("Your installed games stay on disk."),
+                tr!("Log out"),
+                window,
+                cx,
+                |this, cx| this.svc.update(cx, |s, cx| s.logout(cx)),
+            ),
             "login-window" => self.start_window_login(cx),
             "browser" => self.open_browser(cx),
-            "code" => {
-                let osk = cx.new(|_| Osk::new(tr!("Authorization code"), ""));
-                let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
-                    if let OskEvent::Done(text) = ev {
-                        let text = text.trim().to_string();
-                        if !text.is_empty() {
-                            this.svc.update(cx, |s, cx| s.login(text, cx));
-                        }
-                    }
-                    this.layer.close();
-                    cx.notify();
-                });
-                self.layer.open(&osk, sub);
-            }
+            "code" => open_osk(&mut self.layer, tr!("Authorization code"), "", window, cx, |this: &mut Self, text, _, cx| {
+                let text = text.trim().to_string();
+                if !text.is_empty() {
+                    this.svc.update(cx, |s, cx| s.login(text, cx));
+                }
+            }),
             "eos-cancel" => {
                 if let Some(cancel) = self.svc.read(cx).busy_of(eos_overlay::APP_NAME).and_then(|b| b.cancel.clone()) {
                     cancel.request();
@@ -210,10 +200,9 @@ impl EpicPage {
                 tr!("Uninstall the EOS Overlay?"),
                 tr!("Games that use it lose the overlay until you install it again."),
                 tr!("Uninstall"),
+                window,
                 cx,
-                |this, cx| {
-                    this.svc.update(cx, |s, cx| s.eos_remove(cx));
-                },
+                |this, cx| this.svc.update(cx, |s, cx| s.eos_remove(cx)),
             ),
             _ => {
                 let folder = self.folder.clone();
@@ -226,33 +215,10 @@ impl EpicPage {
         let rows = self.console_rows(cx);
         let error = self.svc.read(cx).last_error.clone().and_then(|e| e.lines().next().map(str::to_owned));
         let list = self.console_list.render_cards("console-epic", &rows, !self.layer.is_open() && self.dialog.is_none());
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
+        stores::console_screen(Page::Epic)
             .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(u(36.))
-                    .h(u(76.))
-                    .px(u(46.))
-                    .child(kit::wordmark(&stores::title().to_uppercase()))
-                    .child(stores::console_tabs(Page::Epic))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
+                console_page::body()
                     .gap(u(10.))
-                    .px(u(46.))
-                    .pb(u(16.))
                     .child(list)
                     .children(error.map(|e| kit::body_text(e).text_color(crate::theme::danger_text()))),
             )
@@ -264,16 +230,7 @@ impl EpicPage {
 
 impl PadTarget for EpicPage {
     fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.layer.pad(pad, window, cx) {
-            cx.notify();
-            return true;
-        }
-        if let Some(view) = self.dialog.clone() {
-            let used = crate::console::registry::hook_for(&view).is_some_and(|h| h.pad(pad, window, cx));
-            if !used && pad == Pad::B {
-                self.dialog = None;
-                self.dialog_sub = None;
-            }
+        if self.layer.pad(pad, window, cx) || console_page::dialog_pad(&mut self.dialog, &mut self.dialog_sub, pad, window, cx) {
             cx.notify();
             return true;
         }
@@ -295,12 +252,6 @@ impl PadTarget for EpicPage {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        if let Some(h) = self.layer.hints(cx) {
-            return h;
-        }
-        if let Some(view) = &self.dialog {
-            return crate::console::registry::hook_for(view).map(|h| h.hints(cx)).unwrap_or_else(|| vec![hint(Btn::B, tr!("Close"))]);
-        }
-        vec![hint(Btn::A, tr!("Select"))]
+        console_page::hints(&self.layer, self.dialog.as_ref(), cx)
     }
 }

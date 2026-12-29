@@ -87,9 +87,7 @@ pub(super) struct Callout {
     /// Drawn quieter: the button does what it always did.
     quiet: bool,
     remapped: bool,
-    /// A click opens a menu.
     edits: bool,
-    /// Pressed right now.
     lit: bool,
     vertical: bool,
 }
@@ -118,7 +116,6 @@ impl Callout {
         self
     }
 
-    /// What the button sends now, while it is tested.
     #[cfg(target_os = "linux")]
     pub(super) fn live(mut self, on: bool) -> Self {
         self.quiet = !on;
@@ -132,7 +129,6 @@ impl Callout {
     }
 }
 
-/// The overlay's controller button, written `cap`, doing `title`.
 fn overlay_button(cap: String, title: &'static str) -> Callout {
     let (part, also) = super::open_parts();
     let mut c = callout(part, cap, title);
@@ -140,7 +136,6 @@ fn overlay_button(cap: String, title: &'static str) -> Callout {
     c
 }
 
-/// The overlay's controller button, tapped to open it.
 fn opens_overlay() -> Callout {
     let title =
         if crate::overlay::pad_open() == PadOpen::GuideTwice { tr!("Tap twice: open the overlay") } else { tr!("Tap: open the overlay") };
@@ -220,7 +215,6 @@ fn overlay_open() -> Vec<Callout> {
     ]
 }
 
-/// In console mode, as its theme has it.
 fn console(d: &SettingsPage) -> Vec<Callout> {
     let theme = super::console_theme(d);
     let details = theme.nav.a_button == AButton::Details;
@@ -264,7 +258,6 @@ fn desktop() -> Vec<Callout> {
     .collect()
 }
 
-/// The callouts of `show`.
 pub(super) fn callouts(d: &SettingsPage, show: Show) -> Vec<Callout> {
     match show {
         Show::InGame => in_game(d),
@@ -350,12 +343,10 @@ impl Paint {
     }
 }
 
-/// The colour of marks on a part in `look`.
 fn mark_colour(look: Look) -> Hsla {
     if look == Look::Idle { theme::text_dim() } else { theme::text_primary() }.into()
 }
 
-/// `model`'s shapes as paths in the theme's colours, the tab's parts lit.
 fn paint_controller(bounds: Bounds<Pixels>, model: Model, p: &Paint, window: &mut Window) {
     use model::{Role, Seg};
     let o = bounds.origin;
@@ -423,7 +414,6 @@ fn paint_controller(bounds: Bounds<Pixels>, model: Model, p: &Paint, window: &mu
     }
 }
 
-/// The leader lines, and a dot where each meets its part.
 fn paint_leads(bounds: Bounds<Pixels>, leads: &[Lead], tones: &Tones, window: &mut Window) {
     let o = bounds.origin;
     let k = f32::from(bounds.size.width) / BOX_W;
@@ -533,7 +523,6 @@ fn place(model: Model, parts: &[Part]) -> Vec<Placed> {
     out
 }
 
-/// The leader line of each callout, in box units.
 fn routes(model: Model, parts: &[Part], placed: &[Placed]) -> Vec<Vec<(f32, f32)>> {
     parts
         .iter()
@@ -566,7 +555,6 @@ fn routes(model: Model, parts: &[Part], placed: &[Placed]) -> Vec<Vec<(f32, f32)
 
 const LANE: f32 = 9.;
 
-/// The drawing, its callouts and their lines, for the page's tab.
 pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let show = d.controls.show;
     let picked = d.controls.selected;
@@ -764,7 +752,6 @@ impl Part {
         }
     }
 
-    /// A face button's position.
     fn face(self) -> crate::console::kit::Face {
         use crate::console::kit::Face;
         match self {

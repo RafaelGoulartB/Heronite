@@ -50,7 +50,6 @@ impl Package {
         Self::parse(&std::fs::read_to_string(prefix.join(Self::MARKER)).ok()?)
     }
 
-    /// `.deb`, `.rpm`, `Arch`: "installed from a … package".
     pub fn label(self) -> &'static str {
         match self {
             Package::Deb => ".deb",

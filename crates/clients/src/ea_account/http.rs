@@ -29,7 +29,6 @@ impl Request {
 pub struct Response {
     pub status: u16,
     pub body: String,
-    /// Each `Set-Cookie` line.
     pub set_cookies: Vec<String>,
     pub location: Option<String>,
 }
@@ -58,7 +57,6 @@ pub trait Http: Send + Sync {
     fn send(&self, req: Request) -> Result<Response>;
 }
 
-/// The network, through ureq.
 pub struct Net {
     agent: ureq::Agent,
 }

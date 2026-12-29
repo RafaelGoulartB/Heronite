@@ -21,7 +21,6 @@ fn publish(a: Appearance) {
     }
 }
 
-/// Sends `appearance.json` each time it changes on disk.
 pub fn watch(paths: &AppPaths) -> UnboundedReceiver<Appearance> {
     let (tx, rx) = unbounded();
     {

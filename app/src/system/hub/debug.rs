@@ -53,7 +53,6 @@ pub(super) fn debug_hooks(cx: &mut App, tray_tx: UnboundedSender<TrayCmd>) {
         })
         .detach();
     }
-    // As the user pressing the window's close button.
     if let Some(ms) = after("HERONITE_DEBUG_USER_CLOSE_AFTER_MS") {
         cx.spawn(async move |cx| {
             cx.background_executor().timer(Duration::from_millis(ms)).await;

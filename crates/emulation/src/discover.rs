@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use heronite_data::DataPaths;
-use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
+use heronite_launch::emulators::UserEmulator;
 
-use crate::catalog::{emulator_definition, emulator_definitions};
-use crate::detect::{detect_emulators, drives, existing_profiles, scoop_apps, windows_install_bases, DetectEnv};
+use crate::catalog::emulator_definitions;
+use crate::detect::{detect_emulators, drives, existing_profiles, profiles_of, scoop_apps, windows_install_bases, DetectEnv};
 use crate::pathutil::{basename, dirname, has_dir, join, join_all};
 use crate::store::{self, insert_user_emulator};
 use crate::types::{DetectedEmulator, DetectedEmulatorProfile};
@@ -195,7 +195,6 @@ const SKIP_DIRS: &[&str] = &[
 #[derive(Debug, Clone, Copy)]
 pub struct WalkLimits {
     pub max_depth: usize,
-    /// Directory entries looked at, in total.
     pub max_entries: usize,
     /// Directories with more entries than this are skipped (game libraries).
     pub max_dir_entries: usize,
@@ -208,7 +207,6 @@ impl Default for WalkLimits {
     }
 }
 
-/// An executable file whose name matches the catalog.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
     pub path: String,
@@ -473,7 +471,6 @@ pub fn discover_emulators(env: &dyn DetectEnv, existing: &[UserEmulator]) -> Vec
     discover_in_roots(env, existing, &common_search_roots(env, existing))
 }
 
-/// [`discover_emulators`] with explicit search folders.
 pub fn discover_in_roots(env: &dyn DetectEnv, existing: &[UserEmulator], roots: &[SearchRoot]) -> Vec<DetectedEmulator> {
     let mut found = detect_emulators(env, existing);
     for d in &mut found {
@@ -500,8 +497,6 @@ pub fn discover_in_folder(env: &dyn DetectEnv, folder: &str, existing: &[UserEmu
     found
 }
 
-/// Registers the chosen detections as new emulators with their detected
-/// profiles.
 pub fn add_discovered(paths: &DataPaths, items: &[DetectedEmulator]) -> Result<Vec<UserEmulator>> {
     let mut added = Vec::new();
     for item in items {
@@ -520,29 +515,7 @@ pub fn add_discovered(paths: &DataPaths, items: &[DetectedEmulator]) -> Result<V
         } else {
             item.name.clone()
         };
-        let def = emulator_definition(&item.definition_id);
-        let profiles: Vec<UserEmulatorProfile> = item
-            .profiles
-            .iter()
-            .map(|p| {
-                let cat = def.and_then(|d| d.profiles.iter().find(|c| c.id == p.id));
-                UserEmulatorProfile {
-                    id: p.id.clone(),
-                    definition_profile_id: Some(p.id.clone()),
-                    name: p.name.clone(),
-                    platform_id: p.platform_id.clone().or_else(|| cat.map(|c| c.platform_id.clone())),
-                    platform_name: Some(p.platform_name.clone()),
-                    arguments: p.arguments.clone().or_else(|| cat.map(|c| c.arguments.clone())).unwrap_or_else(|| "{ImagePath}".into()),
-                    extensions: p.extensions.clone().or_else(|| cat.map(|c| c.extensions.clone())).unwrap_or_default(),
-                    core_path: p.core_path.clone(),
-                    folder_indicator: cat.and_then(|c| c.folder_indicator.clone()),
-                    rom_glob: cat.and_then(|c| c.rom_glob.clone()),
-                    playlist_extensions: cat.and_then(|c| c.playlist_extensions.clone()),
-                    working_dir: cat.and_then(|c| c.working_dir.clone()),
-                    extra: Default::default(),
-                }
-            })
-            .collect();
+        let profiles = profiles_of(item);
         added.push(insert_user_emulator(
             paths,
             UserEmulator {

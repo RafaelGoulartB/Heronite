@@ -11,6 +11,7 @@ use crate::console::osk::{Osk, OskEvent};
 use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
+use crate::pages::console_page;
 
 /// Asks `question` in `sheet`, with what `yes` changes. Until that is known,
 /// and again when it changed meanwhile, `yes` only asks once more.
@@ -98,18 +99,9 @@ impl WineManagerPage {
                 "dup" => {
                     this.layer.close();
                     let source = p.path.clone();
-                    let osk = cx.new(|_| Osk::new(tr!("Name of the copy"), &tr!("{name} copy", name = p.name)));
-                    let sub = cx.subscribe(&osk, move |this, _, ev: &OskEvent, cx| {
-                        if let OskEvent::Done(text) = ev {
-                            let name = text.trim().to_string();
-                            if !name.is_empty() {
-                                this.duplicate_prefix(source.clone(), name, cx);
-                            }
-                        }
-                        this.layer.close();
-                        cx.notify();
+                    this.ask_name(tr!("Name of the copy"), &tr!("{name} copy", name = p.name), cx, move |this, name, cx| {
+                        this.duplicate_prefix(source.clone(), name, cx);
                     });
-                    this.layer.open(&osk, sub);
                 }
                 "cancel-copy" => {
                     this.layer.close();
@@ -143,28 +135,20 @@ impl WineManagerPage {
         self.layer.open(&sheet, sub);
     }
 
-    fn open_new_prefix(&mut self, cx: &mut Context<Self>) {
-        let osk = cx.new(|_| Osk::new(tr!("New prefix name"), ""));
-        let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
+    /// The keyboard for a name; `done` gets it unless it is empty.
+    fn ask_name(
+        &mut self,
+        title: &str,
+        initial: &str,
+        cx: &mut Context<Self>,
+        done: impl Fn(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        let osk = cx.new(|_| Osk::new(title.to_string(), initial));
+        let sub = cx.subscribe(&osk, move |this, _, ev: &OskEvent, cx| {
             if let OskEvent::Done(text) = ev {
                 let name = text.trim().to_string();
                 if !name.is_empty() {
-                    this.create_prefix(name, cx);
-                }
-            }
-            this.layer.close();
-            cx.notify();
-        });
-        self.layer.open(&osk, sub);
-    }
-
-    fn open_console_add_source(&mut self, cx: &mut Context<Self>) {
-        let osk = cx.new(|_| Osk::new(tr!("Add GitHub Proton source"), ""));
-        let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
-            if let OskEvent::Done(text) = ev {
-                let input = text.trim().to_string();
-                if !input.is_empty() {
-                    this.add_custom_source_quick(input, cx);
+                    done(this, name, cx);
                 }
             }
             this.layer.close();
@@ -313,26 +297,9 @@ impl WineManagerPage {
             self.source.explanation()
         };
         let list = self.console_list.render_cards("console-wine", &rows, !self.layer.is_open());
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(u(36.))
-                    .h(u(76.))
-                    .px(u(46.))
-                    .child(kit::wordmark(tr!("WINE MANAGER")))
-                    .child(kit::tabs(&tabs, tab))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
+        console_page::screen(tr!("WINE MANAGER"), Some(kit::tabs(&tabs, tab)))
             .child(div().px(u(46.)).pb(u(14.)).max_w(u(900.)).child(kit::body_text(about)))
-            .child(div().flex().flex_col().flex_1().min_h_0().px(u(46.)).pb(u(16.)).child(if self.loaded {
+            .child(console_page::body().child(if self.loaded {
                 list.into_any_element()
             } else {
                 kit::body_text(tr!("Reading the release lists\u{2026}")).into_any_element()
@@ -374,9 +341,11 @@ impl PadTarget for WineManagerPage {
                             let active = self.source.clone();
                             self.check(&active, CheckMode::Manual);
                         }
-                        "add-source" => self.open_console_add_source(cx),
+                        "add-source" => {
+                            self.ask_name(tr!("Add GitHub Proton source"), "", cx, |this, url, cx| this.add_custom_source_quick(url, cx))
+                        }
                         "remove-source" => self.open_console_remove_source(cx),
-                        "pfx-new" => self.open_new_prefix(cx),
+                        "pfx-new" => self.ask_name(tr!("New prefix name"), "", cx, |this, name, cx| this.create_prefix(name, cx)),
                         v if v.starts_with("pfx:") => {
                             if let Ok(i) = v[4..].parse::<usize>() {
                                 self.open_prefix_sheet(i, cx);

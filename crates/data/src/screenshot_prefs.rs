@@ -19,9 +19,7 @@ impl ScreenshotPrefs {
     /// Writes the options atomically, keeping keys this struct does not model.
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         json_store::update_value(&paths.screenshot_prefs(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
+            json_store::object_mut(doc);
             doc["compressLossless"] = json!(self.compress_lossless);
             Ok(())
         })

@@ -197,7 +197,7 @@ fn main() {
                 stats("stage cold", cold);
                 stats("stage warm", warm);
                 let t = Instant::now();
-                let g = load_panel_glass(&hchains[0], ww, wh, PANEL_GLASS_BLUR_PX, 1.2, &o).unwrap();
+                let g = load(&hchains[0], ww, wh, Variant::Glass { blur_px: 20.0, saturation: 1.2 }, &o).unwrap();
                 println!("  glass cold ({}x{}): {:.2} ms", g.width, g.height, t.elapsed().as_secs_f64() * 1e3);
             });
         }

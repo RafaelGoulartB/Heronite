@@ -11,7 +11,6 @@ use crate::model::Source;
 use crate::sources::gog;
 use crate::store;
 
-/// Moves every cached game that has no copy yet.
 pub fn gog_cache(paths: &DataPaths) -> Result<usize> {
     let file = paths.store_cache("gog_achievements");
     if !file.exists() {
@@ -38,7 +37,6 @@ pub fn gog_cache(paths: &DataPaths) -> Result<usize> {
     Ok(moved)
 }
 
-/// Whether there is anything to move (cheap: one `stat`).
 pub fn needs_gog_cache(paths: &DataPaths) -> bool {
     paths.store_cache("gog_achievements").exists()
 }

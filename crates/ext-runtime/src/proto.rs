@@ -1,32 +1,21 @@
-//! The messages between an extension process (`heronite-ext-host`, the
-//! guest) and the app (the host): one JSON object per line, each way.
+//! Line-delimited JSON protocol between `heronite-ext-host` and the host app.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// The longest line either side reads; a longer one ends the process
-/// (a package's files are capped well below it).
 pub const MAX_LINE: usize = 32 * 1024 * 1024;
 
-// A guest's exit codes that tell the host how it ended; none of them is
-// one a crash or a panic (101) gives.
-
-/// The exit code of a guest whose engine was poisoned (jobs that would not
-/// run out after a turn over its budget) when that turn's request failed
-/// over its budget: the host counted the incident with that request.
+// Custom guest exit codes distinct from normal crashes and Rust panics (101).
+/// Poisoned after a turn-budget failure already counted against a request.
 pub const EXIT_POISONED_COUNTED: i32 = 80;
-/// The exit code of a guest whose turn ran too long past its deadline for
-/// the interrupt to stop it (code that catches the interrupt).
+/// Turn overran its deadline without being stopped by the interrupt handler.
 pub const EXIT_OVERRUN: i32 = 81;
-/// The exit code of a guest whose engine was poisoned by a turn that
-/// failed no request (a timer whose request was gone).
+/// Poisoned during ownerless work (no request to fail).
 pub const EXIT_POISONED: i32 = 82;
-/// The exit code of a guest whose engine ran out of memory where it could
-/// not even fail a request.
+/// Out of memory with no recoverable request.
 pub const EXIT_OUT_OF_MEMORY: i32 = 83;
 
-/// What the host sends.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum HostToGuest {
@@ -60,7 +49,6 @@ pub enum HostToGuest {
     Shutdown,
 }
 
-/// What the guest sends.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum GuestToHost {
@@ -79,8 +67,6 @@ pub enum GuestToHost {
         req_id: u64,
         result: Result<serde_json::Value, String>,
         heap_bytes: usize,
-        /// The request failed because its turn went over its time budget
-        /// (as opposed to an error the script threw).
         #[serde(default, skip_serializing_if = "is_false")]
         over_budget: bool,
     },
@@ -100,13 +86,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// `message` as one line.
 pub fn encode<T: Serialize>(message: &T) -> String {
-    // Plain enums of strings, numbers and JSON values: writing cannot fail.
     serde_json::to_string(message).unwrap_or_default()
 }
 
-/// A line read back as a message.
 pub fn decode<T: for<'de> Deserialize<'de>>(line: &str) -> Result<T, String> {
     if line.len() > MAX_LINE {
         return Err(format!("a message longer than {MAX_LINE} bytes"));

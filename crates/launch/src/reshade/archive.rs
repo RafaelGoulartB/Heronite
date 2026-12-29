@@ -14,7 +14,6 @@ fn open(path: &Path) -> Result<zip::ZipArchive<File>, String> {
     zip::ZipArchive::new(f).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Writes the entry named `name` (at the top of the archive) to `dest`.
 pub fn extract_file(archive: &Path, name: &str, dest: &Path) -> Result<(), String> {
     let mut zip = open(archive)?;
     let mut entry = zip.by_name(name).map_err(|e| format!("{name} in {}: {e}", archive.display()))?;
@@ -26,7 +25,6 @@ pub fn extract_file(archive: &Path, name: &str, dest: &Path) -> Result<(), Strin
     heronite_data::temps::write_atomic(dest, &bytes, None).map_err(|e| format!("{}: {e}", dest.display()))
 }
 
-/// Which part of the game folder a package file goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Shaders,

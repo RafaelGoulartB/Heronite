@@ -26,7 +26,6 @@ fn loaded(app: &AppPaths) -> ConsolePrefs {
     p
 }
 
-/// Installs the controller's options and mirrors them when they changed.
 fn install_controls(app: &AppPaths, c: ControllerPrefs) {
     if super::look::set_controls(c) {
         let app = app.clone();

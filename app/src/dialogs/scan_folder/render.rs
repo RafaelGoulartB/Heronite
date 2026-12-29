@@ -136,7 +136,6 @@ impl ScanFolderDialog {
         Some(div().flex().flex_col().gap(px(8.)).child(header).when(shown > 0, |d| d.child(card_box().py(px(6.)).child(list))))
     }
 
-    /// Row `ix` of a long list (see [`PLAIN_ROWS`]).
     fn render_row(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (Some(&i), Some(scan)) = (self.list_rows.get(ix), self.scan.as_ref()) else {
             return div().into_any_element();

@@ -14,7 +14,6 @@ pub const SCRIPT: &str = "source.js";
 pub const README: &str = "README.md";
 pub const ICONS: [&str; 2] = ["icon.png", "icon.svg"];
 
-/// The largest zip file read.
 pub const MAX_ARCHIVE: u64 = 2 * 1024 * 1024;
 
 fn cap(name: &str) -> Option<u64> {

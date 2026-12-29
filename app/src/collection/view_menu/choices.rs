@@ -8,19 +8,15 @@ use super::super::header::facet_label;
 use super::super::view_filters::Only;
 use crate::icons::Icon;
 
-/// One filter the menu can switch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::collection) enum Pick {
     Show(InstallFilter),
     Only(Only),
     Hidden,
     Status(String),
-    /// A category name (`categories::UNCATEGORIZED` included).
     Category(String),
     Facet(FacetKind, String),
-    /// The system of emulated games (`GameExtras::systems`).
     System(String),
-    /// The emulator of emulated games (`GameExtras::emulators`).
     Emulator(String),
     ProtonDb(String),
     /// Sets "Ages up to" to this; picking the filter already on clears it.
@@ -42,7 +38,6 @@ pub(in crate::collection) enum Kind {
     System,
     Emulator,
     ProtonDb,
-    /// The running extensions' collections and filters.
     Ext,
 }
 
@@ -130,11 +125,9 @@ pub(in crate::collection) struct Choice {
     pub label: String,
     pub count: Option<usize>,
     pub on: bool,
-    /// Colour dot for a status, category or ProtonDB tier.
     pub color: Option<Rgba>,
 }
 
-/// Every value of one kind, in display order.
 pub(in crate::collection) struct Section {
     pub kind: Kind,
     pub choices: Vec<Choice>,
@@ -146,7 +139,6 @@ pub(in crate::collection) enum Row {
     All { kind: Kind, matches: usize },
 }
 
-/// Results of one kind.
 pub(in crate::collection) struct Found {
     pub kind: Kind,
     pub rows: Vec<Row>,
@@ -166,7 +158,6 @@ pub(in crate::collection) fn parse_query(raw: &str) -> (Option<Kind>, String) {
     (None, fold(raw.trim()))
 }
 
-/// The search box's results, kind by kind.
 pub(in crate::collection) fn find(sections: Vec<Section>, raw: &str) -> Vec<Found> {
     let (scope, text) = parse_query(raw);
     let mut out = Vec::new();

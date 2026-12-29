@@ -1,5 +1,3 @@
-//! Unified on-disk presence verification for installed games.
-
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -13,7 +11,6 @@ use crate::json_store;
 use crate::library::CollectionGame;
 use crate::paths::DataPaths;
 
-/// Why an installed game's files are missing on a mounted volume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingReason {
     FolderGone,
@@ -24,16 +21,13 @@ pub enum MissingReason {
     RomGone,
 }
 
-/// On-disk status of a game currently marked as installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallPresence {
     Present,
-    /// The storage volume is not mounted or returned an I/O / permission error.
+    /// Storage volume is not mounted or returned an I/O error.
     StorageUnavailable {
-        /// Mount point or drive root that appears offline, when known.
         mount_hint: Option<PathBuf>,
     },
-    /// The volume is mounted, but the game's folder or files are gone.
     Missing(MissingReason),
 }
 
@@ -47,7 +41,6 @@ impl InstallPresence {
     }
 }
 
-/// One mounted filesystem entry used for volume matching.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MountPoint {
     pub point: PathBuf,
@@ -55,7 +48,6 @@ pub struct MountPoint {
     pub source: String,
 }
 
-/// Snapshot of currently mounted filesystems (taken once per scan pass).
 #[derive(Debug, Clone, Default)]
 pub struct Mounts {
     entries: Vec<MountPoint>,
@@ -87,7 +79,6 @@ const PSEUDO_FS: &[&str] = &[
 ];
 
 impl Mounts {
-    /// Reads the currently mounted filesystems from the OS.
     pub fn current() -> Self {
         #[cfg(windows)]
         {
@@ -108,18 +99,15 @@ impl Mounts {
         }
     }
 
-    /// Builds a snapshot from explicit entries (for unit tests).
     pub fn from_entries(entries: Vec<MountPoint>) -> Self {
         Self { entries }
     }
 
-    /// The longest mounted point that contains `path`.
     pub fn mount_of(&self, path: &Path) -> Option<&MountPoint> {
         let norm = canonicalize_prefix(path);
         self.entries.iter().filter(|m| path_starts_with(&norm, &m.point)).max_by_key(|m| m.point.as_os_str().len())
     }
 
-    /// Whether `point` is currently mounted (comparing canonicalized paths).
     pub fn is_mounted(&self, point: &Path) -> bool {
         let norm = canonicalize_prefix(point);
         self.entries.iter().any(|m| same_mount_path(&m.point, &norm))
@@ -169,7 +157,6 @@ struct MountCacheFile {
     mounts: BTreeMap<String, RememberedMount>,
 }
 
-/// Persistent cache of observed mount points per game key.
 #[derive(Debug, Clone, Default)]
 pub struct MountCache {
     mounts: BTreeMap<String, RememberedMount>,
@@ -186,8 +173,6 @@ impl MountCache {
         self.mounts.get(key)
     }
 
-    /// Updates the cached mount point for `key` when the path is currently
-    /// accessible.
     pub fn observe(&mut self, key: &str, path: &Path, mounts: &Mounts) {
         let Some(m) = mounts.mount_of(path) else { return };
         let next = RememberedMount { mount_point: m.point.to_string_lossy().into_owned(), source: m.source.clone() };
@@ -197,7 +182,6 @@ impl MountCache {
         }
     }
 
-    /// Writes changes back to `local_library/install-mounts.json` if dirty.
     pub fn save(&mut self, paths: &DataPaths) {
         if !self.dirty {
             return;
@@ -213,8 +197,6 @@ impl MountCache {
     }
 }
 
-/// Checks whether `path` is present, on unmounted/inaccessible storage, or
-/// genuinely missing (`MissingReason::FolderGone` / `ExecutableGone`).
 pub fn check_path(path: &Path, remembered: Option<&RememberedMount>, mounts: &Mounts, not_found_reason: MissingReason) -> InstallPresence {
     match std::fs::metadata(path) {
         Ok(_) => InstallPresence::Present,
@@ -237,12 +219,10 @@ pub fn check_path(path: &Path, remembered: Option<&RememberedMount>, mounts: &Mo
     }
 }
 
-/// Checks whether `path` is currently on unmounted or inaccessible storage.
 pub fn is_path_storage_unavailable(path: &Path, remembered: Option<&RememberedMount>, mounts: &Mounts) -> bool {
     check_path(path, remembered, mounts, MissingReason::FolderGone).is_storage_unavailable()
 }
 
-/// Evaluates the on-disk presence of one installed [`CollectionGame`].
 pub fn check_game_presence(
     paths: &DataPaths,
     game: &CollectionGame,
@@ -258,125 +238,80 @@ pub fn check_game_presence(
         return InstallPresence::Present;
     }
     match game.runner.as_str() {
-        "gog" => check_gog(paths, game, home, mounts, cache),
-        "legendary" => check_epic(paths, game, home, mounts, cache),
-        "nile" => check_amazon(paths, game, home, mounts, cache),
-        "itch" => check_itch(game, mounts, cache),
+        "gog" => check_store(paths, game, home, mounts, cache, gog_complete),
+        "legendary" => check_store(paths, game, home, mounts, cache, epic_complete),
+        "nile" => check_store(paths, game, home, mounts, cache, |_, dir| dir.join("fuel.json").is_file()),
+        // butler cannot verify the files, so an itch.io game is never `Incomplete`.
+        "itch" => store_folder(game, mounts, cache).err().unwrap_or(InstallPresence::Present),
         "sideload" => check_sideload(paths, game, home, mounts, cache),
         _ => InstallPresence::Present,
     }
 }
 
-fn target_exe(paths: &DataPaths, app_name: &str, home: &str) -> Option<String> {
+/// The game's `targetExe`, set by the user, overrides the store's launch markers.
+fn target_exe_exists(paths: &DataPaths, app_name: &str, home: &str) -> bool {
     let settings = game_config::load_game(paths, app_name, home);
-    settings.get("targetExe").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+    settings.get("targetExe").and_then(Value::as_str).map(str::trim).is_some_and(|exe| !exe.is_empty() && Path::new(exe).exists())
 }
 
-fn check_gog(paths: &DataPaths, game: &CollectionGame, home: &str, mounts: &Mounts, cache: &mut MountCache) -> InstallPresence {
-    let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-        return InstallPresence::Present;
-    };
-    let dir = Path::new(raw);
-    match check_path(dir, cache.get(&game.key), mounts, MissingReason::FolderGone) {
-        InstallPresence::Present => {}
-        other => return other,
+fn install_path(game: &CollectionGame) -> Option<&Path> {
+    game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(Path::new)
+}
+
+/// [`check_path`] for `game`, remembering the path's mount while it is there.
+fn check_observed(game: &CollectionGame, path: &Path, mounts: &Mounts, cache: &mut MountCache, gone: MissingReason) -> InstallPresence {
+    let presence = check_path(path, cache.get(&game.key), mounts, gone);
+    if presence.is_present() {
+        cache.observe(&game.key, path, mounts);
+    }
+    presence
+}
+
+/// The game's install folder when it is there; `Err` with the answer when it
+/// is not (or the store recorded none).
+fn store_folder<'a>(game: &'a CollectionGame, mounts: &Mounts, cache: &mut MountCache) -> Result<&'a Path, InstallPresence> {
+    let dir = install_path(game).ok_or(InstallPresence::Present)?;
+    let presence = check_path(dir, cache.get(&game.key), mounts, MissingReason::FolderGone);
+    if !presence.is_present() {
+        return Err(presence);
     }
     if !dir.is_dir() {
-        return InstallPresence::Missing(MissingReason::FolderGone);
+        return Err(InstallPresence::Missing(MissingReason::FolderGone));
     }
     cache.observe(&game.key, dir, mounts);
+    Ok(dir)
+}
 
-    // Custom targetExe overrides the standard GOG launch markers.
-    if let Some(exe) = target_exe(paths, &game.app_name, home) {
-        if Path::new(&exe).exists() {
-            return InstallPresence::Present;
-        }
+/// `complete` says whether the store's launch markers are in the folder.
+fn check_store(
+    paths: &DataPaths,
+    game: &CollectionGame,
+    home: &str,
+    mounts: &Mounts,
+    cache: &mut MountCache,
+    complete: fn(&CollectionGame, &Path) -> bool,
+) -> InstallPresence {
+    match store_folder(game, mounts, cache) {
+        Err(presence) => presence,
+        Ok(dir) if target_exe_exists(paths, &game.app_name, home) || complete(game, dir) => InstallPresence::Present,
+        Ok(_) => InstallPresence::Missing(MissingReason::Incomplete),
     }
+}
+
+fn gog_complete(game: &CollectionGame, dir: &Path) -> bool {
     let info = dir.join(format!("goggame-{}.info", game.app_name));
     let is_linux = game.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("linux"));
-    let valid = info.is_file() || (is_linux && (dir.join("start.sh").is_file() || dir.join("gameinfo").is_file()));
-    if valid {
-        InstallPresence::Present
-    } else {
-        InstallPresence::Missing(MissingReason::Incomplete)
-    }
+    info.is_file() || (is_linux && (dir.join("start.sh").is_file() || dir.join("gameinfo").is_file()))
 }
 
-fn check_epic(paths: &DataPaths, game: &CollectionGame, home: &str, mounts: &Mounts, cache: &mut MountCache) -> InstallPresence {
-    // Third-party managed Epic games (EA app / Ubisoft Connect) live inside
-    // their own client prefix and have no legendary `install_path`.
-    let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-        return InstallPresence::Present;
-    };
-    let dir = Path::new(raw);
-    match check_path(dir, cache.get(&game.key), mounts, MissingReason::FolderGone) {
-        InstallPresence::Present => {}
-        other => return other,
-    }
-    if !dir.is_dir() {
-        return InstallPresence::Missing(MissingReason::FolderGone);
-    }
-    cache.observe(&game.key, dir, mounts);
-
-    if let Some(exe) = target_exe(paths, &game.app_name, home) {
-        if Path::new(&exe).exists() {
-            return InstallPresence::Present;
-        }
-    }
-    if let Some(exe) = game.game.install.executable.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if exists_relative_ci(dir, exe) {
-            return InstallPresence::Present;
-        }
-        return InstallPresence::Missing(MissingReason::Incomplete);
-    }
-    // No executable recorded: at least require the folder not to be empty.
-    if dir_has_entries(dir) {
-        InstallPresence::Present
-    } else {
-        InstallPresence::Missing(MissingReason::Incomplete)
-    }
-}
-
-/// butler cannot verify the files, so an itch.io game is never `Incomplete`.
-fn check_itch(game: &CollectionGame, mounts: &Mounts, cache: &mut MountCache) -> InstallPresence {
-    let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-        return InstallPresence::Present;
-    };
-    let dir = Path::new(raw);
-    match check_path(dir, cache.get(&game.key), mounts, MissingReason::FolderGone) {
-        InstallPresence::Present => {}
-        other => return other,
-    }
-    if !dir.is_dir() {
-        return InstallPresence::Missing(MissingReason::FolderGone);
-    }
-    cache.observe(&game.key, dir, mounts);
-    InstallPresence::Present
-}
-
-fn check_amazon(paths: &DataPaths, game: &CollectionGame, home: &str, mounts: &Mounts, cache: &mut MountCache) -> InstallPresence {
-    let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-        return InstallPresence::Present;
-    };
-    let dir = Path::new(raw);
-    match check_path(dir, cache.get(&game.key), mounts, MissingReason::FolderGone) {
-        InstallPresence::Present => {}
-        other => return other,
-    }
-    if !dir.is_dir() {
-        return InstallPresence::Missing(MissingReason::FolderGone);
-    }
-    cache.observe(&game.key, dir, mounts);
-
-    if let Some(exe) = target_exe(paths, &game.app_name, home) {
-        if Path::new(&exe).exists() {
-            return InstallPresence::Present;
-        }
-    }
-    if dir.join("fuel.json").is_file() {
-        InstallPresence::Present
-    } else {
-        InstallPresence::Missing(MissingReason::Incomplete)
+/// Third-party managed Epic games (EA app / Ubisoft Connect) live inside
+/// their own client prefix and have no legendary `install_path`: they do not
+/// get here.
+fn epic_complete(game: &CollectionGame, dir: &Path) -> bool {
+    match game.game.install.executable.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(exe) => exists_relative_ci(dir, exe),
+        // No executable recorded: at least require the folder not to be empty.
+        None => dir_has_entries(dir),
     }
 }
 
@@ -389,38 +324,19 @@ fn check_sideload(_paths: &DataPaths, game: &CollectionGame, _home: &str, mounts
         "steam-uri" => {
             // Steam presence is refreshed via manifests; if the game has a
             // cached folder we only surface `StorageUnavailable` when offline.
-            if let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                let p = Path::new(raw);
-                let res = check_path(p, cache.get(&game.key), mounts, MissingReason::FolderGone);
-                if res.is_present() {
-                    cache.observe(&game.key, p, mounts);
-                } else if res.is_storage_unavailable() {
-                    return res;
-                }
-            }
-            InstallPresence::Present
+            install_path(game)
+                .map(|p| check_observed(game, p, mounts, cache, MissingReason::FolderGone))
+                .filter(InstallPresence::is_storage_unavailable)
+                .unwrap_or(InstallPresence::Present)
         }
         crate::launchers::LAUNCH_KIND | crate::clients::LAUNCH_KIND | crate::xbox::LAUNCH_KIND => {
-            let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-                return InstallPresence::Present;
-            };
-            let p = Path::new(raw);
-            let res = check_path(p, cache.get(&game.key), mounts, MissingReason::FolderGone);
-            if res.is_present() {
-                cache.observe(&game.key, p, mounts);
-            }
-            res
+            install_path(game).map_or(InstallPresence::Present, |p| check_observed(game, p, mounts, cache, MissingReason::FolderGone))
         }
         "emulator" => check_emulator(game, mounts, cache),
         crate::software::LAUNCH_KIND => InstallPresence::Present,
         _ => {
             if let Some((_, folder)) = crate::sideload::command_of(&game.game) {
-                let p = Path::new(folder);
-                let res = check_path(p, cache.get(&game.key), mounts, MissingReason::FolderGone);
-                if res.is_present() {
-                    cache.observe(&game.key, p, mounts);
-                }
-                return res;
+                return check_observed(game, Path::new(folder), mounts, cache, MissingReason::FolderGone);
             }
             let exe = game
                 .meta
@@ -436,11 +352,7 @@ fn check_sideload(_paths: &DataPaths, game: &CollectionGame, _home: &str, mounts
             if !p.is_absolute() {
                 return InstallPresence::Present;
             }
-            let res = check_path(p, cache.get(&game.key), mounts, MissingReason::ExecutableGone);
-            if res.is_present() {
-                cache.observe(&game.key, p, mounts);
-            }
-            res
+            check_observed(game, p, mounts, cache, MissingReason::ExecutableGone)
         }
     }
 }
@@ -475,8 +387,6 @@ fn check_emulator(game: &CollectionGame, mounts: &Mounts, cache: &mut MountCache
     InstallPresence::Present
 }
 
-/// Checks whether a relative path like `Bin\Game.exe` exists under `base`,
-/// falling back to a case-insensitive walk on case-sensitive filesystems.
 pub fn exists_relative_ci(base: &Path, rel: &str) -> bool {
     let cleaned = rel.replace('\\', "/");
     let direct = base.join(&cleaned);
@@ -536,7 +446,6 @@ fn same_mount_path(a: &Path, b: &Path) -> bool {
 fn linux_unmounted_hint(path: &Path, mounts: &Mounts) -> Option<PathBuf> {
     let norm = canonicalize_prefix(path);
     let candidate = linux_external_mount_candidate(&norm)?;
-    // If the candidate itself is mounted, the drive IS mounted (so the game was deleted).
     if mounts.is_mounted(&candidate) {
         return None;
     }

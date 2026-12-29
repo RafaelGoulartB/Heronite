@@ -8,13 +8,11 @@ use super::sources::{Channel, Download};
 
 const API: &str = "https://api.github.com/";
 
-/// The file of a release that a [`Download`] picks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
     pub repo: String,
     /// The release's tag (`v2.4.0`).
     pub tag: String,
-    /// The file's name.
     pub asset: String,
     /// Where it is downloaded from (HTTPS).
     pub url: String,
@@ -24,7 +22,6 @@ pub struct Release {
     pub sha256: Option<String>,
 }
 
-/// The API address of the release `download` wants.
 pub fn api_url(download: &Download) -> String {
     let repo = download.repo;
     match download.channel {

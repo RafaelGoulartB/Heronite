@@ -4,7 +4,6 @@ use anyhow::Result;
 use heronite_data::{json_store, AppPaths};
 use serde::{Deserialize, Serialize};
 
-/// Where the PCs meet.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
@@ -33,18 +32,15 @@ impl Provider {
         Provider::Custom,
     ];
 
-    /// Signs in through the browser (rclone's OAuth).
     pub fn is_oauth(self) -> bool {
         matches!(self, Provider::Drive | Provider::Dropbox | Provider::OneDrive | Provider::Box)
     }
 
-    /// Needs a server, a user and a password.
     pub fn is_server(self) -> bool {
         matches!(self, Provider::Ftp | Provider::Smb | Provider::WebDav)
     }
 }
 
-/// When something goes to the account.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
@@ -139,7 +135,6 @@ pub struct SyncPrefs {
     pub last_sync_at: Option<String>,
     pub last_error: Option<String>,
     pub last_summary: Option<LastSummary>,
-    /// The other PCs found by the last sync.
     pub devices: Vec<SeenDevice>,
     /// How the last upload of each kind went (`Upload::key`).
     pub uploads: BTreeMap<String, LastUpload>,
@@ -192,7 +187,6 @@ pub struct LastSummary {
     pub sessions: usize,
     pub playtime: usize,
     pub waiting: usize,
-    /// Smart groups added, changed or deleted.
     pub groups: usize,
 }
 
@@ -207,7 +201,6 @@ pub struct SeenDevice {
 }
 
 impl SyncPrefs {
-    /// Whether a sync has somewhere to go.
     pub fn ready(&self) -> bool {
         match self.provider {
             Provider::Folder => !self.folder.trim().is_empty(),
@@ -226,7 +219,6 @@ impl SyncPrefs {
         }
     }
 
-    /// Whether anything goes to the account or folder.
     pub fn any_on(&self) -> bool {
         [self.library, self.backups, self.saves, self.captures].iter().any(|m| m.is_on())
     }
@@ -243,7 +235,6 @@ impl SyncPrefs {
         Some((id.to_owned(), option_env!("HERONITE_GOOGLE_CLIENT_SECRET").unwrap_or_default().to_owned()))
     }
 
-    /// The name this PC shows to the others.
     pub fn shown_name(&self) -> String {
         match self.device_name.trim() {
             "" => default_device_name(),

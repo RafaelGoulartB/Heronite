@@ -57,7 +57,6 @@ impl SettingsPanel {
         self.settings.insert(lsfg::KEY_DLL.into(), Value::String(dll));
     }
 
-    /// The settings of Lossless Scaling once it can run.
     pub(super) fn lsfg_rows(&self, mut card: Rows, s: &Lsfg, disabled: bool, cx: &mut Context<Self>) -> Rows {
         let Some(install) = &self.lsfg else { return card };
         let uses_profile = install.uses_profile(&s.profile);

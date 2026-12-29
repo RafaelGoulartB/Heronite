@@ -1,5 +1,3 @@
-//! A game's DLC, as the game page's card and the drawer list them.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::maintenance::human_size;

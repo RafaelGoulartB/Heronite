@@ -27,7 +27,6 @@ pub enum XboxLibraryEvent {
 pub struct Found {
     pub xbox_app: bool,
     pub games: Vec<XboxGame>,
-    /// App names of its games the user took out of the Collection.
     pub removed: BTreeSet<String>,
     pub last: Option<LastSync>,
 }
@@ -46,20 +45,16 @@ pub struct XboxLibrary {
     pub account: AccountState,
 }
 
-/// The Xbox account, as the page shows it.
 #[derive(Default)]
 pub struct AccountState {
     /// Heronite's app registration; `None`: no account is offered.
     pub client_id: Option<String>,
     /// The signed-in account's gamertag (`Some("")` when it has none).
     pub gamertag: Option<String>,
-    /// A sign-in under way: its page and secret.
     pub sign_in: Option<SignIn>,
     pub signing_in: bool,
     pub syncing: bool,
-    /// The last account read or sign-in, when the user is to see it.
     pub last: Option<Result<String, String>>,
-    /// `HERONITE_DEBUG_XBOX_ACCOUNT`: nothing is read or signed in.
     debug: bool,
 }
 
@@ -152,12 +147,10 @@ impl XboxLibrary {
         cx.notify();
     }
 
-    /// Reads the games now; the outcome is kept for the Xbox page.
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         self.run(true, cx);
     }
 
-    /// A quiet read (the timer, the Collection's refresh button).
     pub fn sync_quietly(&mut self, cx: &mut Context<Self>) {
         self.run(false, cx);
     }
@@ -380,7 +373,6 @@ impl XboxLibrary {
         self.sync_account(true, cx);
     }
 
-    /// The user took one of the Xbox app's games out of the Collection.
     pub fn note_removed(&mut self, app_name: &str, cx: &mut Context<Self>) {
         self.in_collection = self.in_collection.saturating_sub(1);
         cx.notify();

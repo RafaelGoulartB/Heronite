@@ -392,7 +392,6 @@ impl CollectionView {
         wrap
     }
 
-    /// The favourite and game settings round buttons.
     pub(super) fn action_buttons(&self, vm: &FocusVm, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
@@ -433,30 +432,7 @@ impl CollectionView {
             this.facts.status_open = false;
             cx.notify();
         });
-        // Out of the flow: its children are placed from the pill's top-left.
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .child(
-                deferred(
-                    anchored().position(point(px(0.), px(0.))).child(
-                        div().id("focus-status-catcher").w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(MouseButton::Left, close),
-                    ),
-                )
-                .with_priority(20),
-            )
-            .child(
-                div().absolute().top(px(40.)).left_0().child(
-                    deferred(
-                        anchored()
-                            .snap_to_window_with_margin(px(8.))
-                            .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
-                    )
-                    .with_priority(21),
-                ),
-            )
-            .into_any_element()
+        crate::ui::dropdown::menu_under("focus-status-catcher", 40., menu, close)
     }
 
     pub(super) fn left_off_card(&self, key: &SharedString, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -566,7 +542,6 @@ impl CollectionView {
             }
             let row = fact_row(tr!("On Linux"), value);
             rows.push(match linux.steam_app_id.clone() {
-                // ProtonDB page of the game.
                 Some(id) => clickable(row, "focus-linux")
                     .on_click(cx.listener(move |this, _, _, cx| this.open_protondb(&id, cx)))
                     .into_any_element(),

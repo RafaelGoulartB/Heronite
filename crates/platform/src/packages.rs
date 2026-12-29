@@ -3,7 +3,6 @@
 
 use std::path::PathBuf;
 
-/// A package registered for this user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
     pub full_name: String,

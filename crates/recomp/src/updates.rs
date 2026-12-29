@@ -1,5 +1,3 @@
-//! Which installed recomps have a newer version.
-
 use crate::{Build, Catalog, File, Installed, Recomp};
 
 /// The build that replaces `installed`: the one its own catalogue offers now for the same system,

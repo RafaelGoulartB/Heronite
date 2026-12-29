@@ -20,7 +20,6 @@ pub struct FileSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Url(String),
-    /// A path, maybe with variables or relative to the script.
     Local(String),
     /// The user picks the file; the text says which one.
     Ask(String),
@@ -84,7 +83,6 @@ impl FileSpec {
         }
     }
 
-    /// What to ask the user for a file they provide.
     pub fn prompt(&self) -> String {
         match &self.source {
             Source::Ask(p) if !p.is_empty() => p.clone(),
@@ -251,7 +249,7 @@ pub fn download(
     }
 }
 
-fn part_path(dest: &Path) -> PathBuf {
+pub fn part_path(dest: &Path) -> PathBuf {
     let mut name = dest.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     name.push(".part");
     dest.with_file_name(name)

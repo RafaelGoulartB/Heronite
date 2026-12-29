@@ -84,7 +84,6 @@ impl SaveBackupsView {
                             .filter(|k| k.root == s.source.root)
                             .and_then(|k| s.backups.iter().find(|b| k.is(b)))
                         {
-                            // One backup's actions.
                             let (title, facts) = backup_line(b);
                             rows.push(Row::info("sb-m-title", title, "").desc(facts));
                             rows.push(
@@ -182,7 +181,6 @@ impl SaveBackupsView {
         let rows = self.console_rows();
         let free = !self.layer.is_open();
         let entry = free.then_some(&[Pad::Right][..]);
-        // Settings cards, as the rest of the game's settings.
         self.console_list.set_style(crate::console::list::RowStyle::Card);
         let list = self.console_list.render_entered("console-save-backups", &rows, free && self.console_active, entry);
         div()

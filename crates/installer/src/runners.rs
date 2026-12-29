@@ -46,29 +46,14 @@ impl Runner {
     }
 }
 
-/// How the game starts, with every path resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {
-    Windows {
-        exe: String,
-        args: String,
-        prefix: String,
-    },
-    Linux {
-        exe: String,
-        args: String,
-    },
-    /// A shell command run in `folder`.
-    Command {
-        folder: String,
-        command: String,
-    },
-    Browser {
-        url: String,
-    },
+    Windows { exe: String, args: String, prefix: String },
+    Linux { exe: String, args: String },
+    Command { folder: String, command: String },
+    Browser { url: String },
 }
 
-/// Another way to start the game (`launch_configs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtraLaunch {
     pub name: String,

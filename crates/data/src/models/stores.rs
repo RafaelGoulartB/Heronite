@@ -30,7 +30,6 @@ pub struct TimestampEntry {
 pub const AWAY_SECONDS_KEY: &str = "awaySeconds";
 
 impl TimestampEntry {
-    /// The minutes behind [`AWAY_SECONDS_KEY`].
     pub fn away_minutes(&self) -> f64 {
         away_minutes(self.extra.get(AWAY_SECONDS_KEY))
     }
@@ -98,17 +97,6 @@ pub struct SideloadLibraryFile {
     pub extra: Extra,
 }
 
-/// `store_cache/legendary_library.json` / `nile_library.json`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct StoreLibraryFile {
-    #[serde(default)]
-    pub library: Vec<GameInfo>,
-    #[serde(default)]
-    pub games: Vec<GameInfo>,
-    #[serde(flatten)]
-    pub extra: Extra,
-}
-
 /// Heroic's GameInfo. Snake_case keys are Heroic's own naming.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GameInfo {
@@ -167,7 +155,6 @@ pub struct InstallInfo {
 pub const OTHER_INSTALLS: &str = "heroniteOtherInstalls";
 
 impl GameInfo {
-    /// The folders of the game's other installs, see [`OTHER_INSTALLS`].
     pub fn other_installs(&self) -> Vec<&str> {
         self.rest.get(OTHER_INSTALLS).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
     }

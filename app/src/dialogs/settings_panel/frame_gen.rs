@@ -127,7 +127,6 @@ impl SettingsPanel {
         (rows().child(under.under(main)), below)
     }
 
-    /// The method and its main values in a line, while they are closed.
     fn fg_summary(&self) -> String {
         let method = self.fg_method();
         let mut parts = vec![method_short(method).to_string()];

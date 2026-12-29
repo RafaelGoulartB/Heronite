@@ -42,7 +42,6 @@ impl DownloadsPage {
         }
     }
 
-    /// The card, tinted by the cover of `el` (blurred, under the panel's colour).
     fn stage_frame(&self, el: &DmElement, games: &Games, cx: &mut Context<Self>) -> Div {
         let art = games.chain(el).and_then(|chain| self.art.update(cx, |a, cx| a.veiled(&play_key(el), &chain, COVER_W, cx)));
         let (r, g, b) = theme::panel_rgb();
@@ -214,7 +213,6 @@ impl DownloadsPage {
             .children(strips)
     }
 
-    /// Why nothing moves.
     fn stage_note(&self, o: &Overview) -> Option<Div> {
         let (ic, color, text): (Icon, Rgba, SharedString) = match o.snap.state {
             DmState::Running => return None,
@@ -240,7 +238,6 @@ impl DownloadsPage {
         )
     }
 
-    /// The speeds of the running element, and how the download's went.
     fn speed_strip(&self, cur: &DmElement, o: &Overview, cx: &App) -> Option<Div> {
         let p = o.progress.as_ref()?;
         let samples: Vec<f32> = self.svc.read(cx).speed_samples(&cur.params.app_name).iter().copied().collect();
@@ -256,7 +253,6 @@ impl DownloadsPage {
         )
     }
 
-    /// The drive the queue downloads to: what is free, and what is needed.
     fn disk_strip(&self, o: &Overview, cx: &mut Context<Self>) -> Option<Div> {
         let drive = self.disk.as_ref()?;
         let (path, (space, needs)) = (&drive.of.0, drive.space.as_ref()?);
@@ -354,7 +350,6 @@ impl DownloadsPage {
             .children(delete)
     }
 
-    /// The game that just finished installing, with Play.
     fn render_ready(&mut self, el: &DmElement, games: &Games, window: &Window, cx: &mut Context<Self>) -> Div {
         let key = play_key(el);
         let folder = folder_of(el);
@@ -390,7 +385,6 @@ pub(super) fn just_installed<'a>(o: &'a Overview, games: &Games) -> Option<&'a D
     ready.then_some(last)
 }
 
-/// A row across the card's foot.
 fn strip() -> Div {
     div()
         .relative()
@@ -404,7 +398,6 @@ fn strip() -> Div {
         .bg(theme::recess_a(0.18))
 }
 
-/// Nothing runs and nothing waits: where installs start.
 fn idle_card(checks_updates: bool, cx: &mut Context<DownloadsPage>) -> Div {
     let line = if checks_updates {
         tr!("No game has an update waiting. A game you install shows up here.")
@@ -501,7 +494,6 @@ pub(super) fn empty_page(cx: &mut Context<DownloadsPage>) -> Div {
         )
 }
 
-/// A labelled figure of the running element.
 fn stat(label: &'static str, value: String) -> Div {
     div()
         .flex()

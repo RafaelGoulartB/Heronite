@@ -20,7 +20,6 @@ use crate::runtime::GameRuntime;
 
 /// How long the "Ask" notice waits for the button.
 const ASK_FOR: Duration = Duration::from_secs(8);
-/// How long "Opening console mode…" stays.
 const OPENING_FOR: Duration = Duration::from_millis(1200);
 /// Connections this close to the last count as the same (Steam adds a virtual controller for the one that connected).
 const SAME_CONNECTION: Duration = Duration::from_secs(4);
@@ -66,7 +65,6 @@ pub struct ConsoleSummon {
     runtime: Arc<GameRuntime>,
     auto: AutoConsole,
     button: ConsoleButton,
-    /// Reads the controllers (and hears them connect) while either option is on.
     reader: Option<(PadThread, Task<()>)>,
     /// The controllers there when the reader starts count as just connected (the app started with its window open).
     include_present: bool,
@@ -129,7 +127,6 @@ pub fn init(cx: &mut App, data_paths: &DataPaths, runtime: Arc<GameRuntime>, inc
     });
 }
 
-/// "When a controller connects" or the console button changed (Settings).
 pub fn options_changed(cx: &mut App) {
     let Some(entity) = cx.try_global::<Global>().map(|g| g.0.clone()) else { return };
     entity.update(cx, |s, cx| {
@@ -140,7 +137,6 @@ pub fn options_changed(cx: &mut App) {
     });
 }
 
-/// The buttons of `combo`, as the notice names them.
 fn label(combo: &[PadButton]) -> String {
     combo
         .iter()
@@ -279,7 +275,6 @@ impl ConsoleSummon {
         }
     }
 
-    /// Asks to hold the button for [`ASK_FOR`].
     fn ask(&mut self, name: String, cx: &mut Context<Self>) {
         self.ask_gen += 1;
         let gen = self.ask_gen;
@@ -358,7 +353,6 @@ impl ConsoleSummon {
         }
     }
 
-    /// The overlay's Guide went down (see [`overlay_hold`]).
     fn overlay_started(&mut self, since: Instant, cx: &mut Context<Self>) {
         if self.combo().is_empty() || self.blocked(cx).is_some() {
             return;
@@ -439,7 +433,6 @@ impl ConsoleSummon {
         crate::system::summon_console(cx);
     }
 
-    /// Shows `shown` in the notice, opening it when needed.
     fn show(&mut self, shown: Shown, cx: &mut Context<Self>) {
         self.notice_gen += 1;
         if self.no_surface && !self.debug_window {

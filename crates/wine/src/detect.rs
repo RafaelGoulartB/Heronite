@@ -17,7 +17,6 @@ pub struct DetectEnv {
     pub system_steam: Option<PathBuf>,
     /// Look for `wine` on `PATH` (runs `wine --version`).
     pub system_wine: bool,
-    /// Look in the configured Steam's libraries.
     pub steam: bool,
 }
 

@@ -1,5 +1,3 @@
-//! Settings → Cloud: the card at the top.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -8,23 +6,14 @@ use heronite_sync::sent::Status;
 use heronite_sync::usage::Kind;
 use heronite_sync::{Provider, SyncPrefs};
 
-use super::{account, features, space};
+use super::space::is_on;
+use super::{account, features, space, step_number};
 use crate::icons::Icon;
 use crate::pages::settings::SettingsPage;
 use crate::services::widgets::progress_bar;
 use crate::theme;
 use crate::ui::controls::{action_button, button_sm, card_box, icon_button_sm, ButtonKind};
 use crate::ui::icon;
-
-/// Whether the kind goes to the cloud.
-fn is_on(kind: Kind, p: &SyncPrefs) -> bool {
-    match kind {
-        Kind::Library => p.library.is_on(),
-        Kind::Backups => p.backups.is_on(),
-        Kind::Saves => p.saves.is_on(),
-        Kind::Captures => p.captures.is_on(),
-    }
-}
 
 fn dot(color: Hsla) -> Div {
     div().flex_none().size(px(9.)).rounded_full().bg(color)
@@ -33,22 +22,6 @@ fn dot(color: Hsla) -> Div {
 /// One step of the intro: a number and what to do; `now` lights the one to
 /// do now (the first: the intro shows until an account is connected).
 fn step(n: &str, text: &str, now: bool) -> Div {
-    let number = div()
-        .flex_none()
-        .size(px(24.))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(12.))
-        .font_weight(theme::W_BOLD)
-        .map(|b| {
-            if now {
-                b.bg(theme::accent()).text_color(theme::on_accent())
-            } else {
-                b.bg(theme::ink_a(0.08)).text_color(theme::text_muted())
-            }
-        });
     div()
         .flex()
         .flex_1()
@@ -61,7 +34,7 @@ fn step(n: &str, text: &str, now: bool) -> Div {
         .bg(theme::recess_a(0.12))
         .border_1()
         .border_color(if now { theme::accent_alpha(0.7).into() } else { theme::card_border() })
-        .child(number.child(n.to_owned()))
+        .child(step_number(n, 24., now).text_size(px(12.)))
         .child(div().text_size(px(13.)).text_color(if now { theme::text_primary() } else { theme::text_muted() }).child(text.to_owned()))
 }
 
@@ -91,7 +64,6 @@ fn intro() -> Div {
         )
 }
 
-/// One line for everything: the upload running, a wait, or how much is up.
 fn status_line(d: &SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) -> Div {
     let svc = crate::services::sync::get(cx);
     let svc_state = svc.as_ref().map(|s| {

@@ -23,18 +23,15 @@ use crate::vars::Vars;
 /// The error text of a stopped install.
 pub const CANCELLED: &str = "cancelled";
 
-/// What to install and where.
 #[derive(Debug, Clone)]
 pub struct Job {
     pub script: Script,
     /// Id of the local game it becomes (`sideload::generate_app_name`).
     pub app_name: String,
     pub title: String,
-    /// `$GAMEDIR`.
     pub game_dir: PathBuf,
     /// The Wine/Proton to use, as a game's `wineVersion` setting stores it.
     pub wine_version: Option<Value>,
-    /// Files the user picked, by file id.
     pub provided: HashMap<String, PathBuf>,
     /// The screen size in pixels (`$RESOLUTION`).
     pub resolution: Option<(u32, u32)>,
@@ -42,7 +39,6 @@ pub struct Job {
     pub cache_root: PathBuf,
     pub paths: DataPaths,
     pub home: String,
-    /// Picks up a failed install at one of its steps.
     pub resume: Option<Resume>,
     /// The game's sandbox (`heroniteSandbox`): when on, the script's programs and Wine commands run in it, with the game's folder writable.
     pub sandbox: heronite_launch::sandbox::Sandbox,
@@ -67,11 +63,12 @@ impl Job {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// Now on this entry of [`stages`].
     Stage(usize),
     /// Progress inside the stage (`None`: unknown).
-    Progress { fraction: Option<f32>, text: String },
-    /// A line of output of a program.
+    Progress {
+        fraction: Option<f32>,
+        text: String,
+    },
     Log(String),
 }
 
@@ -116,7 +113,6 @@ pub struct Failure {
     pub answers: Vec<(String, String)>,
 }
 
-/// The stages of an install, as the progress list shows them.
 pub fn stages(script: &Script) -> Vec<String> {
     let mut out = vec![tr!("Prepare the installation").to_string()];
     out.extend(script.steps.iter().map(Step::summary));
@@ -163,7 +159,6 @@ pub(crate) struct State<'a> {
     pub job: &'a Job,
     pub host: &'a dyn Host,
     pub vars: Vars,
-    /// Where each file id is now.
     pub files: HashMap<String, PathBuf>,
     pub plan: PlanContext,
     pub notes: Vec<String>,
@@ -240,7 +235,6 @@ impl<'a> State<'a> {
         pairs(self.job.script.system.get("env")).into_iter().map(|(k, v)| (k, self.sub(&v))).collect()
     }
 
-    /// Runs a command of the install (output to the log).
     pub fn run(&self, cmd: &mut Command) -> Result<(), String> {
         let cancel = || self.host.cancelled();
         let log = |l: &str| self.log(l);
@@ -607,7 +601,6 @@ pub(crate) fn split_args(s: &str) -> Vec<String> {
     shlex::split(s).unwrap_or_else(|| s.split_whitespace().map(str::to_string).collect())
 }
 
-/// `*` and `?` wildcards.
 fn wildcard(pattern: &str, name: &str) -> bool {
     fn go(p: &[char], n: &[char]) -> bool {
         match (p.first(), n.first()) {

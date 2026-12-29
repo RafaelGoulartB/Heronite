@@ -26,7 +26,6 @@ fn under(folder: &str, path: &str) -> String {
 }
 
 impl Prep<'_> {
-    /// See the module docs.
     pub fn epic_native_first_launch(&self, fl: &FirstLaunch, epic: Option<&dyn EpicSetup>) -> Flow {
         self.epic_native_first_launch_with(fl, epic, &crate::legendary_windows::link_handler_installed, &SystemElevate)
     }

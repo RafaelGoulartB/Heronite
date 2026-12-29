@@ -2,7 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
-use super::super::scan_roms::profile_label;
+use super::super::scan_roms::target_rows;
 use super::super::text_of;
 use super::RomFolderDialog;
 use crate::console::browser::PickKind;
@@ -21,22 +21,7 @@ impl HasLayer for RomFolderDialog {
 
 impl RomFolderDialog {
     fn console_rows(&self, cx: &App) -> Vec<Row> {
-        let emu_names: Vec<SharedString> = self.emulators.iter().map(|e| SharedString::from(e.name.clone())).collect();
-        let emu_index = self.emulators.iter().position(|e| e.id == self.emulator_id).unwrap_or(0);
-        let profiles: Vec<SharedString> =
-            self.emulator().map(|e| e.profiles.iter().map(|p| SharedString::from(profile_label(p))).collect()).unwrap_or_default();
-        let profile_index = self.emulator().and_then(|e| e.profiles.iter().position(|p| p.id == self.profile_id)).unwrap_or(0);
-        let mut rows = Vec::new();
-        rows.push(if emu_names.is_empty() {
-            Row::choice("emulator", tr!("Emulator"), vec![tr!("No emulators yet").into()], 0).enabled(false)
-        } else {
-            Row::choice("emulator", tr!("Emulator"), emu_names, emu_index)
-        });
-        rows.push(if profiles.is_empty() {
-            Row::choice("profile", tr!("System / profile"), vec!["\u{2014}".into()], 0).enabled(false)
-        } else {
-            Row::choice("profile", tr!("System / profile"), profiles, profile_index)
-        });
+        let mut rows = target_rows(&self.emulators, &self.emulator_id, &self.profile_id);
         rows.push(Row::text("dir", tr!("ROM folder"), text_of(&self.directory, cx)).icon(Icon::FolderOpen));
         rows.push(
             Row::text("glob", tr!("ROM glob pattern (optional)"), text_of(&self.rom_glob, cx))

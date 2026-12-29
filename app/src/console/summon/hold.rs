@@ -24,7 +24,6 @@ pub enum Step {
     Started(Instant),
     /// One came up before [`HOLD_FOR`].
     Cancelled,
-    /// Held for [`HOLD_FOR`].
     Done,
 }
 
@@ -38,7 +37,6 @@ pub struct Hold {
 }
 
 impl Hold {
-    /// The combination to watch; a new one starts over.
     pub fn set_combo(&mut self, combo: &[PadButton]) {
         if self.combo != combo {
             self.combo = combo.to_vec();
@@ -71,7 +69,6 @@ impl Hold {
         }
     }
 
-    /// [`Step::Done`] once the combination has been held for [`HOLD_FOR`].
     pub fn tick(&mut self, now: Instant) -> Option<Step> {
         let since = self.since?;
         if now.saturating_duration_since(since) < HOLD_FOR {
@@ -82,7 +79,6 @@ impl Hold {
         Some(Step::Done)
     }
 
-    /// When the combination went down, while it is held.
     pub fn since(&self) -> Option<Instant> {
         self.since
     }

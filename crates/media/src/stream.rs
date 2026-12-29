@@ -10,51 +10,35 @@ use heronite_images::Decoded;
 #[cfg(windows)]
 use heronite_platform::audio::pcm;
 
-/// What to play.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSpec {
-    /// The picture: an address or a path.
     pub video: String,
-    /// The sound when it is apart from the picture (HLS audio playlist).
     pub audio: Option<String>,
-    /// Where to start, in seconds.
+    /// Start offset in seconds.
     pub start: f64,
-    /// Size of every frame; the picture is fitted inside, black bars around.
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    /// Play the sound (only where [`sound_supported`]).
     pub sound: bool,
-    /// Loudness of the sound, `0.0..=1.0`.
+    /// `0.0..=1.0`.
     pub volume: f32,
-    /// Fill the frame, cropping what is past it (a background), instead of
-    /// fitting the picture inside with black bars (a trailer).
+    /// Crop to fill instead of letterboxing.
     pub fill: bool,
-    /// Play it again and again, with no gap (a background); it never ends.
     pub looped: bool,
-    /// ffmpeg video filters run on each frame once it has its size (a
-    /// background's blur and colour: faster there than on the frames).
     pub filter: Option<String>,
-    /// Decode (and, where it can, resize) on the graphics card; in software
-    /// when none can. For small files known to be of a codec every card has.
-    /// Its frames come as fast as they are taken, not in the video's time.
+    /// Hardware decode (falls back to software); emits frames unthrottled (no `-re`).
     pub gpu: bool,
 }
 
-/// Where a stream is decoded.
 #[derive(Clone, Debug, PartialEq)]
 enum Decode {
     Software,
-    /// VA-API on this render node (Linux: AMD, Intel): decoded, resized and
-    /// made BGRA on the card, so only the small frame is copied back.
     Vaapi(String),
     /// Another of ffmpeg's `-hwaccel`s: decoded on the card, resized here.
     /// ffmpeg goes on in software by itself when the card cannot.
     Hwaccel(&'static str),
 }
 
-/// The ways to decode on this computer's graphics cards, best first, ending
-/// with software. Looked for once.
 fn gpu_decoders() -> &'static [Decode] {
     static FOUND: OnceLock<Vec<Decode>> = OnceLock::new();
     FOUND.get_or_init(|| {
@@ -81,8 +65,7 @@ fn gpu_decoders() -> &'static [Decode] {
     })
 }
 
-/// The first of [`gpu_decoders`] known to work: those before it gave no frame
-/// of a file it played.
+// Index of the first decoder in `gpu_decoders()` that produced a frame.
 static GPU_FROM: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug)]
@@ -92,18 +75,15 @@ pub enum StreamEvent {
     Failed(String),
 }
 
-/// A video being played; ffmpeg is ended when it is dropped.
+/// Active ffmpeg video stream; stopped on drop.
 pub struct Stream {
     shared: Arc<Shared>,
 }
 
-/// What the stream's thread shares with its [`Stream`].
 #[derive(Default)]
 struct Shared {
     child: Mutex<Option<Child>>,
-    /// ffmpeg's commands (the pulse output's volume).
     stdin: Mutex<Option<ChildStdin>>,
-    /// The sound ffmpeg writes into, played here.
     #[cfg(windows)]
     pcm: Mutex<Option<pcm::Sink>>,
     stopped: AtomicBool,
@@ -128,8 +108,7 @@ impl Stream {
         Stream { shared }
     }
 
-    /// Sets the loudness (`0.0..=1.0`) of a stream started with sound;
-    /// nothing for one without. Never blocks for long (a line on a pipe).
+    /// Sets volume (`0.0..=1.0`); no-op when muted.
     pub fn set_volume(&self, volume: f32) {
         #[cfg(windows)]
         {
@@ -142,10 +121,9 @@ impl Stream {
         }
     }
 
-    /// Ends ffmpeg and cuts its sound; no event comes after this.
     pub fn stop(&self) {
         self.shared.stopped.store(true, Ordering::SeqCst);
-        // Before ffmpeg ends: the sink must not play what is left as an end.
+        // Drop the sink before killing ffmpeg so buffered tail audio does not play out.
         #[cfg(windows)]
         drop(self.shared.pcm.lock().unwrap_or_else(|e| e.into_inner()).take());
         if let Some(mut c) = self.shared.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -161,7 +139,6 @@ impl Drop for Stream {
     }
 }
 
-/// Whether ffmpeg is there to play with (ffprobe is not needed here).
 pub fn available() -> bool {
     let found = heronite_data::ffmpeg::find(Tool::Ffmpeg).is_some();
     if cfg!(windows) {
@@ -183,14 +160,10 @@ pub fn sound_known() -> Option<bool> {
 }
 
 static SOUND: OnceLock<bool> = OnceLock::new();
-/// On Windows, the last answer of [`available`]: 0 not asked yet, 1 no, 2 yes.
+// Windows: 0 = unprobed, 1 = missing, 2 = found (not cached via OnceLock because ffmpeg may be downloaded at runtime).
 static FOUND: AtomicU8 = AtomicU8::new(0);
 
-/// Whether ffmpeg can play sound here. On Linux, with an ffmpeg built with
-/// the `pulse` output (asked once). On Windows, wherever ffmpeg is: it writes
-/// the sound into a pipe played through WASAPI. The Windows answer is not
-/// kept (the app may download ffmpeg while it runs): [`sound_known`] follows
-/// the last [`available`]. Elsewhere trailers play without sound.
+/// Whether ffmpeg can output audio (PulseAudio on Linux, WASAPI PCM pipe on Windows).
 pub fn sound_supported() -> bool {
     if cfg!(windows) {
         return available();
@@ -209,31 +182,22 @@ fn volume_command(volume: f32) -> String {
     format!("volume -1 volume {:.3}\n", volume.clamp(0., 1.))
 }
 
-/// Where ffmpeg sends the sound.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Sound<'a> {
     Off,
-    /// The PulseAudio output (Linux); its volume changes through ffmpeg's stdin.
     // Built only on Linux; the arguments are tested everywhere.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Pulse,
-    /// Raw 48 kHz stereo `f32` samples into the file `path`, a pipe (the
-    /// platform crate's `audio::pcm::Sink` on Windows); the volume is applied
-    /// by the reader.
     // Built only on Windows; the arguments are tested everywhere.
     #[cfg_attr(not(windows), allow(dead_code))]
     Pcm {
         path: &'a str,
-        /// This ffmpeg has `-readrate_initial_burst` (6.1 and later; an
-        /// older one would not start with it).
+        // ffmpeg 6.1+ flag; older builds fail if passed.
         short_burst: bool,
     },
 }
 
-/// The seconds of its input ffmpeg may read at once when it starts. Left to
-/// itself it reads half a second (since 6.1), and the picture, drawn as it
-/// comes, stays that far ahead of a sound played at its own pace. This much
-/// still fills the pipe and the output's buffer at once.
+// Limits ffmpeg 6.1+'s default 0.5 s initial burst so video does not stay half a second ahead of PCM audio.
 const INITIAL_BURST: &str = "0.15";
 
 fn args(spec: &StreamSpec, sound: Sound, decode: &Decode) -> Vec<String> {
@@ -345,9 +309,7 @@ fn args(spec: &StreamSpec, sound: Sound, decode: &Decode) -> Vec<String> {
     a
 }
 
-/// Whether a run that ended so is run again without sound: a video with no
-/// sound track fails with it ("Output file does not contain any stream"), as
-/// may a sound that cannot be read, before any frame.
+// Videos without an audio stream fail before producing a frame; retry muted.
 fn retry_without_sound(sound: bool, end: &StreamEvent, frames: u64, stopped: bool) -> bool {
     sound && frames == 0 && !stopped && matches!(end, StreamEvent::Failed(_))
 }
@@ -378,8 +340,6 @@ fn run(spec: &StreamSpec, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> S
     play(spec, false, shared, on).0
 }
 
-/// Plays `spec` with the first of [`gpu_decoders`] that gives a frame, which
-/// the next streams then start with.
 fn run_on_gpu(spec: &StreamSpec, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> StreamEvent {
     let from = GPU_FROM.load(Ordering::Relaxed);
     let mut end = StreamEvent::Failed("nothing to decode with".into());
@@ -402,8 +362,6 @@ fn run_on_gpu(spec: &StreamSpec, shared: &Shared, on: &mut dyn FnMut(StreamEvent
     end
 }
 
-/// Whether this ffmpeg has `-readrate_initial_burst`, asked once (it runs
-/// ffmpeg, which [`run`] has found).
 #[cfg(windows)]
 fn burst_option() -> bool {
     static KNOWN: OnceLock<bool> = OnceLock::new();
@@ -414,21 +372,16 @@ fn burst_option() -> bool {
     })
 }
 
-/// Plays `spec` once; the end and the number of frames.
 #[cfg(windows)]
 fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
     let sink = sound
         .then(|| pcm::Sink::open(spec.volume))
         .and_then(|s| s.map_err(|e| log::warn!("video stream of {}: no sound: {e}", spec.video)).ok());
     let path = sink.as_ref().map(|s| s.path().to_owned());
-    // Where `stop` finds it, before ffmpeg starts.
     *shared.pcm.lock().unwrap_or_else(|e| e.into_inner()) = sink;
     let sound = path.as_deref().map_or(Sound::Off, |path| Sound::Pcm { path, short_burst: burst_option() });
     let ended = play_with(spec, sound, &Decode::Software, shared, on);
     if let Some(sink) = shared.pcm.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        // ffmpeg has exited: its sound plays to the end, unless stopped
-        // (dropped, it is cut). The `Stream`, often dropped as soon as it
-        // ended, no longer holds it.
         if !shared.stopped.load(Ordering::SeqCst) {
             sink.finish();
         }
@@ -436,7 +389,6 @@ fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(Stre
     ended
 }
 
-/// Plays `spec` once; the end and the number of frames.
 #[cfg(not(windows))]
 fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
     play_with(spec, if sound { Sound::Pulse } else { Sound::Off }, &Decode::Software, shared, on)

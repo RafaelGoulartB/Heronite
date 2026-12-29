@@ -10,7 +10,6 @@ use super::SettingsPanel;
 use crate::theme;
 use crate::ui::controls::{action_button, ButtonKind};
 
-/// Where a variable comes from.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Source {
     Setting(Section, &'static str),
@@ -42,7 +41,6 @@ impl Preview {
     }
 }
 
-/// The preview's state in the panel.
 #[derive(Default)]
 pub(super) struct PreviewState {
     pub open: bool,
@@ -94,7 +92,6 @@ impl SettingsPanel {
         .detach();
     }
 
-    /// The command and its variables, once asked for.
     pub(super) fn preview_rows(&mut self, cx: &mut Context<Self>) -> Rows {
         let state = &self.preview;
         let Some(p) = state.preview.as_ref().filter(|_| state.open) else {
@@ -346,8 +343,6 @@ fn gpu_label(key: &str) -> &'static str {
 }
 
 impl SettingsPanel {
-    /// Console rows of the preview: "Show", then the command and the
-    /// variables from the settings.
     pub(super) fn c_preview(&self) -> Vec<super::console::Item> {
         use super::console::Item;
         use crate::console::list::Row;

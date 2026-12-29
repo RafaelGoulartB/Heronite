@@ -34,7 +34,6 @@ pub struct Tool {
     pub settings: LudusaviSettings,
 }
 
-/// Why there is no [`Tool`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolError {
     /// Ludusavi is not installed (or not where Heronite looks).
@@ -72,7 +71,6 @@ impl Tool {
     }
 }
 
-/// What to restore and where.
 #[derive(Debug, Clone)]
 pub struct RestoreRequest {
     pub source_root: PathBuf,
@@ -82,7 +80,6 @@ pub struct RestoreRequest {
     pub target: RestoreTarget,
 }
 
-/// A previewed restore.
 #[derive(Debug, Clone)]
 pub struct RestorePlan {
     pub request: RestoreRequest,
@@ -101,7 +98,6 @@ impl RestorePlan {
     }
 }
 
-/// How a restore went.
 #[derive(Debug, Clone)]
 pub struct RestoreOutcome {
     /// Files written (new or replaced).

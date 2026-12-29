@@ -33,7 +33,6 @@ impl Mark {
         self
     }
 
-    /// What hovering the cell shows (the tooltip of [`super::tip`]).
     pub fn hover(mut self, h: Option<Hover>) -> Self {
         self.hover = h;
         self

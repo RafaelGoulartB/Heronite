@@ -42,7 +42,6 @@ pub(super) const WINED3D: &Pattern = &[&["err:d3d:"], &["err:d3d_caps"], &["wine
 /// Proton's own warning (written with `PROTON_LOG`).
 pub(super) const MAX_MAP_COUNT: &Pattern = &[&["max_map_count"]];
 
-/// A crash Wine reports.
 pub(super) const CRASH: &Pattern = &[
     &["unhandled page fault"],
     &["unhandled exception"],

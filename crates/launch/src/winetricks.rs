@@ -43,7 +43,6 @@ pub fn catalog(script: &Path) -> Vec<Verb> {
     std::fs::read_to_string(script).map(|text| parse_catalog(&text)).unwrap_or_default()
 }
 
-/// The `w_metadata` blocks of a winetricks script, in the script's order.
 pub fn parse_catalog(script: &str) -> Vec<Verb> {
     let mut out = Vec::new();
     let mut lines = script.lines();

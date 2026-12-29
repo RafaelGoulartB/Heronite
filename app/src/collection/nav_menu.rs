@@ -14,7 +14,6 @@ use crate::ui::heading::group_label;
 use crate::ui::{glass, icon, scroll_of, with_scrollbar};
 use heronite_i18n::{tr, trn};
 
-/// The extensions' items of the ☰ menu (see `CollectionView::ext_nav_items`).
 #[derive(Default)]
 struct ExtNavItems {
     pages: Vec<(pages::ext_page::ExtPage, ())>,
@@ -22,33 +21,27 @@ struct ExtNavItems {
     add_menu: Vec<(String, heronite_ext::manifest::ActionItem)>,
 }
 
-/// What the ☰ menu says of the pages, read off the UI thread.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Facts {
-    /// Wine and Proton builds installed, and how many of them have an update.
     wine: Option<(usize, usize)>,
     emulators: Option<usize>,
-    /// Play time this month ("12h 5m this month"); `None` without any.
     month: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct NavMeta {
     facts: Facts,
-    /// The play time was read from the library.
     with_library: bool,
     loading: bool,
     loaded_at: Option<Instant>,
 }
 
 impl NavMeta {
-    /// Reads everything again the next time it is asked for.
     pub(super) fn expire(&mut self) {
         self.loaded_at = None;
     }
 }
 
-/// This month's play time from the loaded library's sessions.
 fn month_meta(lib: &heronite_data::Library) -> Option<String> {
     use heronite_data::stats;
     let history = stats::history(lib.games.iter().map(|g| stats::GameInput {
@@ -71,11 +64,9 @@ fn read_facts(data_paths: &heronite_data::DataPaths, lib: Option<&heronite_data:
     Facts { wine, emulators, month: lib.and_then(month_meta) }
 }
 
-/// The downloads on the ☰ menu's row.
 #[derive(Debug, PartialEq)]
 struct Downloading {
     text: String,
-    /// Of the one that downloads or is paused.
     percent: Option<f32>,
     running: bool,
 }
@@ -121,7 +112,6 @@ fn update_meta(cx: &App) -> Option<String> {
     }
 }
 
-/// The rows of the ☰ menu that open a flyout beside them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum NavFlyout {
     #[default]
@@ -131,37 +121,24 @@ pub(super) enum NavFlyout {
 
 const NAV_FLYOUT_ROW: u8 = 1;
 const NAV_FLYOUT_PANEL: u8 = 2;
-/// Neither, for the moment before the flyout closes.
 const NAV_FLYOUT_LEAVING: u8 = 4;
-/// The ☰ menu's own hover part for the flyout (beside its button and panel).
 const NAV_FLYOUT_MENU_PART: u8 = 4;
-/// The tools of the Software flyout past this height scroll.
 const NAV_SOFTWARE_LIST_H: f32 = 320.;
-/// Hover intent: how long the pointer rests on a row before its flyout opens,
-/// so running down the menu opens none.
 const NAV_FLYOUT_OPEN_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
-/// How long the flyout waits after the pointer left it and its row.
 const NAV_FLYOUT_CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
-/// A row of the menu, and the least it shrinks to in a short window.
 const ROW_H: f32 = 38.;
 const ROW_MIN_H: f32 = 24.;
 const MENU_W: f32 = 316.;
 const FLYOUT_W: f32 = 290.;
 pub(super) const MENU_SCROLL: &str = "nav-menu-list";
-/// The stores named by their logos on the menu's row; the rest are counted.
 const LOGOS: usize = 4;
 
-/// What a row of the ☰ menu says at its end.
 enum Trailing {
     None,
-    /// How many there are, or another fact that asks for nothing.
     Quiet(String),
     Key(&'static str),
-    /// The stores connected, by their logos.
     Logos(Vec<Icon>),
-    /// Something that runs or is new.
     Live(String),
-    /// Something that needs the user.
     Attention(String),
     /// Only the hovered Add-ons row spells out the total. The resting
     /// row and its flyout pair a count with the same update glyph.
@@ -172,7 +149,6 @@ enum Trailing {
 }
 
 impl Trailing {
-    /// How many there are; nothing for none.
     fn count(n: usize) -> Self {
         if n == 0 {
             Trailing::None
@@ -181,7 +157,6 @@ impl Trailing {
         }
     }
 
-    /// `n` updates, else `quiet`.
     fn updates(n: usize, quiet: Trailing) -> Self {
         if n == 0 {
             quiet
@@ -198,8 +173,6 @@ impl Trailing {
         }
     }
 
-    /// Whether it stays on a row pointed at, beside the row's button; the
-    /// others give it their place.
     fn stays(&self) -> bool {
         matches!(self, Trailing::Live(_) | Trailing::Attention(_) | Trailing::AddonUpdates { .. })
     }
@@ -252,15 +225,11 @@ impl Trailing {
     }
 }
 
-/// How a row of the ☰ menu looks.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
     Plain,
-    /// The page on screen.
     Active,
-    /// Its flyout is open.
     Open,
-    /// Console mode: no page, but another face of the whole app.
     Special,
 }
 
@@ -274,8 +243,6 @@ impl Look {
     }
 }
 
-/// The end of a row: `trailing`, the row's button (it takes the place of a
-/// quiet `trailing`), and the arrow of a row with a flyout.
 fn row_end(trailing: Trailing, button: Option<AnyElement>, arrow: bool) -> Div {
     let fixed = matches!(trailing, Trailing::Logos(_) | Trailing::Key(_));
     let said = if button.is_some() && !trailing.stays() { None } else { trailing.element() };
@@ -335,7 +302,6 @@ fn nav_row(id: impl Into<SharedString>, ic: Icon, title: &str, look: Look, end: 
         .child(end)
 }
 
-/// A round button at the end of a row, over the row's own click.
 fn row_button(id: &'static str, tip: &'static str) -> Stateful<Div> {
     div()
         .id(id)
@@ -351,7 +317,6 @@ fn row_button(id: &'static str, tip: &'static str) -> Stateful<Div> {
         .tooltip(crate::ui::tooltip(tip))
 }
 
-/// How far the running download is, along the bottom of its row.
 fn row_progress(d: &Downloading) -> Option<Div> {
     let done = (d.percent? / 100.).clamp(0., 1.);
     let color = if d.running { theme::accent() } else { theme::text_dim() };
@@ -368,22 +333,17 @@ fn row_progress(d: &Downloading) -> Option<Div> {
     )
 }
 
-/// `fly` beside the row it is in, moved up where the window ends before it.
 fn beside(fly: Stateful<Div>) -> Div {
     let fly = anchored().snap_to_window_with_margin(px(8.)).child(div().occlude().child(fly));
     div().absolute().top(px(-6.)).left_full().ml(px(10.)).child(deferred(fly).with_priority(11))
 }
 
-/// How tall each of `rows` rows is for the menu, with its `lines`, to fit in
-/// `room`: [`ROW_H`], less in a short window.
 fn row_height(rows: usize, lines: usize, room: f32) -> f32 {
-    // A gap after every part, a line's margins, the menu's padding.
     let rest = 2. * (rows + lines).saturating_sub(1) as f32 + 9. * lines as f32 + 14.;
     ((room - rest) / rows.max(1) as f32).floor().clamp(ROW_MIN_H, ROW_H)
 }
 
 impl CollectionView {
-    /// Refreshes [`NavMeta`] in the background (at start and when the menu opens).
     pub(super) fn sync_nav_meta(&mut self, cx: &mut Context<Self>) {
         let open = self.open_menu == Some(Menu::Nav);
         let meta = &mut self.pages.meta;
@@ -476,16 +436,12 @@ impl CollectionView {
         )
     }
 
-    /// The menu under ☰: the pages, what the extensions add, the ways to add
-    /// a game, the app itself, and Console mode. `room`: the height it may take.
     fn nav_menu(&self, room: f32, cx: &mut Context<Self>) -> Div {
         let ext = self.ext_nav_items();
         let ext_pages: Vec<Page> = ext.pages.iter().map(|(p, _)| Page::Ext(*p)).collect();
         let stores = self.pages.stores_page();
         let mut blocks: Vec<Vec<AnyRow>> = vec![
-            // The games: those here, where more come from, what is coming, and what was played.
             self.nav_page_rows(&[Page::Collection, stores, Page::Downloads, Page::Statistics], cx),
-            // What runs them, and the programs beside them.
             self.nav_page_rows(&[Page::Emulators, Page::Recomps, Page::WineManager, Page::Software], cx),
         ];
         let mut added = self.nav_page_rows(&ext_pages, cx);
@@ -502,7 +458,6 @@ impl CollectionView {
         games.extend(self.nav_ext_rows("add", ext.add_menu, cx));
         blocks.push(games);
         let settings = update_meta(cx).map_or(Trailing::Key("Ctrl ,"), Trailing::Live);
-        // The app itself: Settings at the end of it, where it is looked for.
         blocks.push(vec![
             self.nav_action_row(TabAction::Palette, Trailing::Key("Ctrl K"), cx, |this, window, cx| {
                 this.open_menu = None;
@@ -511,7 +466,6 @@ impl CollectionView {
             self.nav_addons_row(cx),
             self.nav_page_row(Page::Settings, settings, cx),
         ]);
-        // Apart from the rest, as it changes the whole app.
         blocks
             .push(vec![self.nav_action_row(TabAction::Console, Trailing::None, cx, |this, window, cx| this.set_console(true, window, cx))]);
         blocks.retain(|b| !b.is_empty());
@@ -536,7 +490,6 @@ impl CollectionView {
         glass::glass_panel(theme::R_POPOVER).w(px(MENU_W)).p(px(6.)).child(rows)
     }
 
-    /// The rows of the pages there are; a page hidden by `nav.<route>` leaves the menu.
     fn nav_page_rows(&self, pages: &[Page], cx: &mut Context<Self>) -> Vec<AnyRow> {
         pages
             .iter()
@@ -551,7 +504,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// What there is to say of `page` before opening it.
     fn nav_trailing(&self, page: Page, cx: &App) -> Trailing {
         let facts = &self.pages.meta.facts;
         match page {
@@ -611,7 +563,6 @@ impl CollectionView {
         Box::new(move |h| row.h(px(h)).into_any_element())
     }
 
-    /// A row that does something, as its tab in the header does.
     fn nav_action_row(
         &self,
         action: TabAction,
@@ -629,7 +580,6 @@ impl CollectionView {
         Box::new(move |h| row.h(px(h)).into_any_element())
     }
 
-    /// The commands the extensions add to the menu (`kind`: which of its lists).
     fn nav_ext_rows(&self, kind: &str, items: Vec<(String, heronite_ext::manifest::ActionItem)>, cx: &mut Context<Self>) -> Vec<AnyRow> {
         items
             .into_iter()
@@ -647,9 +597,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// The pin of the row `key` (see [`Pages::nav_hovered`](super::nav::Pages)),
-    /// while the row is under the pointer; filled while the page or action is
-    /// pinned to the header's tabs.
     fn nav_pin(&self, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.pages.nav_hovered.as_deref() != Some(key) {
             return None;
@@ -662,7 +609,6 @@ impl CollectionView {
             row_button("nav-pin", tip)
                 .child(icon(ic, px(15.), color))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    // The row under it opens the page.
                     cx.stop_propagation();
                     this.toggle_pinned_tab(&route, cx);
                 }))
@@ -670,7 +616,6 @@ impl CollectionView {
         )
     }
 
-    /// The pointer entered or left the ☰ menu's row of `key`.
     fn nav_row_hover(&mut self, key: &str, hovered: bool, cx: &mut Context<Self>) {
         let now = match (hovered, &self.pages.nav_hovered) {
             (true, _) => Some(key.to_owned()),
@@ -684,7 +629,6 @@ impl CollectionView {
         }
     }
 
-    /// Add-ons: managing what extends the app, in a flyout.
     fn nav_addons_row(&self, cx: &mut Context<Self>) -> AnyRow {
         let (active, ext_updates, off) = match crate::services::extensions::extensions_started(cx) {
             Some(svc) => {
@@ -763,7 +707,6 @@ impl CollectionView {
         Box::new(move |h| div().relative().flex_none().child(row.h(px(h))).children(fly.map(beside)).into_any_element())
     }
 
-    /// The panel of the flyout `which`.
     fn nav_flyout_panel(&self, id: &'static str, which: NavFlyout, cx: &mut Context<Self>) -> Stateful<Div> {
         glass::glass_panel(theme::R_POPOVER).id(id).w(px(FLYOUT_W)).p(px(6.)).flex().flex_col().gap(px(2.)).on_hover(cx.listener(
             move |this, h: &bool, _, cx| {
@@ -774,7 +717,6 @@ impl CollectionView {
         ))
     }
 
-    /// Software: its page, and the tools in a flyout, each a click away.
     fn nav_software_row(&self, cx: &mut Context<Self>) -> AnyRow {
         let tools = crate::services::software(cx).read(cx).tools().len();
         let open = self.nav_flyout_open(NavFlyout::Software);
@@ -804,9 +746,6 @@ impl CollectionView {
         Box::new(move |h| wrap.child(row.h(px(h))).children(fly.map(beside)).into_any_element())
     }
 
-    /// The user's software tools, each a click away, and the way to their
-    /// page: the ☰ menu's flyout, and the menu of the Software tab (`named`:
-    /// it says what it is, its tab may be an icon alone).
     pub(super) fn software_panel(&self, named: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let svc = crate::services::software(cx);
         let tools = svc.read(cx).tools().to_vec();
@@ -829,7 +768,6 @@ impl CollectionView {
                     .flex()
                     .flex_none()
                     .items_center()
-                    // Its name in line with the rows' titles.
                     .gap(px(12.))
                     .h(px(ROW_H))
                     .px(px(11.))
@@ -880,8 +818,6 @@ impl CollectionView {
         self.nav_flyout == which && self.nav_flyout_parts != 0
     }
 
-    /// Opens the flyout `which` of the ☰ menu now, or keeps it open: `part`
-    /// of it is pointed at.
     fn open_nav_flyout(&mut self, which: NavFlyout, part: u8, cx: &mut Context<Self>) {
         if self.nav_flyout != which {
             self.nav_flyout = which;
@@ -893,8 +829,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// A part of the flyout `which` of the ☰ menu starts or stops being
-    /// pointed at. Its row opens it after [`NAV_FLYOUT_OPEN_DELAY`].
     fn nav_flyout_hover(&mut self, which: NavFlyout, part: u8, hovered: bool, cx: &mut Context<Self>) {
         if hovered {
             if self.nav_flyout_open(which) {
@@ -939,7 +873,6 @@ impl CollectionView {
         }));
     }
 
-    /// Closes the ☰ menu and its flyout (a row of it was picked).
     fn close_nav_menu(&mut self, cx: &mut Context<Self>) {
         self.open_menu = None;
         self.nav_flyout_parts = 0;
@@ -948,8 +881,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Refreshes the library, from the Collection's row; it turns while that
-    /// runs, wherever the pointer is.
     fn nav_refresh_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.pages.nav_hovered.as_deref() != Some(Page::Collection.route().as_str()) && !self.refreshing {
             return None;
@@ -958,7 +889,6 @@ impl CollectionView {
         Some(
             row_button("nav-refresh", tr!("Refresh library"))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    // The row under it opens the Collection.
                     cx.stop_propagation();
                     this.refresh_all(cx);
                 }))
@@ -976,7 +906,6 @@ impl CollectionView {
     }
 }
 
-/// A row waiting for its height, known once all of them are there.
 type AnyRow = Box<dyn FnOnce(f32) -> AnyElement>;
 
 #[cfg(test)]

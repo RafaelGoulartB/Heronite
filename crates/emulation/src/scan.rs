@@ -1,7 +1,3 @@
-//! ROM folder scanning (port of `emulation/scan.ts`): extensions, folder
-//! indicators, playlists (.m3u/.cue/.gdi), merging related files and
-//! subfolders, producing a [`RomScanPreview`].
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
@@ -38,7 +34,6 @@ fn read_dir_sorted(dir: &str) -> Option<Vec<String>> {
     Some(names)
 }
 
-/// Whether an imported game was imported with this emulator/profile.
 pub fn imported_with(meta: &LocalGameMeta, emulator_id: &str, profile_id: &str) -> bool {
     meta.emulator_id.as_deref() == Some(emulator_id)
         && meta.emulator_profile_id.as_deref().filter(|p| !p.is_empty()).is_none_or(|p| p == profile_id)
@@ -296,12 +291,10 @@ fn to_scan_item(title: String, roms: Vec<LocalGameRom>, imported: &HashSet<Strin
     RomScanItem { title, roms, already_imported: already, import: !already }
 }
 
-/// Scan options of `scanRomDirectory`.
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
     pub scan_subfolders: bool,
     pub merge_related_files: bool,
-    /// Optional Steam ROM Manager-style glob overriding the profile's default.
     pub rom_glob: Option<String>,
     /// ROMs (as [`normalize_key`] writes them) of games already imported a disc each: the discs
     /// of such a game that are in folders of their own are not merged.
@@ -460,7 +453,6 @@ pub fn scan_rom_directory(
         .collect();
 
     let disc_of = |path: &str| rom_disc_label(&strip_ext(&basename(path)));
-    // The key of the game whose discs are in `folder`.
     let game_in = |folder: &str, path: &str| format!("{}|{}", normalize_key(folder), name_without_disc(&basename(path)).to_lowercase());
     let disc_set = |path: &str| {
         let folder = dirname(path);

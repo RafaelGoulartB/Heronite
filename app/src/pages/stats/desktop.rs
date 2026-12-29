@@ -41,7 +41,6 @@ pub(super) fn panel() -> Div {
         }])
 }
 
-/// Panel title row: title on the left, `right` (hint or action) on the right.
 pub(super) fn panel_head(title: impl Into<SharedString>, right: impl IntoElement) -> Div {
     div()
         .flex()
@@ -60,7 +59,66 @@ pub(super) fn panel_head(title: impl Into<SharedString>, right: impl IntoElement
         .child(right)
 }
 
-/// Muted hint text for [`panel_head`].
+/// A game's cover, on the tint it leaves while it loads.
+pub(super) fn cover_thumb(src: Option<ImageSource>, w: f32, h: f32, radius: f32) -> Div {
+    div()
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(radius))
+        .overflow_hidden()
+        .bg(theme::white_a(0.06))
+        .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
+}
+
+/// A link to another part of the page.
+pub(super) fn link(id: impl Into<ElementId>, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(12.5))
+        .font_weight(theme::W_BOLD)
+        .text_color(theme::accent())
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.8))
+        .child(label)
+        .child(icon(Icon::ChevronRight, px(13.), theme::accent()))
+}
+
+pub(super) fn icon_tile(ic: Icon) -> Div {
+    let tile = div().flex_none().size(px(36.)).rounded(px(10.)).flex().items_center().justify_center();
+    tile.bg(theme::white_a(0.06)).child(icon(ic, px(18.), theme::accent()))
+}
+
+/// The count a tab opens with, and what it counts.
+pub(super) fn big_count(n: String, what: &'static str) -> Div {
+    div()
+        .flex()
+        .items_baseline()
+        .gap(px(14.))
+        .mt(px(8.))
+        .mb(px(12.))
+        .font_family(theme::font_heading())
+        .font_weight(theme::W_BOLD)
+        .child(div().text_size(px(96.)).line_height(px(96.)).child(n))
+        .child(div().text_size(px(44.)).text_color(theme::white_a(0.85)).child(what))
+}
+
+/// "Less" to "More": the colours of a heat map.
+pub(super) fn heat_scale() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(3.))
+        .text_size(px(11.))
+        .text_color(theme::text_dim())
+        .child(tr!("Less"))
+        .children((0..10).map(|i| div().w(px(14.)).h(px(8.)).rounded(px(2.)).bg(theme::chart_ramp(i as f32 / 9.))))
+        .child(tr!("More"))
+}
+
 pub(super) fn hint(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.5)).text_color(theme::text_muted()).whitespace_nowrap().child(text.into())
 }
@@ -79,7 +137,6 @@ pub(super) fn eyebrow(text: impl Into<SharedString>, alpha: f32) -> Div {
         .child(text.into().to_uppercase())
 }
 
-/// Pill-shaped glass capsule (period switch, year arrows, buttons).
 fn capsule() -> Div {
     div().flex().items_center().p(px(3.)).gap(px(2.)).rounded_full().bg(rgba(0x161b24d6)).border_1().border_color(theme::white_a(0.08))
 }
@@ -214,18 +271,7 @@ impl StatsPage {
         let mut mosaic = div().flex();
         for (i, g) in thumbs.into_iter().enumerate() {
             let src = self.art(g, 50., 34., window);
-            mosaic = mosaic.child(
-                div()
-                    .w(px(50.))
-                    .h(px(34.))
-                    .when(i > 0, |d| d.ml(px(-14.)))
-                    .rounded(px(9.))
-                    .border_2()
-                    .border_color(rgb(0x161b24))
-                    .overflow_hidden()
-                    .bg(theme::white_a(0.06))
-                    .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-            );
+            mosaic = mosaic.child(cover_thumb(src, 50., 34., 9.).when(i > 0, |d| d.ml(px(-14.))).border_2().border_color(rgb(0x161b24)));
         }
         let ongoing = year == today().year();
         let title = if ongoing { tr!("Your {year} so far, in review", year) } else { tr!("Your {year} in review is ready", year) };
@@ -368,15 +414,7 @@ impl StatsPage {
                         .border_color(theme::white_a(0.08))
                         .text_size(px(12.))
                         .text_color(theme::text_muted())
-                        .child(
-                            div()
-                                .w(px(24.))
-                                .h(px(32.))
-                                .rounded(px(6.))
-                                .overflow_hidden()
-                                .bg(theme::white_a(0.06))
-                                .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-                        )
+                        .child(cover_thumb(cover, 24., 32., 6.))
                         .child(tr!("Art:"))
                         .child(div().font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(title))
                         .child(top_game_line(st)),
@@ -418,7 +456,6 @@ impl StatsPage {
             )
     }
 
-    /// Eyebrow, the big total and the story line under it.
     fn render_total(&self, st: &Stats) -> Div {
         let all = st.period.span == Span::All;
         let eyebrow_text = match st.period.span {

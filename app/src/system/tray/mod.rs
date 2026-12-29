@@ -24,10 +24,8 @@ mod unsupported;
 #[cfg(not(any(target_os = "linux", windows)))]
 pub use unsupported::{spawn, TrayHandle};
 
-/// What the user asked for in the tray.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayCmd {
-    /// Bring the window up (create it when it was closed to the tray).
     Show,
     /// Left click: hide when `exitToTray` and visible, else show.
     Toggle,

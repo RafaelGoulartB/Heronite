@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+pub use heronite_data::digest::sha256_of;
 use heronite_i18n::tr;
 use heronite_launch::net::Net;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::files;
 use super::release::Release;
@@ -25,20 +25,14 @@ pub use super::unpack::is_archive;
 use super::unpack::{unpack, Scale};
 use super::{InstallError, Progress};
 
-/// The folder an archive is unpacked into, under the emulator's folder.
 pub(crate) const APP_DIR: &str = "app";
-/// What a download wrote, next to it: it marks the folder as a build Heronite downloaded, and
-/// names the version so a later one can offer updates.
+// Marks a directory as managed by Heronite; foreign directories without it are never overwritten.
 pub(crate) const RECORD: &str = "install.json";
-/// The unpacked archive before it is swapped in, and the files of the build it replaces until then.
 pub(super) const APP_NEW: &str = ".app-new";
 pub(super) const APP_OLD: &str = ".app-old";
-/// The most a download may weigh when nothing says its size.
 const MOST_BYTES: u64 = 16 << 30;
-/// An archive found in the one downloaded is unpacked here first, under [`APP_NEW`].
 const INNER: &str = ".inner";
 
-/// What [`RECORD`] holds.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Record {
@@ -46,34 +40,24 @@ pub(crate) struct Record {
     pub tag: String,
     pub asset: String,
     pub installed_at: String,
-    /// The files Heronite put in the folder, relative to it with `/` between folders. Empty: the
-    /// build was removed and what is left is the user's. `None`: a build from before they were
-    /// listed.
+    /// Relative `/` paths installed by Heronite; `Some([])` = uninstalled (user data kept), `None` = pre-tracking build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<String>>,
-    /// The SHA-256 of `files` as they came (of a link, `-> ` and where it points): one that has
-    /// another now was changed by the program or the user (settings, a save the build starts
-    /// with), stays when the build is removed, and keeps its line here. Empty: a build from before
-    /// there were sums, or a program alone.
+    /// Original SHA-256 (or `-> target` for symlinks) per file so user-modified files are preserved on removal.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sums: BTreeMap<String, String>,
-    /// The program, named like `files`; it stays when the build is removed, so the next one knows
-    /// where the user's files were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-    /// The build is in the folder itself and not in [`APP_DIR`]: another launcher put it there
-    /// ([`adopt`]), and its next versions go where it was.
+    /// True when the build lives directly in the directory (adopted from another launcher) rather than [`APP_DIR`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flat: bool,
 }
 
 impl Record {
-    /// Its build was not removed.
     pub(super) fn has_build(&self) -> bool {
         self.files.as_ref().is_none_or(|files| !files.is_empty())
     }
 
-    /// Where the build of the folder `dir` is unpacked.
     pub(super) fn root(&self, dir: &Path) -> PathBuf {
         if self.flat {
             dir.to_path_buf()
@@ -83,7 +67,6 @@ impl Record {
     }
 }
 
-/// Removes a file or folder when dropped, unless [`kept`](Leftover::keep).
 struct Leftover(Option<PathBuf>);
 
 impl Leftover {
@@ -104,18 +87,11 @@ fn failed(e: impl std::fmt::Display) -> InstallError {
     InstallError::Failed(e.to_string())
 }
 
-/// How the file of a release becomes the program in the build's folder.
 pub enum Placing<'a> {
-    /// The file is the program: it is kept under this name, the same for every version.
     File(String),
-    /// An archive: finds the program in the folder it was unpacked into, or says why it cannot
-    /// (translated).
     Archive(&'a dyn Fn(&Path) -> Result<PathBuf, String>),
 }
 
-/// Downloads `release` (picked for `download`) into `dir` and places the program: returns its
-/// path. `name` is the emulator's name (the AppImage's file name, stable across versions so an
-/// update replaces it in place); `windows_binary` the name a Windows program is given.
 pub fn fetch(
     net: &dyn Net,
     dir: &Path,
@@ -140,10 +116,7 @@ pub fn fetch(
     }
 }
 
-/// Downloads `release` into `dir` and puts it in, in place of the version before it: returns the
-/// program's path. Files of the user's in the folder stay. With `theirs`, the version before it is
-/// another launcher's: the folder becomes one of Heronite's once the new one is ready to go in, and
-/// stays the launcher's when it does not get there.
+/// Downloads and installs `release` into `dir`, preserving user files (and adopting `theirs` if provided).
 pub fn place(
     net: &dyn Net,
     dir: &Path,
@@ -293,7 +266,6 @@ pub fn place(
     Ok(program)
 }
 
-/// The record of the build in `dir`, when Heronite downloaded one there.
 pub(crate) fn read_record(dir: &Path) -> Option<Record> {
     serde_json::from_str(&fs::read_to_string(dir.join(RECORD)).ok()?).ok()
 }
@@ -302,8 +274,7 @@ pub(super) fn write_record(dir: &Path, record: &Record) -> std::io::Result<()> {
     fs::write(dir.join(RECORD), serde_json::to_string_pretty(record)?)
 }
 
-/// Whether [`place`] can put a build of `repo` in `dir`: a new or empty folder, or one a build of
-/// the same project was in before.
+/// True if `dir` is empty/new or already managed by Heronite for `repo`.
 pub fn takes(dir: &Path, repo: &str) -> bool {
     match read_record(dir) {
         Some(record) => record.repo.eq_ignore_ascii_case(repo),
@@ -311,19 +282,16 @@ pub fn takes(dir: &Path, repo: &str) -> bool {
     }
 }
 
-/// A build another launcher put in a folder, as far as it says.
+/// Existing build installed by another launcher, to be adopted on update.
 pub struct Theirs<'a> {
     pub repo: &'a str,
     pub tag: &'a str,
     pub program: &'a Path,
-    /// The files it put there, relative to the folder; `None` when it does not say.
     pub files: Option<&'a [String]>,
-    /// When it did, in seconds since 1970: a file written later was changed since.
+    /// Install timestamp in Unix seconds; files modified later are treated as user data.
     pub at: i64,
 }
 
-/// Makes `dir`, where another launcher put `build`, a folder of Heronite's. What the launcher did
-/// not put there, or was changed since, is the user's.
 fn adopt(dir: &Path, build: &Theirs) -> std::io::Result<Record> {
     // The record of a build removed since, or of a takeover that was cut short, says nothing now.
     let stale = |r: Record| !r.has_build() || (r.flat && r.repo.eq_ignore_ascii_case(build.repo));
@@ -345,14 +313,12 @@ fn adopt(dir: &Path, build: &Theirs) -> std::io::Result<Record> {
     Ok(record)
 }
 
-/// Undoes [`adopt`] when nothing came of it.
 fn abandon(dir: &Path) {
     if let Err(e) = fs::remove_file(dir.join(RECORD)) {
         log::warn!("emulator install: {}: {e}", dir.join(RECORD).display());
     }
 }
 
-/// Makes `dir` a build's folder, as a download would.
 #[cfg(test)]
 pub(crate) fn mark_as_build(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
@@ -369,36 +335,17 @@ pub(crate) fn mark_as_build(dir: &Path) {
     write_record(dir, &record).unwrap();
 }
 
-/// What a download that was interrupted may have left in its folder.
 pub(super) fn is_leftover(name: &str) -> bool {
     name == APP_NEW || name == APP_OLD || (name.starts_with('.') && name.ends_with(".part"))
 }
 
-/// `dir` has something in it and no record of Heronite's: someone else's folder (the user picked
-/// `~/.config` and this is their RetroArch settings), where a download would replace their files.
+// Non-empty directory without Heronite's record; avoid clobbering user files.
 fn is_foreign(dir: &Path) -> bool {
     read_record(dir).is_none()
         && fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| !is_leftover(&e.file_name().to_string_lossy())))
 }
 
-/// The SHA-256 of the file at `path`, in lower case.
-pub fn sha256_of(path: &Path) -> std::io::Result<String> {
-    use std::io::Read;
-    let mut file = fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// The program's file name: the same for every version, so an update replaces it in place and
-/// the emulator's registered path stays valid.
+// Stable across versions so updates replace in place without invalidating registered paths.
 fn file_name(download: &Download, release: &Release, name: &str, windows_binary: Option<&str>) -> String {
     let safe: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '_' }).collect();
     let safe = safe.trim().trim_matches('.').to_string();
@@ -416,8 +363,7 @@ fn file_name(download: &Download, release: &Release, name: &str, windows_binary:
     }
 }
 
-/// The program in an unpacked folder: `pattern` is a file name or `*` and how the name ends,
-/// letter case aside. The shallowest match wins (then the first by name).
+// Shallowest case-insensitive match (`pattern` or `*suffix`).
 pub(crate) fn find_program(root: &Path, pattern: &str) -> Option<PathBuf> {
     let pattern = pattern.to_ascii_lowercase();
     let fits = |name: &str| {
@@ -455,7 +401,6 @@ pub(crate) fn find_program(root: &Path, pattern: &str) -> Option<PathBuf> {
     None
 }
 
-/// The one archive among the files unpacked in `root`; `None` when there is none, or several.
 fn only_archive(root: &Path) -> std::io::Result<Option<PathBuf>> {
     let mut archives = files::list(root)?.into_iter().filter(|f| is_archive(f));
     let first = archives.next();

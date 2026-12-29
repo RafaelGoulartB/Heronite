@@ -41,23 +41,19 @@ impl Model {
         }
     }
 
-    /// Box units per pad unit.
     pub(super) fn scale(self) -> f32 {
         self.frame().scale
     }
 
-    /// A pad point in box units.
     pub(super) fn at_box(self, x: f32, y: f32) -> (f32, f32) {
         let f = self.frame();
         (f.origin.0 + (x - f.top.0) * f.scale, f.origin.1 + (y - f.top.1) * f.scale)
     }
 
-    /// `x` on the other side of the controller.
     fn mirror(self, x: f32) -> f32 {
         2. * self.frame().top.0 - x
     }
 
-    /// A part's centre in pad units.
     pub(super) fn centre(self, part: Part) -> (f32, f32) {
         let m = |x: f32| self.mirror(x);
         match self {
@@ -163,7 +159,6 @@ impl Model {
         }
     }
 
-    /// The radius of a face button.
     pub(super) fn face_r(self) -> f32 {
         match self {
             Model::Xbox => 57.76,
@@ -184,7 +179,6 @@ impl Model {
         }
     }
 
-    /// The radius of a stick's well and cap.
     fn stick(self) -> (f32, f32) {
         match self {
             Model::Xbox => (94.87, 63.82),
@@ -199,7 +193,6 @@ impl Model {
         (self != Model::Nintendo).then(|| self.small_r(Part::Guide))
     }
 
-    /// The size of a part's click area, in pad units.
     pub(super) fn hit(self, part: Part) -> (f32, f32) {
         let (well, _) = self.stick();
         match (self, part) {
@@ -287,7 +280,6 @@ pub(super) struct Shape {
     pub segs: Vec<Seg>,
 }
 
-/// The shapes of `svg`, in order, with their roles (by id).
 fn parse(svg: &str, roles: &[Role]) -> Vec<Shape> {
     fn walk(g: &usvg::Group, roles: &[Role], out: &mut Vec<Shape>) {
         for node in g.children() {
@@ -332,7 +324,6 @@ struct Svg {
 }
 
 impl Svg {
-    /// `el` (an element's name and geometry: "circle cx=…") as `role`.
     fn el(&mut self, role: Role, el: &str) {
         self.o.push_str(&format!("<{el} id='s{}'/>", self.roles.len()));
         self.roles.push(role);
@@ -346,7 +337,6 @@ impl Svg {
         self.el(role, &format!("circle cx='{cx}' cy='{cy}' r='{r}'"));
     }
 
-    /// Each element of `inner` ("<line …/><rect …/>") as `role`.
     fn each(&mut self, role: Role, inner: &str) {
         for el in inner.split('<').map(|e| e.trim().trim_end_matches("/>").trim_end_matches('/').trim()).filter(|e| !e.is_empty()) {
             self.el(role, el);
@@ -363,8 +353,6 @@ impl Svg {
         }
     }
 
-    /// A path of cubic curves through `pts` (a start, then three points a
-    /// curve), on the right side when `right`.
     fn curves(&self, pts: &[(f32, f32)], right: bool, close: bool) -> String {
         let x = |v: f32| if right { self.model.mirror(v) } else { v };
         let mut d = format!("M{:.1},{:.1}", x(pts[0].0), pts[0].1);
@@ -378,7 +366,6 @@ impl Svg {
         d
     }
 
-    /// The sticks: a well and a cap each.
     fn sticks(&mut self) {
         let (well, cap) = self.model.stick();
         for part in [Part::LStick, Part::RStick] {
@@ -388,8 +375,6 @@ impl Svg {
         }
     }
 
-    /// A one-piece d-pad (`cross`) and its vertical arm (left, top, width,
-    /// height, corner radius).
     fn cross(&mut self, cross: &str, arm: (f32, f32, f32, f32, f32)) {
         self.path(Role::Cross, cross);
         let (x, y, w, h, r) = arm;

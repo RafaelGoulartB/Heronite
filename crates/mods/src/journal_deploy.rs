@@ -23,9 +23,7 @@ const COPY_EXTENSIONS: [&str; 9] = ["ini", "cfg", "json", "xml", "txt", "toml", 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Phase {
-    /// The entries are planned and being put in place.
     Deploying,
-    /// Everything is in place.
     Deployed,
 }
 
@@ -52,7 +50,6 @@ struct Journal {
     entries: Vec<Entry>,
 }
 
-/// What a deployment did, for the game's log.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DeploySummary {
     pub files: usize,
@@ -62,7 +59,6 @@ pub struct DeploySummary {
     pub replaced: usize,
 }
 
-/// What a restore did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RestoreSummary {
     pub removed: usize,
@@ -71,7 +67,6 @@ pub struct RestoreSummary {
     pub kept: usize,
 }
 
-/// The mods in a game folder.
 #[derive(Debug)]
 pub struct Deployed {
     dirs: GameDirs,
@@ -89,7 +84,6 @@ impl Deployed {
         self.summary
     }
 
-    /// Takes the mods out now.
     pub fn restore(mut self) -> Result<RestoreSummary, String> {
         self.done = true;
         restore(&self.dirs)
@@ -125,12 +119,7 @@ pub fn deploy(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<De
         log::warn!("mods: mods from an earlier run are still in the game folder; taking them out first");
         restore(dirs).map_err(|e| tr!("The mods of an earlier run could not be taken out of the game folder: {error}", error = e))?;
     }
-    let game = game_dir.canonicalize().map_err(|_| tr!("Cannot use {path}: it is not a folder", path = game_dir.display()))?;
-    if !game.is_dir() {
-        return Err(tr!("Cannot use {path}: it is not a folder", path = game_dir.display()));
-    }
-    fs::create_dir_all(dirs.root()).map_err(|e| format!("{}: {e}", dirs.root().display()))?;
-    check_places(&game, &dirs.root().canonicalize().map_err(|e| e.to_string())?)?;
+    let game = checked_game_dir(dirs, game_dir)?;
 
     let snapshot = list_tree(&game);
     let mut all_layers = layers.to_vec();
@@ -254,7 +243,6 @@ fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to).or_else(|_| fs::copy(from, to).and_then(|_| fs::remove_file(from)))
 }
 
-/// Takes a deployment out of its game folder.
 pub fn restore(dirs: &GameDirs) -> Result<RestoreSummary, String> {
     let Some(journal) = read_journal(dirs) else {
         // A snapshot or backups without a journal: the journal is written
@@ -386,8 +374,19 @@ fn remove_new_dirs(game: &Path, files: &BTreeSet<String>, snapshot: Option<&Tree
     }
 }
 
+/// The real path of `game_dir`, with our own folder made; refused when mods cannot go there.
+pub(crate) fn checked_game_dir(dirs: &GameDirs, game_dir: &Path) -> Result<PathBuf, String> {
+    let game = game_dir.canonicalize().map_err(|_| tr!("Cannot use {path}: it is not a folder", path = game_dir.display()))?;
+    if !game.is_dir() {
+        return Err(tr!("Cannot use {path}: it is not a folder", path = game_dir.display()));
+    }
+    fs::create_dir_all(dirs.root()).map_err(|e| format!("{}: {e}", dirs.root().display()))?;
+    check_places(&game, &dirs.root().canonicalize().map_err(|e| e.to_string())?)?;
+    Ok(game)
+}
+
 /// Refuses folders the mods must never be put into.
-fn check_places(game: &Path, mods_dir: &Path) -> Result<(), String> {
+pub(crate) fn check_places(game: &Path, mods_dir: &Path) -> Result<(), String> {
     let home = user_home().and_then(|h| h.canonicalize().ok());
     if game.parent().is_none() || home.as_deref() == Some(game) {
         return Err(tr!("Mods cannot be applied over {path}", path = game.display()));

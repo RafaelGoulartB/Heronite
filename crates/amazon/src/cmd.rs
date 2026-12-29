@@ -14,7 +14,6 @@ pub use heronite_epic::cmd::Cancel;
 /// Time nile gets on Windows between the Ctrl+C and the kill.
 const WINDOWS_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// The nile binary and the config folder it works on.
 #[derive(Debug, Clone)]
 pub struct Nile {
     pub bin: PathBuf,
@@ -57,7 +56,6 @@ impl Nile {
         cmd
     }
 
-    /// Runs to completion and returns the output. Blocking.
     pub fn run<S: AsRef<str>>(&self, args: &[S]) -> Result<Output> {
         self.run_streaming(args, &Cancel::new(), |_| {})
     }

@@ -17,7 +17,6 @@ const MAX_PAGES: usize = 30;
 pub struct Community {
     /// `lethal-company`, what the listing URLs take.
     pub identifier: String,
-    /// `Lethal Company`.
     pub name: String,
 }
 
@@ -41,7 +40,6 @@ struct Pagination {
     next_link: Option<String>,
 }
 
-/// Every community.
 pub fn communities(cache_dir: &Path) -> Result<Vec<Community>, String> {
     cached(cache_dir, http::now_secs(), fetch_all)
 }

@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -9,7 +8,7 @@ use heronite_images::ImageRef;
 use heronite_metadata::picture_size::resolution_label;
 use heronite_metadata::{MetadataService, WebImage};
 
-use crate::dialogs::art_images::{picture, DialogImages, PictureSizes};
+use crate::dialogs::art_images::{loading_line, picture, DialogImages, PictureSizes};
 use crate::dialogs::metadata_wizard::hub;
 use crate::dialogs::DialogCtx;
 use crate::icons::Icon;
@@ -17,13 +16,11 @@ use crate::theme;
 use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{new_input, search_box};
-use crate::ui::icon;
 
 mod console;
 
 const PAGE_SIZE: usize = 20;
 
-/// Which slot the image is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Slot {
     Square,
@@ -175,22 +172,7 @@ impl Render for ImagePicker {
         let mut grid =
             div().id("ag-pick-grid").flex().flex_wrap().gap(px(9.6)).min_h(px(288.)).max_h(px(380.)).overflow_y_scroll().p(px(3.));
         if self.loading {
-            grid = grid.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(9.6))
-                    .text_size(px(16.))
-                    .text_color(theme::text_bright())
-                    .child(icon(Icon::FaSpinner, px(16.), theme::text_bright()).with_animation(
-                        "ag-pick-spin",
-                        Animation::new(Duration::from_secs(1)).repeat().with_max_fps(30.),
-                        |s, t| s.with_transformation(Transformation::rotate(percentage(t))),
-                    ))
-                    .child(tr!("Searching\u{2026}")),
-            );
+            grid = grid.child(loading_line("ag-pick-spin", tr!("Searching\u{2026}"), theme::text_bright(), px(16.)));
         } else {
             let shown = self.results.len().min(self.visible);
             for i in 0..shown {

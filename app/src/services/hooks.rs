@@ -24,7 +24,6 @@ const LAST_ONES: Duration = Duration::from_secs(3);
 /// game's end closes a start that only launched it).
 static STARTING: AtomicUsize = AtomicUsize::new(0);
 
-/// What to run: the hook, its program or script, and its game.
 type Job = (Hook, String, Option<HookGame>);
 
 pub struct HooksService {
@@ -33,10 +32,8 @@ pub struct HooksService {
     hooks: Hooks,
     /// Why a hook could not run, or could not now.
     problems: BTreeMap<Hook, String>,
-    /// [`Hook::HeroniteStart`] had its turn.
     started: bool,
     stopping: bool,
-    /// The main window has the focus now.
     active: bool,
     /// Where the last of [`Hook::Foreground`] and [`Hook::Background`] left it.
     in_front: bool,
@@ -174,7 +171,6 @@ impl HooksService {
         }
     }
 
-    /// Opens the script of `hook` in the desktop's text editor.
     pub fn edit(&mut self, hook: Hook, cx: &mut Context<Self>) {
         let Some(path) = self.path(hook).map(str::to_owned) else { return };
         cx.spawn(async move |this, cx| {
@@ -190,7 +186,6 @@ impl HooksService {
         .detach();
     }
 
-    /// Looks for files that are gone.
     pub fn check(&mut self, cx: &mut Context<Self>) {
         let paths: Vec<(Hook, String)> = Hook::ALL.into_iter().filter_map(|h| Some((h, self.path(h)?.to_string()))).collect();
         cx.spawn(async move |this, cx| {

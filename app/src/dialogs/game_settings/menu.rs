@@ -83,7 +83,6 @@ impl GameSettingsDialog {
         self.tab == Tab::Details && self.view(cx) == View::Section
     }
 
-    /// What the panel shows (a game may have no panel).
     fn view(&self, cx: &App) -> View {
         self.panel.as_ref().map_or(View::Section, |p| p.read(cx).view().clone())
     }

@@ -1,6 +1,4 @@
-//! Emulator model (`local_library/emulators.json`), the built-in catalog (port of
-//! `emulation/catalog.ts`, only what launching needs) and argument-template expansion (port of
-//! `emulation/variables.ts`).
+//! Emulator data model (`local_library/emulators.json`), launch catalog, and argument expansion.
 
 use heronite_data::models::Extra;
 use serde::{Deserialize, Serialize};
@@ -103,7 +101,6 @@ impl UserEmulator {
     }
 }
 
-/// What `resolveProfileTemplate` yields that launching needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileTemplate {
     pub arguments: String,
@@ -112,7 +109,6 @@ pub struct ProfileTemplate {
 }
 
 impl ProfileTemplate {
-    /// The profile starts the emulator in the ROM's folder (`workingDir: "rom"`).
     pub fn in_rom_dir(&self) -> bool {
         self.working_dir.as_deref() == Some("rom")
     }

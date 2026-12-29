@@ -1,5 +1,3 @@
-//! Reading the controllers and everything that talks to InputPlumber, off
-//! the UI thread.
 use super::*;
 use heronite_input::{pads, tester::Tester};
 use heronite_launch::input_setup;
@@ -11,13 +9,11 @@ pub(super) enum Action {
     Setup(Plan),
     /// Profiles change without a password.
     Allow,
-    /// The rule of this controller model, emulating this.
     Adopt(String, String),
     Forget,
     JoyCons(bool),
     Manage(bool),
     Save,
-    /// Removes the profile of the game shown.
     Remove,
     Rename(String),
     Rumble,
@@ -252,7 +248,6 @@ pub(super) fn run(d: &mut SettingsPage, action: Action, cx: &mut Context<Setting
     .detach();
 }
 
-/// Starts or stops lighting the drawing with what the emulated controller sends.
 pub(super) fn test(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let s = &mut d.controls.devices;
     s.edited();

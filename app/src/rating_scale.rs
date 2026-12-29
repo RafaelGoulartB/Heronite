@@ -7,7 +7,6 @@ pub fn init(app_paths: &AppPaths) {
     set_scale(Scale::load(app_paths));
 }
 
-/// Saves `scale` and redraws every rating in it.
 pub fn choose(app_paths: &AppPaths, scale: Scale, cx: &mut App) {
     if let Err(e) = scale.save(app_paths) {
         log::warn!("could not save the rating scale: {e:#}");

@@ -13,7 +13,6 @@
 //! so no page is replaced. Console mode has its own screens and never asks.
 //! A page hidden by a theme or an extension (`nav.stats`) stays hidden: the
 //! ☰ menu asks [`crate::ui::hidden_parts`] about the page itself.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
@@ -26,18 +25,13 @@ use crate::pages::ext_page::ExtPage;
 use crate::pages::Page;
 use crate::ui::hui::{self, contribution_slot, Contribution};
 
-/// A page of Heronite and the extension's page shown in its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Replacement {
     pub route: Route,
     pub page: ExtPage,
 }
 
-/// What `manifests` replace, less what the user switched off in `prefs` (the
-/// `nav.replace` slot) and the pages this system does not have (`available`).
-/// When two extensions replace the same page, the first by its id has it, as
-/// with shortcuts and searches; the other's page is an ordinary page. Only
-/// running extensions are in `manifests`.
+/// Resolves built-in page replacements from running manifests; ties break by lowest extension id.
 pub fn plan(manifests: &[Arc<Manifest>], prefs: &BTreeMap<String, ExtSlotPrefs>, available: impl Fn(Page) -> bool) -> Vec<Replacement> {
     let off = prefs.get(contribution_slot(Contribution::Replace, "", "").0);
     let mut by_id: Vec<&Arc<Manifest>> = manifests.iter().collect();
@@ -60,14 +54,10 @@ pub fn plan(manifests: &[Arc<Manifest>], prefs: &BTreeMap<String, ExtSlotPrefs>,
     out
 }
 
-/// The page shown when `asked` is asked for: the extension's page that
-/// replaces it, or itself.
 pub fn shown_for(asked: Page, plan: &[Replacement]) -> Page {
     asked.as_route().and_then(|route| plan.iter().find(|r| r.route == route)).map_or(asked, |r| Page::Ext(r.page))
 }
 
-/// The page of Heronite `shown` stands for: the one it replaces, or itself.
-/// What the ☰ menu, the tabs and the bumpers mark as the page on screen.
 pub fn stands_for(shown: Page, plan: &[Replacement]) -> Page {
     match shown {
         Page::Ext(p) => plan.iter().find(|r| r.page == p).map_or(shown, |r| Page::of_route(r.route)),
@@ -77,9 +67,6 @@ pub fn stands_for(shown: Page, plan: &[Replacement]) -> Page {
 
 static PLAN: RwLock<Vec<Replacement>> = RwLock::new(Vec::new());
 
-/// Builds what replaces what again from what the UI cache and the slot prefs
-/// hold now: after the extensions changed (one started, stopped, was turned
-/// off, updated or removed), or a switch.
 pub fn rebuild() {
     let now = plan(&hui::cached_manifests(), &hui::slots::prefs(), Page::available);
     *PLAN.write().unwrap_or_else(|e| e.into_inner()) = now;
@@ -89,18 +76,15 @@ fn with<T>(f: impl FnOnce(&[Replacement]) -> T) -> T {
     f(&PLAN.read().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// [`shown_for`] with what replaces what now.
 pub fn page_for(asked: Page) -> Page {
     with(|plan| shown_for(asked, plan))
 }
 
-/// [`stands_for`] with what replaces what now.
 pub fn page_of(shown: Page) -> Page {
     with(|plan| stands_for(shown, plan))
 }
 
-/// Whether `page` takes the place of a page of Heronite now: it has no ☰ menu
-/// row of its own then (the page's row is its).
+/// True when `page` replaces a built-in page and should not get its own nav entry.
 pub fn replaces_one(page: ExtPage) -> bool {
     with(|plan| plan.iter().any(|r| r.page == page))
 }
@@ -177,8 +161,6 @@ mod tests {
         let m = [manifest("capability-pages", &format!("{}{}", page("stats", Some("stats")), page("wine", Some("wine"))))];
         let no_wine = |p: Page| p != Page::WineManager;
         let plan = plan(&m, &BTreeMap::new(), no_wine);
-        // Hidden by a theme or another extension: the ☰ menu asks about the
-        // page itself, and the replacing page has no row of its own.
         let hidden = Hidden::of(&[UiPart::NavStats]);
         assert!(hidden.page(stands_for(shown_for(Page::Statistics, &plan), &plan)));
         assert!(plan.iter().any(|r| r.route == Route::Stats));
@@ -188,7 +170,6 @@ mod tests {
 
     #[test]
     fn an_extension_that_is_not_running_replaces_nothing() {
-        // Turned off, removed, stopped after errors or in safe mode: not among the manifests.
         let plan = plan(&[], &BTreeMap::new(), everywhere);
         assert_eq!(shown_for(Page::Statistics, &plan), Page::Statistics);
     }

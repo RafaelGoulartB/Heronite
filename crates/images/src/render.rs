@@ -13,14 +13,12 @@ use crate::resize::Filter;
 /// Hard upper bound on rendered width and height (pixels).
 pub const MAX_RENDER_DIM: u32 = 2048;
 
-/// How the source image is placed into the target canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderFit {
     Contain,
     Cover,
 }
 
-/// Output encoding format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderFormat {
     Png,

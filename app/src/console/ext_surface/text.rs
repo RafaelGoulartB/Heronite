@@ -34,7 +34,6 @@ fn link(s: &str) -> Option<(&str, &str)> {
     Some((&s[1..close], &s[end + 1..]))
 }
 
-/// `text` broken at spaces into lines of at most `width` characters.
 pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -91,7 +90,6 @@ pub(super) fn markdown_rows(id: &str, markdown: &str) -> Vec<Row> {
     rows
 }
 
-/// A bar of `width` cells for `value` out of `top`.
 pub(super) fn bars(value: f64, top: f64, width: usize) -> String {
     let share = if top > 0. { (value / top).clamp(0., 1.) } else { 0. };
     let cells = (share * width as f64).round() as usize;
@@ -102,7 +100,6 @@ pub(super) fn bars(value: f64, top: f64, width: usize) -> String {
     s
 }
 
-/// One block character per value, tall as the value is among them.
 pub(super) fn sparkline(values: &[f64]) -> String {
     const BLOCKS: [char; 8] = ['\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}', '\u{2588}'];
     let (lo, hi) = values.iter().fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));

@@ -321,7 +321,6 @@ fn what_the_user_switched_off_is_not_offered() {
     assert!(views.narrowing(&plan).is_none() && views.order(&ui).is_none(), "its pick applies nothing");
 }
 
-/// An extension that contributes nothing to the Collection.
 const OTHER: &str = r#"
 api = 1
 id = "other"

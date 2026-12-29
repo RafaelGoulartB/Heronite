@@ -7,10 +7,9 @@ use gpui_kit::*;
 use super::h3;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
+use crate::ui::dropdown::{menu_item, menu_panel, menu_separator, menu_under};
 use crate::ui::icon;
 
-/// The sections whose title is a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::collection) enum TitleMenu {
     Screenshots,
@@ -50,7 +49,6 @@ pub(in crate::collection) enum TitleAction {
 
 pub(in crate::collection) type OnTitle = Rc<dyn Fn(TitleAction, &mut Window, &mut App)>;
 
-/// What the titles show: the section pointed at and the open menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::collection) struct TitleState {
     pub hovered: Option<TitleMenu>,
@@ -77,17 +75,14 @@ fn ease_out_cubic(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }
 
-/// One row of a title's menu.
 pub(in crate::collection) struct MenuEntry {
     pub id: &'static str,
     pub icon: Icon,
     pub label: SharedString,
     pub run: Rc<dyn Fn(&mut Window, &mut App)>,
-    /// A line above it.
     pub separated: bool,
 }
 
-/// `label` as a title that opens `entries` under it.
 pub(in crate::collection) fn section_title(
     menu: TitleMenu,
     label: impl Into<SharedString>,
@@ -142,32 +137,6 @@ fn title_menu(menu: TitleMenu, entries: Vec<MenuEntry>, on: &OnTitle) -> AnyElem
         );
     }
     let close = on.clone();
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .child(
-            deferred(
-                anchored().position(point(px(0.), px(0.))).child(
-                    div()
-                        .id(SharedString::from(format!("focus-title-{}-catcher", menu.id())))
-                        .w(px(20000.))
-                        .h(px(20000.))
-                        .occlude()
-                        .on_mouse_down(MouseButton::Left, move |_, window, cx| close(TitleAction::Close, window, cx)),
-                ),
-            )
-            .with_priority(20),
-        )
-        .child(
-            div().absolute().top(px(28.)).left_0().child(
-                deferred(
-                    anchored()
-                        .snap_to_window_with_margin(px(8.))
-                        .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(panel)),
-                )
-                .with_priority(21),
-            ),
-        )
-        .into_any_element()
+    let catcher_id = SharedString::from(format!("focus-title-{}-catcher", menu.id()));
+    menu_under(catcher_id, 28., panel, move |_, window, cx| close(TitleAction::Close, window, cx))
 }

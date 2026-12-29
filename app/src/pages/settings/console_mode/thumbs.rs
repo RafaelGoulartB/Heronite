@@ -1,5 +1,3 @@
-//! Small schematic pictures of the eight layouts, for the tab editor.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::Layout;
@@ -64,7 +62,6 @@ fn blocks(layout: Layout) -> Vec<(f32, f32, f32, f32, f32)> {
     }
 }
 
-/// The picture of `layout`; `active` outlines it in the accent.
 pub(super) fn thumb(layout: Layout, active: bool) -> Div {
     let mut d = div()
         .relative()

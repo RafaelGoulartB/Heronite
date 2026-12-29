@@ -25,7 +25,6 @@ use crate::util::now_ms;
 use crate::{record, review};
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-/// Games filled per idle pass.
 pub const AUTO_FILL_BATCH: usize = 40;
 const IDLE_FILL_WAIT: Duration = Duration::from_secs(30);
 

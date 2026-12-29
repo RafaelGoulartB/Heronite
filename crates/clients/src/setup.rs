@@ -22,14 +22,12 @@ use crate::spawn::{self, Installer, Waits};
 use crate::winpath::join_ci;
 use crate::{find_exe, user_dirs, Client, Place};
 
-/// Where a setup is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Step {
     /// Downloading the installer; `0..=100`, `None` while the size is unknown.
     Downloading(Option<f64>),
     DownloadingUmu,
     CreatingPrefix,
-    /// The client's installer runs (it may download the client itself).
     Installing,
 }
 
@@ -219,7 +217,6 @@ fn prefix_missing(prefix: &Path) -> bool {
     prefix.join(CREATING_MARKER).exists() || !drive_c(prefix).is_dir() || ["system.reg", "user.reg"].iter().any(|f| !wine.join(f).is_file())
 }
 
-/// Creates the prefix with the client's Wine.
 fn create_prefix(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -252,7 +249,6 @@ fn create_prefix(
     Ok(())
 }
 
-/// What the client's installer is given.
 pub(crate) fn installer_args(client: Client) -> Vec<String> {
     let args: &[&str] = match client {
         Client::BattleNet => &["--lang=enUS", "--installpath=C:\\Program Files (x86)\\Battle.net"],

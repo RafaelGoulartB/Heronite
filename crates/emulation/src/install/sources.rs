@@ -4,7 +4,6 @@
 /// One emulator's sources. `None`: not there, so not offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sources {
-    /// Its id in the catalog (`crate::catalog`).
     pub id: &'static str,
     /// Flathub application id. May differ from the catalog's, which is the one looked for on
     /// this computer: an app that moved keeps its old id there.
@@ -28,7 +27,6 @@ pub struct Sources {
     pub windows: Option<Download>,
 }
 
-/// A Scoop app and the bucket it is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scoop {
     /// `extras`, `games` or `main`.
@@ -36,17 +34,14 @@ pub struct Scoop {
     pub app: &'static str,
 }
 
-/// A build the project publishes in its GitHub releases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Download {
-    /// `owner/repository` on GitHub.
     pub repo: &'static str,
     pub channel: Channel,
     pub asset: Asset,
     pub package: Package,
 }
 
-/// Which release of the repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     /// The newest release that is not a pre-release (`/releases/latest`).
@@ -74,7 +69,6 @@ impl Asset {
     }
 }
 
-/// What the file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Package {
     /// The program itself: an AppImage, a single executable.
@@ -86,7 +80,6 @@ pub enum Package {
 }
 
 impl Download {
-    /// The program it brings is an AppImage.
     pub fn is_appimage(&self) -> bool {
         let ends = |name: &str| name.to_ascii_lowercase().ends_with(".appimage");
         match self.package {
@@ -112,7 +105,6 @@ const fn none(id: &'static str) -> Sources {
     }
 }
 
-/// A build in `repo`'s GitHub releases.
 const fn gh(repo: &'static str, channel: Channel, asset: Asset, package: Package) -> Option<Download> {
     Some(Download { repo, channel, asset, package })
 }
@@ -383,12 +375,10 @@ static TABLE: &[Sources] = &[
     },
 ];
 
-/// The sources of the catalog emulator `id`.
 pub fn sources(id: &str) -> Option<&'static Sources> {
     TABLE.iter().find(|s| s.id == id)
 }
 
-/// Every emulator that has sources.
 pub fn all() -> &'static [Sources] {
     TABLE
 }

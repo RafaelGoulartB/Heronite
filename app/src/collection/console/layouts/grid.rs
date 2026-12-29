@@ -40,7 +40,6 @@ impl Default for Nav {
     }
 }
 
-/// What a Grid shows (its chips and the Filters panel edit it).
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Filters {
     /// Index in [`SHOW`].
@@ -69,7 +68,6 @@ impl Filters {
         }
     }
 
-    /// Sets the Category choice to `pick` (see [`category_pick`](Self::category_pick)).
     pub(crate) fn set_category_pick(&mut self, pick: usize, category_n: usize) {
         if pick < category_n {
             (self.category, self.group) = (pick, 0);
@@ -109,7 +107,6 @@ impl Default for Filters {
 pub(crate) const SHOW: [&str; 3] = [n_!("All games"), n_!("Installed"), n_!("Not installed")];
 pub(crate) const SORT: [&str; 4] = [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added")];
 const SHOW_STEPS: [(usize, bool); 4] = [(0, false), (1, false), (0, true), (2, false)];
-/// A chip of the filter bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Chip {
     Show,
@@ -121,7 +118,6 @@ enum Chip {
 }
 
 impl Chip {
-    /// The chips of the bar over `f`.
     fn all(f: &Filters) -> Vec<Chip> {
         let mut v = vec![Chip::Show, Chip::Sort, Chip::Status, Chip::Category];
         if f.store.is_some() || f.system.is_some() || f.genre.is_some() {
@@ -232,7 +228,6 @@ fn panel_width(vw: f32) -> f32 {
     (vw * 0.31).round().min(380.)
 }
 
-/// A "label  value" line of the facts under the art.
 pub(super) fn fact(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
     div()
         .flex()
@@ -241,7 +236,6 @@ pub(super) fn fact(label: impl Into<SharedString>, value: impl Into<SharedString
         .child(div().flex_1().min_w_0().truncate().text_color(theme::text_primary()).child(value.into()))
 }
 
-/// A small label over its value (the facts of the wheel's panel).
 pub(super) fn fact_cell(label: impl Into<SharedString>, value: impl IntoElement) -> Div {
     div()
         .flex_1()
@@ -319,7 +313,6 @@ impl CollectionView {
         let bar =
             div().flex().items_center().gap(u(12.)).px(u(SIDE)).pb(u(16.)).children(chips.iter().enumerate().map(|(i, (label, value))| {
                 let on = toolbar == Some(i);
-                // A click changes the chip (A).
                 let click = self.console_click(move |this, window, cx| {
                     this.tab_nav(tab).grid.toolbar = Some(i);
                     this.console_pad(Pad::A, window, cx);
@@ -608,7 +601,6 @@ impl CollectionView {
     pub(super) fn grid_hints(&self, tab: usize, _spec: &TabSpec) -> Vec<Hint> {
         if let Some((nav, at)) = self.console.tab_navs.get(tab).and_then(|n| Some((&n.grid, n.grid.toolbar?))) {
             let chips = Chip::all(&nav.filters);
-            // Sort, Status and Category list their values.
             let a = match chips[at.min(chips.len() - 1)] {
                 Chip::Sort | Chip::Status | Chip::Category => tr!("Choose"),
                 _ => tr!("Change"),
@@ -629,7 +621,6 @@ impl CollectionView {
     }
 }
 
-/// The letters down the right edge, the current one lit.
 fn letter_rail(current: char) -> Div {
     div().flex_none().w(u(RAIL)).h_full().flex().flex_col().py(u(6.)).children(rail_letters().map(|l| {
         let on = l == current;

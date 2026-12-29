@@ -27,7 +27,6 @@ fn fit(start: i32, len: i32, lo: i32, hi: i32) -> i32 {
     start.min(hi - len).max(lo)
 }
 
-/// A menu `width × height` asked for at `(x, y)`.
 pub fn menu_at(x: i32, y: i32, width: i32, height: i32, work: Rect) -> Rect {
     let left = if x + width <= work.right { x } else { x - width };
     let top = if y - height >= work.top { y - height } else { y };

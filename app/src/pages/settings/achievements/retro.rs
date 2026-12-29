@@ -289,7 +289,6 @@ fn emulator_grid(d: &SettingsPage, statuses: &[Status], cols: u16, cx: &mut Cont
     div().flex().flex_col().gap(px(10.)).py(px(10.)).child(head).child(grid).children(opened)
 }
 
-/// The tile with the gold trophy that stands for RetroAchievements.
 fn brand_tile() -> Div {
     div()
         .flex()
@@ -324,8 +323,6 @@ fn connected_pill(connected: bool) -> Div {
     }
 }
 
-/// The card's top while signed in: the tile, the name, the
-/// account and its points, its page on the site and signing out.
 fn account_band(account: &RetroAccount, session: Option<&connect::Session>, cx: &mut Context<SettingsPage>) -> Div {
     let line = match session {
         Some(s) => format!(
@@ -448,7 +445,6 @@ pub fn card_view(d: &mut SettingsPage, room: f32, cx: &mut Context<SettingsPage>
     card_frame().child(band).child(rows_body(rows))
 }
 
-/// "Show advanced", and under it once open the optional Web API key.
 fn advanced_part(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let open = d.achievements.retro.advanced;
     let toggle = div()
@@ -477,8 +473,6 @@ pub fn reveal(d: &mut SettingsPage, label: &str) {
     }
 }
 
-/// The optional Web API key: its label, one line of help (the rest in the
-/// (i)) and the field.
 fn api_key_row(input: &Entity<InputState>) -> Div {
     let label = SharedString::from(tr!("Web API key"));
     div()
@@ -510,7 +504,6 @@ fn api_key_row(input: &Entity<InputState>) -> Div {
         .child(input_box(input, false))
 }
 
-/// One thing signing in brings: an icon in gold, the point in bold and the rest.
 fn benefit(ic: Icon, lead: &str, rest: &str) -> Div {
     let text = format!("{lead} {rest}");
     let bold = HighlightStyle { font_weight: Some(theme::W_BOLD), color: Some(theme::text_primary().into()), ..Default::default() };
@@ -525,8 +518,6 @@ fn benefit(ic: Icon, lead: &str, rest: &str) -> Div {
         .child(div().flex_1().min_w_0().child(StyledText::new(text).with_highlights([(0..lead.len(), bold)])))
 }
 
-/// Signed out: the brand and what signing in brings on the left, the
-/// sign-in form on the right.
 fn signed_out_split(d: &mut SettingsPage, account: Option<&RetroAccount>, narrow: bool, cx: &mut Context<SettingsPage>) -> Div {
     let brand = div()
         .when(!narrow, |d| d.w(relative(0.45)).border_r_1())

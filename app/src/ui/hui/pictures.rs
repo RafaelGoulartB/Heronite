@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::{AppPaths, Library};
 use heronite_images::{ImageRef, Variant};
@@ -97,31 +96,11 @@ pub fn sync_library(lib: Option<&Arc<Library>>, art: &ArtChains, cx: &mut App) {
 
 impl HuiPictures {
     fn new(data_paths: &heronite_data::DataPaths, app: &AppPaths, cx: &mut Context<Self>) -> Self {
-        let (store, mut rx) = ImageStore::new(data_paths.images_cache_dir(), app);
-        cx.spawn(async move |this, cx| {
-            while let Some(first) = rx.next().await {
-                let mut batch = vec![first];
-                while let Ok(more) = rx.try_recv() {
-                    batch.push(more);
-                }
-                let alive = this
-                    .update(cx, |this, cx| {
-                        for item in batch {
-                            this.store.on_loaded(item);
-                        }
-                        cx.notify();
-                    })
-                    .is_ok();
-                if !alive {
-                    break;
-                }
-            }
-        })
-        .detach();
+        let (store, rx) = ImageStore::new(data_paths.images_cache_dir(), app);
+        crate::services::widgets::pump_images(rx, cx, |this| Some(&mut this.store));
         Self { store, art: ArtChains::default(), lib: None, resolved: HashMap::new() }
     }
 
-    /// The title of the game `key`, when the library has it.
     pub fn game_title(&self, key: &str) -> Option<String> {
         self.lib.as_ref().and_then(|l| l.get(key)).map(|g| g.title.clone())
     }
@@ -214,7 +193,6 @@ impl FramePictures {
         })
     }
 
-    /// A game's title by key, when the library has it.
     pub fn title(&self, game_key: &str) -> Option<&str> {
         self.titles.get(game_key).map(String::as_str)
     }
@@ -226,12 +204,10 @@ fn background_edge(size: Size<Pixels>, scale: f32) -> u32 {
     BACKGROUND_EDGES.into_iter().find(|&edge| edge as f32 >= longest).unwrap_or(MAX_BACKGROUND_EDGE)
 }
 
-/// The map key of a picture `src` drawn `w`x`h`.
 pub fn key(src: &str, w: f32, h: f32) -> String {
     format!("{src}@{}x{}", w.round() as i32, h.round() as i32)
 }
 
-/// Asks for every picture the frame `nodes` draw and returns what is ready.
 pub fn collect(
     ext_id: &str,
     walk: impl FnOnce(&mut dyn FnMut(&heronite_ext::hui::HuiNode)),

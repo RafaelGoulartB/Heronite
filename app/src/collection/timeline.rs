@@ -40,7 +40,6 @@ const SPARK_MIN_W: f32 = 620.;
 const PAUSE_MIN_DAYS: i64 = 3;
 
 impl CollectionView {
-    /// The section: the Timeline, or the Journal when picked.
     pub(super) fn timeline_section(&mut self, key: &SharedString, main_w: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let days = self.timeline_days(key)?;
         let current = self.journal.is_for(key);
@@ -249,7 +248,6 @@ impl CollectionView {
         Some(bars)
     }
 
-    /// Timeline | Journal.
     fn view_switch(&mut self, journal: bool, cx: &mut Context<Self>) -> Div {
         let weak = cx.entity().downgrade();
         let pick: std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)> = std::rc::Rc::new(move |i, _, cx| {
@@ -372,7 +370,6 @@ impl CollectionView {
     }
 }
 
-/// What one day of the list shows.
 struct DayRow<'a> {
     day: &'a TimelineDay,
     this_year: i32,

@@ -18,13 +18,11 @@ const HUES: [f32; 7] = [0., 60., 120., 180., 240., 300., 360.];
 
 pub enum PickerEvent {
     Change(Rgb),
-    /// The colour is chosen: the drag ended, a click, a hex typed.
     Commit(Rgb),
 }
 
 impl EventEmitter<PickerEvent> for ColourPicker {}
 
-/// What is being dragged; `owner` tells pickers apart.
 struct SquareDrag {
     owner: EntityId,
 }
@@ -74,7 +72,6 @@ impl ColourPicker {
         from_hsv(self.hsv.0, self.hsv.1, self.hsv.2)
     }
 
-    /// True while the picker's hex input owns keyboard focus.
     pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
         self.hex.read(cx).focus_handle(cx).is_focused(window)
     }
@@ -108,7 +105,6 @@ impl ColourPicker {
         self.moved(window, cx);
     }
 
-    /// The pointer at `pos` over the hue strip.
     fn pick_hue(&mut self, pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let b = self.strip.get();
         let x = f32::from(pos.x - b.origin.x) / f32::from(b.size.width).max(1.);

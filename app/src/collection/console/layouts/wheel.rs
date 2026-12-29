@@ -20,7 +20,6 @@ use crate::theme;
 
 const SIDE: f32 = 46.;
 const ROW: f32 = 62.;
-/// Height of a row's pill (the rest is the gap).
 const ROW_H: f32 = 54.;
 const HEAD: f32 = 46.;
 const PANEL_TEXT: f32 = 262.;
@@ -39,7 +38,6 @@ pub(crate) struct Nav {
     filter: usize,
     index: usize,
     scroll: Glide,
-    /// The filter changed: back to the top at once.
     restart: bool,
 }
 
@@ -64,14 +62,12 @@ enum Filter {
     Favourites,
 }
 
-/// What the wheel shows now: the filters, the active one and its games.
 struct Data {
     filters: Vec<(Filter, SharedString, usize)>,
     active: usize,
     keys: Vec<SharedString>,
 }
 
-/// Opacity of a row `d` rows from the centre.
 fn fade(d: f32) -> f32 {
     (1. - d.abs() * 0.16).max(0.)
 }
@@ -81,7 +77,6 @@ fn bend(d: f32) -> f32 {
     d * d * 2.4
 }
 
-/// A game of the wheel, as its ‹ › chooser sees it.
 struct Entry {
     key: SharedString,
     platform: String,
@@ -197,7 +192,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// One row of the list, `d` rows from the centre.
     fn wheel_row(&mut self, key: &SharedString, i: usize, d: f32, focused: bool, list_w: f32, mid: f32, window: &Window) -> Option<Div> {
         let alpha = fade(d);
         if alpha <= 0.01 && !focused {

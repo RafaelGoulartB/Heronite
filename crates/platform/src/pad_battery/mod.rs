@@ -18,14 +18,12 @@ use std::io;
 
 use crate::hid::{self, Collection};
 
-/// A battery reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reading {
     pub percent: u8,
     pub charging: bool,
 }
 
-/// A controller a driver knows, connected now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pad {
     pub vendor: u16,
@@ -59,12 +57,10 @@ fn drivers() -> impl Iterator<Item = &'static Driver> {
     .flatten()
 }
 
-/// The model of the controller `vendor:product`, when a driver knows it.
 pub fn model(vendor: u16, product: u16) -> Option<&'static str> {
     drivers().find_map(|d| (d.model)(vendor, product))
 }
 
-/// Whether a driver knows the controller `vendor:product`.
 pub fn knows(vendor: u16, product: u16) -> bool {
     model(vendor, product).is_some()
 }
@@ -101,6 +97,29 @@ fn pads_in(collections: &[Collection]) -> Vec<Pad> {
         }
     }
     pads
+}
+
+/// The first battery `ask` reads from the collections `found`; an error only when none of them
+/// could be asked at all.
+fn first_reading<'a>(
+    found: impl Iterator<Item = &'a Collection>,
+    mut ask: impl FnMut(&Collection) -> io::Result<Option<Reading>>,
+) -> io::Result<Option<Reading>> {
+    let mut failure = None;
+    let mut asked = false;
+    for collection in found {
+        match ask(collection) {
+            Ok(Some(reading)) => return Ok(Some(reading)),
+            Ok(None) => asked = true,
+            Err(e) => {
+                failure.get_or_insert(e);
+            }
+        }
+    }
+    match failure {
+        Some(e) if !asked => Err(e),
+        _ => Ok(None),
+    }
 }
 
 pub(crate) fn map_to_100(value: i32, lo: i32, hi: i32) -> u8 {

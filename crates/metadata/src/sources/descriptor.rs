@@ -1,6 +1,3 @@
-//! What a source says about itself, as plain data: the settings, the bulk update and the per-game
-//! dialog are drawn from it without running the source.
-
 use std::collections::BTreeMap;
 
 use heronite_data::models::LocalGameMeta;
@@ -10,14 +7,10 @@ use super::download::SourceDownload;
 use super::options::SourceOption;
 use crate::types::{MatchedBy, MetadataApplyArgs};
 
-/// [`SourceDescriptor::provides`] ids beyond `heronite_data::settings::ALL_FIELDS`
-/// (whose `cover`, `hero`, `coverSquare` and `coverWide` pictures sources
-/// name too). The list is open: any string is a valid id.
+/// Extra [`SourceDescriptor::provides`] IDs beyond `heronite_data::settings::ALL_FIELDS`.
 pub mod extra_fields {
-    /// HowLongToBeat's main / extras / completionist times.
     pub const TIME_TO_BEAT: &str = "timeToBeat";
     pub const STEAM_TAGS: &str = "steamTags";
-    /// ProtonDB's tier.
     pub const LINUX_RATING: &str = "linuxRating";
 }
 
@@ -26,11 +19,10 @@ pub mod extra_fields {
 pub enum SourceKind {
     Details,
     Pictures,
-    /// Facts kept beside the record (time to beat, tags, Linux rating).
+    /// Sidecar facts outside the main metadata record (time to beat, tags, Linux rating).
     Extras,
 }
 
-/// What a source needs before it can be asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Needs {
@@ -41,7 +33,6 @@ pub enum Needs {
     Download,
 }
 
-/// The games a source is for.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AppliesTo {
@@ -66,14 +57,11 @@ impl AppliesTo {
         }
     }
 
-    /// Whether answering needs the overlay entry (`local_library/library.json`)
-    /// beyond the Steam id.
     pub(crate) fn needs_overlay(&self) -> bool {
         matches!(self, Self::Stores(_) | Self::Emulated | Self::Platforms(_) | Self::Pc)
     }
 }
 
-/// When a source is asked about a game of its audience.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Asked {
@@ -82,125 +70,94 @@ pub enum Asked {
     AsFallback,
 }
 
-/// The kind of game a source is about (visual novels), and how a game
-/// says it is one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameKind {
-    /// English `tr!` key naming the games ("Visual novels"); Settings shows
-    /// it as the games the source is for.
+    /// English `tr!` key (e.g. `"Visual novels"`).
     pub name: String,
-    /// A genre, theme or Steam tag with one of these names (compared
-    /// normalized) makes a game of this kind.
+    /// Normalized genre, theme, or Steam tag names that identify this game kind.
     #[serde(default)]
     pub signals: Vec<String>,
 }
 
 impl GameKind {
-    /// Whether one of `names` is a signal.
     pub fn said_by<'a>(&self, names: impl IntoIterator<Item = &'a String>) -> bool {
         let signals: Vec<String> = self.signals.iter().map(|s| crate::util::normalize_title(s)).collect();
         names.into_iter().any(|n| signals.contains(&crate::util::normalize_title(n)))
     }
 }
 
-/// More games a source is for while one of its switch options is on (the
-/// LaunchBox Games Database's "Also for PC games").
+/// Extra audience enabled when a source's switch option is turned on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlsoFor {
-    /// The key of a [`Switch`](super::OptionKind::Switch) option.
     pub option: String,
     pub applies_to: AppliesTo,
 }
 
-/// A metadata source as data.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceDescriptor {
-    /// Stable id, the one saved in `fieldSources` and `fieldPriority`.
+    /// Stable ID persisted in `fieldSources` and `fieldPriority`.
     pub id: String,
-    /// Shown as is when it is a proper noun ("IGDB"); otherwise an English
-    /// `tr!` key the interface translates ("Store").
+    /// Proper noun shown verbatim, or English `tr!` key.
     pub name: String,
     pub kind: SourceKind,
-    /// Field ids it can fill: `ALL_FIELDS` entries (`cover` is the tall
-    /// cover; `coverSquare` and `coverWide` the other families) and
-    /// [`extra_fields`].
+    /// Field IDs from `ALL_FIELDS` and [`extra_fields`].
     #[serde(default)]
     pub provides: Vec<String>,
     #[serde(default)]
     pub applies_to: AppliesTo,
-    /// The ways it can find a game, best first. Informational.
     #[serde(default)]
     pub finds_by: Vec<MatchedBy>,
     #[serde(default)]
     pub needs: Needs,
-    /// Asks a service on the internet. When every such source that was asked
-    /// is unreachable, a fetch counts as offline and nothing is saved.
+    /// If every queried `network` source is unreachable, the fetch is treated as offline.
     #[serde(default)]
     pub network: bool,
-    /// Kept in saved priorities and records, but not offered as a choice.
+    /// Preserved in saved priorities/records but hidden from user selection.
     #[serde(default)]
     pub hidden: bool,
-    /// Asked only when the user searches by hand (the art picker), never by
-    /// a fill or an update.
+    /// Queried only on explicit manual searches (e.g. art picker), never bulk/auto fills.
     #[serde(default)]
     pub manual_only: bool,
-    /// Can be searched by name, and asked for one of its games by id: the
-    /// user can pick (pin) which of its games a game is.
+    /// Supports title search and lookup by ID so users can pin a specific match.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub searchable: bool,
-    /// Operating systems it works on (`std::env::consts::OS`: `windows`,
-    /// `linux`, `macos`); empty = all.
+    /// `std::env::consts::OS` allowlist; empty means all OSes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only_on: Vec<String>,
-    /// What the user can set for it, in the order shown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<SourceOption>,
     #[serde(default, skip_serializing_if = "is_always")]
     pub asked: Asked,
-    /// The kind of game it is about, when it is about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_kind: Option<GameKind>,
-    /// English `tr!` key: a line on what the source is, shown in its open
-    /// row in Settings. An extension's is its own text, shown as is.
+    /// English `tr!` key for built-ins, or literal description text for extensions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
-    /// The database it downloads before it can be asked
-    /// ([`Needs::Download`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub download: Option<SourceDownload>,
-    /// More games it is for while an option says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub also_for: Option<AlsoFor>,
-    /// The games the user can link to one of this source's games by hand
-    /// although the source is not for them (a searchable source): the
-    /// dialog offers "Search" for it, and a pinned game is asked for by its
-    /// id whatever the audience. Steam's: PC games that are not on Steam.
+    /// Audience that can still be manually linked via Search even outside `applies_to`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_for: Option<AppliesTo>,
-    /// The games for which, when it finds one surely, it goes ahead of the
-    /// sources that found that game only by its title, in every field
-    /// whose order the user did not set (`crate::sources::order`).
+    /// Audience for which a sure match outranks title-only sources in default field order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leads_for: Option<AppliesTo>,
-    /// Set for a source installed as an extension; `None` for a built-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extension: Option<ExtensionInfo>,
 }
 
-/// What an extension's manifest says about the extension itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionInfo {
-    /// Semantic version (`1.2.0`).
     pub version: String,
     pub author: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub homepage: Option<String>,
-    /// It is about adult games: every picture it gives counts as adult
-    /// (dropped unless the user allows adult covers).
+    /// Marks all images returned by this extension as adult.
     #[serde(default)]
     pub adult: bool,
 }
@@ -214,76 +171,52 @@ impl SourceDescriptor {
         self.provides.iter().any(|f| f == field)
     }
 
-    /// Whether it is asked only as a fallback ([`Asked::AsFallback`]).
     pub fn is_fallback(&self) -> bool {
         self.asked == Asked::AsFallback
     }
 
-    /// Whether it works on this operating system.
     pub fn available_here(&self) -> bool {
         self.only_on.is_empty() || self.only_on.iter().any(|os| os == std::env::consts::OS)
     }
 }
 
-/// A game as sources see it: the apply arguments plus what the overlay
-/// knows about it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceGame {
     pub app_name: String,
     pub runner: String,
     pub title: String,
-    /// The title already saved in the local library, as an alternate
-    /// native-ID recovery hint for GameDB. Not part of the extension API.
+    /// Local library title used as an alternate native-ID recovery hint for GameDB (internal).
     #[serde(skip)]
     pub overlay_title: Option<String>,
-    /// The argument's, else the overlay's. `None` = not on Steam as far as we know.
     pub steam_app_id: Option<String>,
-    /// Native Steam or GOG identity, excluding linked copies. Not part of
-    /// the extension API.
+    /// Native Steam or GOG identity, excluding linked copies (internal).
     #[serde(skip)]
     pub metadata_store_id: Option<String>,
-    /// IGDB id picked by the user or matched before.
     pub igdb_id: Option<i64>,
     pub lutris_slug: Option<String>,
-    /// Heroic language code (`pt-BR`) for sources with localized text.
     pub language: Option<String>,
-    /// The overlay's `source` (`steam`, `epic`, `emulator`, ...).
     pub store: Option<String>,
     pub emulated: bool,
-    /// The app's platform id of an emulated game (`nintendo_super_nes`):
-    /// the overlay's `platformId`, else what the ROM, the emulator, the
-    /// folders or the record say ([`crate::platforms::resolve`]). Each
-    /// database's names for it: [`crate::platforms::by_id`].
+    /// Platform ID (e.g. `nintendo_super_nes`), resolved via [`crate::platforms::resolve`].
     pub platform: Option<String>,
-    /// The file an emulated game's dump is named by
-    /// (`Super Metroid (Japan, USA) (En,Ja).sfc`), without its folder
-    /// ([`crate::platforms::rom_file`]).
+    /// ROM filename without directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rom_file: Option<String>,
-    /// Hashes of the ROM the app already keeps, by kind (`crc32`, `md5`,
-    /// `sha1`, lower-case hex). A lookup never hashes a file; the app keeps
-    /// none yet, so this is empty until it does.
+    /// Precomputed lower-case hex hashes (`crc32`, `md5`, `sha1`); lookups never hash files.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rom_hashes: BTreeMap<String, String>,
-    /// The release year the record has, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
-    /// The name (never the path) the game's files go by: its ROM's
-    /// ([`rom_file`](Self::rom_file)) for an emulated game, else its
-    /// install folder's, when the overlay has one.
+    /// Basename only (never a full path): ROM filename or install folder name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_name: Option<String>,
-    /// The fields asked of this source (`None`: every field it gives). Set
-    /// for pictures sources, which fetch one picture per field.
+    /// Requested fields (`None` = all provided fields); used by picture sources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<Vec<String>>,
 }
 
 impl SourceGame {
-    /// `overlay` is the game's entry in `local_library/library.json`, when
-    /// read; `record_platforms` the platforms its metadata names (the last
-    /// thing an emulated game's platform is told by).
     pub fn new(args: &MetadataApplyArgs, overlay: Option<&LocalGameMeta>, record_platforms: &[String]) -> Self {
         let non_empty = |s: Option<&String>| s.filter(|s| !s.is_empty()).cloned();
         let emulated = overlay.is_some_and(|m| m.launch_kind == "emulator" || m.source == "emulator");

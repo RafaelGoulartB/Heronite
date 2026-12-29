@@ -1,3 +1,4 @@
+use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -6,7 +7,7 @@ use heronite_i18n::tr;
 use heronite_images::{ImageRef, Variant};
 
 use crate::console::look;
-use crate::images::ImageStore;
+use crate::images::{ImageStore, Loaded};
 use crate::theme;
 
 pub fn progress_bar(percent: Option<f32>, height: f32, color: Rgba) -> Div {
@@ -144,6 +145,36 @@ pub fn fmt_percent(p: f64) -> String {
     format!("{}%", heronite_i18n::decimal(p, 1))
 }
 
+/// Applies the images `store` asked for as they arrive, one notify per burst.
+pub fn pump_images<V: 'static>(
+    mut rx: UnboundedReceiver<Loaded>,
+    cx: &mut Context<V>,
+    store: impl Fn(&mut V) -> Option<&mut ImageStore> + 'static,
+) {
+    cx.spawn(async move |this, cx| {
+        while let Some(first) = rx.next().await {
+            let mut batch = vec![first];
+            while let Ok(more) = rx.try_recv() {
+                batch.push(more);
+            }
+            let alive = this
+                .update(cx, |this, cx| {
+                    if let Some(store) = store(this) {
+                        for item in batch {
+                            store.on_loaded(item);
+                        }
+                    }
+                    cx.notify();
+                })
+                .is_ok();
+            if !alive {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 /// A page-local texture cache for covers (the Collection has its own).
 pub struct Covers {
     store: ImageStore,
@@ -152,27 +183,8 @@ pub struct Covers {
 impl Covers {
     /// `access` finds the `Covers` inside the owner so the background loader can hand finished images over.
     pub fn new<V: 'static>(data_paths: &DataPaths, app: &AppPaths, cx: &mut Context<V>, access: fn(&mut V) -> &mut Covers) -> Self {
-        let (store, mut rx) = ImageStore::new(data_paths.images_cache_dir(), app);
-        cx.spawn(async move |this, cx| {
-            while let Some(first) = rx.next().await {
-                let mut batch = vec![first];
-                while let Ok(more) = rx.try_recv() {
-                    batch.push(more);
-                }
-                let alive = this
-                    .update(cx, |this, cx| {
-                        for item in batch {
-                            access(this).store.on_loaded(item);
-                        }
-                        cx.notify();
-                    })
-                    .is_ok();
-                if !alive {
-                    break;
-                }
-            }
-        })
-        .detach();
+        let (store, rx) = ImageStore::new(data_paths.images_cache_dir(), app);
+        pump_images(rx, cx, move |this| Some(&mut access(this).store));
         Self { store }
     }
 
@@ -205,7 +217,6 @@ impl Covers {
         self.store.get_or_request(&id, chain, pw, ph, Variant::Cover, 100).map(ImageSource::Render)
     }
 
-    /// Like [`Covers::get`] for a library game's cover chain (`key` names the game in the cache id).
     pub fn get_chain(&mut self, key: &str, chain: &[ImageRef], w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         self.get_cover(key, chain, w, h, scale, look::whole_covers())
     }

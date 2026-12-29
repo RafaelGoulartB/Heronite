@@ -1,5 +1,3 @@
-//! The lists of extensions the gallery shows ("Get more sources").
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -15,18 +13,12 @@ use crate::package::{self as pkg, MANIFEST, SCRIPT};
 use crate::service::{self, Approval, ExtensionsExt, InstallOutcome, InstalledExtension, PackageInfo};
 use crate::ExtensionError;
 
-/// The app's own list: `metadata/index.json` of heronite-addons, Heronite's
-/// list of add-ons (an entry per add-on, its files pinned in its author's
-/// repository; `scripts/addons.py` there builds it).
 pub const HERONITE_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/metadata/index.json";
 
-/// Where earlier builds read the app's own list (Heronite 1.7 and 1.8): an
-/// extension installed from there is from the Heronite list all the same,
-/// and gets its updates from it.
+/// Former built-in list URLs remapped to [`HERONITE_LIST`] for updates.
 pub const FORMER_HERONITE_LISTS: [&str; 1] =
     ["https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/metadata/index.json"];
 
-/// `url`, or [`HERONITE_LIST`] for one of its [`FORMER_HERONITE_LISTS`].
 pub fn current_address(url: &str) -> &str {
     if FORMER_HERONITE_LISTS.contains(&url) {
         HERONITE_LIST
@@ -37,7 +29,6 @@ pub fn current_address(url: &str) -> &str {
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Why a list could not be read now, added or removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListError {
     NotHttps,
@@ -47,8 +38,6 @@ pub enum ListError {
     Invalid(IndexError),
     AlreadyAdded,
     Io(String),
-    /// A list on this computer cannot be opened or read; the text says
-    /// which file and why.
     NoFile(String),
 }
 
@@ -69,38 +58,22 @@ impl std::fmt::Display for ListError {
 
 impl std::error::Error for ListError {}
 
-/// One list in use, as last read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListCopy {
-    /// Its address, or its path for a list on this computer
-    /// ([`ListLocation::key`]).
     pub url: String,
-    /// The app's own list (it cannot be removed).
     pub builtin: bool,
-    /// The list, read now or the copy kept from before; `None` when there
-    /// is none (or the one kept no longer reads).
+    /// Freshly read index, or cached copy on refresh failure.
     pub index: Option<Index>,
-    /// When `index` came from the network.
     pub read_at: Option<SystemTime>,
-    /// Why it could not be read now: `index`, if any, is the copy kept.
     pub error: Option<ListError>,
 }
 
-/// Where a list is read from: an address, or an `index.json` on this
-/// computer whose entries' files are the folders beside it
-/// (`<id>/source.toml`, `<id>/source.js`) or, for a package, its zip.
 pub use heronite_package::lists::ListLocation;
 
-/// Whether the list known by `url` is a file on this computer.
 pub use heronite_package::lists::is_local;
 
-/// The host of `url`, for "From example.org".
 pub use heronite_package::lists::host_of;
 
-/// Reads the lists named in the settings, the app's own first. `builtin`
-/// is the app's list: [`HERONITE_LIST`], or what a debug build or an
-/// environment switch reads instead (an address, or a path,
-/// [`ListLocation::key`]).
 #[derive(Debug, Clone)]
 pub struct Lists {
     pub builtin: String,
@@ -117,13 +90,11 @@ impl Lists {
         Self { builtin: builtin.into() }
     }
 
-    /// Whether `url` is the app's own list (also its usual address when an
-    /// environment switch replaced it).
     pub fn is_builtin(&self, url: &str) -> bool {
         url == self.builtin || current_address(url) == HERONITE_LIST
     }
 
-    /// The lists in use, the app's own first: `(address, builtin)`.
+    /// Lists in use with the built-in list first: `(url, is_builtin)`.
     pub fn in_use(&self, service: &MetadataService) -> Vec<(String, bool)> {
         let mut out = vec![(self.builtin.clone(), true)];
         for url in service.metadata_settings().extension_lists {
@@ -151,8 +122,7 @@ impl Lists {
         copy
     }
 
-    /// The lists as last read, without the network (a list on this
-    /// computer is read now).
+    /// Reads cached remote lists without hitting the network (local files are read directly).
     pub fn cached(&self, service: &MetadataService) -> Vec<ListCopy> {
         self.in_use(service)
             .into_iter()
@@ -163,9 +133,7 @@ impl Lists {
             .collect()
     }
 
-    /// Reads one list from the network and keeps it; when that fails, the
-    /// copy kept from before with why. A list on this computer is read
-    /// from its file, and no copy of it is kept.
+    /// Fetches a list from the network and caches it, falling back to the cached copy on error.
     pub fn read(&self, service: &MetadataService, url: &str) -> ListCopy {
         let builtin = self.is_builtin(url);
         if let ListLocation::File(path) = ListLocation::of(url) {
@@ -188,13 +156,10 @@ impl Lists {
         }
     }
 
-    /// Reads every list in use from the network (see [`Self::read`]).
     pub fn refresh(&self, service: &MetadataService) -> Vec<ListCopy> {
         self.in_use(service).into_iter().map(|(url, _)| self.read(service, &url)).collect()
     }
 
-    /// Adds the list at `url` (after the others); it is read by the next
-    /// [`Self::refresh`]. Returns the address as saved.
     pub fn add(&self, service: &MetadataService, url: &str) -> Result<String, ListError> {
         let url = url.trim().to_owned();
         if !https_url(&url) {
@@ -221,7 +186,6 @@ impl Lists {
         Ok(())
     }
 
-    /// Where an installed extension came from.
     pub fn origin(&self, service: &MetadataService, ext: &InstalledExtension) -> Origin {
         let urls = self.in_use(service);
         origin_among(self, &urls, ext.list.as_deref())
@@ -238,9 +202,8 @@ fn local_copy(url: &str, builtin: bool, path: &Path) -> ListCopy {
     }
 }
 
-/// [`Lists::origin`] knowing the lists in use. Only [`HERONITE_LIST`] is
-/// the Heronite list: the app's own list set to another address
-/// (`HERONITE_EXTENSIONS_INDEX`) is a list like one the user added.
+/// Only [`HERONITE_LIST`] counts as `Origin::Heronite`; an overridden builtin
+/// (`HERONITE_EXTENSIONS_INDEX`) is treated as a regular list.
 pub fn origin_among(lists: &Lists, in_use: &[(String, bool)], list: Option<&str>) -> Origin {
     match list {
         None => Origin::File,
@@ -251,12 +214,9 @@ pub fn origin_among(lists: &Lists, in_use: &[(String, bool)], list: Option<&str>
     }
 }
 
-/// Where an installed extension came from, which decides how the app
-/// words what was checked.
 pub use heronite_package::lists::Origin;
 
-/// GETs `url` with the app's user agent, at most `max` bytes, without following redirects (a list
-/// could move to plain `http` otherwise).
+/// Refuses redirects so a list URL cannot silently downgrade to plain HTTP.
 fn get(http: &Http, url: &str, max: u64, public: bool) -> Result<Vec<u8>, ListError> {
     let resp = send(http, url, max, public)?;
     if !resp.ok() {
@@ -299,7 +259,6 @@ fn get_package(http: &Http, url: &str, max: u64) -> Result<Vec<u8>, ListError> {
     Err(ListError::Unreachable(format!("more than {MAX_PACKAGE_REDIRECTS} redirects")))
 }
 
-/// Downloads and checks the list at `url`: its text and what it says.
 pub fn fetch_list(http: &Http, url: &str) -> Result<(String, Index), ListError> {
     if !https_url(url) {
         return Err(ListError::NotHttps);
@@ -307,8 +266,6 @@ pub fn fetch_list(http: &Http, url: &str) -> Result<(String, Index), ListError> 
     checked(get(http, url, MAX_INDEX_BYTES, false)?)
 }
 
-/// Reads and checks the list at `path` on this computer, as strictly as
-/// one downloaded: its text and what it says.
 pub fn read_list_file(path: &Path) -> Result<(String, Index), ListError> {
     let no_file = |e: std::io::Error| ListError::NoFile(format!("{}: {e}", path.display()));
     let file = std::fs::File::open(path).map_err(no_file)?;
@@ -326,18 +283,14 @@ fn checked(body: Vec<u8>) -> Result<(String, Index), ListError> {
     Ok((text, index))
 }
 
-/// An installed extension that its list offers in a newer version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Available {
     pub id: String,
     pub installed: String,
     pub offered: semver::Version,
-    /// The list that offers it (the one it was installed from).
     pub list: String,
 }
 
-/// The installed extensions whose list (the one each was installed from)
-/// has a higher version. A file's extension is never flagged.
 pub fn updates(copies: &[ListCopy], installed: &[InstalledExtension]) -> Vec<Available> {
     installed
         .iter()
@@ -355,12 +308,10 @@ pub fn updates(copies: &[ListCopy], installed: &[InstalledExtension]) -> Vec<Ava
         .collect()
 }
 
-/// A list's entry downloaded and checked, waiting for the user to confirm
-/// what [`Prepared::info`] shows. Its files are deleted when it is dropped.
+/// Verified extension staged in a temporary directory (deleted on drop).
 #[derive(Debug)]
 pub struct Prepared {
     pub info: PackageInfo,
-    /// The list's address (or path, [`ListLocation::key`]).
     pub list: String,
     _dir: Folder,
     path: PathBuf,
@@ -540,10 +491,7 @@ fn stamp() -> String {
     format!("{}-{nanos}", std::process::id())
 }
 
-/// Downloads `entry` of the list at `list` (or reads it beside a list on
-/// this computer), checks its files (or its zip) against it and reads the package as a
-/// file would be ([`ExtensionsExt::inspect_extension`]). The files checked
-/// are copied aside, so what is installed is what was checked.
+/// Downloads/reads and verifies `entry`, staging a snapshot so install uses the exact verified files.
 pub fn prepare(service: &MetadataService, list: &str, entry: &IndexEntry) -> Result<Prepared, ExtensionError> {
     if !entry.supported() {
         return Err(ExtensionError::NewerApi(entry.api));
@@ -575,15 +523,10 @@ pub fn prepare(service: &MetadataService, list: &str, entry: &IndexEntry) -> Res
     Ok(Prepared { info, list: list.to_owned(), _dir: dir, path, from })
 }
 
-/// Installs what [`prepare`] checked; the same or an older version than
-/// the installed one needs `confirmed`, as for a file.
 pub fn install_prepared(service: &MetadataService, prepared: &Prepared, confirmed: bool) -> Result<InstallOutcome, ExtensionError> {
     service::install(service, &prepared.path, confirmed, &prepared.from, Some(&prepared.list), None)
 }
 
-/// Installs what [`prepare`] checked and the user approved: the same files
-/// (by the SHA-256 shown), keeping or forgetting the saved settings as
-/// chosen.
 pub fn install_approved(service: &MetadataService, prepared: &Prepared, approval: &Approval) -> Result<InstallOutcome, ExtensionError> {
     service::install(service, &prepared.path, true, &prepared.from, Some(&prepared.list), Some(approval))
 }

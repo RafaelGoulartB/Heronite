@@ -8,14 +8,14 @@ use heronite_metadata_ext::lists::ListCopy;
 
 use super::permissions::{self, Asks};
 use super::{words, ExtensionsDialog, Filter, Offer, OfferState};
+use crate::dialogs::addon_parts::{self as parts, FooterAction};
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
 use crate::ui::controls::{action_button, button, error_box_with, icon_action_button, ButtonKind};
-use crate::ui::fields::{field_label, meta_text, search_box};
+use crate::ui::fields::{field_label, meta_text};
 use crate::ui::heading::empty_state;
-use crate::ui::icon;
 
 const PANEL_W: f32 = 340.;
 
@@ -69,31 +69,15 @@ impl ExtensionsDialog {
         if updates > 0 {
             pills.push((Filter::Updates, tr!("Updates {n}", n = updates)));
         }
-        let mut row = div().flex().flex_wrap().items_center().gap(px(4.));
-        for (i, (filter, label)) in pills.into_iter().enumerate() {
-            let on = self.filter == filter;
-            let update = filter == Filter::Updates;
-            row = row.child(
-                div()
-                    .id(("ext-filter", i))
-                    .px(px(11.))
-                    .py(px(5.))
-                    .rounded_full()
-                    .text_size(px(12.5))
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(theme::seg_active()).text_color(theme::text_bright()))
-                    .when(!on && update, |d| d.bg(theme::accent_alpha(0.12)).text_color(theme::readable(theme::accent())))
-                    .when(!on && !update, |d| {
-                        d.text_color(theme::text_muted()).hover(|s| s.bg(theme::ink_a(0.06)).text_color(theme::text_primary()))
-                    })
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.filter = filter;
-                        cx.notify();
-                    })),
-            );
-        }
-        div().flex().items_center().gap(px(12.)).child(div().w(px(260.)).flex_none().child(search_box(&self.query))).child(row)
+        let pills = pills.into_iter().enumerate().map(|(i, (filter, label))| {
+            parts::filter_pill(("ext-filter", i), label, self.filter == filter, filter == Filter::Updates).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.filter = filter;
+                    cx.notify();
+                },
+            ))
+        });
+        parts::filter_bar(&self.query, pills)
     }
 
     fn entry_button(&self, o: &Offer, small: bool, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -124,16 +108,8 @@ impl ExtensionsDialog {
             meta = format!("{meta} \u{b7} {}", heronite_metadata_ext::lists::host_of(&o.list));
         }
         let id = e.id.clone();
-        div()
-            .id(SharedString::from(format!("ext-entry-{}", e.id)))
-            .flex()
-            .gap(px(14.))
+        parts::entry_card(format!("ext-entry-{}", e.id), picked)
             .p(px(14.))
-            .rounded(px(14.))
-            .border_1()
-            .cursor_pointer()
-            .when(picked, |d| d.bg(theme::accent_alpha(0.07)).border_color(theme::accent_alpha(0.45)))
-            .when(!picked, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::button_fill())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.picked = Some(id.clone());
                 cx.notify();
@@ -188,39 +164,9 @@ impl ExtensionsDialog {
         for f in &e.fields {
             fills = fills.child(tag_pill(labels::field_name(f)));
         }
-        let trust_c = if words::cautious(&origin) { theme::readable(theme::warning()) } else { theme::text_muted().into() };
-        let trust = div()
-            .flex()
-            .items_start()
-            .gap(px(8.))
-            .child(div().pt(px(1.)).child(icon(if words::cautious(&origin) { Icon::Warning } else { Icon::Check }, px(14.), trust_c)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .min_w_0()
-                    .child(div().text_size(px(12.5)).text_color(theme::text_primary()).child(words::origin(&origin)))
-                    .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(words::guarantee(&origin)))
-                    // Where its code is, at the version listed.
-                    .children(e.repo.as_deref().map(|repo| crate::ui::source_link("ext-source", repo).mt(px(4.)))),
-            );
-        let homepage = e.homepage.clone().map(|link| {
-            let shown = link.clone();
-            div()
-                .id("ext-homepage")
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .text_size(px(12.5))
-                .text_color(theme::readable(theme::accent()))
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.8))
-                .on_click(move |_, _, _| crate::ui::open_external(&link))
-                .child(tr!("Homepage"))
-                .child(icon(Icon::OpenInNew, px(13.), theme::readable(theme::accent())))
-                .tooltip(crate::ui::tooltip(shown))
-        });
+        let source = e.repo.as_deref().map(|repo| crate::ui::source_link("ext-source", repo));
+        let trust = parts::trust_line(words::origin(&origin), words::guarantee(&origin), words::cautious(&origin), source);
+        let homepage = e.homepage.clone().map(|link| parts::homepage_link("ext-homepage", link));
         let error =
             self.entry_error.as_ref().filter(|(id, _)| *id == e.id).map(|(_, err)| error_box_with(words::error(err), words::detail(err)));
         let recognises =
@@ -236,54 +182,20 @@ impl ExtensionsDialog {
             .pb(px(10.))
             .overflow_y_scroll()
             .child(
-                div().flex().items_center().gap(px(12.)).child(labels::mark(&e.id, &e.name, 48.)).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(18.))
-                                .font_weight(theme::W_BOLD)
-                                .text_color(theme::text_primary())
-                                .truncate()
-                                .child(e.name.clone()),
-                        )
-                        .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(tr!(
-                            "{author} \u{b7} version {version}",
-                            author = e.author.clone(),
-                            version = e.version.to_string()
-                        ))),
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(labels::mark(&e.id, &e.name, 48.))
+                    .child(parts::package_title(&e.name, parts::author_line(&e.author, &e.version.to_string()))),
             )
             .child(pills)
             .child(div().text_size(px(13.)).line_height(px(19.)).text_color(theme::text_primary()).child(e.description.clone()))
             .children(recognises)
             .child(permissions::block(&Asks::of_entry(e)))
             .child(div().flex().flex_col().gap(px(6.)).child(field_label(tr!("Fills"))).child(fills));
-        // The button stays in view however long the panel is.
-        let foot = div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap(px(12.))
-            .px(px(18.))
-            .py(px(14.))
-            .border_t_1()
-            .border_color(theme::ink_a(0.08))
-            .child(trust)
-            .child(div().flex().items_center().justify_between().gap(px(10.)).child(self.entry_button(o, false, cx)).children(homepage))
-            .children(error);
-        div()
-            .flex()
-            .flex_col()
-            .rounded(px(theme::r_card()))
-            .bg(theme::card_fill())
-            .border_1()
-            .border_color(theme::card_border())
-            .overflow_hidden()
-            .child(content)
-            .child(foot)
+        let actions = div().flex().items_center().justify_between().gap(px(10.)).child(self.entry_button(o, false, cx)).children(homepage);
+        parts::entry_panel(content, [Some(trust), Some(actions), error].into_iter().flatten())
     }
 
     fn render_empty(&self, copies: &[ListCopy], reading: bool, cx: &mut Context<Self>) -> Div {
@@ -365,43 +277,15 @@ impl ExtensionsDialog {
         } else {
             source_line(&copies, SystemTime::now(), checkout.as_deref())
         };
-        div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .flex_wrap()
-            .justify_end()
-            .items_center()
-            .gap(px(8.))
-            .child(div().flex_1().min_w(px(90.)).truncate().text_size(px(12.)).text_color(theme::text_dim()).children(line))
-            .child(
-                icon_action_button(
-                    "ext-refresh",
-                    ButtonKind::Ghost,
-                    Icon::Refresh,
-                    tr!("Refresh"),
-                    cx.listener(|this, _, _, cx| this.refresh(cx)),
-                )
-                .when(reading, |b| b.opacity(0.45)),
-            )
-            .child(icon_action_button(
-                "ext-file",
-                ButtonKind::Ghost,
-                Icon::FolderOpen,
-                tr!("Install from a file\u{2026}"),
-                cx.listener(|this, _, window, cx| this.pick_file(true, window, cx)),
-            ))
-            .child(icon_action_button(
-                "ext-lists",
-                ButtonKind::Ghost,
-                Icon::Link,
-                tr!("Lists\u{2026}"),
-                cx.listener(|this, _, _, cx| {
-                    this.lists_open = !this.lists_open;
-                    cx.notify();
-                }),
-            ))
-            .child(button("ext-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.close(cx))))
+        parts::gallery_footer("ext", line, reading, cx, |this: &mut Self, action, window, cx| match action {
+            FooterAction::Refresh => this.refresh(cx),
+            FooterAction::PickFile => this.pick_file(true, window, cx),
+            FooterAction::Lists => {
+                this.lists_open = !this.lists_open;
+                cx.notify();
+            }
+            FooterAction::Done => this.close(cx),
+        })
     }
 }
 

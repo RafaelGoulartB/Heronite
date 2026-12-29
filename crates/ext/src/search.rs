@@ -7,7 +7,6 @@
 //! (`wiki mario` gives the search `wiki` the query `mario`), never the
 //! user's other searches. The answer is `{ items: [...] }`; an item that
 //! breaks a rule is left out (and said why), the others still show.
-
 use std::time::Duration;
 
 use heronite_package::id::{check_text, one_line};
@@ -16,35 +15,21 @@ use serde_json::{json, Value};
 use crate::manifest::Manifest;
 use crate::supervisor::{InvokeOptions, TURN_BUDGET_EVENT};
 
-/// The handler the palette calls.
 pub const HANDLER: &str = "onSearch";
-/// The most searches one manifest declares.
 pub const MAX_SEARCHES: usize = 8;
-/// The most characters of a query the handler is given.
 pub const MAX_QUERY: usize = 200;
-/// The most items an answer shows; the rest are left out.
 pub const MAX_ITEMS: usize = 20;
-/// The most characters of an item's `title`.
 pub const MAX_TITLE: usize = 120;
-/// The most characters of an item's `subtitle`.
 pub const MAX_SUBTITLE: usize = 240;
-/// The most bytes of an item's `args`, as JSON.
 pub const MAX_ARGS: usize = 2048;
-/// The most characters of an item's `id`.
 pub const MAX_ITEM_ID: usize = 128;
-/// How long one call may take, its host calls included.
 pub const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The limits of an `onSearch` call: each turn as `onCommand`'s, the whole
-/// call [`TIMEOUT`].
 pub const fn options() -> InvokeOptions {
     InvokeOptions::new(TURN_BUDGET_EVENT, TIMEOUT)
 }
 
-/// Words the palette reads itself when they start what is typed (`play
-/// elden`, `hades settings`): no search may take one as its keyword, so
-/// typing them never sends anything to an extension. A test of the app keeps
-/// this list and the palette's own together.
+/// Built-in palette verbs reserved so extensions cannot intercept them (kept in sync by an app test).
 pub const RESERVED_KEYWORDS: &[&str] = &[
     "play",
     "launch",
@@ -95,9 +80,6 @@ pub const RESERVED_KEYWORDS: &[&str] = &[
     "acoes",
 ];
 
-/// Checks a search's `keyword`: 2 to 16 characters of `a`-`z`, `0`-`9` and
-/// `-`, starting with a letter, and not one of [`RESERVED_KEYWORDS`]. The
-/// error says what is wrong, without the field's name.
 pub fn check_keyword(keyword: &str) -> Result<(), String> {
     let shown = one_line(&keyword.chars().take(40).collect::<String>());
     let well_formed = (2..=16).contains(&keyword.len())
@@ -116,42 +98,31 @@ pub fn check_keyword(keyword: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// What is typed after a keyword, as the handler is given it: trimmed, at
-/// most [`MAX_QUERY`] characters.
 pub fn query_text(typed: &str) -> String {
     typed.trim().chars().take(MAX_QUERY).collect::<String>().trim_end().to_owned()
 }
 
-/// The payload of an `onSearch` call.
 pub fn payload(search_id: &str, query: &str) -> Value {
     json!({ "search": search_id, "query": query })
 }
 
-/// One item of an answer, checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchItem {
     pub id: String,
     pub title: String,
     pub subtitle: Option<String>,
-    /// An icon name as the contributions take them (`None`: the default).
     pub icon: Option<String>,
-    /// One of the extension's `[[contributes.commands]]`.
     pub command: String,
-    /// Given to the command as `onCommand`'s `args` (`null` without).
     pub args: Value,
 }
 
-/// An answer, read: the items that show, and why the others were left out.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SearchAnswer {
     pub items: Vec<SearchItem>,
-    /// One line for each item left out (for the log).
     pub dropped: Vec<String>,
 }
 
-/// Reads what `m`'s `onSearch` answered. An answer that is not
-/// `{ items: [...] }` is an error; past [`MAX_ITEMS`] the items are cut, and
-/// an item that breaks a rule is left out.
+/// Parses an `onSearch` `{ items: [...] }` response, dropping invalid items and capping at [`MAX_ITEMS`].
 pub fn read_answer(m: &Manifest, answer: &Value) -> Result<SearchAnswer, String> {
     let Some(items) = answer.get("items").and_then(Value::as_array) else {
         return Err("onSearch did not answer { items: [...] }".to_owned());

@@ -18,7 +18,6 @@ use crate::services::downloads::Store;
 use crate::services::steam_library::{SteamState, Summary};
 use crate::services::xbox_library::Found;
 
-/// The pages of the list, in its order (and of LB / RB).
 pub const PAGES: [Page; 11] = [
     Page::Steam,
     Page::Epic,
@@ -45,12 +44,10 @@ pub fn is_store_page(page: Page) -> bool {
     page != Page::Software && PAGES.contains(&page)
 }
 
-/// The store pages this system has, in [`PAGES`] order.
 pub fn shown() -> Vec<Page> {
     PAGES.into_iter().filter(|p| p.available()).collect()
 }
 
-/// Title of the store pages' list.
 pub fn title() -> &'static str {
     tr!("Stores and apps")
 }
@@ -62,7 +59,6 @@ struct Glance {
     line: String,
 }
 
-/// Nothing was read of it yet.
 const UNKNOWN: Glance = Glance { dot: None, line: String::new() };
 
 fn glance(dot: Dot, line: impl Into<String>) -> Glance {
@@ -74,7 +70,6 @@ fn counts(games: usize, installed: usize) -> String {
     format!("{} \u{b7} {}", trn!(games, "{n} game", "{n} games"), super::store::installed_count(installed))
 }
 
-/// A store Heronite signs in to (Epic Games, GOG, Amazon Games, itch.io).
 fn account_glance(logged_in: bool, expired: bool, owned: usize, installed: usize) -> Glance {
     if logged_in {
         glance(Dot::On, counts(owned, installed))
@@ -85,7 +80,6 @@ fn account_glance(logged_in: bool, expired: bool, owned: usize, installed: usize
     }
 }
 
-/// Steam: whether it is on this PC and what its library holds.
 fn steam_glance(state: SteamState, summary: &Summary) -> Glance {
     let library = || counts(summary.games, summary.installed);
     match state {
@@ -103,7 +97,6 @@ fn steam_glance(state: SteamState, summary: &Summary) -> Glance {
     }
 }
 
-/// Xbox: the games found among the packages.
 fn xbox_glance(found: Option<&Found>, syncing: bool) -> Glance {
     match found {
         None if syncing => glance(Dot::Busy, tr!("Checking")),
@@ -114,7 +107,6 @@ fn xbox_glance(found: Option<&Found>, syncing: bool) -> Glance {
     }
 }
 
-/// A store whose own program runs (under Wine on Linux).
 fn client_glance(st: &ClientState) -> Glance {
     if matches!(st.activity, Activity::SettingUp(_)) {
         return glance(Dot::Busy, tr!("Setting up\u{2026}"));
@@ -216,7 +208,6 @@ fn glances(cx: &App) -> Vec<Glance> {
     PAGES.iter().map(|p| glance_of(*p, cx)).collect()
 }
 
-/// Follows what the list says of every store, for a page that shows it.
 pub fn watch<V: 'static>(cx: &mut Context<V>) {
     let libraries = crate::services::store_libraries::get(cx);
     cx.observe(&libraries, |_, _, cx| cx.notify()).detach();
@@ -249,7 +240,6 @@ fn observe<V: 'static, T: 'static>(entity: Option<Entity<T>>, shown: &Rc<RefCell
     .detach();
 }
 
-/// Horizontal room for a store page's columns, beside the list.
 pub fn content_width(window: &Window) -> f32 {
     side_nav::content_width(window)
 }
@@ -264,7 +254,6 @@ fn other_launchers<V: EventEmitter<PageEvent> + 'static>(rail: bool, cx: &mut Co
     }))
 }
 
-/// The list of the stores and what goes with them.
 fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, window: &mut Window, cx: &mut Context<V>) -> Div {
     let rail = side_nav::compact(window);
     let item = |p: Page| {
@@ -303,7 +292,6 @@ fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, window: &mut Window, 
     side_nav::nav("stores-nav", heading, items, selected, footer, window, cx)
 }
 
-/// The same section title and status on desktop and on the narrow icon rail.
 pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     id: impl Into<SharedString>,
     active: Page,
@@ -329,7 +317,6 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     side_nav::sheet(id, Some(nav), header, window, cx, body)
 }
 
-/// The account a store is signed in to, and its "Log out".
 pub fn account_row(name: String, status: String, log_out: impl IntoElement) -> Div {
     use crate::theme;
     div()
@@ -359,7 +346,19 @@ pub fn account_row(name: String, status: String, log_out: impl IntoElement) -> D
         .child(div().flex_none().child(log_out))
 }
 
-/// Above a store's cards: what the last action did, and what went wrong.
+/// A question about an account or what is installed with it, and its two buttons.
+pub fn question_row(question: impl IntoElement, no: impl IntoElement, yes: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.))
+        .py(px(12.))
+        .child(div().flex_1().min_w(px(240.)).text_size(px(13.)).child(question))
+        .child(no)
+        .child(yes)
+}
+
 pub fn notes(notice: Option<(SharedString, bool)>, failed: Option<&str>) -> Vec<Div> {
     use crate::theme;
     let line = |text: SharedString, error: bool| {
@@ -432,11 +431,12 @@ pub fn browser_url(url: impl Into<SharedString>) -> Stateful<Div> {
         .tooltip(crate::ui::tooltip(url))
 }
 
-/// The console top bar's tabs (switched with LB / RB, see [`switch`]).
-pub fn console_tabs(active: Page) -> Div {
+/// A store's page in console mode, with the tabs of all the stores.
+pub fn console_screen(active: Page) -> Div {
     let pages = shown();
     let names: Vec<SharedString> = pages.iter().map(|p| SharedString::from(p.title())).collect();
-    crate::console::kit::tabs(&names, pages.iter().position(|p| *p == active).unwrap_or(0))
+    let tabs = crate::console::kit::tabs(&names, pages.iter().position(|p| *p == active).unwrap_or(0));
+    super::console_page::screen(&title().to_uppercase(), Some(tabs))
 }
 
 /// The store LB / RB moves to from `active`, if `pad` is one of them.

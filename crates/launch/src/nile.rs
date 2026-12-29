@@ -1,5 +1,3 @@
-//! Amazon Games.
-
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
 use serde_json::Value;
@@ -15,7 +13,6 @@ use crate::probe::Probe;
 use crate::settings::GameSettings;
 use crate::wine;
 
-/// What `fuel.json` says.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Fuel {
     /// Relative to the install folder, `/`-separated.

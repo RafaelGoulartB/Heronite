@@ -32,7 +32,6 @@ pub fn is_avif(head: &[u8]) -> bool {
     if end < 16 {
         return false;
     }
-    // Major brand, minor version, then the compatible brands.
     let brand = |b: &[u8; 4]| BRANDS.contains(&b);
     brand(head[8..12].try_into().unwrap()) || head[16..end].as_chunks::<4>().0.iter().any(brand)
 }

@@ -18,7 +18,6 @@ use crate::{amazon_app, installed, library, updates};
 
 pub use crate::moves::{move_install, relocate};
 
-/// Install and update jobs of the download queue.
 pub struct NileJob {
     pub paths: DataPaths,
     pub nile: Nile,
@@ -41,7 +40,6 @@ fn install_args(app_name: &str, base_path: &str, max_workers: u32) -> Vec<String
     args
 }
 
-/// `nile update` arguments.
 fn update_args(app_name: &str, install_path: &str, max_workers: u32) -> Vec<String> {
     let mut args: Vec<String> = ["update", "--path", install_path, app_name].map(String::from).into();
     push_workers(&mut args, max_workers);
@@ -224,7 +222,6 @@ pub fn forget(paths: &DataPaths, app_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// nile's copy of the installed manifest.
 fn remove_manifest(paths: &DataPaths, app_name: &str) {
     let data_dir = paths.nile_config_dir().join("nile");
     for ext in ["raw", "json"] {

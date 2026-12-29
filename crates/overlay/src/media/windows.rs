@@ -52,7 +52,6 @@ pub fn read(art_dir: &Path) -> Option<Vec<Player>> {
     Some(super::shown(players, latest.as_deref()))
 }
 
-/// Sends `action` to the player's session. Blocking.
 pub fn control(player: &Player, action: Action) -> Result<(), String> {
     let command = match action {
         Action::PlayPause => Command::PlayPause,

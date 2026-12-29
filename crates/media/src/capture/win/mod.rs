@@ -73,7 +73,6 @@ impl CaptureService {
         self.reconfigure();
     }
 
-    /// Unregisters the shortcut.
     pub fn shutdown(&self) {
         self.inner.state.lock().unwrap().games.clear();
         self.unregister();

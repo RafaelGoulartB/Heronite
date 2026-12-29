@@ -269,7 +269,6 @@ pub fn escape(picker: bool, discard: bool, remove: bool, dirty: bool) -> Escape 
     }
 }
 
-/// What the X button, a click outside and Cancel do.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CloseRequest {
     AskDiscard,

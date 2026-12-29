@@ -35,7 +35,6 @@ const ENTRIES: &[&str] = &[
 /// Folders of large binary files never scanned for paths to rewrite.
 const NO_REWRITE: &[&str] = &["tools", "images-cache", "icons"];
 
-/// Where the old data comes from.
 #[derive(Debug, Clone)]
 pub struct Source {
     pub heroic: PathBuf,
@@ -47,7 +46,6 @@ pub struct Source {
 }
 
 impl Source {
-    /// The real locations on this machine.
     pub fn detect(app: &AppPaths) -> Option<Self> {
         let heroic = dirs::config_dir()?.join("heroic");
         let mut legendary = vec![heroic.join("tools/bin").join(format!("legendary{}", std::env::consts::EXE_SUFFIX))];

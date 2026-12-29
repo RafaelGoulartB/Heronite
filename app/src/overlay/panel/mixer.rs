@@ -88,7 +88,6 @@ pub fn is_mixer(id: &str) -> bool {
     id.starts_with("mix-")
 }
 
-/// A globe for browsers, a play arrow for the rest.
 fn app_icon(app: &audio::AppAudio) -> Icon {
     const BROWSERS: [&str; 10] = ["chrome", "chromium", "firefox", "zen", "brave", "vivaldi", "edge", "librewolf", "opera", "floorp"];
     let name = format!("{} {}", app.name.to_lowercase(), app.binary);

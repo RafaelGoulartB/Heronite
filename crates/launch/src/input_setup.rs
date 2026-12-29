@@ -21,7 +21,6 @@ pub struct Plan {
     pub enabled: bool,
     /// The controllers that work without Heronite open.
     pub pads: Vec<PadRule>,
-    /// Configurations of other rules that do the same.
     pub others: Vec<String>,
     pub joycons: bool,
     pub can_configure: bool,
@@ -33,7 +32,6 @@ impl Plan {
     pub fn automatic(&self) -> bool {
         self.script.is_some()
     }
-    /// The rule of the controller with this "vendor:product".
     pub fn pad(&self, ids: &str) -> Option<&PadRule> {
         self.pads.iter().find(|p| p.ids == ids)
     }

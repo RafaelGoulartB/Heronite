@@ -1,7 +1,6 @@
 //! The MangoHud parameters Heronite knows, in the order MangoHud draws its HUD's rows (its legacy
 //! layout's order, so a file converted from it looks the same), each followed by what changes it.
 
-/// Where a parameter belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Frames,
@@ -23,14 +22,12 @@ impl Group {
     }
 }
 
-/// What a parameter does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// Makes a row of the HUD (its line's place is the row's place).
     Row,
     /// A switch that changes a row or the HUD (where its line is does not matter).
     Switch,
-    /// `key=value`.
     Value,
 }
 
@@ -228,14 +225,9 @@ pub fn colour(value: &str) -> Option<(u8, u8, u8)> {
     Some(((n >> 16) as u8, (n >> 8) as u8, n as u8))
 }
 
-/// `(r, g, b)` as MangoHud writes a colour.
 pub fn colour_text((r, g, b): (u8, u8, u8)) -> String {
     format!("{r:02X}{g:02X}{b:02X}")
 }
-
-/// The positions MangoHud knows, in reading order.
-pub const POSITIONS: [&str; 8] =
-    ["top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left", "bottom-center", "bottom-right"];
 
 /// Whether `keys` is a key combination MangoHud can read: XKB key names joined with `+`
 /// (`Shift_R+F12`). `#`, `,` and spaces would break the line.

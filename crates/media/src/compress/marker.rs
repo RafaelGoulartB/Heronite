@@ -3,7 +3,6 @@ pub const NAMESPACE: &str = "https://heronite.app/ns/screenshots/1.0/";
 /// `heronite:Compression` of a lossless conversion.
 pub const LOSSLESS_WEBP: &str = "lossless-webp";
 
-/// What the packet says about the conversion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Marker {
     /// `heronite:Compression` (always [`LOSSLESS_WEBP`] for now).
@@ -53,7 +52,6 @@ pub fn to_xmp(marker: &Marker, encoder: &str, png_text: &[(String, String)]) -> 
     )
 }
 
-/// Our marker in an XMP packet, if it has one.
 pub fn parse_xmp(xmp: &str) -> Option<Marker> {
     if !xmp.contains(NAMESPACE) {
         return None;

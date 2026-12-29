@@ -1,5 +1,3 @@
-//! Controller input for the overlay.
-
 // Unsupported systems use only the public input types.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 mod core;
@@ -22,7 +20,6 @@ pub use self::windows::{list_controllers, SdlFeed, Watcher};
 
 use std::path::PathBuf;
 
-/// A connected controller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Controller {
     pub name: String,
@@ -30,7 +27,6 @@ pub struct Controller {
     pub bluetooth: Option<String>,
 }
 
-/// How the system names a controller.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ControllerId {
     /// Its evdev node (`/dev/input/event7`), on Linux.

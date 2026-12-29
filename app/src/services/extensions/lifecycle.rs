@@ -85,7 +85,6 @@ impl ExtensionsService {
     }
 }
 
-/// Delivers what is queued, one flush at a time.
 pub(super) fn deliver_queued(manager: &ExtManager, deliver: &std::sync::Mutex<()>) {
     let _one_at_a_time = deliver.lock().unwrap_or_else(|e| e.into_inner());
     for (id, outcome) in manager.flush_events() {
@@ -95,12 +94,10 @@ pub(super) fn deliver_queued(manager: &ExtManager, deliver: &std::sync::Mutex<()
     }
 }
 
-/// Whether one of `manifests` is a store extension's (`[library]`).
 fn any_store(mut manifests: impl Iterator<Item = Manifest>) -> bool {
     manifests.any(|m| m.library.is_some())
 }
 
-/// `(store, name)` of the store extensions among `manifests` (`[library]`).
 pub(super) fn store_labels<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Vec<(String, String)> {
     manifests.filter_map(|m| m.library.as_ref().map(|l| (l.store.clone(), l.name.clone()))).collect()
 }

@@ -15,7 +15,6 @@ use crate::util::now_ms;
 
 /// Apps per `GetItems` request.
 pub const BATCH: usize = 50;
-/// Pause between two requests.
 pub const GAP: Duration = Duration::from_secs(1);
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const APP_TTL_MS: i64 = 30 * DAY_MS;
@@ -108,12 +107,10 @@ pub fn stale_ids(file: &SteamTagsFile, ids: &[String], now: i64) -> Vec<String> 
         .collect()
 }
 
-/// What [`refresh`] changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Refreshed {
     /// Apps written (with or without tags).
     pub apps: usize,
-    /// Tag name lists written.
     pub names: usize,
     /// Steam could not be reached: the rest waits for the next pass.
     pub unreachable: bool,

@@ -15,7 +15,6 @@ use crate::ui::dialog::{drawer, drawer_header, drawer_icon, DrawerProps};
 use crate::ui::fields::{field_label, input_box, new_input};
 use crate::ui::icon;
 
-/// The edit to apply to the selected games.
 pub struct BatchEditApply(pub BatchDetails);
 
 fn label_of(field: ListField) -> SharedString {

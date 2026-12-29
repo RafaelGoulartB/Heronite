@@ -48,7 +48,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("aqua", "AQUA", "Avowed"),
 ];
 
-/// A `ProductInstall` of the database.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Install {
     uid: String,
@@ -99,7 +98,6 @@ fn install(message: &[u8]) -> Install {
     out
 }
 
-/// The games Battle.net has installed in `place`.
 pub fn games(place: &Place) -> Vec<ClientGame> {
     let Ok(db) = std::fs::read(place.drive(PRODUCT_DB)) else { return Vec::new() };
     let mut seen = std::collections::HashSet::new();

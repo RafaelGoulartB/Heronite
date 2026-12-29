@@ -42,7 +42,6 @@ fn current(theme: &ConsoleTheme, id: &str) -> Option<Rgb> {
     })
 }
 
-/// Opens (or closes, when it is open) the picker of the colour row `id`.
 fn toggle_picker(d: &mut SettingsPage, id: &str, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(s) = d.console_mode.as_mut() else { return };
     if s.colour_open.as_deref() == Some(id) {
@@ -54,7 +53,6 @@ fn toggle_picker(d: &mut SettingsPage, id: &str, window: &mut Window, cx: &mut C
     open_picker(d, id, window, cx);
 }
 
-/// Opens the picker of the colour row `id`.
 pub(super) fn open_picker(d: &mut SettingsPage, id: &str, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(s) = d.console_mode.as_mut() else { return };
     let start = current(&s.theme.prefs.theme, id).unwrap_or((0x5b, 0x8d, 0xd6));
@@ -90,7 +88,6 @@ pub(super) fn open_picker_of(
     Some(picker)
 }
 
-/// The open picker under a row, when it belongs to the row `id`.
 fn picker_under(d: &SettingsPage, id: &str, window: &mut Window, cx: &mut Context<SettingsPage>) -> Option<Div> {
     let picker = open_picker_of(d, id, window, cx)?;
     let close = button_sm(SharedString::from(format!("cm-{id}-picker-done")), ButtonKind::Glass, tr!("Done")).on_click(cx.listener(
@@ -119,7 +116,6 @@ fn swatch(c: Option<Rgb>, size: f32) -> Div {
     }
 }
 
-/// The focus colours as dots, then the theme's own colour (opens the picker).
 pub(super) fn accent_dots(d: &SettingsPage, r: &Row, size: f32, cx: &mut Context<SettingsPage>) -> Div {
     let inner = size - 8.;
     let Value::Choice { options, index } = &r.value else { return div() };
@@ -173,7 +169,6 @@ fn dot_frame(id: impl Into<ElementId>, on: bool, size: f32) -> Stateful<Div> {
         .cursor_pointer()
 }
 
-/// The focus colour as a row of the Interface card, with its picker under it.
 pub(super) fn accent_row(d: &mut SettingsPage, r: &Row, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
     let reset = reset_button(d, "interface.accent", cx);
     let dots = accent_dots(d, r, 30., cx);
@@ -264,7 +259,6 @@ pub(super) fn card(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<S
     col
 }
 
-/// Where the colour of the row `id` shows.
 fn role_note(id: &str) -> Option<&'static str> {
     Some(match id {
         "colors.background" => tr!("Behind the art, and the whole screen with a plain background."),
@@ -277,7 +271,6 @@ fn role_note(id: &str) -> Option<&'static str> {
     })
 }
 
-/// One colour: its swatch (opens the picker), its hex, back to the built-in one.
 fn colour_row(d: &mut SettingsPage, r: &Row, theme: &ConsoleTheme, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
     let id = r.id.to_string();
     let c = current(theme, &id);

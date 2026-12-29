@@ -20,17 +20,17 @@ impl<'a> CacheStore<'a> {
         Self { data_paths, name, lifespan: lifespan_minutes }
     }
 
-    /// `installStore` (6 hours).
+    /// 6-hour lifespan.
     pub fn install_info(data_paths: &'a DataPaths) -> Self {
         Self::new(data_paths, "legendary_install_info", Some(60 * 6))
     }
 
-    /// `libraryStore` (never expires).
+    /// Never expires.
     pub fn library(data_paths: &'a DataPaths) -> Self {
         Self::new(data_paths, "legendary_library", None)
     }
 
-    /// `gamesOverrideStore` (7 days).
+    /// 7-day lifespan.
     pub fn games_override(data_paths: &'a DataPaths) -> Self {
         Self::new(data_paths, "legendary_games_override", Some(60 * 24 * 7))
     }

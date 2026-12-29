@@ -374,7 +374,6 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
 
 const INTERVAL_HELP: &str = n_!("Starts with the next game you launch. Ludusavi copies the save files as they are at that moment: a game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.");
 
-/// Console mode rows of Saves: Ludusavi, then restoring.
 pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     use crate::icons::Icon;

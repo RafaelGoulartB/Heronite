@@ -8,7 +8,6 @@ use super::CollectionView;
 use crate::dialogs::manage_fields::{ManageFieldsDialog, NamesChanged};
 use crate::services::downloads::Downloads;
 
-/// One of the View menu's "Only" switches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Only {
     Favourites,
@@ -28,7 +27,6 @@ impl Only {
     }
 }
 
-/// How a selected category reads in the menu and its chip.
 pub(super) fn category_label(name: &str) -> String {
     if name == UNCATEGORIZED {
         tr!("Uncategorized").to_string()
@@ -79,7 +77,6 @@ impl CollectionView {
         }
     }
 
-    /// Selects or clears one category of the filter (several add up).
     pub(super) fn toggle_category_filter(&mut self, name: &str, cx: &mut Context<Self>) {
         self.ui.toggle_category(name);
         self.save_ui();
@@ -178,7 +175,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The library fields manager, on `field` (companies by default).
     pub(super) fn open_manage_fields(&mut self, field: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
         if field.is_some() || !self.try_workflow(heronite_package::desktop_action::DesktopAction::Fields, window, cx) {
             self.native_fields(field, window, cx);

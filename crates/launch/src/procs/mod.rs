@@ -1,6 +1,3 @@
-//! Reading and signalling processes, behind a trait so Steam tracking can be tested without real
-//! processes.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 
@@ -25,118 +22,84 @@ pub enum Sig {
 }
 
 pub trait Procs: Send + Sync {
-    /// Platform client detection beyond Steam's pid files: registry/process on Windows, or the
-    /// gamescope session on Linux.
+    /// Platform client detection beyond PID files (registry/process on Windows, gamescope on Linux).
     fn steam_client_running(&self) -> bool {
         false
     }
-    /// Whether a Steam client installed as `kind` runs, when several kinds are installed (Linux).
     fn steam_kind_running(&self, kind: SteamKind) -> bool {
         let _ = kind;
         self.steam_client_running()
     }
-    /// The Steam app Steam says is running (Windows; one, though several may run). It can still name
-    /// one that crashed.
+    /// Steam's reported running app (Windows; single slot, may lag after a crash).
     fn steam_running_app(&self) -> Option<u32> {
         None
     }
     /// Alive and not a zombie.
     fn is_alive(&self, pid: u32) -> bool;
-    /// Short command name (`/proc/<pid>/comm`).
     fn comm(&self, pid: u32) -> Option<String>;
-    /// Direct children.
     fn children(&self, pid: u32) -> Vec<u32>;
-    /// Every live process with its parent, read at once (one pass over `/proc`, where
-    /// [`Procs::children`] makes one per process).
+    /// Full child->parent map in a single `/proc` pass.
     fn parents(&self) -> HashMap<u32, u32>;
     fn signal(&self, pid: u32, sig: Sig);
-    /// When the process started, in clock ticks since boot (see [`boot_ticks_now`]).
+    /// Process start time in clock ticks since boot (see [`boot_ticks_now`]).
     fn start_ticks(&self, pid: u32) -> Option<u64>;
-    /// Whether any process of group `pgid` is left.
     fn group_alive(&self, pgid: u32) -> bool;
-    /// The processes left of group `pgid`; on Windows, of the job of a game started here.
     fn group_pids(&self, pgid: u32) -> Vec<u32>;
-    /// The full path of the program `pid` runs: a Windows path under Wine too.
+    /// Full executable path (including Windows paths under Wine).
     fn program_path(&self, pid: u32) -> Option<String>;
-    /// The programs started with the variable `name` set to `mark` that may be a game's (Linux): not
-    /// the system's, nor what Wine and its containers run beside it.
     fn session_pids(&self, name: &str, mark: &str) -> Vec<u32> {
         let _ = (name, mark);
         Vec::new()
     }
-    /// Signals every process of group `pgid`.
     fn signal_group(&self, pgid: u32, sig: Sig);
-    /// The leader of the process group `pid` is in (on Windows, of the job of a game started here);
-    /// `None` when it is in none, or gone.
     fn pgid(&self, pid: u32) -> Option<u32> {
         let _ = pid;
         None
     }
-    /// Whether Heronite started `pid`, or a program it started did (Windows: it is in the job of one).
     fn started_here(&self, pid: u32) -> bool {
         let _ = pid;
         false
     }
-    /// The Steam app `pid` runs, when it is the `reaper` Steam starts a game under (Linux): the
-    /// game's processes descend from it.
+    /// Steam app ID when `pid` is Steam's `reaper` wrapper (Linux).
     fn steam_app(&self, pid: u32) -> Option<String> {
         let _ = pid;
         None
     }
-    /// The Steam app `pid` runs, when a Flatpak Steam started it (Linux): Flatpak's portal starts
-    /// such a game in a sandbox beside Steam's, so it does not descend from the `reaper`.
+    /// Steam app ID for a Flatpak-portal-launched game (runs outside Steam's `reaper` tree).
     fn flatpak_steam_app(&self, pid: u32) -> Option<String> {
         let _ = pid;
         None
     }
-    /// This boot's id (`/proc/sys/kernel/random/boot_id`): pids and start ticks mean nothing across
-    /// a reboot.
+    /// Current boot identifier; PIDs and start ticks are invalid across reboots.
     fn boot_id(&self) -> Option<String>;
-    /// Processes of a game started by another program: running a file under `folder`, or a Windows
-    /// program (not Wine's own) in `prefix` or from `folder`.
     fn game_pids(&self, prefix: Option<&str>, folder: Option<&str>) -> Vec<u32>;
-    /// Processes of the program `target` (a path), or running from it when it is a folder.
     fn chosen_pids(&self, target: &std::path::Path) -> Vec<u32>;
-    /// Processes running from the Microsoft Store package of family `family` (`<name>_<publisher
-    /// id>`), wherever its folder is.
     fn package_pids(&self, family: &str) -> Vec<u32> {
         let _ = family;
         Vec::new()
     }
-    /// The user namespace of a process (`user:[4026531837]`), which tells a sandboxed one (see
-    /// [`crate::sandbox::find_sandbox`]).
     fn user_ns(&self, pid: u32) -> Option<String>;
-    /// The Windows programs (not Wine's own) running in the Wine prefix
-    /// `prefix` or from `folder`.
     fn prefix_programs(&self, prefix: &str, folder: Option<&str>) -> Vec<WinProgram>;
-    /// The variable `name` of the environment `pid` was started with (Linux).
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         let _ = (pid, name);
         None
     }
-    /// The processes of a Flatpak Steam, which runs in a sandbox with process ids of its own (the
-    /// ones its logs name): each one's pid here, by its pid in the sandbox. Empty when no Flatpak
-    /// Steam runs (Linux).
+    /// Flatpak Steam sandbox PID -> host PID map (Linux).
     fn sandboxed_steam_pids(&self) -> HashMap<u32, u32> {
         HashMap::new()
     }
 }
 
-/// A Windows program running in a Wine prefix, or on Windows (see [`Procs::prefix_programs`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WinProgram {
     pub pid: u32,
-    /// Lowercase file name (`game.exe`).
+    /// Lowercase executable file name (`game.exe`).
     pub name: String,
-    /// The Windows path Wine gives it (`C:\games\Game.exe`), or its program's path on Windows
-    /// (empty when it cannot be read).
     pub path: String,
-    /// Its working folder (Linux) or its program (Windows) is in the folder asked for.
     pub from_folder: bool,
 }
 
-/// Whether the Windows path `win` of a program in `prefix` is inside the Linux folder `folder`:
-/// `C:` is the prefix's drive (`pfx/drive_c` with Proton), `Z:` the root, as Wine sets them up.
+/// Maps Wine `C:` (prefix `pfx/drive_c` or `drive_c`) and `Z:` (host root) paths to check containment in `folder`.
 pub fn windows_path_under(win: &str, prefix: &str, folder: &str) -> bool {
     let b = win.as_bytes();
     if b.len() < 3 || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
@@ -153,8 +116,7 @@ pub fn windows_path_under(win: &str, prefix: &str, folder: &str) -> bool {
     roots.iter().any(|root| format!("{}/{rest}", root.to_lowercase()).starts_with(&folder))
 }
 
-/// Wine's own programs, running in every prefix in use, and Proton's `steam.exe`, which starts the
-/// game and stays after it.
+// Wine background services and Proton's `steam.exe` wrapper (not game processes).
 #[cfg(target_os = "linux")]
 pub(crate) const WINE_SERVICES: &[&str] = &[
     "steam.exe",
@@ -173,17 +135,14 @@ pub(crate) const WINE_SERVICES: &[&str] = &[
     "xalia.exe",
 ];
 
-/// Whether the Wine prefix variable of a process (`WINEPREFIX`) is `prefix` (Proton keeps the Wine
-/// prefix in `<prefix>/pfx`).
+// Proton stores the actual Wine prefix at `<prefix>/pfx`.
 pub(crate) fn same_prefix(wineprefix: &str, prefix: &str) -> bool {
     let a = wineprefix.trim_end_matches('/');
     let b = prefix.trim_end_matches('/');
     !b.is_empty() && (a == b || a.strip_prefix(b).is_some_and(|rest| rest == "/pfx"))
 }
 
-/// Whether a program name (`/proc` comm, or the file name of a command's first words) is what a
-/// stop pattern names: the pattern, maybe followed by a version, an extension or a variant
-/// (`pcsx2-qt`, `Game.exe`, `PPSSPPSDL`).
+/// Matches a process name against a stop pattern at word/separator/case boundaries (`pcsx2-qt`, `PPSSPPSDL`).
 pub fn program_matches(name: &str, pattern: &str) -> bool {
     let (name, pattern) = (name.as_bytes(), pattern.as_bytes());
     if pattern.is_empty() || name.len() < pattern.len() || !name[..pattern.len()].eq_ignore_ascii_case(pattern) {
@@ -195,13 +154,11 @@ pub fn program_matches(name: &str, pattern: &str) -> bool {
     }
 }
 
-/// Milliseconds of a clock that survives a restart of the app (same boot only):
-/// `heronite_platform::process::monotonic_ms`.
 pub fn monotonic_ms() -> u64 {
     heronite_platform::process::monotonic_ms()
 }
 
-/// All descendants of `root` (children before parents), `root` excluded, but `left_open` and theirs.
+// Children before parents so leaves are signalled first.
 fn descendants(procs: &dyn Procs, root: u32, left_open: &dyn Fn(u32) -> bool) -> Vec<u32> {
     let mut order = Vec::new();
     let mut seen = HashSet::new();
@@ -219,12 +176,11 @@ fn descendants(procs: &dyn Procs, root: u32, left_open: &dyn Fn(u32) -> bool) ->
     order
 }
 
-/// Signals `root` and everything below it.
 pub fn signal_tree(procs: &dyn Procs, root: u32, sig: Sig) {
     signal_tree_but(procs, root, sig, &|_| false);
 }
 
-/// [`signal_tree`] without the processes `left_open` names, nor anything below them.
+/// Signals `root` and its descendants, skipping subtrees matched by `left_open`.
 pub fn signal_tree_but(procs: &dyn Procs, root: u32, sig: Sig, left_open: &dyn Fn(u32) -> bool) {
     let me = std::process::id();
     let mut all = descendants(procs, root, left_open);
@@ -236,7 +192,6 @@ pub fn signal_tree_but(procs: &dyn Procs, root: u32, sig: Sig, left_open: &dyn F
     }
 }
 
-/// Scriptable process table for tests.
 #[derive(Debug, Default)]
 pub struct FakeProcs {
     inner: Mutex<FakeState>,
@@ -284,46 +239,36 @@ impl FakeProcs {
     pub fn signals(&self) -> Vec<(u32, Sig)> {
         self.inner.lock().unwrap().signals.clone()
     }
-    /// The processes [`Procs::game_pids`] finds (while alive), whatever it is asked for.
     pub fn set_game_pids(&self, pids: &[u32]) {
         self.inner.lock().unwrap().game = pids.iter().map(|pid| (*pid, None)).collect();
     }
-    /// One more process [`Procs::game_pids`] finds, only when asked for `folder` or one around it.
     pub fn add_game_pid_in(&self, folder: &str, pid: u32) {
         self.inner.lock().unwrap().game.push((pid, Some(folder.to_string())));
     }
-    /// What [`Procs::steam_running_app`] answers.
     pub fn set_steam_running_app(&self, app: Option<u32>) {
         self.inner.lock().unwrap().running_app = app;
     }
-    /// How many times every process was looked through ([`Procs::parents`], [`Procs::game_pids`]).
     pub fn scans(&self) -> usize {
         self.inner.lock().unwrap().scans
     }
-    /// What [`Procs::program_path`] answers for `pid`.
     pub fn set_program_path(&self, pid: u32, path: &str) {
         self.inner.lock().unwrap().paths.insert(pid, path.to_string());
     }
-    /// Puts `pid` in the process group `pgid`.
     pub fn set_group(&self, pid: u32, pgid: u32) {
         self.inner.lock().unwrap().groups.insert(pid, pgid);
     }
     pub fn set_start_ticks(&self, pid: u32, ticks: u64) {
         self.inner.lock().unwrap().ticks.insert(pid, ticks);
     }
-    /// Makes `pid` the `reaper` Steam runs the game `app_id` under.
     pub fn set_steam_app(&self, pid: u32, app_id: &str) {
         self.inner.lock().unwrap().steam_apps.insert(pid, app_id.to_string());
     }
     pub fn group_signals(&self) -> Vec<(u32, Sig)> {
         self.inner.lock().unwrap().group_signals.clone()
     }
-    /// Puts `pid` in another user namespace (a sandbox).
     pub fn set_user_ns(&self, pid: u32, ns: &str) {
         self.inner.lock().unwrap().user_ns.insert(pid, ns.to_string());
     }
-    /// The programs [`Procs::prefix_programs`] finds, whatever the prefix (while alive), each
-    /// running from the folder asked for.
     pub fn set_prefix_programs(&self, programs: &[(u32, &str)]) {
         let programs = programs
             .iter()
@@ -331,24 +276,18 @@ impl FakeProcs {
             .collect();
         self.set_win_programs(programs);
     }
-    /// What [`Procs::flatpak_steam_app`] answers for `pid`.
     pub fn set_flatpak_steam_app(&self, pid: u32, app: &str) {
         self.inner.lock().unwrap().flatpak_apps.insert(pid, app.to_string());
     }
-    /// What [`Procs::env_var`] answers for `pid`.
     pub fn set_env_var(&self, pid: u32, name: &str, value: &str) {
         self.inner.lock().unwrap().env.insert((pid, name.to_string()), value.to_string());
     }
-    /// The kinds of Steam client that run ([`Procs::steam_kind_running`]).
     pub fn set_running_steams(&self, kinds: &[SteamKind]) {
         self.inner.lock().unwrap().steams = kinds.to_vec();
     }
-    /// Puts `pid` in a Flatpak Steam's sandbox, where it is `sandbox_pid` (see
-    /// [`Procs::sandboxed_steam_pids`]).
     pub fn set_sandboxed_steam_pid(&self, sandbox_pid: u32, pid: u32) {
         self.inner.lock().unwrap().steam_sandbox.insert(sandbox_pid, pid);
     }
-    /// [`set_prefix_programs`](Self::set_prefix_programs) with every detail.
     pub fn set_win_programs(&self, programs: Vec<WinProgram>) {
         self.inner.lock().unwrap().programs = programs;
     }

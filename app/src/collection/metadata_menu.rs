@@ -20,7 +20,6 @@ use crate::ui::icon;
 pub(super) struct MetaMenu {
     keys: Vec<SharedString>,
     counts: Option<GameCounts>,
-    /// Who draws each cover family, read with the counts.
     families: Option<CoverFamilies>,
     task: Option<Task<()>>,
     /// The data changed since `counts` were read.
@@ -42,7 +41,6 @@ impl MetaMenu {
     }
 }
 
-/// The rows of the menu, in order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
     FillMissing,
@@ -136,7 +134,6 @@ impl CollectionView {
         }
     }
 
-    /// The dock's Metadata button: opens or closes its menu.
     pub(super) fn toggle_dock_metadata(&mut self, cx: &mut Context<Self>) {
         if self.sel.pop == Some(DockPop::Metadata) {
             self.sel.pop = None;
@@ -147,7 +144,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// "Fill what is missing" on the selection.
     pub(super) fn fill_selection(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.fill_hint().1 || !cx.has_global::<HubGlobal>() {
             return false;
@@ -191,7 +187,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// "Download <family> covers" on the selection's games that lack one.
     fn download_selection_covers(&mut self, family: CoverFamily, cx: &mut Context<Self>) {
         if !cx.has_global::<HubGlobal>() {
             return;
@@ -246,7 +241,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// The dock's popover: the selection in a few words, then the rows.
     pub(super) fn dock_metadata_menu(&self, n: usize, cx: &mut Context<Self>) -> Div {
         div()
             .flex()

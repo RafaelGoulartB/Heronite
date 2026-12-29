@@ -28,7 +28,6 @@ pub fn data_dir() -> Option<PathBuf> {
     None
 }
 
-/// The database of one game (by its Galaxy client id) and account.
 pub fn database(data_dir: &Path, client_id: &str, user_id: &str) -> PathBuf {
     data_dir.join("gameplay").join(client_id).join(user_id).join("gameplay.db")
 }

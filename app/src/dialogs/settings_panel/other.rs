@@ -81,7 +81,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Wine's FSR and, on, its sharpness.
     pub(super) fn fsr_rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let fsr = self.toggle_row(
             "fsr",

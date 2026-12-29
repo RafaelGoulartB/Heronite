@@ -24,11 +24,9 @@ pub(crate) fn addon_setup_url(version: &str) -> String {
     format!("https://reshade.me/downloads/ReShade_Setup_{version}_Addon.exe")
 }
 
-/// Which ReShade build a DLL is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Build {
     Standard,
-    /// Full add-on support.
     Addon,
 }
 
@@ -137,12 +135,10 @@ impl Cache {
         std::fs::read_to_string(self.root.join("catalog").join(name)).ok()
     }
 
-    /// The standard DLL of `version` for `arch`, downloaded and checked once.
     pub fn dll(&self, net: &dyn Net, version: &str, arch: Arch, cancel: Cancel) -> Result<PathBuf, String> {
         self.build_dll(net, version, Build::Standard, arch, cancel)
     }
 
-    /// The DLL of `version` and `build` for `arch`, downloaded and checked once.
     pub fn build_dll(&self, net: &dyn Net, version: &str, build: Build, arch: Arch, cancel: Cancel) -> Result<PathBuf, String> {
         let dir = self.root.join(build.folder(version));
         let dest = dir.join(arch.dll());
@@ -195,7 +191,8 @@ impl Cache {
 
     /// The cached DLL of `version`, without downloading (recovery before a launch must not wait on
     /// the network).
-    pub fn cached_dll(&self, version: &str, arch: Arch) -> Option<PathBuf> {
+    #[cfg(test)]
+    pub(crate) fn cached_dll(&self, version: &str, arch: Arch) -> Option<PathBuf> {
         self.cached_build_dll(version, Build::Standard, arch)
     }
 

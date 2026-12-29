@@ -13,7 +13,6 @@ fn with_configs(home: &Path, paths: &DataPaths, operation: impl FnOnce(&ConfigPa
 }
 
 impl Achievements {
-    /// Each emulator's state at the last write or check.
     pub fn emulator_status(&self) -> &[Status] {
         &self.emulators
     }

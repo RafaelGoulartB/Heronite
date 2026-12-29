@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -10,6 +9,7 @@ use heronite_i18n::tr;
 use heronite_media::{list_screenshots, GameQuery, Screenshot, ThumbnailCache};
 use heronite_metadata::{ArtKind, MetadataService};
 
+use super::art_images::loading_line;
 use super::metadata_wizard::hub;
 use super::web_image::ArtEvent;
 use super::DialogCtx;
@@ -17,7 +17,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::icon;
 
 const PAGE_SIZE: usize = 24;
 const ART_EXT: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "avif"];
@@ -154,22 +153,7 @@ impl Render for ScreenshotArtDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut grid = div().id("sa-grid").flex().flex_wrap().gap(px(9.6)).min_h(px(288.)).max_h(px(380.)).overflow_y_scroll().p(px(3.));
         if self.loading {
-            grid = grid.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(9.6))
-                    .text_size(px(14.))
-                    .text_color(theme::text_muted())
-                    .child(icon(Icon::FaSpinner, px(16.), theme::text_muted()).with_animation(
-                        "sa-spin",
-                        Animation::new(Duration::from_secs(1)).repeat().with_max_fps(30.),
-                        |s, t| s.with_transformation(Transformation::rotate(percentage(t))),
-                    ))
-                    .child(tr!("Loading…")),
-            );
+            grid = grid.child(loading_line("sa-spin", tr!("Loading…"), theme::text_muted(), px(14.)));
         } else if self.items.is_empty() {
             grid =
                 grid.child(div().w_full().flex().items_center().justify_center().text_size(px(14.)).text_color(theme::text_muted()).child(

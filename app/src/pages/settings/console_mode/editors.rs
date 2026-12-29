@@ -13,7 +13,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, card_box, icon_button, toggle, ButtonKind};
 use crate::ui::fields::{meta_text, select_menu_field, SelectOption};
 
-/// A small round icon button.
 fn tool(id: SharedString, ic: Icon, enabled: bool) -> Stateful<Div> {
     icon_button(id, ic, 16., enabled)
 }

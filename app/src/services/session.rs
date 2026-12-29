@@ -29,9 +29,10 @@ pub fn busy() -> bool {
 
 #[derive(Clone, Debug)]
 pub enum SessionEvent {
-    /// Result of the post-game work (backup saved / failed).
-    Toast { text: String, error: bool },
-    /// The capture service reported something (a saved screenshot...).
+    Toast {
+        text: String,
+        error: bool,
+    },
     Capture(CaptureEvent),
     /// Something outside the Collection changed a game (the in-game overlay's status row): read the library again.
     LibraryChanged,
@@ -48,7 +49,6 @@ pub struct Session {
     capture_games: HashMap<String, (String, SystemTime)>,
     /// Games launched and not exited yet (`app_name`).
     running: HashSet<String>,
-    /// Save backups of each running game that has them (`app_name`).
     periodic: HashMap<String, PeriodicBackups>,
 }
 
@@ -84,7 +84,6 @@ pub fn is_running(cx: &App, app_name: &str) -> bool {
     get(cx).is_some_and(|s| s.read(cx).running.contains(app_name))
 }
 
-/// Whether any game this app launched is running.
 pub fn any_running(cx: &App) -> bool {
     get(cx).is_some_and(|s| !s.read(cx).running.is_empty())
 }
@@ -263,7 +262,6 @@ impl Session {
         svc
     }
 
-    /// Starts the capture session of a launched game.
     fn begin_capture(&mut self, app_name: &str, cx: &mut Context<Self>) {
         let Some(info) = self.runtime.session_info(app_name) else { return };
         let started_at = SystemTime::now();

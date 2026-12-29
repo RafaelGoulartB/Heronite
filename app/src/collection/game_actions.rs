@@ -13,25 +13,19 @@ use heronite_i18n::tr;
 pub(crate) enum GameAction {
     /// Play, Stop or Install: the focus panel's main button.
     Primary,
-    /// Gives the focus to the running game's window ("Back to game").
     BackToGame,
     /// Play an Epic game with one of its ways to start (`None`: the default).
     PlayWith(Option<heronite_epic::launch_options::LaunchOption>),
-    /// Runs one of the actions the user added to the game (by id).
     User(String),
     /// Starts the game its own way while the Play button starts one of its actions.
     PlayOwn,
     /// Opens the store client that starts the game (Battle.net, the EA app...).
     OpenClient,
-    /// The game settings on Start, where the actions are edited.
     EditActions,
-    /// One of the other ways to install (the Install flyout).
     InstallWay(WayKind),
-    /// Sets this status (`CompletionStatus::id`).
     Status(String),
     /// Gives this rating (`1..=100`; `None` clears it).
     Rate(Option<u8>),
-    /// Puts the game in this custom category, or takes it out.
     Category {
         name: String,
         on: bool,
@@ -41,13 +35,11 @@ pub(crate) enum GameAction {
     Settings,
     LocalAchievements,
     Mods,
-    /// The game settings on the ReShade section.
     Reshade,
     EditGame,
     /// An emulated game played as a PC game from now on (a native port).
     PlayAsPc,
     Metadata,
-    /// The game's picture of each cover family and its background.
     Covers,
     Hide,
     RemoveRecent,
@@ -67,7 +59,6 @@ pub(crate) enum GameAction {
     /// Steam's install of a game owned on Steam from another entry.
     SteamInstall,
     LocalUninstall,
-    /// The next version of a recomp.
     RecompUpdate,
     RemoveFromCollection,
     /// Desktop / application menu shortcuts (`add` = create them).
@@ -135,7 +126,6 @@ impl CollectionView {
         own.or_else(|| actions.iter().find(|a| **a == GameAction::SteamUninstall)).cloned()
     }
 
-    /// Every action of `game`, hidden parts included.
     fn every_game_action(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
         use GameAction as A;
         let item = GameActionItem::new;
@@ -439,7 +429,13 @@ impl CollectionView {
         }
     }
 
-    /// Runs `action` on the game under `key` (closing the context menu).
+    pub(super) fn open_settings_of(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(ctx), Some(g)) = (self.dialog_ctx(), self.lib.as_ref().and_then(|l| l.get(key)).cloned()) else { return };
+        let tab = crate::dialogs::game_settings::Tab::settings_start(&g);
+        let view = cx.new(|cx| crate::dialogs::game_settings::GameSettingsDialog::new(ctx, g, tab, window, cx));
+        self.open_dialog(view, cx);
+    }
+
     pub(super) fn run_game_action(&mut self, key: &str, action: &GameAction, window: &mut Window, cx: &mut Context<Self>) {
         use GameAction as A;
         self.context_menu = None;
@@ -463,12 +459,7 @@ impl CollectionView {
             A::Hide => self.toggle_hidden_of(key, cx),
             A::RemoveRecent => self.edit_game_lists(key, cx, |paths, g| heronite_data::config_games::remove_recent(paths, &g.app_name)),
             A::OpenFolder => self.open_install_folder(key, cx),
-            A::Settings => {
-                let (Some(ctx), Some(g)) = (self.dialog_ctx(), self.lib.as_ref().and_then(|l| l.get(key)).cloned()) else { return };
-                let tab = crate::dialogs::game_settings::Tab::settings_start(&g);
-                let view = cx.new(|cx| crate::dialogs::game_settings::GameSettingsDialog::new(ctx, g, tab, window, cx));
-                self.open_dialog(view, cx);
-            }
+            A::Settings => self.open_settings_of(key, window, cx),
             A::LocalAchievements => self.open_achievement_files(key, window, cx),
             A::Mods => self.open_mods(key, window, cx),
             A::Reshade => self.open_reshade(key, window, cx),
@@ -499,7 +490,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Opens the window of the store client that owns the game under `key`.
     pub(super) fn open_client_of(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(client) = self.lib.as_ref().and_then(|l| l.get(key)).and_then(|g| g.client()) else { return };
         let svc = crate::services::clients(cx);

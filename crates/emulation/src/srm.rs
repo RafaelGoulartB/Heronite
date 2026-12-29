@@ -17,7 +17,6 @@ use crate::setup::platform_of;
 use crate::store::{insert_user_emulator, list_rom_scanners, list_user_emulators, replace_user_emulator, upsert_rom_scanner};
 use crate::types::{RomScanner, UpsertRomScannerArgs};
 
-/// One importable Glob parser read from Steam ROM Manager's `userConfigurations.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrmParserItem {
     pub title: String,
@@ -36,7 +35,6 @@ pub struct SrmParserItem {
     pub selected: bool,
 }
 
-/// Summary of reading a Steam ROM Manager `userConfigurations.json` file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SrmScanResult {
     pub config_path: String,
@@ -46,7 +44,6 @@ pub struct SrmScanResult {
     pub errors: Vec<String>,
 }
 
-/// Outcome of importing selected SRM parsers.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SrmImportResult {
     pub emulators_added: usize,
@@ -55,7 +52,6 @@ pub struct SrmImportResult {
     pub errors: Vec<String>,
 }
 
-/// Standard locations of Steam ROM Manager's `userConfigurations.json`.
 pub fn default_config_paths(env: &dyn DetectEnv) -> Vec<String> {
     let home = env.home();
     if cfg!(windows) {
@@ -78,7 +74,6 @@ pub fn find_config_file(env: &dyn DetectEnv) -> Option<String> {
     default_config_paths(env).into_iter().find(|p| env.exists(p))
 }
 
-/// Expands a leading `~` to the user's home directory.
 pub fn expand_config_path(raw: &str, env: &dyn DetectEnv) -> String {
     let trimmed = raw.trim();
     if trimmed == "~" {
@@ -224,7 +219,6 @@ fn guess_platform(definition_id: &str, category: Option<&str>, rom_dir: &str, ti
     (Some("other".into()), category.map(str::to_string).or_else(|| Some("Other".into())))
 }
 
-/// Reads and parses a Steam ROM Manager `userConfigurations.json` file.
 pub fn load_config(config_path: &str, existing_scanners: &[RomScanner]) -> Result<SrmScanResult> {
     let expanded = expand_config_path(config_path, &SystemEnv);
     let text = std::fs::read_to_string(&expanded).with_context(|| format!("reading {expanded}"))?;
@@ -344,8 +338,26 @@ fn matching_emulator<'a>(existing: &'a [UserEmulator], item: &SrmParserItem) -> 
         .find(|e| e.executable == item.executable || (!e.executable.is_empty() && canonical(&e.executable) == key))
 }
 
-/// Imports the selected Steam ROM Manager parsers as Heronite emulators and ROM
-/// scanners.
+fn new_profile(item: &SrmParserItem) -> UserEmulatorProfile {
+    let catalog_prof = emulator_definition(&item.definition_id)
+        .and_then(|d| d.profiles.iter().find(|p| Some(p.platform_id.as_str()) == item.platform_id.as_deref()));
+    UserEmulatorProfile {
+        id: crate::store::new_id(),
+        definition_profile_id: catalog_prof.map(|p| p.id.clone()),
+        name: item.platform_name.clone().unwrap_or_else(|| item.title.clone()),
+        platform_id: item.platform_id.clone(),
+        platform_name: item.platform_name.clone(),
+        arguments: item.arguments.clone(),
+        extensions: catalog_prof.map(|p| p.extensions.clone()).unwrap_or_default(),
+        core_path: None,
+        folder_indicator: catalog_prof.and_then(|p| p.folder_indicator.clone()),
+        rom_glob: Some(item.rom_glob.clone()),
+        playlist_extensions: catalog_prof.and_then(|p| p.playlist_extensions.clone()),
+        working_dir: catalog_prof.and_then(|p| p.working_dir.clone()),
+        extra: Default::default(),
+    }
+}
+
 pub fn import_srm_parsers(paths: &DataPaths, items: &[SrmParserItem], scan_now: bool) -> Result<SrmImportResult> {
     let mut result = SrmImportResult::default();
     let mut created_scanner_ids = Vec::new();
@@ -359,23 +371,7 @@ pub fn import_srm_parsers(paths: &DataPaths, items: &[SrmParserItem], scan_now: 
                 let pid = if let Some(p) = found {
                     p.id.clone()
                 } else {
-                    let catalog_prof = emulator_definition(&item.definition_id)
-                        .and_then(|d| d.profiles.iter().find(|p| Some(p.platform_id.as_str()) == item.platform_id.as_deref()));
-                    let new_prof = UserEmulatorProfile {
-                        id: crate::store::new_id(),
-                        definition_profile_id: catalog_prof.map(|p| p.id.clone()),
-                        name: item.platform_name.clone().unwrap_or_else(|| item.title.clone()),
-                        platform_id: item.platform_id.clone(),
-                        platform_name: item.platform_name.clone(),
-                        arguments: item.arguments.clone(),
-                        extensions: catalog_prof.map(|p| p.extensions.clone()).unwrap_or_default(),
-                        core_path: None,
-                        folder_indicator: catalog_prof.and_then(|p| p.folder_indicator.clone()),
-                        rom_glob: Some(item.rom_glob.clone()),
-                        playlist_extensions: catalog_prof.and_then(|p| p.playlist_extensions.clone()),
-                        working_dir: catalog_prof.and_then(|p| p.working_dir.clone()),
-                        extra: Default::default(),
-                    };
+                    let new_prof = new_profile(item);
                     let id = new_prof.id.clone();
                     emu.profiles.push(new_prof);
                     replace_user_emulator(paths, emu.clone())?;
@@ -384,23 +380,7 @@ pub fn import_srm_parsers(paths: &DataPaths, items: &[SrmParserItem], scan_now: 
                 (emu.id, pid)
             }
             None => {
-                let catalog_prof = emulator_definition(&item.definition_id)
-                    .and_then(|d| d.profiles.iter().find(|p| Some(p.platform_id.as_str()) == item.platform_id.as_deref()));
-                let profile = UserEmulatorProfile {
-                    id: crate::store::new_id(),
-                    definition_profile_id: catalog_prof.map(|p| p.id.clone()),
-                    name: item.platform_name.clone().unwrap_or_else(|| item.title.clone()),
-                    platform_id: item.platform_id.clone(),
-                    platform_name: item.platform_name.clone(),
-                    arguments: item.arguments.clone(),
-                    extensions: catalog_prof.map(|p| p.extensions.clone()).unwrap_or_default(),
-                    core_path: None,
-                    folder_indicator: catalog_prof.and_then(|p| p.folder_indicator.clone()),
-                    rom_glob: Some(item.rom_glob.clone()),
-                    playlist_extensions: catalog_prof.and_then(|p| p.playlist_extensions.clone()),
-                    working_dir: catalog_prof.and_then(|p| p.working_dir.clone()),
-                    extra: Default::default(),
-                };
+                let profile = new_profile(item);
                 let pid = profile.id.clone();
                 let inserted = insert_user_emulator(
                     paths,

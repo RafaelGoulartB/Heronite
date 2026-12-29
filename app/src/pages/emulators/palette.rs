@@ -1,5 +1,3 @@
-//! Command palette commands of the Emulators page (see `pages/commands.rs`).
-
 use gpui_kit::*;
 use heronite_i18n::tr;
 

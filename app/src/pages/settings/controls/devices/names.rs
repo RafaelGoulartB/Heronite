@@ -1,9 +1,7 @@
-//! What the editor writes for each button, key and emulated controller.
 use super::super::styled_name;
 use super::*;
 use heronite_data::console_theme::Glyphs;
 
-/// The family whose names a game shows for `output`.
 pub(super) fn family(output: &str) -> Glyphs {
     match output {
         "ds5" | "ds5-edge" => Glyphs::PlayStation,
@@ -12,7 +10,6 @@ pub(super) fn family(output: &str) -> Glyphs {
     }
 }
 
-/// A key, as short as a key cap writes it.
 pub(super) fn key(code: &str) -> &str {
     match code {
         "Space" => tr!("Space"),
@@ -37,7 +34,6 @@ pub(super) fn mouse(code: &str) -> &'static str {
     }
 }
 
-/// What a game gets from `dst`, on the controller `output` emulates.
 pub(super) fn sent(dst: &str, output: &str) -> String {
     if let Some(k) = dst.strip_prefix("Key") {
         key(k).to_owned()

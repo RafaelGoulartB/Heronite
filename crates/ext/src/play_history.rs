@@ -1,11 +1,3 @@
-//! `games.addSessions`: the play history an extension brings for games (a
-//! library the user moves from another program, a tracker site): past play
-//! sessions, the time played when the sessions are not known, the last play
-//! and the day a game joined the library, checked before anything is
-//! written. Anything malformed refuses the whole call, naming the game
-//! (`game "<key>": session <n>: <why>`). Keys an entry has that are not
-//! described here are ignored, as `store.sync` ignores them.
-
 use std::collections::HashSet;
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
@@ -14,31 +6,21 @@ use serde_json::{json, Map, Value};
 use crate::library_host::{HistoryCount, ImportedSession, PlayHistory};
 use crate::manifest::shown;
 
-/// The most games one call may name.
 pub const MAX_GAMES: usize = 200;
-/// The most sessions one game may be given in a call: what Heronite keeps of
-/// a game's sessions in all.
 pub const MAX_SESSIONS_PER_GAME: usize = heronite_data::models::MAX_SESSIONS_PER_GAME;
-/// The most sessions one call may hold.
 pub const MAX_SESSIONS: usize = 100_000;
-/// The longest session: 7 days.
 pub const MAX_SESSION_SECS: u64 = 7 * 24 * 60 * 60;
-/// About 19 years of play: more is a mistake.
 pub const MAX_PLAYTIME_MINS: u64 = 10_000_000;
 const MAX_LABEL: usize = 120;
-/// A day of leeway for a clock that runs ahead, as `store.sync`'s `lastPlayed` has.
 const MAX_FUTURE_SECS: i64 = 24 * 60 * 60;
-/// What the user sees in the extension's undo history when the call names nothing.
 pub const DEFAULT_LABEL: &str = "Imported play history";
 
-/// What a call asks: the games with their history, and the undo entry's name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub games: Vec<PlayHistory>,
     pub label: String,
 }
 
-/// Reads `{ games: [{ key, sessions?, playtimeMins?, lastPlayed?, added? }], label? }`.
 pub fn request_of(args: &Value) -> Result<Request, String> {
     let shape = "games.addSessions takes { games: [{ key, sessions?, playtimeMins?, lastPlayed?, added? }, ...], label? }";
     let args = args.as_object().ok_or(shape)?;
@@ -68,7 +50,6 @@ pub fn request_of(args: &Value) -> Result<Request, String> {
     Ok(Request { games, label })
 }
 
-/// One game's `{ key, sessions?, playtimeMins?, lastPlayed?, added? }`.
 fn game_of(game: &Map<String, Value>) -> Result<PlayHistory, String> {
     let key = match game.get("key") {
         Some(Value::String(k)) if !k.trim().is_empty() => k.clone(),
@@ -115,7 +96,6 @@ fn game_of(game: &Map<String, Value>) -> Result<PlayHistory, String> {
     Ok(PlayHistory { key, sessions, playtime_mins, last_played, added })
 }
 
-/// A session's start and length in seconds.
 fn session_of(entry: &Value, now: DateTime<Utc>) -> Result<(DateTime<Utc>, u64), String> {
     let entry = entry.as_object().ok_or("it is not an object { startedAt, durationSecs }")?;
     let start = match entry.get("startedAt") {
@@ -137,7 +117,6 @@ fn session_of(entry: &Value, now: DateTime<Utc>) -> Result<(DateTime<Utc>, u64),
     Ok((start, secs))
 }
 
-/// The time `key` of `game` in UTC, as the journal writes times; refused in the future.
 fn past_time(game: &Map<String, Value>, key: &str, now: DateTime<Utc>) -> Result<Option<String>, String> {
     let at = match game.get(key) {
         None | Some(Value::Null) => return Ok(None),
@@ -156,12 +135,10 @@ fn time_of(key: &str, text: &str) -> Result<DateTime<Utc>, String> {
         .map_err(|_| format!("{key} \"{}\" is not a date and time such as 2023-11-04T19:02:00Z", shown(text)))
 }
 
-/// `2023-11-04T19:02:00.000Z`: how the journal and `store/timestamp.json` write times.
 fn utc(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-/// The call's answer: `{ games: [{ key, added, skipped, playtimeMins }] }`.
 pub fn answer(counts: &[HistoryCount]) -> Value {
     json!({ "games": counts })
 }

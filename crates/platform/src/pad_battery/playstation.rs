@@ -4,7 +4,7 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use super::{Driver, Reading};
+use super::{first_reading, Driver, Reading};
 use crate::hid::{Collection, Device};
 
 const VENDOR: u16 = 0x054C;
@@ -35,8 +35,7 @@ fn read(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Opt
     // The gamepad collection of each controller of this model (two
     // DualSenses: the first that tells).
     let gamepads = collections.iter().filter(|c| c.vendor == vendor && c.product == product && c.usage_page == 0x01 && c.usage == 0x05);
-    let (mut failed, mut listened) = (None, false);
-    for collection in gamepads {
+    first_reading(gamepads, |collection| {
         // Reports over Bluetooth are longer than the 64 bytes of USB.
         let link = if collection.input_len > 64 {
             Link::Bluetooth
@@ -46,19 +45,8 @@ fn read(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Opt
             Link::Cable
         };
         let parse = if ds4 { parse_ds4 } else { parse_dualsense };
-        match listen(collection, link, parse, deadline) {
-            Ok(Some(reading)) => return Ok(Some(reading)),
-            Ok(None) => listened = true,
-            Err(e) => {
-                failed.get_or_insert(e);
-            }
-        }
-    }
-    // An error only when no controller could be listened to.
-    match failed {
-        Some(e) if !listened => Err(e),
-        _ => Ok(None),
-    }
+        listen(collection, link, parse, deadline)
+    })
 }
 
 fn listen(collection: &Collection, link: Link, parse: fn(&[u8], Link) -> Option<Reply>, deadline: Instant) -> io::Result<Option<Reading>> {

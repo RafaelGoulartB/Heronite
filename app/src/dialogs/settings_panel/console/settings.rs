@@ -12,7 +12,6 @@ use crate::console::list::Row;
 use crate::icons::Icon;
 
 impl SettingsPanel {
-    /// The console rows of `setting`, one this game has ([`Self::has`]).
     pub(super) fn c_setting(&self, setting: Setting, cx: &App) -> Vec<Item> {
         use Setting as S;
         let steam = self.is_steam();

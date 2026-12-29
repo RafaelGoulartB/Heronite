@@ -49,45 +49,6 @@ fn scrub(text: &str, key: &str) -> String {
     }
 }
 
-/// The user's public profile, as Settings shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Profile {
-    pub username: String,
-    /// `TotalPoints`: the points won in hardcore mode.
-    pub hardcore_points: u32,
-    /// `TotalSoftcorePoints`.
-    pub softcore_points: u32,
-    /// `TotalTruePoints`: the site's weighted score (RetroPoints).
-    pub true_points: u32,
-    pub avatar_url: String,
-}
-
-/// `API_GetUserProfile`'s answer.
-pub fn parse_profile(doc: &Value) -> Option<Profile> {
-    let username = doc.get("User")?.as_str().filter(|u| !u.is_empty())?.to_owned();
-    let number = |key: &str| doc.get(key).and_then(Value::as_u64).unwrap_or(0).min(u32::MAX as u64) as u32;
-    let avatar = doc.get("UserPic").and_then(Value::as_str).unwrap_or_default();
-    Some(Profile {
-        avatar_url: if avatar.is_empty() { String::new() } else { format!("{MEDIA}{avatar}") },
-        hardcore_points: number("TotalPoints"),
-        softcore_points: number("TotalSoftcorePoints"),
-        true_points: number("TotalTruePoints"),
-        username,
-    })
-}
-
-/// Checks a username and Web API key (Settings): the profile, or why not.
-pub fn validate_account(http: &Http, username: &str, api_key: &str) -> Result<Profile> {
-    validate_account_at(http, BASE, username, api_key)
-}
-
-fn validate_account_at(http: &Http, base: &str, username: &str, api_key: &str) -> Result<Profile> {
-    let account = RetroAccount { username: username.trim().to_owned(), api_key: api_key.trim().to_owned(), ..Default::default() };
-    let doc = get(http, base, &account, "API_GetUserProfile.php", &[("u", account.username.as_str())], false)?;
-    parse_profile(&doc).ok_or_else(|| anyhow!("RetroAchievements does not know the user {}", account.username))
-}
-
-/// One game of a console's list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listed {
     pub id: u32,
@@ -152,13 +113,11 @@ fn fetch_list(ctx: &Ctx, base: &str, console: u32) -> Result<Vec<Listed>> {
     super::connect::system_games(ctx.http, base, console)
 }
 
-/// A game picked from the lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameHit {
     pub id: u32,
     pub title: String,
     pub console_id: u32,
-    /// RA's name for the console.
     pub console: String,
 }
 
@@ -227,7 +186,6 @@ pub(super) fn kind_of(name: &str) -> Option<Kind> {
     }
 }
 
-/// The set out of the answer.
 pub fn parse_set(doc: &Value, game_id: u32, now: DateTime<Utc>) -> Option<AchievementSet> {
     let players = ["NumDistinctPlayers", "NumDistinctPlayersCasual"].iter().find_map(|k| doc.get(*k).and_then(Value::as_f64)).unwrap_or(0.);
     let mut items: Vec<(i64, u64, Achievement)> = match doc.get("Achievements")? {
@@ -316,20 +274,6 @@ mod tests {
         let c = &set.achievements[2];
         assert_eq!((c.unlocked, c.hardcore, c.kind, c.description.as_str(), c.rarity), (true, false, None, "", Some(0.)));
         assert!(c.unlocked_at.is_some());
-    }
-
-    #[test]
-    fn the_account_check_reads_the_profile_and_reports_rejections() {
-        use super::super::test_support::serve;
-        let ok = json!({"User":"Me","UserPic":"/UserPic/Me.png","TotalPoints":10,"TotalSoftcorePoints":0,"TotalTruePoints":30});
-        let server = serve(vec![("u=Me", 200, ok.to_string()), ("u=Ghost", 200, "{}".into()), ("u=Bad", 401, "{}".into())]);
-        let http = Http::default();
-        let p = validate_account_at(&http, &server.base, " Me ", " KEY ").unwrap();
-        assert_eq!((p.username.as_str(), p.hardcore_points, p.true_points), ("Me", 10, 30));
-        let first = &server.requests()[0];
-        assert!(first.contains("GET /API/API_GetUserProfile.php?") && first.contains("y=KEY") && first.contains("u=Me"), "{first}");
-        assert!(validate_account_at(&http, &server.base, "Ghost", "k").unwrap_err().to_string().contains("does not know"));
-        assert!(validate_account_at(&http, &server.base, "Bad", "k").unwrap_err().to_string().contains("rejected"));
     }
 
     #[test]

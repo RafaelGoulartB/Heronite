@@ -21,7 +21,6 @@ pub enum PrefixKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prefix {
     pub path: PathBuf,
-    /// The folder name.
     pub name: String,
     pub kind: PrefixKind,
     /// App names of the games set to it, sorted.

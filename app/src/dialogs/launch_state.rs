@@ -41,7 +41,6 @@ impl ThumbRaw {
     }
 }
 
-/// One save state as shown in the list.
 pub struct StateRow {
     pub path: String,
     pub resume: bool,

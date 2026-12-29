@@ -9,14 +9,12 @@ use crate::lists::{get_following, ListError, ThemeLists};
 use crate::package::{self, MANIFEST, MAX_FILES, MAX_TOTAL};
 use crate::ThemeError;
 
-/// The largest repository zip downloaded.
 pub const MAX_REPO_ARCHIVE: u64 = 32 * 1024 * 1024;
 const MAX_REPO_ENTRIES: usize = 20_000;
 const MAX_THEME_DEPTH: usize = 4;
 const COPY_DIR: &str = "repository";
 const MAX_REF_PARTS: usize = 4;
 
-/// How a host lays out its pages and its zips.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Forge {
     GitHub,
@@ -26,11 +24,9 @@ pub enum Forge {
     Unknown,
 }
 
-/// A repository's address, read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepoAddress {
     pub forge: Forge,
-    /// `github.com`.
     pub host: String,
     /// `owner/repo` (GitLab: `group/subgroup/repo`).
     pub repo: String,
@@ -233,7 +229,6 @@ impl ThemeLists {
     }
 }
 
-/// Where [`ThemeLists::fetch_repo`] writes a repository's theme.
 pub fn repo_copy_dir(data: &DataPaths) -> PathBuf {
     data.theme_lists_cache_dir().join(COPY_DIR)
 }

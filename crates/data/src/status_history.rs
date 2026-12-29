@@ -23,7 +23,6 @@ struct HistoryFile {
     extra: Extra,
 }
 
-/// Every game's changes, by `appName`.
 pub fn load(paths: &DataPaths) -> HashMap<String, Vec<Change>> {
     json_store::read::<HistoryFile>(&paths.status_history()).map(|f| f.changes.into_iter().collect()).unwrap_or_default()
 }

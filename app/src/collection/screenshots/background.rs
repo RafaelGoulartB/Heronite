@@ -129,7 +129,6 @@ impl CollectionView {
         }
     }
 
-    /// Re-lists the selected game's screenshots in the background.
     fn refresh_shots(&mut self, cx: &mut Context<Self>) {
         let (Some(lib), Some(key)) = (self.lib.clone(), self.shots.game.clone()) else { return };
         let Some(game) = lib.get(&key) else { return };

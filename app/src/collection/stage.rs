@@ -57,7 +57,6 @@ pub fn solid(s: Scrim) -> AnyElement {
     div().absolute().inset_0().bg(crate::theme::rgb_a(r, g, b, 1.)).child(scrim_layers(s)).into_any_element()
 }
 
-/// The stage.
 pub(super) fn stage(art: Option<StageArt>, s: Scrim, opacity: f32) -> AnyElement {
     let opacity = opacity.clamp(0., 1.);
     let Some(StageArt { picture, image, before }) = art else {

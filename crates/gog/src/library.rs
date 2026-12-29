@@ -20,11 +20,9 @@ use crate::user::{self, Credentials};
 
 const LIBRARY_CACHE: &str = "gog_library";
 const API_CACHE: &str = "gog_api_info";
-/// Parallel metadata requests.
 const WORKERS: usize = 8;
 const ATTEMPTS: u32 = 3;
 
-/// A game of the account's release list.
 #[derive(Debug, Clone, PartialEq)]
 struct Release {
     external_id: String,
@@ -50,7 +48,6 @@ fn product_url(external_id: &str) -> String {
     format!("https://api.gog.com/products/{external_id}?expand=description")
 }
 
-/// The GOG releases of one page and the token of the next page.
 fn parse_release_page(doc: &Value) -> (Vec<Release>, Option<String>) {
     let releases = doc
         .get("items")
@@ -110,7 +107,6 @@ fn fetch_releases(creds: &Credentials) -> Result<Vec<Release>> {
     bail!("the GOG release list never ended")
 }
 
-/// What to do with an answer of the metadata API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verdict {
     Fresh,
@@ -146,7 +142,6 @@ fn get_with_retry(url: &str, headers: &[(&str, &str)], has_cache: bool) -> Optio
     None
 }
 
-/// One game's result: its entry and a fresh cache record.
 struct Loaded {
     id: String,
     /// `None`: not shown (GOG says it is not a game, or it is hidden), or `unavailable`.
@@ -231,7 +226,6 @@ fn product_loaded(id: &str, answer: Option<(Verdict, &str)>, folder_name: &str) 
     }
 }
 
-/// The saved `gamesdb` answers, by cache key.
 fn read_api_cache(paths: &DataPaths) -> Map<String, Value> {
     let doc = json_store::read_value(&paths.store_cache(API_CACHE)).unwrap_or(Value::Null);
     let mut out = Map::new();
@@ -266,7 +260,6 @@ fn write_api_cache(paths: &DataPaths, records: Vec<(String, Value)>) -> Result<(
     })
 }
 
-/// Sets the install fields of a `GameInfo` from `installed.json`'s entry.
 pub fn apply_install(game: &mut Value, entry: Option<&Installed>) {
     let Some(obj) = game.as_object_mut() else { return };
     match entry {
@@ -281,7 +274,6 @@ pub fn apply_install(game: &mut Value, entry: Option<&Installed>) {
     }
 }
 
-/// The library file's games (as saved, install state included).
 fn saved_games(paths: &DataPaths) -> Vec<Value> {
     let doc = json_store::read_value(&paths.gog_library()).unwrap_or(Value::Null);
     doc.get("games").and_then(Value::as_array).cloned().unwrap_or_default()
@@ -291,7 +283,6 @@ fn app_name_of(game: &Value) -> &str {
     game.get("app_name").and_then(Value::as_str).unwrap_or_default()
 }
 
-/// The library file's games and the cache records of a refresh.
 fn assemble(loaded: Vec<Loaded>, saved: &[Value], installed: &[Installed]) -> (Vec<Value>, Vec<(String, Value)>) {
     let mut games = Vec::new();
     let mut records = Vec::new();
@@ -355,14 +346,12 @@ pub fn refresh(paths: &DataPaths, gogdl: &Gogdl) -> Result<usize> {
     Ok(count)
 }
 
-/// The library entry of a game with its install state applied.
 pub fn game_info(paths: &DataPaths, app_name: &str) -> Option<Value> {
     let mut game = saved_games(paths).into_iter().find(|g| app_name_of(g) == app_name)?;
     apply_install(&mut game, installed::get(paths, app_name).as_ref());
     Some(game)
 }
 
-/// Whether the library has the game.
 pub(crate) fn owns(paths: &DataPaths, app_name: &str) -> bool {
     saved_games(paths).iter().any(|g| app_name_of(g) == app_name)
 }

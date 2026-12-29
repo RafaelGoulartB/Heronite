@@ -25,14 +25,11 @@ pub enum JobState {
         cancel: Arc<AtomicBool>,
     },
     Done(Box<Installed>),
-    /// What went wrong (translated).
     Failed(String),
 }
 
-/// One emulator's install.
 #[derive(Clone, Debug)]
 pub struct Job {
-    /// The emulator's name in the catalog.
     pub name: String,
     pub method: Method,
     /// The option's label ("AppImage", "pacman").
@@ -49,7 +46,6 @@ impl Job {
 /// An install ended (not when it was cancelled).
 pub struct Finished {
     pub name: String,
-    /// The emulator added, or what went wrong.
     pub result: Result<Installed, String>,
 }
 
@@ -76,7 +72,6 @@ pub struct EmulatorInstalls {
     downloads: Downloads,
     system: Option<Arc<System>>,
     detecting: bool,
-    /// By catalog id.
     jobs: BTreeMap<String, Job>,
 }
 
@@ -187,7 +182,6 @@ impl EmulatorInstalls {
         self.jobs.get(definition_id)
     }
 
-    /// The installs running now, by catalog id.
     pub fn running(&self) -> impl Iterator<Item = (&String, &Job)> {
         self.jobs.iter().filter(|(_, j)| j.running())
     }
@@ -288,7 +282,6 @@ impl EmulatorInstalls {
         cx.notify();
     }
 
-    /// Forgets every install that ended.
     pub fn dismiss_ended(&mut self, cx: &mut Context<Self>) {
         let before = self.jobs.len();
         self.jobs.retain(|_, j| j.running());

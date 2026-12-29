@@ -25,9 +25,7 @@ const HINTS_BAND: f32 = 56.;
 /// The wheel (or the right stick) scrolls this many rows a notch.
 const WHEEL_ROWS: f32 = 2.;
 
-/// The screen's state while it is open.
 pub(super) struct AchNav {
-    /// The game (its Collection key).
     pub key: SharedString,
     filter: Filter,
     order: Order,
@@ -70,7 +68,6 @@ impl AchNav {
 
 static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// What the screen shows for the game now.
 enum Shown {
     Loading,
     Set(GameEntry),
@@ -156,7 +153,6 @@ impl CollectionView {
         }
     }
 
-    /// The game of the open screen.
     fn ach_game(&self) -> Option<std::sync::Arc<heronite_data::CollectionGame>> {
         let key = &self.console.achievements.as_ref()?.key;
         let lib = self.lib.as_ref()?;
@@ -305,7 +301,6 @@ impl CollectionView {
         nav.list.reset();
     }
 
-    /// A click on a pill: that filter.
     fn ach_set_filter(&mut self, filter: Filter) {
         if let Some(nav) = self.console.achievements.as_mut().filter(|n| n.filter != filter) {
             nav.filter = filter;

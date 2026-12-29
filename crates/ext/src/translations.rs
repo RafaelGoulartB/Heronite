@@ -13,7 +13,6 @@
 //! script never sees a translation, and ids, keys, `when` expressions and
 //! the values of `[[data]]` are never translated. The extension's `name`
 //! is not translated either: it identifies the extension.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use heronite_package::id::check_text;
@@ -22,23 +21,14 @@ use crate::manifest::{err, shown, Manifest, MenuItem};
 use crate::schema::{FieldKind, SettingField};
 use crate::ExtError;
 
-/// The most languages one manifest translates into.
 pub const MAX_LANGUAGES: usize = 16;
-/// The most texts one language translates.
 pub const MAX_ENTRIES: usize = 400;
-/// The most characters of a translation (a field with a lower limit keeps
-/// its own).
 pub const MAX_VALUE: usize = 200;
-/// The most characters of a text a table names (the longest text a
-/// manifest may write, its `description`).
 const MAX_KEY: usize = 300;
 
-/// Language code → (text as written → its translation).
 pub type Translations = BTreeMap<String, BTreeMap<String, String>>;
 
-/// The language codes a table may be for: those of Heronite's interface
-/// ([`heronite_i18n::Lang::code`]) and their base languages (`pt`, `zh`),
-/// which serve every variant of the language.
+/// Supported language codes from `heronite-i18n` plus their base codes (`pt`, `zh`).
 pub fn known_languages() -> Vec<&'static str> {
     let mut out = Vec::new();
     for lang in heronite_i18n::Lang::ALL {
@@ -51,8 +41,6 @@ pub fn known_languages() -> Vec<&'static str> {
     out
 }
 
-/// Checks the tables as read: known languages, their number and size, and
-/// each key and value as a text of the interface is checked.
 pub(crate) fn parse(raw: Translations) -> Result<Translations, ExtError> {
     if raw.len() > MAX_LANGUAGES {
         return Err(err(format!("[translations] has more than {MAX_LANGUAGES} languages")));
@@ -84,8 +72,6 @@ pub(crate) fn parse(raw: Translations) -> Result<Translations, ExtError> {
     Ok(out)
 }
 
-/// A text of the manifest Heronite draws: where it is (for an error), the
-/// text, and the rules its field has (most characters, line breaks).
 struct Text<'a> {
     field: String,
     text: &'a mut String,
@@ -93,17 +79,14 @@ struct Text<'a> {
     newlines: bool,
 }
 
-/// The texts [`texts`] gathers.
 struct Gathered<'a>(Vec<Text<'a>>);
 
 impl<'a> Gathered<'a> {
-    /// A text on one line.
     fn line(&mut self, field: String, text: &'a mut String, max: usize) {
         self.0.push(Text { field, text, max, newlines: false });
     }
 }
 
-/// Every text of `m` that a translation applies to, in order.
 fn texts(m: &mut Manifest) -> Vec<Text<'_>> {
     let Manifest { description, contributes: c, settings, permissions, .. } = m;
     let mut out = Gathered(Vec::new());
@@ -220,15 +203,11 @@ fn field_texts<'a>(at: &str, f: &'a mut SettingField, out: &mut Gathered<'a>) {
     }
 }
 
-/// The translation of `text` into `language`: its own table's, else its
-/// base language's (`pt` for `pt-BR`), else none.
 fn lookup<'a>(translations: &'a Translations, language: &str, text: &str) -> Option<&'a String> {
     let base = language.split_once('-').map(|(base, _)| base);
     std::iter::once(language).chain(base).find_map(|code| translations.get(code)?.get(text.trim()))
 }
 
-/// Refuses a translation that breaks the rules of the field whose text it
-/// translates (a tab's label is shorter than a command's), naming the field.
 pub(crate) fn check(m: &mut Manifest) -> Result<(), ExtError> {
     let translations = std::mem::take(&mut m.translations);
     let result = (|| {
@@ -244,9 +223,6 @@ pub(crate) fn check(m: &mut Manifest) -> Result<(), ExtError> {
     result
 }
 
-/// `m` with its texts in `language` ([`lookup`]'s order, then the text as
-/// written). Its `translations` are left out: there is nothing left to
-/// translate, so translating it again changes nothing.
 pub(crate) fn localized(m: &Manifest, language: &str) -> Manifest {
     let mut out = m.clone();
     let translations = std::mem::take(&mut out.translations);
@@ -261,8 +237,7 @@ pub(crate) fn localized(m: &Manifest, language: &str) -> Manifest {
     out
 }
 
-/// The texts `m`'s tables translate that are nowhere in the manifest, as
-/// `(language, text)`: a mistake, or a table shared by several manifests.
+/// Returns `(language, key)` entries in `m.translations` that match no translatable manifest text.
 pub fn unused(m: &Manifest) -> Vec<(String, String)> {
     let mut copy = m.clone();
     let written: BTreeSet<String> = texts(&mut copy).into_iter().map(|t| t.text.trim().to_owned()).collect();

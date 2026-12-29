@@ -47,7 +47,6 @@ pub(super) fn started(host: &AppLibraryHost) {
     }
 }
 
-/// `ext_id` synced its store.
 pub(super) fn synced(host: &AppLibraryHost, ext_id: &str) {
     send(host, Kick::Synced(ext_id.to_owned()));
 }
@@ -64,7 +63,6 @@ fn send(host: &AppLibraryHost, kick: Kick) {
     let _ = worker.lock().unwrap_or_else(|e| e.into_inner()).send(kick);
 }
 
-/// The fetched cover of the store game `meta`, if it has one.
 pub(super) fn fetched_file(meta: &LocalGameMeta) -> Option<String> {
     meta.extra.get(EXT_COVER_KEY)?.get("file")?.as_str().map(str::to_owned)
 }
@@ -83,7 +81,6 @@ pub(super) fn remove_files(files: &[String]) {
     }
 }
 
-/// Where the fetched covers of `ext_id` are.
 fn covers_dir(paths: &DataPaths, ext_id: &str) -> Option<PathBuf> {
     ExtStore::new(&paths.root).data_dir(ext_id).ok().map(|d| d.join(COVERS_DIR))
 }
@@ -99,7 +96,6 @@ struct Wanted {
     stem: String,
 }
 
-/// A cover in place: its game, the address it came from, the file.
 struct Fetched {
     app_name: String,
     url: String,

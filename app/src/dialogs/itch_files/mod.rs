@@ -16,12 +16,10 @@ use super::DialogEvent;
 use crate::icons::Icon;
 use crate::services::downloads::{Downloads, DownloadsEvent};
 
-/// What the Collection does for the dialog.
 #[derive(Clone)]
 pub struct Actions {
     /// Plays the game with the install of this id (from now on Play starts it).
     pub play: Rc<dyn Fn(String, &mut App)>,
-    /// Opens the install dialog on the file of this id.
     pub install: Rc<dyn Fn(i64, &mut App)>,
 }
 
@@ -36,7 +34,6 @@ pub struct ItchFilesDialog {
     /// `None` while itch.io is asked.
     available: Option<Result<Vec<GameFile>, String>>,
     load_token: u64,
-    /// The install whose removal waits for a yes.
     confirm: Option<String>,
     error: Option<String>,
     scroll: ScrollHandle,

@@ -20,7 +20,6 @@ pub(crate) fn attr(dir: &Path, key: &str) -> String {
     fs::read_to_string(dir.join(key)).unwrap_or_default().trim().into()
 }
 
-/// The `vendor:product` of an input device's sysfs folder.
 pub(crate) fn ids(dir: &Path) -> String {
     let id = |key| Some(attr(dir, key)).filter(|v| v.len() == 4 && v.bytes().all(|b| b.is_ascii_hexdigit()));
     match (id("id/vendor"), id("id/product")) {
@@ -29,7 +28,6 @@ pub(crate) fn ids(dir: &Path) -> String {
     }
 }
 
-/// The address of a Bluetooth controller.
 pub(crate) fn address(dir: &Path) -> Option<String> {
     let uniq = attr(dir, "uniq");
     let mac = uniq.split(':').count() == 6 && uniq.split(':').all(|part| part.len() == 2 && u8::from_str_radix(part, 16).is_ok());

@@ -25,7 +25,6 @@ impl PickRomDialog {
         rows
     }
 
-    /// Starts with the focus on the ROM that was chosen last time.
     pub(super) fn console_focus_selected(&mut self) {
         if let Some(i) = self.roms.iter().position(|(_, p)| Some(p) == self.selected.as_ref()) {
             self.console_list.focus = i;

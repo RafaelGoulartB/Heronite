@@ -4,11 +4,9 @@ use heronite_data::cover_family::CoverFamily;
 
 use super::CollectionView;
 
-/// A view's picture of a family.
 pub(super) struct FamilyPick {
     pub src: Option<ImageSource>,
     pub origin: CoverOrigin,
-    /// Every picture of the chain failed to load.
     pub failed: bool,
 }
 

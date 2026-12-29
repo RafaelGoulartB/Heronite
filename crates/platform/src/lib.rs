@@ -1,5 +1,3 @@
-//! What differs between operating systems.
-
 pub mod desktop_entry;
 pub mod dirs;
 pub mod disks;

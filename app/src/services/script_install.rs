@@ -29,7 +29,6 @@ pub enum Status {
 pub struct Run {
     pub job: Arc<Job>,
     pub stages: Vec<String>,
-    /// Index into `stages` of the current one.
     pub stage: usize,
     /// Progress inside the stage: `(fraction, text)`.
     pub progress: Option<(Option<f32>, String)>,
@@ -246,7 +245,6 @@ impl ScriptInstall {
         cx.notify();
     }
 
-    /// Stops the running install (the program running now is ended).
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         if let Some(run) = self.run.as_mut().filter(|r| r.running()) {
             run.stopping = true;

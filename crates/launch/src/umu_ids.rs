@@ -13,16 +13,13 @@ use crate::plan::{LaunchPlan, PlanContext, WineRuntime};
 
 /// The game's own id (a Heronite key, not inherited from the defaults).
 pub const KEY: &str = "heroniteUmuId";
-/// The umu database page, to look an id up by hand.
 pub const WEBSITE: &str = "https://umu.openwinecomponents.org/";
 /// Every entry of the database (about 1200, ~200 KB).
 pub const API_URL: &str = "https://umu.openwinecomponents.org/umu_api.php";
-/// Unknown game.
 pub const UNKNOWN: &str = "umu-0";
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 const CACHE_NAME: &str = "umu_database";
 
-/// One row of the database.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     #[serde(default)]
@@ -55,15 +52,12 @@ pub struct Resolved {
     pub title: Option<String>,
 }
 
-/// What [`resolve`] looks at for one game.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GameKeys<'a> {
     pub runner: &'a str,
     pub app_name: &'a str,
     pub title: &'a str,
-    /// The Steam id of the game's metadata.
     pub steam_app_id: Option<&'a str>,
-    /// `heroniteUmuId`.
     pub user_id: &'a str,
 }
 

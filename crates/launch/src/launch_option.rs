@@ -4,15 +4,19 @@
 
 use serde_json::{json, Value};
 
-/// The game settings key.
 pub const KEY: &str = "lastUsedLaunchOption";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LaunchOption {
-    /// The game with extra arguments.
-    Basic { name: String, parameters: String },
+    Basic {
+        name: String,
+        parameters: String,
+    },
     /// An installed DLC that is a program of its own: legendary launches it instead of the game.
-    Dlc { app_name: String, title: String },
+    Dlc {
+        app_name: String,
+        title: String,
+    },
 }
 
 impl LaunchOption {

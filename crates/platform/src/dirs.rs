@@ -53,7 +53,6 @@ pub fn data_of(program: &str) -> Option<PathBuf> {
     ::dirs::data_dir().map(|d| d.join(program))
 }
 
-/// The settings and UI state of `app`.
 pub fn config(app: &str) -> Option<PathBuf> {
     if let Some(root) = portable_root() {
         return Some(root.join("config"));

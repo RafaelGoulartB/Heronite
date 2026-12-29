@@ -36,11 +36,6 @@ pub fn trash_screenshot_in(root: Option<&Path>, path: &Path) -> Result<PathBuf, 
     Ok(real)
 }
 
-/// [`trash_screenshot_in`] without a root check.
-pub fn trash_screenshot(path: &Path) -> Result<PathBuf, TrashError> {
-    trash_screenshot_in(None, path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,7 +51,7 @@ mod tests {
         let sneaky = root.path().join("..").join(other.path().file_name().unwrap()).join("a.png");
         let _ = trash_screenshot_in(Some(root.path()), &sneaky);
         assert!(file.exists());
-        assert!(matches!(trash_screenshot(&root.path().join("nope.png")), Err(TrashError::NotFound)));
+        assert!(matches!(trash_screenshot_in(None, &root.path().join("nope.png")), Err(TrashError::NotFound)));
         assert!(matches!(trash_screenshot_in(Some(root.path()), root.path()), Err(TrashError::OutsideRoot)));
     }
 }

@@ -31,7 +31,6 @@ pub fn has_links(game: &GameInfo) -> bool {
     game.runner == "itch" && game.extra.as_ref().and_then(|e| e.get("itchApp")).and_then(Value::as_bool) == Some(true)
 }
 
-/// Whether this installation id represents a link to the itch app.
 pub fn linked(id: &str) -> bool {
     id.starts_with(LINK)
 }

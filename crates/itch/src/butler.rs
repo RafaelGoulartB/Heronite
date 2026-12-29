@@ -23,7 +23,6 @@ pub const CANCELLED: i64 = 499;
 /// The one of a request that did not reach itch.io.
 const OFFLINE: i64 = 9000;
 
-/// A butler binary.
 #[derive(Debug, Clone)]
 pub struct Butler {
     pub bin: PathBuf,
@@ -201,7 +200,6 @@ fn unpack(zip: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// An error butler answered a call with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RpcError {
     pub code: i64,
@@ -226,9 +224,7 @@ pub(crate) fn is_offline(err: &anyhow::Error) -> bool {
     err.downcast_ref::<RpcError>().is_some_and(|e| e.code == OFFLINE)
 }
 
-/// What a running call gets from butler besides its answer.
 pub trait Listener {
-    /// A notification (`Progress`, `Log`, `TaskStarted`, ...).
     fn notified(&mut self, _method: &str, _params: &Value) {}
     /// Whether to ask butler to stop the call (checked a few times a second).
     fn cancelled(&self) -> bool {
@@ -250,7 +246,6 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Calls `method` and waits for its answer.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         self.call_with(method, params, &mut Quiet, None)
     }
@@ -333,7 +328,6 @@ impl Drop for Daemon {
     }
 }
 
-/// A [`Listener`] on a download queue's [`Cancel`].
 pub struct OnCancel<'a, F: FnMut(&str, &Value)> {
     pub cancel: &'a Cancel,
     pub on_note: F,

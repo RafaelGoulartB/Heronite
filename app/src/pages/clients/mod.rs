@@ -130,7 +130,6 @@ impl<K: ClientKind> ClientPage<K> {
         }
     }
 
-    /// Reads the name of the client's Wine build when its prefix changed.
     fn load_wine(&mut self, cx: &mut Context<Self>) {
         let prefix = self.svc.read(cx).state(K::CLIENT).prefix().map(|p| p.to_path_buf());
         if prefix.is_none() || prefix == self.wine_for {
@@ -193,7 +192,6 @@ impl<K: ClientKind> ClientPage<K> {
         }
     }
 
-    /// Uses the client installed in the prefix at `picked` (a folder).
     fn use_existing(&mut self, picked: PathBuf, cx: &mut Context<Self>) {
         self.svc.update(cx, |s, cx| s.adopt(K::CLIENT, picked, cx));
     }
@@ -204,7 +202,6 @@ impl<K: ClientKind> ClientPage<K> {
         });
     }
 
-    /// Runs what a button of the page (or a console row) asks.
     fn run_action(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let client = K::CLIENT;
         match id {
@@ -239,7 +236,6 @@ impl<K: ClientKind> ClientPage<K> {
         games.iter().filter(|g| !hidden(g)).cloned().collect()
     }
 
-    /// Selects `game_id` of this client on the Collection.
     fn show_game(&mut self, game_id: &str, cx: &mut Context<Self>) {
         if let Some(key) = self.svc.read(cx).state(K::CLIENT).collection_key(game_id) {
             cx.emit(PageEvent::ShowGame(key));

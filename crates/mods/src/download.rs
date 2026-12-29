@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use heronite_data::paths::percent_decode;
 use heronite_i18n::tr;
+use heronite_installer::files::part_path;
 use ureq::ResponseExt;
 
 use crate::http;
@@ -16,7 +17,6 @@ use crate::Progress;
 
 const TICK: Duration = Duration::from_millis(100);
 
-/// Downloads `url` into `dir` and gives the file's path.
 pub fn download(
     url: &str,
     dir: &Path,
@@ -85,12 +85,6 @@ fn copy_body(
 
 fn write_error(path: &Path, e: std::io::Error) -> String {
     tr!("Could not write {path}: {error}", path = path.display(), error = e)
-}
-
-fn part_path(dest: &Path) -> PathBuf {
-    let mut name = dest.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(".part");
-    dest.with_file_name(name)
 }
 
 fn pick_path(dir: &Path, name: &str, total: u64) -> (PathBuf, bool) {

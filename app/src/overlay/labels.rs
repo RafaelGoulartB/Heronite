@@ -31,7 +31,6 @@ pub fn held_keys() -> Vec<&'static str> {
     }
 }
 
-/// [`held_keys`] in a sentence: "Back + Start".
 pub fn held_text() -> String {
     held_keys().join(" + ")
 }
@@ -50,7 +49,6 @@ pub fn fill(text: &str) -> String {
     text.replace("{open}", &open_text()).replace("{held}", &held_text())
 }
 
-/// The held buttons and then `button`, as key caps.
 pub fn chord_keys(button: &'static str) -> Vec<&'static str> {
     held_keys().into_iter().chain([button]).collect()
 }
@@ -73,22 +71,18 @@ pub const MOMENT: &str = if cfg!(windows) { n_!("{held} + Y: mark a moment") } e
 /// The English key of the replay shortcut's row (replays are Linux only).
 pub const REPLAY: &str = n_!("Guide + X: save the replay");
 
-/// [`BUTTON_HELD`], translated.
 pub fn button_held() -> String {
     fill(tr(BUTTON_HELD))
 }
 
-/// [`VOLUME`], translated.
 pub fn volume() -> String {
     fill(tr(VOLUME))
 }
 
-/// [`MOMENT`], translated.
 pub fn moment() -> String {
     fill(tr(MOMENT))
 }
 
-/// [`REPLAY`], translated.
 pub fn replay() -> &'static str {
     tr(REPLAY)
 }
@@ -140,7 +134,6 @@ pub fn turn_on_desc() -> String {
     }
 }
 
-/// [`turn_on_desc`] in one line (console mode).
 pub fn turn_on_short() -> String {
     if cfg!(windows) {
         tr!("{open} opens it during a game opened by Heronite", open = open_text())
@@ -158,7 +151,6 @@ pub fn without_game_desc() -> String {
     }
 }
 
-/// [`without_game_desc`] in one line (console mode).
 pub fn without_game_short() -> String {
     if cfg!(windows) {
         tr!("{open} and the keyboard shortcut open it at any time", open = open_text())
@@ -217,7 +209,6 @@ pub fn moment_hint() -> String {
     }
 }
 
-/// A choice of the overlay's controller button, in a menu.
 pub fn pad_open_label(pad: PadOpen) -> String {
     match pad {
         PadOpen::Sticks => tr!("L3 + R3 (press both sticks in)").into(),

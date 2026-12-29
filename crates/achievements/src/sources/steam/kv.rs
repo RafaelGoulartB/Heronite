@@ -55,7 +55,6 @@ impl Value {
     }
 }
 
-/// The top level of a file, as a group.
 pub fn parse(bytes: &[u8]) -> Result<Value, String> {
     let mut reader = Reader { bytes, at: 0 };
     let children = reader.group(0, true)?;
@@ -122,7 +121,6 @@ impl Reader<'_> {
     }
 }
 
-/// Builders for the byte fixtures of the tests.
 #[cfg(test)]
 pub mod build {
     pub fn group(key: &str, children: &[Vec<u8>]) -> Vec<u8> {

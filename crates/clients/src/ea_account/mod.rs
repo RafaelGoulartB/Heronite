@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 
 pub use api::{read, sign_in};
 
-/// A cookie of the EA web session.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cookie {
     pub name: String,
@@ -39,7 +38,6 @@ impl Session {
         (!cookies.is_empty()).then_some(Self { cookies, name: None })
     }
 
-    /// The `Cookie` header.
     fn header(&self) -> String {
         self.cookies.iter().map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>().join("; ")
     }

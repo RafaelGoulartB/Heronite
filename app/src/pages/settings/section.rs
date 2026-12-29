@@ -52,7 +52,6 @@ impl Section {
         (n_!("System"), &[Section::Advanced, Section::Logs, Section::About]),
     ];
 
-    /// Every section, in the list's order.
     pub const ALL: [Section; 26] = [
         Section::General,
         Section::Appearance,
@@ -82,7 +81,6 @@ impl Section {
         Section::About,
     ];
 
-    /// The item of the list the section is under.
     pub fn home(self) -> Section {
         FAMILIES.iter().find(|f| f.contains(&self)).map_or(self, |f| f[0])
     }
@@ -102,7 +100,6 @@ impl Section {
             .filter(|(_, items)| !items.is_empty())
     }
 
-    /// Name and icon of the section's item of the list, and its page's title.
     pub(super) fn item(self) -> (&'static str, Icon) {
         match self.home() {
             Section::Launchers => (tr!("Connected apps"), Icon::Link),
@@ -112,7 +109,6 @@ impl Section {
         }
     }
 
-    /// Name and icon of the section's tab beside its family's.
     pub(super) fn tab(self) -> (&'static str, Icon) {
         match self {
             Section::Integrations => (tr!("Sunshine or Apollo"), Icon::Lan),
@@ -255,7 +251,6 @@ impl Section {
         }
     }
 
-    /// Short description under the section title.
     pub(super) fn blurb(self) -> &'static str {
         match self {
             Section::General if !heronite_platform::supported(heronite_platform::Feature::Wine) => tr!("Language, folders, the tray and shortcuts."),
@@ -294,7 +289,6 @@ impl Section {
         }
     }
 
-    /// Extra words the command palette matches.
     pub fn keywords(self) -> &'static str {
         match self {
             Section::General => "general folders tray shortcuts wine proton language theme time clock geral pastas bandeja atalhos idioma tema hora relogio",

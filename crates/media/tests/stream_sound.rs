@@ -58,7 +58,6 @@ fn start(video: &Path) -> (Stream, Receiver<(char, String)>) {
     (s, rx)
 }
 
-/// The frames, then the last event, waiting at most `limit`.
 fn until_done(rx: &Receiver<(char, String)>, limit: Duration) -> (usize, (char, String)) {
     let deadline = Instant::now() + limit;
     let mut frames = 0;
@@ -72,7 +71,6 @@ fn until_done(rx: &Receiver<(char, String)>, limit: Duration) -> (usize, (char, 
     }
 }
 
-/// Plays the clip with a tone to its end, as the app does.
 fn play_tone(toned: &Path, expected_frames: usize) {
     let (s, rx) = start(toned);
     let (frames, end) = until_done(&rx, Duration::from_secs(20));
@@ -159,7 +157,6 @@ fn videos_play_with_their_sound_and_stop_at_once() {
     let silent = clip(dir.path(), "silent.mkv", false);
     let expected_frames = (SECONDS * 30.) as usize;
 
-    // A clip with sound: its picture, and its sound on the output.
     #[cfg(windows)]
     let (played, output) = (heronite_platform::audio::pcm::frames_played(), windows_output::has_output());
     #[cfg(windows)]

@@ -1,5 +1,4 @@
-//! Steam helpers: `steam://` URIs, installed-app detection from `libraryfolders.vdf` +
-//! `appmanifest_*.acf`, and Steam's log files (port of `steam.ts`).
+//! Steam URI launching, `libraryfolders.vdf` / `appmanifest_*.acf` discovery, and log files.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -63,7 +62,6 @@ pub fn steam_uri(action: &str, app_id: &str) -> String {
 pub enum SteamAction {
     Install,
     Uninstall,
-    /// The game's Properties window.
     Properties,
 }
 
@@ -105,7 +103,6 @@ pub fn not_found_message() -> String {
     }
 }
 
-/// Opens `steam://install/<id>` or `steam://uninstall/<id>` in the Steam client.
 pub fn open_steam_client_uri(
     spawner: &dyn Spawner,
     probe: &dyn Probe,
@@ -162,7 +159,6 @@ pub fn desktop_protocol_env(env: impl IntoIterator<Item = (String, String)>) -> 
     env.into_iter().filter(|(k, _)| !is_blocked_protocol_env(k)).collect()
 }
 
-/// Where Steam lives on this machine.
 #[derive(Debug, Clone)]
 pub struct SteamLocator {
     pub home: PathBuf,
@@ -499,7 +495,6 @@ pub fn is_manifest_updating(text: &str) -> bool {
     (flags & STEAM_UPDATING_MASK) != 0 && (flags & STEAM_UPDATE_STOPPED_MASK) == 0
 }
 
-/// Parses an `appmanifest_<id>.acf`.
 pub fn parse_app_manifest(text: &str, fallback_app_id: &str) -> SteamManifest {
     let Ok(doc) = Vdf::parse(text) else {
         return SteamManifest { app_id: fallback_app_id.into(), name: String::new(), fully_installed: true };
@@ -590,7 +585,8 @@ pub fn list_installed_games(locator: &SteamLocator) -> Vec<SteamInstalledGame> {
         .collect()
 }
 
-pub fn is_steam_app_installed(locator: &SteamLocator, app_id: &str) -> bool {
+#[cfg(test)]
+fn is_steam_app_installed(locator: &SteamLocator, app_id: &str) -> bool {
     !app_id.is_empty() && installed_app_ids(locator).contains(app_id)
 }
 

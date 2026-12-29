@@ -26,21 +26,17 @@ pub struct State {
     busy: bool,
     advanced: bool,
     snapshot: Snapshot,
-    /// The id of a managed controller or of a loose one.
     selected: String,
     /// The game being edited, empty for all of them.
     scope: String,
     draft: Profile,
     pending: HashMap<(String, String), Profile>,
-    /// What the selected loose controller will be emulated as.
     takeover: String,
     alias: Option<Entity<InputState>>,
     filter: Option<Entity<InputState>>,
     menu: &'static str,
     page: desktop::Kind,
-    /// The last action worked.
     done: bool,
-    /// What it said, and whether it failed.
     message: Option<(String, bool)>,
     confirm: Option<Action>,
     test: Option<Reading>,
@@ -62,7 +58,6 @@ struct Snapshot {
 /// Who keeps a controller managed when Heronite is not running.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Keeper {
-    /// Our rule, emulating this.
     Rule(String),
     /// InputPlumber manages every controller, only while Heronite asks it to.
     Everything,
@@ -255,7 +250,6 @@ impl State {
         self.edited();
     }
 
-    /// The buttons the controller reports.
     fn sources(&self) -> Vec<&'static str> {
         let Some(d) = self.device() else { return vec![] };
         input::BUTTONS
@@ -265,13 +259,11 @@ impl State {
             .collect()
     }
 
-    /// The controllers this InputPlumber can emulate.
     fn outputs(&self) -> Vec<&'static str> {
         let supported = self.snapshot.service.as_ref().map(|s| s.outputs.as_slice()).unwrap_or_default();
         input::OUTPUTS.iter().filter(|(k, _)| supported.iter().any(|id| id == k)).map(|(k, _)| *k).collect()
     }
 
-    /// What the draft makes games see.
     fn output(&self) -> String {
         if !self.draft.output.is_empty() {
             return self.draft.output.clone();
@@ -322,9 +314,7 @@ struct Game {
     key: String,
     title: String,
     store: String,
-    /// It has a profile of its own.
     own: bool,
-    /// It has changes to save.
     pending: bool,
 }
 

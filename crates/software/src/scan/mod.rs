@@ -1,5 +1,3 @@
-//! Reading the system's menu.
-
 #[cfg(windows)]
 mod start_menu;
 #[cfg(windows)]

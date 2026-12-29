@@ -10,14 +10,14 @@ use heronite_data::models::CompletionStatus;
 use heronite_data::status;
 use heronite_i18n::{tr, trn};
 
-use super::{DialogCtx, DialogEvent};
+use super::{colour_swatches, DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::colour_picker::{ColourPicker, PickerEvent};
 use crate::ui::controls::{button, button_sm, card_box, error_box, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
-use crate::ui::fields::input_box;
-use crate::ui::{icon, tooltip};
+use crate::ui::fields::{input_box, new_input};
+use crate::ui::tooltip;
 
 struct Row {
     status: CompletionStatus,
@@ -55,24 +55,9 @@ fn start_rgb(st: &CompletionStatus) -> Rgb {
         .unwrap_or((0xe5, 0xe7, 0xeb))
 }
 
-fn bounds_probe(cell: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
-    canvas(move |b, _, _| cell.set(b), |_, _, _, _| {}).absolute().size_full()
-}
-
-fn text_input(window: &mut Window, cx: &mut App, value: &str, placeholder: &str) -> Entity<InputState> {
-    let value = value.to_string();
-    let placeholder = placeholder.to_string();
-    cx.new(|cx| {
-        let mut s = InputState::new(window, cx);
-        s.set_placeholder(placeholder, window, cx);
-        s.set_value(value, window, cx);
-        s
-    })
-}
-
 impl ManageStatusesDialog {
     pub fn new(ctx: DialogCtx, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let new_name = text_input(window, cx, "", tr!("New status"));
+        let new_name = new_input(window, cx, "", tr!("New status"));
         cx.subscribe_in(&new_name, window, |this, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 this.add(window, cx);
@@ -121,7 +106,7 @@ impl ManageStatusesDialog {
         self.rows = statuses
             .into_iter()
             .map(|status| {
-                let input = text_input(window, cx, status::status_label(&status.name), "");
+                let input = new_input(window, cx, status::status_label(&status.name), "");
                 let id = status.id.clone();
                 cx.subscribe_in(&input, window, move |this, state, ev: &InputEvent, window, cx| {
                     if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
@@ -396,90 +381,25 @@ impl ManageStatusesDialog {
     }
 
     fn scroll_picker_into_view(&mut self, cx: &mut Context<Self>) {
-        let vp = self.scroll.bounds();
-        let panel = self.picker_bounds.get();
-        if vp.size.height <= px(0.) || panel.size.height <= px(0.) {
+        if colour_swatches::reveal(&self.scroll, self.picker_bounds.get(), &mut self.reveal_picker) {
             cx.notify();
-            return;
         }
-        self.reveal_picker = false;
-        let pad = px(8.);
-        let at = self.scroll.offset();
-        let next_y = if panel.bottom() + pad > vp.bottom() {
-            at.y - (panel.bottom() + pad - vp.bottom())
-        } else if panel.top() - pad < vp.top() {
-            at.y + (vp.top() - (panel.top() - pad))
-        } else {
-            return;
-        };
-        self.scroll.set_offset(point(at.x, next_y.min(px(0.))));
-        cx.notify();
     }
 
     fn render_swatches(&self, i: usize, row: &Row, cx: &mut Context<Self>) -> Div {
-        let id = row.status.id.clone();
-        let current = self.row_custom_colour(row);
-        let default_fill = theme::status_color(&row.status.slug);
-        let swatch = |el_id: SharedString, fill: Rgba, colour: Option<String>, on: bool| {
-            let id = id.clone();
-            div()
-                .id(el_id)
-                .flex_none()
-                .size(px(20.))
-                .rounded_full()
-                .bg(fill)
-                .cursor_pointer()
-                .when(on, |d| d.border_2().border_color(theme::text_bright()))
-                .when(!on, |d| d.border_1().border_color(theme::ink_a(0.18)))
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    let _ = this.commit_colour(&id, colour.clone(), true, w, cx);
-                }))
-        };
-        let own_fill =
-            current.as_deref().filter(|cur| !theme::GROUP_COLOURS.iter().any(|p| p.eq_ignore_ascii_case(cur))).and_then(theme::parse_hex);
-        let custom_open = self.custom_picker.is_some();
-        let custom_id = id.clone();
-        let custom_btn = div()
-            .id(SharedString::from(format!("st-colour-{i}-custom")))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(20.))
-            .rounded_full()
-            .bg(own_fill.map(Hsla::from).unwrap_or_else(|| theme::ink_a(if custom_open { 0.16 } else { 0.1 })))
-            .cursor_pointer()
-            .when(own_fill.is_some(), |d| d.border_2().border_color(theme::text_bright()))
-            .when(own_fill.is_none() && custom_open, |d| d.border_2().border_color(theme::accent()))
-            .when(own_fill.is_none() && !custom_open, |d| d.border_1().border_color(theme::ink_a(0.18)))
-            .when(own_fill.is_none(), |d| d.hover(|s| s.bg(theme::ink_a(0.16))).child(icon(Icon::Palette, px(12.), theme::text_primary())))
-            .tooltip(tooltip(tr!("Your own colour")))
-            .on_click(cx.listener(move |this, _, w, cx| this.toggle_custom_picker(custom_id.clone(), w, cx)));
-
-        let strip = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.))
-            .pl(px(34.))
-            .pb(px(4.))
-            .child(
-                swatch(format!("st-colour-{i}-default").into(), default_fill, None, current.is_none())
-                    .tooltip(tooltip(tr!("Default colour"))),
-            )
-            .children(theme::GROUP_COLOURS.iter().enumerate().map(|(k, c)| {
-                let fill = theme::parse_hex(c).unwrap_or_else(theme::accent);
-                swatch(
-                    format!("st-colour-{i}-{k}").into(),
-                    fill,
-                    Some((*c).to_owned()),
-                    current.as_deref().is_some_and(|cur| cur.eq_ignore_ascii_case(c)),
-                )
-            }))
-            .child(div().w(px(1.)).h(px(16.)).mx(px(2.)).bg(theme::ink_a(0.12)))
-            .child(custom_btn);
-
-        let mut panel = div().relative().flex().flex_col().gap(px(4.)).child(bounds_probe(self.picker_bounds.clone())).child(strip);
+        let (pick_id, custom_id) = (row.status.id.clone(), row.status.id.clone());
+        let strip = colour_swatches::strip(
+            &format!("st-colour-{i}"),
+            theme::status_color(&row.status.slug),
+            self.row_custom_colour(row),
+            self.custom_picker.is_some(),
+            cx,
+            move |this: &mut Self, colour, w, cx| {
+                let _ = this.commit_colour(&pick_id, colour, true, w, cx);
+            },
+            move |this: &mut Self, w, cx| this.toggle_custom_picker(custom_id.clone(), w, cx),
+        );
+        let mut panel = colour_swatches::panel(self.picker_bounds.clone(), strip);
         if let Some(picker) = &self.custom_picker {
             let close_picker = button_sm(SharedString::from(format!("st-colour-{i}-done")), ButtonKind::Glass, tr!("Done")).on_click(
                 cx.listener(|this, _, w, cx| {
@@ -504,18 +424,7 @@ impl ManageStatusesDialog {
                 );
             }
             actions = actions.child(close_picker);
-            panel = panel.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_end()
-                    .gap(px(10.))
-                    .pl(px(34.))
-                    .pt(px(4.))
-                    .pb(px(6.))
-                    .child(div().flex_1().min_w(px(220.)).max_w(px(300.)).child(picker.clone()))
-                    .child(actions),
-            );
+            panel = panel.child(colour_swatches::picker_row(picker, actions));
         }
         if let Some(err) = self.error.clone() {
             panel = panel.child(div().pl(px(34.)).pb(px(4.)).child(error_box(err)));

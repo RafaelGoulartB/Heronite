@@ -65,7 +65,6 @@ pub(super) const MENU_GAP: f32 = 4.;
 const EDGE: f32 = 12.;
 /// The list never gets shorter than this; past it the menu overlaps the window's edge rather than show two rows.
 const MENU_MIN_H: f32 = 120.;
-/// The menu's padding around the list, and the search box when it has one.
 pub(super) const PANEL_PAD: f32 = 16.;
 const SEARCH_H: f32 = 44.;
 

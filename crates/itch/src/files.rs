@@ -21,7 +21,6 @@ pub enum System {
     Windows,
 }
 
-/// A file itch.io has for a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameFile {
     pub id: i64,
@@ -38,7 +37,6 @@ pub struct GameFile {
     pub demo: bool,
 }
 
-/// An installed file of a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledFile {
     /// Its install (butler's cave id or a link to an itch app folder).
@@ -243,7 +241,6 @@ pub fn installed(paths: &DataPaths, app_name: &str) -> Result<Vec<InstalledFile>
 /// `itch_config/files.json`: what the user picked among the files of their games.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Picks {
-    /// The install Play starts, by game id.
     #[serde(default)]
     main: BTreeMap<String, String>,
     /// Installs of a file the user chose over the suggested one: they get that file's new builds, never another file in its place.
@@ -291,7 +288,6 @@ pub(crate) fn playable(paths: &DataPaths, game_id: i64) -> Result<Vec<Cave>> {
     Ok(main_first(caves, &Picks::read(paths)))
 }
 
-/// Play starts the install `cave` of the game from now on.
 pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     anyhow::ensure!(playable(paths, game_id)?.iter().any(|c| c.id == cave), tr!("The game is not installed"));
@@ -327,7 +323,6 @@ pub(crate) fn unpick(paths: &DataPaths, caves: &[Cave]) {
     }
 }
 
-/// A newer download of an installed file.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Update {
     pub game_id: i64,

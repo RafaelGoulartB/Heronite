@@ -5,7 +5,6 @@ use heronite_i18n::{tr, trn};
 use super::{Downloads, DownloadsEvent, Store};
 
 impl Downloads {
-    /// Whether games of the Amazon Games app are being brought in.
     pub fn amazon_app_importing(&self) -> bool {
         self.amazon_app_importing
     }

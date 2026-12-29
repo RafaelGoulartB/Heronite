@@ -1,6 +1,3 @@
-//! Recomps page: the recomps of the community catalogues to browse and install, and the ones
-//! installed.
-
 mod browse;
 mod console;
 mod import;
@@ -24,14 +21,11 @@ use super::{PageCtx, PageEvent};
 use crate::services::recomps::{self, Recomps};
 use crate::services::widgets::Covers;
 
-/// What the page shows beside its list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum View {
     Browse,
-    /// The recomp with this key.
     Recomp(String),
     Options,
-    /// The recomps other launchers installed.
     Import,
 }
 
@@ -55,7 +49,6 @@ impl Sort {
     }
 }
 
-/// Which recomps the list has, and in which order.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Filter {
     /// Folded; every word of it is in the recomp.
@@ -162,7 +155,6 @@ impl RecompsPage {
         }
     }
 
-    /// The page comes into view.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.folder.update(cx, |f, cx| f.reload(cx));
         self.svc.update(cx, |s, cx| s.show(true, cx));
@@ -176,7 +168,6 @@ impl RecompsPage {
         self.svc.update(cx, |s, cx| s.show(false, cx));
     }
 
-    /// Shows the recomp with this key.
     pub fn open_recomp(&mut self, key: String, cx: &mut Context<Self>) {
         self.go(View::Recomp(key), cx);
     }

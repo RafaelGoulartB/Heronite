@@ -34,7 +34,6 @@ struct Registration {
 struct ServiceGlobal(Entity<QuickLaunchService>);
 impl Global for ServiceGlobal {}
 
-/// Creates the service (once) and registers the shortcut set in Settings.
 pub fn init(cx: &mut App, data_paths: &DataPaths) {
     if cx.has_global::<ServiceGlobal>() {
         return;
@@ -87,7 +86,6 @@ impl QuickLaunchService {
         !self.prefs.keyboard_accelerator.trim().is_empty() && wanted_accelerator(&self.prefs, game_running(cx)).is_none()
     }
 
-    /// Settings turned "Disable the shortcut while a game is running" on or off: saved, and applied now.
     pub fn set_pause_while_playing(&mut self, on: bool, cx: &mut Context<Self>) {
         self.prefs.pause_while_playing = on;
         if let Err(e) = self.prefs.save(&self.app_paths) {
@@ -105,7 +103,6 @@ impl QuickLaunchService {
         }
     }
 
-    /// Settings changed the shortcut (empty removes it): saved and registered.
     pub fn set_accelerator(&mut self, accelerator: String, cx: &mut Context<Self>) {
         self.prefs.keyboard_accelerator = accelerator.trim().to_string();
         if let Err(e) = self.prefs.save(&self.app_paths) {

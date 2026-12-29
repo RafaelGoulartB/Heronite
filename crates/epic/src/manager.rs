@@ -8,19 +8,16 @@ use crate::ops::remove_partial_download;
 use crate::progress::Progress;
 use crate::queue::{self, now_ms, DmElement, DmFile, DmStatus, ElementKind};
 
-/// What a job returns.
 #[derive(Debug, Clone)]
 pub struct JobResult {
     pub status: DmStatus,
     pub error: Option<String>,
 }
 
-/// Runs one queue element.
 pub trait Job: Send + Sync {
     fn run(&self, element: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult;
 }
 
-/// `DownloadManagerState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DmState {
     Idle,
@@ -31,16 +28,25 @@ pub enum DmState {
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum Event {
-    /// State, queue or history changed.
     Changed,
-    /// New progress report of the running element.
-    Progress { app_name: String, progress: Progress },
+    Progress {
+        app_name: String,
+        progress: Progress,
+    },
     /// An element ended (done, error or abort); `Changed` follows.
-    Finished { element: DmElement, error: Option<String> },
+    Finished {
+        element: DmElement,
+        error: Option<String>,
+    },
     /// An element failed while the connection was down: it stays first in the queue, which is paused until the connection is back.
-    HeldOffline { element: DmElement },
+    HeldOffline {
+        element: DmElement,
+    },
     /// "Stop, delete files" could not delete this folder.
-    RemoveFailed { title: String, folder: String },
+    RemoveFailed {
+        title: String,
+        folder: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -357,12 +363,10 @@ impl DownloadManager {
         self.pause();
     }
 
-    /// The queue is paused because the user asked for it.
     pub fn is_user_paused(&self) -> bool {
         self.shared.inner.lock().user_paused
     }
 
-    /// `resumeCurrentDownload`.
     pub fn resume(&self) {
         {
             let mut g = self.shared.inner.lock();

@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 use super::{ext_display_name, finish_active_job, register_active_job, ActiveExtJob};
 use crate::services::extensions::{ActiveSurfaceId, ExtensionsService};
 
-/// What a `moveDir` effect asks for.
 pub struct MoveRequest {
     pub move_id: String,
     pub src_handle: String,
@@ -27,7 +26,6 @@ enum MoveEvent {
     Done(Result<String, String>),
 }
 
-/// The message that tells the surface where a move is.
 pub fn move_progress_msg(action: &str, move_id: &str, p: &MoveProgress) -> Value {
     let phase = match p.phase {
         MovePhase::Scanning => "scanning",
@@ -54,7 +52,6 @@ pub fn move_done_msg(action: &str, move_id: &str, result: Result<String, String>
     }
 }
 
-/// Starts the move `req` of `ext_id` for the surface `surface_id`.
 pub fn start_move(surface_id: ActiveSurfaceId, ext_id: &str, req: MoveRequest, svc: &Entity<ExtensionsService>, cx: &mut App) {
     let Some(manager) = svc.read(cx).manager().cloned() else {
         let msg = move_done_msg(&req.on_done, &req.move_id, Err("extensions are disabled".into()));

@@ -64,7 +64,6 @@ fn home() -> String {
     }
 }
 
-/// `path` with the home folder written `~`.
 fn tilde(path: &str, home: &str) -> String {
     match Path::new(path).strip_prefix(home) {
         Ok(rest) if !home.is_empty() && home != "/" && !cfg!(windows) => {
@@ -152,7 +151,6 @@ impl StoreFolder {
         .detach();
     }
 
-    /// Whether the store is a client that is open now.
     fn client_open(&self, cx: &App) -> bool {
         let Owner::Client(c) = self.owner else { return false };
         crate::services::clients_started(cx).is_some_and(|s| s.read(cx).state(c).running)
@@ -172,7 +170,6 @@ impl StoreFolder {
         }
     }
 
-    /// Where the folder picker opens.
     fn start(&self) -> Option<PathBuf> {
         self.current().map(PathBuf::from).filter(|p| p.is_dir())
     }
@@ -196,7 +193,6 @@ impl StoreFolder {
         }
     }
 
-    /// The path shown, and the line under it.
     fn lines(&self) -> (String, String) {
         let home = home();
         let name = self.owner.name();
@@ -210,7 +206,6 @@ impl StoreFolder {
         }
     }
 
-    /// The note under the card.
     fn hint(&self) -> String {
         let name = self.owner.name();
         match (self.owner, self.own()) {

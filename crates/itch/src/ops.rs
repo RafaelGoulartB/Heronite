@@ -16,7 +16,6 @@ use crate::db::{self, Cave};
 use crate::files::{self, GameFile, Picks, System, Update};
 use crate::{itch_app, library};
 
-/// Install and update jobs of the download queue.
 pub struct ItchJob {
     pub paths: DataPaths,
 }
@@ -156,7 +155,6 @@ fn find_file(uploads: &[Value], id: Option<i64>) -> Result<&Value> {
     }
 }
 
-/// What installing a game takes, for the install dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallInfo {
     /// The files to choose from, the suggested one first.

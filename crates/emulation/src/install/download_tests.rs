@@ -1,6 +1,7 @@
 use super::*;
 use crate::install::sources::{Asset, Channel};
 use heronite_launch::net::{FakeNet, CANCELLED};
+use sha2::{Digest, Sha256};
 use std::io::Write;
 
 const APPIMAGE: Download =
@@ -67,7 +68,6 @@ fn an_appimage_is_placed_under_a_stable_name_and_made_executable() {
     assert!(heronite_platform::fs::is_executable(&program, &fs::metadata(&program).unwrap()));
     assert_eq!(read_record(&dir).unwrap().tag, "v1");
     assert!(leftovers(&dir).is_empty());
-    // An update lands on the same path.
     let v2 = b"appimage v2".to_vec();
     let r2 = Release { tag: "v2".into(), ..release("emu-2.0-x86_64.AppImage", &v2, None) };
     let net = FakeNet::online().with_file(&r2.url, v2.clone());
@@ -327,7 +327,6 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// Updates a folder of another launcher's with an archive of `files`.
 fn take_over(dir: &Path, build: &Theirs, files: &[(&str, &[u8])]) -> Result<PathBuf, InstallError> {
     let bytes = zip_of(files);
     let r = release("emu.zip", &bytes, None);
@@ -365,7 +364,6 @@ fn a_build_of_another_launcher_is_updated_where_it_is() {
         ("save.dat", "save"),
     ];
     assert_eq!(texts(&dir), pairs(&updated));
-    // From here on it is a build like any other.
     files::remove_build(&dir, &program).unwrap();
     assert_eq!(texts(&dir), pairs(&[updated[3], updated[5], updated[6]]));
     assert!(!dir.join("data").exists());

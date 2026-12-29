@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_launch::shared_folders::{parse, KEY};
 use serde_json::Value;
 
-use super::parts::{help, rows, Rows};
+use super::parts::{help, round_button, rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -25,16 +25,7 @@ impl SettingsPanel {
                     .child(icon(Icon::FolderOpen, px(18.), theme::text_muted()))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(14.)).text_color(theme::text_primary()).child(folder.clone()))
                     .child(
-                        div()
-                            .id(SharedString::from(format!("shared-folder-del-{i}")))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(28.))
-                            .rounded_full()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme::ink_a(0.10)))
-                            .child(icon(Icon::DeleteOutline, px(16.), theme::text_muted()))
+                        round_button(format!("shared-folder-del-{i}"), Icon::DeleteOutline)
                             .on_click(cx.listener(move |this, _, _, cx| this.remove_shared_folder(i, cx))),
                     ),
             );

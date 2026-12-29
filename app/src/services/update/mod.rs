@@ -30,7 +30,6 @@ pub const AUR_UPDATE: &str = n_!("Update with your AUR helper, for example yay -
 pub const SCOOP_UPDATE: &str = n_!("Update with Scoop: scoop update heronite");
 /// What the COPR's copy shows for a new version, instead of the Update button.
 pub const COPR_UPDATE: &str = n_!("Update with dnf: sudo dnf upgrade");
-/// [`COPR_UPDATE`] on Fedora's atomic desktops (Silverblue, Kinoite, Bazzite).
 pub const COPR_OSTREE_UPDATE: &str = n_!("Update with rpm-ostree: rpm-ostree upgrade");
 /// What the Nix flake's copy shows for a new version, instead of the Update button.
 pub const NIX_UPDATE: &str = n_!("Update through Nix, for example nix flake update");
@@ -42,10 +41,8 @@ pub enum Phase {
     Idle,
     Checking,
     UpToDate,
-    /// [`Updater::release`] is newer than this build.
     Available,
     Downloading(Progress),
-    /// The package manager is installing the downloaded package.
     Installing,
     /// The new version is in place; it runs from the next start.
     Ready,
@@ -140,7 +137,6 @@ pub struct Updater {
     method: Result<Method, Unsupported>,
     current: Version,
     phase: Phase,
-    /// The newest release when it is newer than this build.
     release: Option<Release>,
     /// Version whose banner was closed in this session.
     dismissed: Option<String>,
@@ -187,7 +183,6 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Opens `url` in the browser.
 pub fn open_page(url: &str) {
     if let Err(e) = heronite_platform::shell::open(url) {
         log::warn!("opening {url}: {e}");
@@ -238,7 +233,6 @@ impl Updater {
             #[cfg(windows)]
             Ok(Method::Installer(i)) => {
                 log::info!("installed by the setup in {}: updates run the new setup as the app quits", i.exe.display());
-                // Setups of earlier updates.
                 let dir = Self::downloads_dir(&app);
                 cx.background_spawn(async move {
                     let _ = std::fs::remove_dir_all(dir);
@@ -300,7 +294,6 @@ impl Updater {
         this
     }
 
-    /// A "What's new" waits for the Collection.
     pub fn has_whats_new(&self) -> bool {
         self.whats_new.is_some()
     }
@@ -439,7 +432,6 @@ impl Updater {
         self.method.as_ref().err()
     }
 
-    /// The package format this copy was installed from.
     pub fn package(&self) -> Option<Package> {
         match &self.method {
             Ok(Method::Package { kind, .. }) => Some(*kind),
@@ -482,7 +474,6 @@ impl Updater {
         }
     }
 
-    /// The release can be downloaded and installed from here.
     pub fn can_install(&self) -> bool {
         let Some(release) = &self.release else { return false };
         self.method.as_ref().is_ok_and(|m| m.can_install(release))
@@ -507,7 +498,6 @@ impl Updater {
         false
     }
 
-    /// The terminal command for a downloaded package whose install failed.
     pub fn manual_command(&self) -> Option<String> {
         let file = self.downloaded.as_ref()?;
         Some(self.package()?.install_command(&file.display().to_string()))
@@ -517,7 +507,6 @@ impl Updater {
         app.cache.join("updates")
     }
 
-    /// The release on offer was skipped with "Skip this version".
     pub fn skipped(&self) -> bool {
         self.release.as_ref().is_some_and(|r| self.prefs.skipped_version.as_deref() == Some(r.version.as_str()))
     }
@@ -546,7 +535,6 @@ impl Updater {
         self.prefs.auto_check && self.method.is_ok() && !crate::env::flag("HERONITE_NO_UPDATE_CHECK")
     }
 
-    /// (Re)arms the automatic checks from the current switches.
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
         if !self.auto_checks() {
@@ -652,7 +640,6 @@ impl Updater {
         crate::system::notify::send(tr!("Heronite {version} is available", version = r.version), how);
     }
 
-    /// Downloads the release and installs it ([`Method`]).
     pub fn install(&mut self, cx: &mut Context<Self>) {
         if self.busy() || !self.can_install() {
             return;

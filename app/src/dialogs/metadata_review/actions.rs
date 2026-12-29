@@ -15,7 +15,6 @@ fn by_agreement(mut choices: Vec<MatchChoice>) -> Vec<MatchChoice> {
 }
 
 impl MetadataReview {
-    /// Reads the proposals of the game shown.
     pub(super) fn load(&mut self, cx: &mut Context<Self>) {
         let Some(game) = self.game().cloned() else { return };
         self.reason = None;
@@ -154,7 +153,6 @@ impl MetadataReview {
         cx.notify();
     }
 
-    /// "Skip": the game stays in the queue.
     pub(super) fn skip(&mut self, cx: &mut Context<Self>) {
         if self.busy.is_none() && !self.finished {
             self.answered(Answer::Skipped, cx);
@@ -176,7 +174,6 @@ impl MetadataReview {
         }
     }
 
-    /// Shows game `i` of the review.
     pub(super) fn go_to(&mut self, i: usize, cx: &mut Context<Self>) {
         if i >= self.games.len() || self.busy.is_some() {
             return;

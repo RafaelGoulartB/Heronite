@@ -141,7 +141,6 @@ impl CollectionView {
         true
     }
 
-    /// `main` with the overlay over it, when one shows.
     pub(super) fn with_ext_overlay(&self, main: AnyElement) -> AnyElement {
         match self.ext_overlay.clone() {
             Some(overlay) => div()

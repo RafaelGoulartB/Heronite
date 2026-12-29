@@ -1,16 +1,4 @@
-//! The trophy list of a PlayStation game: the `trophyconf` XML of its
-//! trophy pack (RPCS3's `TROPCONF.SFM`, shadPS4's `TROP.XML`). shadPS4 also
-//! writes each trophy's unlock (`unlockstate`, `timestamp`) into its copy.
-//!
-//! ```xml
-//! <trophyconf version="1.1" platform="ps4">
-//!   <npcommid>NPWR01234_00</npcommid>
-//!   <title-name>The Game</title-name>
-//!   <group id="001"><name>The DLC</name></group>
-//!   <trophy id="000" hidden="no" ttype="P" pid="-1"><name>…</name><detail>…</detail></trophy>
-//!   <trophy id="001" hidden="yes" ttype="B" pid="000" gid="001" unlockstate="true" timestamp="1700000000">…</trophy>
-//! </trophyconf>
-//! ```
+//! PlayStation `trophyconf` XML parser (RPCS3 `TROPCONF.SFM` and shadPS4 `TROP.XML`).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -21,8 +9,7 @@ use serde_json::Map;
 use crate::model::{Achievement, AchievementGroup, AchievementSet, Grade, Source};
 
 const NODES_LIMIT: u32 = 200_000;
-/// Elements nested deeper than this are not a trophy list (one nests three
-/// deep); the parser recurses per level, so a damaged file must not reach it.
+/// Guards against stack overflow in `roxmltree`'s recursive parser on malformed XML.
 const MAX_DEPTH: usize = 64;
 const MAX_COMM_IDS: usize = 64;
 
@@ -30,7 +17,6 @@ const MAX_COMM_IDS: usize = 64;
 pub struct TrophyConf {
     pub npcommid: String,
     pub title: String,
-    /// The DLC packs (`gid` → name), in the file's order.
     pub groups: Vec<(String, String)>,
     pub trophies: Vec<Trophy>,
 }
@@ -43,7 +29,7 @@ pub struct Trophy {
     pub name: String,
     pub detail: String,
     pub gid: Option<String>,
-    /// shadPS4's copies only.
+    /// Populated only by shadPS4 `TROP.XML`.
     pub unlocked: bool,
     pub timestamp: Option<u64>,
 }
@@ -169,7 +155,6 @@ pub fn parse(bytes: &[u8]) -> Result<TrophyConf, String> {
 
 const BASE_GROUP: &str = "base";
 
-/// The set of a trophy list.
 pub fn build(
     source: Source,
     conf: &TrophyConf,
@@ -218,14 +203,12 @@ pub fn build(
     }
 }
 
-/// A trophy's picture in a trophy folder: `TROP000.PNG`, when it is there.
 pub fn icon_in(dir: &Path, id: u32) -> Option<std::path::PathBuf> {
     let file = dir.join(format!("TROP{id:03}.PNG"));
     file.is_file().then_some(file)
 }
 
-/// The NP communication ids (`NPWR01234_00`) a game's files name: four
-/// capital letters, five digits, `_`, two digits.
+/// Scans `bytes` for unique NP communication IDs (`[A-Z]{4}[0-9]{5}_[0-9]{2}`).
 pub fn comm_ids(bytes: &[u8]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for w in bytes.windows(12) {
@@ -246,7 +229,6 @@ pub fn comm_ids(bytes: &[u8]) -> Vec<String> {
     out
 }
 
-/// A folder name that is an NP communication id.
 pub fn is_comm_id(name: &str) -> bool {
     name.len() == 12 && comm_ids(name.as_bytes()).len() == 1
 }

@@ -9,8 +9,6 @@ use crate::theme;
 use crate::ui::controls::{help_text, section_title};
 use crate::ui::{glass, icon};
 
-/// What an item is told by: its icon, or a few letters where items of a kind
-/// have no logo of their own.
 #[derive(Clone, Debug)]
 pub enum Mark {
     Icon(Icon),
@@ -92,7 +90,6 @@ pub fn popover_panel() -> Div {
     glass::glass_panel(theme::R_POPOVER).w(px(360.)).p(px(16.)).flex().flex_col().gap(px(8.))
 }
 
-/// The title of a [`popover_panel`].
 pub fn popover_title(text: impl Into<SharedString>) -> Div {
     div()
         .font_family(theme::font_heading())

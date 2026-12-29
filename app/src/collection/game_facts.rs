@@ -19,7 +19,6 @@ use heronite_i18n::tr;
 /// Days of the timeline shown before "Show more".
 pub(super) const TIMELINE_DAYS: usize = 4;
 
-/// The last Ludusavi backup of the focused game.
 #[derive(Clone)]
 pub(super) enum Backup {
     Off,
@@ -39,7 +38,6 @@ pub(super) struct Linux {
 }
 
 impl Facts {
-    /// The game the facts belong to.
     pub fn key(&self) -> Option<&SharedString> {
         self.key.as_ref()
     }
@@ -61,7 +59,6 @@ impl Linux {
 
 #[derive(Default)]
 pub(super) struct Facts {
-    /// Game the facts below belong to (or are loading for).
     key: Option<SharedString>,
     pub backup: Option<Backup>,
     pub linux: Option<Linux>,
@@ -81,28 +78,22 @@ pub(super) struct Facts {
     ratings_saving: bool,
     /// The "Age rating" row is pointed at: its hide button shows.
     pub age_hovered: bool,
-    /// The section whose title shows its chevron, and the title menu open.
     pub titles: super::focus::TitleState,
     pub status_open: bool,
-    /// The other ways to install, under the Install button.
     pub install_menu_open: bool,
     pub launch_options: Vec<heronite_epic::launch_options::LaunchOption>,
     pub launch_current: Option<heronite_epic::launch_options::LaunchOption>,
     pub launch_menu_open: bool,
-    /// Days of the timeline shown.
     pub timeline_days: usize,
     /// What "Related games" shows; back to the first group for each game.
     pub related: super::focus::RelatedUi,
-    /// Chip rows of Details showing every value, by label.
     pub details_open: Vec<SharedString>,
-    /// Day of the Timeline's activity bars under the pointer.
     pub timeline_hover: Option<chrono::NaiveDate>,
     /// Timeline of the focused game and what it was built from.
     timeline: Option<(String, Arc<Vec<TimelineDay>>)>,
 }
 
 impl Facts {
-    /// Every rating, once loaded.
     pub fn ratings(&self) -> Option<&HashMap<String, u8>> {
         self.ratings.as_ref()
     }

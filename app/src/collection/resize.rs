@@ -22,18 +22,14 @@ pub(super) enum Panel {
     Drawer,
 }
 
-/// Marker for the active drag of a panel edge.
 struct EdgeDrag(Panel);
 
-/// Marker for the active drag of a desktop theme's library edge.
 struct ThemeEdgeDrag;
 
-/// The widest the Focus list gets in a window `vw` wide.
 pub(super) fn list_max_width(vw: f32) -> f32 {
     vw - FOCUS_MIN_W
 }
 
-/// Narrowest, default and widest width of a panel.
 #[derive(Clone, Copy)]
 struct Range {
     min: f32,
@@ -47,7 +43,6 @@ fn widened(r: Range, wanted: Option<f32>) -> f32 {
 }
 
 impl CollectionView {
-    /// Width range of `panel` in a window `vw` wide.
     fn panel_range(&self, panel: Panel, vw: f32) -> Range {
         let (min, base, max) = match panel {
             Panel::List => {
@@ -88,7 +83,6 @@ impl CollectionView {
         (w, cols.max(fit))
     }
 
-    /// Window x of the edge the user drags.
     fn edge_x(&self, panel: Panel, vw: f32) -> f32 {
         match panel {
             Panel::List => self.panel_width(panel, vw),

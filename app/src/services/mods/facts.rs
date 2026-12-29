@@ -76,7 +76,6 @@ fn has_windows_files(dir: &Path) -> bool {
     })
 }
 
-/// The game of the launch hook (`runner`, `app_name`), read from the library.
 pub(super) fn find_game(paths: &DataPaths, key: &str) -> Result<CollectionGame, String> {
     let library = Library::load_with(paths, true).map_err(|e| tr!("Could not read the Collection: {error}", error = format!("{e:#}")))?;
     library.get(key).map(|g| (**g).clone()).ok_or_else(|| tr!("The game {key} is not in the Collection", key = key))

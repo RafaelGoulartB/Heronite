@@ -3,7 +3,6 @@ use heronite_i18n::tr;
 use super::matching::{fold, score_entry, tokens, TIER_SUBSTR, TIER_WORD};
 use super::sources::{clears_rating, game_verbs, is_main_verb, is_rating, is_status, Act, Entry, Kind};
 
-/// Tab cycles through these.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Filter {
     All,
@@ -66,7 +65,6 @@ pub(super) struct Results {
 }
 
 impl Results {
-    /// Selectable items in display order.
     pub fn items(&self) -> impl Iterator<Item = ItemRef> + '_ {
         self.groups.iter().flat_map(|g| g.items.iter().copied())
     }

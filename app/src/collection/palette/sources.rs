@@ -9,6 +9,7 @@ use heronite_i18n::{tr, trn};
 use super::matching::{fold, Haystack};
 use super::random::RandomScope;
 use crate::collection::game_actions::{GameAction, GameActionItem};
+use crate::collection::header::facet_label;
 use crate::collection::view_filters::{category_label, Only};
 use crate::collection::vm::{GroupFold, GroupVm};
 use crate::icons::Icon;
@@ -23,14 +24,12 @@ pub enum Kind {
     Game,
 }
 
-/// What choosing an entry does (the Collection runs it, see `palette/mod.rs`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Act {
     Go(Page),
     Section(Section),
     AddGame,
     ScanFolder,
-    /// Install a game from an install script file.
     InstallScript,
     Refresh,
     ScanRoms,
@@ -43,48 +42,31 @@ pub(crate) enum Act {
     /// "What's new", on the version running.
     ReleaseNotes,
     ManageStatuses,
-    /// The library fields manager (genres, companies...).
     ManageFields,
-    /// The user's own fields.
     CustomFields,
-    /// "Group ROM versions".
     MergeVersions,
-    /// "Update metadata" (the selection's games, else the games on screen).
     UpdateMetadata,
-    /// "Review matches" on every game waiting for review.
     ReviewMatches,
-    /// "Get more sources": the gallery of extensions.
     GetMoreSources,
-    /// "Get more themes": the gallery of community desktop themes.
     GetMoreThemes,
     Quit,
-    /// Sort, filters and grouping of the Collection list.
     View(ViewCmd),
-    /// A command of a page (`pages/commands.rs`).
     PageCmd {
         page: Page,
         id: String,
         navigate: bool,
     },
     SelectGame(String),
-    /// Picks a game at random among these and lists it (`random.rs`).
     Random(RandomScope),
-    /// An action of the game under the key (`game_actions.rs`).
     Game(String, GameAction),
-    /// Lists every action of the game (the palette's second level).
     GameActions(String),
-    /// A command contributed by an installed general extension (`palette.commands`).
     ExtCommand {
         ext_id: String,
         command: String,
     },
-    /// An extension's search (`[[contributes.search]]`): puts its keyword in
-    /// the field, the palette stays open (`ext_search.rs`).
     ExtSearch {
         keyword: String,
     },
-    /// An item an extension's search answered: runs its command with its
-    /// `args`.
     ExtResult {
         ext_id: String,
         command: String,
@@ -92,7 +74,6 @@ pub(crate) enum Act {
     },
 }
 
-/// The `args` an extension gave an item of its search's answer.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExtArgs(pub serde_json::Value);
 
@@ -100,7 +81,6 @@ pub(crate) struct ExtArgs(pub serde_json::Value);
 impl Eq for ExtArgs {}
 
 impl Act {
-    /// The game it is about (a game or one of its actions).
     pub(crate) fn game(&self) -> Option<&str> {
         match self {
             Act::SelectGame(k) | Act::Game(k, _) | Act::GameActions(k) => Some(k),
@@ -109,7 +89,6 @@ impl Act {
     }
 }
 
-/// The Collection's View menu, as commands.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum ViewCmd {
     Sort(SortMode),
@@ -118,60 +97,44 @@ pub(crate) enum ViewCmd {
     Fold(GroupFold),
     Mode(CollectionMode),
     Columns,
-    /// The Focus list as rows or as covers (in the grid, Focus with it).
     FocusList,
     ShowHidden,
     ClearFilters,
-    /// Selects (or, when it is the active one, clears) a facet value.
     Facet(FacetKind, String),
-    /// Selects or clears a system of emulated games.
     System(String),
-    /// Selects or clears an emulator of emulated games.
     Emulator(String),
     SortDirection,
     Only(Only, bool),
-    /// Selects or clears a category of the filter.
     Category(String),
-    /// Selects or clears a smart category (its id) of the filter.
     SmartCategory(String),
     ManageCategories,
     NewSmartCategory,
-    /// Sets an extension's filter (its id) to a value, or clears it.
     ExtFilter(String, Option<String>),
-    /// Sorts by an extension's order (its id, or "As listed").
     ExtSort(String),
 }
 
-/// What the preview pane shows of a game, besides [`GameBits`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GameCard {
     pub title: SharedString,
-    /// The store or source ("Steam", "GOG").
     pub source: SharedString,
-    /// "84h", or "Not Played".
     pub playtime: SharedString,
-    /// "3 days ago"; `None` = never played.
     pub last_played: Option<SharedString>,
-    /// The status shown (its name) and its `#rrggbb` colour.
+    /// `(status_name, "#rrggbb")`.
     pub status: Option<(SharedString, String)>,
 }
 
-/// What a game entry can do besides being selected.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GameBits {
     pub key: String,
     pub installed: bool,
     pub has_folder: bool,
-    /// Running now (its main action is Stop).
     pub playing: bool,
     pub favourite: bool,
     pub hidden: bool,
-    /// ISO timestamp (sorts as text); `None` = never played.
+    /// ISO timestamp (lexicographically sortable); `None` if never played.
     pub last_played: Option<String>,
-    /// It has a store page (`details_url`): the quick launcher offers it.
     pub store_page: bool,
     pub status_id: String,
-    /// The preview pane's facts (`None` in tests).
     pub card: Option<std::rc::Rc<GameCard>>,
 }
 
@@ -179,7 +142,7 @@ pub(crate) struct GameBits {
 pub(crate) struct Entry {
     pub kind: Kind,
     pub act: Act,
-    /// Stable id, kept in the palette's history.
+    /// Stable id persisted in palette history.
     pub id: SharedString,
     pub title: SharedString,
     pub subtitle: SharedString,
@@ -187,12 +150,9 @@ pub(crate) struct Entry {
     pub shortcut: Option<SharedString>,
     pub secondary: bool,
     pub search_only: bool,
-    /// Why it cannot run now (listed dimmed with this text).
     pub disabled: Option<SharedString>,
-    /// An action of the game selected in the Collection.
     pub context: bool,
     pub game: Option<GameBits>,
-    // Folded search texts.
     pub f_title: String,
     pub f_alt: String,
     pub f_keywords: String,
@@ -232,13 +192,11 @@ impl Entry {
         self.disabled = Some(reason.into());
     }
 
-    /// The game this entry is about (a game or one of its actions).
     pub(crate) fn game_key(&self) -> Option<&str> {
         self.act.game()
     }
 }
 
-/// Settings sections the palette opens directly: (section, one-line help).
 fn section_help(s: Section) -> &'static str {
     match s {
         Section::General if !heronite_platform::supported(heronite_platform::Feature::Wine) => tr!("Folders, tray and shortcuts"),
@@ -300,7 +258,6 @@ fn page_name_en(p: Page) -> &'static str {
     }
 }
 
-/// Pages and global actions: the same list on every open.
 pub(super) fn static_entries() -> Vec<Entry> {
     let mut v = Vec::new();
     let page = |p: Page, sub: &str, shortcut: &'static str, kw: &str| {
@@ -555,23 +512,6 @@ pub(super) fn static_entries() -> Vec<Entry> {
     v
 }
 
-fn facet_label(k: FacetKind) -> &'static str {
-    match k {
-        FacetKind::Series => tr!("Series"),
-        FacetKind::Developer => tr!("Developer"),
-        FacetKind::Publisher => tr!("Publisher"),
-        FacetKind::Genre => tr!("Genre"),
-        FacetKind::Platform => tr!("Platform"),
-        FacetKind::Store => tr!("Store"),
-        FacetKind::Theme => tr!("Theme"),
-        FacetKind::Feature => tr!("Feature"),
-        FacetKind::GameMode => tr!("Game mode"),
-        FacetKind::Tag => tr!("Steam tag"),
-        FacetKind::Custom => tr!("Custom field"),
-    }
-}
-
-/// What the facet filters are also found by, in both languages.
 fn facet_keywords(k: FacetKind) -> &'static str {
     match k {
         FacetKind::Series => "series serie",
@@ -983,7 +923,6 @@ pub(super) fn ext_command_entries() -> Vec<Entry> {
     out
 }
 
-/// A page's palette command.
 pub(super) fn page_entry(page: Page, c: &PageCommand) -> Entry {
     let act = Act::PageCmd { page, id: c.id.clone(), navigate: c.navigate };
     let mut e = Entry::new(
@@ -1001,11 +940,9 @@ pub(super) fn page_entry(page: Page, c: &PageCommand) -> Entry {
     e
 }
 
-/// Library facts the palette needs of one game.
 pub(super) struct GameRow<'a> {
     pub key: &'a str,
     pub title: &'a str,
-    /// The store's own title when it differs (alternative name).
     pub store_title: &'a str,
     pub source: &'a str,
     pub playtime: &'a str,
@@ -1111,7 +1048,6 @@ pub(super) fn is_main_verb(e: &Entry) -> bool {
     matches!(e.act, Act::Game(_, GameAction::Primary | GameAction::Settings | GameAction::OpenFolder) | Act::GameActions(_))
 }
 
-/// Entries of a game's action list.
 pub(super) fn action_entries(key: &str, game_title: &str, items: &[GameActionItem], context: bool) -> Vec<Entry> {
     let mut v: Vec<Entry> = items
         .iter()
@@ -1147,7 +1083,6 @@ pub(super) fn action_entries(key: &str, game_title: &str, items: &[GameActionIte
     v
 }
 
-/// A status entry of a game's action list.
 pub(super) fn is_status(e: &Entry) -> bool {
     matches!(e.act, Act::Game(_, GameAction::Status(_)))
 }

@@ -5,7 +5,6 @@ use crate::library::CollectionGame;
 use crate::paths::{percent_decode, DataPaths};
 use crate::steam_roots::linux_candidates;
 
-/// One place a logo can come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LogoSource {
     Url(String),
@@ -23,7 +22,6 @@ fn fetched_logo(game: &CollectionGame) -> Option<&str> {
     game.metadata.as_deref()?.logo_url.as_deref().filter(|v| !v.is_empty())
 }
 
-/// The store's own logo (`art_logo`), when it is a real image reference.
 pub fn store_logo(game: &CollectionGame) -> Option<&str> {
     game.game.art_logo.as_deref().filter(|v| !v.is_empty() && *v != "fallback" && !v.starts_with("localart:"))
 }

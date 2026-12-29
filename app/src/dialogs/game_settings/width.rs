@@ -11,13 +11,11 @@ use crate::ui::NoDragView;
 
 const BASE_W: f32 = 820.;
 const MIN_W: f32 = 520.;
-/// The drawer's distance from the window's edge.
 const INSET: f32 = 10.;
 const HANDLE_W: f32 = 10.;
 /// A drag ending this close to the default width snaps back to it.
 const SNAP_W: f32 = 6.;
 
-/// Marker for the drag of the drawer's border.
 struct WidthDrag;
 
 /// `wanted` (`None`: the default) in a window `vw` wide.

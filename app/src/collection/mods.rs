@@ -11,7 +11,6 @@ use crate::services::mods::{self, LinkRequest, ModsEvent};
 
 #[derive(Default)]
 pub(super) struct ModsUi {
-    /// Subscription to the manager's own requests.
     manager_sub: Option<Subscription>,
     /// Subscription to the wizard or picker that replaced the manager.
     nested_sub: Option<Subscription>,
@@ -60,12 +59,10 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The manager open now, if that is the dialog on screen.
     fn mods_dialog(&self) -> Option<Entity<ModsDialog>> {
         self.dialog.clone()?.downcast::<ModsDialog>().ok()
     }
 
-    /// Tells the open manager whether its game is running.
     pub(super) fn sync_mods_running(&self, cx: &mut Context<Self>) {
         let Some(d) = self.mods_dialog() else { return };
         let running = self.playing.contains_key(d.read(cx).app_name());

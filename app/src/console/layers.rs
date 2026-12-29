@@ -9,12 +9,10 @@ use super::osk::{Osk, OskEvent};
 use super::sheet::{Sheet, SheetEvent};
 use super::Layer;
 
-/// An owner of a [`Layer`].
 pub trait HasLayer {
     fn layer_mut(&mut self) -> &mut Layer;
 }
 
-/// Opens the keyboard on `initial`; `done` gets the typed text (cancelling just closes it).
 pub fn open_osk<T: HasLayer + 'static>(
     layer: &mut Layer,
     title: &str,
@@ -34,7 +32,6 @@ pub fn open_osk<T: HasLayer + 'static>(
     layer.open(&osk, sub);
 }
 
-/// Opens the file / folder picker at `start`; `picked` gets the choice.
 pub fn open_browser<T: HasLayer + 'static>(
     layer: &mut Layer,
     title: &str,

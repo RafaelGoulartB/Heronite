@@ -11,7 +11,6 @@ use crate::services::widgets::duration_text;
 use crate::theme;
 use crate::ui::icon;
 
-/// The groups the results are filtered by, in the order of the pills.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Bucket {
     Updated,
@@ -138,7 +137,6 @@ pub(crate) fn sure_pill(m: MatchedBy) -> Option<&'static str> {
     })
 }
 
-/// The dot and the word of an outcome.
 pub(crate) fn status(o: &GameOutcome) -> Div {
     let b = Bucket::of(o);
     div()
@@ -155,7 +153,6 @@ pub(crate) fn source_name(service: &MetadataService, id: &str) -> String {
     service.sources().get(id).map(|d| labels::name(&d.name).to_string()).unwrap_or_else(|| id.to_string())
 }
 
-/// A field's name as shown.
 pub(crate) fn field_name(field: &str) -> &str {
     labels::field_name(field)
 }

@@ -18,7 +18,6 @@ pub use sessions::{manage, pause, paused, refresh, save, shutdown, Game};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Device {
     pub id: String,
-    /// Its D-Bus object.
     pub path: String,
     pub name: String,
     /// The InputPlumber configuration that manages it.
@@ -28,7 +27,6 @@ pub struct Device {
     pub source: Option<PathBuf>,
     /// Every input node it reads, `source` included.
     pub sources: Vec<PathBuf>,
-    /// The hardware's "vendor:product".
     pub ids: String,
     pub bluetooth: Option<String>,
     pub buttons: Vec<String>,

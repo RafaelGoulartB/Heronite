@@ -1,9 +1,3 @@
-//! The grid's game bar (`DrawerMode::Bar`): the selected game in a card
-//! along the window's foot, instead of the drawer at the grid's side: the
-//! game's cover, its title with Play, favourite and settings under it, then
-//! its numbers. Its width is the same for every game, so it does not jump
-//! as the selection moves.
-
 use std::cell::Cell;
 
 use gpui_kit::prelude::*;
@@ -20,23 +14,17 @@ use crate::ui::hidden_parts::hidden;
 use heronite_i18n::tr;
 
 const PLAY_W: f32 = 150.;
-/// The cover's width: as tall as the title and the buttons under it.
 const THUMB_W: f32 = 48.;
-/// The card's width with its numbers, and without them (narrow windows).
-/// The title takes what is left and long ones are cut.
+/// Fixed widths so the bar does not resize as selection changes.
 const BAR_W: f32 = 804.;
 const BAR_W_SLIM: f32 = 436.;
-/// Each number's width: the same columns for every game, with room for
-/// longer labels ("Zuletzt gespielt").
+/// Fixed column width wide enough for localized labels ("Zuletzt gespielt").
 const NUMBER_W: f32 = 96.;
-/// Narrower windows leave the numbers out.
 const NUMBERS_MIN_VW: f32 = 900.;
 
-/// The expanded bar's share of the Collection's height, and the most it takes.
 const EXPANDED: f32 = 0.72;
 const EXPANDED_MAX_H: f32 = 780.;
 
-/// The expanded bar's height, its foot included, in a Collection of `body` px.
 pub(super) fn expanded_h(body: f32) -> f32 {
     (body * EXPANDED).min(EXPANDED_MAX_H)
 }
@@ -76,7 +64,6 @@ impl CollectionView {
         f32::from(self.list_state.viewport_bounds().size.height - self.grid_bar_overlap())
     }
 
-    /// The grid's game bar, or `None` with no game selected.
     pub(super) fn render_grid_bar(&mut self, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let width = vw - 2. * DRAWER_INSET;
         if self.grid.bar_expanded {
@@ -199,7 +186,6 @@ impl CollectionView {
         div().flex_none().flex().gap(px(4.)).child(toggle).child(close)
     }
 
-    /// The selected game's cover, as tall as the title and the buttons.
     fn bar_thumb(&mut self, vm: &FocusVm, scale: f32) -> Div {
         let h = (THUMB_W * self.cover_aspect).round();
         let whole = whole_cover::on();
@@ -215,9 +201,6 @@ impl CollectionView {
             .children(cover.map(|src| img(src).size_full().rounded(px(r)).object_fit(fit)))
     }
 
-    /// Played, last played and sessions, a label over each value: the
-    /// drawer's number tiles, for a bar too slim for them. All three for
-    /// every game ("—" for no sessions), in columns of one width.
     fn bar_numbers(&mut self, vm: &FocusVm) -> Div {
         let sessions = self.drawer_sessions(&vm.key);
         let last = vm.last_played.clone().unwrap_or_else(|| tr!("Never").into());

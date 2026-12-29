@@ -3,7 +3,6 @@ use serde_json::{json, Map, Value};
 /// The key that marks an application as Heronite's.
 pub const MARKER: &str = "heronite-id";
 
-/// What one of Heronite's applications should be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// Stable id: `<runner>_<appName>` for a game, [`CONSOLE_ID`] for console mode.
@@ -17,10 +16,8 @@ pub struct Entry {
     pub undo: Option<String>,
 }
 
-/// The id of the entry that opens console mode.
 pub const CONSOLE_ID: &str = "console";
 
-/// The marker of an application, when it is one of Heronite's.
 pub fn marker(app: &Value) -> Option<&str> {
     app.get(MARKER).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
@@ -50,7 +47,6 @@ impl Entry {
         app.insert(MARKER.into(), json!(self.id));
     }
 
-    /// A new application.
     pub fn to_app(&self) -> Value {
         let mut app = Map::new();
         self.apply_to(&mut app);

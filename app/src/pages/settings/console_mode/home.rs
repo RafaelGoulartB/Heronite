@@ -8,6 +8,7 @@ use super::{card_rows, column_width, form, SettingsPage, Shown, View};
 use crate::console::list::Row;
 use crate::console::theme_rows::{self, Arg, Card, Command, StoreOp, PACKAGE};
 use crate::icons::Icon;
+use crate::pages::settings::files;
 use crate::theme;
 use crate::ui::controls::{button_sm, caption, card, card_box, icon_button, icon_button_sm, ButtonKind};
 use crate::ui::fields::meta_text;
@@ -80,7 +81,6 @@ impl Status {
         })
     }
 
-    /// The name to show for the theme in use.
     pub fn name(&self) -> String {
         self.base_name.clone().unwrap_or_else(|| tr!("Customised").into())
     }
@@ -121,6 +121,21 @@ pub(super) fn tabs_line(t: &ConsoleTheme) -> String {
     tr!("{tabs} · {layouts}", tabs = trn!(n, "{n} tab", "{n} tabs", n = n), layouts = layouts.join(", "))
 }
 
+/// What a theme that is not kept yet is, under `label`; the caller adds its name and the rest.
+pub(super) fn offer_info(label: &'static str) -> Div {
+    let label = div().flex().items_center().gap(px(8.)).child(icon(Icon::Download, px(16.), theme::accent())).child(meta_text(label));
+    div().flex().flex_col().gap(px(8.)).flex_1().min_w_0().child(label)
+}
+
+pub(super) fn offer_name(name: String) -> Div {
+    div().font_family(theme::font_heading()).font_weight(theme::W_BOLD).text_size(px(19.)).text_color(theme::text_primary()).child(name)
+}
+
+pub(super) fn offer_card(wide: bool, pic: Div, info: Div) -> Div {
+    let body = if wide { div().flex().items_start().gap(px(20.)) } else { div().flex().flex_col().gap(px(14.)) };
+    card_box().mb(px(14.)).p(px(16.)).border_color(theme::accent_alpha(0.6)).child(body.child(pic).child(info))
+}
+
 /// The picture of `t`, `w` px wide.
 pub(super) fn picture(d: &mut SettingsPage, t: &ConsoleTheme, w: f32, window: &Window) -> Div {
     let scale = window.scale_factor();
@@ -142,7 +157,6 @@ pub(super) fn draw(d: &mut SettingsPage, t: &ConsoleTheme, shown: Shown, w: f32,
     preview::screen(t, screen, w, PIC_R, &mut art)
 }
 
-/// A small picture of the image file (or web address) `path`.
 pub(super) fn file_thumb(d: &mut SettingsPage, path: &str, w: f32, h: f32, window: &Window) -> Div {
     let scale = window.scale_factor();
     let src = d
@@ -201,10 +215,9 @@ fn duplicate(d: &mut SettingsPage, t: ConsoleTheme, cx: &mut Context<SettingsPag
 /// Exports `t` (any theme, in use or not) to a file the user picks.
 fn export(t: ConsoleTheme, cx: &mut Context<SettingsPage>) {
     let name = theme_rows::export_name(&t);
-    let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| std::path::PathBuf::from("."));
-    let rx = cx.prompt_for_new_path(&dir, Some(&name));
+    let place = files::save_as(&name, cx);
     cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(path))) = rx.await else { return };
+        let Some(path) = place.await else { return };
         let res = cx.background_spawn({
             let path = path.clone();
             async move { store::export(&t, &path) }
@@ -547,7 +560,6 @@ impl Pages {
         -(page as f32 * self.step).min(self.max)
     }
 
-    /// ‹ › of the title, a page each; the one at an end is dimmed.
     fn arrows(&self, scroll: &ScrollHandle, sliding: &SlideCell) -> Div {
         let target = sliding.get().map_or(self.at, |s| -s.to);
         let page = Pages { at: target, ..*self }.current();
@@ -842,7 +854,6 @@ fn theme_card(e: Entry, current: bool, changed: bool, deleting: bool, pic: Div, 
         .child(tools)
 }
 
-/// The theme in use: its live picture and actions, the quick changes beside.
 fn in_use(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let wide = col_w >= 700.;
     let pic_w = if wide { (col_w * 0.46).floor() } else { col_w - 34. };
@@ -930,8 +941,6 @@ fn in_use(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
     div().flex().flex_col().child(caption(tr!("The theme in use"))).child(card_box().p(px(16.)).child(body))
 }
 
-/// The [`QUICK`] options, each with its label beside its control and a ↺
-/// while it differs from the theme it started from.
 fn quick_changes(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let Some(s) = d.console_mode.as_ref() else { return div() };
     let all = theme_rows::all_rows(&s.theme.ctx());

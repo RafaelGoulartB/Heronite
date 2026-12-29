@@ -13,10 +13,7 @@ use crate::pages::PageCtx;
 use crate::services::compression::{self, Compression, Phase};
 use crate::theme;
 use crate::ui::controls::{action_button, button_sm, caption, card, card_box, row, toggle_row, with_sub_rows, ButtonKind};
-use crate::ui::fields::{
-    choose_path, hotkey_box, hotkey_press, input_box, labeled, meta_text, needs_modifier_text, new_input, on_commit, path_field,
-    HotkeyPress,
-};
+use crate::ui::fields::{choose_path, hotkey_box, input_box, labeled, meta_text, new_input, on_commit, path_field};
 
 pub struct State {
     folder: Entity<InputState>,
@@ -153,7 +150,6 @@ fn usage_text(c: Option<&Compression>) -> (String, Option<String>) {
     (format_size(u.total_bytes), Some(details))
 }
 
-/// Label and description of the compression status row.
 fn compression_status(c: &Compression) -> (String, String) {
     let t = &c.totals;
     let failed = if t.failed > 0 {
@@ -223,7 +219,6 @@ fn format_cache_size(bytes: u64) -> String {
     }
 }
 
-/// Reads the cache size off the UI thread.
 fn refresh_info(cache: &ThumbnailCache, cx: &mut Context<SettingsPage>) {
     let cache = cache.clone();
     // Screenshots: the hidden window does not repaint late results.
@@ -260,12 +255,10 @@ pub(super) fn accelerator(d: &SettingsPage) -> String {
     }
 }
 
-/// Turns the in-game capture on or off (Settings → Controller).
 pub(super) fn set_capture(d: &mut SettingsPage, on: bool, cx: &mut Context<SettingsPage>) {
     save(d, None, None, Some(on), None, cx);
 }
 
-/// Changes the capture shortcut and turns it on (Settings → Controller).
 pub(super) fn set_accelerator(d: &mut SettingsPage, accelerator: String, cx: &mut Context<SettingsPage>) {
     save(d, None, None, Some(true), Some(accelerator), cx);
 }
@@ -295,7 +288,6 @@ fn save(
         }
     }
     if let Ok(s) = &res {
-        // Apply the new budget to the shared cache and refresh the numbers.
         let cache = d.screenshots.cache.clone();
         cache.set_limit_mb(s.screenshots.cache_limit_mb.get());
         cx.spawn(async move |this, cx| {
@@ -325,24 +317,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
 
     let hotkey = hotkey_box(
         div().id("shot-hotkey").track_focus(&st.hotkey).cursor_pointer().on_key_down(cx.listener(|d, ev: &KeyDownEvent, window, cx| {
-            cx.stop_propagation();
-            let a = match hotkey_press(&ev.keystroke, false) {
-                HotkeyPress::Set(a) => a,
-                HotkeyPress::Leave => {
-                    d.screenshots.hotkey_refused = None;
-                    return d.leave_hotkey_field(window, cx);
-                }
-                HotkeyPress::NeedsModifier(a) => {
-                    d.screenshots.hotkey_refused = Some(needs_modifier_text(&a.replace("CommandOrControl", "Ctrl")));
-                    return cx.notify();
-                }
-                HotkeyPress::Clear | HotkeyPress::Ignore => return,
-            };
-            d.screenshots.hotkey_refused = shortcuts::taken_by(d, Shortcut::Screenshot, &a, cx);
-            if d.screenshots.hotkey_refused.is_none() {
+            if let Some(a) = shortcuts::typed(d, Shortcut::Screenshot, |d| &mut d.screenshots.hotkey_refused, ev, window, cx) {
                 save(d, None, None, None, Some(a), cx);
+                cx.notify();
             }
-            cx.notify();
         })),
         accel,
         focused,
@@ -554,7 +532,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     col.into_any_element()
 }
 
-/// The status line while the shortcut is registered.
 fn registered_text(desktop_trigger: Option<&str>) -> SharedString {
     if cfg!(windows) {
         return tr!("Shortcut registered with Windows and ready. The game's monitor is captured with DXGI Desktop Duplication.").into();
@@ -585,7 +562,6 @@ fn console_shortcuts(current: &str) -> Vec<String> {
     v
 }
 
-/// Console mode rows.
 pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     use crate::icons::Icon;

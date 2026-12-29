@@ -14,7 +14,6 @@ use super::options::{option_values, OptionValue, SourceOption};
 use super::{Needs, SourceDescriptor, SourceHealth, SourceKind, SourceRegistry};
 use heronite_data::settings::STORE_MEDIA;
 
-/// A source's state, worded by the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceStatus {
     Off,
@@ -100,21 +99,18 @@ pub struct FieldRow {
     pub switchable: bool,
 }
 
-/// The database a source downloads, as its row shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadRow {
     pub download: SourceDownload,
     pub state: DownloadState,
 }
 
-/// One source as Settings → Metadata shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceRow {
     pub descriptor: SourceDescriptor,
     pub enabled: bool,
     pub status: SourceStatus,
     pub options: Vec<OptionRow>,
-    /// The fields it fills, in the descriptor's order.
     pub fields: Vec<FieldRow>,
     /// Whether it has a "Test" ([`SourceRegistry::test`]).
     pub can_test: bool,

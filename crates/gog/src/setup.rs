@@ -121,9 +121,7 @@ struct Ctx<'a> {
     support_dir: PathBuf,
     manifest: &'a Value,
     redist: &'a Value,
-    /// Language code of the install, e.g. `en-US`.
     language: String,
-    /// Version name saved at install time.
     version_name: Option<String>,
     saved_build_id: Option<String>,
 }

@@ -1,5 +1,3 @@
-//! The desktop page: the list on the left, and what is common to its views.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -32,7 +30,6 @@ pub(super) fn activity(job: &Job) -> String {
     }
 }
 
-/// Two letters that tell a recomp apart in the list.
 fn letters(name: &str) -> SharedString {
     let words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
     let two: String = words.take(2).filter_map(|w| w.chars().next()).collect();
@@ -170,7 +167,6 @@ impl RecompsPage {
         side_nav::nav("recomps-nav", heading, items, selected, Some(emulators.into_any_element()), window, cx)
     }
 
-    /// The new versions there are, and the button that installs them all.
     pub(super) fn render_updates(&self, cx: &mut Context<Self>) -> Option<Div> {
         let svc = self.svc.read(cx);
         let n = svc.update_count();

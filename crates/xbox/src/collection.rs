@@ -1,14 +1,14 @@
 use std::collections::{BTreeSet, HashSet};
 
 use anyhow::Result;
-use heronite_data::models::{GameInfo, InstallInfo, LocalGameMeta, LocalMetaFile};
+use heronite_data::models::{GameInfo, LocalGameMeta, LocalMetaFile};
+use heronite_data::store_entries::{self, windows_entry};
 use heronite_data::xbox::{LastSync, XboxPrefs, LAUNCH_KIND, SOURCE, STORE_ID_KEY, TITLE_ID_KEY};
 use heronite_data::{json_store, DataPaths};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::XboxGame;
 
-/// What a sync changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Report {
     pub added: usize,
@@ -22,23 +22,7 @@ pub fn app_name(family: &str) -> String {
 }
 
 fn entry(app: &str, game: &XboxGame) -> GameInfo {
-    let mut info = GameInfo {
-        runner: "sideload".into(),
-        app_name: app.to_string(),
-        title: game.title.clone(),
-        is_installed: true,
-        is_linux_native: Some(false),
-        install: InstallInfo {
-            executable: Some(String::new()),
-            platform: Some("windows".into()),
-            install_path: Some(game.folder.to_string_lossy().into_owned()),
-            is_dlc: Some(false),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    info.rest.insert("canRunOffline".into(), Value::Bool(true));
-    info
+    windows_entry(app, &game.title, true, Some(&game.folder))
 }
 
 fn meta(app: &str, game: &XboxGame, status: &str) -> LocalGameMeta {
@@ -69,20 +53,6 @@ fn set_title_id(meta: &mut LocalGameMeta, game: &XboxGame) -> bool {
         }
     }
     changed
-}
-
-/// Sets on an existing sideload entry what an update may have changed.
-fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) {
-    entry.insert("title".into(), json!(fresh.title));
-    entry.insert("is_installed".into(), json!(true));
-    entry.insert("is_linux_native".into(), json!(false));
-    let install = entry.entry("install").or_insert_with(|| json!({}));
-    if !install.is_object() {
-        *install = json!({});
-    }
-    install["install_path"] = json!(fresh.install.install_path);
-    install["platform"] = json!("windows");
-    install["executable"] = json!("");
 }
 
 pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
@@ -124,44 +94,8 @@ pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
         Ok(())
     })?;
 
-    let mut report = Report::default();
-    let nothing = fresh.is_empty() && ours.is_empty();
-    json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
-        if nothing {
-            return Ok(());
-        }
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| json!([]));
-        if !games.is_array() {
-            *games = json!([]);
-        }
-        let list = games.as_array_mut().expect("array");
-        let mut seen = HashSet::new();
-        for item in list.iter_mut() {
-            let Some(obj) = item.as_object_mut() else { continue };
-            let Some(app) = obj.get("app_name").and_then(Value::as_str).map(str::to_owned) else { continue };
-            if let Some((info, _)) = fresh.iter().find(|(i, _)| i.app_name == app) {
-                seen.insert(app.clone());
-                let before = obj.clone();
-                refresh(obj, info);
-                if *obj != before {
-                    changed.insert(app);
-                }
-            } else if ours.contains(&app) && !present.contains(&app) && obj.get("is_installed") != Some(&json!(false)) {
-                obj.insert("is_installed".into(), json!(false));
-                changed.insert(app);
-            }
-        }
-        for (info, _) in fresh.iter().filter(|(i, _)| !seen.contains(&i.app_name)) {
-            list.push(serde_json::to_value(info)?);
-            report.added += 1;
-            changed.remove(&info.app_name);
-        }
-        Ok(())
-    })?;
-    report.updated = changed.len();
+    let added = store_entries::sync(paths, &fresh, &ours, |app| !present.contains(app), &mut changed)?;
+    let report = Report { added, updated: changed.len() };
 
     let touched = report != Report::default();
     json_store::update_if_changed::<XboxPrefs, _>(&paths.xbox(), |prefs| {
@@ -191,7 +125,6 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// How many Collection entries came from the Xbox app.
 pub fn count(paths: &DataPaths) -> usize {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
     metas.games.values().filter(|m| m.source == SOURCE && m.launch_kind == LAUNCH_KIND).count()

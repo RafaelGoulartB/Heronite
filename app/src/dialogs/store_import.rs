@@ -13,8 +13,45 @@ use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{meta_text, new_input};
 
-pub struct StoreImportPicker {
-    store: Store,
+/// Whose games the picker lists.
+pub trait ImportSource: Copy + Send + 'static {
+    /// Names the element ids.
+    const ID: &'static str;
+    const CONSOLE_ID: &'static str;
+
+    /// Prefix of the ids of the game rows.
+    fn row_id(self) -> &'static str;
+    fn search_text(self) -> String;
+    /// The games not installed.
+    fn importable(self, paths: &DataPaths) -> Vec<Value>;
+}
+
+impl ImportSource for Store {
+    const ID: &'static str = "store";
+    const CONSOLE_ID: &'static str = "console-store-import";
+
+    fn row_id(self) -> &'static str {
+        self.runner()
+    }
+
+    fn search_text(self) -> String {
+        tr!("Search your {store} library", store = self.name())
+    }
+
+    fn importable(self, paths: &DataPaths) -> Vec<Value> {
+        match self {
+            Store::Gog => heronite_gog::library::not_installed(paths),
+            Store::Amazon => heronite_amazon::library::not_installed(paths),
+            // butler cannot import a copy already on disk (the page does not offer it).
+            Store::Itch => Vec::new(),
+        }
+    }
+}
+
+pub type StoreImportPicker = ImportPicker<Store>;
+
+pub struct ImportPicker<S> {
+    store: S,
     games: Vec<Value>,
     loaded: bool,
     filter: Entity<InputState>,
@@ -25,19 +62,14 @@ pub struct StoreImportPicker {
     layer: crate::console::Layer,
 }
 
-impl EventEmitter<DialogEvent> for StoreImportPicker {}
+impl<S: ImportSource> EventEmitter<DialogEvent> for ImportPicker<S> {}
 
 fn title_of(g: &Value) -> String {
     g.get("title").and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-fn importable(paths: &DataPaths, store: Store) -> Vec<Value> {
-    let mut list = match store {
-        Store::Gog => heronite_gog::library::not_installed(paths),
-        Store::Amazon => heronite_amazon::library::not_installed(paths),
-        // butler cannot import a copy already on disk (the page does not offer it).
-        Store::Itch => Vec::new(),
-    };
+fn importable<S: ImportSource>(paths: &DataPaths, store: S) -> Vec<Value> {
+    let mut list = store.importable(paths);
     list.retain(|g| !g.pointer("/install/is_dlc").and_then(Value::as_bool).unwrap_or(false));
     list.sort_by_key(|g| title_of(g).to_lowercase());
     list
@@ -45,7 +77,13 @@ fn importable(paths: &DataPaths, store: Store) -> Vec<Value> {
 
 impl StoreImportPicker {
     pub fn new(data_paths: DataPaths, store: Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let filter = new_input(window, cx, "", &tr!("Search your {store} library", store = store.name()));
+        Self::of_source(data_paths, store, window, cx)
+    }
+}
+
+impl<S: ImportSource> ImportPicker<S> {
+    pub(super) fn of_source(data_paths: DataPaths, store: S, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let filter = new_input(window, cx, "", &store.search_text());
         cx.subscribe_in(&filter, window, |_, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
@@ -75,7 +113,7 @@ impl StoreImportPicker {
     }
 }
 
-impl Render for StoreImportPicker {
+impl<S: ImportSource> Render for ImportPicker<S> {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if crate::console::active() {
             return self.render_console();
@@ -93,7 +131,7 @@ impl Render for StoreImportPicker {
         for (i, title) in matches.into_iter().take(10) {
             list = list.child(
                 div()
-                    .id(SharedString::from(format!("{}-pick-{i}", self.store.runner())))
+                    .id(SharedString::from(format!("{}-pick-{i}", self.store.row_id())))
                     .px(px(12.))
                     .py(px(8.))
                     .rounded(px(theme::R_ITEM))
@@ -121,12 +159,12 @@ impl Render for StoreImportPicker {
                 div().child(list)
             })
             .child(if total > 10 { meta_text(tr!("{count} more - type to narrow the list", count = total - 10)) } else { div() });
-        let footer = button("store-pick-close", ButtonKind::Glass, tr!("Close"))
+        let footer = button(format!("{}-pick-close", S::ID), ButtonKind::Glass, tr!("Close"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps::new("store-import-pick", Icon::FolderOpen, tr!("Import game"), 520.)
+            DialogProps::new(format!("{}-import-pick", S::ID), Icon::FolderOpen, tr!("Import game"), 520.)
                 .lead(tr!("Choose the game you already have on disk, then pick its folder.")),
             body.into_any_element(),
             Some(footer),
@@ -138,7 +176,7 @@ impl Render for StoreImportPicker {
     }
 }
 
-impl StoreImportPicker {
+impl<S: ImportSource> ImportPicker<S> {
     fn console_rows(&self) -> Vec<crate::console::list::Row> {
         use crate::console::list::Row;
         let q = self.console_query.to_lowercase();
@@ -166,20 +204,13 @@ impl StoreImportPicker {
         div()
             .absolute()
             .inset_0()
-            .child(crate::console::list::simple_dialog(
-                &mut self.console_list,
-                "console-store-import",
-                tr!("Import game"),
-                message,
-                None,
-                &rows,
-            ))
+            .child(crate::console::list::simple_dialog(&mut self.console_list, S::CONSOLE_ID, tr!("Import game"), message, None, &rows))
             .children(self.layer.view())
             .into_any_element()
     }
 }
 
-impl crate::console::PadTarget for StoreImportPicker {
+impl<S: ImportSource> crate::console::PadTarget for ImportPicker<S> {
     fn on_pad(&mut self, pad: crate::console::Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use crate::console::list::Outcome;
         use crate::console::osk::{Osk, OskEvent};
@@ -190,7 +221,7 @@ impl crate::console::PadTarget for StoreImportPicker {
         let rows = self.console_rows();
         match self.console_list.on_pad(pad, &rows) {
             Outcome::Activate(id) if id.as_ref() == "search" => {
-                let osk = cx.new(|_| Osk::new(tr!("Search your {store} library", store = self.store.name()), &self.console_query));
+                let osk = cx.new(|_| Osk::new(self.store.search_text(), &self.console_query));
                 let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
                     if let OskEvent::Done(t) = ev {
                         this.console_query = t.trim().to_string();

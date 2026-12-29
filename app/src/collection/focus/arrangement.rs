@@ -13,13 +13,11 @@ use crate::ui::flip::{flip, Flip, Places};
 pub(in crate::collection) struct Arrangement {
     /// Changes with the order and with what is shown: the sections slide to their new places.
     pub epoch: u64,
-    /// Where each section is, by [`block_key`].
     pub places: Places,
     /// The section with a frame: the one dragged, or just shown.
     pub lit: Option<SharedString>,
 }
 
-/// The name of a section in [`Arrangement`].
 pub(in crate::collection) fn block_key(block: &Block) -> SharedString {
     match block {
         Block::Own(s) => s.as_str().into(),

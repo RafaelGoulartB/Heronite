@@ -77,7 +77,6 @@ pub fn has_active() -> bool {
 }
 
 /// Changes with every [`set_active`]: part of a cache id of anything drawn from the theme.
-#[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
 pub fn epoch() -> u64 {
     EPOCH.load(Ordering::Acquire)
 }
@@ -112,9 +111,8 @@ pub(crate) fn with_scheme<R>(f: impl FnOnce(&ResolvedTheme, &ResolvedScheme) -> 
     })
 }
 
-/// The colours and tokens being drawn: the active theme's scheme for the current [`Scheme`] (`None` with no theme, and in a window that stays dark unless [`super::drawn_as_theme`] forces one).
-#[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
-pub fn active_scheme() -> Option<ResolvedScheme> {
+#[cfg(test)]
+fn active_scheme() -> Option<ResolvedScheme> {
     with_scheme(|_, s| s.clone())
 }
 
@@ -125,7 +123,6 @@ pub fn active_vars() -> Option<(Arc<ResolvedTheme>, ColorVars, BaseScheme)> {
     Some((theme, vars, base))
 }
 
-/// Cached UI / display / mono font family of the theme being drawn.
 pub(super) fn font_ui() -> Option<SharedString> {
     if !has_forced() {
         if is_dark_only() {
@@ -173,12 +170,10 @@ pub fn active_theme_is_light() -> Option<bool> {
     with_scheme(|_, s| s.is_light())
 }
 
-/// The token `id` of the theme being drawn.
 pub fn token(id: TokenId) -> Option<Hsla> {
     with_scheme(|_, s| rgba8_to_hsla(s.token(id)))
 }
 
-/// [`token`] as `Rgba`.
 pub fn token_rgba(id: TokenId) -> Option<Rgba> {
     with_scheme(|_, s| rgba8_to_rgba(s.token(id)))
 }
@@ -242,7 +237,6 @@ pub fn rgba8_to_hsla(c: Rgba8) -> Hsla {
     rgba8_to_rgba(c).into()
 }
 
-/// `c`'s colour at alpha `a`.
 pub(super) fn rgba8_at(c: Rgba8, a: f32) -> Hsla {
     Rgba { a, ..rgba8_to_rgba(c) }.into()
 }
@@ -348,7 +342,7 @@ play_arrow = "icons/play_arrow.svg"
             assert!((theme::glass_shadow()[0].color.a - 0.45 * 1.5).abs() < 1e-6, "shadow_alpha 0.75: half as deep again");
             assert_eq!(theme::glass_art_dim().a, 1., "the bias, clamped");
             assert_eq!(theme::stage_ink_a(0.4), rgba8_at(dark.page, 0.4));
-            assert_eq!(theme::radius_scale(), 0.5);
+            assert_eq!(super::radius_scale(), 0.5);
             assert_eq!(theme::r_card(), theme::R_CARD * 0.5);
             assert_eq!(theme::icon_path(Icon::PlayArrow), "theme/goldensha/icons/play_arrow.svg");
             assert_eq!(theme::icon_path(Icon::Star), Icon::Star.path(), "an icon it does not bring");

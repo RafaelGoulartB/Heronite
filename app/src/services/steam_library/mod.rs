@@ -83,7 +83,6 @@ fn library_check(paths: &DataPaths) -> Checked {
     Checked { check, flag, found }
 }
 
-/// Reads the library from the client and joins it. Blocking.
 fn sync_blocking(paths: &DataPaths) -> Result<ImportReport, String> {
     let steam = steam(paths);
     let read = steam.read_library()?;
@@ -129,7 +128,6 @@ fn retire_steam_sign_in(paths: &DataPaths) {
     }
 }
 
-/// What the cached library holds: games, installed ones, when it was read.
 #[derive(Clone, Debug, Default)]
 pub struct Summary {
     pub games: usize,
@@ -138,7 +136,6 @@ pub struct Summary {
     pub source: SteamSource,
 }
 
-/// What the Collection's Steam pill shows ([`SteamLibrary::notice`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SteamNotice {
     /// The library was never read and Steam runs without the access: a restart brings in the whole library.
@@ -149,13 +146,10 @@ pub enum SteamNotice {
 
 pub enum SteamLibraryEvent {
     Imported(ImportReport),
-    /// [`SteamLibrary::remove_games`] took games out of the Collection.
     Removed,
-    /// The DLC of some game changed.
     Dlc,
 }
 
-/// Where getting the library stands, for the welcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SteamState {
     Off,
@@ -208,7 +202,6 @@ pub struct SteamLibrary {
     pub taken: Option<PortOwner>,
     /// A read was asked for while another ran: it runs next.
     pending: bool,
-    /// Reading Steam is on (`read_steam_library`).
     enabled: bool,
     /// What the switch last asked for: what [`save_wanted`] writes.
     wanted: Arc<AtomicBool>,
@@ -217,13 +210,11 @@ pub struct SteamLibrary {
     /// How many Steam games Heronite added are in the Collection ([`steam_owned::added_entries`]), as of the last look.
     pub removable: usize,
     pub removing: bool,
-    /// How the last removal ended: how many games left, or what went wrong.
     pub removal: Option<Result<Removal, String>>,
     /// When this session last read Steam successfully (kept in memory so a
     /// no-op check updates the Steam page's timestamp without rewriting
     /// `steam-owned.json` on disk).
     last_read_at: Option<String>,
-    /// The DLC of the whole library were read in this session.
     dlc_read: bool,
     dlc_reading: bool,
 }

@@ -149,7 +149,6 @@ pub fn shortcut(ks: &Keystroke) -> Option<Option<f32>> {
     shortcut_from(ks, percent_of(&crate::theme::appearance()))
 }
 
-/// [`shortcut`] from the scale `current`, %.
 fn shortcut_from(ks: &Keystroke, current: f32) -> Option<Option<f32>> {
     let m = &ks.modifiers;
     if !(m.control || m.platform) || m.alt {

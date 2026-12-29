@@ -81,7 +81,6 @@ pub fn percent_label(percent: f32) -> String {
     format!("{}%", heronite_i18n::decimal(percent as f64, 1))
 }
 
-/// A PlayStation trophy's grade, as the console names it.
 pub fn grade_label(grade: Grade) -> &'static str {
     match grade {
         Grade::Platinum => tr!("Platinum"),
@@ -108,7 +107,6 @@ pub fn set_source_name(set: &AchievementSet) -> SharedString {
     }
 }
 
-/// [`source_chip`] of a set, naming the extension that imported it.
 pub fn set_chip(set: &AchievementSet) -> Div {
     chip(set.source, set_source_name(set))
 }

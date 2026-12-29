@@ -13,9 +13,7 @@ use crate::validate::MAX_PREVIEW_BYTES;
 pub const LIST_TYPE: &str = "themes";
 /// The version of the list format this build reads.
 pub const INDEX_VERSION: u64 = 1;
-/// The largest list read.
 pub const MAX_INDEX_BYTES: u64 = 1024 * 1024;
-/// The most entries a list may have.
 pub const MAX_ENTRIES: usize = 500;
 
 /// Why a list cannot be used.
@@ -40,14 +38,12 @@ impl std::fmt::Display for IndexError {
 
 impl std::error::Error for IndexError {}
 
-/// A variant, as a list names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexVariant {
     pub id: String,
     pub name: String,
 }
 
-/// An option, as a list names it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IndexOption {
     pub id: String,
@@ -60,7 +56,6 @@ pub struct IndexOption {
     pub choices: Vec<(String, String)>,
 }
 
-/// One theme of a list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThemeIndexEntry {
     pub id: String,
@@ -80,17 +75,14 @@ pub struct ThemeIndexEntry {
     pub schemes: Vec<BaseScheme>,
     pub variants: Vec<IndexVariant>,
     pub options: Vec<IndexOption>,
-    /// The layouts it replaces.
     pub layouts: Vec<LayoutTarget>,
     pub preview: IndexFile,
     /// `previewLight`: the light scheme's preview.
     pub preview_light: Option<IndexFile>,
-    /// The `.heronite-theme` package.
     pub package: IndexFile,
 }
 
 impl ThemeIndexEntry {
-    /// Whether this build can install it.
     pub fn supported(&self) -> bool {
         self.api <= API_VERSION && self.kind == KIND
     }
@@ -105,10 +97,8 @@ impl ThemeIndexEntry {
     }
 }
 
-/// A list, read and checked.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ThemeIndex {
-    /// What the list calls itself.
     pub name: Option<String>,
     pub entries: Vec<ThemeIndexEntry>,
 }
@@ -308,7 +298,6 @@ fn entry(v: &Value, i: usize) -> Result<ThemeIndexEntry, IndexError> {
     })
 }
 
-/// Reads and checks a list (see the module).
 pub fn parse(bytes: &[u8]) -> Result<ThemeIndex, IndexError> {
     if bytes.len() as u64 > MAX_INDEX_BYTES {
         return Err(invalid(format!("larger than {MAX_INDEX_BYTES} bytes")));

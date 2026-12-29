@@ -106,7 +106,6 @@ fn render_folder(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     )))
 }
 
-/// A cloud account or a server: connected, being connected, or its form.
 fn render_account(d: &mut SettingsPage, p: &SyncPrefs, provider: Provider, cx: &mut Context<SettingsPage>) -> Div {
     let svc = crate::services::sync::get(cx);
     let (connecting, link, connect_error) = svc
@@ -180,7 +179,6 @@ pub(super) fn render_advanced(d: &SettingsPage, p: &SyncPrefs) -> Option<Div> {
     Some(div().flex().flex_col().gap(px(16.)).child(folder).children(google))
 }
 
-/// Google Drive: the Google app it signs in with.
 fn render_google_app(d: &SettingsPage, p: &SyncPrefs) -> Div {
     let about = if !p.google_client_id.trim().is_empty() {
         tr!("Google Drive signs in with your own Google app.")

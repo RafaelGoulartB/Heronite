@@ -1,7 +1,3 @@
-//! Settings Schema v2: the options an extension declares in its manifest,
-//! drawn by the host (Desktop and Console) without running any of its
-//! script.
-
 use heronite_package::net::HostRule;
 use serde::Deserialize;
 
@@ -10,19 +6,14 @@ use crate::manifest::{
 };
 use crate::ExtError;
 
-/// Fields at the top level.
 pub const MAX_FIELDS: usize = 64;
 pub const MAX_PAGES: usize = 8;
 pub const MAX_SECTIONS: usize = 32;
-/// The most records a `list` may hold.
 pub const MAX_LIST_ITEMS: u32 = 64;
-/// Fields of a list's records, columns of a table.
 pub const MAX_SUBFIELDS: usize = 16;
 pub const MAX_OPTIONS: usize = 100;
-/// The longest a text value may be when the field does not say.
 pub const MAX_TEXT: u32 = 4096;
 
-/// A sub-tab of the Settings tab (LB/RB on the console).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsPage {
@@ -32,7 +23,6 @@ pub struct SettingsPage {
     pub icon: Option<String>,
 }
 
-/// A group of fields on a page.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSection {
@@ -44,16 +34,12 @@ pub struct SettingsSection {
     pub help: Option<String>,
 }
 
-/// One choice of a `select` or `multiselect`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub value: String,
     pub label: Option<String>,
 }
 
-/// Where a `select`'s choices or a `table`'s rows come from: ids the host
-/// keeps (never their translated names), or the records of a `list`
-/// setting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OptionsSource {
     Statuses,
@@ -85,7 +71,6 @@ impl OptionsSource {
     }
 }
 
-/// How a button looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ButtonVariant {
@@ -95,7 +80,6 @@ pub enum ButtonVariant {
     Danger,
 }
 
-/// `validate = { ... }`: checked by the host before a value is saved.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Validation {
     pub required: bool,
@@ -106,16 +90,14 @@ pub struct Validation {
     /// A regular expression the whole value must match (its syntax is
     /// checked here; the host matches it with `regex`, linear time).
     pub pattern: Option<String>,
-    /// The folder or file must exist.
     pub must_exist: bool,
     pub ext: Vec<String>,
 }
 
-/// What a field is, with what only that type has.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldKind {
     Text,
-    /// Kept only in the system's keyring, never in a file, a log or a view.
+    /// Stored only in the OS keyring; never persisted in `settings.json` or returned in views.
     Secret,
     Number {
         min: Option<f64>,
@@ -138,8 +120,7 @@ pub enum FieldKind {
     Folder {
         pick: String,
         access: FileAccess,
-        /// Its `default`: a folder every system has, offered to the user
-        /// in one click beside the picker (never granted unasked).
+        /// One-click picker suggestion; never granted automatically.
         suggested: Option<WellKnownFolder>,
     },
     File {
@@ -187,7 +168,6 @@ pub enum WellKnownFolder {
 impl WellKnownFolder {
     pub const ALL: [Self; 5] = [Self::Downloads, Self::Documents, Self::Desktop, Self::Pictures, Self::Home];
 
-    /// The name a manifest writes.
     pub fn name(self) -> &'static str {
         match self {
             Self::Downloads => "downloads",
@@ -202,8 +182,7 @@ impl WellKnownFolder {
         Self::ALL.into_iter().find(|f| f.name() == name)
     }
 
-    /// Where it is on this system, when it has one (reads the platform's
-    /// user folders: not for a render path).
+    /// Resolves to an existing OS directory (performs filesystem I/O; do not call in render).
     pub fn resolve(self) -> Option<std::path::PathBuf> {
         let dir = match self {
             Self::Downloads => dirs::download_dir(),
@@ -217,7 +196,6 @@ impl WellKnownFolder {
 }
 
 impl FieldKind {
-    /// The `type` as written.
     pub fn name(&self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -240,13 +218,11 @@ impl FieldKind {
         }
     }
 
-    /// Whether it holds a value the user sets (and that is saved).
     pub fn has_value(&self) -> bool {
         !matches!(self, Self::Button { .. } | Self::Status { .. } | Self::Info | Self::Link { .. } | Self::View { .. })
     }
 }
 
-/// One field of the schema.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingField {
     pub key: String,
@@ -262,7 +238,6 @@ pub struct SettingField {
     pub kind: FieldKind,
 }
 
-/// The settings of a manifest.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SettingsSchema {
     pub pages: Vec<SettingsPage>,
@@ -275,12 +250,10 @@ impl SettingsSchema {
         self.fields.is_empty()
     }
 
-    /// The top-level field `key`.
     pub fn field(&self, key: &str) -> Option<&SettingField> {
         self.fields.iter().find(|f| f.key == key)
     }
 
-    /// Every field, those of lists and tables after their parent.
     pub fn all_fields(&self) -> impl Iterator<Item = &SettingField> {
         self.fields.iter().flat_map(|f| {
             let nested: &[SettingField] = match &f.kind {
@@ -292,13 +265,10 @@ impl SettingsSchema {
         })
     }
 
-    /// The keys of `secret` fields (kept in the keyring under
-    /// `heronite-ext:<id>:<key>`).
     pub fn secret_keys(&self) -> Vec<&str> {
         self.fields.iter().filter(|f| f.kind == FieldKind::Secret).map(|f| f.key.as_str()).collect()
     }
 
-    /// The page a field is drawn on: its own, its section's, or the first.
     pub fn page_of<'a>(&'a self, field: &'a SettingField) -> Option<&'a str> {
         field
             .page
@@ -667,9 +637,6 @@ fn validation(at: &str, kind: &str, raw: Option<RawValidation>) -> Result<Valida
     })
 }
 
-/// A `pattern`: at most 200 characters, its syntax read by `regex-syntax`
-/// (no look-around or back-references, which the host's `regex` does not
-/// have), nested at most 16 deep.
 pub fn check_pattern(at: &str, pattern: &str) -> Result<String, ExtError> {
     if pattern.is_empty() || pattern.chars().count() > 200 {
         return Err(err(format!("{at}: validate.pattern must be 1 to 200 characters")));
@@ -716,14 +683,9 @@ fn check_default(at: &str, kind: &FieldKind, value: &serde_json::Value, validate
     Ok(())
 }
 
-/// The most bytes a setting's value may be as JSON.
 pub const MAX_VALUE_BYTES: usize = 256 * 1024;
-/// The most rows a `table` setting may hold.
 pub const MAX_TABLE_ROWS: usize = 1000;
 
-/// Whether `value` is one the user may save in `field`: its type, bounds,
-/// length, pattern, options (when they are static), the size of a list and the
-/// shape of its records or of a table.
 pub fn check_value(field: &SettingField, value: &serde_json::Value) -> Result<(), ExtError> {
     if value.is_null() {
         return Ok(());

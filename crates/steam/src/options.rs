@@ -48,7 +48,6 @@ pub struct Parsed {
     pub editable: bool,
 }
 
-/// The settings of an empty line: Steam's defaults.
 pub fn defaults() -> Settings {
     let mut s = Settings::new();
     for (key, _) in SWITCHES {
@@ -72,7 +71,6 @@ pub fn defaults() -> Settings {
     s
 }
 
-/// Reads a launch options line.
 pub fn parse(line: &str) -> Parsed {
     let mut s = defaults();
     let line = line.trim();
@@ -183,7 +181,6 @@ fn read_wrappers(tokens: &[String], s: &mut Settings) -> Option<bool> {
     Some(gamescope_on)
 }
 
-/// Sorts the leading variables into switches and plain variables.
 fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, mako_launcher: Option<&str>, s: &mut Settings) {
     frame_gen::read(&mut env, mako_launcher, s);
     gpu::read_launch_options(&mut env, s);

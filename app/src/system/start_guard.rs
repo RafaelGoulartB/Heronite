@@ -86,7 +86,6 @@ pub fn write(file: &Path, marker: &Marker) -> std::io::Result<()> {
     result
 }
 
-/// Removes `file` (nothing there is fine).
 pub fn clear(file: &Path) {
     if let Err(e) = std::fs::remove_file(file) {
         if e.kind() != std::io::ErrorKind::NotFound {
@@ -100,7 +99,6 @@ pub fn blames_extensions(previous: Option<&Marker>, can_run_now: bool) -> bool {
     previous.is_some_and(|m| m.extensions_on) && can_run_now
 }
 
-/// Where this run is on its way to counting as a start that worked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Progress {
     /// The extensions run and one could: it waits for their `startup`.
@@ -131,7 +129,6 @@ impl Progress {
 static ARMED: Mutex<Option<PathBuf>> = Mutex::new(None);
 static PROGRESS: Mutex<Progress> =
     Mutex::new(Progress { wait_for_startup: false, up: false, startup_settled: false, boot_cover: false, intro_dismissible: true });
-/// The count towards [`STABLE_AFTER`] started.
 static COUNTING: AtomicBool = AtomicBool::new(false);
 /// The library went to the extensions: `startup` is on its way.
 static STARTUP_SCHEDULED: AtomicBool = AtomicBool::new(false);
@@ -197,7 +194,6 @@ fn armed() -> bool {
     ARMED.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
-/// Clears the file once the run counts as up.
 fn try_clear() {
     if progress().stayed_up() {
         disarm("the start stayed up");
@@ -265,7 +261,6 @@ pub fn boot_cover_ended(cx: &mut App) {
     try_clear();
 }
 
-/// The library went to the extensions: their `startup` follows.
 pub fn startup_scheduled(cx: &mut App) {
     if !armed() || !progress().wait_for_startup || STARTUP_SCHEDULED.swap(true, Ordering::SeqCst) {
         return;

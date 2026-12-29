@@ -14,7 +14,6 @@ const SHELF_COLS: usize = 5;
 const SHELF_GAP: f32 = 16.;
 const SHELF_PAD: f32 = 26.;
 
-/// What a source row shows: its status and a line on what happens next.
 pub(super) struct Status {
     pub label: String,
     pub color: Rgba,
@@ -149,7 +148,6 @@ impl CollectionView {
     }
 }
 
-/// A small caption over a group of rows.
 pub(super) fn label(ic: Icon, text: &'static str) -> Div {
     div()
         .mt(px(28.))

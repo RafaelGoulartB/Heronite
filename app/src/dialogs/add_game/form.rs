@@ -321,7 +321,6 @@ impl AddGameDialog {
         // How the game starts comes first: the executable names the game, its
         // platform and its art (`reactions.rs`); the title follows.
         let title_field = labeled(tr!("Title"), input_box_with(&self.title, find.into_any_element()));
-        // What the game is and how it starts, on one card.
         let mut form = card_box().py(px(14.)).gap(px(14.));
         let mut wine = None;
         if self.name_only {
@@ -340,27 +339,7 @@ impl AddGameDialog {
         } else if self.platform == SideloadPlatform::Linux {
             form = form.child(self.linux_start(cx)).children(self.install_row(&title, false, cx).map(|r| r.mt(px(-6.)))).child(title_field);
         } else {
-            let exe = text_of(&self.exe, cx);
-            let has = !exe.is_empty();
-            form = form
-                .child(path_field(
-                    "ag-exe-pick",
-                    Some(tr!("Executable")),
-                    &self.exe,
-                    has,
-                    false,
-                    cx.listener(move |this, _, window, cx| {
-                        if has {
-                            this.exe.update(cx, |s, cx| s.set_value("", window, cx));
-                        } else {
-                            choose_path(window, cx, false, tr!("Select Executable"), |this: &mut Self, path, window, cx| {
-                                this.executable_picked(path, window, cx);
-                            });
-                        }
-                    }),
-                ))
-                .children(self.install_row(&title, true, cx).map(|r| r.mt(px(-6.))))
-                .child(title_field);
+            form = form.child(self.exe_field(cx)).children(self.install_row(&title, true, cx).map(|r| r.mt(px(-6.)))).child(title_field);
             if !self.is_edit() && uses_wine() {
                 wine = Some(self.wine_section(cx));
             }
@@ -378,6 +357,26 @@ impl AddGameDialog {
         }
 
         div().flex().gap(px(24.)).child(left).child(right)
+    }
+
+    fn exe_field(&self, cx: &mut Context<Self>) -> Div {
+        let has = !text_of(&self.exe, cx).is_empty();
+        path_field(
+            "ag-exe-pick",
+            Some(tr!("Executable")),
+            &self.exe,
+            has,
+            false,
+            cx.listener(move |this, _, window, cx| {
+                if has {
+                    this.exe.update(cx, |s, cx| s.set_value("", window, cx));
+                } else {
+                    choose_path(window, cx, false, tr!("Select Executable"), |this: &mut Self, path, window, cx| {
+                        this.executable_picked(path, window, cx);
+                    });
+                }
+            }),
+        )
     }
 
     fn linux_start(&mut self, cx: &mut Context<Self>) -> Div {
@@ -418,24 +417,7 @@ impl AddGameDialog {
                 .child(labeled(tr!("Command"), input_box(&self.command, false)))
                 .child(meta_text(tr!("Runs inside the game folder, like a terminal opened there. Example: ./start.sh --fullscreen")));
         } else {
-            let exe = text_of(&self.exe, cx);
-            let has = !exe.is_empty();
-            col = col.child(path_field(
-                "ag-exe-pick",
-                Some(tr!("Executable")),
-                &self.exe,
-                has,
-                false,
-                cx.listener(move |this, _, window, cx| {
-                    if has {
-                        this.exe.update(cx, |s, cx| s.set_value("", window, cx));
-                    } else {
-                        choose_path(window, cx, false, tr!("Select Executable"), |this: &mut Self, path, window, cx| {
-                            this.executable_picked(path, window, cx);
-                        });
-                    }
-                }),
-            ));
+            col = col.child(self.exe_field(cx));
         }
         col
     }

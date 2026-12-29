@@ -1,8 +1,5 @@
-//! What Settings → MangoHud offers: the HUD's rows by card, the presets and the colours.
-
 use heronite_i18n::n_;
 
-/// A switch of "What it shows" and the switches under it (shown while it is on).
 pub(super) struct Item {
     pub key: &'static str,
     pub label: &'static str,
@@ -18,7 +15,6 @@ const fn noted(key: &'static str, label: &'static str, note: &'static str) -> It
     Item { key, label, note: Some(note), subs: &[] }
 }
 
-/// A card of "What it shows".
 pub(super) struct Card {
     pub title: &'static str,
     pub items: &'static [Item],
@@ -205,7 +201,6 @@ pub(super) const PRESETS: &[Preset] = &[
 /// `fps_metrics`'s value: the average and the 1% low.
 pub(super) const FPS_METRICS: &str = "avg,0.01";
 
-/// The colours of the Look tab, in the order they show.
 pub(super) const COLOURS: &[(&str, &str)] = &[
     ("text_color", n_!("Text")),
     ("background_color", n_!("Background")),
@@ -220,7 +215,6 @@ pub(super) const COLOURS: &[(&str, &str)] = &[
     ("battery_color", n_!("Battery")),
 ];
 
-/// MangoHud's positions with their names, in reading order.
 pub(super) fn position_label(p: &str) -> &'static str {
     use heronite_i18n::tr;
     match p {

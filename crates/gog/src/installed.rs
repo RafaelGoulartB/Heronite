@@ -12,7 +12,6 @@ use serde_json::{json, Map, Value};
 /// Key of the entries [`crate::galaxy`] adds.
 pub const GALAXY_KEY: &str = "galaxy";
 
-/// One installed game.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Installed {
     #[serde(rename = "appName", default, deserialize_with = "lenient::string")]
@@ -46,7 +45,6 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// A new entry with the fixed keys filled in.
     pub fn new(app_name: &str) -> Self {
         let mut extra = Map::new();
         extra.insert("executable".into(), json!(""));
@@ -60,7 +58,6 @@ impl Installed {
         self.extra.get(GALAXY_KEY).and_then(Value::as_bool) == Some(true)
     }
 
-    /// The `install` object of a `GameInfo`.
     pub fn game_install(&self) -> Value {
         json!({
             "executable": self.extra.get("executable").and_then(Value::as_str).unwrap_or(""),
@@ -115,14 +112,7 @@ pub fn get(paths: &DataPaths, app_name: &str) -> Option<Installed> {
 /// keys carry over unless the new entry sets them).
 pub fn upsert(paths: &DataPaths, entry: &Installed) -> Result<()> {
     json_store::update_value(&paths.gog_installed(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let list = doc.as_object_mut().expect("object").entry("installed").or_insert_with(|| json!([]));
-        if !list.is_array() {
-            *list = json!([]);
-        }
-        let items = list.as_array_mut().expect("array");
+        let items = json_store::list_mut(doc, "installed");
         match items.iter_mut().find(|i| entry_app_name(i).as_deref() == Some(entry.app_name.as_str())) {
             Some(old_val) => {
                 let mut merged = entry.clone();

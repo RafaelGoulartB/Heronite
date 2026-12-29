@@ -1,5 +1,3 @@
-//! Opening and closing a client.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -17,15 +15,12 @@ use heronite_launch::{Command, PlanContext, Probe, SystemProbe};
 
 use crate::{find_exe, spawn, Client, Place, Status};
 
-/// How long closing the client may take.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// What the client is started with.
 fn open_args(client: Client) -> Vec<String> {
     client.wine_open_args().iter().map(|a| (*a).to_string()).collect()
 }
 
-/// The client's prefix and the settings it runs with.
 fn setup_of(paths: &DataPaths, client: Client, home: &str, probe: &dyn Probe) -> Result<(PathBuf, PlanContext, GameSettings), String> {
     let prefix = prefix_of(paths, client, home).ok_or_else(|| not_set_up(client))?;
     let ctx = PlanContext::load(paths);

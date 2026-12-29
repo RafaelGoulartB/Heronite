@@ -1,6 +1,3 @@
-//! Everything Heroic does around a launch besides running the game (port of the relevant parts of
-//! `prepareLaunch`, `prepareWineLaunch` and `launchEventCallback` in `backend/launcher.ts`):
-
 use std::time::{Duration, Instant};
 
 use heronite_data::DataPaths;
@@ -16,10 +13,8 @@ use crate::settings::GameSettings;
 use crate::tools::{self, Tool};
 use crate::wine_tools::wine_command;
 
-/// Something worth telling the user while a launch is being prepared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
-    /// What the user reads, in the interface language.
     pub message: String,
     /// The same in English: the game log and the app log stay in English.
     pub log: String,
@@ -48,7 +43,6 @@ pub trait CloudSync: Send + Sync {
     fn sync(&self, runner: &str, app_name: &str, saves_path: &str, flag: &str) -> Result<String, String>;
 }
 
-/// How a preparation step ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Flow {
     Go,
@@ -58,7 +52,6 @@ pub enum Flow {
     Fail(Notice),
 }
 
-/// What preparing a launch can use.
 pub struct Prep<'a> {
     pub paths: &'a DataPaths,
     pub probe: &'a dyn Probe,
@@ -303,7 +296,6 @@ impl Prep<'_> {
         Flow::Go
     }
 
-    /// `DXVK.installRemove`: installs `tool` into (or removes it from) the prefix of `settings`.
     pub fn toggle_tool(&self, ctx: &PlanContext, settings: &GameSettings, tool: Tool, action: Action) -> Result<dxvk::Outcome, String> {
         let runner = PrefixRunner { ctx, prep: self, settings };
         let progress = |log: &str, message: &str| self.notice(Notice::info(log, message));

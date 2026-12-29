@@ -8,7 +8,6 @@ use heronite_metadata::{protondb, sources, Endpoints, Http};
 use super::SettingsPanel;
 use crate::theme;
 
-/// What ProtonDB says about the game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) enum ProtonDb {
     #[default]
@@ -31,7 +30,6 @@ pub(super) fn runs_well(tier: &str) -> bool {
     matches!(tier, "platinum" | "gold")
 }
 
-/// One line on what the tier means for the choice of build.
 pub(super) fn tier_advice(tier: &str) -> &'static str {
     match tier {
         "platinum" | "gold" => tr!("Runs well on Proton."),

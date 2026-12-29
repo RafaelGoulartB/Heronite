@@ -9,7 +9,6 @@ use crate::theme;
 
 #[derive(Default)]
 pub(super) struct LookState {
-    /// The appearance the cards were last built with.
     applied: Option<Appearance>,
     /// Count of slideshow steps; picks the screenshot behind the Collection.
     pub slide: usize,
@@ -106,7 +105,6 @@ impl CollectionView {
         }
     }
 
-    /// A timer that moves the screenshot behind the Collection along.
     fn sync_slideshow(&mut self, a: Appearance, cx: &mut Context<Self>) {
         let wanted = a.background == BackgroundSource::Screenshot && a.background_slideshow && self.shots.items.len() > 1;
         if !wanted {
@@ -156,7 +154,6 @@ impl CollectionView {
         })
     }
 
-    /// Settings → Appearance → "Open the Collection in".
     pub(super) fn apply_start_view(&mut self) {
         let mode = theme::appearance().start_view.resolve(self.ui.mode);
         self.ui_dirty |= self.ui.mode != mode;
@@ -164,7 +161,6 @@ impl CollectionView {
         self.grid.drawer_closed = self.ui.mode == super::CollectionMode::List || !self.ui.grid_open_on_select;
     }
 
-    /// Settings → Appearance → "Switch with the window's width".
     pub(super) fn sync_auto_view(&mut self, viewport_w: f32, window: &Window, cx: &mut Context<Self>) {
         let placing = self.look.opening.is_some()
             && self.look.placing(window.viewport_size(), window.is_maximized(), window.is_fullscreen(), Instant::now());
@@ -175,7 +171,6 @@ impl CollectionView {
         }
     }
 
-    /// Settings → Appearance → "Reset widths".
     pub(super) fn reset_panel_widths(&mut self, cx: &mut Context<Self>) {
         self.ui.list_column_w = None;
         self.ui.grid_drawer_w = None;

@@ -8,7 +8,6 @@ use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 
 use super::{PadButton, PadMsg, RawEvent, StickAxis, Translator};
 
-/// The running thread; dropping it asks the thread to stop.
 pub(super) struct Source {
     stop: Arc<AtomicBool>,
 }
@@ -85,7 +84,6 @@ fn driver_of(root: &Path, vendor: u16, product: u16) -> Option<String> {
     })
 }
 
-/// A button of a pad whose top and left buttons arrive swapped, put back.
 fn face(b: PadButton, swapped: bool) -> PadButton {
     match (b, swapped) {
         (PadButton::North, true) => PadButton::West,

@@ -14,9 +14,7 @@ pub struct LaunchRequest {
     /// `None`: search every runner (like `findGame` without a runner).
     pub runner: Option<String>,
     pub app_name: String,
-    /// `arg=` parameters (extra game arguments).
     pub args: Vec<String>,
-    /// `altExe=` parameter.
     pub alt_exe: Option<String>,
     /// `gui=false|0|no` in the URL.
     pub gui_false: bool,
@@ -25,7 +23,6 @@ pub struct LaunchRequest {
 /// `heronite://ext/<id>/<path>?<query>`: an address for a general extension.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtUri {
-    /// A valid extension id (`heronite_package::id::valid_id`).
     pub ext_id: String,
     /// The rest of the path, without its leading `/` (`callback`, `auth/done`; may be empty).
     pub path: String,
@@ -38,7 +35,6 @@ const MAX_EXT_URI: usize = 4096;
 /// The most query parameters an extension address may have.
 const MAX_EXT_PARAMS: usize = 64;
 
-/// What a `heronite://` URL asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UrlAction {
     Launch(LaunchRequest),
@@ -58,22 +54,15 @@ pub struct Cli {
     pub launch: Option<LaunchRequest>,
     /// An `nxm://` or `ror2mm://` link to install a mod from.
     pub mod_link: Option<String>,
-    /// `--open-client <id>`.
     pub open_client: Option<Client>,
-    /// `heronite://stop?..`: the game to close in the running instance.
     pub stop: Option<LaunchRequest>,
     /// `--screenshot` or `heronite://screenshot`: capture the game the running instance has open.
     pub screenshot: bool,
-    /// `--quick-launch` or `heronite://quick-launch`: open (or close) the quick launcher.
     pub quick_launch: bool,
-    /// `heronite://ext/...`: for a general extension.
     pub ext_uri: Option<ExtUri>,
     pub itch_oauth: Option<heronite_itch::user::OAuthCallback>,
-    /// `--no-gui`.
     pub no_gui: bool,
-    /// `--console`: switch to console mode.
     pub console: bool,
-    /// `--fullscreen`: the window fills the screen.
     pub fullscreen: bool,
     /// `--handoff`: with no instance running, start one on its own (outside the caller's process group or job) and exit at once.
     pub handoff: bool,
@@ -86,7 +75,6 @@ pub struct Cli {
     /// `--ext-dev <dir>` (repeatable): run the unpacked general extension in `dir`, read again when it asks to be reloaded.
     pub ext_dev: Vec<PathBuf>,
     pub help: bool,
-    /// Problems worth telling the user (unusable `--launch`).
     pub errors: Vec<String>,
 }
 
@@ -131,12 +119,10 @@ Usage:
 /// Prints what [`heronite_display::probe`] reads and exits, before anything else starts (no window, no single-instance check, no data folder).
 pub const DISPLAY_PROBE: &str = "--display-probe";
 
-/// Whether the command line asks for [`DISPLAY_PROBE`].
 pub fn wants_display_probe<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> bool {
     args.into_iter().any(|a| a == DISPLAY_PROBE)
 }
 
-/// See [`Cli::handoff`].
 pub const HANDOFF: &str = "--handoff";
 
 /// The arguments of this process for the instance it hands off to: the same, without [`HANDOFF`].
@@ -147,10 +133,8 @@ pub fn without_handoff<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> V
 const THEME_DEV_USAGE: &str = "--theme-dev needs a theme folder: --theme-dev <dir>";
 const EXT_DEV_USAGE: &str = "--ext-dev needs an extension folder: --ext-dev <dir>";
 
-/// The subcommand of [`run_theme_command`].
 pub const THEME_COMMAND: &str = "theme";
 
-/// Whether the command line is `theme ...` ([`run_theme_command`]).
 pub fn wants_theme_command(args: &[String]) -> bool {
     args.first().is_some_and(|a| a == THEME_COMMAND)
 }
@@ -164,7 +148,6 @@ A folder with a console-theme.json is a console theme: check and pack
 read it as one (pack writes <id>-<version>.heronite-console-theme).
 ";
 
-/// `--name value` or `--name=value` among `args`.
 fn flag_value(args: &[String], name: &str) -> Option<String> {
     let eq = format!("{name}=");
     args.iter().enumerate().find_map(|(i, a)| match a.strip_prefix(&eq) {
@@ -191,7 +174,6 @@ fn positional<'a>(args: &'a [String], with_value: &[&str]) -> Vec<&'a str> {
     out
 }
 
-/// `My cool-theme` → `my-cool-theme`: an id from a folder's name.
 fn id_from(name: &str) -> String {
     let mut id = String::new();
     for c in name.chars() {
@@ -204,7 +186,6 @@ fn id_from(name: &str) -> String {
     id.trim_end_matches('-').to_owned()
 }
 
-/// `my-cool-theme` → `My Cool Theme`.
 fn name_from(id: &str) -> String {
     id.split('-')
         .filter(|w| !w.is_empty())
@@ -216,7 +197,6 @@ fn name_from(id: &str) -> String {
         .join(" ")
 }
 
-/// Prints what a package says of itself and its warnings; returns the warning count.
 fn report(pkg: &heronite_themes::ThemePackage) -> usize {
     let m = &pkg.manifest;
     println!(
@@ -235,7 +215,6 @@ fn report(pkg: &heronite_themes::ThemePackage) -> usize {
     pkg.warnings.len()
 }
 
-/// Prints what a console theme package says of itself.
 fn report_console(pkg: &heronite_themes::console::ConsolePackage) {
     let t = &pkg.theme;
     let pictures = pkg.files.iter().filter(|(n, _)| n.starts_with("images/")).count();
@@ -253,7 +232,6 @@ fn default_console_pack_out(path: &Path, id: &str, version: &semver::Version) ->
     folder.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| PathBuf::from(&file), |p| p.join(&file))
 }
 
-/// `theme check` / `theme pack` of a console theme (`path` holds a `console-theme.json`); `out` for pack.
 fn run_console_theme(sub: &str, path: &Path, out: Option<PathBuf>) -> i32 {
     use heronite_themes::console;
     let pkg = match console::read(path) {
@@ -388,10 +366,8 @@ pub fn run_theme_command(args: &[String]) -> i32 {
     }
 }
 
-/// The subcommand of [`run_ext_command`].
 pub const EXT_COMMAND: &str = "ext";
 
-/// Whether the command line is `ext ...` ([`run_ext_command`]).
 pub fn wants_ext_command(args: &[String]) -> bool {
     args.first().is_some_and(|a| a == EXT_COMMAND)
 }

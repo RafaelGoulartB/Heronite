@@ -86,7 +86,6 @@ fn is_loader_file(name: &str) -> bool {
     is_proxy_dll(name) || matches!(extension(name).as_str(), "asi" | "exe")
 }
 
-/// The copy rules of an archive unpacked at `content`.
 pub fn auto(content: &Path, profile: &Profile, game_dir: Option<&Path>, source: &ModSource) -> Vec<CopyRule> {
     let thunderstore = matches!(source, ModSource::Thunderstore { .. });
     let game_root: HashSet<String> = game_dir.map(|d| entries(d).into_iter().map(|(n, _)| n.to_lowercase()).collect()).unwrap_or_default();

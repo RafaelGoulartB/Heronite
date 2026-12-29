@@ -71,7 +71,6 @@ impl ScanFolderDialog {
         cx.notify();
     }
 
-    /// Ends the scan running, if any, and drops what it finds.
     pub(super) fn stop_scan(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         self.stop = Arc::new(AtomicBool::new(false));

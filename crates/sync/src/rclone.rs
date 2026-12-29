@@ -8,7 +8,6 @@ use std::time::Duration;
 use heronite_data::proc::{Cancel, Run};
 use heronite_data::DataPaths;
 use heronite_launch::net::{Net, SystemNet};
-use sha2::{Digest, Sha256};
 
 use crate::prefs::Provider;
 
@@ -42,7 +41,6 @@ const TRANSFER_TIME: Duration = Duration::from_secs(12 * 3600);
 
 const EXIT_DIR_NOT_FOUND: i32 = 3;
 
-/// A server's address and login ([`Provider::is_server`]).
 #[derive(Debug, Clone, Default)]
 pub struct Server {
     /// FTP / SMB: the host name; WebDAV: the URL.
@@ -60,7 +58,6 @@ pub struct Server {
 }
 
 impl Server {
-    /// How the account shows once connected.
     pub fn shown(&self) -> String {
         let host = self.host.trim().trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/');
         match self.user.trim() {
@@ -75,7 +72,6 @@ pub fn data_bin(paths: &DataPaths) -> PathBuf {
     paths.tools_dir().join("bin").join(format!("rclone{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// The binary to run, if there is one.
 pub fn find(paths: &DataPaths) -> Option<PathBuf> {
     let nixos = cfg!(target_os = "linux") && Path::new("/etc/NIXOS").exists();
     find_in(std::env::var_os(ENV_BIN), &data_bin(paths), std::env::var_os("PATH").as_deref(), nixos)
@@ -130,7 +126,7 @@ pub fn ensure(paths: &DataPaths, cancel: &dyn Fn() -> bool) -> Result<PathBuf, S
         net.download(&format!("{base}/{asset}.zip"), &zip, cancel)?;
         let listed = fs::read_to_string(&sums).map_err(|e| e.to_string())?;
         let want = expected_sha256(&listed, &format!("{asset}.zip")).ok_or("the rclone download is not in its release's list")?;
-        if sha256_of(&zip)? != want {
+        if heronite_data::digest::sha256_of(&zip).map_err(|e| e.to_string())? != want {
             return Err("the rclone download is damaged".to_owned());
         }
         unpack(&zip, &asset, &target)
@@ -147,20 +143,6 @@ fn expected_sha256(listed: &str, file: &str) -> Option<String> {
         let (hash, name) = line.trim().split_once(char::is_whitespace)?;
         (name.trim() == file && hash.len() == 64).then(|| hash.to_ascii_lowercase())
     })
-}
-
-fn sha256_of(path: &Path) -> Result<String, String> {
-    let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn unpack(zip: &Path, asset: &str, target: &Path) -> Result<(), String> {
@@ -294,7 +276,6 @@ impl Rclone {
         self.copy_file(file.as_ref(), &dest, None)
     }
 
-    /// Copies one file (`copyto`), either way.
     pub fn copy_file(&self, from: &str, to: &str, cancel: Option<&Cancel>) -> Result<(), RcloneError> {
         let mut args = vec!["copyto", from, to];
         args.extend(NET_FLAGS);

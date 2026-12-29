@@ -21,8 +21,6 @@ fn only_the_gpu_field_changes_and_the_others_stay_in_order() {
         with_preference(Some("SwapEffectUpgradeEnable=1;gpupreference=1;AutoHDREnable=1"), 2),
         "SwapEffectUpgradeEnable=1;GpuPreference=2;AutoHDREnable=1;"
     );
-    assert_eq!(preference_of("AutoHDREnable=1;GpuPreference=2;"), Some(2));
-    assert_eq!(preference_of("AutoHDREnable=1;"), None);
 }
 
 #[test]

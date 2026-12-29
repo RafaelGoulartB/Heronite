@@ -200,7 +200,6 @@ fn features(tags: &[String]) -> Vec<String> {
     FEATURES.iter().filter(|(tag, _)| tags.iter().any(|t| t == tag)).map(|(_, name)| name.to_string()).collect()
 }
 
-/// A file of a verified release.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 struct Asset {

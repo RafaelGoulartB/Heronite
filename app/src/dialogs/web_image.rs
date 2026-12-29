@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -10,7 +9,7 @@ use heronite_i18n::tr;
 use heronite_images::ImageRef;
 use heronite_metadata::{ArtImages, ArtKind, MetadataApplyArgs, MetadataService, WebImage};
 
-use super::art_images::{logo_picture, picture, DialogImages};
+use super::art_images::{loading_line, logo_picture, picture, DialogImages};
 use super::metadata_wizard::hub;
 use super::steamgrid_styles;
 use super::DialogCtx;
@@ -19,7 +18,6 @@ use crate::theme;
 use crate::ui::controls::{action_button, button, caption, error_box, inline_switch, ButtonKind};
 use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{new_input, search_box};
-use crate::ui::icon;
 
 const PAGE_SIZE: usize = 20;
 const STEAMGRID_PAGE: usize = 6;
@@ -39,7 +37,6 @@ impl Source {
     }
 }
 
-/// Events of the nested art pickers (web / screenshot) toward Game settings.
 pub enum ArtEvent {
     Changed(CollectionGameArt),
     Close,
@@ -341,22 +338,7 @@ impl Render for WebImageDialog {
 
         let mut grid = div().id("wi-grid").flex().flex_col().min_h(px(288.)).max_h(px(420.)).overflow_y_scroll().p(px(3.));
         if self.loading {
-            grid = grid.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(9.6))
-                    .text_size(px(14.))
-                    .text_color(theme::text_muted())
-                    .child(icon(Icon::FaSpinner, px(16.), theme::text_muted()).with_animation(
-                        "wi-spin",
-                        Animation::new(Duration::from_secs(1)).repeat().with_max_fps(30.),
-                        |s, t| s.with_transformation(Transformation::rotate(percentage(t))),
-                    ))
-                    .child(tr!("Searching…")),
-            );
+            grid = grid.child(loading_line("wi-spin", tr!("Searching…"), theme::text_muted(), px(14.)));
         } else {
             // Without SteamGridDB's results the web's need no title.
             let titled = !self.results.steamgrid.is_empty();

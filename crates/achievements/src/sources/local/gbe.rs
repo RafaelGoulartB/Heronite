@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use crate::sources::steam::local::{language_keys, Entry, Schema};
 
-/// What the state file says of one achievement.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Earned {
     pub earned: bool,
@@ -33,7 +32,6 @@ fn flag(v: Option<&Value>) -> bool {
     number(v).is_some_and(|n| n != 0.)
 }
 
-/// The unlock state, by API name.
 pub fn parse_state(bytes: &[u8]) -> Result<HashMap<String, Earned>, String> {
     let doc: Value = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).map_err(|e| e.to_string())?;
     let obj = doc.as_object().ok_or("not an object")?;

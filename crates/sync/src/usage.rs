@@ -31,7 +31,6 @@ pub struct Usage {
     pub shares: BTreeMap<Kind, BTreeMap<String, u64>>,
     /// Bytes of screenshots taken a month (the last year's average).
     pub monthly: u64,
-    /// How much of each kind is in the cloud.
     pub status: BTreeMap<Kind, Status>,
 }
 
@@ -45,18 +44,15 @@ impl Usage {
     }
 }
 
-/// Where the things that go up are on this PC (the app's settings say).
 #[derive(Debug, Clone, Default)]
 pub struct Local<'a> {
     pub captures: Option<&'a Path>,
     /// PNGs still wait for their compression.
     pub pending_png: bool,
-    /// With the screenshots, the replays (videos).
     pub replays: bool,
     pub saves: Option<&'a Path>,
     /// Backups kept (0: all, counted as one).
     pub backups_kept: u32,
-    /// The newest backup's folder name, if there is one.
     pub latest_backup: Option<String>,
 }
 

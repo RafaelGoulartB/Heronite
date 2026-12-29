@@ -1,4 +1,3 @@
-/// RGBA <-> BGRA in place.
 pub fn swap_rb(buf: &mut [u8]) {
     for p in buf.as_chunks_mut::<4>().0 {
         p.swap(0, 2);

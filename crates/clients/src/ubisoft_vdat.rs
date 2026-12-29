@@ -1,24 +1,4 @@
-//! Ubisoft Connect's encrypted files (`*.vdat`, since version 175): its
-//! library cache (`configurations.vdat`, `ownership/<account>.vdat`) and its
-//! account (`user.vdat`).
-//!
-//! A `.vdat` file is a protobuf envelope around AES-256-GCM ciphertext (no
-//! associated data):
-//!
-//! ```text
-//! 1: envelope
-//!    1: header
-//!       1: 1
-//!       2: key  {1: 1, 2: key id (32 hex digits), 3: nonce (12 bytes), 4: tag (16 bytes)}
-//!       3: ""
-//!    2: ciphertext
-//! ```
-//!
-//! The 32-byte key is in `store/<key id>.bin` of the client's local folder,
-//! sealed by `CryptProtectData` for the Windows user. On Windows that is
-//! DPAPI's; in a Wine prefix it is Wine's (`dlls/crypt32/protectdata.c`),
-//! whose 3DES key comes from the Windows user's name, a constant of Wine's
-//! and the blob's salt, so it is read here without Wine.
+//! Decrypts Ubisoft Connect `*.vdat` files (AES-256-GCM with DPAPI/Wine-sealed keys).
 
 use std::path::{Path, PathBuf};
 
@@ -33,29 +13,23 @@ use crate::pbuf::{Fields, Value};
 use crate::winpath::join_ci;
 use crate::Place;
 
-/// The extension of the encrypted files.
 pub(crate) const EXTENSION: &str = "vdat";
-/// The envelope's version and its cipher's number (AES-256-GCM).
 const VERSION: u64 = 1;
 const AES_256_GCM_NUMBER: u64 = 1;
 const KEY_ID_LEN: usize = 32;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 const AES_KEY_LEN: usize = 32;
-/// The Windows user of every Proton prefix.
 const PROTON_USER: &str = "steamuser";
 
-/// Whether `path` is a `.vdat` file (by its name).
 pub(crate) fn is_encrypted(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
 }
 
-/// How the client's keys are unsealed in a [`Place`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Unsealer {
-    /// Wine's `CryptProtectData`, by the Windows user names it may have used (`GetUserNameA`, without the NUL).
+    // Candidate Windows user names (without NUL) for Wine's `CryptProtectData`.
     Wine(Vec<Vec<u8>>),
-    /// This PC's DPAPI, for the current user.
     Native,
 }
 
@@ -79,9 +53,7 @@ impl Unsealer {
     }
 }
 
-/// The names `GetUserNameA` may give in a prefix whose users' folders are `folders`
-/// (Wine's folder is the user's name): as UTF-8 and, when it fits, as Latin-1
-/// (an ANSI code page), then Proton's.
+// Candidate `GetUserNameA` encodings (UTF-8, Latin-1 ANSI fallback, then Proton's `steamuser`).
 fn wine_user_names(folders: impl IntoIterator<Item = String>) -> Vec<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = Vec::new();
     let mut add = |name: Vec<u8>| {
@@ -100,8 +72,6 @@ fn wine_user_names(folders: impl IntoIterator<Item = String>) -> Vec<Vec<u8>> {
     out
 }
 
-/// The plaintext of the `.vdat` file at `path`, whose key is in `<local>/store`
-/// of the first of `locals` (the client's folders) that has it.
 pub(crate) fn read(path: &Path, locals: &[PathBuf], unsealer: &Unsealer) -> Result<Vec<u8>> {
     let file = std::fs::read(path).with_context(|| format!("could not read {}", path.display()))?;
     let envelope = Envelope::parse(&file).with_context(|| format!("{} is not an encrypted file of Ubisoft Connect", path.display()))?;
@@ -113,7 +83,7 @@ pub(crate) fn read(path: &Path, locals: &[PathBuf], unsealer: &Unsealer) -> Resu
     envelope.open(&key).with_context(|| format!("{} could not be decrypted", path.display()))
 }
 
-/// The parts of a `.vdat` file.
+// Protobuf layout: 1: { 1: { 1: ver(1), 2: { 1: alg(1), 2: key_id(32 hex), 3: nonce(12B), 4: tag(16B) }, 3: "" }, 2: ciphertext }.
 #[derive(Debug)]
 struct Envelope<'a> {
     key_id: &'a str,
@@ -154,19 +124,17 @@ impl<'a> Envelope<'a> {
     }
 }
 
-/// The first field `number` of `message`, when it is bytes and the message reads to its end.
 fn bytes_field(message: &[u8], number: u32) -> Option<&[u8]> {
     let mut fields = Fields::new(message);
     let found = fields.by_ref().find_map(|(n, v)| match (n, v) {
         (n, Value::Bytes(b)) if n == number => Some(b),
         _ => None,
     });
-    // Read on: a cut message is no envelope.
+    // Drain to detect truncated/malformed trailing fields.
     fields.by_ref().for_each(drop);
     found.filter(|_| !fields.is_malformed())
 }
 
-/// The first field `number` of `message`, when it is a number.
 fn varint_field(message: &[u8], number: u32) -> Option<u64> {
     Fields::new(message).find_map(|(n, v)| match v {
         Value::Varint(x) if n == number => Some(x),
@@ -175,18 +143,14 @@ fn varint_field(message: &[u8], number: u32) -> Option<u64> {
 }
 
 // Wine's `CryptProtectData` (dlls/crypt32/protectdata.c, with rsaenh's `CryptDeriveKey`).
-
-/// `crypt32_protectdata_secret` without its NUL, which Wine leaves out of the hash.
+// `WINE_SECRET` omits its NUL (excluded from Wine's hash); `WINE_MAGIC` includes its NUL.
 const WINE_SECRET: &[u8] = b"I'm hunting wabbits";
-/// `crypt_magic_str` with its NUL, in `info0` of every blob Wine writes.
 const WINE_MAGIC: &[u8; 16] = b"Wine Crypt32 ok\0";
 const CALG_3DES: u32 = 0x6603;
 const CALG_SHA1: u32 = 0x8004;
-/// 3DES's key length in bits: its effective length (Wine's) or what it is stored in.
 const TDES_BITS: [u32; 2] = [168, 192];
 const TDES_BLOCK: usize = 8;
 
-/// What Wine's `CryptProtectData` sealed without entropy for one of `users`.
 fn wine_unprotect(blob: &[u8], users: &[Vec<u8>]) -> Result<Vec<u8>> {
     let blob = WineBlob::parse(blob)?;
     users
@@ -199,7 +163,6 @@ fn names(users: &[Vec<u8>]) -> String {
     users.iter().map(|u| String::from_utf8_lossy(u)).collect::<Vec<_>>().join(", ")
 }
 
-/// The parts of a blob Wine's `CryptProtectData` wrote (its `unserialize`).
 #[derive(Debug)]
 struct WineBlob<'a> {
     salt: &'a [u8],
@@ -235,7 +198,6 @@ impl<'a> WineBlob<'a> {
         Ok(Self { salt, cipher, fingerprint })
     }
 
-    /// The plaintext, when `user` sealed it: its padding and SHA-1 fingerprint check.
     fn open(&self, user: &[u8]) -> Option<Vec<u8>> {
         let cipher = TdesEde3::new_from_slice(&wine_key(user, self.salt)).ok()?;
         let mut data = self.cipher.to_vec();
@@ -278,7 +240,6 @@ fn sha1(parts: &[&[u8]]) -> Vec<u8> {
     digest.finish().as_ref().to_vec()
 }
 
-/// Little-endian `DWORD`s and length-prefixed parts, in order.
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -319,7 +280,6 @@ pub(crate) mod tests {
         k
     };
 
-    /// Wine's `CryptProtectData` of `plain` for `user`, laid out as its `serialize`.
     pub fn wine_protect(plain: &[u8], user: &str, salt: &[u8]) -> Vec<u8> {
         let cipher = TdesEde3::new_from_slice(&wine_key(user.as_bytes(), salt)).unwrap();
         let pad = TDES_BLOCK - plain.len() % TDES_BLOCK;
@@ -355,7 +315,6 @@ pub(crate) mod tests {
         out
     }
 
-    /// A `.vdat` file of `plain` under `key`.
     pub fn seal(plain: &[u8], key_id: &str, key: &[u8; 32], nonce: [u8; 12]) -> Vec<u8> {
         let sealing = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).unwrap());
         let mut ct = plain.to_vec();
@@ -366,7 +325,6 @@ pub(crate) mod tests {
         Writer::default().bytes(1, &envelope).0
     }
 
-    /// The client's local folder in a Proton prefix, with its key sealed for `user`.
     pub fn prefix_with_key(user: &str) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let local = dir.path().join(format!("drive_c/users/{user}/AppData/Local/Ubisoft Game Launcher"));

@@ -1,6 +1,4 @@
-//! MAKO frame generation on Linux (<https://github.com/eugeniosegala/MAKO>): a Vulkan layer with
-//! its own frame generation model (MAKO FG), for Vulkan games and DirectX games through DXVK /
-//! VKD3D-Proton.
+//! MAKO Vulkan frame generation on Linux (<https://github.com/eugeniosegala/MAKO>).
 
 mod install;
 pub mod live;
@@ -14,32 +12,20 @@ use serde_json::{Map, Value};
 
 use crate::env::Env;
 
-/// What [`install_or_update`] did.
 pub use crate::tools::Updated;
 pub use install::{ensure, install_or_update, installed, refresh, update_available, Installed};
 pub use release::{latest, Release};
 
-/// On/off.
 pub const KEY_ENABLED: &str = "heroniteMako";
-/// Adaptive (a target FPS) instead of Fixed (a multiplier).
 pub const KEY_ADAPTIVE: &str = "heroniteMakoAdaptive";
-/// Fixed: frames shown per real frame, [`MULTIPLIERS`].
 pub const KEY_MULTIPLIER: &str = "heroniteMakoMultiplier";
-/// Adaptive: the FPS aimed at, `10..=1000` ([`TARGET_FPS`] are the choices).
 pub const KEY_TARGET_FPS: &str = "heroniteMakoTargetFps";
-/// Adaptive: the highest multiplier it may use, [`MULTIPLIERS`].
 pub const KEY_MAX_MULTIPLIER: &str = "heroniteMakoMaxMultiplier";
-/// [`Quality::id`].
 pub const KEY_QUALITY: &str = "heroniteMakoQuality";
-/// Resolution of the motion estimation, in percent ([`FLOW_SCALES`]).
 pub const KEY_FLOW_SCALE: &str = "heroniteMakoFlowScale";
 pub const KEY_HDR: &str = "heroniteMakoHdr";
-/// MAKO's own overlay: real and generated FPS.
 pub const KEY_OVERLAY: &str = "heroniteMakoOverlay";
-/// Steam games only: the MAKO folder ([`dir`]) the launch options name (see
-/// `heronite_steam::options`).
 pub const KEY_DIR: &str = "heroniteMakoDir";
-/// The keys new games inherit from the global defaults.
 pub const INHERITED_KEYS: [&str; 9] =
     [KEY_ENABLED, KEY_ADAPTIVE, KEY_MULTIPLIER, KEY_TARGET_FPS, KEY_MAX_MULTIPLIER, KEY_QUALITY, KEY_FLOW_SCALE, KEY_HDR, KEY_OVERLAY];
 
@@ -53,7 +39,6 @@ pub const DEFAULT_FLOW_SCALE: u32 = 80;
 
 pub const WEBSITE: &str = "https://github.com/eugeniosegala/MAKO";
 
-/// MAKO FG's mode: how often it searches for motion (`MAKO_FG_MODE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Quality {
     Quality,
@@ -66,7 +51,6 @@ pub enum Quality {
 impl Quality {
     pub const ALL: [Quality; 4] = [Quality::Quality, Quality::Balanced, Quality::Performance, Quality::ExtraPerformance];
 
-    /// The value of [`KEY_QUALITY`] and of `MAKO_FG_MODE`.
     pub fn id(self) -> &'static str {
         match self {
             Quality::Quality => "quality",
@@ -76,22 +60,20 @@ impl Quality {
         }
     }
 
-    /// Unknown: the default.
     pub fn parse(id: &str) -> Quality {
         Quality::ALL.into_iter().find(|q| q.id() == id.trim()).unwrap_or_default()
     }
 }
 
-/// The game's MAKO settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mako {
     pub enabled: bool,
     pub adaptive: bool,
-    /// Fixed mode, `2..=5`.
+    /// `2..=5`.
     pub multiplier: u32,
-    /// Adaptive mode, `10..=1000`.
+    /// `10..=1000`.
     pub target_fps: u32,
-    /// Adaptive mode, `2..=5`.
+    /// `2..=5`.
     pub max_multiplier: u32,
     pub quality: Quality,
     /// Percent, `25..=100`.
@@ -136,17 +118,13 @@ impl Mako {
     }
 }
 
-/// Why this machine cannot use MAKO.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsupported {
-    /// MAKO is built for Linux on x86-64 only.
     Platform,
-    /// The Flatpak's sandbox cannot load a layer from the host.
     Flatpak,
 }
 
 impl Unsupported {
-    /// Said to the user.
     pub fn reason(self) -> &'static str {
         match self {
             Unsupported::Platform => tr!("MAKO frame generation needs Linux on a 64-bit x86 computer"),
@@ -155,7 +133,6 @@ impl Unsupported {
     }
 }
 
-/// Whether this machine can use MAKO.
 pub fn supported() -> Result<(), Unsupported> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return Err(Unsupported::Platform);
@@ -166,24 +143,18 @@ pub fn supported() -> Result<(), Unsupported> {
     Ok(())
 }
 
-/// `<data>/tools/mako`.
 pub fn dir(paths: &DataPaths) -> PathBuf {
     paths.tools_dir().join("mako")
 }
 
-/// The `mako-launch` games start through.
 pub fn launcher(paths: &DataPaths) -> PathBuf {
     launcher_in(&dir(paths))
 }
 
-/// [`launcher`] of the MAKO folder `dir` (a [`dir`]).
 pub fn launcher_in(dir: &Path) -> PathBuf {
     dir.join("current/bin/mako-launch")
 }
 
-/// The MAKO folder of a launcher Steam's launch options name: [`live::launcher_in`], or MAKO's own
-/// ([`launcher_in`]) in options from before that one. `None` for any other path (one without a
-/// folder in front included).
 pub fn dir_of_launcher(launcher: &Path) -> Option<&Path> {
     let above = launcher.parent()?.parent()?;
     let dir = if above.ends_with("current") { above.parent()? } else { above };
@@ -191,18 +162,15 @@ pub fn dir_of_launcher(launcher: &Path) -> Option<&Path> {
     (known && !dir.as_os_str().is_empty()).then_some(dir)
 }
 
-/// The launcher settings file Heronite owns (`MAKO_LAUNCH_CONFIG`): never the user's own
-/// `~/.config/mako-render/launcher.conf`.
+/// Heronite-owned `MAKO_LAUNCH_CONFIG` path (separate from the user's `~/.config/mako-render/launcher.conf`).
 pub fn launcher_config(paths: &DataPaths, hdr: bool) -> PathBuf {
     launcher_config_in(&dir(paths), hdr)
 }
 
-/// [`launcher_config`] of the MAKO folder `dir`.
 pub fn launcher_config_in(dir: &Path, hdr: bool) -> PathBuf {
     dir.join(launcher_config_name(hdr))
 }
 
-/// The file name of [`launcher_config`].
 pub fn launcher_config_name(hdr: bool) -> &'static str {
     if hdr {
         "launcher-hdr.conf"
@@ -219,12 +187,10 @@ fn launcher_config_text(hdr: bool) -> &'static str {
     }
 }
 
-/// The variables for `s`.
 pub fn env_for(s: &Mako, paths: &DataPaths) -> Env {
     env_for_dir(s, &dir(paths))
 }
 
-/// [`env_for`] with MAKO in the folder `dir`.
 pub fn env_for_dir(s: &Mako, dir: &Path) -> Env {
     let mut env = Env::new();
     let mut set = |k: &str, v: String| {

@@ -46,19 +46,13 @@ pub fn rgb_to_hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// Extracts an [`ImagePalette`] from a tightly packed BGRA pixel buffer
-/// (`width * height * 4` bytes, straight alpha).
-pub fn extract_from_bgra(bgra: &[u8], width: u32, height: u32) -> ImagePalette {
-    extract_from_4ch(bgra, width, height, true)
-}
-
 /// Decodes the image at `path`, downsamples it quickly, and extracts its
 /// [`ImagePalette`].
 pub fn extract_from_path(path: &Path) -> Result<ImagePalette> {
     let bytes = crate::fetch::read_file(path)?;
     let raster = crate::decode::decode(&bytes, 128, 128, true)?;
     let (w, h, rgba) = crate::resize::fit_to_rgba(raster, 64, 64, Filter::Bilinear)?;
-    Ok(extract_from_4ch(&rgba, w, h, false))
+    Ok(extract_from_rgba(&rgba, w, h))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -78,7 +72,7 @@ struct Cluster {
     l: f32,
 }
 
-fn extract_from_4ch(buf: &[u8], width: u32, height: u32, is_bgra: bool) -> ImagePalette {
+fn extract_from_rgba(buf: &[u8], width: u32, height: u32) -> ImagePalette {
     let (w, h) = (width as usize, height as usize);
     let expected = w.saturating_mul(h).saturating_mul(4);
     if w == 0 || h == 0 || buf.len() < expected {
@@ -100,7 +94,7 @@ fn extract_from_4ch(buf: &[u8], width: u32, height: u32, is_bgra: bool) -> Image
             let off = (row + x) * 4;
             let a = buf[off + 3];
             if a >= 128 {
-                let (r, g, b) = if is_bgra { (buf[off + 2], buf[off + 1], buf[off]) } else { (buf[off], buf[off + 1], buf[off + 2]) };
+                let (r, g, b) = (buf[off], buf[off + 1], buf[off + 2]);
                 let idx = (((r as usize) >> 4) << 8) | (((g as usize) >> 4) << 4) | ((b as usize) >> 4);
                 let bucket = &mut buckets[idx];
                 bucket.r += r as u64;
@@ -254,7 +248,7 @@ mod tests {
 
     #[test]
     fn multi_color_image_separates_dominant_vibrant_and_muted() {
-        let mut bgra = Vec::with_capacity(20 * 20 * 4);
+        let mut rgba = Vec::with_capacity(20 * 20 * 4);
         for i in 0..400 {
             let rgb = if i < 260 {
                 [20, 30, 52]
@@ -263,9 +257,9 @@ mod tests {
             } else {
                 [115, 138, 120]
             };
-            bgra.extend_from_slice(&[rgb[2], rgb[1], rgb[0], 255]);
+            rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
         }
-        let p = extract_from_bgra(&bgra, 20, 20);
+        let p = extract_from_rgba(&rgba, 20, 20);
         assert_eq!(p.dominant, [20, 30, 52]);
         assert_eq!(p.vibrant, [240, 120, 20]);
         assert_eq!(p.muted, [115, 138, 120]);

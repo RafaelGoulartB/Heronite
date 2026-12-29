@@ -3,7 +3,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::stats::{fmt_secs, month_name, month_short, Span, Stats, TOP_N};
 
-use super::desktop::{hint, panel, panel_head, GAP, R_PANEL};
+use super::desktop::{cover_thumb, heat_scale, hint, icon_tile, link, panel, panel_head, GAP, R_PANEL};
 use super::marks::{marks, Mark};
 use super::review::marked;
 use super::tip::hover;
@@ -26,7 +26,6 @@ fn bold(text: impl Into<SharedString>) -> Div {
     div().font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(text.into())
 }
 
-/// Text made of plain and bold parts on one line.
 fn line(parts: Vec<Div>) -> Div {
     div().flex().flex_wrap().items_baseline().gap_x(px(4.)).children(parts)
 }
@@ -66,8 +65,6 @@ impl StatsPage {
         out
     }
 
-    /// Three cards under the hero, one per other tab, each with what that tab
-    /// has to say about the period.
     fn render_portals(&mut self, st: &Stats, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         use super::tabs::Tab;
         let mut cards: Vec<(Tab, Icon, String, String, Option<usize>)> = Vec::new();
@@ -126,17 +123,7 @@ impl StatsPage {
                     .cursor_pointer()
                     .hover(|s| s.border_color(Hsla { a: 0.45, ..Hsla::from(theme::accent()) }))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(36.))
-                            .rounded(px(10.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(theme::white_a(0.06))
-                            .child(icon(ic, px(18.), theme::accent())),
-                    )
+                    .child(icon_tile(ic))
                     .child(
                         div()
                             .flex_1()
@@ -168,7 +155,6 @@ impl StatsPage {
         row.into_any_element()
     }
 
-    /// Week and month: one bar per day, stacked by game.
     fn render_activity(&self, st: &Stats, cx: &mut Context<Self>) -> AnyElement {
         let today = today();
         let max = st.buckets.iter().map(|b| b.secs).fold(0., f64::max);
@@ -407,19 +393,8 @@ impl StatsPage {
                 }))
                 .child(label)
         });
-        let journeys = div()
-            .id("stats-to-journeys")
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .text_size(px(12.5))
-            .font_weight(theme::W_BOLD)
-            .text_color(theme::accent())
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.8))
-            .on_click(cx.listener(|this, _, _, cx| this.set_tab(super::tabs::Tab::Journeys, cx)))
-            .child(tr!("Every journey"))
-            .child(icon(Icon::ChevronRight, px(13.), theme::accent()));
+        let journeys = link("stats-to-journeys", tr!("Every journey"))
+            .on_click(cx.listener(|this, _, _, cx| this.set_tab(super::tabs::Tab::Journeys, cx)));
         let head = div().flex().items_center().gap(px(14.)).child(hint(facts.join(" \u{b7} "))).children(toggle).child(journeys);
         let mut p =
             panel().child(panel_head(tr!("Top games"), head)).child(div().grid().grid_cols(cols as u16).gap(px(16.)).children(covers));
@@ -462,16 +437,7 @@ impl StatsPage {
                     .hover(|s| s.bg(theme::white_a(0.04)))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(game, window, cx)))
                     .child(div().w(px(24.)).text_size(px(12.)).text_color(theme::text_dim()).child((rank + 1).to_string()))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(30.))
-                            .h(px(40.))
-                            .rounded(px(6.))
-                            .overflow_hidden()
-                            .bg(theme::white_a(0.06))
-                            .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-                    )
+                    .child(cover_thumb(cover, 30., 40., 6.).flex_none())
                     .child(
                         div()
                             .flex_1()
@@ -558,17 +524,7 @@ impl StatsPage {
             .mt(px(4.))
             .child(div().flex_none().w(px(32.)))
             .children((0..4).map(|q| div().flex_1().text_size(px(11.)).text_color(theme::text_dim()).child(super::hour_tick(q))));
-        let scale = div()
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(3.))
-            .mt(px(8.))
-            .text_size(px(11.))
-            .text_color(theme::text_dim())
-            .child(tr!("Less"))
-            .children((0..10).map(|i| div().w(px(14.)).h(px(8.)).rounded(px(2.)).bg(theme::chart_ramp(i as f32 / 9.))))
-            .child(tr!("More"));
+        let scale = heat_scale().mt(px(8.));
         let part_colors = [theme::chart_ramp(0.2), theme::chart_ramp(0.), theme::chart_ramp(0.66), theme::chart_ramp(1.)];
         let part_icons = [Icon::Moon, Icon::Sunrise, Icon::Sun, Icon::Sunset];
         let pbar = div().flex().gap(px(2.)).h(px(14.)).children((0..4).filter(|i| st.day_parts[*i] > 0.).map(|i| {
@@ -645,7 +601,6 @@ impl StatsPage {
             .child(div().mt(px(18.)).pt(px(18.)).border_t_1().border_color(theme::white_a(0.08)).child(pbar).child(plist).child(wk))
     }
 
-    /// One record card: art on the right, label, value and detail.
     fn record(&mut self, game: Option<usize>, w: f32, label: &str, value: String, detail: Div, extra: Option<Div>, window: &Window) -> Div {
         let art = game.and_then(|g| self.art(g, w * 0.78, 240., window));
         let fill = rgb(0x161b24);
@@ -905,16 +860,7 @@ impl StatsPage {
             let (a, z) = (b.last + Duration::days(1), b.back - Duration::days(1));
             notes = notes.child(bracket(a, z, line(vec![bold(tr!("{n} days off", n = b.days))])));
         }
-        let scale = div()
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(3.))
-            .text_size(px(11.))
-            .text_color(theme::text_dim())
-            .child(tr!("Less"))
-            .children((0..10).map(|i| div().w(px(14.)).h(px(8.)).rounded(px(2.)).bg(theme::chart_ramp(i as f32 / 9.))))
-            .child(tr!("More"));
+        let scale = heat_scale();
         let played = st.days_played.max(1);
         let long_days = st.days.iter().filter(|(_, s)| *s >= 4. * 3600.).count();
         let best_month = st.buckets.iter().enumerate().max_by(|a, b| a.1.secs.total_cmp(&b.1.secs));

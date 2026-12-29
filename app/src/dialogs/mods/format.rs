@@ -55,7 +55,6 @@ pub(super) fn status_line(g: &GameMods) -> String {
     }
 }
 
-/// What a job is doing, in a few words.
 pub(super) fn stage_text(job: &Job) -> String {
     match job.stage {
         JobStage::Waiting => tr!("Waiting…").to_string(),

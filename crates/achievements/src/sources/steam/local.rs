@@ -10,10 +10,8 @@ use chrono::{DateTime, Utc};
 use super::kv::{self, Value};
 use crate::model::AchievementGroup;
 
-/// One achievement of the schema.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entry {
-    /// Steam's API name.
     pub api: String,
     pub name: String,
     pub description: String,
@@ -25,7 +23,6 @@ pub struct Entry {
     pub slot: Option<(String, u32)>,
     /// The stat that counts towards it and the value that unlocks it.
     pub progress: Option<(String, u32)>,
-    /// The id of its group, when the schema has groups.
     pub group: Option<String>,
 }
 
@@ -44,17 +41,14 @@ impl Schema {
     }
 }
 
-/// Sorts groups by their order key, keeping the source's order on ties.
 pub fn sort_groups(groups: &mut [AchievementGroup]) {
     groups.sort_by_key(|g| g.order.unwrap_or(0));
 }
 
-/// What an account has done in a game.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Unlocks {
     /// API name → when; present means unlocked.
     pub done: HashMap<String, Option<DateTime<Utc>>>,
-    /// Stat name → value.
     pub stats: HashMap<String, i64>,
 }
 
@@ -93,7 +87,6 @@ pub fn language_keys(lang: &str) -> Vec<&'static str> {
     keys
 }
 
-/// The Web API's `l=` value for the interface language.
 pub fn web_language(lang: &str) -> &'static str {
     language_keys(lang)[0]
 }
@@ -115,8 +108,6 @@ fn text_of(value: Option<&Value>) -> String {
     value.and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The schema out of `UserGameStatsSchema_<app>.bin`, with the texts in the
-/// interface language.
 pub fn parse_schema(bytes: &[u8], lang: &str) -> Result<Schema, String> {
     let doc = kv::parse(bytes)?;
     let keys = language_keys(lang);

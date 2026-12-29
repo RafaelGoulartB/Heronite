@@ -88,7 +88,6 @@ fn read_active_port(file: &Path) -> Option<u16> {
     std::fs::read_to_string(file).ok()?.lines().next()?.trim().parse().ok().filter(|p| *p != 0)
 }
 
-/// A program other than Steam that holds the debugger's port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortOwner {
     pub port: u16,
@@ -273,7 +272,6 @@ fn port_of(all: &[Helper]) -> Option<u16> {
 const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
 const EVAL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// `SteamClient.Apps.SetCustomArtworkForApp` asset types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Artwork {
     Grid = 0,
@@ -282,7 +280,6 @@ pub enum Artwork {
     WideGrid = 3,
 }
 
-/// A non-Steam shortcut as the running client reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientShortcut {
     pub appid: u32,
@@ -302,7 +299,6 @@ pub struct NewShortcut<'a> {
     pub icon: Option<&'a str>,
 }
 
-/// The debugger of one Steam client.
 #[derive(Debug, Clone)]
 pub struct SteamClient {
     addr: String,
@@ -315,7 +311,6 @@ impl SteamClient {
         Self { addr: addr.into() }
     }
 
-    /// `host:port`.
     pub fn addr(&self) -> &str {
         &self.addr
     }
@@ -346,12 +341,10 @@ impl SteamClient {
             .is_some_and(|v| v.get("Browser").is_some() || v.get("webSocketDebuggerUrl").is_some())
     }
 
-    /// Why the client does not answer, or `Ok` when it does.
     pub fn probe(&self) -> Result<()> {
         self.socket_path().map(|_| ())
     }
 
-    /// `isSteamClientApiAvailable`.
     pub fn is_available(&self) -> bool {
         match self.probe() {
             Ok(()) => true,
@@ -362,8 +355,7 @@ impl SteamClient {
         }
     }
 
-    /// `evalInSteamClient`: `Runtime.evaluate` awaiting the promise and
-    /// returning the value.
+    /// Evaluates a JS expression in `SharedJSContext` via CDP `Runtime.evaluate` (awaiting promises).
     pub fn eval(&self, expression: &str) -> Result<Value> {
         let path = self.socket_path().context(tr!("The Steam client debugging interface is not available"))?;
         let mut ws = WebSocket::connect(&self.addr, &path, EVAL_TIMEOUT).context(tr!("Connection to the Steam client failed"))?;
@@ -397,7 +389,6 @@ impl SteamClient {
         }
     }
 
-    /// `getSteamClientShortcuts`.
     pub fn shortcuts(&self) -> Result<Vec<ClientShortcut>> {
         let value = self.eval(
             r#"(async () => {
@@ -437,7 +428,6 @@ impl SteamClient {
             .collect())
     }
 
-    /// `addShortcutViaSteamClient`: the app id Steam gave the shortcut.
     pub fn add_shortcut(&self, s: &NewShortcut) -> Result<u32> {
         let js = |v: &str| Value::String(v.to_string()).to_string();
         let (name, exe, start_dir, options) = (js(s.name), js(s.exe), js(s.start_dir), js(s.launch_options));
@@ -459,14 +449,12 @@ impl SteamClient {
         appid_of(&value).ok_or_else(|| anyhow!("AddShortcut did not return an app id"))
     }
 
-    /// `removeShortcutViaSteamClient`.
     pub fn remove_shortcut(&self, appid: u32) -> Result<()> {
         self.eval(&format!("(async () => {{ SteamClient.Apps.RemoveShortcut({appid}); return true }})()"))?;
         Ok(())
     }
 
-    /// `setShortcutArtworkViaSteamClient` with the image bytes (`ext` without
-    /// the dot).
+    /// Uploads custom artwork bytes (`ext` without leading dot).
     pub fn set_artwork(&self, appid: u32, data: &[u8], ext: &str, kind: Artwork) -> Result<()> {
         let data = Value::String(base64(data)).to_string();
         let ext = Value::String(ext.to_string()).to_string();

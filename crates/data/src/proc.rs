@@ -112,7 +112,6 @@ fn signal(pid: i32, sig: Signal, whole_group: bool) {
     }
 }
 
-/// Result of a finished run.
 #[derive(Debug, Clone, Default)]
 pub struct RunOutput {
     pub stdout: Vec<u8>,
@@ -136,7 +135,6 @@ impl RunOutput {
 
 const CAPTURE_LIMIT: usize = 4 * 1024 * 1024;
 
-/// Builder for a blocking, guarded, cancellable run.
 pub struct Run<'a> {
     cancel: Option<&'a Cancel>,
     poll: Option<&'a dyn Fn() -> bool>,
@@ -167,7 +165,6 @@ impl<'a> Run<'a> {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Stop when another thread calls [`Cancel::request`].
     pub fn cancel(mut self, cancel: &'a Cancel) -> Self {
         self.cancel = Some(cancel);
         self

@@ -1,16 +1,5 @@
-//! The pictures extensions give games (`games.setArt`), kept as the pictures
-//! the user sets are: a file of `local_library/art/<runner_app>/` that the
-//! game's `art.json` entry points at, so they come before what Heronite finds
-//! on its own and no refresh replaces them. The entry also says which
-//! extension gave which of them (`extArt`: `{ "<kind>": { "ext", "url" } }`):
-//! a picture is the extension's while the entry still shows that very
-//! address; anything else there is the user's own choice, which an extension
-//! never replaces. The user choosing another picture, or Reset, replaces the
-//! extension's as any picture.
-//!
-//! An extension's files are named `<kind>-ext-<ms>.<type>`. The one a call
-//! replaces or takes back stays until the next picture of that kind, so the
-//! call can be undone ([`restore`]).
+//! Extension-supplied game art (`games.setArt`), tracked via `extArt` in `art.json`
+//! so extensions never overwrite user-chosen art and previous files stay available for undo.
 
 use std::fs;
 use std::io::Write;
@@ -26,20 +15,15 @@ use crate::art::{art_key, display_url, file_from_url, is_managed};
 use crate::types::ArtKind;
 use crate::util::{folder_name, now_ms};
 
-/// The key of a game's `art.json` entry that names the extension that gave
-/// each of its pictures.
 pub const EXT_ART_KEY: &str = "extArt";
 
-/// The extension that gave the picture of `kind` `entry` shows, while it is
-/// still the one it gave; `None` for a picture the user chose (or none).
+/// Returns the extension ID that supplied `kind`, or `None` if user-chosen or absent.
 pub fn giver(entry: &CollectionGameArt, kind: ArtKind) -> Option<&str> {
     let shown = kind.of_art(entry).filter(|u| !u.is_empty())?;
     let mark = entry.extra.get(EXT_ART_KEY)?.get(kind.as_str())?;
     (mark.get("url").and_then(Value::as_str) == Some(shown)).then(|| mark.get("ext").and_then(Value::as_str)).flatten()
 }
 
-/// Who has the picture of `kind` in `entry`: nobody (Heronite shows what it
-/// found), the user, or an extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Holder {
     Nobody,
@@ -47,7 +31,6 @@ pub enum Holder {
     Extension(String),
 }
 
-/// See [`Holder`].
 pub fn holder(entry: Option<&CollectionGameArt>, kind: ArtKind) -> Holder {
     let Some(entry) = entry.filter(|e| kind.of_art(e).is_some_and(|u| !u.is_empty())) else { return Holder::Nobody };
     match giver(entry, kind) {
@@ -56,7 +39,6 @@ pub fn holder(entry: Option<&CollectionGameArt>, kind: ArtKind) -> Holder {
     }
 }
 
-/// The `art.json` entry of a game as it is written (with what extensions gave).
 pub fn entry(paths: &DataPaths, runner: &str, app_name: &str) -> Result<Option<CollectionGameArt>> {
     let file: ArtFile = json_store::read(&paths.art())?;
     Ok(file.games.get(&art_key(runner, app_name)).cloned())
@@ -66,8 +48,6 @@ fn ext_stem(kind: ArtKind) -> String {
     format!("{}-ext-", kind.file_stem())
 }
 
-/// Writes `bytes` (a picture of type `ext`: `png`, `jpg`...) as a new file of
-/// the game's art folder, for [`apply`].
 pub fn write_file(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind, bytes: &[u8], ext: &str) -> Result<PathBuf> {
     let dir = paths.art_dir().join(folder_name(runner, app_name));
     fs::create_dir_all(&dir)?;
@@ -94,30 +74,21 @@ pub fn write_file(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind
     anyhow::bail!("no free file name for the picture in {}", dir.display())
 }
 
-/// One picture an extension gives a game (`file`, written by [`write_file`])
-/// or takes back (`None`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub runner: String,
     pub app_name: String,
     pub kind: ArtKind,
+    /// `Some(path)` sets art from [`write_file`]; `None` withdraws this extension's art.
     pub file: Option<PathBuf>,
 }
 
-/// What became of a [`Change`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The game shows the picture now, in place of `before` (this
-    /// extension's earlier one; `None`: what Heronite found).
     Given { before: Option<String>, after: String },
-    /// This extension's picture `before` was taken back: the game shows what
-    /// Heronite finds again.
     Taken { before: String },
-    /// Left as it is: the user chose the picture there.
     ChosenByHand,
-    /// Left as it is: another extension gave the picture there.
     OtherExtension(String),
-    /// `None` for a picture this extension did not give.
     NothingToTakeBack,
 }
 
@@ -149,11 +120,8 @@ fn is_empty(entry: &CollectionGameArt) -> bool {
     ArtKind::ALL.iter().all(|k| k.of_art(entry).is_none_or(str::is_empty))
 }
 
-/// Applies `changes` of `ext_id` in one write of `art.json`, checking each
-/// against the entry as it is now: never in place of a picture the user
-/// chose or another extension gave. The file of a change left out is
-/// removed; so are this extension's older files of a kind it gives again
-/// (the one it replaces stays, for [`restore`]).
+/// Applies `changes` atomically, refusing to overwrite user or other-extension art.
+/// Retains the immediately replaced file for [`restore`] and prunes older ones.
 pub fn apply(paths: &DataPaths, ext_id: &str, changes: &[Change]) -> Result<Vec<Outcome>> {
     let outcomes = json_store::update::<ArtFile, _>(&paths.art(), |file| {
         let mut out = Vec::with_capacity(changes.len());
@@ -213,7 +181,6 @@ pub fn apply(paths: &DataPaths, ext_id: &str, changes: &[Change]) -> Result<Vec<
     Ok(outcomes)
 }
 
-/// Removes the files of `c`'s kind an extension wrote for the game but `keep`.
 fn prune(paths: &DataPaths, c: &Change, keep: &[PathBuf]) {
     let dir = paths.art_dir().join(folder_name(&c.runner, &c.app_name));
     let Ok(entries) = fs::read_dir(&dir) else { return };
@@ -240,8 +207,6 @@ fn remove_ext_file(paths: &DataPaths, path: &Path) {
     }
 }
 
-/// What undoing a [`Change`] puts back: the game's picture of `kind` was
-/// `before` and the change made it `after`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Restore {
     pub runner: String,
@@ -251,10 +216,8 @@ pub struct Restore {
     pub after: Option<String>,
 }
 
-/// Puts back what each of `restores` of `ext_id` changed, in one write of
-/// `art.json`, where the game's picture is still what the change made it (a
-/// picture the user chose since stays): `before` when its file is still
-/// there, else none (what Heronite finds). Gives whether each was put back.
+/// Reverts each `Restore` whose current slot still matches `after` (skipping any
+/// replaced by the user since). Returns per-item success flags.
 pub fn restore(paths: &DataPaths, ext_id: &str, restores: &[Restore]) -> Result<Vec<bool>> {
     let done = json_store::update::<ArtFile, _>(&paths.art(), |file| {
         let mut done = Vec::with_capacity(restores.len());
@@ -330,7 +293,6 @@ mod tests {
         let e = entry(&paths, "sideload", "g").unwrap().unwrap();
         assert_eq!(giver(&e, ArtKind::Cover), Some("migrate"));
         assert_eq!(holder(Some(&e), ArtKind::Hero), Holder::Nobody);
-        // What the covers dialog shows: the same picture.
         let hydrated = crate::art::get_collection_game_art(&paths, "sideload", "g").unwrap();
         assert_eq!(hydrated.cover_url.as_deref(), Some(after.as_str()));
     }

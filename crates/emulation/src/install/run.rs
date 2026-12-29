@@ -34,7 +34,6 @@ impl Cmd {
     }
 }
 
-/// Runs the programs an install needs.
 pub(crate) trait Runner: Sync {
     /// Runs `cmd` to its end, `line` hearing its output; see [`system_packages::run`].
     fn run(
@@ -51,11 +50,9 @@ pub(crate) trait Runner: Sync {
     fn start(&self, argv: &[String]) -> Result<u32, String>;
     /// Whether the process `pid` still runs.
     fn alive(&self, pid: u32) -> bool;
-    /// Kills the process `pid` and its group.
     fn kill(&self, pid: u32);
 }
 
-/// The real programs.
 #[derive(Default)]
 pub(crate) struct RealRunner {
     /// What [`Runner::start`] started, reaped by [`Runner::alive`] (an ended child that is not
@@ -220,7 +217,6 @@ pub(crate) fn scoop(
     }
 }
 
-/// A path between single quotes for `sh`.
 fn quoted(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }

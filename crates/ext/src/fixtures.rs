@@ -397,7 +397,6 @@ pub fn with(base: &str, extra: &str) -> String {
     format!("{base}\n{extra}\n")
 }
 
-/// A zip of `files` (what a `.heronite-ext` is).
 pub fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     use std::io::Write;
     let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));

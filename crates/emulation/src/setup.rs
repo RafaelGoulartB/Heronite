@@ -41,19 +41,16 @@ const ROOTS: &[&str] =
 const DISK_ROOTS: &[&str] = &["Emulation/roms", "ROMs", "Games/ROMs", "RetroArch-Win64/roms"];
 const WALK_BUDGET: usize = 4000;
 
-/// What [`auto_setup`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SetupReport {
     /// The emulators on this machine (found now or added before).
     pub emulators: Vec<String>,
-    /// ROM folders added.
     pub folders: usize,
     pub imported: usize,
     /// Systems with games but no emulator for them (their names).
     pub unplayable: Vec<String>,
 }
 
-/// A system folder: `<root>/<system>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RomFolder {
     pub dir: PathBuf,

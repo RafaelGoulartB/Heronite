@@ -11,15 +11,12 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// What a poster shows besides the picture.
 pub(super) struct ClipTile {
     pub id: SharedString,
     pub path: PathBuf,
     pub w: f32,
     pub h: f32,
-    /// The time it was saved, in the top corner.
     pub time: Option<String>,
-    /// The note written about it, over the bottom.
     pub caption: Option<String>,
 }
 
@@ -135,12 +132,10 @@ impl CollectionView {
     }
 }
 
-/// A small dark label over a poster.
 fn label_box() -> Div {
     div().absolute().px(px(5.)).rounded(px(4.)).bg(theme::black_a(0.62)).text_size(px(10.5)).line_height(px(16.)).font_weight(theme::W_BOLD)
 }
 
-/// "N replays", in the replay yellow.
 pub(super) fn replays_badge(n: usize) -> Div {
     let ink = theme::readable(theme::replay());
     div()

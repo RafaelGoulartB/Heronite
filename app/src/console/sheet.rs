@@ -4,7 +4,6 @@ use gpui_kit::*;
 use super::kit::{self, u};
 use super::list::{ListNav, Outcome, Row, Value};
 use super::{hint, Btn, Hint, Pad, PadTarget};
-use crate::theme;
 use heronite_i18n::tr;
 
 pub enum SheetEvent {
@@ -81,20 +80,10 @@ impl Render for Sheet {
         div().absolute().inset_0().child(kit::scrim()).child(
             div().absolute().inset_0().flex().items_center().justify_center().child(kit::panel_in(
                 "sheet-panel",
-                div()
-                    .w(u(640.))
+                kit::panel_box(640., 14., 26.)
                     .max_h(u(620.))
-                    .flex()
-                    .flex_col()
-                    .gap(u(14.))
-                    .p(u(26.))
-                    .rounded(u(24.))
-                    .bg(theme::console_sidebar())
-                    .border_1()
-                    .border_color(kit::ink(0.1))
                     .child(kit::title(self.title.clone(), 26.))
                     .children(self.message.clone().map(kit::body_text))
-                    .shadow(kit::shadow(0.5, 18., 48.))
                     .child(list.min_h_0()),
             )),
         )

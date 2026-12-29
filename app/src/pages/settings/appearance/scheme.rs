@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_data::appearance::{is_light_colour, own_panel, Appearance, InterfaceMode, Rgb, SolidTint, Theme};
 use heronite_i18n::{tr, trc};
 
-use super::look::set_look;
+use super::look::{info_line, set_look};
 use super::{apply_interface, SettingsPage, State};
 use crate::icons::Icon;
 use crate::theme::{self, Scheme};
@@ -46,7 +46,6 @@ fn system_picture() -> Div {
     div().flex().size_full().child(half(false)).child(half(true))
 }
 
-/// A small window in the look of `t`.
 pub(crate) fn theme_picture(t: Theme) -> Div {
     match t {
         Theme::Dark => window_picture(Scheme::Dark),
@@ -56,7 +55,6 @@ pub(crate) fn theme_picture(t: Theme) -> Div {
     }
 }
 
-/// The Theme row: a card per choice, System saying what the desktop uses now.
 pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let current = d.appearance.ui.theme;
     let mut cards = div().flex().flex_wrap().gap(px(10.));
@@ -103,20 +101,11 @@ pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Any
     // A desktop theme with one side shows it whatever is picked here.
     let one_side = theme::pack::active().filter(|t| t.schemes.len() == 1).map(|t| {
         let name = t.name.clone();
-        let text = if t.schemes[0].is_light() {
+        info_line(if t.schemes[0].is_light() {
             tr!("{name} has light colours only: Dark and System show it light.", name)
         } else {
             tr!("{name} has dark colours only: Light and System show it dark.", name)
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(theme::text_dim())
-            .child(crate::ui::icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
-            .child(text)
+        })
     });
     div()
         .flex()

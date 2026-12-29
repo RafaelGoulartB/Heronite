@@ -7,7 +7,6 @@ use super::{compare_versions, Package, Version};
 use crate::http::now_iso;
 use crate::{ModEntry, ModList, ModSource, UpdateInfo};
 
-/// One package to install.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planned {
     pub namespace: String,

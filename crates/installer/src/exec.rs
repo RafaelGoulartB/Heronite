@@ -5,13 +5,11 @@ use heronite_i18n::tr;
 
 use crate::engine::CANCELLED;
 
-/// What a run reports to and asks of the install.
 pub struct Io<'a> {
     pub cancel: &'a dyn Fn() -> bool,
     pub log: &'a dyn Fn(&str),
 }
 
-/// Runs `cmd` to the end; its exit code.
 pub fn run(cmd: &mut Command, io: &Io) -> Result<i32, String> {
     let program = cmd.get_program().to_string_lossy().into_owned();
     let mut on_line = |line: &str| (io.log)(line);

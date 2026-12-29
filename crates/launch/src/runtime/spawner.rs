@@ -1,5 +1,3 @@
-//! Process spawning behind the [`Spawner`] and [`ProcessHandle`] traits.
-
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,39 +15,31 @@ pub struct ExitInfo {
     pub signal: Option<i32>,
 }
 
-/// A spawned process (and its output pipe, if the spawner owns one).
 pub trait ProcessHandle: Send {
     fn pid(&self) -> u32;
-    /// `None` while running.
+    /// Returns `None` while the process group is still running.
     fn poll(&mut self) -> io::Result<Option<ExitInfo>>;
-    /// How the process itself exited, while others of its group still run (see [`Self::poll`]).
+    /// Exit status of the leader process while other processes in its group are still alive.
     fn leader_exit(&self) -> Option<ExitInfo> {
         None
     }
-    /// SIGTERM to the process tree.
     fn terminate(&mut self);
-    /// SIGKILL to the process tree.
     fn kill(&mut self);
-    /// Ctrl+C to the process alone (SIGINT on Unix): a helper that finishes its work on Ctrl+C.
+    /// Sends SIGINT / Ctrl+C to the process alone (for helpers that clean up on interrupt).
     fn interrupt(&mut self) {
         self.terminate();
     }
 }
 
 pub trait Spawner: Send + Sync {
-    /// Starts `cmd`; its stdout/stderr go to `log_path` when given.
     fn spawn(&self, cmd: &Command, log_path: Option<&Path>) -> io::Result<Box<dyn ProcessHandle>>;
-    /// Starts `cmd`; its stdout/stderr are appended to `log` (the game's Heroic-style log) as they
-    /// arrive.
     fn spawn_logged(&self, cmd: &Command, _log: Option<Arc<GameLog>>) -> io::Result<Box<dyn ProcessHandle>> {
         self.spawn(cmd, None)
     }
-    /// Starts a command-line helper the app runs beside games (Comet), its output appended to
-    /// `log_file` as it is (nothing of the command is written: its arguments may be secret).
+    /// Spawns a background helper (e.g. Comet); appends output to `log_file` without logging command args (may contain secrets).
     fn spawn_helper(&self, cmd: &Command, _log_file: Option<&Path>) -> io::Result<Box<dyn ProcessHandle>> {
         self.spawn(cmd, None)
     }
-    /// Opens a URI with the desktop handler (`xdg-open`, the shell on Windows), without waiting.
     fn open_uri(&self, uri: &str) -> io::Result<()>;
     /// Opens a `steam://` URI in the Steam client of `install`, for a PC with several
     /// ([`crate::steam::SteamLocator::uri_install`]); with the desktop handler when it is `None` or
@@ -57,24 +47,17 @@ pub trait Spawner: Send + Sync {
     fn open_steam_uri(&self, uri: &str, _install: Option<&Path>) -> io::Result<()> {
         self.open_uri(uri)
     }
-    /// Opens a software tool and leaves it alone (see [`crate::software::open`]).
     fn open_software(&self, launch: &heronite_data::software::Launch) -> io::Result<()> {
         crate::software::open(launch)
     }
-    /// Hands a `steam://` URI to the Steam client itself, not through the desktop (whose handler
-    /// can be broken or another program), unless it already was since `asked_at` (when it was asked
-    /// for through [`Spawner::open_uri`], which falls back to the client by itself).
+    /// Invokes the Steam client directly unless `uri` was already handed off at or after `asked_at`.
     fn open_with_steam(&self, uri: &str, _asked_at: std::time::Instant) -> io::Result<()> {
         self.open_uri(uri)
     }
-    /// Starts the Steam client silently (`-silent`) with `uri`, using `steam_root` (when known) to
-    /// pick the right client install.
     fn open_steam_silent(&self, uri: &str, _steam_root: Option<&Path>) -> io::Result<()> {
         self.open_uri(uri)
     }
-    /// Terminates the processes started at or after `since` (ticks since boot,
-    /// [`crate::procs::boot_ticks_now`]) whose program is `pattern`
-    /// ([`crate::procs::program_matches`]).
+    /// Terminates processes matching `pattern` started at or after `since` (boot ticks).
     fn kill_pattern(&self, pattern: &str, since: u64);
     fn make_executable(&self, path: &str) -> io::Result<()> {
         heronite_platform::fs::add_mode(Path::new(path), 0o775)
@@ -84,7 +67,6 @@ pub trait Spawner: Send + Sync {
     }
 }
 
-/// Spawns real processes.
 #[derive(Clone)]
 pub struct SystemSpawner {
     procs: Arc<dyn Procs>,
@@ -175,11 +157,8 @@ impl ProcessHandle for SystemHandle {
 
 enum Sink {
     None,
-    /// A plain file, created fresh with a "Launching:" header.
     File(PathBuf),
-    /// The game's log.
     Log(Arc<GameLog>),
-    /// A file the output is appended to, with no header.
     Append(PathBuf),
 }
 
@@ -428,7 +407,6 @@ where
     Err(error)
 }
 
-/// Hands `uri` to the first of `commands` that can be run, else to the desktop handler.
 fn open_with_candidates(commands: Vec<Vec<String>>, extra_args: &'static [&'static str], uri: &str) -> io::Result<()> {
     let on_all_failed = |uri: &str| {
         log::warn!("no Steam client took {uri}; falling back to the desktop handler");

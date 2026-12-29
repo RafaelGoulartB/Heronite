@@ -23,7 +23,6 @@ const ZIP: Download = Download {
     package: Package::Archive { exe: "emu.exe" },
 };
 
-/// An emulator every method has.
 const EVERYWHERE: Sources = Sources {
     id: "pcsx2",
     flatpak: Some("net.pcsx2.PCSX2"),

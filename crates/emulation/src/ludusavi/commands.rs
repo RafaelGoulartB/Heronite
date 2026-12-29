@@ -1,5 +1,3 @@
-//! `find --api` / `backup --api` command lines and their JSON output.
-
 use heronite_launch::probe::Probe;
 use serde_json::Value;
 
@@ -21,7 +19,6 @@ pub fn find_commands(title: &str, steam_app_id: Option<&str>, runner_name: &str,
     out
 }
 
-/// Inputs of [`backup_command`].
 #[derive(Debug, Clone)]
 pub struct BackupCommand<'a> {
     /// Use Ludusavi's own config (no `--path`/`--format` overrides).
@@ -59,7 +56,7 @@ pub fn backup_command(c: &BackupCommand) -> Vec<String> {
     cmd
 }
 
-/// `parseJson`: `{}` for empty or invalid output.
+/// Returns `{}` for empty or invalid JSON.
 pub fn parse_json(text: &str) -> Value {
     let t = text.trim();
     if t.is_empty() {
@@ -68,8 +65,7 @@ pub fn parse_json(text: &str) -> Value {
     serde_json::from_str(t).unwrap_or_else(|_| Value::Object(Default::default()))
 }
 
-/// `bestFindMatch`: the game with the highest `score` of a `find --api` reply
-/// (the first one on ties).
+/// Highest-`score` game in a `find --api` reply (first on ties).
 pub fn best_find_match(payload: &Value) -> Option<String> {
     let games = payload.get("games")?.as_object()?;
     let mut best: Option<(&String, f64)> = None;
@@ -82,18 +78,15 @@ pub fn best_find_match(payload: &Value) -> Option<String> {
     best.map(|(n, _)| n.clone())
 }
 
-/// `overall.totalGames` of a backup reply.
 pub fn total_games(payload: &Value) -> u64 {
     payload.get("overall").and_then(|o| o.get("totalGames")).and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f as u64))).unwrap_or(0)
 }
 
-/// `gameNamesFromPayload`.
 pub fn game_names(payload: &Value) -> Vec<String> {
     payload.get("games").and_then(Value::as_object).map(|g| g.keys().cloned().collect()).unwrap_or_default()
 }
 
-/// `winePrefixForLudusavi`: the prefix itself or its `pfx` child, whichever
-/// has `drive_c`.
+/// Returns `prefix` or `<prefix>/pfx`, whichever contains `drive_c`.
 pub fn wine_prefix_for_ludusavi(prefix: &str, probe: &dyn Probe) -> Option<String> {
     if prefix.is_empty() {
         return None;

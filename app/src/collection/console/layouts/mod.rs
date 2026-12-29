@@ -28,7 +28,6 @@ use crate::console::pointer;
 use crate::console::{look, Hint, Pad};
 use crate::icons::Icon;
 
-/// Focus of one tab in every layout.
 #[derive(Default)]
 pub(crate) struct TabNav {
     pub shelves: ShelfNav,
@@ -41,7 +40,6 @@ pub(crate) struct TabNav {
     pub xbox: xbox::Nav,
 }
 
-/// The background shading a layout wants under it.
 pub(super) fn scrim(layout: Layout) -> Scrim {
     match layout {
         Layout::Shelves => Scrim::Classic,
@@ -239,7 +237,6 @@ fn shelf_click(si: usize, cols: &[usize], i: usize, c: usize) -> Vec<Pad> {
     pointer::focus_or_activate(pads)
 }
 
-/// What a layout shows when the tab has no games.
 fn no_games() -> AnyElement {
     kit::empty(Icon::GridView, tr!("No games yet"), tr!("Add a game from the menu (\u{2630}).")).into_any_element()
 }
@@ -299,7 +296,6 @@ pub(crate) struct ShelfLines {
 }
 
 impl ShelfLines {
-    /// Room for `n` shelves.
     fn fit(&mut self, n: usize) {
         self.cols.resize(n, 0);
         while self.glides.len() < n {
@@ -307,7 +303,6 @@ impl ShelfLines {
         }
     }
 
-    /// Room for the (non-empty) `shelves`, the columns inside them.
     fn sync(&mut self, shelves: &[Shelf]) {
         self.sync_with(shelves, false);
     }

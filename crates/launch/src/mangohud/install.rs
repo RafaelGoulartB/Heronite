@@ -13,7 +13,6 @@ const FLATPAK_LAYER: &str = "org.freedesktop.Platform.VulkanLayer.MangoHud//26.0
 
 pub use crate::system_packages::Family;
 
-/// What installs MangoHud here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Install {
     pub family: Family,
@@ -29,7 +28,6 @@ pub struct Install {
     pub restart: bool,
 }
 
-/// The facts [`plan`] needs, read from the system by [`detect`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     pub os_release: String,
@@ -44,7 +42,6 @@ pub struct Facts {
     pub pkexec: Option<String>,
 }
 
-/// Reads the [`Facts`] of this computer (a few small files).
 pub fn detect(probe: &dyn Probe) -> Install {
     let shared = system_packages::read_facts(probe);
     let text = |p: &str| system_packages::read_text(probe, p);
@@ -59,7 +56,6 @@ pub fn detect(probe: &dyn Probe) -> Install {
     plan(&facts)
 }
 
-/// The family of the system and what installs MangoHud on it.
 pub fn plan(f: &Facts) -> Install {
     let family = family(f);
     let system = system_packages::pretty_name(&f.os_release);

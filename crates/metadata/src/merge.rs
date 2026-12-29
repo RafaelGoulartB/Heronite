@@ -1,5 +1,3 @@
-//! Per-field merge of provider candidates: exact port of `metadata/merge.ts`.
-
 use heronite_data::age_rating::{self, AgeRating};
 use heronite_data::art::{STEAM_CAPSULE_KEY, STEAM_LISTED_FIELDS};
 use heronite_data::models::CollectionGameMetadata;
@@ -10,16 +8,12 @@ use indexmap::IndexMap;
 use crate::record;
 use crate::util::{blank_metadata, now_iso};
 
-/// [`METADATA_FIELDS`] entry of `ageRatings`.
 pub const AGE_RATINGS: &str = "ageRatings";
-/// Key in a record's `extra`: when IGDB or Steam were last asked for its
-/// age ratings (records stored before ratings were read have none).
+/// Extra key recording when IGDB/Steam/GameDB were last queried for age ratings.
 pub const AGE_CHECKED: &str = "ageRatingsCheckedAt";
-/// The field pick that empties the field (a picture's kept copy goes too,
-/// [`crate::images::remove_metadata_art_of`]).
+/// Field-pick sentinel that clears the field (and removes any downloaded art copy).
 pub const CLEAR: &str = "clear";
 
-/// A field value as read from a metadata record.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldValue {
     Text(String),
@@ -68,7 +62,6 @@ fn text_of<'a>(md: &'a CollectionGameMetadata, field: &str) -> Option<&'a Option
     })
 }
 
-/// `hasFieldValue`.
 pub fn has_field_value(metadata: Option<&CollectionGameMetadata>, field: &str) -> bool {
     let Some(md) = metadata else { return false };
     if field == "criticScore" {
@@ -83,7 +76,6 @@ pub fn has_field_value(metadata: Option<&CollectionGameMetadata>, field: &str) -
     list_of(md, field).is_some_and(|l| !l.is_empty())
 }
 
-/// `readField`.
 pub fn read_field(metadata: Option<&CollectionGameMetadata>, field: &str) -> Option<FieldValue> {
     let md = metadata?;
     if field == "criticScore" {
@@ -124,8 +116,6 @@ fn write_field(target: &mut CollectionGameMetadata, field: &str, value: FieldVal
     }
 }
 
-/// Makes `field` of `target` what it is in `from` (empty when `from` is
-/// `None`), its recorded source included.
 pub fn copy_field(from: Option<&CollectionGameMetadata>, target: &mut CollectionGameMetadata, field: &str) {
     clear_field(target, field);
     if let Some(value) = read_field(from, field) {
@@ -141,7 +131,6 @@ pub fn copy_field(from: Option<&CollectionGameMetadata>, target: &mut Collection
     }
 }
 
-/// Empties `field` of `md` (a `METADATA_FIELDS` entry; others are ignored).
 pub fn clear_field(md: &mut CollectionGameMetadata, field: &str) {
     match field {
         "criticScore" => md.critic_score = None,
@@ -170,7 +159,6 @@ fn text_of_mut<'a>(md: &'a mut CollectionGameMetadata, field: &str) -> Option<&'
     })
 }
 
-/// A provider result handed to [`merge_metadata`].
 pub struct MergeCandidate<'a> {
     pub source: &'a str,
     pub metadata: &'a CollectionGameMetadata,
@@ -181,23 +169,18 @@ pub struct MergeArgs<'a> {
     pub runner: &'a str,
     pub current: Option<&'a CollectionGameMetadata>,
     pub candidates: &'a [MergeCandidate<'a>],
-    /// field -> sources in priority order.
+    /// `field -> sources` in priority order.
     pub priority: &'a IndexMap<String, Vec<String>>,
     pub overwrite_existing: bool,
     pub preserve_manual: bool,
-    /// field -> source | `"keep"` | `"manual"` | [`CLEAR`].
+    /// `field -> source | "keep" | "manual" | CLEAR`.
     pub field_picks: Option<&'a IndexMap<String, String>>,
-    /// Only these fields are merged; the others stay as they are, their
-    /// source too. `None`: every `METADATA_FIELDS` entry (the square and
-    /// wide covers only when named).
+    /// Subset of fields to merge (`None` merges `METADATA_FIELDS`, excluding square/wide covers).
     pub fields: Option<&'a [String]>,
-    /// Called with a field no candidate fills and the source its value came from: `true`
-    /// empties it ("Replace everything" drops what does not hold any more). A value set by hand
-    /// always stays. `None`: every value stays.
+    /// Predicate `(field, source) -> bool` to clear unfilled non-manual values (used by Replace mode).
     pub stale: Option<&'a dyn Fn(&str, &str) -> bool>,
 }
 
-/// Empties `field` of `next` when [`MergeArgs::stale`] says its value is stale.
 fn drop_stale(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &str) -> bool>, field: &str) {
     let Some(stale) = stale else { return };
     let Some(source) = next.field_sources.get(field) else { return };
@@ -208,8 +191,6 @@ fn drop_stale(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &st
     next.field_sources.shift_remove(field);
 }
 
-/// The same for the Steam store's cover and background ([`STEAM_CAPSULE_KEY`]), pictures from Steam
-/// kept beside the record's own: each goes with those, unless the field was chosen by hand.
 fn drop_stale_listed(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &str) -> bool>, field: &str) {
     let Some((_, key)) = STEAM_LISTED_FIELDS.into_iter().find(|(f, _)| *f == field) else { return };
     if record::is_by_hand(next, field) || !stale.is_some_and(|stale| stale(field, record::STEAM)) {
@@ -222,7 +203,6 @@ fn drop_stale_listed(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&s
     }
 }
 
-/// `mergeMetadata`.
 pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
     let mut next = args.current.cloned().unwrap_or_else(|| blank_metadata(args.app_name, args.runner));
 
@@ -330,8 +310,7 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
     next
 }
 
-/// `withPreferredSource`: puts `source` first for every field (no-op for
-/// `None` / `"auto"`).
+/// Promotes `source` to the front of every field's priority list (no-op for `None` / `"auto"`).
 pub fn with_preferred_source(priority: &IndexMap<String, Vec<String>>, source: Option<&str>) -> IndexMap<String, Vec<String>> {
     let Some(source) = source.filter(|s| *s != "auto") else {
         return priority.clone();

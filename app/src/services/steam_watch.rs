@@ -10,7 +10,6 @@ use notify::{EventKind, RecursiveMode, Watcher};
 /// Steam rewrites a manifest many times while it downloads: a change is told once Steam's files stayed as they are for this long.
 pub const QUIET: Duration = Duration::from_millis(1500);
 
-/// A file of a `steamapps` folder that the watch follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SteamFile {
     /// `appmanifest_<id>.acf`: a game being installed, updated or uninstalled.
@@ -19,7 +18,6 @@ enum SteamFile {
     Libraries,
 }
 
-/// What `path` is to the watch, by its name (Steam's names, in any case).
 fn steam_file(path: &Path) -> Option<SteamFile> {
     let name = path.file_name()?.to_str()?.to_ascii_lowercase();
     if name == "libraryfolders.vdf" {
@@ -29,7 +27,6 @@ fn steam_file(path: &Path) -> Option<SteamFile> {
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(SteamFile::Manifest)
 }
 
-/// The Steam files an event is about, with their names.
 fn steam_files(ev: &notify::Event) -> Vec<(SteamFile, String)> {
     if matches!(ev.kind, EventKind::Access(_)) {
         return Vec::new();
@@ -55,7 +52,6 @@ enum Msg {
     Stop,
 }
 
-/// The watch on Steam's libraries; dropping it ends its thread.
 pub struct SteamWatch {
     tx: mpsc::Sender<Msg>,
 }

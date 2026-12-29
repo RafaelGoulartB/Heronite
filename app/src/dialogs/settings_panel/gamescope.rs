@@ -27,7 +27,6 @@ pub(super) fn sharpness_index(value: &str) -> usize {
     value.trim().parse::<u8>().ok().filter(|n| *n <= SHARPNESS_MAX).map_or(0, |n| n as usize + 1)
 }
 
-/// What [`sharpness_options`]' entry `i` saves.
 pub(super) fn sharpness_value(i: usize) -> String {
     i.checked_sub(1).map(|n| n.to_string()).unwrap_or_default()
 }

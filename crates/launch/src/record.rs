@@ -1,5 +1,4 @@
-//! Recording what was played, exactly like Heronite does when a game exits: `store/timestamp.json`,
-//! `local_library/sessions.json` and `store/config.json` -> `games.recent`.
+//! Playtime and session persistence (`store/timestamp.json`, `local_library/sessions.json`, `games.recent`).
 
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -9,10 +8,10 @@ use heronite_data::status::{promote_played, PlayedGame, SetStatusExtras};
 use heronite_data::{DataPaths, JsNum};
 use serde_json::{json, Map, Value};
 
-/// Sessions shorter than this are not stored (playtime is still counted).
+/// Sessions shorter than this are omitted from `sessions.json` (playtime still accumulates).
 pub const MIN_SESSION_SECONDS: i64 = 5;
 
-/// JavaScript's `Date.prototype.toISOString()`: `2026-10-07T12:00:00.123Z`.
+/// ISO 8601 millisecond UTC timestamp matching `Date.prototype.toISOString()`.
 pub fn iso(dt: DateTime<Utc>) -> String {
     dt.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
@@ -21,7 +20,6 @@ pub fn iso(dt: DateTime<Utc>) -> String {
 pub struct PlayRecord {
     pub app_name: String,
     pub title: String,
-    /// The game's runner, for the overlay entry its status needs.
     pub runner: String,
     pub started_at: DateTime<Utc>,
     pub ended_at: DateTime<Utc>,
@@ -30,22 +28,12 @@ pub struct PlayRecord {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordOutcome {
     pub elapsed_seconds: i64,
-    /// Whether a row was added to `sessions.json` (false if < 5 s or duplicate).
     pub session_recorded: bool,
-    /// New `totalPlayed`, minutes.
     pub total_played_minutes: i64,
 }
 
 fn entry_mut<'a>(root: &'a mut Value, app_name: &str) -> &'a mut Map<String, Value> {
-    if !root.is_object() {
-        *root = Value::Object(Map::new());
-    }
-    let map = root.as_object_mut().unwrap();
-    let entry = map.entry(app_name.to_string()).or_insert_with(|| Value::Object(Map::new()));
-    if !entry.is_object() {
-        *entry = Value::Object(Map::new());
-    }
-    entry.as_object_mut().unwrap()
+    json_store::object_in(json_store::object_mut(root), app_name)
 }
 
 /// Launch-time bookkeeping: `firstPlayed` if the game has no entry yet.
@@ -59,8 +47,8 @@ pub fn mark_started(paths: &DataPaths, app_name: &str, started_at: DateTime<Utc>
     })
 }
 
-/// Updates `lastPlayed` / `totalPlayed` in `store/timestamp.json`.
-pub fn update_timestamps(paths: &DataPaths, rec: &PlayRecord) -> Result<i64> {
+#[cfg(test)]
+fn update_timestamps(paths: &DataPaths, rec: &PlayRecord) -> Result<i64> {
     update_timestamps_with_base(paths, rec, &mut Base::default(), std::time::Duration::ZERO)
 }
 
@@ -153,23 +141,10 @@ pub fn upsert_session(paths: &DataPaths, app_name: &str, session: LocalGameSessi
     })
 }
 
-/// `addRecentGame`: the game goes to the front of `games.recent`.
 pub fn add_recent_game(paths: &DataPaths, app_name: &str, title: &str) -> Result<()> {
     json_store::update_value(&paths.store_config(), |root| {
-        if !root.is_object() {
-            *root = Value::Object(Map::new());
-        }
-        let map = root.as_object_mut().unwrap();
-        let games = map.entry("games").or_insert_with(|| Value::Object(Map::new()));
-        if !games.is_object() {
-            *games = Value::Object(Map::new());
-        }
-        let games = games.as_object_mut().unwrap();
-        let recent = games.entry("recent").or_insert_with(|| Value::Array(Vec::new()));
-        if !recent.is_array() {
-            *recent = Value::Array(Vec::new());
-        }
-        let list = recent.as_array_mut().unwrap();
+        let games = json_store::object_in(json_store::object_mut(root), "games");
+        let list = json_store::list_in(games, "recent");
         // Entries without an appName are dropped, like Heroic's filter does.
         list.retain(|g| g.get("appName").and_then(Value::as_str).map(|a| !a.is_empty() && a != app_name).unwrap_or(false));
         list.insert(0, json!({ "appName": app_name, "title": title }));
@@ -177,37 +152,31 @@ pub fn add_recent_game(paths: &DataPaths, app_name: &str, title: &str) -> Result
     })
 }
 
-/// Everything Heronite does after a game exits.
 pub fn record_play(paths: &DataPaths, rec: &PlayRecord, min_session_seconds: i64) -> Result<RecordOutcome> {
     Checkpointer::default().write(paths, rec, min_session_seconds)
 }
 
-/// Writes the progress of one session, any number of times, and finally its end.
+/// Persists periodic checkpoints and final exit totals for a single session without double-counting.
 #[derive(Debug, Default)]
 pub struct Checkpointer {
     base: Base,
     away: std::time::Duration,
     recent_done: bool,
     promoted: bool,
-    /// The game was started outside Heronite.
     outside: bool,
 }
 
 impl Checkpointer {
-    /// Picks a session up where another run of the app left it (see [`Self::base_total`],
-    /// [`Self::left_at`] and [`Self::has_written`]).
     pub fn resume(base_total: Option<f64>, base_away: Option<f64>, left_at: Option<f64>, written: bool) -> Self {
         let base = Base { total: base_total, away: base_away, left_at, floor: 0.0 };
         Self { base, away: Default::default(), recent_done: written, ..Default::default() }
     }
 
-    /// The sessions written are of a game started outside Heronite.
     pub fn outside(self, outside: bool) -> Self {
         Self { outside, ..self }
     }
 
-    /// Reads `totalPlayed` now, before the session writes anything, so the base is known (and can
-    /// be written down) from the start.
+    /// Captures the pre-session `totalPlayed` baseline before any checkpoint write.
     pub fn begin(&mut self, paths: &DataPaths, app_name: &str) -> Result<()> {
         if self.base.total.is_none() {
             let root = json_store::read_value(&paths.timestamps())?;
@@ -218,28 +187,23 @@ impl Checkpointer {
         Ok(())
     }
 
-    /// `totalPlayed` before this session, once known.
     pub fn base_total(&self) -> Option<f64> {
         self.base.total
     }
 
-    /// `totalPlayed` as this session last left it, once known.
     pub fn left_at(&self) -> Option<f64> {
         self.base.left_at
     }
 
-    /// `awaySeconds` before this session, once known.
     pub fn base_away(&self) -> Option<f64> {
         self.base.away
     }
 
-    /// The session's time in the background so far, which the next [`Self::write`] leaves out of
-    /// the play time: all of it each time, like the session's end.
+    /// Sets cumulative background time for the session (excluded from play time on the next [`Self::write`]).
     pub fn set_away(&mut self, away: std::time::Duration) {
         self.away = away;
     }
 
-    /// A write (a checkpoint) already stored part of this session.
     pub fn has_written(&self) -> bool {
         self.recent_done
     }

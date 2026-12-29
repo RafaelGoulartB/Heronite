@@ -112,7 +112,6 @@ impl QuickLauncher {
         this
     }
 
-    /// Reads the library off the UI thread, then lists its games.
     fn spawn_load(data_paths: DataPaths, include_hidden: bool, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let loaded = cx.background_spawn(async move { load(&data_paths, include_hidden) }).await;
@@ -158,7 +157,6 @@ impl QuickLauncher {
         self.feed_keys(keys, window, cx);
     }
 
-    /// The pages, the actions and `lib`'s games, as Play or Stop by [`Self::running`].
     fn entries_for(&self, lib: &Library, cx: &App) -> Vec<palette::Entry> {
         let mut entries = global_entries(cx);
         entries.extend(library_entries(lib, &|app_name| self.running.contains(app_name)));
@@ -234,7 +232,6 @@ impl QuickLauncher {
         }
     }
 
-    /// The actions of the game under `key`, in place of the list.
     fn open_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(bits), Some(lib)) = (self.palette.read(cx).game_bits_of(key), self.lib.clone()) else { return };
         let title = bits.card.as_ref().map(|c| c.title.clone()).unwrap_or_else(|| key.to_string().into());
@@ -268,7 +265,6 @@ impl QuickLauncher {
     }
 }
 
-/// The quick launcher's actions of a game of `lib`.
 fn game_level(lib: &Library, title: &str, bits: &palette::GameBits) -> Vec<palette::Entry> {
     palette::launcher::game_level(title, bits, &lib.statuses, palette::launcher::can_focus_games())
 }

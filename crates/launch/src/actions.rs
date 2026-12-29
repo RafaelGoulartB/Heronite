@@ -13,7 +13,6 @@ use crate::probe::Probe;
 use crate::scripts::game_env;
 use crate::settings::GameSettings;
 
-/// What starting an action means.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ActionRun {
     /// Open with the desktop's default app (`xdg-open`).

@@ -16,7 +16,6 @@ use crate::ui::fields::{meta_text, paragraph};
 
 const LISTED: usize = 6;
 
-/// A game the dialog takes out of the Collection.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub app_name: String,

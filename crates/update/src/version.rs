@@ -30,7 +30,6 @@ impl Version {
         Some(Self { major, minor, patch, pre: pre.to_owned() })
     }
 
-    /// The version this binary was built as.
     pub fn current() -> Self {
         Self::parse(env!("CARGO_PKG_VERSION")).expect("the package version is semver")
     }

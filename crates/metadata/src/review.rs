@@ -35,7 +35,6 @@ pub struct ReviewFile {
     pub extra: Extra,
 }
 
-/// A game waiting for review.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewEntry {
@@ -82,11 +81,9 @@ pub struct ReviewItem {
     pub runner: String,
     pub title: String,
     pub reason: ReviewReason,
-    /// How many games the sources proposed.
     pub choices: usize,
 }
 
-/// One game of a source, chosen: the user's "this is it".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchPick {
@@ -101,7 +98,6 @@ pub struct MatchChoice {
     pub title: Option<String>,
     pub year: Option<i32>,
     pub platform: Option<String>,
-    /// Its name in another script ([`SourceHit::alt_title`]).
     pub alt_title: Option<String>,
     pub thumb_url: Option<String>,
     /// One per source, in the order they came.

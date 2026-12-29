@@ -1,5 +1,3 @@
-//! ROM name cleanup (port of `emulation/names.ts`).
-
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -18,7 +16,6 @@ fn ext_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\.[^.]+$").unwrap())
 }
 
-/// `sanitizeRomName`.
 pub fn sanitize_rom_name(name: &str) -> String {
     let no_props = props_re().replace_all(name, "");
     let mut s = String::with_capacity(no_props.len());
@@ -33,7 +30,6 @@ pub fn sanitize_rom_name(name: &str) -> String {
     ws_re().replace_all(&s, " ").trim().to_string()
 }
 
-/// `romProperties`: the comma-separated parts of every `(...)` / `[...]`.
 pub fn rom_properties(original: &str) -> Vec<String> {
     let mut out = Vec::new();
     for caps in props_re().captures_iter(original) {
@@ -50,7 +46,6 @@ pub fn rom_properties(original: &str) -> Vec<String> {
     out
 }
 
-/// `romDiscLabel`: the first property that starts with disc/disk/side.
 pub fn rom_disc_label(original: &str) -> Option<String> {
     rom_properties(original).into_iter().find(|p| {
         let lower = p.to_lowercase();
@@ -85,7 +80,6 @@ pub fn folder_without_disc(folder: &str) -> Option<String> {
     Some(folder[..found.start()].trim().to_string())
 }
 
-/// `titleFromRomPath(fileName)`.
 pub fn title_from_rom_path(file_name: &str) -> String {
     let base = ext_re().replace(file_name, "").to_string();
     let clean = sanitize_rom_name(&base);
@@ -96,7 +90,6 @@ pub fn title_from_rom_path(file_name: &str) -> String {
     }
 }
 
-/// `fileName.replace(/\.[^.]+$/, '')`.
 pub fn strip_ext(file_name: &str) -> String {
     ext_re().replace(file_name, "").to_string()
 }

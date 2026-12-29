@@ -24,7 +24,6 @@ const CARD_W: f32 = 500.;
 const CARD_H: f32 = 100.;
 const CARD_R: f32 = 14.;
 
-/// A session that ended.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Ended {
     app_name: String,
@@ -54,7 +53,6 @@ fn session_text(seconds: u64) -> String {
     }
 }
 
-/// The card's text.
 #[derive(Clone)]
 struct Card {
     key: SharedString,
@@ -89,7 +87,6 @@ pub(crate) fn remember(ev: &LaunchEvent) {
 }
 
 impl CollectionView {
-    /// A launch event while console mode is on.
     pub(super) fn session_card_event(&mut self, ev: &LaunchEvent) {
         if !look::theme().launch.session_card {
             return;

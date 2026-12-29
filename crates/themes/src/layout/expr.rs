@@ -6,7 +6,6 @@ use super::ext_data::{parse_ext_path, ExtThemeData};
 use crate::manifest::BaseScheme;
 use crate::tokens::{parse_hex_rgba, Rgba8};
 
-/// A colour of the theme's scheme a layout names (`$accent`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorVar {
     Page,
@@ -55,7 +54,6 @@ impl ColorVar {
     }
 }
 
-/// The colours a [`ColorExpr`] is resolved against (one scheme's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColorVars {
     pub page: Rgba8,
@@ -99,7 +97,6 @@ pub enum ColorExpr {
     Gradient { angle_deg: f32, stops: Vec<ColorExpr> },
 }
 
-/// A [`ColorExpr`] resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Paint {
     Solid(Rgba8),
@@ -188,7 +185,6 @@ impl ColorExpr {
         }
     }
 
-    /// Whether it reads an extension's colour (`$ext.*`, a gradient's stops included).
     pub fn reads_ext(&self) -> bool {
         match self {
             Self::Ext { .. } => true,
@@ -327,7 +323,6 @@ pub struct EvalCtx<'a> {
     pub window_height: f32,
     /// `panel.width`, the room given to this layout in logical px.
     pub panel_width: f32,
-    /// `scheme` (`'dark'` or `'light'`).
     pub scheme: BaseScheme,
     /// `view.mode` is `'grid'` (else `'list'`).
     pub is_grid: bool,
@@ -342,7 +337,6 @@ pub struct EvalCtx<'a> {
     pub game_has_cover: bool,
     pub game_playing: bool,
     pub game_favourite: bool,
-    /// Optional extension state for `ext.<id>.*` expressions.
     pub ext: Option<&'a ExtThemeData>,
     pub values: Option<&'a super::Values>,
 }
@@ -370,14 +364,12 @@ impl<'a> EvalCtx<'a> {
         }
     }
 
-    /// Attaches extension state for `ext.<id>.*` expressions.
     pub fn with_ext(mut self, ext: Option<&'a ExtThemeData>) -> Self {
         self.ext = ext;
         self
     }
 }
 
-/// A variable a `<when>` may read.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum WhenVar {
     WindowWidth,
@@ -426,7 +418,6 @@ impl WhenVar {
     }
 }
 
-/// `==`, `!=`, `<`, `<=`, `>`, `>=`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmpOp {
     Eq,
@@ -454,7 +445,6 @@ pub enum WhenExpr {
 }
 
 impl WhenExpr {
-    /// Calls `f` on every variable referenced by this expression.
     pub fn visit_vars(&self, f: &mut impl FnMut(&WhenVar)) {
         match self {
             Self::Null | Self::Bool(_) | Self::Num(_) | Self::Str(_) => {}
@@ -467,7 +457,6 @@ impl WhenExpr {
         }
     }
 
-    /// Whether it reads an extension's state (`ext.<id>.*`).
     pub fn reads_ext(&self) -> bool {
         let mut reads = false;
         self.visit_vars(&mut |v| reads |= matches!(v, WhenVar::Ext { .. }));
@@ -491,9 +480,7 @@ impl WhenExpr {
     }
 }
 
-/// The longest expression read.
 pub const MAX_EXPR_LEN: usize = 512;
-/// The deepest an expression may nest.
 pub const MAX_EXPR_DEPTH: usize = 16;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -689,7 +676,6 @@ impl WhenExpr {
         Ok(expr)
     }
 
-    /// The `option.<id>` it reads.
     pub fn options(&self) -> Vec<&str> {
         let mut out = Vec::new();
         self.walk(&mut |e| {

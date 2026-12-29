@@ -1,5 +1,3 @@
-//! `local_library/metadata.json`: port of `metadata/store.ts`.
-
 use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::library::metadata_key;
@@ -24,7 +22,6 @@ fn tidy(mut md: CollectionGameMetadata) -> CollectionGameMetadata {
     md
 }
 
-/// `upsertGameMetadata`; returns what was stored.
 pub fn upsert_game_metadata(paths: &DataPaths, metadata: CollectionGameMetadata) -> Result<CollectionGameMetadata> {
     json_store::update::<MetadataFile, _>(&paths.metadata(), |file| {
         file.games.insert(metadata_key(&metadata.runner, &metadata.app_name), metadata.clone());
@@ -40,12 +37,11 @@ pub fn delete_game_metadata(paths: &DataPaths, runner: &str, app_name: &str) -> 
     })
 }
 
-/// `currentOrBlank`.
 pub fn current_or_blank(paths: &DataPaths, runner: &str, app_name: &str) -> Result<CollectionGameMetadata> {
     Ok(get_game_metadata(paths, runner, app_name)?.unwrap_or_else(|| blank_metadata(app_name, runner)))
 }
 
-/// `asRunner`: `zoom` is stored as `sideload`.
+/// Normalizes `zoom` to `sideload` for metadata keys.
 pub fn as_runner(runner: &str) -> &str {
     if runner == "zoom" {
         "sideload"

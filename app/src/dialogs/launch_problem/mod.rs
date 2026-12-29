@@ -16,13 +16,11 @@ use crate::diagnosis::{self, Report};
 
 const LINES: usize = 4;
 
-/// What the dialog asks of the Collection.
 #[derive(Clone)]
 pub struct Actions {
     /// Closes the dialog, shows this toast and starts the game.
     pub play: Rc<dyn Fn(String, &mut App)>,
     pub view_log: Rc<dyn Fn(&mut App)>,
-    /// The store's verify of the game's files.
     pub repair: Rc<dyn Fn(&mut App)>,
     /// The game runs or is starting ("Troubleshoot" is there meanwhile).
     pub running: Rc<dyn Fn(&App) -> bool>,

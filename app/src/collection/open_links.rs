@@ -19,7 +19,6 @@ impl CollectionView {
         self.open_external(move || open_install_folder_of(&paths, &game), cx);
     }
 
-    /// Opens `dir` (a folder found by [`game_folders`]) in the file manager.
     pub(super) fn open_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.open_external(move || xdg_open(&dir), cx);
     }
@@ -38,7 +37,6 @@ impl CollectionView {
         );
     }
 
-    /// Plays a saved replay in the desktop's video player.
     pub(crate) fn open_replay(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.open_external(
             move || {
@@ -52,12 +50,10 @@ impl CollectionView {
         );
     }
 
-    /// Opens a web page (a store page, a site about a game) in the browser.
     pub(super) fn open_url(&mut self, url: String, cx: &mut Context<Self>) {
         self.open_external(move || xdg_open(&url), cx);
     }
 
-    /// Opens the ProtonDB page of a Steam game in the browser.
     pub(super) fn open_protondb(&mut self, steam_app_id: &str, cx: &mut Context<Self>) {
         let url = protondb_url(steam_app_id);
         self.open_external(move || xdg_open(&url), cx);

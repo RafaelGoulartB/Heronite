@@ -31,7 +31,6 @@ pub struct Job {
     pub phase: JobPhase,
 }
 
-/// Something the UI should react to (toast, reload the list).
 #[derive(Clone, Debug, PartialEq)]
 pub enum JobEvent {
     Installed { version: String, update: bool },
@@ -181,7 +180,6 @@ impl WineManager {
             .is_ok()
     }
 
-    /// Deletes an installed build.
     pub fn start_remove(&self, info: WineVersionInfo) -> bool {
         if self.begin(&info.version, JobKind::Remove, JobPhase::Removing).is_none() {
             return false;

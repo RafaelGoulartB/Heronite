@@ -65,7 +65,6 @@ fn chips_on_one_line(widths: &[f32], room: f32, plus_w: impl Fn(usize) -> f32) -
     widths.len()
 }
 
-/// The rows of Details.
 pub(super) fn details_panel(
     rows: &[DetailRow],
     active: &[(&'static str, SharedString)],
@@ -277,7 +276,6 @@ pub(in crate::collection) fn hltb_marker(h: &HltbVm) -> Option<f32> {
     (max > 0. && h.played_hours > 0.).then(|| (h.played_hours / max).min(1.))
 }
 
-/// The game was looked up and HowLongToBeat has no times for it.
 pub(super) fn hltb_missing_panel() -> Div {
     panel(true).child(div().text_size(px(13.)).text_color(theme::ink_a(0.7)).child(tr!("HowLongToBeat has no times for this game.")))
 }
@@ -359,7 +357,6 @@ pub(in crate::collection) const RELATED_COVER_W: f32 = 100.;
 pub(in crate::collection) const RELATED_COVER_H: f32 = 150.;
 
 const RELATED_GAP: f32 = 12.;
-/// Covers an arrow of the title moves the row by.
 const RELATED_STEP: f32 = 3. * (RELATED_COVER_W + RELATED_GAP);
 
 pub(super) fn related_panel(

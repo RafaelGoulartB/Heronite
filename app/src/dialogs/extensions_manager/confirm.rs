@@ -77,7 +77,6 @@ impl ExtensionsManagerDialog {
                 .into_any_element(),
         };
 
-        // Header card: icon, name, version, author, license, description.
         let header = div().flex().items_start().gap(px(14.)).child(icon_el).child(
             div()
                 .flex()
@@ -107,7 +106,6 @@ impl ExtensionsManagerDialog {
         );
         col = col.child(header);
 
-        // Origin & trust notice.
         let (guarantee, cautious) = trust_guarantee(&insp.origin);
         let trust_color = if cautious { theme::readable(theme::warning()) } else { theme::text_muted().into() };
         col = col.child(

@@ -11,7 +11,6 @@ impl Pic<'_, '_> {
         self.t.tabs.iter().map(|t| SharedString::from(tr(&t.name).to_string())).collect()
     }
 
-    /// A controller button: `text` in a small circle (a key on the keyboard).
     pub fn glyph(&self, text: &'static str, fill: Rgba) -> Div {
         let wide = text.chars().count() > 1;
         div()
@@ -30,7 +29,6 @@ impl Pic<'_, '_> {
             .child(text)
     }
 
-    /// A keycap (LB, RB) as the console draws it: outlined in the text colour.
     pub fn key(&self, text: &'static str) -> Div {
         div()
             .flex_none()
@@ -49,8 +47,6 @@ impl Pic<'_, '_> {
             .child(text)
     }
 
-    /// A face button as the hints draw it: a disc in the text colour with
-    /// its mark cut out (a keycap for the keyboard).
     fn mono_glyph(&self, text: &'static str) -> Div {
         if text.chars().count() > 1 {
             return self.key(text);
@@ -73,13 +69,10 @@ impl Pic<'_, '_> {
             .child(text)
     }
 
-    /// Whether the tab shown draws its tabs as a centred pill (Spotlight, Cinema).
     fn spotlight_tab(&self) -> bool {
         self.t.tabs.get(self.tab).is_some_and(|t| matches!(t.layout, Layout::Spotlight | Layout::Cinema))
     }
 
-    /// Spotlight's tabs: the names between LB and RB, the current one in a
-    /// pill of the focus colour, centred.
     fn spotlight_tabs(&self) -> Div {
         let mut tabs = div().flex().items_center().gap(self.u(2.)).child(self.key("LB").mr(self.u(4.)));
         for (n, name) in self.tab_names().into_iter().enumerate() {

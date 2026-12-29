@@ -97,7 +97,6 @@ pub fn is_installed(data_paths: &DataPaths, app_name: &str) -> bool {
     read_pairs(data_paths).iter().any(|(a, _)| a == app_name)
 }
 
-/// `addInstalledGame` (without Heroic's duplicate entry on a second install).
 pub fn add_installed(data_paths: &DataPaths, app_name: &str, platform: &str) -> Result<()> {
     let mut pairs = read_pairs(data_paths);
     pairs.retain(|(a, _)| a != app_name);

@@ -98,7 +98,6 @@ impl SettingsPanel {
         v
     }
 
-    /// Steam's compatibility tool and what ProtonDB suggests.
     pub(super) fn c_proton_tool(&self) -> Vec<Item> {
         let mut v = Vec::new();
         let options = self.steam_tool_options();
@@ -131,7 +130,6 @@ impl SettingsPanel {
         v
     }
 
-    /// Steam's prefix: its tools, once there is one.
     pub(super) fn c_steam_prefix(&self) -> Vec<Item> {
         let mut v = Vec::new();
         let prefix = self.steam_drive_c();

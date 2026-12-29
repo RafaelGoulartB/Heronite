@@ -5,7 +5,6 @@ use std::time::Duration;
 use base64::Engine;
 use serde_json::{json, Value};
 
-/// What went wrong talking to Sunshine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     BadAddress,
@@ -33,7 +32,6 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The default address of Sunshine's web UI.
 pub const DEFAULT_ADDRESS: &str = "https://localhost:47990";
 
 /// `localhost:47990` → `https://localhost:47990`, trailing slashes off.
@@ -134,7 +132,6 @@ impl Place {
     }
 }
 
-/// A signed-in connection to one Sunshine or Apollo.
 pub struct Client {
     base: String,
     username: String,
@@ -225,7 +222,6 @@ impl Client {
         .map(drop)
     }
 
-    /// Deletes the application at `at`.
     pub fn delete(&self, at: &Place) -> Result<(), Error> {
         if self.dialect() == Some(Dialect::Apollo) && at.uuid().is_none() {
             return Err(Error::Api("the application has no uuid to delete by".into()));

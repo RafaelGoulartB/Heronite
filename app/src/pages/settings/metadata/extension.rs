@@ -145,7 +145,6 @@ fn facts(r: &SourceRow, cx: &App) -> Div {
     div().flex().flex_col().gap(px(3.)).child(who).when(!unread, |d| d.child(text(hosts, muted))).children(homepage)
 }
 
-/// The update the extension's list offers, if any.
 fn update(r: &SourceRow, cx: &mut Context<SettingsPage>) -> Option<Div> {
     if !cx.has_global::<HubGlobal>() {
         return None;
@@ -231,7 +230,6 @@ fn actions(d: &SettingsPage, r: &SourceRow, cx: &mut Context<SettingsPage>) -> D
         .children(d.metadata.ext_error.clone().map(|e| div().text_size(px(12.5)).text_color(theme::danger_text()).child(e)))
 }
 
-/// The extension's part of its open row.
 pub(super) fn block(d: &SettingsPage, r: &SourceRow, cx: &mut Context<SettingsPage>) -> Option<Div> {
     r.descriptor.extension.as_ref()?;
     Some(

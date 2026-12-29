@@ -31,7 +31,6 @@ pub(super) fn refresh_install_states(paths: &heronite_data::DataPaths) -> bool {
     }
 }
 
-/// Result of listing a game's save states in the background.
 struct Listing {
     emulator: String,
     rom: Option<String>,
@@ -247,7 +246,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Toast for the games a ROM scan added.
     fn after_rom_scan(&mut self, res: anyhow::Result<AutoScanReport>, reload: bool, cx: &mut Context<Self>) {
         match res {
             Ok(report) => {

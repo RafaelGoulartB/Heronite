@@ -20,7 +20,6 @@ static WATCHED: AtomicBool = AtomicBool::new(false);
 /// title; the broker makes what each extension is told).
 static QUEUE: RwLock<Option<DownloadQueue>> = RwLock::new(None);
 
-/// Whether an extension may observe the download queue now.
 pub fn downloads_watched() -> bool {
     WATCHED.load(Ordering::Relaxed)
 }
@@ -91,14 +90,12 @@ impl ExtensionsService {
         downloads.update(cx, |d, cx| d.extension_gone(id, &name, cx));
     }
 
-    /// `downloads.pause` (checked by the broker).
     pub(super) fn pause_downloads(&self, ext_id: &str, cx: &mut Context<Self>) {
         let Some(downloads) = crate::services::try_downloads(cx) else { return };
         let name = self.ext_name(ext_id).to_owned();
         downloads.update(cx, |d, cx| d.pause_for_extension(ext_id, &name, cx));
     }
 
-    /// `downloads.resume` (checked by the broker).
     pub(super) fn resume_downloads(&self, ext_id: &str, cx: &mut Context<Self>) {
         let Some(downloads) = crate::services::try_downloads(cx) else { return };
         let name = self.ext_name(ext_id).to_owned();

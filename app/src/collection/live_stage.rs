@@ -34,7 +34,6 @@ pub(super) struct LiveStage {
     /// Whether ffmpeg is there (asked off the UI thread once).
     pub(super) ffmpeg: Option<bool>,
     pub(super) wants_ffmpeg: bool,
-    /// ffmpeg is being downloaded from the pill.
     pub(super) getting_ffmpeg: bool,
     pub(super) ffmpeg_error: Option<String>,
     playing: Option<Playing>,
@@ -57,7 +56,6 @@ struct Playing {
     generation: u64,
 }
 
-/// What a background is, as far as [`CollectionView::live_path`] knows.
 enum Known {
     Asking,
     Still,

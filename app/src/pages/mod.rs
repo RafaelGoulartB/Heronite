@@ -1,7 +1,6 @@
-//! Pages reachable from the ☰ menu in the header.
-
 pub mod clients;
 pub mod commands;
+mod console_page;
 pub mod downloads;
 pub mod emulators;
 pub mod epic;
@@ -48,7 +47,6 @@ pub enum Page {
     Rockstar,
     Emulators,
     Recomps,
-    /// The software tools of the user, listed with the stores.
     Software,
     Statistics,
     Settings,
@@ -122,7 +120,6 @@ impl Page {
         }
     }
 
-    /// The page of a store client run by Wine.
     pub fn of_client(client: heronite_data::clients::Client) -> Page {
         use heronite_data::clients::Client;
         match client {
@@ -133,7 +130,6 @@ impl Page {
         }
     }
 
-    /// The page a route of Heronite names (a header tab's `route`).
     pub fn of_route(route: heronite_package::ui_parts::Route) -> Page {
         use heronite_package::ui_parts::Route;
         match route {
@@ -243,7 +239,6 @@ pub enum PageEvent {
     OpenStores,
     ShowGame(String),
     OpenMoment(std::path::PathBuf),
-    /// The Collection with only the games of a page's shelf.
     ShowGames(shelf::Of),
     Play(String),
     Uninstall(String),
@@ -255,7 +250,6 @@ pub enum PageEvent {
     BrowseExtensions,
 }
 
-/// Round close button of a [`sheet`]: goes back to the Collection.
 pub fn page_close<V: EventEmitter<PageEvent> + 'static>(cx: &mut Context<V>) -> Stateful<Div> {
     close_button("page-close").on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Navigate(Page::Collection))))
 }
@@ -338,8 +332,6 @@ pub fn columns(wide: bool, blocks: impl IntoIterator<Item = Div>) -> Div {
     row
 }
 
-/// One row of a list card: optional leading element (cover, icon), the
-/// content (grows) and trailing controls.
 pub fn list_item(leading: Option<AnyElement>, content: impl IntoElement, trailing: impl IntoElement) -> Div {
     div()
         .flex()
@@ -383,7 +375,6 @@ pub fn status_pill(text: impl Into<SharedString>, color: Rgba) -> Div {
         .child(text.into())
 }
 
-/// Neutral pill (platform names, launch kind).
 pub fn tag_pill(text: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
@@ -397,7 +388,6 @@ pub fn tag_pill(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// Caption with an action on the right ("Completed" + "Clear list").
 pub fn caption_with(text: impl Into<SharedString>, action: impl IntoElement) -> Div {
     div()
         .flex()
@@ -425,7 +415,6 @@ pub fn caption_button(text: impl Into<SharedString>, button: impl IntoElement) -
         .child(button)
 }
 
-/// Empty / info row inside a card.
 pub fn empty_row(text: impl Into<SharedString>) -> Div {
     div().py(px(14.)).text_size(px(13.)).text_color(theme::text_dim()).child(text.into())
 }

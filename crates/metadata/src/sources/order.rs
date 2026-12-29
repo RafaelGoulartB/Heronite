@@ -1,5 +1,3 @@
-//! The order sources are asked in, for every field.
-
 use heronite_data::models::MetadataSettings;
 use heronite_data::settings::{added_sources, default_field_priority, ALL_FIELDS, STORE_MEDIA};
 use heronite_data::source_prefs::{is_field_customised, is_field_on, is_on};
@@ -25,13 +23,11 @@ impl SourceRegistry {
         out
     }
 
-    /// Whether the user moved a registered source away from the registry's order.
     pub fn is_order_customised(&self, m: &MetadataSettings) -> bool {
         let order = self.order(m);
         !order.iter().filter(|id| self.get(id).is_some()).map(String::as_str).eq(self.registered_ids())
     }
 
-    /// The registered sources of `kind` in the user's order.
     pub fn ordered(&self, m: &MetadataSettings, kind: SourceKind) -> Vec<&SourceDescriptor> {
         self.order(m).iter().filter_map(|id| self.get(id)).filter(|d| d.kind == kind).collect()
     }
@@ -97,12 +93,10 @@ impl SourceRegistry {
         list
     }
 
-    /// [`Self::field_order`] of every `ALL_FIELDS` entry.
     pub fn field_orders(&self, m: &MetadataSettings) -> IndexMap<String, Vec<String>> {
         ALL_FIELDS.iter().map(|f| (f.to_string(), self.field_order(m, f))).collect()
     }
 
-    /// [`Self::field_orders`] for one game.
     pub fn field_orders_led(&self, m: &MetadataSettings, leaders: &[String], title_found: &[String]) -> IndexMap<String, Vec<String>> {
         let mut orders = self.field_orders(m);
         if leaders.is_empty() || title_found.is_empty() || self.is_order_customised(m) {

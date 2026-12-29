@@ -20,7 +20,6 @@ use crate::ui::icon;
 
 const CLIENT_WAIT: Duration = Duration::from_secs(20);
 
-/// The "Restart Steam" button: idle, asking to confirm, or restarting.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Restart {
     #[default]
@@ -29,7 +28,6 @@ pub(super) enum Restart {
     Running(Instant),
 }
 
-/// One entry of the compatibility tool menu.
 pub(super) struct ToolOption {
     pub(super) label: String,
     /// What Steam stores (`""`: its default).
@@ -38,12 +36,10 @@ pub(super) struct ToolOption {
     pub(super) note: Option<&'static str>,
 }
 
-/// What the panel knows of the game in Steam.
 pub(super) struct SteamState {
     pub(super) app_id: String,
     /// `None` while Steam is read.
     pub(super) snapshot: Option<Result<Snapshot, String>>,
-    /// The launch options as Steam has them (or as last sent).
     pub(super) line: String,
     /// `false`: the line uses shell syntax; only the text field edits it.
     pub(super) editable: bool,
@@ -206,7 +202,6 @@ impl SettingsPanel {
         self.steam_send_line(line, cx);
     }
 
-    /// The text of the launch options, typed by the user.
     pub(super) fn steam_commit_line(&mut self, text: String, cx: &mut Context<Self>) {
         let text = text.replace(['\n', '\r'], " ").trim().to_string();
         if self.steam.as_ref().is_none_or(|s| s.line == text) {
@@ -573,7 +568,6 @@ impl SettingsPanel {
         col
     }
 
-    /// Steam's compatibility tool and what ProtonDB suggests.
     pub(super) fn proton_tool_rows(&self, cx: &mut Context<Self>) -> Rows {
         let locked = self.steam_locked().is_some();
         let options = self.steam_tool_options();
@@ -640,7 +634,6 @@ impl SettingsPanel {
         rows().child(col)
     }
 
-    /// Steam's launch options as text.
     pub(super) fn steam_line_field(&self, cx: &mut Context<Self>) -> AnyElement {
         let about = if self.steam_line_only() {
             tr!("What Steam adds to the game's command, however the game starts (Properties \u{2192} General in Steam), like -novid or -dx11.")

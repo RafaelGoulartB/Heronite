@@ -14,7 +14,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, caption, icon_badge};
 use crate::ui::icon;
 
-/// What "Install an emulator" offers on this system.
 pub(super) fn install_hint() -> &'static str {
     if cfg!(windows) {
         tr!("A portable build, winget or Scoop")

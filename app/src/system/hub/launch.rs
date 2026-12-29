@@ -26,7 +26,6 @@ pub fn find_game(paths: &DataPaths, req: &LaunchRequest) -> Result<Option<Arc<Co
     Ok(candidate_keys(req).iter().find_map(|k| lib.get(k)).cloned())
 }
 
-/// Launches `req`.
 pub(super) fn launch(cx: &mut App, req: LaunchRequest, hide: bool, close_visible: bool) {
     log::info!("launch request: {req:?} hide={hide}");
     if !req.args.is_empty() || req.alt_exe.is_some() {

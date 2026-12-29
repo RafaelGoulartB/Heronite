@@ -85,13 +85,11 @@ pub fn systems_for(platform: &Platform, rom_file: Option<&str>) -> Vec<&'static 
     }
 }
 
-/// The picture a lookup found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     /// The system folder and the file name (without `.png`) it was found as.
     pub system: &'static str,
     pub name: String,
-    /// The address of the box art.
     pub url: String,
     pub family: CoverFamily,
     /// The game's own dump name: [`MatchedBy::ExactTitle`]; any other name

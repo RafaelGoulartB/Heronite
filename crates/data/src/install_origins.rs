@@ -18,7 +18,6 @@ pub enum Origin {
     AmazonApp,
 }
 
-/// One imported install's origin and the folder it came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OriginRecord {
@@ -39,7 +38,6 @@ pub fn load(paths: &DataPaths) -> BTreeMap<String, OriginRecord> {
     json_store::read::<OriginsFile>(&paths.install_origins()).map(|f| f.installs).unwrap_or_default()
 }
 
-/// Returns the recorded origin for `(runner, app_name)`, if any.
 pub fn get(paths: &DataPaths, runner: &str, app_name: &str) -> Option<OriginRecord> {
     load(paths).remove(&game_key(runner, app_name))
 }
@@ -71,7 +69,6 @@ pub fn forget(paths: &DataPaths, runner: &str, app_name: &str) {
     }
 }
 
-/// All `(runner, app_name, install_path)` entries recorded under `origin`.
 pub fn by_origin(paths: &DataPaths, origin: Origin) -> Vec<(String, String, String)> {
     load(paths)
         .into_iter()

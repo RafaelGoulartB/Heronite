@@ -5,7 +5,7 @@ use gpui_kit::*;
 use heronite_data::stats::{fmt_hours_short, fmt_secs, game_sheet, GameSheet, Span};
 use heronite_i18n::{tr, trn};
 
-use super::desktop::R_PANEL;
+use super::desktop::{cover_thumb, R_PANEL};
 use super::{axis_label, day_label, full_date, nice_axis, series_color, StatsPage};
 use crate::icons::Icon;
 use crate::pages::PageEvent;
@@ -18,7 +18,6 @@ const ART_H: f32 = 220.;
 const CHART_H: f32 = 120.;
 
 impl StatsPage {
-    /// Opens the sheet of `game` for the period shown.
     pub(super) fn open_sheet(&mut self, game: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(h) = self.history.clone() else { return };
         self.sheet = Some(Arc::new(game_sheet(&h, game, self.period, super::today())));
@@ -34,7 +33,6 @@ impl StatsPage {
         }
     }
 
-    /// Status name and colour of `game`.
     pub(super) fn game_status(&self, game: usize) -> Option<(String, Rgba)> {
         let lib = self.lib.as_ref()?;
         let g = lib.games.get(game)?;
@@ -42,7 +40,6 @@ impl StatsPage {
         Some((heronite_data::status::status_label(&s.name).to_string(), theme::status_color_of(s)))
     }
 
-    /// Colour of the user's status matching `slug`, or the built-in slug colour.
     pub(super) fn status_color_by_slug(&self, slug: &str) -> Rgba {
         self.lib
             .as_ref()
@@ -66,7 +63,6 @@ impl StatsPage {
             .join(" \u{b7} ")
     }
 
-    /// The drawer and the scrim under it, over the page panel.
     pub(super) fn render_sheet(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sh = self.sheet.clone()?;
         let st = self.stats.clone()?;
@@ -101,18 +97,7 @@ impl StatsPage {
             .gap(px(16.))
             .mt(px(-64.))
             .px(px(24.))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(70.))
-                    .h(px(94.))
-                    .rounded(px(10.))
-                    .overflow_hidden()
-                    .bg(theme::white_a(0.06))
-                    .border_1()
-                    .border_color(theme::white_a(0.12))
-                    .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-            )
+            .child(cover_thumb(cover, 70., 94., 10.).flex_none().border_1().border_color(theme::white_a(0.12)))
             .child(
                 div()
                     .flex_1()
@@ -215,7 +200,6 @@ impl StatsPage {
         Some(div().absolute().inset_0().child(scrim).child(drawer).into_any_element())
     }
 
-    /// Bars of the game across the period (days or weeks).
     fn sheet_chart(&self, sh: &GameSheet, span: Span, color: Hsla) -> Div {
         let max = sh.bars.iter().map(|b| b.1).fold(0., f64::max);
         let (step, top) = nice_axis(max / 3600.);

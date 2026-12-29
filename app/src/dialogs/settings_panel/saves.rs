@@ -253,7 +253,6 @@ impl SettingsPanel {
         }
     }
 
-    /// A manual sync of this game runs in the download service.
     pub(super) fn gog_syncing(&self, cx: &App) -> bool {
         let Some(app) = self.facts().map(|f| f.app_name.as_str()) else { return false };
         crate::services::downloads_started(cx).is_some_and(|d| d.read(cx).busy_of(app).is_some())

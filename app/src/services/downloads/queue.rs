@@ -67,7 +67,6 @@ impl Downloads {
         self.manager.pause_for_shutdown();
     }
 
-    /// The queue's worker is gone (nothing of it is running any more).
     pub fn queue_idle(&self) -> bool {
         self.manager.is_idle()
     }
@@ -244,7 +243,6 @@ impl Downloads {
         self.toast(cx, tr!("Added to the download queue"), false);
     }
 
-    /// `updateGame`: queues an update of an installed game (any store).
     pub fn queue_update(&mut self, game_info: Value, cx: &mut Context<Self>) {
         let manager = self.manager.clone();
         let app = game_info.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -289,7 +287,6 @@ impl Downloads {
         self.offline.is_paused()
     }
 
-    /// Looks at the connection while the queue downloads or waits for it.
     pub(super) fn spawn_offline_watch(&mut self, cx: &mut Context<Self>) {
         // A failure while offline holds the queue (this watch resumes it).
         self.manager.set_offline_check(Arc::new(|| !(connectivity::has_network() && SystemNet.is_online())));

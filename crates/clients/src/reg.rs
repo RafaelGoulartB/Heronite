@@ -58,7 +58,6 @@ pub fn read_keys(file: &Path, under: &[&str]) -> std::io::Result<Vec<RegKey>> {
     }
 }
 
-/// [`read_keys`] on the text of a registry file.
 pub fn parse_keys(text: &str, under: &[&str]) -> Vec<RegKey> {
     let wanted: Vec<String> = under.iter().map(|u| u.trim_end_matches('\\').to_lowercase()).collect();
     let matches = |path: &str| {
@@ -69,7 +68,6 @@ pub fn parse_keys(text: &str, under: &[&str]) -> Vec<RegKey> {
     let mut current: Option<RegKey> = None;
     let mut continued = false;
     for line in text.lines() {
-        // The rest of a long hex value.
         if continued {
             continued = line.trim_end().ends_with('\\');
             continue;

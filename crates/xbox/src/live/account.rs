@@ -62,7 +62,6 @@ pub fn sign_out(paths: &DataPaths) -> Result<()> {
     }
 }
 
-/// Finishes a sign-in: the code becomes tokens, which are saved.
 pub fn finish(paths: &DataPaths, http: &dyn Http, client_id: &str, sign_in: &SignIn, code: &str) -> Result<Account> {
     let live = auth::redeem(http, client_id, sign_in, code)?;
     let account = Account { xsts: auth::xsts(http, &live.access_token)?, refresh_token: live.refresh_token };

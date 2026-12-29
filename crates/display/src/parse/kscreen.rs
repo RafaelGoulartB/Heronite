@@ -59,7 +59,6 @@ impl KMode {
     }
 }
 
-/// The connected outputs in `json`.
 pub fn parse(json: &str) -> Result<Vec<Monitor>, serde_json::Error> {
     let config: Config = serde_json::from_str(json)?;
     Ok(config.outputs.into_iter().filter(|o| o.connected).map(monitor).collect())

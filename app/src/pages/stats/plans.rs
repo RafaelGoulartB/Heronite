@@ -1,11 +1,9 @@
-//! The games planned for the year's goal (Backlog tab).
-
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 
-use super::desktop::hint;
+use super::desktop::{cover_thumb, hint};
 use super::StatsPage;
 use crate::icons::Icon;
 use crate::theme;
@@ -78,8 +76,6 @@ impl StatsPage {
         self.close_planner(window, cx);
     }
 
-    /// A slot of the goal on the year's line: the planned game's cover, or a
-    /// "+" that opens the picker.
     pub(super) fn plan_slot(
         &mut self,
         year: i32,
@@ -134,8 +130,6 @@ impl StatsPage {
         }
     }
 
-    /// The picker: the queue and the games in progress, or the search's
-    /// matches; a click puts the game in the slot.
     pub(super) fn render_planner(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.planner.as_ref()?;
         let (year, slot, query) = (p.year, p.slot, p.query.clone());
@@ -257,16 +251,7 @@ impl StatsPage {
             .cursor_pointer()
             .hover(|s| s.bg(theme::white_a(0.06)))
             .on_click(cx.listener(move |this, _, window, cx| this.plan(year, slot, g, window, cx)))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(30.))
-                    .h(px(40.))
-                    .rounded(px(5.))
-                    .overflow_hidden()
-                    .bg(theme::white_a(0.06))
-                    .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-            )
+            .child(cover_thumb(src, 30., 40., 5.).flex_none())
             .child(
                 div()
                     .flex_1()

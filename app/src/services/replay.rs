@@ -58,7 +58,6 @@ pub enum Status {
     Unavailable(String),
 }
 
-/// What Settings shows about this PC (`detect`).
 #[derive(Clone, Debug)]
 pub struct Detected {
     pub program: Option<Program>,
@@ -66,7 +65,7 @@ pub struct Detected {
     pub info: Result<Info, String>,
 }
 
-/// Blocking: whether gpu-screen-recorder is installed and what it can do.
+/// Blocking: probes gpu-screen-recorder and its capabilities.
 pub fn detect() -> Detected {
     match Program::find() {
         None => Detected { program: None, info: Err(tr!("gpu-screen-recorder is not installed").into()) },
@@ -77,11 +76,9 @@ pub fn detect() -> Detected {
     }
 }
 
-/// The replay as the overlay's panel shows it, when it applies to the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PanelState {
     pub seconds: u32,
-    /// Not turned off until the game ends.
     pub on: bool,
 }
 
@@ -128,7 +125,6 @@ pub struct ReplayService {
     /// Games running, oldest first: the last one decides.
     games: Vec<GameRun>,
     running: Option<Running>,
-    /// What the running (or starting) recorder records with.
     target: Option<Options>,
     status: Status,
     /// Bumped by every start and stop: late answers of an older one are dropped.

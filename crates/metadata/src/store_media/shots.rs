@@ -1,5 +1,3 @@
-//! Screenshots of a game Steam has no media of.
-
 use serde_json::Value;
 
 use super::{StoreMedia, StoreShot};
@@ -17,15 +15,12 @@ pub const MAX_SHOTS: usize = 12;
 /// the ids its record matched, and what its own store keeps.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShotsGame {
-    /// The IGDB id the record matched.
     pub igdb_id: Option<i64>,
     /// The GameDB or IGDB catalogue id of a PC copy (not an emulated game).
     pub gamedb_id: Option<u64>,
     /// The game's GOG product id, when one of its copies is a GOG game.
     pub gog_id: Option<String>,
-    /// The screenshots an Amazon copy's library entry lists.
     pub store_shots: Vec<String>,
-    /// The LaunchBox DatabaseID the record matched.
     pub launchbox_id: Option<i64>,
     /// The record's box art from libretro-thumbnails (`.../Named_Boxarts/<name>.png`).
     pub libretro_boxart: Option<String>,
@@ -67,7 +62,6 @@ pub fn igdb(igdb: &Igdb, http: &Http, creds: &IgdbCredentials, id: i64) -> Looku
     }
 }
 
-/// The screenshots of GOG product `id`.
 pub fn gog(http: &Http, id: &str) -> Lookup<StoreMedia> {
     let id = id.trim();
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
@@ -119,7 +113,6 @@ pub fn from_gog(body: &Value) -> StoreMedia {
     media("gog", page, shots)
 }
 
-/// The screenshots an Amazon game's library entry lists.
 pub fn amazon(urls: &[String]) -> Lookup<StoreMedia> {
     let shots: Vec<StoreShot> =
         urls.iter().filter(|u| u.starts_with("https://")).map(|u| StoreShot { thumb: u.clone(), full: u.clone() }).collect();

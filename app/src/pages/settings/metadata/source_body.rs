@@ -147,7 +147,6 @@ fn switch_option(id: &str, o: &OptionRow, cx: &mut Context<SettingsPage>) -> Any
         .into_any_element()
 }
 
-/// "Test" and what the last test said.
 fn test_line(d: &SettingsPage, id: &str, cx: &mut Context<SettingsPage>) -> Div {
     let testing = d.metadata.testing.as_deref() == Some(id);
     let label = if testing { tr!("Testing\u{2026}") } else { tr!("Test") };
@@ -174,7 +173,6 @@ fn test_line(d: &SettingsPage, id: &str, cx: &mut Context<SettingsPage>) -> Div 
     div().flex().items_center().gap(px(12.)).child(button).children(result)
 }
 
-/// "Fills" and a chip per field.
 fn fills(r: &SourceRow, cx: &mut Context<SettingsPage>) -> Div {
     let switchable = r.fields.iter().any(|f| f.switchable);
     let head = div().flex().items_end().gap(px(8.)).child(field_label(tr!("Fills"))).when(switchable, |d| {

@@ -269,7 +269,6 @@ pub fn sync_local(data_paths: &DataPaths) -> Result<()> {
     })
 }
 
-/// [`sync_local`] with a failure only logged.
 pub(crate) fn sync_logged(data_paths: &DataPaths) {
     if let Err(err) = sync_local(data_paths) {
         log::warn!("updating the Epic library: {err:#}");

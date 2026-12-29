@@ -1,15 +1,3 @@
-//! `HERONITE_DEBUG_DESKTOP=theme:classic-client,focus,next,move:0.3:0.4,wheel:-3,...`:
-//! a scripted run of the desktop Collection, so the cost of its views and
-//! desktop themes can be measured (the Wayland window logs its frame times,
-//! `HERONITE_FRAME_STATS_SECS`) on a hidden workspace, without a mouse.
-//!
-//! Steps, each 400 ms after the last (`wait:<ms>` adds to the next one):
-//! `theme:<id>` / `theme:none`, `grid`, `focus`, `list`, `next` (the next game in
-//! the list), `move:<x>:<y>`, `click:<x>:<y>` (fractions of the window),
-//! `wheel:<lines>` (positive = up), `press:<x>:<y>`, `dragto:<x>:<y>` and
-//! `release:<x>:<y>` (the left button held: a drag), `mark:<text>` (a line
-//! in the log) and `quit`.
-
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -74,7 +62,9 @@ fn parse(text: &str) -> Vec<(Duration, Step)> {
 }
 
 impl CollectionView {
-    /// Starts `HERONITE_DEBUG_DESKTOP` once the library is on screen.
+    /// `HERONITE_DEBUG_DESKTOP` runs a comma-separated desktop UI script
+    /// (`theme:<id>|none`, `grid|focus|list`, `next`, `wait:<ms>`, `move|click|press|dragto|release:<x>:<y>`, `wheel:<lines>`, `mark:<text>`, `quit`)
+    /// once the library loads, e.g. for headless frame-time profiling.
     pub(super) fn desktop_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.desktop_script_started || self.lib.is_none() {
             return;

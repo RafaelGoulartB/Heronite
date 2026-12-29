@@ -1,6 +1,3 @@
-//! Idle maintenance (the emulation part of `scheduleIdleMaintenance` in
-//! `init.ts`): 90 seconds after start Heronite auto-scans ROM folders.
-
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -12,12 +9,10 @@ pub const IDLE_DELAY: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone, Default)]
 pub struct IdleReport {
-    /// Games imported by the ROM auto-scan.
     pub roms_imported: usize,
     pub rom_scan_error: Option<String>,
 }
 
-/// Runs the jobs now (blocking): `autoScanRomFolders()`.
 pub fn run_idle_jobs(paths: &DataPaths) -> IdleReport {
     let mut report = IdleReport::default();
     match run_auto_rom_scanners(paths) {

@@ -124,7 +124,6 @@ mod linux {
         ids.iter().map(|id| Game { app_id: id.to_string(), name: format!("Game {id}") }).collect()
     }
 
-    /// A machine with MangoHud, its home in `home`.
     fn probe(home: &Path) -> FakeProbe {
         let mut p = FakeProbe { home: home.to_string_lossy().into_owned(), ..Default::default() };
         p.bins.insert("mangohud".into(), "/usr/bin/mangohud".into());

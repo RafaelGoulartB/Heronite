@@ -22,7 +22,6 @@ use crate::Game;
 /// copied.
 pub(crate) const SETTLED_KEY: &str = "heronitePlayniteSettled";
 
-/// How a game brought over starts here.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Start {
     /// A program and its arguments (Windows' syntax), from `working_dir`
@@ -49,7 +48,6 @@ pub struct Rom {
     pub path: String,
 }
 
-/// What a Playnite game carries over.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Transfer {
     /// How it starts here without Playnite: only an installed game whose
@@ -109,14 +107,12 @@ pub(crate) fn needs_settle(meta: Option<&LocalGameMeta>) -> bool {
     meta.is_none_or(|m| !m.extra.contains_key(SETTLED_KEY) && !brought_over(m))
 }
 
-/// The completion statuses an import sets Playnite's by.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Statuses {
     /// The list as it was before the import linked Playnite's statuses to it
     /// (`heronite_data::status::ensure_playnite_statuses`).
     pub before: Vec<CompletionStatus>,
     pub now: Vec<CompletionStatus>,
-    /// Playnite's statuses `(id, name)` of the games imported.
     pub incoming: Vec<(String, String)>,
 }
 
@@ -280,7 +276,6 @@ pub fn rating(score: i64) -> Option<u8> {
     (score > 0).then(|| score.min(100) as u8)
 }
 
-/// The ids of `actions`, each new among them.
 pub fn with_ids(mut actions: Vec<Action>) -> Vec<Action> {
     let mut taken: Vec<Action> = Vec::new();
     for a in &mut actions {

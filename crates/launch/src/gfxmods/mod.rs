@@ -13,19 +13,16 @@ use heronite_data::DataPaths;
 use crate::env::Env;
 use crate::settings::GameSettings;
 
-/// What a mod needs from a launch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     /// DLL names the game must load from its folder (Wine and Proton need `<dll>=n,b` for each).
     pub dlls: Vec<String>,
-    /// The line for the launch log.
     pub note: String,
 }
 
 pub trait GraphicsMod: Sync {
     /// Stable key, for logs and the mod's data.
     fn id(&self) -> &'static str;
-    /// The name users know it by.
     fn name(&self) -> &'static str;
     /// What the game loads at this launch: `None` when the mod is off, not installed, or its files
     /// are missing (the game starts without it).

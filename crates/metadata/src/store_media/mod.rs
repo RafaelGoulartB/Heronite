@@ -190,14 +190,12 @@ fn same_time(year: Option<i32>, released: Option<i32>) -> bool {
     }
 }
 
-/// How a game's Steam page is found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SteamTarget {
     Id(String),
     Name { title: String, year: Option<i32> },
 }
 
-/// The media of `target` on Steam, with its app id. Blocking.
 pub fn steam_for(http: &Http, paths: &DataPaths, dir: &Path, target: &SteamTarget) -> Lookup<(String, StoreMedia)> {
     match target {
         SteamTarget::Id(id) => steam(http, dir, id).map(|m| (id.clone(), m)),
@@ -220,7 +218,6 @@ pub struct MediaGame {
 }
 
 impl MediaGame {
-    /// Whether `m` has anything the section shows.
     pub fn shows(&self, m: &StoreMedia) -> bool {
         (self.videos && !m.videos.is_empty()) || (self.screenshots && !m.screenshots.is_empty())
     }

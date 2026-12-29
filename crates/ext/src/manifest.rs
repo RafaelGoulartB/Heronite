@@ -1,6 +1,3 @@
-//! `extension.toml`: what a general extension is and what it asks for,
-//! read and checked before anything of it runs.
-
 use std::time::Duration;
 
 use heronite_package::id::{check_text, https_url, valid_id};
@@ -11,23 +8,15 @@ use serde::{Deserialize, Serialize};
 use crate::schema::{self, SettingsSchema};
 use crate::ExtError;
 
-/// The version of the contract (manifest and script API) this build speaks.
 pub const API_VERSION: u32 = 1;
-/// The manifest's file name in a package.
 pub const MANIFEST_FILE: &str = "extension.toml";
-/// The engine's memory when the manifest does not say.
 pub const DEFAULT_MEMORY: u64 = 32 * MB;
-/// The most memory a manifest may ask for.
 pub const MAX_MEMORY: u64 = 128 * MB;
-/// The least memory a manifest may ask for.
 pub const MIN_MEMORY: u64 = 8 * MB;
-/// The least time between two background runs.
 pub const MIN_BACKGROUND_EVERY: Duration = Duration::from_secs(15 * 60);
-/// The least time between two runs while a game runs (`playing`).
 pub const MIN_BACKGROUND_PLAYING: Duration = Duration::from_secs(10);
-/// The most time between two runs while a game runs (`playing`).
 pub const MAX_BACKGROUND_PLAYING: Duration = Duration::from_secs(10 * 60);
-/// The fastest rate a manifest may ask for (requests a second).
+/// Requests per second.
 pub const MAX_RATE_PER_SECOND: f64 = 10.0;
 
 const MB: u64 = 1024 * 1024;
@@ -39,7 +28,6 @@ const MAX_MENU_ITEMS: usize = 16;
 const MAX_DATA: usize = 64;
 const MAX_ENUM_VALUES: usize = 32;
 const MAX_ACTIVATION: usize = 32;
-/// The most ids each list of `[permissions.extensions]` may name.
 const MAX_OTHER_EXTENSIONS: usize = 16;
 
 pub(crate) fn err(msg: impl Into<String>) -> ExtError {
@@ -107,7 +95,6 @@ pub(crate) fn unique<'a>(field: &str, ids: impl IntoIterator<Item = &'a str>) ->
     Ok(())
 }
 
-/// The systems an extension runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Os {
@@ -116,7 +103,6 @@ pub enum Os {
 }
 
 impl Os {
-    /// The system this build runs on, when it is one an extension can name.
     pub fn current() -> Option<Self> {
         if cfg!(target_os = "linux") {
             Some(Self::Linux)
@@ -128,7 +114,6 @@ impl Os {
     }
 }
 
-/// What starts an extension's process (`[activation] on`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActivationEvent {
     Startup,
@@ -161,7 +146,6 @@ impl ActivationEvent {
         }
     }
 
-    /// As written in a manifest.
     pub fn text(&self) -> String {
         match self {
             Self::Startup => "startup".into(),
@@ -172,7 +156,6 @@ impl ActivationEvent {
     }
 }
 
-/// How often the host lets an extension send a request: `count` per `per`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rate {
     pub count: u32,
@@ -180,15 +163,13 @@ pub struct Rate {
 }
 
 impl Rate {
-    /// One request a second, when the manifest does not say.
     pub const DEFAULT: Rate = Rate { count: 1, per: Duration::from_secs(1) };
 
-    /// The time between two requests.
     pub fn interval(&self) -> Duration {
         self.per / self.count.max(1)
     }
 
-    /// `2/s`, `30/min`, `1/2s`, `1/5m`, `100/h`.
+    /// Parses formats such as `2/s`, `30/min`, `1/2s`, `1/5m`, `100/h`.
     pub fn parse(text: &str) -> Result<Self, String> {
         let bad = || format!("network.rate \"{}\" is not a rate such as \"2/s\", \"1/2s\" or \"30/min\"", shown(text));
         let (n, unit) = text.trim().split_once('/').ok_or_else(bad)?;
@@ -209,7 +190,6 @@ impl Rate {
         Ok(rate)
     }
 
-    /// As written in a manifest (`2/s`, `1/2s`, `30/min`).
     pub fn text(&self) -> String {
         let secs = self.per.as_secs();
         let unit = match secs {
@@ -224,26 +204,21 @@ impl Rate {
     }
 }
 
-/// How a local origin's certificate is trusted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TlsPolicy {
     #[default]
     System,
-    /// A self-signed certificate is shown to the user and its SHA-256 kept
-    /// on first use; another one later must be approved again.
+    /// Pins a self-signed certificate's SHA-256 on first use; a changed cert requires re-approval.
     PinFirstUse,
 }
 
-/// `[permissions.network] local`: addresses on this computer or the local
-/// network, only the ones the user types into the named settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalNetwork {
     pub origins_from: Vec<String>,
     pub tls: TlsPolicy,
 }
 
-/// `[permissions.network]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetworkPermission {
     pub hosts: Vec<HostRule>,
@@ -258,7 +233,6 @@ impl Default for NetworkPermission {
     }
 }
 
-/// What a picked handle is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PickKind {
@@ -266,20 +240,18 @@ pub enum PickKind {
     File,
 }
 
-/// What an extension may do inside a folder or file the user picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FileAccess {
     #[serde(rename = "read")]
     Read,
     #[serde(rename = "read-write")]
     ReadWrite,
-    /// Read, and send to the trash (never delete).
+    /// Read, and send to trash (never permanent delete).
     #[serde(rename = "read+trash")]
     ReadTrash,
 }
 
 impl FileAccess {
-    /// Whether this access includes all of `other`.
     pub fn covers(self, other: FileAccess) -> bool {
         self == other || other == FileAccess::Read
     }
@@ -293,9 +265,7 @@ impl FileAccess {
     }
 }
 
-/// What picking a file grants: the file itself, or the folder it is in
-/// (`grant = "parent"`, for a file that comes with others beside it, such
-/// as a game's executable).
+/// Whether picking a file grants only that file or its parent folder (`grant = "parent"`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FileGrantTarget {
@@ -305,8 +275,6 @@ pub enum FileGrantTarget {
     Parent,
 }
 
-/// One `[permissions.files] pick` entry: a folder or file the user will be
-/// asked to choose, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilePick {
@@ -319,7 +287,6 @@ pub struct FilePick {
 }
 
 impl FilePick {
-    /// What the handle it grants is: the folder for a `grant = "parent"` pick.
     pub fn granted_kind(&self) -> PickKind {
         match self.grant {
             FileGrantTarget::Parent => PickKind::Folder,
@@ -328,7 +295,6 @@ impl FilePick {
     }
 }
 
-/// `[permissions.files]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilesPermission {
     pub pick: Vec<FilePick>,
@@ -341,7 +307,6 @@ impl FilesPermission {
     }
 }
 
-/// What of the library an extension may read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LibraryReadScope {
@@ -352,7 +317,6 @@ pub enum LibraryReadScope {
     Notes,
     Paths,
     Hidden,
-    /// The user's emulators and their profiles (`emulators.list`), not the games.
     Emulators,
 }
 
@@ -366,38 +330,22 @@ pub enum LibraryWriteScope {
     Favourite,
     Rating,
     Notes,
-    /// Achievements for games (`games.setAchievements`), kept apart from the
-    /// ones Heronite's own sources read and shown only where they have none.
     Achievements,
-    /// Unlocks and progress of the achievements the extension imported, while
-    /// a game is played (`games.updateAchievements`), announced as Heronite
-    /// announces its own; only with [`Self::Achievements`].
+    /// Requires [`Self::Achievements`].
     Unlocks,
-    /// Games' play history (`games.addSessions`): past play sessions, the
-    /// time played and when, kept apart from the sessions Heronite records.
     Playtime,
-    /// Games' pictures (`games.setArt`): covers, backgrounds and logos read
-    /// from a folder the user granted, copied into Heronite's art store.
     Art,
-    /// Which games are hidden (`games.applyBatch`'s `hidden`): only with
-    /// [`LibraryReadScope::Hidden`] too, and never while the hidden games are
-    /// locked behind a PIN.
+    /// Requires [`LibraryReadScope::Hidden`]; disabled while hidden games are PIN-locked.
     Hidden,
-    /// The library's own lists (`games.renameCategory`, `deleteCategory`,
-    /// `createSmartGroup`, `deleteSmartGroup`, `createStatus`, and
-    /// `createCategory` as `categories` allows it too), apart from the
-    /// scopes that change games.
     Structure,
 }
 
-/// What an extension may add to the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LibraryCreateScope {
     Sideload,
 }
 
-/// `[permissions.library]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryPermission {
@@ -409,8 +357,6 @@ pub struct LibraryPermission {
     pub create: Vec<LibraryCreateScope>,
     #[serde(default)]
     pub store: bool,
-    /// `app.removeGame`: opens Heronite's own "Remove from Collection" for a
-    /// game, which the user confirms or cancels.
     #[serde(default)]
     pub remove: bool,
 }
@@ -421,7 +367,6 @@ impl LibraryPermission {
     }
 }
 
-/// `[permissions.launch]`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LaunchPermission {
@@ -442,8 +387,6 @@ pub struct LaunchPermission {
     pub control: bool,
 }
 
-/// One `[permissions.auth] web_login` entry: a sign-in page shown by the
-/// host; its cookies stay with the host and go only to `session_for`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebLoginSpec {
@@ -453,7 +396,6 @@ pub struct WebLoginSpec {
     pub session_for: String,
 }
 
-/// `[permissions.auth]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthPermission {
     pub web_login: Vec<WebLoginSpec>,
@@ -461,7 +403,6 @@ pub struct AuthPermission {
     pub oauth: bool,
 }
 
-/// `[permissions.images]`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImagesPermission {
@@ -471,36 +412,26 @@ pub struct ImagesPermission {
     pub palette: bool,
 }
 
-/// `[permissions.background]`: `every`, `playing` or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackgroundPermission {
-    /// The scheduled run, at least [`MIN_BACKGROUND_EVERY`] apart.
     pub every: Option<Duration>,
-    /// The scheduled run goes on while a game runs.
     pub while_playing: bool,
-    /// A run while a game runs, this far apart (from
-    /// [`MIN_BACKGROUND_PLAYING`] to [`MAX_BACKGROUND_PLAYING`]); only with
-    /// `[permissions.launch] observe`, as it names the games that run.
+    /// Requires `[permissions.launch] observe`.
     pub playing: Option<Duration>,
 }
 
-/// `[permissions.ui]`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiPermission {
     #[serde(default)]
     pub layout: bool,
-    /// Desktop view state, presets and user-triggered native actions.
-    /// Kept separate from the older grid policy grant.
+    /// Desktop view state, presets, and native actions; kept separate from `layout`.
     #[serde(default)]
     pub desktop: bool,
-    /// `ui.notify` with `system: true` also shows a notification of the
-    /// system's, outside Heronite's window (at most one every 30 seconds).
     #[serde(default)]
     pub notifications: bool,
 }
 
-/// `[permissions.system]`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SystemPermission {
@@ -508,26 +439,21 @@ pub struct SystemPermission {
     pub hardware: bool,
 }
 
-/// `[permissions.downloads]`: Heronite's download queue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DownloadsPermission {
-    /// `downloads.list` and the `downloads.changed` event.
     #[serde(default)]
     pub observe: bool,
-    /// `downloads.pause` and `downloads.resume` (only with `observe`).
+    /// Requires `observe`.
     #[serde(default)]
     pub control: bool,
 }
 
-/// `[permissions.extensions]`: the other extensions it builds on, by id.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExtensionsPermission {
-    /// `data.read`: what these extensions publish with `expose = true`.
     #[serde(default)]
     pub read: Vec<String>,
-    /// `ext.run`: the commands these extensions mark `expose = true`.
     #[serde(default)]
     pub run: Vec<String>,
 }
@@ -538,17 +464,13 @@ impl ExtensionsPermission {
     }
 }
 
-/// The optional-permission keys that stand for a whole list
-/// (`network.hosts`, `extensions.read`): each entry of the list is a key of
-/// its own under it (`network.hosts.api.example.org`, `extensions.read.<id>`).
+/// Optional-permission keys representing lists whose entries also form sub-keys (`<list>.<entry>`).
 pub const LIST_KEYS: [&str; 3] = ["network.hosts", "extensions.read", "extensions.run"];
 
-/// The list key `key` is an entry of ([`LIST_KEYS`]), if it is one.
 pub fn list_key_of(key: &str) -> Option<&'static str> {
     LIST_KEYS.into_iter().find(|list| key.strip_prefix(list).is_some_and(|rest| rest.starts_with('.') && rest.len() > 1))
 }
 
-/// `[permissions]`, checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Permissions {
     pub network: NetworkPermission,
@@ -566,7 +488,6 @@ pub struct Permissions {
 }
 
 impl Permissions {
-    /// The names [`Self::optional`] may hold: one per permission declared.
     pub fn keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
         if !self.network.hosts.is_empty() {
@@ -627,14 +548,11 @@ impl Permissions {
         keys
     }
 
-    /// Whether `key` (one of [`Self::keys`]) is asked only at run time.
     pub fn is_optional(&self, key: &str) -> bool {
         self.optional.iter().any(|o| o == key)
     }
 
-    /// Whether `key` is asked at run time: listed in `optional`, or one entry
-    /// of a list (`network.hosts.<host>`, `extensions.read.<id>`) while the
-    /// list as a whole is listed.
+    /// True if `key` itself or its parent list key is optional.
     pub fn covers_optional(&self, key: &str) -> bool {
         self.is_optional(key) || list_key_of(key).is_some_and(|list| self.is_optional(list))
     }
@@ -647,8 +565,6 @@ pub(crate) fn enum_text<T: Serialize>(value: &T) -> String {
     }
 }
 
-/// An entry of a contributed list that runs a command when clicked
-/// (`sidebar`, `library_add_menu`, `header_actions`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionItem {
@@ -661,7 +577,6 @@ pub struct ActionItem {
     pub when: Option<String>,
 }
 
-/// `[contributes] commands`: the command palette's entries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommandContribution {
@@ -669,11 +584,8 @@ pub struct CommandContribution {
     pub label: String,
     #[serde(default)]
     pub icon: Option<String>,
-    /// Other extensions with this one in `[permissions.extensions] run` may
-    /// run it (`ext.run`).
     #[serde(default)]
     pub expose: bool,
-    /// A desktop library workflow that invokes this command instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,
 }
@@ -684,7 +596,6 @@ impl CommandContribution {
     }
 }
 
-/// `[contributes] nav_pages`: a page of its own in the navigation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NavPage {
@@ -693,23 +604,16 @@ pub struct NavPage {
     #[serde(default)]
     pub icon: Option<String>,
     pub surface: String,
-    /// A page of Heronite ([`heronite_package::ui_parts::Route`], `stats`)
-    /// this page takes the place of while the extension runs: every way to
-    /// that page opens this one. The user can switch it off in Settings →
-    /// Extensions → UI & Activity.
     #[serde(default)]
     pub replaces: Option<String>,
 }
 
 impl NavPage {
-    /// The page of Heronite it replaces, once [`parse`] has checked the
-    /// manifest.
     pub fn replaced(&self) -> Option<heronite_package::ui_parts::Route> {
         heronite_package::ui_parts::Route::parse(self.replaces.as_deref()?)
     }
 }
 
-/// `[contributes] game_menu`: an item of a game's context menu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MenuItem {
@@ -719,7 +623,6 @@ pub struct MenuItem {
     pub icon: Option<String>,
     #[serde(default)]
     pub command: Option<String>,
-    /// Shown only when this is true.
     #[serde(default)]
     pub when: Option<String>,
     #[serde(default)]
@@ -728,7 +631,6 @@ pub struct MenuItem {
     pub items: Vec<MenuItem>,
 }
 
-/// Where a widget may be placed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WidgetTarget {
@@ -743,7 +645,6 @@ pub enum WidgetTarget {
 impl WidgetTarget {
     pub const ALL: [Self; 6] = [Self::Focus, Self::Drawer, Self::Shell, Self::Toolbar, Self::Footer, Self::Console];
 
-    /// As written in the manifest and given to the surface (`props.target`).
     pub fn text(self) -> &'static str {
         match self {
             Self::Focus => "focus",
@@ -755,13 +656,11 @@ impl WidgetTarget {
         }
     }
 
-    /// A full-width desktop region, independent of the selected game.
     pub fn is_desktop_bar(self) -> bool {
         matches!(self, Self::Toolbar | Self::Footer)
     }
 }
 
-/// `[contributes] widgets`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Widget {
@@ -773,7 +672,6 @@ pub struct Widget {
     pub default_anchor: Option<String>,
     #[serde(default)]
     pub surface: Option<String>,
-    /// A native information panel this widget may take over in Focus or the drawer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,
 }
@@ -781,14 +679,13 @@ pub struct Widget {
 impl Widget {
     pub const REPLACEABLE: [UiPart; 4] = [UiPart::Overview, UiPart::Details, UiPart::Related, UiPart::Hltb];
 
-    /// An allowlist even when a caller has deserialized an unchecked manifest.
+    /// Enforces [`Self::REPLACEABLE`] even on unchecked deserialized manifests.
     pub fn replaced(&self) -> Option<UiPart> {
         let id = self.replaces.as_deref()?;
         Self::REPLACEABLE.into_iter().find(|part| part.id() == id)
     }
 }
 
-/// `[contributes] console_shelves`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConsoleShelf {
@@ -798,7 +695,6 @@ pub struct ConsoleShelf {
     pub surface: Option<String>,
 }
 
-/// The theme colour of a badge or a game field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
@@ -810,8 +706,6 @@ pub enum Tone {
     Muted,
 }
 
-/// `[contributes] card_badges`: a badge on a game's card, drawn from a
-/// game-scoped `[[data]]` key, no script involved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardBadge {
@@ -825,7 +719,6 @@ pub struct CardBadge {
     pub text: Option<String>,
 }
 
-/// The native game sections that accept extra rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameFieldTarget {
     #[serde(rename = "game.quick_facts")]
@@ -834,7 +727,6 @@ pub enum GameFieldTarget {
     Details,
 }
 
-/// A theme colour, or the tone published with this field's status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GameFieldTone {
@@ -843,14 +735,13 @@ pub enum GameFieldTone {
     Fixed(Tone),
 }
 
-/// Display only. Filters and sort orders always see the original value.
+/// Display only; filters and sort orders always use the raw value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GameFieldFormat {
     Grouped,
 }
 
-/// One native row backed by a game-scoped `[[data]]` key of this extension.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameField {
@@ -866,21 +757,15 @@ pub struct GameField {
     pub format: Option<GameFieldFormat>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<String>,
-    /// A second game-scoped key, supplying one line of plain text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooltip_from: Option<String>,
-    /// A local `[[contributes.commands]]` id, invoked only on user action.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
 }
 
-/// `[[contributes.hide]]`: a part of Heronite's interface the extension
-/// hides while it runs ([`heronite_package::ui_parts`]). The user can show
-/// each one again in Settings → Extensions → UI & Activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HideContribution {
-    /// A [`heronite_package::ui_parts::UiPart`] id, `action.play`.
     pub target: String,
     /// Hidden only while this holds, read against the extension's own
     /// global data (never a game's).
@@ -889,23 +774,16 @@ pub struct HideContribution {
 }
 
 impl HideContribution {
-    /// The part, once [`parse`] has checked the manifest.
     pub fn part(&self) -> Option<heronite_package::ui_parts::UiPart> {
         heronite_package::ui_parts::UiPart::parse(&self.target)
     }
 }
 
-/// `[[contributes.nav_tabs]]`: a tab in the header of the desktop window
-/// that opens a page: one of Heronite's ([`heronite_package::ui_parts::Route`])
-/// or one of the extension's own `nav_pages` (`ext:<its id>/<page id>`). The
-/// user can switch each off and order them in Settings → Extensions → UI &
-/// Activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NavTab {
     pub id: String,
     pub route: String,
-    /// Required for its own page; a page of Heronite has its translated title.
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
@@ -917,23 +795,15 @@ pub struct NavTab {
 }
 
 impl NavTab {
-    /// The page of Heronite it opens, once [`parse`] has checked the
-    /// manifest; `None` for one of the extension's own pages.
     pub fn route(&self) -> Option<heronite_package::ui_parts::Route> {
         heronite_package::ui_parts::Route::parse(&self.route)
     }
 
-    /// The id of the extension's own page it opens (`ext:<id>/<page id>`).
     pub fn own_page(&self) -> Option<&str> {
         self.route.strip_prefix(heronite_package::ui_parts::EXT_ROUTE_PREFIX)?.split_once('/').map(|(_, page)| page)
     }
 }
 
-/// `[[contributes.keybindings]]`: a keyboard shortcut of the desktop that
-/// runs one of the extension's `commands`, as its palette entry does. `key`
-/// is kept as [`crate::keybinding::Chord::text`] writes it
-/// (`ctrl+alt+shift+<key>`). The user can switch each off in Settings →
-/// Extensions → UI & Activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyBinding {
@@ -945,11 +815,6 @@ pub struct KeyBinding {
     pub when: Option<String>,
 }
 
-/// `[[contributes.search]]`: a search of the extension's own in the command
-/// palette. Typing `keyword` and a space puts the palette in its scope: what
-/// follows is given to `onSearch` ([`crate::search`]), and its answer is
-/// listed. The user can switch each off in Settings → Extensions → UI &
-/// Activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SearchContribution {
@@ -958,7 +823,6 @@ pub struct SearchContribution {
     pub keyword: String,
     #[serde(default)]
     pub icon: Option<String>,
-    /// Shown while nothing is typed after the keyword.
     #[serde(default)]
     pub placeholder: Option<String>,
     /// Offered only while this holds, read against the extension's own
@@ -967,10 +831,6 @@ pub struct SearchContribution {
     pub when: Option<String>,
 }
 
-/// `[[contributes.collections]]`: a collection of the desktop Collection's
-/// filters whose games are the list the script publishes under `from`
-/// (`data.publishList`), in its order. The user can switch each off in
-/// Settings → Extensions → UI & Activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CollectionContribution {
@@ -978,7 +838,6 @@ pub struct CollectionContribution {
     pub label: String,
     #[serde(default)]
     pub icon: Option<String>,
-    /// The id of a list of `data.publishList`.
     pub from: String,
     /// Offered only while this holds, read against the extension's own
     /// global data (never a game's).
@@ -986,10 +845,6 @@ pub struct CollectionContribution {
     pub when: Option<String>,
 }
 
-/// `[[contributes.filters]]`: a filter of the desktop Collection on a
-/// game-scoped `[[data]]` key `from`: a `bool` key is one switch, an `enum`
-/// or `status` key one choice per value. The user can switch each off in
-/// Settings → Extensions → UI & Activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilterContribution {
@@ -1002,9 +857,6 @@ pub struct FilterContribution {
     pub when: Option<String>,
 }
 
-/// `[[contributes.sorts]]`: a sort order of the desktop Collection on a
-/// game-scoped `number` or `string` `[[data]]` key `from`. The user can
-/// switch each off in Settings → Extensions → UI & Activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SortContribution {
@@ -1017,7 +869,6 @@ pub struct SortContribution {
     pub when: Option<String>,
 }
 
-/// When a [`Moment`] happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MomentKind {
@@ -1027,7 +878,6 @@ pub enum MomentKind {
 }
 
 impl MomentKind {
-    /// As written in a manifest and given to the surface (`props.moment`).
     pub fn text(self) -> &'static str {
         match self {
             Self::Boot => "boot",
@@ -1036,7 +886,6 @@ impl MomentKind {
     }
 }
 
-/// Which interface a [`Moment`] is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MomentMode {
@@ -1044,9 +893,6 @@ pub enum MomentMode {
     Console,
 }
 
-/// `[[contributes.moments]]`: a time in the app's life when the host opens
-/// one of the extension's surfaces by itself (an `overlay` frame covers the
-/// whole window).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Moment {
@@ -1059,13 +905,11 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// Whether it is for `mode`.
     pub fn for_mode(&self, mode: MomentMode) -> bool {
         self.modes.is_empty() || self.modes.contains(&mode)
     }
 }
 
-/// `[contributes]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Contributes {
@@ -1115,7 +959,6 @@ impl Contributes {
     }
 }
 
-/// Whose a `[[data]]` value is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DataScope {
@@ -1123,7 +966,6 @@ pub enum DataScope {
     Game,
 }
 
-/// What a `[[data]]` value is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DataType {
@@ -1136,8 +978,6 @@ pub enum DataType {
     Status,
 }
 
-/// `[[data]]`: a typed value the extension publishes for themes, menus and
-/// badges to read (`ext.<id>.<key>`, `ext.<id>.game.<key>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DataKey {
@@ -1149,24 +989,20 @@ pub struct DataKey {
     pub values: Vec<String>,
     #[serde(default)]
     pub sync: bool,
-    /// Other extensions' scripts with this one in `[permissions.extensions]
-    /// read` may read it (`data.read`). Themes and expressions read every
-    /// value whatever it says.
+    /// Allows other extensions to read this key via `data.read` (themes/expressions always can).
     #[serde(default)]
     pub expose: bool,
 }
 
-/// How a store's playtime meets the library's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaytimePolicy {
     #[default]
     Raise,
-    /// Taken only for a game never played.
+    /// Applied only when the game has no recorded playtime yet.
     Initial,
 }
 
-/// How a store's game is installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InstallMethod {
@@ -1174,7 +1010,6 @@ pub enum InstallMethod {
     Handoff,
 }
 
-/// `[library]`: a library (store) plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryPlugin {
@@ -1186,7 +1021,6 @@ pub struct LibraryPlugin {
     pub install: Vec<InstallMethod>,
 }
 
-/// A checked `extension.toml`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
     pub api: u32,
@@ -1207,23 +1041,15 @@ pub struct Manifest {
     pub data: Vec<DataKey>,
     pub library: Option<LibraryPlugin>,
     pub settings: SettingsSchema,
-    /// `[translations.<language>]`, checked: the texts Heronite draws from
-    /// the manifest in other languages ([`Self::localized`]).
     pub translations: crate::translations::Translations,
 }
 
 impl Manifest {
-    /// The manifest as the interface shows it in `language` (a code of
-    /// [`heronite_i18n::Lang::code`]): each text it draws (labels, the
-    /// description, settings' labels...) in that language when
-    /// `[translations]` has it, else in its base language (`pt` for
-    /// `pt-BR`), else as written. Ids, keys, `when` expressions and `name`
-    /// are never translated. The result has no `translations` left.
+    /// Returns a copy with UI strings localized for `language` (falling back to base language, then defaults) and `translations` cleared.
     pub fn localized(&self, language: &str) -> Manifest {
         crate::translations::localized(self, language)
     }
 
-    /// Whether it runs on this system.
     pub fn supports_current_os(&self) -> bool {
         self.platforms.is_empty() || Os::current().is_some_and(|os| self.platforms.contains(&os))
     }
@@ -1232,7 +1058,6 @@ impl Manifest {
         self.data.iter().find(|d| d.key == key)
     }
 
-    /// Whether `[activation]` names `event`.
     pub fn activates_on(&self, event: &ActivationEvent) -> bool {
         self.activation.contains(event)
     }
@@ -1375,7 +1200,7 @@ struct RawOptional {
     list: Vec<String>,
 }
 
-/// `30m`, `1h`, `1h30m`, `2d`: a duration of whole units.
+/// Parses durations like `30m`, `1h`, `1h30m`, `2d`.
 pub fn parse_duration(text: &str) -> Option<Duration> {
     let text = text.trim();
     if text.is_empty() {
@@ -1438,7 +1263,6 @@ fn api_of(table: &toml::Table) -> Result<u32, ExtError> {
     }
 }
 
-/// Reads and checks `extension.toml`.
 pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     let table: toml::Table = toml::from_str(text).map_err(|e| err(e.message().to_owned()))?;
     let api = api_of(&table)?;
@@ -1721,7 +1545,6 @@ fn permissions(ext_id: &str, raw: RawPermissions) -> Result<Permissions, ExtErro
     if permissions.downloads.control && !permissions.downloads.observe {
         return Err(err("permissions.downloads.control needs observe = true"));
     }
-    // The run names the games that run, which only `launch.observe` tells.
     if permissions.background.is_some_and(|b| b.playing.is_some()) && !permissions.launch.observe {
         return Err(err("permissions.background.playing needs [permissions.launch] observe = true: it names the games that run"));
     }
@@ -1746,7 +1569,6 @@ fn permissions(ext_id: &str, raw: RawPermissions) -> Result<Permissions, ExtErro
     Ok(permissions)
 }
 
-/// `[permissions.extensions]`: valid ids, each once per list, never its own.
 fn check_extensions(ext_id: &str, mut p: ExtensionsPermission) -> Result<ExtensionsPermission, ExtError> {
     for (name, ids) in [("read", &mut p.read), ("run", &mut p.run)] {
         let at = format!("permissions.extensions.{name}");
@@ -1971,9 +1793,6 @@ fn check_contributes(ext_id: &str, c: &Contributes, data: &[DataKey]) -> Result<
     check_nav_tabs(ext_id, &c.nav_tabs, &c.nav_pages)
 }
 
-/// Checks each `[[contributes.nav_pages]] replaces`: a page of Heronite that
-/// may be replaced ([`heronite_package::ui_parts::check_replace`]), named by
-/// one page at most, and not also hidden by the same manifest.
 fn check_replaces(pages: &[NavPage], hide: &[HideContribution]) -> Result<(), ExtError> {
     for p in pages {
         let Some(replaces) = &p.replaces else { continue };
@@ -2046,12 +1865,8 @@ fn check_nav_tabs(ext_id: &str, tabs: &[NavTab], pages: &[NavPage]) -> Result<()
 
 const MAX_KEYBINDINGS: usize = 16;
 
-/// Checks `[[contributes.keybindings]]` and keeps each `key` in one order
-/// (`ctrl+alt+shift+<key>`). One of Heronite's own shortcuts
-/// ([`crate::keybinding::RESERVED`]) is not refused here: the list grows
-/// with Heronite, and an installed extension must still load when a later
-/// release takes its key (the shortcut then never fires). `ext check`
-/// refuses it ([`crate::devtools::check`]).
+// Reserved host shortcuts are not rejected here so existing extensions still load
+// if a future release claims a key (the binding simply won't fire); `ext check` rejects them.
 fn check_keybindings(c: &mut Contributes) -> Result<(), ExtError> {
     use crate::keybinding::Chord;
     if c.keybindings.len() > MAX_KEYBINDINGS {
@@ -2078,8 +1893,6 @@ fn check_keybindings(c: &mut Contributes) -> Result<(), ExtError> {
     unique("contributes.keybindings.key", c.keybindings.iter().map(|b| b.key.as_str()))
 }
 
-/// Checks `[[contributes.search]]` ([`crate::search::check_keyword`] for
-/// each `keyword`).
 fn check_search(searches: &[SearchContribution]) -> Result<(), ExtError> {
     use crate::search::MAX_SEARCHES;
     if searches.len() > MAX_SEARCHES {
@@ -2124,8 +1937,6 @@ fn check_hide(hide: &[HideContribution]) -> Result<(), ExtError> {
     unique("contributes.hide", hide.iter().map(|h| h.target.as_str()))
 }
 
-/// Whether an expression names a game's flag (`game.installed`), as opposed
-/// to a key that merely ends in `game.`.
 pub(crate) fn reads_game(expr: &str) -> bool {
     expr.match_indices("game.")
         .any(|(i, _)| expr[..i].chars().next_back().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')))

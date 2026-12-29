@@ -32,10 +32,8 @@ pub enum Axis {
     Y,
 }
 
-/// Where a [`Glide`] scrolls to.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Goal {
-    /// Child `ix` at the start of the area.
     Start(usize),
     /// The least scroll that shows child `ix` with `margin` design px of what is around it.
     Reveal {
@@ -55,7 +53,6 @@ struct GlideState {
     waits: u8,
 }
 
-/// A scroll area that glides to the focused child.
 #[derive(Clone)]
 pub struct Glide {
     handle: ScrollHandle,
@@ -72,7 +69,6 @@ impl Glide {
         &self.handle
     }
 
-    /// Glides to `goal`.
     pub fn go(&self, goal: Goal) {
         if !on() {
             return self.jump(goal);
@@ -350,7 +346,6 @@ pub fn reveal(id: impl Into<ElementId>, el: Div, hold: u64, fade: u64, dx: f32, 
     .into_any_element()
 }
 
-/// Fade only.
 pub fn fade_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E, ms: u64) -> AnyElement {
     enter(id, el, ms, 0., 0.)
 }

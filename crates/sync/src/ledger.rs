@@ -12,7 +12,6 @@ pub struct Ledger {
     /// The logical clock: past every clock read from the other PCs.
     #[serde(default)]
     pub clock: u64,
-    /// By Collection key.
     #[serde(default)]
     pub games: BTreeMap<String, LedgerGame>,
     /// Smart groups by id, as last published or taken in (see
@@ -49,7 +48,6 @@ pub struct LedgerGame {
 }
 
 impl LedgerGame {
-    /// Whether there is anything to remember.
     pub fn is_empty(&self) -> bool {
         self.fields.is_empty() && self.imported.is_empty() && self.published_minutes.unwrap_or(0) == 0 && self.lowered.is_none()
     }

@@ -44,7 +44,6 @@ fn set(map: &mut Map<String, Value>, key: &str, value: Option<String>) {
     }
 }
 
-/// The skeleton every library entry shares.
 fn base(app_name: &str, title: &str, folder_name: &str) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("runner".into(), json!("gog"));
@@ -58,7 +57,6 @@ fn base(app_name: &str, title: &str, folder_name: &str) -> Map<String, Value> {
     m
 }
 
-/// Entry for a `gamesdb` external release.
 pub fn from_gamesdb(external_id: &str, doc: &Value, folder_name: &str) -> Option<Value> {
     if !matches!(doc.get("type").and_then(Value::as_str), Some("game" | "mod")) {
         return None;
@@ -146,7 +144,6 @@ pub fn from_product(external_id: &str, doc: &Value, folder_name: &str) -> Option
     Some(Value::Object(m))
 }
 
-/// Shape of a `gamesdb` external release.
 #[cfg(test)]
 pub(crate) fn sample_release() -> Value {
     json!({

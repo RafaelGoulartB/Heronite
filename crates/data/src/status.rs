@@ -9,14 +9,10 @@ use crate::num::JsNum;
 use crate::paths::DataPaths;
 use crate::text::locale_cmp;
 
-/// Slug id of the group collecting games whose status id is unknown.
 pub const UNKNOWN_GROUP_ID: &str = "ungrouped";
 
-/// Default hex colour used for custom or unknown status slugs.
 pub const FALLBACK_STATUS_COLOR: &str = "#e5e7eb";
 
-/// `STATUS_COLORS` of `statusColors.ts` (`None` for an unknown slug, like the
-/// `undefined` the TS produces).
 pub fn status_color(slug: &str) -> Option<&'static str> {
     Some(match slug {
         "playing" => "#3ecf8e",
@@ -33,19 +29,15 @@ pub fn status_color(slug: &str) -> Option<&'static str> {
     })
 }
 
-/// Normalizes a custom `#rrggbb` colour, returning `None` if missing or invalid.
 pub fn normalize_status_color(color: Option<&str>) -> Option<String> {
     let trimmed = color?.trim();
     crate::smart_groups::is_hex_colour(trimmed).then(|| trimmed.to_ascii_lowercase())
 }
 
-/// The custom `#rrggbb` colour set on `status`, if valid.
 pub fn custom_status_color(status: &CompletionStatus) -> Option<String> {
     normalize_status_color(status.color.as_deref())
 }
 
-/// Effective `#rrggbb` colour of `status`: its custom colour when set and
-/// valid, otherwise the built-in colour for its slug.
 pub fn status_color_of(status: &CompletionStatus) -> Option<String> {
     custom_status_color(status).or_else(|| status_color(&status.slug).map(str::to_owned))
 }
@@ -63,9 +55,7 @@ fn status(id: &str, name: &str, slug: &str, order: i64) -> CompletionStatus {
     }
 }
 
-/// The statuses of a fresh install. Same ids and slugs as Heronite's
-/// `DEFAULT_STATUSES` (so its colours and Playnite mapping apply), in this
-/// app's own order.
+/// Default statuses; IDs and slugs match Heroic/Playnite mappings.
 pub fn default_statuses() -> Vec<CompletionStatus> {
     vec![
         status("beaten", n_!("Beaten"), "beaten", 10),
@@ -80,8 +70,7 @@ pub fn default_statuses() -> Vec<CompletionStatus> {
     ]
 }
 
-/// A status name as shown: the default ones follow the interface language,
-/// the ones the user typed stay as they are.
+/// Translates built-in status names; leaves user-defined names unchanged.
 pub fn status_label(name: &str) -> &str {
     match name {
         // These words also label playtime, running games and totals across games.
@@ -258,15 +247,13 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
     }
 }
 
-/// `getCompletionStatuses` ordering: `sortOrder`, then name (`localeCompare`).
 pub fn sort_statuses(statuses: &mut [CompletionStatus]) {
     statuses.sort_by(|a, b| {
         a.sort_order.get().partial_cmp(&b.sort_order.get()).unwrap_or(Ordering::Equal).then_with(|| locale_cmp(&a.name, &b.name))
     });
 }
 
-/// The statuses in display order. An empty file yields the defaults
-/// (Heronite writes them on first read; this does not touch the disk).
+/// Returns statuses in display order; falls back to defaults without writing to disk.
 pub fn load_statuses(paths: &DataPaths) -> Result<Vec<CompletionStatus>> {
     let file: StatusesFile = json_store::read(&paths.statuses())?;
     Ok(sorted_or_default(file.statuses))
@@ -280,7 +267,6 @@ pub(crate) fn sorted_or_default(mut statuses: Vec<CompletionStatus>) -> Vec<Comp
     statuses
 }
 
-/// `slugForMeta` of `Collection/index.tsx`: the id used for grouping.
 pub fn resolve_status_id(stored: Option<&str>, statuses: &[CompletionStatus]) -> String {
     if let Some(id) = stored.filter(|s| !s.is_empty()) {
         return id.to_owned();
@@ -293,9 +279,6 @@ pub fn resolve_status_id(stored: Option<&str>, statuses: &[CompletionStatus]) ->
         .unwrap_or_else(|| "not-played".into())
 }
 
-/// The status shown by the Focus panel / card dot: `completionStatusId` (or
-/// `not-played`) looked up by id; the Focus falls back to the first
-/// `not-played` slug, the card to the one with id `not-played`.
 pub fn display_status<'a>(stored: Option<&str>, statuses: &'a [CompletionStatus]) -> Option<&'a CompletionStatus> {
     let id = stored.filter(|s| !s.is_empty()).unwrap_or("not-played");
     statuses.iter().find(|s| s.id == id).or_else(|| statuses.iter().find(|s| s.slug == "not-played"))
@@ -311,7 +294,6 @@ pub fn fallback_status_id(preferred_slug: &str, statuses: &[CompletionStatus]) -
         .unwrap_or_else(|| preferred_slug.to_owned())
 }
 
-/// `inferredStatusId`: played if there is playtime, not-played otherwise.
 pub fn inferred_status_id(playtime_minutes: f64, statuses: &[CompletionStatus]) -> String {
     fallback_status_id(if playtime_minutes > 0.0 { "played" } else { "not-played" }, statuses)
 }
@@ -330,8 +312,7 @@ pub fn status_id_for_playnite(playnite_status_id: Option<&str>, statuses: &[Comp
     fallback_status_id("not-played", statuses)
 }
 
-/// `resolvePlayniteStatusId`: `incoming` are the Playnite statuses
-/// `(id, name)` of the library being imported.
+/// Resolves a Playnite status ID against existing mappings or `incoming` `(id, name)` pairs.
 pub fn resolve_playnite_status_id(
     playnite_status_id: Option<&str>,
     incoming: &[(String, String)],
@@ -387,9 +368,7 @@ fn status_for_playnite_name<'a>(name: &str, statuses: &'a [CompletionStatus]) ->
     by_slug.or_else(|| (!wanted.is_empty()).then(|| statuses.iter().find(|s| normalize_status_name(&s.name) == wanted)).flatten())
 }
 
-/// Makes every Playnite status of `incoming` (`(id, name)`, the statuses of
-/// the library being imported) one of the list's, so the games keep the
-/// status they had in Playnite and later imports find it by its id alone:
+/// Links or adds every incoming Playnite `(id, name)` status so later imports match by ID.
 pub fn ensure_playnite_statuses(paths: &DataPaths, incoming: &[(String, String)]) -> Result<Vec<CompletionStatus>> {
     json_store::update_if_changed::<StatusesFile, _>(&paths.statuses(), |file| {
         let mut statuses = sorted_or_default(file.statuses.clone());
@@ -464,10 +443,10 @@ pub fn decide_status_merge(
     (local.to_owned(), decision)
 }
 
-/// Extra data for [`set_game_status`] when the game has no overlay entry yet.
+/// Fallback metadata used by [`set_game_status`] when a game has no overlay entry yet.
 #[derive(Debug, Clone, Default)]
 pub struct SetStatusExtras {
-    /// Runner of the game (`zoom` is stored as `sideload`).
+    /// `zoom` is stored as `sideload`.
     pub runner: Option<String>,
     pub title: Option<String>,
     pub playnite_id: Option<String>,
@@ -493,17 +472,13 @@ fn current_status<'a>(file: &'a LocalMetaFile, app_name: &str) -> Option<&'a str
     file.games.get(app_name).and_then(|g| g.completion_status_id.as_deref())
 }
 
-/// [`set_game_status`] for many games in one write: `(app_name, status_id,
-/// extras)`, each game its own status (an undo puts back different ones).
 pub fn set_games_status(paths: &DataPaths, games: &[(String, String, SetStatusExtras)]) -> Result<()> {
     let changed = put_statuses(paths, games)?;
     crate::status_history::record_now(paths, &changed);
     Ok(())
 }
 
-/// [`set_games_status`] for changes made earlier, on another PC (the library
-/// sync): `at` (RFC 3339) is when each one was made, so the history keeps the
-/// day a game was beaten there.
+/// Batch status update with explicit RFC 3339 timestamps (used by library sync).
 pub fn set_games_status_made_at(paths: &DataPaths, games: &[(String, String, SetStatusExtras, String)]) -> Result<()> {
     let plain: Vec<(String, String, SetStatusExtras)> = games.iter().map(|(a, s, e, _)| (a.clone(), s.clone(), e.clone())).collect();
     let changed = put_statuses(paths, &plain)?;
@@ -562,13 +537,10 @@ fn minimal_meta(app_name: &str, status_id: &str, extras: &SetStatusExtras) -> Lo
     }
 }
 
-/// A game with play time, as [`promote_played`] takes it.
 #[derive(Debug, Clone)]
 pub struct PlayedGame {
-    /// The key of its overlay entry, timestamps and status history.
     pub app_name: String,
     pub minutes: u64,
-    /// What a new overlay entry starts with, when the game has none yet.
     pub extras: SetStatusExtras,
 }
 
@@ -630,7 +602,6 @@ pub fn promote_played(paths: &DataPaths, games: &[PlayedGame]) -> Result<usize> 
     })
 }
 
-/// `upsertCompletionStatus`: replaces the status with the same id or appends.
 pub fn upsert_status(paths: &DataPaths, mut status: CompletionStatus) -> Result<Vec<CompletionStatus>> {
     status.color = normalize_status_color(status.color.as_deref());
     json_store::update::<StatusesFile, _>(&paths.statuses(), |file| {
@@ -644,8 +615,7 @@ pub fn upsert_status(paths: &DataPaths, mut status: CompletionStatus) -> Result<
     })
 }
 
-/// Updates only the custom colour of status `id`, preserving concurrent edits
-/// to other fields and failing if `id` does not exist.
+/// Updates only the custom colour of `id`, failing if `id` does not exist.
 pub fn set_status_color(paths: &DataPaths, id: &str, color: Option<&str>) -> Result<Vec<CompletionStatus>> {
     let normalized = normalize_status_color(color);
     json_store::update_if_changed::<StatusesFile, _>(&paths.statuses(), |file| {
@@ -661,7 +631,6 @@ pub fn set_status_color(paths: &DataPaths, id: &str, color: Option<&str>) -> Res
     })
 }
 
-/// A user-created status (slug `custom`) placed after the existing ones.
 pub fn new_custom_status(name: &str, statuses: &[CompletionStatus]) -> CompletionStatus {
     let max = statuses.iter().map(|s| s.sort_order.get()).fold(0.0, f64::max);
     let id =
@@ -678,15 +647,12 @@ pub fn new_custom_status(name: &str, statuses: &[CompletionStatus]) -> Completio
     }
 }
 
-/// The status the games of `id` move to when it is deleted: "not-played", or
-/// the first other one. `None` when there is no other.
 pub fn delete_fallback<'a>(statuses: &'a [CompletionStatus], id: &str) -> Option<&'a CompletionStatus> {
     statuses.iter().find(|s| s.id != id && s.slug == "not-played").or_else(|| statuses.iter().find(|s| s.id != id))
 }
 
-/// `deleteCompletionStatus`: the last status cannot be deleted; games using
-/// the deleted one move to "not-played" (or the first other status), and so
-/// do the Playnite statuses linked to it.
+/// Deletes `id` (unless it is the last status), reassigning its games and
+/// Playnite mappings to "not-played" (or the first remaining status).
 pub fn delete_status(paths: &DataPaths, id: &str) -> Result<Vec<CompletionStatus>> {
     enum Outcome {
         Unchanged(Vec<CompletionStatus>),
@@ -731,8 +697,7 @@ pub fn delete_status(paths: &DataPaths, id: &str) -> Result<Vec<CompletionStatus
     }
 }
 
-/// `reorderCompletionStatuses`: `ids` first (in that order), then the rest in
-/// their current order; `sortOrder` renumbered 10, 20, 30...
+/// Places `ids` first in order, appends the rest, and renumbers `sortOrder` by 10s.
 pub fn reorder_statuses(paths: &DataPaths, ids: &[String]) -> Result<Vec<CompletionStatus>> {
     json_store::update::<StatusesFile, _>(&paths.statuses(), |file| {
         let statuses = sorted_or_default(std::mem::take(&mut file.statuses));

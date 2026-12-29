@@ -19,7 +19,6 @@ fn theme_id(id: &str) -> bool {
         && id.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
 
-/// What the user picked for one theme.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ThemeOptionsState {
@@ -46,7 +45,6 @@ impl ThemeOptionsState {
     }
 }
 
-/// The desktop theme settings (see the module).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DesktopThemePrefs {
     /// The id of the theme in use; `None`: the built-in look.
@@ -122,10 +120,7 @@ impl DesktopThemePrefs {
     /// Writes these keys atomically; every other key of the file is kept.
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         json_store::update_value(&paths.appearance(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Default::default());
-            }
-            self.write_into(doc.as_object_mut().expect("object"));
+            self.write_into(json_store::object_mut(doc));
             Ok(())
         })
     }
@@ -135,9 +130,7 @@ impl DesktopThemePrefs {
     /// written.
     pub fn update(paths: &AppPaths, f: impl FnOnce(&mut Self)) -> Result<Self> {
         json_store::update_value(&paths.appearance(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Default::default());
-            }
+            json_store::object_mut(doc);
             let mut prefs = Self::from_value(doc);
             f(&mut prefs);
             prefs.write_into(doc.as_object_mut().expect("object"));

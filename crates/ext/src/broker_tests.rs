@@ -47,11 +47,8 @@ struct Fake {
     import_refusal: Mutex<Option<String>>,
     /// What `games.updateAchievements` handed the host (each update's game key and ids).
     updates: Mutex<Vec<(String, Vec<String>)>>,
-    /// What `games.addSessions` handed the host.
     histories: Mutex<Vec<PlayHistory>>,
-    /// What `games.setArt` handed the host.
     art: Mutex<Vec<ArtGift>>,
-    /// What `ui.copy` handed the host.
     copies: Mutex<Vec<CopyRequest>>,
     /// The download queue `downloads.list` reads, and `pause:<ext>` /
     /// `resume:<ext>` as the extensions asked.
@@ -522,7 +519,6 @@ fn find_by_path_needs_games_and_keeps_hidden_games_hidden() {
     assert!(e.contains("library.read.games"), "{e}");
 }
 
-/// The keys `games.query` gives, in order.
 fn queried(r: &Rig) -> Vec<String> {
     let got = r.call("games.query", Value::Null, 1).unwrap();
     got.as_array().unwrap().iter().map(|g| g["key"].as_str().unwrap().to_owned()).collect()
@@ -1733,7 +1729,6 @@ struct Runner {
     ran: Mutex<Vec<(String, Value, bool)>>,
     answer: Mutex<Value>,
     fail: AtomicBool,
-    /// What the command's own `ext.run` was answered.
     nested: Mutex<Option<Result<Value, String>>>,
 }
 

@@ -15,14 +15,12 @@ const BLACK_BELOW: f64 = 6.;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// A replay's preview.
 pub struct Poster {
     pub image: Decoded,
     /// Length in seconds; `None` when ffprobe could not read it.
     pub seconds: Option<f64>,
 }
 
-/// Whether `path` names a video (by its extension).
 pub fn is_video(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXTENSIONS.iter().any(|v| v.eq_ignore_ascii_case(e)))
 }

@@ -11,6 +11,24 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
+/// A square button beside Play, lit while its menu is `open`.
+pub(super) fn play_side_button(id: &'static str, tip: &'static str, ic: Icon, open: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .tooltip(crate::ui::tooltip(tip))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(46.))
+        .h(px(46.))
+        .map(theme::control_corners)
+        .bg(if open { theme::play_fill_hover() } else { theme::play_fill() })
+        .hover(|s| s.bg(theme::play_fill_hover()))
+        .cursor_pointer()
+        .child(icon(ic, px(22.), theme::play_text()))
+}
+
 /// The menu's rows: the default start, then each option.
 pub(super) fn choices(options: &[LaunchOption]) -> Vec<Option<LaunchOption>> {
     std::iter::once(None).chain(options.iter().cloned().map(Some)).collect()
@@ -83,7 +101,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Picks `choice` and plays.
     pub(super) fn play_with(&mut self, key: &str, choice: Option<LaunchOption>, cx: &mut Context<Self>) {
         self.facts.launch_menu_open = false;
         self.context_menu = None;
@@ -96,26 +113,12 @@ impl CollectionView {
             return None;
         }
         let open = self.facts.launch_menu_open;
-        Some(
-            div()
-                .id("focus-launch-more")
-                .tooltip(crate::ui::tooltip(tr!("Launch options")))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .w(px(46.))
-                .h(px(46.))
-                .map(theme::control_corners)
-                .bg(if open { theme::play_fill_hover() } else { theme::play_fill() })
-                .hover(|s| s.bg(theme::play_fill_hover()))
-                .cursor_pointer()
-                .child(icon(Icon::ExpandMore, px(22.), theme::play_text()))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.facts.launch_menu_open = !this.facts.launch_menu_open;
-                    cx.notify();
-                })),
-        )
+        Some(play_side_button("focus-launch-more", tr!("Launch options"), Icon::ExpandMore, open).on_click(cx.listener(
+            |this, _, _, cx| {
+                this.facts.launch_menu_open = !this.facts.launch_menu_open;
+                cx.notify();
+            },
+        )))
     }
 
     pub(super) fn back_to_game_button(&self, key: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -124,25 +127,11 @@ impl CollectionView {
         }
         let app_name = self.lib.as_ref()?.get(key)?.app_name.clone();
         Some(
-            div()
-                .id("focus-back-to-game")
-                .tooltip(crate::ui::tooltip(tr!("Back to game")))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .w(px(46.))
-                .h(px(46.))
-                .map(theme::control_corners)
-                .bg(theme::play_fill())
-                .hover(|s| s.bg(theme::play_fill_hover()))
-                .cursor_pointer()
-                .child(icon(Icon::ArrowForward, px(22.), theme::play_text()))
+            play_side_button("focus-back-to-game", tr!("Back to game"), Icon::ArrowForward, false)
                 .on_click(cx.listener(move |this, _, _, cx| this.back_to_game(&app_name, cx))),
         )
     }
 
-    /// Gives the focus to the running game's window.
     pub(super) fn back_to_game(&mut self, app_name: &str, cx: &mut Context<Self>) {
         let Some(pid) = self.runtime.pid_of(app_name) else {
             self.show_toast(tr!("Could not go back to the game: {err}", err = tr!("the game has not started yet")), true, cx);
@@ -269,28 +258,6 @@ impl CollectionView {
             this.facts.launch_menu_open = false;
             cx.notify();
         });
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .child(
-                    deferred(anchored().position(point(px(0.), px(0.))).child(
-                        div().id("focus-launch-catcher").w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(MouseButton::Left, close),
-                    ))
-                    .with_priority(20),
-                )
-                .child(
-                    div().absolute().top(px(52.)).left_0().child(
-                        deferred(
-                            anchored()
-                                .snap_to_window_with_margin(px(8.))
-                                .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
-                        )
-                        .with_priority(21),
-                    ),
-                )
-                .into_any_element(),
-        )
+        Some(crate::ui::dropdown::menu_under("focus-launch-catcher", 52., menu, close))
     }
 }

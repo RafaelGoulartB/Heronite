@@ -17,11 +17,9 @@ use crate::import;
 use crate::installed::{self, Brought, Claim, Installed};
 use crate::{program, release, Build, File, Os, Recomp, Ref};
 
-/// The game an install made or updated.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub app_name: String,
-    /// It is new in the library.
     pub added: bool,
     /// The first Windows program its game has: on Linux it needs its Wine settings.
     pub new_to_wine: bool,

@@ -18,18 +18,15 @@ use crate::theme;
 use crate::ui::fields::new_input;
 use crate::ui::{icon, tooltip};
 
-/// Where a rating control is: the page and a menu over it may show one each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Place {
     Page,
     Menu,
 }
 
-/// Whose rating it gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Rated {
     Game(SharedString),
-    /// The games selected in the list.
     Selection,
 }
 
@@ -52,7 +49,6 @@ impl RatingUi {
     }
 }
 
-/// The number being typed.
 struct Typing {
     place: Place,
     rated: Rated,
@@ -74,7 +70,6 @@ fn fill(n: u8, half_stars: u8) -> u8 {
     half_stars.saturating_sub((n - 1) * 2).min(2)
 }
 
-/// A rating as the captions under covers show it.
 pub(super) fn mark(rating: u8) -> Div {
     match ratings::scale() {
         Scale::Stars => div()
@@ -115,7 +110,6 @@ fn typed(text: &str) -> Option<Option<u8>> {
 }
 
 impl CollectionView {
-    /// "Your rating" of a game, on its page or in the grid's panel.
     pub(super) fn rating_row(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
         self.rating_control(Place::Page, Rated::Game(key.clone()), self.facts.rating(key), cx)
             .pt(px(4.))

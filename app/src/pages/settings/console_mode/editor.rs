@@ -15,7 +15,6 @@ use crate::ui::{scroll_of, with_scrollbar};
 
 const STUDIO_MIN_W: f32 = 1040.;
 
-/// Opens the editor on the theme in use.
 pub(super) fn open(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(s) = d.console_mode.as_mut() else { return };
     s.view = View::Editor;
@@ -67,7 +66,6 @@ fn back_button(cx: &mut Context<SettingsPage>) -> Stateful<Div> {
     })
 }
 
-/// The details typed: name, author, description, version.
 fn typed(d: &SettingsPage, cx: &App) -> (String, String, String, String) {
     d.console_mode
         .as_ref()
@@ -166,7 +164,6 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
         .child(div().flex_1().min_h_0().flex().gap(px(22.)).child(left).child(right))
 }
 
-/// Back, the theme's name and state, Undo / Redo, Undo changes, Export, Save.
 fn header(d: &mut SettingsPage, st: &Status, cx: &mut Context<SettingsPage>) -> Div {
     let (can_undo, can_redo, notice) =
         d.console_mode.as_ref().map(|s| (!s.theme.undo.is_empty(), !s.theme.redo.is_empty(), s.theme.notice.clone())).unwrap_or_default();
@@ -220,8 +217,6 @@ fn header(d: &mut SettingsPage, st: &Status, cx: &mut Context<SettingsPage>) -> 
         .child(div().pl(px(4.)).flex().flex_wrap().gap(px(12.)).child(meta_text(status)).children(notice_line))
 }
 
-/// The groups (with a dot on those that changed) and the search, then the
-/// cards of the group or the options found.
 fn options(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let Some(s) = d.console_mode.as_ref() else { return div() };
     let group = s.group.min(PANEL.len() - 1);
@@ -290,7 +285,6 @@ fn editable(list: &[Card]) -> Vec<Card> {
     list.iter().copied().filter(|c| !matches!(c, Card::Theme | Card::Startup)).collect()
 }
 
-/// The options whose name or description holds `query`, under their card's title.
 fn found(d: &mut SettingsPage, query: &str, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let q = heronite_data::fuzzy::fold(query);
     let hit = |r: &Row| {
@@ -325,7 +319,6 @@ fn found(d: &mut SettingsPage, query: &str, window: &mut Window, cx: &mut Contex
     col
 }
 
-/// The picture of the screen chosen, the screens to choose from under it.
 fn preview_card(d: &mut SettingsPage, st: &Status, pic_w: f32, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let shown = d.console_mode.as_ref().map_or(Shown::Tab(0), |s| s.screen);
     let shown = match shown {

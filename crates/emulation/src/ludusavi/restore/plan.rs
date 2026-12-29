@@ -8,14 +8,12 @@ use serde_json::Value;
 
 use super::target::RestoreTarget;
 
-/// A `restore` redirect of Ludusavi's config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redirect {
     pub source: String,
     pub target: String,
 }
 
-/// Ludusavi's `change` of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
     /// Not on disk yet.
@@ -37,7 +35,6 @@ impl Change {
     }
 }
 
-/// Where a file of the backup lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
     /// In the active prefix, the game's folder or Steam's `userdata`; on
@@ -52,7 +49,6 @@ pub enum FileKind {
     Unmapped,
 }
 
-/// One file of a reply to `restore --api` (preview or real).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplyFile {
     /// Where it is (or would be) written.
@@ -322,7 +318,6 @@ pub fn parse_reply(payload: &Value, game: &str) -> Result<Vec<ReplyFile>, String
     Ok(out)
 }
 
-/// A file of a [`super::RestorePlan`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedFile {
     pub target: String,
@@ -330,7 +325,6 @@ pub struct PlannedFile {
     pub bytes: u64,
     pub change: Change,
     pub kind: FileKind,
-    /// Restored when the plan is applied.
     pub selected: bool,
 }
 

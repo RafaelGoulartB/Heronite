@@ -10,7 +10,6 @@ use serde_json::{json, Map, Value};
 use crate::collection::app_name;
 use crate::live::titlehub::Title;
 
-/// What applying changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Applied {
     /// Entries whose play time, date, achievements or art changed.
@@ -22,13 +21,11 @@ pub struct Applied {
 }
 
 impl Applied {
-    /// Whether the Collection has anything new to show.
     pub fn any(&self) -> bool {
         self.updated + self.added + self.promoted > 0
     }
 }
 
-/// One Collection entry of the Xbox app, as matching needs it.
 #[derive(Debug, Clone)]
 struct Known {
     app: String,
@@ -52,7 +49,6 @@ fn known(metas: &LocalMetaFile) -> Vec<Known> {
         .collect()
 }
 
-/// The entry of `title`, if the Collection has one.
 fn matched<'a>(title: &Title, known: &'a [Known]) -> Option<&'a Known> {
     let eq = |a: &str, b: &str| !a.is_empty() && a.eq_ignore_ascii_case(b);
     if let Some(pfn) = &title.pfn {
@@ -128,14 +124,7 @@ pub fn apply(paths: &DataPaths, titles: &[Title]) -> Result<Applied> {
         // The entry first: metadata without one would match the title and
         // keep it from ever being added.
         json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
-            let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| json!([]));
-            if !games.is_array() {
-                *games = json!([]);
-            }
-            let list = games.as_array_mut().expect("array");
+            let list = json_store::list_mut(doc, "games");
             for (app, title) in &new {
                 if list.iter().any(|g| g.get("app_name").and_then(Value::as_str) == Some(app)) {
                     continue;
@@ -179,7 +168,6 @@ pub fn apply(paths: &DataPaths, titles: &[Title]) -> Result<Applied> {
         }));
     }
 
-    // Each title's entry.
     let pairs: Vec<(&Title, String)> = titles.iter().filter_map(|t| matched(t, &known).map(|k| (t, k.app.clone()))).collect();
     let mut changed: BTreeSet<String> = BTreeSet::new();
     json_store::update_if_changed::<LocalMetaFile, _>(&paths.local_meta(), |file| {

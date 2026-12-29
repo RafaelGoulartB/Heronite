@@ -30,7 +30,6 @@ use crate::package::ExtPackage;
 use crate::permissions::granted_modules;
 use crate::ExtError;
 
-/// Answers what extensions ask the host for.
 pub trait HostBroker: Send + Sync {
     fn handle_call(&self, ext_id: &str, op: &str, args: Value) -> Result<Value, String>;
 
@@ -43,10 +42,7 @@ pub trait HostBroker: Send + Sync {
         let _ = (ext_id, invocation);
     }
 
-    /// A process of `ext_id` goes away (turned off, removed, stopped, killed,
-    /// ended): what its calls wait for from the user (a question, a file
-    /// chooser, a permission) ends now, unanswered, so they return before
-    /// the process's threads are joined.
+    /// Cancels pending user-facing waits for `ext_id` so worker threads can join during teardown.
     fn dismiss_user_waits(&self, ext_id: &str) {
         let _ = ext_id;
     }
@@ -54,33 +50,25 @@ pub trait HostBroker: Send + Sync {
 
 static INVOCATIONS: AtomicU64 = AtomicU64::new(0);
 
-/// A new invocation id (never `0`): one per request to an extension.
+/// Returns a unique non-zero invocation id.
 pub fn next_invocation() -> u64 {
     INVOCATIONS.fetch_add(1, Ordering::SeqCst) + 1
 }
 
-/// How long each running invocation has waited for the user (a file
-/// chooser, a permission prompt, a question), and whether it waits now.
 static USER_WAITS: Mutex<BTreeMap<u64, UserWait>> = Mutex::new(BTreeMap::new());
 
-/// While a request waits for the user, its time limit is checked this often.
 const USER_WAIT_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 struct UserWait {
     waited: Duration,
-    /// When the oldest wait still open began.
     since: Option<Instant>,
     open: usize,
 }
 
-/// Held while a host call of `invocation` waits for the user's answer: that
-/// time does not count against the invocation's time limit (the user may
-/// take a minute to choose a folder). Invocation `0` (calls of no request)
-/// has no limit to keep.
+/// Pauses timeout accounting for `invocation` while a host call waits on user input (`0` is a no-op).
 pub struct WaitingForUser(u64);
 
-/// Starts a wait of `invocation` for the user; it ends when the guard drops.
 pub fn waiting_for_user(invocation: u64) -> WaitingForUser {
     if invocation != 0 {
         let mut waits = USER_WAITS.lock();
@@ -106,8 +94,6 @@ impl Drop for WaitingForUser {
     }
 }
 
-/// How long `invocation` has waited for the user so far, and whether it
-/// waits now.
 fn user_waited(invocation: u64) -> (Duration, bool) {
     USER_WAITS
         .lock()
@@ -119,8 +105,6 @@ fn forget_user_wait(invocation: u64) {
     USER_WAITS.lock().remove(&invocation);
 }
 
-/// Waits on `rx` for at most `timeout`, plus whatever time `invocation`
-/// spends waiting for the user meanwhile.
 fn recv_within<T>(rx: &mpsc::Receiver<T>, timeout: Duration, invocation: u64) -> Result<T, mpsc::RecvTimeoutError> {
     let started = Instant::now();
     loop {
@@ -139,8 +123,6 @@ fn recv_within<T>(rx: &mpsc::Receiver<T>, timeout: Duration, invocation: u64) ->
     }
 }
 
-/// What the supervisor tells whoever persists the circuit breaker
-/// ([`ExtensionSupervisor::set_failure_hook`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailureNote {
     pub reason: String,
@@ -149,7 +131,6 @@ pub struct FailureNote {
     pub stopped: bool,
 }
 
-/// Why a request or a process failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
     Time,
@@ -158,7 +139,6 @@ pub enum FailureKind {
     Crash,
 }
 
-/// A broker that refuses everything.
 pub struct DenyAll;
 
 impl HostBroker for DenyAll {
@@ -167,25 +147,17 @@ impl HostBroker for DenyAll {
     }
 }
 
-/// The turn budget of a menu, a search, a step of the interface.
 pub const TURN_BUDGET_UI: Duration = Duration::from_millis(50);
-/// The turn budget of an event or a job.
 pub const TURN_BUDGET_EVENT: Duration = Duration::from_millis(500);
-/// How long an event may take to settle, its host calls included.
 pub const TIMEOUT_EVENT: Duration = Duration::from_secs(3);
 pub const TIMEOUT_COMMAND: Duration = Duration::from_secs(30);
-/// A step of a dialog or wizard.
 pub const TIMEOUT_INTERACTIVE: Duration = Duration::from_secs(120);
-/// A background job or a store's sync.
 pub const TIMEOUT_JOB: Duration = Duration::from_secs(300);
-/// A process with nothing to do for this long is stopped.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
-/// The resident memory a process may use beyond its engine's limit.
+/// Extra RSS allowed beyond the JS engine heap limit.
 pub const RSS_HEADROOM: u64 = 64 * 1024 * 1024;
-/// Errors kept in [`ActivityStats::errors`].
 pub const ERROR_LOG: usize = 50;
 
-/// How long a request may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvokeOptions {
     pub turn_budget: Duration,
@@ -213,7 +185,6 @@ impl InvokeOptions {
     }
 }
 
-/// What starting an extension's process takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchSpec {
     pub id: String,
@@ -234,18 +205,15 @@ impl LaunchSpec {
         }
     }
 
-    /// Whether host call `op` is in a module it was granted
-    /// ([`crate::ops::allowed`]).
     pub fn allows(&self, op: &str) -> bool {
         crate::ops::allowed(&self.granted_modules, op)
     }
 }
 
-/// How the supervisor runs processes.
 #[derive(Debug, Clone)]
 pub struct SupervisorConfig {
     pub host_binary: PathBuf,
-    /// Under the OS sandbox (off only for tests and debugging).
+    /// Disable only for tests and debugging.
     pub sandboxed: bool,
     pub max_spawning: usize,
     pub idle_timeout: Duration,
@@ -275,13 +243,11 @@ impl SupervisorConfig {
         }
     }
 
-    /// `heronite-ext-host` beside the running program.
     pub fn default_host_binary() -> PathBuf {
         let name = format!("heronite-ext-host{}", std::env::consts::EXE_SUFFIX);
         std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(&name))).unwrap_or_else(|| PathBuf::from(name))
     }
 
-    /// The wait before starting again after `failures` in a row.
     pub fn backoff(&self, failures: u32) -> Duration {
         if failures == 0 {
             return Duration::ZERO;
@@ -291,7 +257,6 @@ impl SupervisorConfig {
     }
 }
 
-/// Where an extension is.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ExtStatus {
     #[default]
@@ -306,14 +271,12 @@ pub enum ExtStatus {
     },
 }
 
-/// One error of the activity log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErrorEntry {
     pub at: SystemTime,
     pub message: String,
 }
 
-/// What an extension did lately (the Activity tab).
 #[derive(Debug, Clone, Default)]
 pub struct ActivityStats {
     pub status: ExtStatus,
@@ -1017,7 +980,6 @@ fn answer_calls(p: &Arc<HostProcess>, rx: &Mutex<mpsc::Receiver<Job>>, broker: &
     }
 }
 
-/// Runs general extensions' processes (see the module docs).
 pub struct ExtensionSupervisor {
     inner: Arc<Inner>,
     monitor: Option<JoinHandle<()>>,
@@ -1063,13 +1025,10 @@ impl ExtensionSupervisor {
         &self.inner.config
     }
 
-    /// Called (on whichever thread) when an extension starts, fails, is
-    /// stopped or enabled again.
     pub fn set_listener(&self, listener: impl Fn(&str, &ActivityStats) + Send + Sync + 'static) {
         *self.inner.listener.lock() = Some(Arc::new(listener));
     }
 
-    /// Makes `spec` the extension to run under its id.
     pub fn register(&self, spec: LaunchSpec) {
         let id = spec.id.clone();
         let old = {
@@ -1100,7 +1059,6 @@ impl ExtensionSupervisor {
         teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
     }
 
-    /// Forgets `id`, stopping its process.
     pub fn unregister(&self, id: &str) {
         let old = self.inner.state.lock().exts.remove(id).and_then(|e| e.process);
         teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
@@ -1111,8 +1069,6 @@ impl ExtensionSupervisor {
         self.inner.state.lock().exts.contains_key(id)
     }
 
-    /// Whether `id` was stopped after failing too often (until
-    /// [`Self::reenable`]).
     pub fn is_stopped(&self, id: &str) -> bool {
         self.inner.state.lock().exts.get(id).is_some_and(|e| e.stopped.is_some())
     }
@@ -1121,26 +1077,19 @@ impl ExtensionSupervisor {
         self.inner.state.lock().exts.get(id).and_then(|e| e.process.as_ref()).is_some_and(|p| !p.has_ended())
     }
 
-    /// The process id of `id`'s running process (the sandbox's when it is
-    /// sandboxed), for diagnostics.
     pub fn pid(&self, id: &str) -> Option<u32> {
         self.inner.state.lock().exts.get(id).and_then(|e| e.process.as_ref()).map(|p| p.pid)
     }
 
-    /// Starts `id` if it is not running (an activation event such as
-    /// `startup`); returns its exports.
     pub fn activate(&self, id: &str) -> Result<Vec<String>, ExtError> {
         self.inner.ensure_running(id)?;
         Ok(self.inner.stats(id).map(|s| s.exports).unwrap_or_default())
     }
 
-    /// Calls `handler` (an export of its entry module) with `args`; waits
-    /// for what it settles to, within `opts.timeout`.
     pub fn invoke(&self, id: &str, handler: &str, args: Value, opts: InvokeOptions) -> Result<Value, ExtError> {
         self.invoke_as(id, handler, args, opts, next_invocation())
     }
 
-    /// [`Self::invoke`] as request `invocation` (from [`next_invocation`]).
     pub fn invoke_as(&self, id: &str, handler: &str, args: Value, opts: InvokeOptions, invocation: u64) -> Result<Value, ExtError> {
         self.request(id, opts, false, invocation, |req_id, turn_budget_ms| HostToGuest::Invoke {
             req_id,
@@ -1150,8 +1099,6 @@ impl ExtensionSupervisor {
         })
     }
 
-    /// Delivers event `name` to the listeners `id` registered; waits until
-    /// they settle.
     pub fn event(&self, id: &str, name: &str, payload: Value, opts: InvokeOptions) -> Result<(), ExtError> {
         self.request(id, opts, true, next_invocation(), |req_id, turn_budget_ms| HostToGuest::Event {
             req_id,
@@ -1257,20 +1204,15 @@ impl ExtensionSupervisor {
         answer
     }
 
-    /// Hears every failure the circuit breaker counts (and the stop it
-    /// ends in): where it is made to last across restarts.
     pub fn set_failure_hook(&self, hook: impl Fn(&str, &FailureNote) + Send + Sync + 'static) {
         *self.inner.failure_hook.lock() = Some(Arc::new(hook));
     }
 
-    /// Hears that an extension that had failures (or was stopped) went well
-    /// or was enabled again. Same rules as [`Self::set_failure_hook`].
     pub fn set_success_hook(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
         *self.inner.success_hook.lock() = Some(Arc::new(hook));
     }
 
-    /// Starts `id`'s failures in a row at `n`: what an earlier run persisted
-    /// (call after [`Self::register`]), so the limit counts across restarts.
+    /// Seeds persisted consecutive failure count after [`Self::register`] so the circuit breaker survives restarts.
     pub fn seed_failures(&self, id: &str, n: u32) {
         if let Some(e) = self.inner.state.lock().exts.get_mut(id) {
             e.stats.failures_in_a_row = n;
@@ -1296,14 +1238,11 @@ impl ExtensionSupervisor {
         }
     }
 
-    /// Notes a request extension `id` sent to `host` (the network broker
-    /// calls it).
     pub fn record_request(&self, id: &str, host: &str) {
         let host = host.to_ascii_lowercase();
         self.inner.note(id, |s| *s.requests_by_host.entry(host).or_default() += 1);
     }
 
-    /// Notes an error of extension `id` outside a request (a broker's).
     pub fn record_error(&self, id: &str, message: &str) {
         self.inner.note(id, |s| s.error(message));
     }
@@ -1312,7 +1251,6 @@ impl ExtensionSupervisor {
         self.inner.stats(id)
     }
 
-    /// Stops `id`'s process (not a failure).
     pub fn stop(&self, id: &str) {
         let old = self.inner.state.lock().exts.get_mut(id).and_then(|e| e.process.take());
         teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
@@ -1320,7 +1258,6 @@ impl ExtensionSupervisor {
         self.inner.notify(id);
     }
 
-    /// Enables `id` again after it was stopped: no failures, no backoff.
     pub fn reenable(&self, id: &str) {
         if let Some(e) = self.inner.state.lock().exts.get_mut(id) {
             e.stopped = None;
@@ -1330,23 +1267,17 @@ impl ExtensionSupervisor {
         self.inner.notify(id);
     }
 
-    /// Stops every process (they get a moment to shut down).
     pub fn shutdown_all(&self) {
         let procs: Vec<_> = self.inner.state.lock().exts.values_mut().filter_map(|e| e.process.take()).collect();
         teardown(&procs, true, &*self.inner.broker);
         self.inner.changed.notify_all();
     }
 
-    /// Threads of the supervisor running now (its watchdog, and each
-    /// process's reader and call workers): what a test checks nothing
-    /// leaked by.
     pub fn live_threads(&self) -> usize {
         self.inner.threads_alive.load(Ordering::SeqCst)
     }
 }
 
-/// `ext.run` runs the command as the palette does: `onCommand`, with a
-/// command's limits, counted for the extension that runs it.
 impl crate::broker::ExtRunner for ExtensionSupervisor {
     fn run_command(&self, ext_id: &str, payload: Value, invocation: u64) -> Result<Value, ExtError> {
         self.invoke_as(ext_id, "onCommand", payload, InvokeOptions::command(), invocation)

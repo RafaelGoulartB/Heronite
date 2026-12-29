@@ -2,14 +2,14 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 use heronite_data::clients::{ClientPrefs, LastSync, LAUNCH_KIND};
-use heronite_data::models::{GameInfo, InstallInfo, LocalGameMeta, LocalMetaFile};
+use heronite_data::models::{LocalGameMeta, LocalMetaFile};
+use heronite_data::store_entries::windows_entry;
 use heronite_data::{json_store, DataPaths};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::collection::{self, Report};
 use crate::Client;
 
-/// A game the account owns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnedGame {
     /// The client's id for the game, the one its installed copy has (EA's content id, Ubisoft's product id).
@@ -20,25 +20,6 @@ pub struct OwnedGame {
 /// A title as it is compared: letters and digits only, lowercase (`Mass Effect™ Legendary Edition` is `masseffectlegendaryedition`).
 pub(crate) fn plain(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
-}
-
-fn entry(app: &str, game: &OwnedGame) -> GameInfo {
-    let mut info = GameInfo {
-        runner: "sideload".into(),
-        app_name: app.to_string(),
-        title: game.title.clone(),
-        is_installed: false,
-        is_linux_native: Some(false),
-        install: InstallInfo {
-            executable: Some(String::new()),
-            platform: Some("windows".into()),
-            is_dlc: Some(false),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    info.rest.insert("canRunOffline".into(), Value::Bool(true));
-    info
 }
 
 pub fn sync(paths: &DataPaths, client: Client, owned: &[OwnedGame]) -> Result<Report> {
@@ -79,20 +60,13 @@ pub fn sync(paths: &DataPaths, client: Client, owned: &[OwnedGame]) -> Result<Re
         // next read without showing it.
         let mut added: HashSet<String> = HashSet::new();
         json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
-            let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| json!([]));
-            if !games.is_array() {
-                *games = json!([]);
-            }
-            let list = games.as_array_mut().expect("array");
+            let list = json_store::list_mut(doc, "games");
             for (app, game) in &new {
                 // The client's own sync may have added it meanwhile.
                 if list.iter().any(|g| g.get("app_name").and_then(Value::as_str) == Some(app.as_str())) {
                     continue;
                 }
-                list.push(serde_json::to_value(entry(app, game))?);
+                list.push(serde_json::to_value(windows_entry(app, &game.title, false, None))?);
                 added.insert(app.clone());
             }
             Ok(())

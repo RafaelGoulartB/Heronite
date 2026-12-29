@@ -27,7 +27,6 @@ const DEACTIVATION_GRACE: Duration = Duration::from_millis(60);
 /// How long the menu may go without the keyboard after it opened before it gives way to the Windows menu.
 const FOREGROUND_WAIT: Duration = Duration::from_millis(500);
 
-/// One menu, as the tray's thread gathered it: where it was asked for (physical screen pixels) and its rows.
 #[derive(Clone, PartialEq, Eq)]
 pub struct TrayMenu {
     pub x: i32,
@@ -135,13 +134,10 @@ enum Level {
 /// The menu while it is open, shared by its two windows.
 struct Menu {
     rows: Vec<Row>,
-    /// The submenu shown, by its row in `rows`.
     open_sub: Option<usize>,
-    /// The highlighted row of the menu and of the submenu.
     hot: Option<usize>,
     sub_hot: Option<usize>,
     keys_in_sub: bool,
-    /// The menu's row under the pointer.
     pointer_on: Option<usize>,
     /// Counts the submenu's openings and closings, so a late one is dropped.
     sub_gen: u64,
@@ -162,7 +158,6 @@ struct OpenMenu(Option<WeakEntity<Menu>>);
 
 impl Global for OpenMenu {}
 
-/// Shows `menu`.
 pub fn open(cx: &mut App, menu: &TrayMenu, native: Rc<dyn Fn(&mut App)>) -> anyhow::Result<()> {
     close_open_menu(cx);
     let rows = rows(&menu.entries);
@@ -361,7 +356,6 @@ impl Menu {
         });
     }
 
-    /// The pointer is on row `i`.
     fn hover(&mut self, level: Level, i: usize, cx: &mut Context<Self>) {
         match level {
             Level::Main => {
@@ -410,7 +404,6 @@ impl Menu {
         cx.notify();
     }
 
-    /// The pointer left row `i`.
     fn unhover(&mut self, level: Level, i: usize) {
         if level == Level::Main && self.pointer_on == Some(i) {
             self.pointer_on = None;
@@ -466,7 +459,6 @@ impl Menu {
         cx.notify();
     }
 
-    /// A click (or Enter) on row `i`.
     fn pick(&mut self, level: Level, i: usize, cx: &mut Context<Self>) {
         match self.level_rows(level).get(i).cloned() {
             Some(Row::Item { cmd, .. }) => {

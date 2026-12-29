@@ -184,6 +184,30 @@ pub(crate) fn row_with(label: SharedString, description: Option<&str>, after_lab
         .child(div().flex_none().max_w_full().child(control))
 }
 
+/// The card of a program that was not found: `why` Heronite needs it, the `steps` to get it, and `buttons`.
+pub fn missing_program_card(
+    title: &'static str,
+    why: &'static str,
+    steps: impl IntoIterator<Item = impl IntoElement>,
+    buttons: Div,
+) -> Div {
+    let steps = steps.into_iter().map(|s| div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_primary()).child(s));
+    card_box()
+        .py(px(14.))
+        .gap(px(10.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(icon(Icon::Warning, px(18.), theme::accent()))
+                .child(div().text_size(px(15.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(title)),
+        )
+        .child(help_text(why))
+        .child(div().flex().flex_col().gap(px(4.)).children(steps))
+        .child(buttons)
+}
+
 /// The styled container of a [`card`] without rows (fill, border, radius 16 as the desktop theme scales it, padding 4px 16px) for custom content.
 pub fn card_box() -> Div {
     div()
@@ -218,7 +242,6 @@ pub fn with_sub_rows(parent: AnyElement, rows: Vec<AnyElement>) -> AnyElement {
     div().flex().flex_col().child(parent).child(sub_rows(rows)).into_any_element()
 }
 
-/// The indented group of [`with_sub_rows`], for a parent laid out by hand.
 pub fn sub_rows(rows: Vec<AnyElement>) -> Div {
     let mut group = div().flex().flex_col().ml(px(4.)).mb(px(10.)).pl(px(16.)).border_l_2().border_color(theme::accent_tint_border());
     for (i, r) in rows.into_iter().enumerate() {
@@ -230,10 +253,8 @@ pub fn sub_rows(rows: Vec<AnyElement>) -> Div {
     group
 }
 
-/// Line height of a [`caption`].
 pub const CAPTION_H: f32 = 20.;
 
-/// Group heading above a form card.
 pub fn caption(text: impl Into<SharedString>) -> Div {
     let text: SharedString = text.into();
     div()
@@ -261,7 +282,6 @@ pub fn page_heading(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// Compact heading for sections reached from a sidebar.
 pub fn section_title(text: impl Into<SharedString>) -> Div {
     page_heading(text).text_size(px(20.)).line_height(px(26.))
 }
@@ -282,7 +302,6 @@ pub fn help_text(text: impl Into<SharedString>) -> Div {
     div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.into())
 }
 
-/// What went wrong, on a red tile.
 pub fn error_box(text: impl Into<SharedString>) -> Div {
     error_box_with(text, None::<SharedString>)
 }
@@ -599,7 +618,6 @@ pub fn seg_track(id: impl Into<ElementId>, h: f32) -> Stateful<Div> {
     div().id(id).flex().gap(px(2.)).h(px(h)).p(px(3.)).map(theme::control_corners).bg(theme::seg_track())
 }
 
-/// One choice of a [`seg_track`].
 pub fn seg_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     div()
         .id(id)

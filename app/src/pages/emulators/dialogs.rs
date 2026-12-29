@@ -198,7 +198,6 @@ impl EmulatorsPage {
         self.open_dialog(view, window, cx);
     }
 
-    /// The open dialog, when it is a `V`.
     pub(super) fn open_dialog_as<V: 'static>(&self) -> Option<Entity<V>> {
         self.dialog.clone().and_then(|v| v.downcast::<V>().ok())
     }

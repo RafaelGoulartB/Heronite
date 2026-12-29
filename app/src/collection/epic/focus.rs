@@ -1,5 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::install_health::{InstallPresence, MissingReason};
 use heronite_data::CollectionGame;
 
 use super::{app_of, EpicAction, FocusEpic, Request};
@@ -27,7 +28,6 @@ fn round_btn(id: impl Into<ElementId>, ic: Icon) -> Stateful<Div> {
         .child(icon(ic, px(16.), theme::round_icon()))
 }
 impl CollectionView {
-    /// Footer content of the focus panel for a store game.
     pub(in crate::collection) fn epic_focus(&self, key: &str, installed: bool, cx: &mut Context<Self>) -> Option<FocusEpic> {
         let app = app_of(key)?.to_string();
         let svc = self.epic.service.as_ref()?.clone();
@@ -195,58 +195,36 @@ impl CollectionView {
                 "itch upload download version choose another arquivo versao escolher outro",
             ));
         }
-        match crate::services::launch_blocker::game_presence(cx, game) {
-            heronite_data::install_health::InstallPresence::StorageUnavailable { .. }
-            | heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::FolderGone) => {
-                // The folder is gone or its drive is offline: offer non-destructive
-                // Relocate / Forget (keep files) while hiding Verify, Move, and Uninstall.
-                if !itch {
-                    v.push(item(
-                        EpicAction::Relocate,
-                        "relocate",
-                        Icon::FolderOpen,
-                        tr!("Change install location\u{2026}"),
-                        "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
-                    ));
-                }
-                v.push(item(
-                    EpicAction::Forget,
-                    "forget",
-                    Icon::DeleteOutline,
-                    tr!("Remove from installed games\u{2026}"),
-                    "missing deleted folder forget uninstall pasta apagada sumiu esquecer desinstalar",
-                ));
-                return v;
+        let verify = || {
+            item(EpicAction::Verify, "verify", Icon::Build, tr!("Verify and repair"), "check fix integrity verificar reparar integridade")
+        };
+        let presence = crate::services::launch_blocker::game_presence(cx, game);
+        let incomplete = presence == InstallPresence::Missing(MissingReason::Incomplete);
+        if incomplete
+            || matches!(presence, InstallPresence::StorageUnavailable { .. } | InstallPresence::Missing(MissingReason::FolderGone))
+        {
+            // The files are not there or their drive is offline: offer non-destructive
+            // Relocate / Forget (keep files) while hiding Move and Uninstall.
+            if incomplete && !third_party && !itch && !playing {
+                v.push(verify());
             }
-            heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::Incomplete) => {
-                if !third_party && !itch && !playing {
-                    v.push(item(
-                        EpicAction::Verify,
-                        "verify",
-                        Icon::Build,
-                        tr!("Verify and repair"),
-                        "check fix integrity verificar reparar integridade",
-                    ));
-                }
-                if !itch {
-                    v.push(item(
-                        EpicAction::Relocate,
-                        "relocate",
-                        Icon::FolderOpen,
-                        tr!("Change install location\u{2026}"),
-                        "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
-                    ));
-                }
+            if !itch {
                 v.push(item(
-                    EpicAction::Forget,
-                    "forget",
-                    Icon::DeleteOutline,
-                    tr!("Remove from installed games\u{2026}"),
-                    "missing deleted folder forget uninstall pasta apagada sumiu esquecer desinstalar",
+                    EpicAction::Relocate,
+                    "relocate",
+                    Icon::FolderOpen,
+                    tr!("Change install location\u{2026}"),
+                    "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
                 ));
-                return v;
             }
-            _ => {}
+            v.push(item(
+                EpicAction::Forget,
+                "forget",
+                Icon::DeleteOutline,
+                tr!("Remove from installed games\u{2026}"),
+                "missing deleted folder forget uninstall pasta apagada sumiu esquecer desinstalar",
+            ));
+            return v;
         }
         if !third_party {
             if update {
@@ -262,13 +240,7 @@ impl CollectionView {
                 ));
             }
             if !playing && !itch {
-                v.push(item(
-                    EpicAction::Verify,
-                    "verify",
-                    Icon::Build,
-                    tr!("Verify and repair"),
-                    "check fix integrity verificar reparar integridade",
-                ));
+                v.push(verify());
                 v.push(item(
                     EpicAction::Move,
                     "move",

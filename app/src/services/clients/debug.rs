@@ -24,7 +24,6 @@ fn titles(client: Client) -> [&'static str; 3] {
     }
 }
 
-/// The facts of `client` in `state`.
 pub(super) fn fake(client: Client, state: &str) -> ClientState {
     let mut st = ClientState { status: Some(Status::default()), ..Default::default() };
     let setting_up = |p| Activity::SettingUp(p);

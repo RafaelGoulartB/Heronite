@@ -135,7 +135,6 @@ impl MetadataDialog {
                 false,
                 searchable.then_some(tr!("Link")),
             ),
-            // Folded into the line under the rows.
             SourceAnswer::NotAsked { .. } => (String::new(), String::new(), false, None),
         };
         // The game's own store entry is always this game: it says so, and why it has no Unlink.
@@ -354,7 +353,6 @@ impl MetadataDialog {
     }
 }
 
-/// A spinner and a line, while something is asked.
 pub(super) fn busy_line(text: &'static str) -> Div {
     div()
         .flex()

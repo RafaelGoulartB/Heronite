@@ -14,7 +14,6 @@ use heronite_i18n::tr;
 /// One value as the user sees it: what it is saved as. Where it shows is
 /// [`Setting::groups`].
 pub(super) struct Group {
-    /// The row, input or setting key that shows it.
     pub id: &'static str,
     pub keys: &'static [&'static str],
     /// Its row gets the reset icon when changed. Plain settings (a switch
@@ -298,7 +297,6 @@ impl SettingsPanel {
         self.changed_groups(&self.settings_of(section))
     }
 
-    /// How many settings of `section` are changed.
     pub fn changed_count(&self, section: Section) -> usize {
         self.settings_of(section).into_iter().filter(|s| self.setting_changed(*s)).count()
     }
@@ -398,12 +396,10 @@ impl SettingsPanel {
         )
     }
 
-    /// Whether the category shown has settings that differ from the defaults.
     pub fn tab_changed(&self) -> bool {
         !self.changed_in(self.section).is_empty()
     }
 
-    /// Whether "Reset this category" is waiting for its answer.
     pub fn asking_reset(&self) -> bool {
         self.confirm_reset
     }
@@ -456,7 +452,6 @@ impl SettingsPanel {
             ))
     }
 
-    /// Sets every changed setting of the category shown back to the defaults.
     pub fn reset_tab(&mut self, cx: &mut Context<Self>) {
         let groups = self.changed_in(self.section);
         self.reset(&groups, cx);

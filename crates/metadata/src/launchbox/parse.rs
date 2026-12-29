@@ -19,7 +19,6 @@ impl Record {
         self.fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim())
     }
 
-    /// The text of child `name` when it has some.
     pub fn text(&self, name: &str) -> Option<&str> {
         self.get(name).filter(|v| !v.is_empty())
     }

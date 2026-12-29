@@ -36,7 +36,6 @@ struct Found {
     windows_path: String,
 }
 
-/// The games the Rockstar Games Launcher has installed in `place`.
 pub fn games(place: &Place) -> Vec<ClientGame> {
     let under: Vec<&str> = GAMES.iter().chain(&UNINSTALL).copied().collect();
     let keys = place.machine_keys(&under);
@@ -115,7 +114,6 @@ fn from_game_keys(keys: &[RegKey]) -> Vec<Found> {
         .collect()
 }
 
-/// Whether the Rockstar Games Launcher is signed in.
 pub fn account(place: &Place) -> Account {
     let mut out = Account::Unknown;
     for user in place.users() {

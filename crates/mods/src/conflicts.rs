@@ -10,15 +10,12 @@ use crate::paths::GameDirs;
 pub struct ModConflicts {
     /// Mods this one wins files from, and how many files, most files first.
     pub overrides: Vec<(String, usize)>,
-    /// Mods that win files from this one.
     pub overridden_by: Vec<(String, usize)>,
-    /// Every file of the mod is won by another mod.
     pub fully_overridden: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conflicts {
-    /// One entry per enabled mod.
     pub per_mod: HashMap<String, ModConflicts>,
 }
 

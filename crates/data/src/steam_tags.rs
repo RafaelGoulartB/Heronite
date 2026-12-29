@@ -21,7 +21,6 @@ pub struct TagWeight {
     pub weight: u32,
 }
 
-/// The tags of one app as fetched.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppTags {
@@ -31,7 +30,6 @@ pub struct AppTags {
     pub fetched_at: i64,
 }
 
-/// Steam's tag id -> name list in one language.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TagNames {
@@ -123,7 +121,6 @@ impl SteamTags {
         self.by_app.is_empty()
     }
 
-    /// The tag names of the game with this Steam app id.
     pub fn of(&self, steam_app_id: &str) -> Vec<&str> {
         self.by_app.get(steam_app_id).map(|v| v.iter().map(|i| i.value.as_ref()).collect()).unwrap_or_default()
     }
@@ -138,7 +135,6 @@ impl SteamTags {
         }
     }
 
-    /// Fills the game's Tag facet.
     pub fn apply(&self, game: &mut CollectionGame) {
         if self.by_app.is_empty() {
             return;

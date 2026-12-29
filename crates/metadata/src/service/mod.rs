@@ -1,5 +1,3 @@
-//! The metadata service: provider orchestration, preview/apply, bulk jobs and idle auto-fill.
-
 mod age_fill;
 mod attention;
 mod bulk;
@@ -42,7 +40,6 @@ impl std::fmt::Display for Offline {
 
 impl std::error::Error for Offline {}
 
-/// Whether `err` is [`Offline`].
 pub fn is_offline(err: &anyhow::Error) -> bool {
     err.downcast_ref::<Offline>().is_some()
 }
@@ -61,7 +58,7 @@ use crate::edit;
 use crate::hltb::{self, HltbClient, HltbLookup, HltbQuery, HowLongToBeat, SearchHit};
 use crate::http::{Endpoints, Http};
 use crate::igdb::{Igdb, IgdbCredentials};
-use crate::providers::{PlayniteSource, StoreLibraries};
+use crate::providers::StoreLibraries;
 use crate::sources::rows::TestResults;
 use crate::sources::{self, ids, Shared, SourceRegistry};
 use crate::steam::{self, SteamAppDetails, SteamState};
@@ -77,7 +74,6 @@ pub struct MetadataService {
     stores: Arc<StoreLibraries>,
     gamedb: Arc<crate::gamedb::GameDbState>,
     hltb: HltbClient,
-    playnite: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
     sources: RwLock<Arc<SourceRegistry>>,
     tests: TestResults,
     jobs: Mutex<bulk::Jobs>,
@@ -108,13 +104,11 @@ impl MetadataService {
         let steam = Arc::new(SteamState::default());
         let stores = Arc::new(StoreLibraries::default());
         let gamedb = Arc::new(crate::gamedb::GameDbState::default());
-        let playnite = Arc::new(RwLock::new(None));
         let launchbox = Arc::new(crate::launchbox::LaunchBox::new());
         let sources = SourceRegistry::builtin(Shared {
             igdb: igdb.clone(),
             steam: steam.clone(),
             stores: stores.clone(),
-            playnite: playnite.clone(),
             launchbox: launchbox.clone(),
             gamedb: gamedb.clone(),
         });
@@ -126,7 +120,6 @@ impl MetadataService {
             stores,
             gamedb,
             hltb: HltbClient::new(),
-            playnite,
             sources: RwLock::new(Arc::new(sources)),
             tests: TestResults::default(),
             jobs: Mutex::new(bulk::Jobs::default()),
@@ -160,18 +153,10 @@ impl MetadataService {
         self.filling.load(Ordering::SeqCst) || self.rating_fill.load(Ordering::SeqCst) || tag_fill::running() || self.job_pending()
     }
 
-    /// Where the Playnite candidate reads its data (`getCachedPlayniteDump`).
-    pub fn set_playnite_source(&self, source: Option<Arc<dyn PlayniteSource>>) {
-        *self.playnite.write() = source;
-    }
-
-    /// The metadata sources, in the order candidates are listed: the
-    /// registry as it is now (an extension added later is not in it).
     pub fn sources(&self) -> Arc<SourceRegistry> {
         self.sources.read().clone()
     }
 
-    /// Effective (normalized) `settings.metadata`.
     pub fn metadata_settings(&self) -> MetadataSettings {
         sources::load_metadata_settings(&self.paths)
     }
@@ -181,40 +166,30 @@ impl MetadataService {
         IgdbCredentials::new(&m.igdb_client_id, &m.igdb_client_secret)
     }
 
-    /// `igdbConfigured`.
     pub fn igdb_configured(&self) -> bool {
         self.credentials().configured()
     }
 
-    /// `testIgdbCredentials` with the saved credentials.
     pub fn test_igdb_credentials(&self) -> IgdbCredentialTest {
         self.igdb.test_credentials(&self.http, &self.credentials())
     }
 
-    /// `searchGameMetadata`: IGDB title search for the manual picker.
     pub fn search_game_metadata(&self, title: &str) -> Vec<MetadataSearchHit> {
         self.igdb.search(&self.http, &self.credentials(), title)
     }
 
-    /// `getCollectionGameMetadata`.
     pub fn get_game_metadata(&self, runner: &str, app_name: &str) -> Result<Option<CollectionGameMetadata>> {
         get_game_metadata(&self.paths, as_runner(runner), app_name)
     }
 
-    /// `updateCollectionGameDetails`.
     pub fn update_game_details(&self, patch: &DetailsPatch) -> Result<DetailsResult> {
         edit::update_collection_game_details(&self.paths, patch)
     }
 
-    /// Custom art from a local file (or a screenshot): `kind` is the
-    /// background or a cover family ([`ArtKind::cover`]; `Cover` is the tall
-    /// one).
     pub fn set_art_from_file(&self, runner: &str, app_name: &str, kind: ArtKind, source_path: &str) -> Result<CollectionGameArt> {
         art::set_collection_game_art(&self.paths, runner, app_name, kind, source_path)
     }
 
-    /// Custom art of `kind` downloaded from a URL (`thumb_url` is the
-    /// fallback).
     pub fn set_art_from_url(
         &self,
         runner: &str,
@@ -226,40 +201,23 @@ impl MetadataService {
         art::set_collection_game_art_from_url(&self.paths, &self.http, runner, app_name, kind, image_url, thumb_url)
     }
 
-    /// Back to the default art for `kind` (one cover family, or the
-    /// background); its file is removed.
     pub fn reset_art(&self, runner: &str, app_name: &str, kind: ArtKind) -> Result<CollectionGameArt> {
         art::clear_collection_game_art(&self.paths, runner, app_name, kind)
     }
 
-    /// `getSteamAppDetails` (Heroic language code, e.g. `pt-BR`).
+    /// `language` is a Heroic language code (e.g. `pt-BR`).
     pub fn steam_details(&self, steam_app_id: &str, language: Option<&str>) -> Option<SteamAppDetails> {
         steam::get_steam_app_details(&self.paths, &self.http, &self.steam, steam_app_id, language)
     }
 
-    /// `cacheSteamHero`.
-    pub fn cache_steam_hero(&self, steam_app_id: &str) -> Option<SteamHeroCacheResult> {
-        steam::cache_steam_hero(&self.paths, &self.http, &self.steam, steam_app_id)
-    }
-
-    /// `warmSteamHeroes`.
-    pub fn warm_steam_heroes(&self, steam_app_ids: &[String]) {
-        steam::warm_steam_heroes(&self.paths, &self.http, &self.steam, steam_app_ids);
-    }
-
-    /// `refreshMissingLocalCovers`.
     pub fn refresh_missing_local_covers(&self) -> Result<usize> {
         covers::refresh_missing_local_covers(&self.paths, &self.http)
     }
 
-    /// `searchCollectionWebImages`; nothing while web images are off.
     pub fn search_web_images(&self, query: &str, transparent: bool) -> Result<Vec<WebImage>> {
         self.search_web_images_shaped(query, transparent, None)
     }
 
-    /// [`search_web_images`](Self::search_web_images) favouring pictures of
-    /// a cover family's shape (`None`, or the tall family: no filter, as
-    /// the search always was).
     pub fn search_web_images_shaped(&self, query: &str, transparent: bool, family: Option<CoverFamily>) -> Result<Vec<WebImage>> {
         if !self.source_on(ids::WEB_IMAGES) {
             return Ok(Vec::new());
@@ -267,10 +225,8 @@ impl MetadataService {
         web_images::search_web_images_shaped(&self.http, query, transparent, family)
     }
 
-    /// The art picker's image search for `game`: SteamGridDB's art when it is on and an API key
-    /// is set (not for transparent images, which it does not have, but for its logos) and the
-    /// web's (when on), apart. While the query is for its title, SteamGridDB's art is of the
-    /// SteamGridDB game it was matched with, else of its Steam app id, before a search by title.
+    /// Searches SteamGridDB (using matched/Steam ID hints when the query matches `game.title`)
+    /// and web images in parallel, returning deduplicated results.
     pub fn search_game_images(&self, game: &MetadataApplyArgs, query: &str, kind: ArtKind, transparent: bool) -> Result<ArtImages> {
         self.search_art_images_of(Some(game), query, kind, transparent)
     }
@@ -316,38 +272,30 @@ impl MetadataService {
         Ok(ArtImages { steamgrid: sgdb.images, steamgrid_partial: sgdb.partial, web, ..Default::default() })
     }
 
-    /// HowLongToBeat for a game (cache first; see [`hltb::get_or_fetch_hltb`]).
     pub fn how_long_to_beat(&self, title: &str, store_title: Option<&str>) -> Result<HltbLookup> {
         hltb::get_or_fetch_hltb(&self.paths, &self.http, &self.hltb, title, store_title)
     }
 
-    /// [`how_long_to_beat`](Self::how_long_to_beat) with the release year.
     pub fn how_long_to_beat_for(&self, query: &HltbQuery) -> Result<HltbLookup> {
         hltb::get_or_fetch_hltb_for(&self.paths, &self.http, &self.hltb, query)
     }
 
-    /// Asks HowLongToBeat again now (see [`hltb::refresh_hltb`]).
     pub fn refresh_how_long_to_beat(&self, query: &HltbQuery) -> Result<HltbLookup> {
         hltb::refresh_hltb(&self.paths, &self.http, &self.hltb, query)
     }
 
-    /// HowLongToBeat search results, for "Change match".
     pub fn search_how_long_to_beat(&self, title: &str) -> Result<Vec<SearchHit>> {
         self.hltb.search(&self.http, title)
     }
 
-    /// Saves the user's HowLongToBeat match for `title` (`None`: not on
-    /// HowLongToBeat).
     pub fn set_how_long_to_beat_match(&self, title: &str, hit: Option<&SearchHit>) -> Result<Option<HowLongToBeat>> {
         hltb::set_hltb_match(&self.paths, &self.http, title, hit)
     }
 
-    /// The HowLongToBeat match the user picked for `title`, if any.
     pub fn how_long_to_beat_choice(&self, title: &str) -> Option<hltb::HltbOverride> {
         hltb::override_for(&self.paths, title)
     }
 
-    /// Back to the automatic HowLongToBeat match for `title`.
     pub fn clear_how_long_to_beat_match(&self, title: &str) -> Result<()> {
         hltb::clear_hltb_match(&self.paths, title)
     }

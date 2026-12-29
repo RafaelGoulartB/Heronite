@@ -1,6 +1,3 @@
-//! `HERONITE_DEBUG_*` hooks of the Collection: open a menu or dialog on start
-//! so screenshots and tests can reach it without clicking.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -19,7 +16,6 @@ fn quick_menu(value: &str) -> Option<super::toolbar::QuickMenu> {
     }
 }
 
-/// The flyout `HERONITE_DEBUG_MENU` opens: the status one unless another is asked for.
 fn debug_flyout() -> Flyout {
     let on = |name| crate::env::value(name).is_some();
     if on("HERONITE_DEBUG_MENU_INSTALL") {
@@ -44,31 +40,8 @@ fn debug_flyout() -> Flyout {
 }
 
 impl CollectionView {
-    /// `HERONITE_DEBUG_MENU=<card key>` opens its context menu (with the
-    /// status flyout; `HERONITE_DEBUG_MENU_CATEGORIES=1` for the categories
-    /// one, `HERONITE_DEBUG_MENU_MANAGE=1` for Manage installation's,
-    /// `HERONITE_DEBUG_MENU_SAVES=1` for the saves', `HERONITE_DEBUG_MENU_METADATA=1`
-    /// for a selection's Metadata one), `HERONITE_DEBUG_DROPDOWN=view|nav|downloads|update|display|display-<tab>` opens a header menu
-    /// (`facets`, `categories`, `stores` or `view:<text>`: the View menu with
-    /// that search typed; `views`: its views in edit mode; `views-select`:
-    /// their select open; `more-group` / `more-sort` / `more-filters`: the "More" list of
-    /// that row; `manage`: the footer's list; `quick-sort|quick-install|quick-group|quick-presets`: the
-    /// corresponding quick toolbar menu, only if its trigger fits),
-    /// `HERONITE_DEBUG_ORGANIZE=<group>,<sort>` groups and sorts
-    /// the list (`year,releaseDate`), `HERONITE_DEBUG_DIALOG=<name>` opens a dialog on
-    /// the first render that has a window (`open_pending_debug_dialog`).
-    ///
-    /// `HERONITE_DEBUG_MULTI=<n>` selects the first n games shown (a
-    /// selection: the dock, the tick circles); `HERONITE_DEBUG_DOCK=status|
-    /// categories|metadata` opens that dock popover.
-    /// `HERONITE_DEBUG_METADATA_JOB` makes up a bulk metadata job (see
-    /// `dialogs/metadata_update/fake.rs`); `HERONITE_DEBUG_DROPDOWN=metadata`
-    /// opens the header pill's popover. With a selection,
-    /// `HERONITE_DEBUG_MENU` on a selected game opens the batch menu and
-    /// `HERONITE_DEBUG_DIALOG=batchedit` the fields editor, `batchremove` the
-    /// removal confirmation, and
-    /// `HERONITE_DEBUG_BATCH` runs batch changes (see `open_pending_debug_dialog`).
     pub(super) fn apply_debug_env(&mut self, cx: &mut Context<Self>) {
+        // `HERONITE_DEBUG_MULTI=<n>` selects the first `n` games; `HERONITE_DEBUG_DOCK=status|categories|metadata` opens a dock popover.
         if let Some(n) = crate::env::parse::<usize>("HERONITE_DEBUG_MULTI") {
             self.set_selection(self.shown_keys().into_iter().take(n).collect());
             self.sel.pop = match crate::env::value("HERONITE_DEBUG_DOCK").as_deref() {
@@ -82,6 +55,7 @@ impl CollectionView {
             };
         }
         self.debug_metadata_job(cx);
+        // `HERONITE_DEBUG_MENU=<key>` opens that card's context menu (`HERONITE_DEBUG_MENU_*=1` selects the flyout).
         if let Some(key) = crate::env::value("HERONITE_DEBUG_MENU") {
             if debug_flyout() == Flyout::Metadata {
                 self.ensure_meta_counts(cx);
@@ -93,6 +67,7 @@ impl CollectionView {
                 open: Some(debug_flyout()),
             });
         }
+        // `HERONITE_DEBUG_DIALOG=<name>` opens a dialog on the first render with a window.
         if let Some(which) = crate::env::value("HERONITE_DEBUG_DIALOG") {
             self.pending_debug_dialog = Some(which);
         }
@@ -102,6 +77,7 @@ impl CollectionView {
         if let Some(steps) = crate::env::value("HERONITE_DEBUG_TOOLBAR") {
             self.debug_toolbar(steps, cx);
         }
+        // `HERONITE_DEBUG_ORGANIZE=<group>,<sort>` applies initial grouping and sorting.
         if let Some(spec) = crate::env::value("HERONITE_DEBUG_ORGANIZE") {
             let (group, sort) = spec.split_once(',').unwrap_or((spec.as_str(), ""));
             if let Some(by) = heronite_data::GroupBy::parse(group) {
@@ -112,6 +88,7 @@ impl CollectionView {
             }
             self.refresh_groups();
         }
+        // `HERONITE_DEBUG_DROPDOWN=<name>` opens a header dropdown or sub-panel.
         if let Some(menu) = crate::env::value("HERONITE_DEBUG_DROPDOWN") {
             let query = match menu.as_str() {
                 "facets" => Some("developer:"),
@@ -140,18 +117,15 @@ impl CollectionView {
                     Some(Menu::View)
                 }
                 "nav" => Some(Menu::Nav),
-                // The ☰ menu with its Add-ons flyout open.
                 "nav-addons" => {
                     self.nav_flyout_parts = 1;
                     Some(Menu::Nav)
                 }
-                // The ☰ menu with its Software flyout open.
                 "nav-software" => {
                     self.nav_flyout = super::nav_menu::NavFlyout::Software;
                     self.nav_flyout_parts = 1;
                     Some(Menu::Nav)
                 }
-                // The tools under the Software tab, while it is pinned.
                 "software" => Some(Menu::Software),
                 "downloads" => Some(Menu::Downloads),
                 "update" => Some(Menu::Update),
@@ -159,7 +133,6 @@ impl CollectionView {
                 "ffmpeg" => Some(Menu::Ffmpeg),
                 "metadata" => Some(Menu::Metadata),
                 "display" => Some(Menu::Display),
-                // One of its tabs: `display-layout`, `display-sections`, `display-background`, `display-covers`, `display-colour`.
                 m if m.starts_with("display-") => {
                     use super::view_options::LookTab;
                     if let Some(tab) = LookTab::ALL.into_iter().find(|t| format!("{t:?}").eq_ignore_ascii_case(&m[8..])) {
@@ -260,9 +233,7 @@ impl CollectionView {
         .detach();
     }
 
-    /// `HERONITE_DEBUG_BATCH=status:<id>,cat:<name>,fav,hide,undo`: these
-    /// batch changes on the selection, a second apart (tests of the writes
-    /// and their undo; use a copy of the data folder).
+    /// `HERONITE_DEBUG_BATCH=<comma-separated steps>`: runs batch edits on the selection 1.2s apart.
     fn debug_batch(&mut self, steps: String, cx: &mut Context<Self>) {
         let steps: Vec<String> = steps.split(',').map(str::to_owned).collect();
         cx.spawn(async move |this, cx| {
@@ -278,7 +249,6 @@ impl CollectionView {
                         _ if step == "undo" => {
                             this.undo_batch(cx);
                         }
-                        // The dock's Merge, then its toast's Undo.
                         _ if step == "merge" => this.link_selected_copies(cx),
                         _ if step == "undo-copies" => {
                             if let Some(super::ToastAction::UndoCopies(before)) = this.toast_action.clone() {
@@ -298,8 +268,7 @@ impl CollectionView {
         .detach();
     }
 
-    /// `HERONITE_DEBUG_KEYS=enter,down`: keystrokes on the Collection's list,
-    /// a moment apart, once the library is on screen.
+    /// `HERONITE_DEBUG_KEYS=<comma-separated keystrokes>`: dispatches keys to the Collection list once loaded.
     pub(super) fn start_debug_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let Some(keys) = crate::env::value("HERONITE_DEBUG_KEYS") else { return };
@@ -327,7 +296,6 @@ impl CollectionView {
             }
             w if w.starts_with("mod") && self.mods_debug_dialog(w, window, cx) => {}
             "statuses" => self.open_manage_statuses(window, cx),
-            // statuses:pick[:<id>] or statuses:custom[:<id>]: opens Manage statuses with a colour picker expanded.
             w if w.starts_with("statuses:") => self.debug_manage_statuses(&w["statuses:".len()..], window, cx),
             // release-notes[:<version>]
             w if w == "release-notes" || w.starts_with("release-notes:") => {
@@ -338,7 +306,6 @@ impl CollectionView {
             "edit-description" => self.on_title_action(super::focus::TitleAction::EditDescription, window, cx),
             "detail-rows" => self.on_title_action(super::focus::TitleAction::EditDetails, window, cx),
             "restore-removed" => self.open_restore_removed(cx),
-            // hidden-pin:<unlock|set|change|remove>
             w if w.starts_with("hidden-pin:") => {
                 if let Some(mode) = crate::dialogs::hidden_pin::PinMode::parse(&w["hidden-pin:".len()..]) {
                     self.open_hidden_pin(mode, cx);
@@ -348,26 +315,19 @@ impl CollectionView {
             "batchedit" => self.open_batch_edit(window, cx),
             "batchremove" => self.open_batch_remove(cx),
             "categories" => self.open_manage_categories(window, cx),
-            // categories:pick[:<name>] or categories:custom[:<name>]: opens Manage categories with a colour picker expanded.
             w if w.starts_with("categories:") => self.debug_manage_categories(&w["categories:".len()..], window, cx),
             "merge-versions" => self.open_merge_versions(cx),
-            // smartgroup (a new one), smartgroup:<id> (that one), smartgroup-filters (from the filters on screen)
             "smartgroup" => self.open_group_editor(None, None, window, cx),
             "smartgroup-filters" => self.save_filters_as_group(window, cx),
             w if w.starts_with("smartgroup:") => self.open_group_editor(Some(&w["smartgroup:".len()..]), None, window, cx),
-            // fields[:genres|companies|series|themes|features|platforms]
             w if w == "fields" || w.starts_with("fields:") => {
                 let field = w.strip_prefix("fields:").and_then(heronite_data::field_names::Field::parse);
                 self.open_manage_fields(field, window, cx);
             }
-            // play-choice:<key>: "Choose how to start the game" of that game, with
-            // its actions that count as playing (two made up when it has none).
             w if w.starts_with("play-choice:") => self.debug_play_choice(&w["play-choice:".len()..], cx),
-            // version:<key>: "Choose version" of that grouped ROM, as Play asks it.
             w if w.starts_with("version:") => {
                 self.ask_which_version(&w["version:".len()..], cx);
             }
-            // What Play shows for a store game whose folder is gone, incomplete, or offline.
             w if w.starts_with("folder-missing:") => {
                 self.epic.pending = Some(super::epic::Request::FolderMissing(w["folder-missing:".len()..].to_string()));
             }
@@ -383,7 +343,6 @@ impl CollectionView {
             }
             "wine-missing" => self.report_launch_error(heronite_launch::wine::no_wine_message(""), cx),
             "gallery" | "viewer" | "viewer-zoom" | "viewer-fit" | "confirm" | "delete" => self.shots.debug = Some(which),
-            // gamesettings:<category>: the game settings on it.
             w if w.starts_with("gamesettings:") && w != "gamesettings:details" => {
                 use crate::dialogs::game_settings::Tab;
                 use crate::dialogs::settings_panel::Section as S;
@@ -409,8 +368,6 @@ impl CollectionView {
             {
                 self.open_metadata_debug(w, window, cx)
             }
-            // "Get more sources" (`sources:<id>` picks that entry) and the
-            // installer of a package (`extension-file:<path>`).
             w if w == "sources" || w.starts_with("sources:") => {
                 let pick = w.strip_prefix("sources:").map(str::to_owned);
                 self.open_sources(crate::dialogs::extensions::SourcesRequest::Gallery { pick }, window, cx);
@@ -420,10 +377,8 @@ impl CollectionView {
                 self.open_sources(crate::dialogs::extensions::SourcesRequest::File(path), window, cx);
             }
             "themes-installed" => self.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx),
-            // extensions | extensions-browse: the Extensions dialog on that tab.
             "extensions" => self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx),
             "extensions-browse" => self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Browse, window, cx),
-            // The installer of an extension's package or folder (`extension-package:<path>`).
             w if w.starts_with("extension-package:") => {
                 let path = std::path::PathBuf::from(&w["extension-package:".len()..]);
                 let view = cx.new(|cx| crate::dialogs::extensions_manager::ExtensionsManagerDialog::open_package(path, window, cx));
@@ -443,20 +398,17 @@ impl CollectionView {
             }
             w if w.starts_with("launch-problem:") => self.debug_launch_problem(&w["launch-problem:".len()..], false, cx),
             w if w.starts_with("launch-problem-toast:") => self.debug_launch_problem(&w["launch-problem-toast:".len()..], true, cx),
-            // troubleshoot[:<log>]: "Troubleshoot", reading that log.
             w if w == "troubleshoot" || w.starts_with("troubleshoot:") => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
                     let log = w.strip_prefix("troubleshoot:").map(std::path::PathBuf::from);
                     self.troubleshoot_launch(&key, log, cx);
                 }
             }
-            // What the game menu's "ReShade" opens, for the selected game.
             "reshade" => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
                     self.open_reshade(&key, window, cx);
                 }
             }
-            // "All achievements" of the selected game (`HERONITE_DEBUG_ACH_SET` picks a set).
             "achievements" => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
                     self.open_achievements(&key, window, cx);
@@ -467,13 +419,11 @@ impl CollectionView {
                     self.open_achievement_files(&key, window, cx);
                 }
             }
-            // The confirmation of "Remove…" of the selected game's imported achievements (none when it has none).
             "remove-imported" => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
                     self.confirm_remove_imported(&key, window, cx);
                 }
             }
-            // The store's install dialog of the selected game.
             "store-install" => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
                     self.epic.pending = Some(super::epic::Request::Install { key, import: false });
@@ -491,7 +441,6 @@ impl CollectionView {
                 }
             }
             w if w.starts_with("manual-install:") => self.open_manual_install(&w["manual-install:".len()..], window, cx),
-            // The Copies card's Play / Install button of that copy.
             w if w.starts_with("play-copy:") => self.play_copy(&w["play-copy:".len()..], window, cx),
             w if w.starts_with("play-as-pc:") => self.open_play_as_pc(&w["play-as-pc:".len()..], window, cx),
             w if w.starts_with("local-uninstall:") => self.open_sideload_uninstall(&w["local-uninstall:".len()..], window, cx),

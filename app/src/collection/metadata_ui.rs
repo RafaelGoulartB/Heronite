@@ -113,7 +113,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// "Covers…": the game's picture of each cover family and its background.
     pub(super) fn open_covers_for(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.open_covers_at(key, None, window, cx);
     }

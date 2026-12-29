@@ -1,6 +1,3 @@
-//! Executable kind detection and Linux/Windows choice (port of the pure parts of
-//! `native-launch.ts`).
-
 use heronite_data::models::{GameInfo, LocalGameMeta};
 
 use crate::probe::Probe;
@@ -128,23 +125,19 @@ pub fn effective_platform(game: &GameInfo, meta: Option<&LocalGameMeta>, executa
     }
 }
 
-/// What a `.lnk` shortcut starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shortcut {
     /// The program, its `%VARIABLES%` expanded.
     pub program: String,
-    /// The arguments the shortcut gives it.
     pub args: Vec<String>,
     /// The folder it starts in ("Start in"), when it names one that is there.
     pub folder: Option<String>,
 }
 
-/// Whether `path` is a `.lnk` shortcut, by its name.
 pub fn is_shortcut(path: &str) -> bool {
     std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
 }
 
-/// The program the shortcut `path` starts.
 pub fn read_shortcut(path: &str, probe: &dyn Probe) -> Option<Shortcut> {
     #[cfg(windows)]
     {

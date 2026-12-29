@@ -144,7 +144,6 @@ impl Fake {
         out
     }
 
-    /// The installed extensions as the state makes them.
     pub fn adjust(&self, installed: &mut [InstalledExtension], builtin: &str) {
         if self.has("update") {
             for e in installed.iter_mut() {

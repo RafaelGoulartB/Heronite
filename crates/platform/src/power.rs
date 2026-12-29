@@ -22,7 +22,6 @@ pub struct KeepAwake {
 }
 
 impl KeepAwake {
-    /// Starts holding.
     pub fn hold(reason: &str) -> io::Result<KeepAwake> {
         let (release, wait) = mpsc::channel::<()>();
         let (ready_tx, ready) = mpsc::sync_channel(1);
@@ -86,7 +85,6 @@ pub fn suspend() -> io::Result<()> {
     }
 }
 
-/// How the computer goes off, or the user's session ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shutdown {
     Restart,

@@ -8,7 +8,6 @@ use super::library_file::read_stats;
 use super::{Downloads, DownloadsEvent};
 
 impl Downloads {
-    /// Logs in with what the user pasted or the webview returned.
     pub fn login(&mut self, input: String, cx: &mut Context<Self>) {
         if self.logging_in {
             return;

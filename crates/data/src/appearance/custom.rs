@@ -6,10 +6,8 @@ use serde_json::{json, Map, Value};
 use crate::json_store;
 use crate::paths::AppPaths;
 
-/// An sRGB colour.
 pub type Rgb = (u8, u8, u8);
 
-/// A colour of a [`Palette`] the user picks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {
     /// Behind everything: the Collection's page and the fade over its art.
@@ -53,7 +51,6 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// The light theme's colours, where a new custom theme starts.
     pub const LIGHT: Palette = Palette {
         light: true,
         page: (223, 227, 232),
@@ -63,7 +60,6 @@ impl Palette {
         muted: (0x47, 0x52, 0x62),
         accent: (0x19, 0x64, 0x79),
     };
-    /// The dark theme's colours.
     pub const DARK: Palette = Palette {
         light: false,
         page: (7, 9, 12),
@@ -142,7 +138,6 @@ impl Default for Palette {
     }
 }
 
-/// A custom theme the user saved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomTheme {
     pub name: String,
@@ -210,9 +205,8 @@ pub fn to_hsl((r, g, b): Rgb) -> (f32, f32, f32) {
     (h * 60., s, l)
 }
 
-pub fn from_hsl(h: f32, s: f32, l: f32) -> Rgb {
-    let (s, l) = (s.clamp(0., 1.), l.clamp(0., 1.));
-    let c = (1. - (2. * l - 1.).abs()) * s;
+/// The colour of hue `h` and chroma `c`, with `m` added to every channel.
+fn from_chroma(h: f32, c: f32, m: f32) -> Rgb {
     let hp = h.rem_euclid(360.) / 60.;
     let x = c * (1. - (hp % 2. - 1.).abs());
     let (r, g, b) = match hp as u32 {
@@ -223,9 +217,14 @@ pub fn from_hsl(h: f32, s: f32, l: f32) -> Rgb {
         4 => (x, 0., c),
         _ => (c, 0., x),
     };
-    let m = l - c / 2.;
     let to8 = |v: f32| ((v + m) * 255.).round().clamp(0., 255.) as u8;
     (to8(r), to8(g), to8(b))
+}
+
+pub fn from_hsl(h: f32, s: f32, l: f32) -> Rgb {
+    let (s, l) = (s.clamp(0., 1.), l.clamp(0., 1.));
+    let c = (1. - (2. * l - 1.).abs()) * s;
+    from_chroma(h, c, l - c / 2.)
 }
 
 /// Hue 0..360, saturation and value 0..=1 (what a colour picker's square
@@ -250,19 +249,7 @@ pub fn to_hsv((r, g, b): Rgb) -> (f32, f32, f32) {
 pub fn from_hsv(h: f32, s: f32, v: f32) -> Rgb {
     let (s, v) = (s.clamp(0., 1.), v.clamp(0., 1.));
     let c = v * s;
-    let hp = h.rem_euclid(360.) / 60.;
-    let x = c * (1. - (hp % 2. - 1.).abs());
-    let (r, g, b) = match hp as u32 {
-        0 => (c, x, 0.),
-        1 => (x, c, 0.),
-        2 => (0., c, x),
-        3 => (0., x, c),
-        4 => (x, 0., c),
-        _ => (c, 0., x),
-    };
-    let m = v - c;
-    let to8 = |x: f32| ((x + m) * 255.).round().clamp(0., 255.) as u8;
-    (to8(r), to8(g), to8(b))
+    from_chroma(h, c, v - c)
 }
 
 /// Light enough for dark text: black reads better on it than white.
@@ -294,18 +281,7 @@ pub fn readable_on(c: Rgb, bgs: &[Rgb], light: bool) -> Rgb {
 /// The saved custom themes, in the order they were saved; entries without a
 /// name are skipped.
 pub fn load_custom_themes(paths: &AppPaths) -> Vec<CustomTheme> {
-    let Ok(doc) = json_store::read_value(&paths.appearance()) else { return Vec::new() };
-    doc.get("customThemes")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|v| {
-                    let name = v.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?;
-                    Some(CustomTheme { name: name.to_owned(), palette: Palette::from_value(v) })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    named_entries(paths, "customThemes", |name, v| CustomTheme { name, palette: Palette::from_value(v) })
 }
 
 /// Replaces the saved custom themes; the rest of the file is kept.
@@ -319,9 +295,7 @@ pub fn save_custom_themes(paths: &AppPaths, themes: &[CustomTheme]) -> Result<()
         })
         .collect();
     json_store::update_value(&paths.appearance(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
+        json_store::object_mut(doc);
         doc["customThemes"] = Value::Array(list);
         Ok(())
     })
@@ -329,7 +303,6 @@ pub fn save_custom_themes(paths: &AppPaths, themes: &[CustomTheme]) -> Result<()
 
 const EXPORT_KEY: &str = "heroniteTheme";
 
-/// Writes `palette` to `path` as a file another install can import.
 pub fn export_theme(path: &Path, name: &str, palette: &Palette) -> Result<()> {
     let mut v = palette.to_value();
     v[EXPORT_KEY] = json!(1);
@@ -340,19 +313,30 @@ pub fn export_theme(path: &Path, name: &str, palette: &Palette) -> Result<()> {
 /// Reads a file written by [`export_theme`]: the palette and its name (the
 /// file name when it has none).
 pub fn import_theme(path: &Path) -> Result<(String, Palette)> {
-    let v = json_store::read_value(path).with_context(|| format!("reading {}", path.display()))?;
-    if v.get(EXPORT_KEY).is_none() {
-        bail!("{} is not an exported theme", path.display());
-    }
-    let name = v
-        .get("name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .unwrap_or_default();
+    let (name, v) = read_export(path, EXPORT_KEY, "theme")?;
     Ok((name, Palette::from_value(&v)))
+}
+
+/// An exported `what` (it has `key`): its name (the file name when it has none) and the document.
+pub(super) fn read_export(path: &Path, key: &str, what: &str) -> Result<(String, Value)> {
+    let v = json_store::read_value(path).with_context(|| format!("reading {}", path.display()))?;
+    if v.get(key).is_none() {
+        bail!("{} is not an exported {what}", path.display());
+    }
+    let name = name_of(&v).map(str::to_owned).or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_default();
+    Ok((name, v))
+}
+
+fn name_of(v: &Value) -> Option<&str> {
+    v.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// The entries of the list `key` of the appearance file `read` makes of each and its name;
+/// entries without a name are skipped.
+pub(super) fn named_entries<T>(paths: &AppPaths, key: &str, read: impl Fn(String, &Value) -> T) -> Vec<T> {
+    let Ok(doc) = json_store::read_value(&paths.appearance()) else { return Vec::new() };
+    let list = doc.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter().filter_map(|v| Some(read(name_of(v)?.to_owned(), v))).collect()
 }
 
 #[cfg(test)]

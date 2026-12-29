@@ -1,16 +1,20 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{AppPaths, DataPaths};
+use heronite_i18n::tr;
 use heronite_images::{ImageRef, Variant};
 use heronite_metadata::picture_size::resolution_label;
 use heronite_metadata::{MetadataService, WebImage};
 
 use super::DialogCtx;
+use crate::icons::Icon;
 use crate::images::ImageStore;
+use crate::ui::icon;
 
 pub struct DialogImages {
     store: ImageStore,
@@ -122,6 +126,53 @@ pub fn chain_for_url(data_paths: &DataPaths, screenshots: Option<&std::path::Pat
     path.filter(|p| p.exists()).map(|p| vec![ImageRef::File(p)]).unwrap_or_default()
 }
 
+pub fn loading_line(spin: &'static str, label: &'static str, colour: impl Into<Hsla>, text: Pixels) -> Div {
+    let colour = colour.into();
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(9.6))
+        .text_size(text)
+        .text_color(colour)
+        .child(icon(Icon::FaSpinner, px(16.), colour).with_animation(
+            spin,
+            Animation::new(Duration::from_secs(1)).repeat().with_max_fps(30.),
+            |s, t| s.with_transformation(Transformation::rotate(percentage(t))),
+        ))
+        .child(label)
+}
+
+/// Asks for a picture's file; `failed` hears why no file dialog could open.
+pub fn ask_picture<T: 'static>(
+    cx: &mut Context<T>,
+    failed: fn(&mut T, String),
+    picked: impl FnOnce(&mut T, String, &mut Context<T>) + 'static,
+) {
+    let rx =
+        cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
+    cx.spawn(async move |this, cx| {
+        let paths = match rx.await {
+            Ok(Ok(Some(paths))) => paths,
+            // No file dialog could open: said, or the button seems dead.
+            Ok(Err(e)) => {
+                log::warn!("file dialog: {e:#}");
+                this.update(cx, |this, cx| {
+                    failed(this, format!("{e:#}"));
+                    cx.notify();
+                })
+                .ok();
+                return;
+            }
+            _ => return,
+        };
+        let Some(path) = paths.into_iter().next() else { return };
+        this.update(cx, |this, cx| picked(this, path.to_string_lossy().into_owned(), cx)).ok();
+    })
+    .detach();
+}
+
 /// `<img>` filling its box with the texture (cover crop), or a placeholder.
 pub fn picture(src: Option<ImageSource>) -> Div {
     framed(src, ObjectFit::Cover)
@@ -159,7 +210,6 @@ pub fn logo_picture(src: Option<ImageSource>) -> Div {
 /// per frame.
 #[derive(Clone, Default)]
 pub struct GameChains {
-    /// The tall cover (its chain, whatever it holds).
     pub tall: Vec<ImageRef>,
     pub stage: Vec<ImageRef>,
     /// The game's own square and wide covers (empty: none).
@@ -209,7 +259,6 @@ impl GameChains {
         }
     }
 
-    /// What a view of `family` draws, and where it comes from.
     pub fn family(&self, family: heronite_data::cover_family::CoverFamily) -> (Vec<ImageRef>, heronite_data::art::CoverOrigin) {
         use heronite_data::cover_family::CoverFamily;
         let own = match family {
@@ -237,7 +286,6 @@ impl PictureSizes {
         Self { service, known: HashMap::new(), asked: HashSet::new() }
     }
 
-    /// The size read of `url`, once it was.
     pub fn read(&self, url: &str) -> Option<(u32, u32)> {
         self.known.get(url).copied().flatten()
     }

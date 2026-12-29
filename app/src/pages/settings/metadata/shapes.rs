@@ -56,7 +56,6 @@ fn cropped(attention: Option<&Attention>, family: CoverFamily) -> usize {
     attention.and_then(|a| a.cropped.get(&family)).map_or(0, |s| s.len())
 }
 
-/// The outline of a family's shape.
 fn outline(f: CoverFamily) -> Div {
     let (w, h) = match f {
         CoverFamily::Tall => (20., 30.),
@@ -83,7 +82,6 @@ fn set_kept(d: &mut SettingsPage, family: CoverFamily, keep: bool, cx: &mut Cont
     d.saved(res, cx);
 }
 
-/// "Download <family> covers" for the whole Collection.
 fn download(family: CoverFamily, cx: &mut App) {
     if cx.has_global::<HubGlobal>() {
         hub(cx).update(cx, |h, cx| h.download_family(family, None, cx));

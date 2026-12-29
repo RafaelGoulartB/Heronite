@@ -1,5 +1,3 @@
-//! The choices of Settings → Appearance that are one value out of a list.
-
 macro_rules! choice {
     ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = $key:literal),+ $(,)? } default $default:ident) => {
         $(#[$meta])*
@@ -32,7 +30,6 @@ macro_rules! choice {
 }
 
 choice! {
-    /// Colour of the selection, links, active controls and sliders.
     Accent {
         Ocean = "ocean",
         Ice = "ice",
@@ -107,7 +104,6 @@ choice! {
 }
 
 choice! {
-    /// Spacing between the covers of the list and the grid.
     Density {
         Comfortable = "comfortable",
         Compact = "compact",
@@ -115,7 +111,6 @@ choice! {
 }
 
 choice! {
-    /// Corners of the covers in the list and the grid.
     Corners {
         Square = "square",
         Soft = "soft",
@@ -158,7 +153,6 @@ choice! {
 }
 
 choice! {
-    /// How a cover fills its place on the desktop or in a Console theme.
     CoverFit {
         /// Cropped to the Cover aspect, filling the place.
         Crop = "crop",
@@ -219,7 +213,6 @@ choice! {
 choice! {
     /// How the header's tabs (the pages pinned in the ☰ menu) are drawn.
     TabStyle {
-        /// Icon and name.
         Labels = "labels",
         /// The icon alone, the name in its tooltip.
         Icons = "icons",
@@ -268,7 +261,6 @@ choice! {
 }
 
 choice! {
-    /// How the "DLC" section shows on a game's page.
     DlcView {
         /// A row of "Details".
         Line = "line",
@@ -328,7 +320,6 @@ impl Sections {
         self.hidden & Self::bit(s) == 0
     }
 
-    /// The shown sections, in order.
     pub fn visible(&self) -> impl Iterator<Item = Section> + '_ {
         self.order.into_iter().filter(|s| self.shown(*s))
     }

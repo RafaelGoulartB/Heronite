@@ -20,7 +20,6 @@ impl fmt::Display for VdfError {
 impl std::error::Error for VdfError {}
 
 impl Vdf {
-    /// Parses a document.
     pub fn parse(text: &str) -> Result<Vdf, VdfError> {
         let mut p = Parser { s: text.as_bytes(), text, i: 0 };
         let entries = p.entries(true)?;
@@ -49,9 +48,29 @@ impl Vdf {
         }
     }
 
-    /// String value of `key`, if it exists and is a string.
     pub fn str_of(&self, key: &str) -> Option<&str> {
         self.get(key).and_then(Vdf::as_str)
+    }
+}
+
+/// Where the next token of `s` starts, from `i` on: past spaces and `//` comments.
+pub fn skip_ws(s: &[u8], mut i: usize) -> usize {
+    loop {
+        while i < s.len() && s[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        // Strip a UTF-8 BOM that some tools leave at the start.
+        if s[i..].starts_with(&[0xEF, 0xBB, 0xBF]) {
+            i += 3;
+            continue;
+        }
+        if s[i..].starts_with(b"//") {
+            while i < s.len() && s[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        return i;
     }
 }
 
@@ -62,28 +81,8 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
-    fn skip_ws(&mut self) {
-        loop {
-            while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() {
-                self.i += 1;
-            }
-            // Strip a UTF-8 BOM that some tools leave at the start.
-            if self.s[self.i..].starts_with(&[0xEF, 0xBB, 0xBF]) {
-                self.i += 3;
-                continue;
-            }
-            if self.s[self.i..].starts_with(b"//") {
-                while self.i < self.s.len() && self.s[self.i] != b'\n' {
-                    self.i += 1;
-                }
-                continue;
-            }
-            break;
-        }
-    }
-
     fn token(&mut self) -> Result<Option<Tok>, VdfError> {
-        self.skip_ws();
+        self.i = skip_ws(self.s, self.i);
         let Some(&c) = self.s.get(self.i) else {
             return Ok(None);
         };

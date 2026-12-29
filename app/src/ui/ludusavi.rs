@@ -4,10 +4,8 @@ use heronite_i18n::tr;
 
 use crate::console::list::Row;
 use crate::icons::Icon;
-use crate::theme;
-use crate::ui::controls::{action_button, card_box, help_text, ButtonKind};
+use crate::ui::controls::{action_button, missing_program_card, ButtonKind};
 use crate::ui::fields::meta_text;
-use crate::ui::icon;
 
 /// Ludusavi's releases: the Linux build is a `.tar.gz` with one `ludusavi` file.
 pub const DOWNLOAD_URL: &str = "https://github.com/mtkennerly/ludusavi/releases/latest";
@@ -51,45 +49,20 @@ fn flatpak_note() -> &'static str {
 
 /// The desktop card. `id` keeps the buttons apart when shown twice.
 pub fn missing_card(id: &str, look_again: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-    let mut steps_col = div().flex().flex_col().gap(px(4.));
-    for s in steps() {
-        steps_col = steps_col.child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_primary()).child(s));
-    }
-    card_box()
-        .py(px(14.))
-        .gap(px(10.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(icon(Icon::Warning, px(18.), theme::accent()))
-                .child(div().text_size(px(15.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(title())),
-        )
-        .child(help_text(why()))
-        .child(steps_col)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .mt(px(2.))
-                .child(action_button(
-                    SharedString::from(format!("{id}-download")),
-                    ButtonKind::Primary,
-                    tr!("Download Ludusavi"),
-                    true,
-                    |_, _, _| open_download(),
-                ))
-                .child(action_button(
-                    SharedString::from(format!("{id}-look-again")),
-                    ButtonKind::Glass,
-                    tr!("Look again"),
-                    true,
-                    look_again,
-                )),
-        )
-        .child(meta_text(flatpak_note()))
+    let buttons = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .mt(px(2.))
+        .child(action_button(
+            SharedString::from(format!("{id}-download")),
+            ButtonKind::Primary,
+            tr!("Download Ludusavi"),
+            true,
+            |_, _, _| open_download(),
+        ))
+        .child(action_button(SharedString::from(format!("{id}-look-again")), ButtonKind::Glass, tr!("Look again"), true, look_again));
+    missing_program_card(title(), why(), steps(), buttons).child(meta_text(flatpak_note()))
 }
 
 /// The same for console mode: `{prefix}-download` opens the page and `{prefix}-look-again` is the caller's to handle.

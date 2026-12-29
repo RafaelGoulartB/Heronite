@@ -10,8 +10,7 @@ use heronite_i18n::tr;
 use heronite_software::Program;
 
 use super::commands::{close_dialog, CommandCtx, PageCommand, PaletteCommands};
-use super::{caption_button, empty_row, icon_action, list_item, stores, Page, PageCtx, PageEvent};
-use crate::console::kit::{self, u};
+use super::{caption_button, console_page, empty_row, icon_action, list_item, stores, Page, PageCtx, PageEvent};
 use crate::console::list::{ListNav, Outcome, Row};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::dialogs::software_edit::SoftwareEditDialog;
@@ -38,7 +37,6 @@ impl EventEmitter<PageEvent> for SoftwarePage {}
 
 const KEYWORDS: &str = "software tools apps programs applications ferramentas programas aplicativos herramientas aplicaciones";
 
-/// Least width of a program's tile.
 const TILE_W: f32 = 228.;
 const TILE_GAP: f32 = 10.;
 
@@ -50,7 +48,6 @@ pub fn icon_of(svc: &Software, id: &str, size: Pixels) -> AnyElement {
     }
 }
 
-/// Whether every word of `query` (folded) is in the program's name or line.
 fn matches(program: &Program, query: &str) -> bool {
     let text = format!("{} {}", fold(&program.name), fold(&program.detail));
     query.split_whitespace().all(|word| text.contains(word))
@@ -149,7 +146,6 @@ impl SoftwarePage {
         div().child(caption_button(format!("{} \u{b7} {}", tr!("Your software"), tools.len()), add)).child(card(rows))
     }
 
-    /// A program of this computer: a click adds it.
     fn render_program(&self, program: &Program, cx: &mut Context<Self>) -> AnyElement {
         let svc = self.svc.read(cx);
         let added = svc.has(program);
@@ -312,26 +308,7 @@ impl SoftwarePage {
     fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows(cx);
         let list = self.console_list.render_cards("software-console", &rows, true);
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .gap(u(36.))
-                    .child(kit::wordmark(&stores::title().to_uppercase()))
-                    .child(stores::console_tabs(Page::Software))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(div().flex().flex_col().flex_1().min_h_0().px(u(46.)).pb(u(16.)).child(list))
-            .into_any_element()
+        stores::console_screen(Page::Software).child(console_page::body().child(list)).into_any_element()
     }
 }
 

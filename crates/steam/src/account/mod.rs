@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 pub use auth::SignedOut;
 use http::Http;
 
-/// A saved sign-in.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {

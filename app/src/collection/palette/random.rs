@@ -15,7 +15,6 @@ use crate::icons::Icon;
 /// Picks remembered so they do not come back at once.
 const REMEMBERED: usize = 8;
 
-/// Which games a random pick is made from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RandomScope {
     OnScreen,
@@ -103,7 +102,6 @@ impl CollectionView {
         self.shown_keys().into_iter().filter(game).map(|k| k.to_string()).collect()
     }
 
-    /// The keys `scope` picks from.
     fn random_pool(&self, scope: &RandomScope) -> Vec<String> {
         if *scope == RandomScope::OnScreen {
             return self.shown_games();

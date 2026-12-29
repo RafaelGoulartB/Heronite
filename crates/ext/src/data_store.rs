@@ -1,10 +1,3 @@
-//! Published snapshot store for general extensions ([`ExtDataStore`]).
-//!
-//! The snapshot's maps are shared between snapshots (`Arc`): a write changes
-//! the one map it touches, in place while no reader holds the snapshot
-//! before it, and copies that map once after a reader took one. A write that
-//! changes nothing keeps the snapshot and its epoch.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -15,21 +8,13 @@ use serde_json::Value;
 use crate::manifest::{shown, CardBadge, DataKey, DataScope, DataType, Manifest, Tone};
 use crate::ExtError;
 
-/// Maximum serialized byte size of a single published `[[data]]` entry (64 KiB).
 pub const MAX_DATA_ENTRY_BYTES: usize = 64 * 1024;
-/// Maximum number of extension badges rendered on a single game card.
 pub const MAX_CARD_BADGES_PER_GAME: usize = 3;
-/// Maximum game keys in a single published game list.
 pub const MAX_GAME_LIST_LEN: usize = 500;
-/// Maximum game-scoped values one extension keeps published at a time.
 pub const MAX_GAME_VALUES_PER_EXT: usize = 100_000;
-/// Maximum values in one [`ExtDataStore::set_many`] call (global values, game
-/// values and list entries each count).
 pub const MAX_SET_MANY_VALUES: usize = 20_000;
-/// Maximum bytes of a game key.
 const MAX_GAME_KEY_LEN: usize = 256;
 
-/// One derived badge ready to display on a game card.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtCardBadge {
@@ -47,19 +32,12 @@ struct RegisteredExt {
     card_badges: Vec<CardBadge>,
 }
 
-/// Immutable snapshot of all published extension data at a given `epoch`.
-///
-/// The maps are shared with the snapshots before and after it: cloning a
-/// snapshot is cheap.
+/// Immutable copy-on-write snapshot of all published extension data; cloning is cheap (`Arc` maps).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExtSnapshot {
-    /// Bumped by every write that changed something.
     pub epoch: u64,
-    /// The `epoch` of the last change to global values and colours (or to the installed extensions).
     pub global_epoch: u64,
-    /// The `epoch` of the last change to game values, game colours and card badges (or to the installed extensions).
     pub game_epoch: u64,
-    /// The `epoch` of the last change to the published lists (or to the installed extensions).
     pub lists_epoch: u64,
     pub installed_ids: BTreeSet<String>,
     pub global: Arc<BTreeMap<String, Value>>,
@@ -71,19 +49,16 @@ pub struct ExtSnapshot {
 }
 
 impl ExtSnapshot {
-    /// Returns the card badges for `game_key` (derived from game-scoped keys and manifest `contributes.card_badges`, capped at 3).
     pub fn card_badges(&self, game_key: &str) -> Vec<ExtCardBadge> {
         self.badges_by_game.get(game_key).cloned().unwrap_or_default()
     }
 
-    /// Returns all `"<ext>.<key>" -> Value` entries for `game_key` (for cheap
-    /// conversion into theme `ExtThemeData` in `app`).
     pub fn game_values_for(&self, game_key: &str) -> BTreeMap<String, Value> {
         of_game(&self.game, game_key).map(|(k, v)| (k.to_owned(), v.clone())).collect()
     }
 
-    /// Returns merged global + optional per-game hex colours keyed by `"<ext>.<key>"`.
-    pub fn colors_for(&self, game_key: Option<&str>) -> BTreeMap<String, String> {
+    #[cfg(test)]
+    pub(crate) fn colors_for(&self, game_key: Option<&str>) -> BTreeMap<String, String> {
         let mut out = (*self.colors).clone();
         if let Some(gk) = game_key {
             out.extend(of_game(&self.game_colors, gk).map(|(k, hex)| (k.to_owned(), hex.clone())));
@@ -91,49 +66,37 @@ impl ExtSnapshot {
         out
     }
 
-    /// Returns only `game_key`'s own hex colours keyed by `"<ext>.<key>"` (a range lookup; the global ones are [`Self::colors`]).
     pub fn game_colors_for(&self, game_key: &str) -> BTreeMap<String, String> {
         of_game(&self.game_colors, game_key).map(|(k, hex)| (k.to_owned(), hex.clone())).collect()
     }
 
-    /// Looks up a global value `"<ext>.<key>"`.
     pub fn get_global(&self, ext_id: &str, key: &str) -> Option<&Value> {
         self.global.get(&format!("{ext_id}.{key}"))
     }
 
-    /// Looks up a per-game value `(game_key, "<ext>.<key>")`.
     pub fn get_game(&self, game_key: &str, ext_id: &str, key: &str) -> Option<&Value> {
         self.game.get(&(game_key.to_owned(), format!("{ext_id}.{key}")))
     }
 
-    /// Looks up a published game list `"<ext>.<list>"`.
     pub fn get_list(&self, ext_id: &str, list: &str) -> Option<&[String]> {
         self.game_lists.get(&format!("{ext_id}.{list}")).map(Vec::as_slice)
     }
 }
 
-/// The entries of `game_key` in a map keyed `(game_key, "<ext>.<key>")`, as
-/// `("<ext>.<key>", value)`: a range over that game only.
 fn of_game<'a, V>(map: &'a BTreeMap<(String, String), V>, game_key: &'a str) -> impl Iterator<Item = (&'a str, &'a V)> + 'a {
     map.range((game_key.to_owned(), String::new())..).take_while(move |((gk, _), _)| gk == game_key).map(|((_, k), v)| (k.as_str(), v))
 }
 
-/// Many values of one extension published at once ([`ExtDataStore::set_many`]).
 #[derive(Debug, Clone, Default)]
 pub struct DataBatch {
-    /// Global keys: `null` clears one.
     pub global: BTreeMap<String, Value>,
-    /// Game-scoped keys per game key: `null` clears one.
     pub games: BTreeMap<String, BTreeMap<String, Value>>,
-    /// Lists by id, as `publish_list` takes them: an empty one removes the list.
     pub lists: BTreeMap<String, Vec<String>>,
-    /// Game-scoped keys cleared for every game `games` does not give that key.
+    /// Game-scoped keys cleared for games omitted from `games`.
     pub replace: BTreeSet<String>,
 }
 
 impl DataBatch {
-    /// How many values the batch carries: each global value, game value and
-    /// list entry (an empty list counts as one).
     pub fn value_count(&self) -> usize {
         self.global.len()
             + self.games.values().map(BTreeMap::len).sum::<usize>()
@@ -144,11 +107,9 @@ impl DataBatch {
 struct Inner {
     schemas: BTreeMap<String, RegisteredExt>,
     current: Arc<ExtSnapshot>,
-    /// Game-scoped values published per extension (for [`MAX_GAME_VALUES_PER_EXT`]).
     game_counts: BTreeMap<String, usize>,
 }
 
-/// The scopes a write changed, and how many values and lists.
 #[derive(Default)]
 struct Changes {
     global: bool,
@@ -164,8 +125,6 @@ impl Changes {
 }
 
 impl Inner {
-    /// Bumps the epoch, and the epoch of each scope `changes` touched, once
-    /// for the whole write; answers the current epoch when nothing changed.
     fn finish(&mut self, changes: &Changes) -> u64 {
         if !changes.any() {
             return self.current.epoch;
@@ -188,7 +147,6 @@ impl Inner {
         self.game_counts.get(ext_id).copied().unwrap_or(0)
     }
 
-    /// Sets (or with `null` clears) global `full_key`; whether it changed.
     fn put_global(&mut self, full_key: &str, value: Value, color: bool) -> bool {
         if value.is_null() {
             if !self.current.global.contains_key(full_key) {
@@ -212,9 +170,6 @@ impl Inner {
         true
     }
 
-    /// Sets (or with `null` clears) `(game_key, "<ext_id>.<key>")`, keeping
-    /// the extension's count; whether it changed. Badges are left to
-    /// [`Inner::refresh_badges`].
     fn put_game(&mut self, ext_id: &str, map_key: (String, String), value: Value, color: bool) -> bool {
         let present = self.current.game.get(&map_key);
         if value.is_null() {
@@ -246,7 +201,6 @@ impl Inner {
         true
     }
 
-    /// Sets (or when empty removes) list `full_key`; whether it changed.
     fn put_list(&mut self, full_key: &str, game_keys: Vec<String>) -> bool {
         if game_keys.is_empty() {
             if !self.current.game_lists.contains_key(full_key) {
@@ -262,7 +216,6 @@ impl Inner {
         true
     }
 
-    /// Derives the card badges of `game_key` again (after its values changed).
     fn refresh_badges(&mut self, game_key: &str) {
         let badges = badges_for(&self.schemas, &self.current.game, game_key);
         let same = match self.current.badges_by_game.get(game_key) {
@@ -281,7 +234,6 @@ impl Inner {
     }
 }
 
-/// Thread-safe published data store with immutable snapshot publishing.
 pub struct ExtDataStore {
     inner: RwLock<Inner>,
 }
@@ -299,28 +251,23 @@ impl ExtDataStore {
         }
     }
 
-    /// Returns a cheap `Arc` clone of the latest immutable snapshot (0 ms on UI thread).
     pub fn snapshot(&self) -> Arc<ExtSnapshot> {
         self.inner.read().current.clone()
     }
 
-    /// Current monotonic snapshot epoch.
     pub fn epoch(&self) -> u64 {
         self.inner.read().current.epoch
     }
 
-    /// The epoch of the last change to global values and colours ([`ExtSnapshot::global_epoch`]).
     pub fn global_epoch(&self) -> u64 {
         self.inner.read().current.global_epoch
     }
 
-    /// The epochs of the last change to global values and to game values ([`ExtSnapshot::global_epoch`], [`ExtSnapshot::game_epoch`]), read at once.
     pub fn scope_epochs(&self) -> (u64, u64) {
         let guard = self.inner.read();
         (guard.current.global_epoch, guard.current.game_epoch)
     }
 
-    /// Registers an extension's manifest schema and marks it installed in the snapshot.
     pub fn register_manifest(&self, manifest: &Manifest) {
         let mut guard = self.inner.write();
         let data_keys = manifest.data.iter().map(|d| (d.key.clone(), d.clone())).collect();
@@ -332,7 +279,6 @@ impl ExtDataStore {
         bump_all(next);
     }
 
-    /// Unregisters an extension and removes all of its published values from the snapshot.
     pub fn unregister(&self, ext_id: &str) {
         let mut guard = self.inner.write();
         guard.schemas.remove(ext_id);
@@ -350,7 +296,6 @@ impl ExtDataStore {
         bump_all(next);
     }
 
-    /// Publishes or clears (`Value::Null`) a global `[[data]]` key for `ext_id`.
     pub fn set_global(&self, ext_id: &str, key: &str, value: Value) -> Result<u64, ExtError> {
         let mut guard = self.inner.write();
         let spec = lookup_key(&guard.schemas, ext_id, key, DataScope::Global)?;
@@ -362,7 +307,6 @@ impl ExtDataStore {
         Ok(guard.finish(&Changes { global: changed, ..Changes::default() }))
     }
 
-    /// Publishes or clears (`Value::Null`) a game-scoped `[[data]]` key for `(ext_id, game_key)`.
     pub fn set_game(&self, ext_id: &str, game_key: &str, key: &str, value: Value) -> Result<u64, ExtError> {
         check_game_key(game_key)?;
         let mut guard = self.inner.write();
@@ -382,7 +326,6 @@ impl ExtDataStore {
         Ok(guard.finish(&Changes { game: changed, ..Changes::default() }))
     }
 
-    /// Publishes an ordered list of game keys under `"<ext>.<list>"` (e.g. for Console shelves).
     pub fn publish_list(&self, ext_id: &str, list_id: &str, game_keys: Vec<String>) -> Result<u64, ExtError> {
         validate_list(list_id, &game_keys)?;
         let mut guard = self.inner.write();
@@ -393,10 +336,7 @@ impl ExtDataStore {
         Ok(guard.finish(&Changes { lists: changed, ..Changes::default() }))
     }
 
-    /// Publishes many values and lists of `ext_id` at once: all of `batch` is
-    /// checked first as the single calls check it, and nothing is published
-    /// when any of it is refused. One epoch for the whole batch (none when it
-    /// changed nothing). Answers the epoch and how many values and lists changed.
+    /// Validates and applies `batch` atomically, returning `(epoch, changed_count)`.
     pub fn set_many(&self, ext_id: &str, batch: DataBatch) -> Result<(u64, usize), ExtError> {
         let total = batch.value_count();
         if total > MAX_SET_MANY_VALUES {
@@ -513,7 +453,6 @@ impl ExtDataStore {
     }
 }
 
-/// Marks every scope changed (an extension came or went).
 fn bump_all(next: &mut ExtSnapshot) {
     next.epoch = next.epoch.saturating_add(1);
     next.global_epoch = next.epoch;
@@ -521,7 +460,6 @@ fn bump_all(next: &mut ExtSnapshot) {
     next.lists_epoch = next.epoch;
 }
 
-/// `map.retain(keep)`, copying a shared map only when something goes.
 fn retain_shared<K: Clone + Ord, V: Clone>(map: &mut Arc<BTreeMap<K, V>>, keep: impl Fn(&K) -> bool) {
     if map.keys().all(&keep) {
         return;
@@ -529,7 +467,6 @@ fn retain_shared<K: Clone + Ord, V: Clone>(map: &mut Arc<BTreeMap<K, V>>, keep: 
     Arc::make_mut(map).retain(|k, _| keep(k));
 }
 
-/// `err` with `at` (where in a batch) in front of its message.
 fn within(at: &str, err: ExtError) -> ExtError {
     match err {
         ExtError::Permission(m) => ExtError::Permission(format!("{at}: {m}")),
@@ -676,7 +613,6 @@ fn badge_matches(value: &Value, when: Option<&str>) -> bool {
     }
 }
 
-/// The card badges of `game_key`, as its values in `game` and the manifests' `contributes.card_badges` make them.
 fn badges_for(schemas: &BTreeMap<String, RegisteredExt>, game: &BTreeMap<(String, String), Value>, game_key: &str) -> Vec<ExtCardBadge> {
     let mut badges = Vec::new();
     for (ext_id, reg) in schemas {
@@ -706,7 +642,6 @@ fn badges_for(schemas: &BTreeMap<String, RegisteredExt>, game: &BTreeMap<(String
     badges
 }
 
-/// Derives every game's card badges again (an extension came or went).
 fn recompute_badges(schemas: &BTreeMap<String, RegisteredExt>, snapshot: &mut ExtSnapshot) {
     let mut by_game: BTreeMap<String, Vec<ExtCardBadge>> = BTreeMap::new();
     if schemas.values().any(|r| !r.card_badges.is_empty()) {

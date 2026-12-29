@@ -17,7 +17,6 @@ use std::time::{Duration, SystemTime};
 /// program (Steam, Game Bar, a screenshot tool) may still be writing them.
 pub const SETTLE: Duration = Duration::from_secs(30);
 
-/// Result of [`compress_file`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Converted { from: PathBuf, to: PathBuf, saved: i64 },

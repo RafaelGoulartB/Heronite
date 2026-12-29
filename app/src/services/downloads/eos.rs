@@ -174,7 +174,6 @@ impl Downloads {
         self.eos_games.get(app_name).map(|e| e.state)
     }
 
-    /// Looks the state of a game up in the background.
     pub fn eos_load_game(&mut self, app_name: &str, cx: &mut Context<Self>) {
         if let Some(e) = self.eos_games.get_mut(app_name) {
             if e.loading || e.stamp.as_ref() == Some(&EosStamp::read(&self.data_paths, app_name, e.registry.as_deref())) {
@@ -226,7 +225,6 @@ impl Downloads {
         .detach();
     }
 
-    /// The "Enable / Disable EOS Overlay" item of a game.
     pub fn eos_toggle_game(&mut self, app_name: &str, cx: &mut Context<Self>) {
         match self.eos_game(app_name) {
             Some(EosGame::Enabled) => self.eos_set_game(app_name, false, cx),

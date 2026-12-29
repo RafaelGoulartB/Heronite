@@ -7,7 +7,6 @@ use crate::icons::Icon;
 use crate::pages::commands::{CommandCtx, PageCommand, PaletteCommands};
 
 impl WineManagerPage {
-    /// The newest installable build of `source`.
     fn latest(&self, source: &Source) -> Option<&WineVersionInfo> {
         self.releases.iter().filter(|r| r.kind == source.kind() && r.downloadable()).max_by(|a, b| a.date.cmp(&b.date))
     }

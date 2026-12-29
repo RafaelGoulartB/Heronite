@@ -7,7 +7,6 @@ use heronite_i18n::tr;
 
 use crate::games::{Kind, KnownGame};
 
-/// What stands between a known game and its mods ([`KnownGame::fit`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fit {
     /// Mods are files in the game's folder: what the overlay does.
@@ -44,7 +43,6 @@ pub enum Block {
     OwnTool,
 }
 
-/// How much of a game's mods the manager is expected to handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Expected,
@@ -91,7 +89,6 @@ impl Support {
         Support { level, reason }
     }
 
-    /// A few words for a label.
     pub fn label(&self) -> &'static str {
         match self.level {
             Level::Expected => tr!("Should work"),
@@ -101,7 +98,6 @@ impl Support {
         }
     }
 
-    /// One or two sentences on why, and what to do about it.
     pub fn explain(&self) -> &'static str {
         match self.reason {
             Reason::Folder => {

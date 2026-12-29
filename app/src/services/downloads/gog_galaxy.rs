@@ -4,7 +4,6 @@ use heronite_i18n::{tr, trn};
 use super::{Downloads, DownloadsEvent, Store};
 
 impl Downloads {
-    /// Whether GOG Galaxy's games are being looked for.
     pub fn gog_galaxy_importing(&self) -> bool {
         self.gog_galaxy_importing
     }

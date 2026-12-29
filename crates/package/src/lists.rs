@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::sha256_hex;
 
-/// Where a list is read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListLocation {
     Address(String),
@@ -40,7 +39,6 @@ impl ListLocation {
     }
 }
 
-/// Whether the list known by `url` is a file on this computer.
 pub fn is_local(url: &str) -> bool {
     matches!(ListLocation::of(url), ListLocation::File(_))
 }
@@ -94,7 +92,6 @@ pub struct CachedList {
 }
 
 impl CachedList {
-    /// When it was read.
     pub fn read_time(&self) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(self.read_at)
     }

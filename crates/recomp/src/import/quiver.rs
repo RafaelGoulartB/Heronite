@@ -26,7 +26,6 @@ struct Install {
     dir: Option<String>,
     /// The programs the catalogue names, by name or pattern.
     executables: Vec<String>,
-    /// A program the player picked.
     program: Option<String>,
     launch: Launch,
     /// A Windows build on Linux.

@@ -15,10 +15,8 @@ use crate::ui::icon;
 
 pub const WIDTH: f32 = 290.;
 
-/// Where the focus of the screen is, for its stops.
 #[derive(Clone, Copy)]
 pub struct Focus {
-    /// The stop shown.
     pub at: usize,
     /// The content has the focus, not the column.
     pub content: bool,

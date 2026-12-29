@@ -1,5 +1,3 @@
-//! GOG games.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::install_origins::{self, Origin};
@@ -27,7 +25,6 @@ const GALAXY_NAME: &str = "GOG Galaxy";
 /// client: a Galaxy closed before it started the game would look open.
 const GALAXY_PROGRAMS: [&str; 3] = ["galaxyclient.exe", "galaxyclient helper.exe", "gog galaxy notifications renderer.exe"];
 
-/// The task a GOG game starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayTask {
     /// Relative to the install folder, `/`-separated.

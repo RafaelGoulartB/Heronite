@@ -1,5 +1,3 @@
-//! Putting files into the mod folder being built.
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

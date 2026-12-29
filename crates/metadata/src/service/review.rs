@@ -16,7 +16,6 @@ use crate::sources::{is_on, SourceContext};
 use crate::store::{as_runner, current_or_blank, get_game_metadata, upsert_game_metadata};
 use crate::types::{BulkItem, Lookup, MetadataApplyArgs, SourceAnswer, SourceHit};
 
-/// The user's answer for a game of the review.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolution {
     UseMatch(Vec<MatchPick>),
@@ -24,7 +23,6 @@ pub enum Resolution {
     Skip,
 }
 
-/// What [`MetadataService::resolve_review`] did.
 #[derive(Debug, Clone)]
 pub enum Resolved {
     Saved(Box<CollectionGameMetadata>),
@@ -45,11 +43,9 @@ impl std::fmt::Display for MatchUnavailable {
 
 impl std::error::Error for MatchUnavailable {}
 
-/// A search of the sources by name, grouped by game.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceSearch {
     pub choices: Vec<MatchChoice>,
-    /// The sources asked, in order.
     pub asked: Vec<String>,
     /// Those that did not answer.
     pub unreachable: Vec<String>,

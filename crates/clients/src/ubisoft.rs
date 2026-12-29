@@ -23,7 +23,6 @@ const REMEMBER_ME: &[u8] = b"RememberMeTicket";
 /// The first byte of `uplay_install.state` once the game is installed.
 const INSTALLED_STATE: u8 = 0x0A;
 
-/// The games Ubisoft Connect has installed in `place`.
 pub fn games(place: &Place) -> Vec<ClientGame> {
     let under: Vec<&str> = INSTALLS.iter().chain(&UNINSTALL).copied().collect();
     let keys = place.machine_keys(&under);
@@ -63,7 +62,6 @@ fn still_downloading(folder: &Path) -> bool {
     matches!(file.read(&mut first), Ok(1)) && first[0] != INSTALLED_STATE
 }
 
-/// Whether Ubisoft Connect is signed in.
 pub fn account(place: &Place) -> Account {
     let mut out = Account::Unknown;
     for user in place.users() {

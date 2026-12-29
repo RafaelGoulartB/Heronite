@@ -31,9 +31,7 @@ struct Entry {
     dir: bool,
 }
 
-/// What the picker lists.
 enum Shown {
-    /// The entries of [`Browser::dir`].
     Folder,
     /// The home folder and the drives (`None` while they are read): above every drive's root, as This PC is in File Explorer.
     Drives(Option<Vec<Drive>>),
@@ -292,19 +290,9 @@ impl Render for Browser {
         div().absolute().inset_0().child(kit::scrim()).child(
             div().absolute().inset_0().flex().justify_center().py(u(40.)).child(kit::panel_in(
                 "browser-panel",
-                div()
-                    .w(u(860.))
-                    .flex()
-                    .flex_col()
-                    .gap(u(12.))
-                    .p(u(24.))
-                    .rounded(u(24.))
-                    .bg(theme::console_sidebar())
-                    .border_1()
-                    .border_color(kit::ink(0.1))
+                kit::panel_box(860., 12., 24.)
                     .child(kit::title(self.title.clone(), 24.))
                     .child(div().text_size(u(14.)).text_color(theme::text_muted()).truncate().child(place))
-                    .shadow(kit::shadow(0.5, 18., 48.))
                     .child(div().flex().flex_col().flex_1().min_h_0().child(body)),
             )),
         )

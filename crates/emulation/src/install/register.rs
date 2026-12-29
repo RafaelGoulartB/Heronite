@@ -15,15 +15,14 @@ use crate::detect::{self, DetectEnv};
 use crate::discover::is_configured;
 use crate::store;
 
-/// What the install left on this computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Found {
-    /// A program at this path.
     Executable(String),
-    /// A Flatpak with this id.
     Flatpak(String),
     /// A package manager put it somewhere: look for it (`winget`: the package's id).
-    Search { winget: Option<String> },
+    Search {
+        winget: Option<String>,
+    },
 }
 
 /// Where a package manager put the emulator `definition_id`: `PATH`, then on Windows winget's and
@@ -40,7 +39,6 @@ pub(crate) fn find_installed(env: &dyn DetectEnv, definition_id: &str, os: Os, w
     detect::winget_install(env, &def.binaries, winget).or_else(|| detect::windows_install(env, def).map(|(path, _)| path))
 }
 
-/// Registers what `found` names as an emulator of `definition_id`.
 pub(crate) fn register(paths: &DataPaths, env: &dyn DetectEnv, definition_id: &str, found: Found, os: Os) -> Result<Installed> {
     let (executable, flatpak_id) = match found {
         Found::Executable(path) => (path, None),

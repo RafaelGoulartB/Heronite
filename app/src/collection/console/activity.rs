@@ -12,7 +12,6 @@
 //! `HERONITE_DEBUG_CONSOLE_ACTIVITY=metadata|download|many|done|error|nothing` shows
 //! made-up tasks or toasts (nothing runs); `=start:square|wide` starts the
 //! real cover download Settings → Metadata starts.
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -35,51 +34,29 @@ use crate::services::update::{self, Phase};
 use crate::theme;
 
 const TICK: Duration = Duration::from_millis(400);
-/// How long a toast stays: a start, an end, a failure.
 const START_FOR: Duration = Duration::from_millis(3500);
 const DONE_FOR: Duration = Duration::from_secs(5);
 const ERROR_FOR: Duration = Duration::from_secs(8);
-/// Toasts on screen at most (the oldest goes).
 const TOASTS: usize = 3;
 const TOAST_W: f32 = 440.;
-/// How many times the pill's icon pulses when a task comes first, and how long each pulse takes.
 const PULSES: u32 = 3;
 const PULSE: Duration = Duration::from_millis(1600);
 
-/// What a task is.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Kind {
-    /// A metadata job (`job` id); covers of a family, or fields.
-    Metadata {
-        job: u64,
-        covers: Option<CoverFamily>,
-    },
-    /// A game downloads, as an install or an update.
-    Game {
-        app_name: String,
-        title: String,
-        install: bool,
-    },
-    AppUpdate {
-        installing: bool,
-    },
+    Metadata { job: u64, covers: Option<CoverFamily> },
+    Game { app_name: String, title: String, install: bool },
+    AppUpdate { installing: bool },
     Ffmpeg,
-    /// A metadata source's database.
-    Database {
-        source: String,
-        preparing: bool,
-    },
+    Database { source: String, preparing: bool },
 }
 
-/// One thing running.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Task {
     pub kind: Kind,
-    /// Done of total (games), when counted.
     pub count: Option<(usize, usize)>,
-    /// 0..=1, when known.
+    /// `0.0..=1.0`, when known.
     pub progress: Option<f32>,
-    /// Waiting (paused, offline).
     pub waiting: Option<String>,
 }
 
@@ -104,7 +81,6 @@ impl Task {
         self.progress.filter(|p| *p < 1.)
     }
 
-    /// Stays the same while the task runs.
     fn id(&self) -> String {
         match &self.kind {
             Kind::Metadata { job, .. } => format!("md:{job}"),
@@ -126,7 +102,6 @@ impl Task {
         }
     }
 
-    /// "Downloading square covers", "Installing Elden Ring".
     fn label(&self) -> String {
         match &self.kind {
             Kind::Metadata { covers: Some(CoverFamily::Square), .. } => tr!("Downloading square covers").into(),
@@ -143,7 +118,6 @@ impl Task {
         }
     }
 
-    /// "12 / 195", "43%", "Paused".
     fn detail(&self) -> Option<String> {
         if let Some(w) = &self.waiting {
             return Some(w.clone());
@@ -156,14 +130,12 @@ impl Task {
     }
 }
 
-/// The tasks that started and the ones that ended between two reads.
 fn changes<'a>(before: &'a [Task], now: &'a [Task]) -> (Vec<&'a Task>, Vec<&'a Task>) {
     let started = now.iter().filter(|t| !before.iter().any(|b| b.id() == t.id())).collect();
     let ended = before.iter().filter(|b| !now.iter().any(|t| t.id() == b.id())).collect();
     (started, ended)
 }
 
-/// The pill's text for `tasks`: the one task, or how many.
 fn pill_text(tasks: &[Task]) -> (String, Option<String>) {
     match tasks {
         [] => (String::new(), None),
@@ -172,7 +144,6 @@ fn pill_text(tasks: &[Task]) -> (String, Option<String>) {
     }
 }
 
-/// How a toast reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tone {
     Started,
@@ -201,7 +172,6 @@ impl Toast {
     }
 }
 
-/// A cover download that found every game with a cover of the family.
 fn nothing_to_download(f: CoverFamily) -> (String, String) {
     let detail = match f {
         CoverFamily::Square => tr!("Every game already has a square cover"),
@@ -211,7 +181,6 @@ fn nothing_to_download(f: CoverFamily) -> (String, String) {
     (tr!("Nothing to download").into(), detail.into())
 }
 
-/// How a metadata job ended, from its tally.
 fn metadata_end(covers: Option<CoverFamily>, t: &JobTally) -> (Tone, String, Option<String>) {
     let failed = t.failed + t.offline;
     if t.updated == 0 && t.stopped > 0 {
@@ -252,24 +221,19 @@ fn metadata_end(covers: Option<CoverFamily>, t: &JobTally) -> (Tone, String, Opt
     (Tone::Done, title.into(), detail)
 }
 
-/// Console mode's activity.
 #[derive(Default)]
 pub(super) struct ActivityUi {
     tasks: Vec<Task>,
     toasts: Vec<Toast>,
     seq: u64,
     ticker: Option<gpui_kit::Task<()>>,
-    /// The hub's finished jobs, for their toast.
     ended_jobs: HashMap<u64, JobTally>,
     hub_sub: Option<Subscription>,
-    /// The hub's "nothing to download" count already told.
     nothing_seen: Option<u64>,
-    /// `HERONITE_DEBUG_CONSOLE_ACTIVITY`: read once; made-up tasks stay.
     debug: Option<Option<Vec<Task>>>,
 }
 
 impl CollectionView {
-    /// What runs now, from the same places as the desktop's pills.
     fn read_activity(&mut self, cx: &mut Context<Self>) -> Vec<Task> {
         let mut tasks = Vec::new();
         if cx.has_global::<HubGlobal>() {
@@ -410,7 +374,6 @@ impl CollectionView {
         }
     }
 
-    /// Starts reading the tasks (from render, once console mode draws).
     fn ensure_activity_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.debug_activity(cx);
         if self.console.activity.hub_sub.is_none() && cx.has_global::<HubGlobal>() {
@@ -432,7 +395,7 @@ impl CollectionView {
         }));
     }
 
-    /// `HERONITE_DEBUG_CONSOLE_ACTIVITY`: made-up tasks and toasts.
+    /// `HERONITE_DEBUG_CONSOLE_ACTIVITY=metadata|download|many|done|error|nothing|start:square|wide`.
     fn debug_activity(&mut self, cx: &mut Context<Self>) {
         if self.console.activity.debug.is_some() {
             return;
@@ -510,7 +473,6 @@ impl CollectionView {
         self.console.activity.debug = Some(Some(tasks));
     }
 
-    /// The pill (`None` while nothing runs).
     fn activity_pill(&self, floating: bool) -> Option<AnyElement> {
         // Downloads says how its games go itself.
         let there = self.page == Page::Downloads;
@@ -605,7 +567,6 @@ impl CollectionView {
         Some(motion::fade_in("console-activity-in", pill, 260))
     }
 
-    /// The pill beside the clock (`console_top_bar`).
     pub(super) fn activity_in_bar(&self) -> Option<AnyElement> {
         // A fifth of the bar at most, clear of tabs centred in it: on a narrow
         // window the label truncates.
@@ -613,7 +574,6 @@ impl CollectionView {
         Some(div().flex().min_w_0().max_w(relative(0.2)).child(pill).into_any_element())
     }
 
-    /// The toasts, newest last, for the column in the top right corner.
     fn activity_toasts(&self) -> Vec<AnyElement> {
         self.console.activity.toasts.iter().map(toast).collect()
     }

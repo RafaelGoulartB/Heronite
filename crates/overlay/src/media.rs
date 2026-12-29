@@ -21,8 +21,6 @@ pub enum Playback {
     Stopped,
 }
 
-/// A player's picture of what it plays (the album's cover, a video's
-/// thumbnail).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Art {
     File(PathBuf),
@@ -47,7 +45,6 @@ pub struct Player {
 }
 
 impl Player {
-    /// A browser plays it (a video, a web player).
     pub fn is_browser(&self) -> bool {
         const BROWSERS: [&str; 12] =
             ["chrome", "chromium", "firefox", "zen", "brave", "vivaldi", "edge", "librewolf", "opera", "floorp", "waterfox", "msedge"];

@@ -20,9 +20,7 @@ impl QuickLaunchPrefs {
 
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         json_store::update_value(&paths.quick_launch_prefs(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
+            json_store::object_mut(doc);
             doc["keyboardShortcut"] = json!(self.keyboard_accelerator);
             doc["pauseWhilePlaying"] = json!(self.pause_while_playing);
             Ok(())

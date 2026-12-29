@@ -24,7 +24,6 @@ pub(super) struct Lightbox {
 }
 
 impl StatsPage {
-    /// Opens the viewer on `photos[index]`.
     pub(super) fn open_photo(&mut self, photos: Arc<Vec<Photo>>, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if photos.is_empty() {
             return;
@@ -43,7 +42,6 @@ impl StatsPage {
         }
     }
 
-    /// Opens the viewer on every capture of `game`, at the one at `path`.
     pub(super) fn open_game_photo(&mut self, game: usize, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let photos = self.game_photos(game);
         let at = photos.iter().position(|p| p.path == path).unwrap_or(0);

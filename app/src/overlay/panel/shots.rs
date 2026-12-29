@@ -66,7 +66,6 @@ impl OverlayPanel {
         let n = self.data.shots.len().min(RECENT);
         div().flex().flex_col().gap(u(8.)).pt(u(6.)).child(kit::caption(tr!("Recent screenshots"))).child(
             div().flex().gap(u(8.)).px(u(12.)).children((0..n).map(|i| {
-                // A click shows it full size.
                 let open = self.click(move |p, _, _| p.viewer = Some(i));
                 div().flex_1().min_w_0().on_mouse_down(MouseButton::Left, open).child(self.tile(i, false).h(u(70.)))
             })),
@@ -114,7 +113,6 @@ impl OverlayPanel {
             Pad::Left if i % COLS > 0 => Some(i - 1),
             Pad::Right if i % COLS + 1 < COLS && i + 1 < n => Some(i + 1),
             Pad::Down if i + COLS < n => Some(i + COLS),
-            // Back to "Take screenshot".
             Pad::Up if i < COLS => None,
             Pad::Up => Some(i - COLS),
             Pad::A => {

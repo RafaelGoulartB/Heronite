@@ -8,7 +8,6 @@ use super::{grouped, item, Act, Item, SettingsPanel};
 use crate::console::list::Row;
 
 impl SettingsPanel {
-    /// The rows of a setting about the graphics card.
     pub(super) fn c_gpu(&self, setting: Setting, disabled: bool) -> Vec<Item> {
         let rows = self
             .gpu_rows(setting, disabled)

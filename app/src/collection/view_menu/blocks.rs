@@ -21,7 +21,6 @@ use crate::ui::icon;
 
 /// Kinds with a pill of their own in "Filter by"; the others are in its "More" list.
 const FILTER_BY: [Kind; 3] = [Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
-/// The same in a library with emulated games.
 const FILTER_BY_EMULATED: [Kind; 4] = [Kind::System, Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
 
 pub(super) const CATEGORY_ROWS: usize = 5;
@@ -174,7 +173,6 @@ impl CollectionView {
         menu_line(d, Icon::Label, tr!("Categories"), None, control)
     }
 
-    /// "Include hidden", at the end of the Show line.
     pub(super) fn vm_include_hidden(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = self.ui.show_hidden;
         let tip = if on { tr!("Leave hidden games out") } else { tr!("Include hidden") };
@@ -183,7 +181,6 @@ impl CollectionView {
             .on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::Hidden, cx)))
     }
 
-    /// The "Only" switches, one pill each (accent while on).
     pub(super) fn vm_only(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let kinds = [(Only::Favourites, Icon::Star), (Only::Updates, Icon::Update), (Only::Offline, Icon::WifiOff)];
@@ -400,11 +397,9 @@ impl CollectionView {
     }
 }
 
-/// Where a list hangs (`CollectionView::hung_list`).
 pub(super) struct HungList {
     pub(super) id: &'static str,
     pub(super) w: f32,
-    /// Height of the element it opens from.
     pub(super) below: f32,
     /// Lined up with the element's right edge, not the left one.
     pub(super) right: bool,
@@ -412,18 +407,15 @@ pub(super) struct HungList {
     pub(super) foot: Option<(Div, f32)>,
 }
 
-/// Width of a "More" list.
 pub(super) const MORE_W: f32 = 240.;
 /// Height of a "More" list's panel around its rows: its padding and border.
 const MORE_PANEL_EDGES: f32 = 14.;
-/// Space between a "More" list and the element it opens from.
 const MORE_GAP: f32 = 4.;
 /// Space a "More" list keeps from the window's edge.
 const MORE_MARGIN: f32 = 8.;
 /// A "More" list is never cut shorter than this, however small the window.
 const MORE_MIN_H: f32 = 120.;
 
-/// A list floating over the menu.
 fn popover(id: &'static str, list: Div, place: impl FnOnce(Stateful<Div>) -> Stateful<Div>) -> Deferred {
     deferred(place(div().id(id).absolute().occlude()).child(list)).with_priority(40)
 }

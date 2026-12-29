@@ -7,7 +7,6 @@ use super::queue::{guide_change, key_report};
 use super::Pad;
 
 impl Pad {
-    /// Reads what the node has queued.
     pub(super) fn fill(&mut self) -> io::Result<()> {
         loop {
             let read = self.queue.unread.len();
@@ -39,7 +38,6 @@ impl Pad {
         res
     }
 
-    /// The next event to handle.
     pub(super) fn next(&mut self) -> Option<evdev::InputEvent> {
         let ev = self.queue.next()?;
         if self.owed.is_some_and(|code| guide_change(&ev) == Some((code, false))) {

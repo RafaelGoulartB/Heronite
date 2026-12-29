@@ -148,7 +148,6 @@ impl CollectionView {
             && self.runtime.running_apps().is_empty()
     }
 
-    /// The selected game's actions in the palette (X).
     fn open_game_actions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.page != Page::Collection || self.palette_open() {
             return;
@@ -224,7 +223,6 @@ fn spawn_pump(mut rx: UnboundedReceiver<PadMsg>, shared: Rc<Shared>, window: &mu
                 Some(rx.next().await)
             };
             let ok = match msg {
-                // The reader ended.
                 Some(None) => break,
                 Some(Some(msg)) => on_msg(&this, &shared, msg, cx),
                 None => true,
@@ -247,7 +245,6 @@ fn spawn_pump(mut rx: UnboundedReceiver<PadMsg>, shared: Rc<Shared>, window: &mu
     })
 }
 
-/// One message.
 fn on_msg(this: &WeakEntity<CollectionView>, shared: &Rc<Shared>, msg: PadMsg, cx: &mut AsyncWindowContext) -> bool {
     match msg {
         PadMsg::Stick { right, x, y } => {

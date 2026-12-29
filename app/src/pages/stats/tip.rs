@@ -22,7 +22,6 @@ fn row(dot: Option<Hsla>, label: impl Into<String>, value: impl Into<String>) ->
     Row { dot, label: label.into(), value: value.into() }
 }
 
-/// Listener for `on_hover`: sets `h` while the cursor is over the element.
 pub(super) fn hover(h: Hover, cx: &mut Context<StatsPage>) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
     let page = cx.entity().downgrade();
     move |on: &bool, _: &mut Window, cx: &mut App| {
@@ -129,7 +128,6 @@ impl StatsPage {
         })
     }
 
-    /// The tooltip of the hovered element, at the mouse.
     pub(super) fn render_tip(&self, st: &Stats, window: &Window) -> Option<AnyElement> {
         let body = self.tip_body(st, self.hover?)?;
         let mouse = window.mouse_position();

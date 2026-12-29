@@ -21,7 +21,6 @@ impl SettingsPanel {
         FpsLimit::from_map(&self.settings)
     }
 
-    /// What can limit this game on this computer.
     pub(super) fn fps_tools(&self) -> Tools {
         let gamescope = self.gamescope_installed;
         let wine = self.wine_version();

@@ -93,7 +93,6 @@ pub(super) fn reset_button(d: &SettingsPage, id: &str, cx: &mut Context<Settings
     )
 }
 
-/// The shown name of the theme the one in use started from.
 fn theme_rows_name(p: &heronite_data::console_theme::ConsolePrefs, data: &theme_rows::Data) -> String {
     theme_rows::base_theme(p, data).map(|b| super::home::shown_name(&b)).unwrap_or_default()
 }
@@ -217,8 +216,6 @@ pub(super) fn control_in(
     })
 }
 
-/// The theme's own picture: a thumbnail, a file or web address to type,
-/// Browse and Remove.
 fn picture_control(d: &mut SettingsPage, current: &str, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let input = text_input(d, "background.image", "background.image", current, tr!("A file, or https://…"), window, cx).w(px(220.));
     let browse = button_sm("cm-bg-browse", ButtonKind::Glass, tr!("Browse")).on_click(cx.listener(|_, _, window, cx| {

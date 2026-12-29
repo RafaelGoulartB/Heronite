@@ -15,7 +15,6 @@ use crate::{lang, library};
 /// Galaxy's key of installed games (the 32-bit view: Galaxy is a 32-bit program).
 pub const GAMES_KEY: &str = r"SOFTWARE\WOW6432Node\GOG.com\Games";
 
-/// The values of one game's key that matter here.
 #[cfg(windows)]
 const VALUES: [&str; 7] = ["path", "gameName", "buildId", "ver", "langCode", "language", "dependsOn"];
 
@@ -70,10 +69,8 @@ pub fn has_games() -> bool {
     }
 }
 
-/// What [`import`] changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
-    /// Games newly shown as installed.
     pub added: Vec<String>,
     /// Games Galaxy no longer has, taken off the list.
     pub removed: Vec<String>,

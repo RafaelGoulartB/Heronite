@@ -48,7 +48,6 @@ impl SyncError {
         }
     }
 
-    /// In the interface language.
     pub fn localized(&self) -> String {
         match self {
             SyncError::Off => tr!("Choose where to sync first.").into(),
@@ -75,11 +74,9 @@ impl SyncError {
     }
 }
 
-/// What a sync did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     pub summary: Summary,
-    /// The other PCs whose files were read.
     pub devices: Vec<SeenDevice>,
 }
 

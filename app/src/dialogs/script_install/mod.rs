@@ -60,7 +60,6 @@ pub struct ScriptInstallDialog {
     _subs: Vec<Subscription>,
 }
 
-/// The back arrow of a script shown inside "Add game" was pressed.
 pub struct BackToForm;
 
 impl EventEmitter<DialogEvent> for ScriptInstallDialog {}

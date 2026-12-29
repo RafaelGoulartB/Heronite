@@ -1,7 +1,6 @@
 //! `games.addSessions`: the play history an extension brings for games. Its sessions go to each game's journal (`local_library/sessions.json`) through the writer the imports of other programs use (`heronite_import::collection::add_sessions`, same rule for what is there already), marked as the extension's (`source` `ext:<id>`) and as this call's ([`IMPORT_KEY`]), so its undo takes back exactly those and never a session Heronite recorded. The time played, the last and first play move as those imports move them (`raise_playtime`); the day a game was added only moves earlier. Each call is one entry of the extension's undo history.
 
 use std::collections::{BTreeMap, HashMap};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Duration, Local, SecondsFormat, Utc};
 use heronite_data::json_store;
@@ -13,6 +12,7 @@ use heronite_import::collection::{add_sessions, raise_playtime, take_back_sessio
 use serde_json::{json, Map, Value};
 
 use super::library_host::AppLibraryHost;
+use super::library_write::undo_stamp;
 
 /// The field of an undo entry's change that holds what a call did to a game's play history: `before` its time played, last and first play and day added before the call, `after` those after it, with the game's app name and how many sessions the call added.
 pub(super) const PLAYTIME_FIELD: &str = "playtime";
@@ -106,9 +106,7 @@ impl AppLibraryHost {
         label: &str,
         games: Vec<PlayHistory>,
     ) -> Result<(UndoEntry, Vec<HistoryCount>, bool), String> {
-        let created_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-        let id = format!("{created_at:x}{nanos:08x}");
+        let (id, created_at) = undo_stamp();
         let source = source_of(ext_id);
         let journal: SessionsFile = json_store::read(&self.paths.sessions()).map_err(err)?;
         let mut planned = Vec::with_capacity(games.len());

@@ -33,7 +33,6 @@ struct Rig {
     _dir: tempfile::TempDir,
     host: AppLibraryHost,
     rx: UnboundedReceiver<ExtAppAction>,
-    /// The folder of the old program the user granted.
     old: PathBuf,
     fs: ConfinedFsBroker,
     handle: HandleId,
@@ -92,7 +91,6 @@ fn rig() -> Rig {
 }
 
 impl Rig {
-    /// A picture as the broker gives it: the file `rel` of the granted folder.
     fn picture(&self, kind: &str, rel: &str) -> GivenPicture {
         let source = match self.fs.picture_file(&self.handle, rel).unwrap() {
             Ok(file) => PictureSource::File(file),

@@ -5,7 +5,6 @@
 //! Windows reserved names and symlink escapes (`O_NOFOLLOW` on Unix). Mutations
 //! (`move_dir`, `trash_path`, overwriting in `write_text`) also need a host-minted
 //! [`UserGesture`], so events, timers and URI handlers can never touch user files.
-
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -24,36 +23,22 @@ use crate::manifest::{FileAccess, PickKind};
 use crate::permissions::{FileGrant, GrantStore, HandleId};
 use crate::ExtError;
 
-/// Maximum bytes read by `read_text` / `read_json` (4 MiB).
 pub const MAX_READ_BYTES: usize = 4 * 1024 * 1024;
-/// Most bytes one `read_bytes` gives (2 MiB: as base64, far below the 8 MB
-/// of text a host call may answer); a larger file is read in pieces.
+/// Base64-encoded chunk stays well under the 8 MiB host-call reply limit.
 pub const MAX_READ_CHUNK: u64 = 2 * 1024 * 1024;
-/// Maximum bytes written by `write_text` (16 MiB).
 pub const MAX_WRITE_BYTES: usize = 16 * 1024 * 1024;
-/// Maximum traversal depth for `list`.
 pub const MAX_LIST_DEPTH: usize = 6;
-/// Maximum entries returned by `list`.
 pub const MAX_LIST_ENTRIES: usize = 5000;
-/// Traversal depth of `find_programs` when the script names none.
 pub const DEFAULT_PROGRAM_DEPTH: usize = 4;
-/// Maximum traversal depth for `find_programs`.
 pub const MAX_PROGRAM_DEPTH: usize = 8;
-/// Results of `find_programs` when the script names no `max`.
 pub const DEFAULT_PROGRAM_RESULTS: usize = 256;
-/// Maximum results of `find_programs`.
 pub const MAX_PROGRAM_RESULTS: usize = 1000;
-/// Default lifetime of a minted user gesture token.
 pub const DEFAULT_GESTURE_TTL: Duration = Duration::from_secs(120);
-/// How often a cross-device move reports while it copies (it also reports
-/// each change of phase).
 pub const MOVE_PROGRESS_EVERY: Duration = Duration::from_millis(250);
 const MOVE_CHUNK_BYTES: usize = 1024 * 1024;
-/// The error of a move whose cancel flag was raised.
 pub const MOVE_CANCELLED: &str = "the move was cancelled";
 
-/// A host-minted token proving an action was initiated by an explicit user gesture
-/// (clicking a menu item, button, or command — never a background event, timer, or URI).
+/// Host-minted token proving an action originated from an explicit user gesture.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UserGesture {
     id: u64,
@@ -67,7 +52,7 @@ impl UserGesture {
         &self.ext_id
     }
 
-    /// The request the gesture was given to (`0`: none in particular).
+    /// `0` if not bound to a specific invocation.
     pub fn invocation(&self) -> u64 {
         self.invocation
     }
@@ -77,7 +62,6 @@ impl UserGesture {
     }
 }
 
-/// Tracks active user-gesture tokens.
 #[derive(Debug, Default)]
 pub struct GestureGuard {
     next_id: AtomicU64,
@@ -90,7 +74,6 @@ impl GestureGuard {
         Self::default()
     }
 
-    /// Mints and activates a user-gesture token for `ext_id`.
     pub fn mint(&self, ext_id: &str, ttl: Duration) -> UserGesture {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let token = UserGesture { id, ext_id: ext_id.to_owned(), invocation: 0, expires_at: Instant::now() + ttl };
@@ -98,18 +81,15 @@ impl GestureGuard {
         token
     }
 
-    /// Mints a token for request `invocation` of `ext_id` only.
     pub fn mint_for(&self, ext_id: &str, invocation: u64, ttl: Duration) -> UserGesture {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let token = UserGesture { id, ext_id: ext_id.to_owned(), invocation, expires_at: Instant::now() + ttl };
         let mut map = self.per_invocation.lock();
-        // Tokens nobody cleared (a request that never started) do not pile up.
         map.retain(|_, t| Instant::now() <= t.expires_at);
         map.insert((ext_id.to_owned(), invocation), token.clone());
         token
     }
 
-    /// The unexpired token of request `invocation` of `ext_id`, if it has one.
     pub fn current_for(&self, ext_id: &str, invocation: u64) -> Option<UserGesture> {
         if invocation == 0 {
             return None;
@@ -126,12 +106,10 @@ impl GestureGuard {
         }
     }
 
-    /// Ends the token of request `invocation` of `ext_id`.
     pub fn clear_for(&self, ext_id: &str, invocation: u64) {
         self.per_invocation.lock().remove(&(ext_id.to_owned(), invocation));
     }
 
-    /// Returns the currently active, unexpired gesture token for `ext_id`, if any.
     pub fn current(&self, ext_id: &str) -> Option<UserGesture> {
         let mut active = self.active.lock();
         match active.get(ext_id) {
@@ -144,19 +122,13 @@ impl GestureGuard {
         }
     }
 
-    /// Revokes every gesture token of `ext_id`: its own and its requests'
-    /// (when it is stopped or removed).
     pub fn clear(&self, ext_id: &str) {
         self.active.lock().remove(ext_id);
         self.per_invocation.lock().retain(|(id, _), _| id != ext_id);
     }
 
-    /// Verifies that `gesture` is present and valid for `ext_id`.
     pub fn require<'a>(&self, ext_id: &str, gesture: Option<&'a UserGesture>, op: &str) -> Result<&'a UserGesture, ExtError> {
-        match gesture {
-            Some(g) if g.is_valid_for(ext_id) => Ok(g),
-            _ => Err(ExtError::Permission(format!("{op} requires an active user gesture"))),
-        }
+        require_gesture(ext_id, gesture, op)
     }
 }
 
@@ -202,8 +174,6 @@ pub struct FsEntry {
     pub modified_at: Option<u64>,
 }
 
-/// A piece of a file `read_bytes` read: `bytes` from `offset` of a file of
-/// `size` bytes; `eof` when it reaches the end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FsChunk {
     pub bytes: Vec<u8>,
@@ -221,7 +191,6 @@ pub struct FsStat {
     pub modified_at: Option<u64>,
 }
 
-/// Bytes of the disk a handle's root is on (`files.space`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FsSpace {
@@ -229,7 +198,6 @@ pub struct FsSpace {
     pub total: u64,
 }
 
-/// The step a directory move is at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MovePhase {
@@ -239,7 +207,6 @@ pub enum MovePhase {
     Removing,
 }
 
-/// Where a cross-device directory move is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveProgress {
@@ -258,7 +225,7 @@ pub struct ProgramCandidate {
     pub depth: usize,
 }
 
-/// Confined filesystem broker bound to one extension's [`GrantStore`].
+/// Filesystem broker confined to user-granted [`HandleId`] roots, refusing symlinks and traversal escapes.
 pub struct ConfinedFsBroker {
     ext_id: String,
     grants: Arc<GrantStore>,
@@ -273,7 +240,6 @@ impl ConfinedFsBroker {
         self.grants.handle(handle).ok_or_else(|| ExtError::Permission(format!("unknown or revoked file handle \"{handle}\"")))
     }
 
-    /// Resolves `(handle, rel)` to a confined absolute path inside `handle`'s root.
     pub fn resolve_confined_path(&self, handle: &HandleId, rel: &str, must_exist: bool) -> Result<(FileGrant, PathBuf), ExtError> {
         let grant = self.resolve_grant(handle)?;
         let components = parse_relative_components(rel)?;
@@ -318,8 +284,6 @@ impl ConfinedFsBroker {
         Ok((grant, current))
     }
 
-    /// Lists entries under `(handle, rel)` up to `opts.depth` (capped at [`MAX_LIST_DEPTH`])
-    /// and `opts.max` (capped at [`MAX_LIST_ENTRIES`]), skipping symlinks.
     pub fn list(&self, handle: &HandleId, rel: &str, opts: ListOptions) -> Result<Vec<FsEntry>, ExtError> {
         let (grant, target) = self.resolve_confined_path(handle, rel, true)?;
         if grant.kind != PickKind::Folder || !target.is_dir() {
@@ -336,13 +300,27 @@ impl ConfinedFsBroker {
         Ok(out)
     }
 
-    /// Returns metadata for `(handle, rel)`.
-    pub fn stat(&self, handle: &HandleId, rel: &str) -> Result<FsStat, ExtError> {
+    /// The real path of `rel` and what is there; a link is refused.
+    fn confined_entry(&self, handle: &HandleId, rel: &str) -> Result<(PathBuf, fs::Metadata), ExtError> {
         let (_grant, target) = self.resolve_confined_path(handle, rel, true)?;
         let meta = fs::symlink_metadata(&target)?;
         if meta.file_type().is_symlink() {
             return Err(ExtError::Permission("symbolic links are refused".into()));
         }
+        Ok((target, meta))
+    }
+
+    /// [`Self::confined_entry`] of a regular file.
+    fn confined_file(&self, handle: &HandleId, rel: &str) -> Result<(PathBuf, fs::Metadata), ExtError> {
+        let (target, meta) = self.confined_entry(handle, rel)?;
+        if !meta.is_file() {
+            return Err(ExtError::Io("target is not a regular file".into()));
+        }
+        Ok((target, meta))
+    }
+
+    pub fn stat(&self, handle: &HandleId, rel: &str) -> Result<FsStat, ExtError> {
+        let (_, meta) = self.confined_entry(handle, rel)?;
         let kind = if meta.is_dir() { FsEntryKind::Dir } else { FsEntryKind::File };
         Ok(FsStat {
             rel: normalize_rel_display(rel),
@@ -352,16 +330,8 @@ impl ConfinedFsBroker {
         })
     }
 
-    /// Reads UTF-8 text from `(handle, rel)`, capped at [`MAX_READ_BYTES`] (4 MiB).
     pub fn read_text(&self, handle: &HandleId, rel: &str) -> Result<String, ExtError> {
-        let (_grant, target) = self.resolve_confined_path(handle, rel, true)?;
-        let meta = fs::symlink_metadata(&target)?;
-        if meta.file_type().is_symlink() {
-            return Err(ExtError::Permission("symbolic links are refused".into()));
-        }
-        if !meta.is_file() {
-            return Err(ExtError::Io("target is not a regular file".into()));
-        }
+        let (target, meta) = self.confined_file(handle, rel)?;
         if meta.len() as usize > MAX_READ_BYTES {
             return Err(ExtError::Quota(format!("file exceeds {MAX_READ_BYTES} byte read limit")));
         }
@@ -374,21 +344,11 @@ impl ConfinedFsBroker {
         String::from_utf8(buf).map_err(|_| ExtError::Io("file is not valid UTF-8".into()))
     }
 
-    /// Reads up to `length` bytes (1 to [`MAX_READ_CHUNK`]) of `(handle, rel)`
-    /// from `offset` (up to the file's size): any file, of any size, in
-    /// pieces. The path is checked as for [`Self::read_text`].
     pub fn read_bytes(&self, handle: &HandleId, rel: &str, offset: u64, length: u64) -> Result<FsChunk, ExtError> {
         if !(1..=MAX_READ_CHUNK).contains(&length) {
             return Err(ExtError::Io(format!("length is a number of bytes from 1 to {MAX_READ_CHUNK} (2 MiB)")));
         }
-        let (_grant, target) = self.resolve_confined_path(handle, rel, true)?;
-        let meta = fs::symlink_metadata(&target)?;
-        if meta.file_type().is_symlink() {
-            return Err(ExtError::Permission("symbolic links are refused".into()));
-        }
-        if !meta.is_file() {
-            return Err(ExtError::Io("target is not a regular file".into()));
-        }
+        let (target, _) = self.confined_file(handle, rel)?;
         let mut file = open_readonly_nofollow(&target)?;
         // The size of the file opened, not of the path looked at before.
         let size = file.metadata()?.len();
@@ -402,11 +362,7 @@ impl ConfinedFsBroker {
         Ok(FsChunk { bytes, size, offset, eof })
     }
 
-    /// The file `(handle, rel)` a picture is read from (`games.setArt`). A
-    /// handle the extension does not hold, or a `rel` that is not a path
-    /// inside it, is an error; a file that is not there, a link (Heronite
-    /// follows none) or a folder is a reason the picture is left out (the
-    /// inner `Err`).
+    /// Outer `Err` rejects bad handles/paths (aborts the whole call); inner `Err` skips an unusable file (missing, symlink, or dir).
     pub fn picture_file(&self, handle: &HandleId, rel: &str) -> Result<Result<PictureFile, String>, ExtError> {
         let grant = self.resolve_grant(handle)?;
         let components = parse_relative_components(rel)?;
@@ -434,13 +390,11 @@ impl ConfinedFsBroker {
         }
     }
 
-    /// Reads and parses JSON from `(handle, rel)`, capped at [`MAX_READ_BYTES`].
     pub fn read_json(&self, handle: &HandleId, rel: &str) -> Result<Value, ExtError> {
         let text = self.read_text(handle, rel)?;
         serde_json::from_str(&text).map_err(|e| ExtError::Io(format!("invalid JSON: {e}")))
     }
 
-    /// Writes UTF-8 text to `(handle, rel)`.
     pub fn write_text(
         &self,
         handle: &HandleId,
@@ -489,7 +443,6 @@ impl ConfinedFsBroker {
         Ok(content.len())
     }
 
-    /// Creates a directory (and any missing confined parent segments) inside a `ReadWrite` handle.
     pub fn mkdir(&self, handle: &HandleId, rel: &str) -> Result<(), ExtError> {
         let (grant, target) = self.resolve_confined_path(handle, rel, false)?;
         if grant.kind != PickKind::Folder {
@@ -511,21 +464,16 @@ impl ConfinedFsBroker {
         Ok(())
     }
 
-    /// Free and total bytes of the disk `handle`'s root is on.
     pub fn space(&self, handle: &HandleId) -> Result<FsSpace, ExtError> {
         let grant = self.resolve_grant(handle)?;
         let root_canon = fs::canonicalize(&grant.path).map_err(|e| ExtError::Io(format!("handle root is not accessible: {e}")))?;
-        // Windows asks the space of a folder, not of a file.
+        // Windows requires a directory path for disk space queries.
         let dir = if grant.kind == PickKind::File { root_canon.parent().unwrap_or(&root_canon) } else { &root_canon };
         let (total, free) =
             heronite_platform::fs::disk_space(dir).ok_or_else(|| ExtError::Io("the disk's free space could not be read".into()))?;
         Ok(FsSpace { free, total })
     }
 
-    /// Scans a granted folder (`depth` clamped to `1..=`[`MAX_PROGRAM_DEPTH`])
-    /// for candidate game executables (`.exe` on all platforms, plus executable
-    /// Linux ELF binaries), filtering out common installers, uninstallers, crash
-    /// handlers, and redistributables.
     pub fn find_programs(&self, handle: &HandleId, rel: &str, depth: usize, max: usize) -> Result<Vec<ProgramCandidate>, ExtError> {
         let (grant, target) = self.resolve_confined_path(handle, rel, true)?;
         if grant.kind != PickKind::Folder || !target.is_dir() {
@@ -540,7 +488,6 @@ impl ConfinedFsBroker {
         Ok(out)
     }
 
-    /// Moves a directory from `(src_handle, src_rel)` into `(dest_handle, dest_name)`.
     pub fn move_dir(
         &self,
         src_handle: &HandleId,
@@ -552,11 +499,7 @@ impl ConfinedFsBroker {
         self.move_dir_with_progress(src_handle, src_rel, dest_handle, dest_name, gesture, &AtomicBool::new(false), &mut |_| {})
     }
 
-    /// [`Self::move_dir`] that reports a cross-device copy to `progress`
-    /// (each phase, and every [`MOVE_PROGRESS_EVERY`] while copying) and
-    /// stops when `cancel` is raised before the copy is put in place: the
-    /// partial copy and its journal are removed, the source stays whole,
-    /// and the error is [`MOVE_CANCELLED`].
+    /// Moves a directory with cross-device progress reporting and cooperative cancellation (returns [`MOVE_CANCELLED`]).
     #[allow(clippy::too_many_arguments)]
     pub fn move_dir_with_progress(
         &self,
@@ -644,8 +587,7 @@ impl ConfinedFsBroker {
         res.result.map(|()| dest_parts.join("/"))
     }
 
-    /// Sends `(handle, rel)` to the system trash via [`trash::delete`] — NEVER
-    /// permanently deletes files.
+    /// Moves `(handle, rel)` to the OS trash; never permanently deletes.
     pub fn trash_path(&self, handle: &HandleId, rel: &str, gesture: Option<&UserGesture>) -> Result<(), ExtError> {
         require_gesture(&self.ext_id, gesture, "trash_path")?;
         let (grant, target) = self.resolve_confined_path(handle, rel, true)?;
@@ -719,7 +661,6 @@ fn require_gesture<'a>(ext_id: &str, gesture: Option<&'a UserGesture>, op: &str)
     }
 }
 
-/// Parses and validates a relative path inside a granted handle.
 pub fn parse_relative_components(rel: &str) -> Result<Vec<String>, ExtError> {
     if rel.contains('\0') {
         return Err(ExtError::Permission("path contains NUL byte".into()));
@@ -807,6 +748,16 @@ fn rel_from_root(root_canon: &Path, path: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// The real path of an entry met on a walk and what it is; `None` for a link or what leaves the root.
+fn inside_root(root_canon: &Path, path: &Path) -> Option<(PathBuf, fs::Metadata)> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() {
+        return None;
+    }
+    let canon = fs::canonicalize(path).ok()?;
+    canon.starts_with(root_canon).then_some((canon, meta))
+}
+
 fn walk_dir(
     root_canon: &Path,
     dir: &Path,
@@ -824,16 +775,7 @@ fn walk_dir(
         if out.len() >= max_entries {
             break;
         }
-        let Ok(entry) = entry else { continue };
-        let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let Ok(canon) = fs::canonicalize(&path) else { continue };
-        if !canon.starts_with(root_canon) {
-            continue;
-        }
+        let Some((canon, meta)) = entry.ok().and_then(|e| inside_root(root_canon, &e.path())) else { continue };
         let Some(rel) = rel_from_root(root_canon, &canon) else { continue };
         let Some(name) = canon.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
         let kind = if meta.is_dir() { FsEntryKind::Dir } else { FsEntryKind::File };
@@ -854,8 +796,6 @@ fn walk_dir(
     Ok(())
 }
 
-/// Returns `true` if `file_name` looks like a common installer, uninstaller,
-/// redistributable, or crash handler rather than a game executable.
 pub fn is_excluded_program_name(file_name: &str) -> bool {
     let lower = file_name.to_ascii_lowercase();
     let stem = lower.strip_suffix(".exe").or_else(|| lower.strip_suffix(".bin")).unwrap_or(&lower);
@@ -971,20 +911,10 @@ fn walk_programs(
         if out.len() >= max {
             break;
         }
-        let Ok(entry) = entry else { continue };
-        let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let Ok(canon) = fs::canonicalize(&path) else { continue };
-        if !canon.starts_with(root_canon) {
-            continue;
-        }
+        let Some((canon, meta)) = entry.ok().and_then(|e| inside_root(root_canon, &e.path())) else { continue };
         let Some(name) = canon.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
         if meta.is_dir() {
             let lower = name.to_ascii_lowercase();
-            // Skip known redistributable directories.
             if matches!(lower.as_str(), "_commonredist" | "redist" | "directx" | "vcredist") {
                 continue;
             }
@@ -1000,7 +930,6 @@ fn walk_programs(
     Ok(())
 }
 
-/// `O_NOFOLLOW`: an open that fails on a symbolic link.
 #[cfg(unix)]
 pub(crate) fn o_nofollow() -> i32 {
     libc_o_nofollow()
@@ -1008,7 +937,7 @@ pub(crate) fn o_nofollow() -> i32 {
 
 #[cfg(unix)]
 fn libc_o_nofollow() -> i32 {
-    // O_NOFOLLOW across Linux (0x20000 on x86_64/aarch64; use target-checked constant).
+    // O_NOFOLLOW differs by Linux arch (0o100000 on ARM/AArch64, 0o400000 on x86_64).
     #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
     {
         0o100000
@@ -1127,10 +1056,6 @@ fn cross_device_move_dir_tracked(
     Ok(())
 }
 
-/// The journal and staging folder of one cross-device move to `dst` (in
-/// its folder `parent`): `.heronite-move-<name>.<tag>.journal` and
-/// `.heronite-move-<name>.<tag>.staging`, `<tag>` told apart by process,
-/// move and time so two moves to the same name never share them.
 fn move_temp_paths(parent: &Path, dst: &Path) -> (PathBuf, PathBuf) {
     static NEXT_MOVE: AtomicU64 = AtomicU64::new(0);
     let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("move");

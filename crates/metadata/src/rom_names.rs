@@ -1,5 +1,3 @@
-//! ROM dump names as titles.
-
 use std::path::Path;
 
 use heronite_data::text::title_key;

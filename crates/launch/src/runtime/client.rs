@@ -1,5 +1,3 @@
-//! Games a store client starts (see [`ClientHandoff`]).
-
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -61,7 +59,6 @@ struct Watch<'a> {
     ours: Vec<String>,
     /// Programs of the game's folder that ran before the client was asked: not the game.
     before: Vec<u32>,
-    /// The program or folder the user chose.
     chosen: Option<&'a str>,
 }
 

@@ -19,9 +19,7 @@ pub type Received<'a> = &'a dyn Fn(u64, Option<u64>);
 pub trait Net: Send + Sync {
     /// Heroic's `isOnline()`.
     fn is_online(&self) -> bool;
-    /// GET `url` and parse the body as JSON.
     fn get_json(&self, url: &str) -> Result<Value, String>;
-    /// Streams `url` into `dest` (created, replaced).
     fn download(&self, url: &str, dest: &Path, cancel: Cancel) -> Result<(), String>;
     /// [`download`](Net::download) that gives up once it took `limit`: a connection that stalls
     /// never hangs it for longer.
@@ -46,11 +44,10 @@ pub const RATE_LIMITED: &str = "rate limit reached (HTTP 403/429), try again lat
 
 pub const CANCELLED: &str = "cancelled";
 
-/// Real network through `ureq`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemNet;
 
-fn agent() -> &'static ureq::Agent {
+pub fn agent() -> &'static ureq::Agent {
     use std::sync::OnceLock;
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -163,7 +160,6 @@ pub fn extract_tar(archive: &Path, dest: &Path, strip: u32, cancel: Cancel) -> R
     }
 }
 
-/// Test double: serves canned JSON and files, records what was asked.
 #[derive(Default)]
 pub struct FakeNet {
     pub online: bool,

@@ -65,7 +65,6 @@ impl CollectionView {
         false
     }
 
-    /// Opens the game's settings on the ReShade section.
     pub(super) fn open_reshade(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(ctx), Some(g)) = (self.dialog_ctx(), self.lib.as_ref().and_then(|l| l.get(key)).cloned()) else { return };
         // The answer may change once the user acts there.

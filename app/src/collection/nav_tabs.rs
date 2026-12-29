@@ -12,7 +12,6 @@
 //!
 //! The Software tab opens a menu under it instead: the user's tools, and the
 //! way to their page.
-
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -25,7 +24,7 @@ use heronite_data::ui_state::ExtSlotPrefs;
 use heronite_ext::manifest::Manifest;
 use heronite_ext::ExtSnapshot;
 use heronite_package::ui_parts::Route;
-use heronite_themes::{ExtThemeData, ResolvedTheme};
+use heronite_themes::ResolvedTheme;
 
 use super::header::Menu;
 use super::view_mode::{drop_in, turning_caret, CARET, CARET_EXTRA, CARET_SLOT};
@@ -35,26 +34,20 @@ use crate::pages::ext_page::ExtPage;
 use crate::pages::Page;
 use crate::theme;
 use crate::ui::hidden_parts::Hidden;
-use crate::ui::hui::{self, contribution_slot, Contribution, ExtWhenGame};
+use crate::ui::hui::{self, contribution_slot, holds_in, Contribution};
 use crate::ui::icon;
 
-// The track and segments of the page tabs.
 const TRACK_PAD: f32 = 3.;
 const SEG_GAP: f32 = 2.;
 const SEG_H: f32 = 26.;
 const SEG_PAD: f32 = 11.;
 const ICON: f32 = 15.;
 const ICON_GAP: f32 = 6.;
-/// A tab of the icons-only look, and its icon.
 const ICON_TAB_W: f32 = 30.;
 const ICON_ONLY: f32 = 16.;
-/// The least room the header's middle lane (and a page bar's drag area)
-/// keeps beside the tabs.
 const MIN_LANE: f32 = 48.;
-/// The least room an extension page's title keeps when the page has no tab shown.
 const MIN_TITLE: f32 = 140.;
 
-/// One tab of the strip.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Tab {
     /// Only user pins can move. Keep the saved route even when other pins are hidden.
@@ -62,17 +55,11 @@ pub(super) struct Tab {
     pub page: Page,
     pub label: String,
     pub icon: Icon,
-    /// The "Stores" tab: it opens the store page shown last and is the
-    /// current one on any store page.
     pub stores: bool,
-    /// What the tab does in place of opening `page`: one of the ☰ menu's
-    /// actions the user pinned.
     pub action: Option<TabAction>,
 }
 
 impl Tab {
-    /// The tab opens a menu under it (the user's software tools) instead of
-    /// its page; not while an extension's page takes that one's place.
     fn opens_menu(&self) -> bool {
         self.action.is_none() && self.page == Page::Software && crate::ui::replaced_pages::page_for(self.page) == self.page
     }
@@ -104,8 +91,6 @@ impl Render for PinPreview {
     }
 }
 
-/// The ☰ menu's actions the user can pin to the header, with their pin
-/// routes (`UiState::pinned_tabs`, beside the pages').
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TabAction {
     AddGame,
@@ -130,7 +115,6 @@ impl TabAction {
         Self::ALL.into_iter().find(|a| a.route() == route)
     }
 
-    /// Its name and icon, on its tab and on its row of the ☰ menu.
     pub(super) fn face(self) -> (&'static str, Icon) {
         match self {
             TabAction::AddGame => (heronite_i18n::tr!("Add game"), Icon::Add),
@@ -146,7 +130,6 @@ impl TabAction {
     }
 }
 
-/// The route the ☰ menu's "Stores" row pins (`UiState::pinned_tabs`).
 pub(super) const STORES_PIN: &str = "stores";
 
 /// The tabs to show, in order: the Collection's, then the pages and actions
@@ -216,19 +199,12 @@ pub(super) fn plan(
         .collect();
     candidates.extend(theme.iter().map(|r| builtin(*r, None, None)));
 
-    let mut data: Option<ExtThemeData> = None;
+    let holds = holds_in(snapshot);
     let mut items = Vec::new();
     for m in manifests {
         for t in &m.contributes.nav_tabs {
-            if let Some(expr) = &t.when {
-                let data = data.get_or_insert_with(|| ExtThemeData {
-                    installed: std::sync::Arc::new(snapshot.installed_ids.clone()),
-                    global: snapshot.global.clone(),
-                    ..ExtThemeData::default()
-                });
-                if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {
-                    continue;
-                }
+            if !holds(m, t.when.as_deref()) {
+                continue;
             }
             let tab = match (t.route(), t.own_page()) {
                 (Some(route), _) => builtin(route, t.label.as_deref(), t.icon.as_deref()),
@@ -270,22 +246,16 @@ pub(super) fn plan(
     out
 }
 
-/// Everything [`current`] reads, compared by identity: the `Arc`s are held so
-/// a pointer is never reused while it is a key.
+/// Holds `Arc` inputs so pointer addresses cannot be reused while serving as a cache key.
 struct TabsKey {
-    /// The user's pins and the store page "Stores" opens.
     pins: Vec<String>,
     stores: Page,
     theme: Option<Arc<ResolvedTheme>>,
-    /// The running extensions (what [`Page::available`] reads too).
     manifests: Vec<Arc<Manifest>>,
-    /// The published global values and the epoch of their last change (or of
-    /// the installed extensions'), what a tab's `when` reads.
     global: Arc<BTreeMap<String, serde_json::Value>>,
     global_epoch: u64,
     prefs: u64,
     hidden: Hidden,
-    /// The language of the pages' titles.
     lang: heronite_i18n::Lang,
 }
 
@@ -304,11 +274,9 @@ impl PartialEq for TabsKey {
     }
 }
 
-/// The last value computed and what it was computed from.
 struct Memo<K, V>(Option<(K, V)>);
 
 impl<K: PartialEq, V: Clone> Memo<K, V> {
-    /// The value of `key`: the last one when `key` did not change, else `compute`'s.
     fn get(&mut self, key: K, compute: impl FnOnce(&K) -> V) -> V {
         match &self.0 {
             Some((k, v)) if *k == key => v.clone(),
@@ -321,15 +289,11 @@ impl<K: PartialEq, V: Clone> Memo<K, V> {
     }
 }
 
-/// The tabs of the moment, from the user's pins (`pins`, the "Stores" one
-/// opening `stores`) and what the theme and the extensions ask; worked out
-/// again only when one of those changed (the header asks on every draw).
 pub(super) fn current(pins: &[String], stores: Page) -> Vec<Tab> {
     thread_local! {
         static LAST: std::cell::RefCell<Memo<TabsKey, Vec<Tab>>> = const { std::cell::RefCell::new(Memo(None)) };
     }
-    // The key is read before what it stands for: a change in between makes
-    // the next call compute again.
+    // Read the key before computing so concurrent changes invalidate the next call.
     let prefs = hui::slots::generation();
     let snapshot = hui::cached_snapshot();
     let key = TabsKey {
@@ -351,8 +315,6 @@ pub(super) fn current(pins: &[String], stores: Page) -> Vec<Tab> {
     })
 }
 
-/// How many tabs of `widths`, from the first, fit in a strip of `room`:
-/// none when not even the Collection's and one more do.
 pub(super) fn fit(widths: &[f32], room: f32) -> usize {
     let mut used = 2. * TRACK_PAD;
     let mut n = 0;
@@ -371,12 +333,10 @@ pub(super) fn fit(widths: &[f32], room: f32) -> usize {
     }
 }
 
-/// The width of a strip of `widths`.
 fn strip_width(widths: &[f32]) -> f32 {
     2. * TRACK_PAD + widths.iter().sum::<f32>() + SEG_GAP * widths.len().saturating_sub(1) as f32
 }
 
-/// The tabs show their icon alone (Settings → Appearance → "Top bar tabs").
 fn icons_only() -> bool {
     theme::appearance().tab_style == TabStyle::Icons
 }
@@ -390,33 +350,22 @@ fn tab_width(tab: &Tab, icons: bool, window: &Window) -> f32 {
     }
 }
 
-/// Widths measured as the window was last drawn, for the room the strip has.
 #[derive(Default)]
 pub(super) struct Room {
-    /// The Collection's header.
     header: Rc<Cell<f32>>,
-    /// What follows the header's middle lane: pills, actions, the view
-    /// switch and the window's controls.
     right: Rc<Cell<f32>>,
-    /// The switch itself, so changing its width does not change its budget.
+    /// Measured separately so changing the switch width does not change its own budget.
     switch: Rc<Cell<f32>>,
-    /// A page's top bar.
     bar: Rc<Cell<f32>>,
-    /// The window's controls in a page's top bar.
     controls: Rc<Cell<f32>>,
 }
 
-/// A strip ready to draw.
 pub(super) struct Strip {
     pub el: AnyElement,
     pub width: f32,
-    /// The page on screen has its tab in the strip.
     pub current_shown: bool,
 }
 
-/// A page's top bar: its strip, the window's controls (measured when there
-/// are tabs), whether an extension page's title is wanted, and what measures
-/// the bar (an absolute child of it).
 pub(super) struct PageBar {
     pub strip: Option<Strip>,
     pub controls: Option<AnyElement>,
@@ -424,8 +373,6 @@ pub(super) struct PageBar {
     pub watch: Option<AnyElement>,
 }
 
-/// Writes the width of the element it is drawn in to `cell`, and draws the
-/// view again when it changed.
 fn watch(cell: Rc<Cell<f32>>, entity: EntityId) -> impl IntoElement {
     canvas(
         move |bounds, _, cx| {
@@ -441,14 +388,10 @@ fn watch(cell: Rc<Cell<f32>>, entity: EntityId) -> impl IntoElement {
 }
 
 impl CollectionView {
-    /// The header's tabs of the moment ([`current`]).
     pub(super) fn nav_tabs(&self) -> Vec<Tab> {
         current(&self.ui.pinned_tabs, self.pages.stores_page())
     }
 
-    /// The key of the ☰ menu's row of `page`: the route its pin pins
-    /// ([`STORES_PIN`] for the "Stores" row; the Collection's, `collection`,
-    /// has no pin, as it is always the first tab).
     pub(super) fn nav_key(page: Page) -> String {
         if crate::pages::stores::is_store_page(page) {
             STORES_PIN.to_owned()
@@ -457,7 +400,6 @@ impl CollectionView {
         }
     }
 
-    /// Does what an action's tab stands for, as its ☰ menu row does.
     fn run_tab_action(&mut self, action: TabAction, window: &mut Window, cx: &mut Context<Self>) {
         match action {
             TabAction::AddGame => {
@@ -474,14 +416,12 @@ impl CollectionView {
         }
     }
 
-    /// Pins the page of `route` to the header's tabs, or takes its pin away.
     pub(super) fn toggle_pinned_tab(&mut self, route: &str, cx: &mut Context<Self>) {
         self.ui.toggle_pinned_tab(route);
         self.save_ui();
         cx.notify();
     }
 
-    /// The strip of `tabs` that fits in `room`, if any does.
     pub(super) fn nav_tabs_strip(&self, tabs: &[Tab], room: f32, window: &Window, cx: &mut Context<Self>) -> Option<Strip> {
         let icons = icons_only();
         let widths: Vec<f32> = tabs.iter().map(|t| tab_width(t, icons, window)).collect();
@@ -568,13 +508,11 @@ impl CollectionView {
         Some(Strip { el: track.into_any_element(), width: strip_width(&widths[..n]), current_shown })
     }
 
-    /// The Software tab was clicked: its menu opens, or closes when open.
     fn toggle_software_menu(&mut self, cx: &mut Context<Self>) {
         self.open_menu = if self.open_menu == Some(Menu::Software) { None } else { Some(Menu::Software) };
         cx.notify();
     }
 
-    /// The user's software tools, under the Software tab.
     fn software_tab_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let panel = div().relative().occlude().child(self.software_panel(true, cx).on_mouse_down_out(cx.listener(|this, _, _, cx| {
             // A press on the tab itself: its click closes the menu.
@@ -588,9 +526,6 @@ impl CollectionView {
         deferred(place.child(anchored().snap_to_window_with_margin(px(12.)).child(panel))).with_priority(10)
     }
 
-    /// The Collection header's strip: its room is what the header leaves
-    /// beside the list column's controls (`left`), the middle lane's least
-    /// room and the right cluster, as last measured.
     pub(super) fn header_tabs(&self, tabs: &[Tab], left: f32, window: &Window, cx: &mut Context<Self>) -> Option<Strip> {
         if tabs.is_empty() {
             return None;
@@ -599,14 +534,10 @@ impl CollectionView {
             0. => f32::from(crate::ui::content_size(window).width),
             w => w,
         };
-        // Padding, the gaps around the middle lane (it starts 4px into its
-        // gap), the strip's gap to the search field and the View button's
-        // quick-toolbar toggle at its widest.
         let room = header - 24. - left - super::toolbar::TOGGLE_W - (10. - 4.) - 10. - 6. - MIN_LANE - self.nav_tab_room.right.get();
         self.nav_tabs_strip(tabs, room, window, cx)
     }
 
-    /// Measures the Collection's header (an absolute child of it).
     pub(super) fn header_watch(&self, cx: &mut Context<Self>) -> impl IntoElement {
         watch(self.nav_tab_room.header.clone(), cx.entity_id())
     }
@@ -616,7 +547,6 @@ impl CollectionView {
     pub(super) fn mode_switch_room(&self, window: &Window) -> f32 {
         let other = self.nav_tab_room.right.get() - self.nav_tab_room.switch.get();
         let left = 2. * (f32::from(theme::TOOL_BTN) + 6.) + 164.;
-        // Header padding and the gaps around the middle lane.
         f32::from(crate::ui::content_size(window).width) - 24. - (10. - 4.) - 10. - left - other
     }
 
@@ -624,7 +554,6 @@ impl CollectionView {
         watch(self.nav_tab_room.switch.clone(), cx.entity_id())
     }
 
-    /// Holds what follows the header's middle lane, measured.
     pub(super) fn header_right(&self, children: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
         div()
             .relative()
@@ -636,7 +565,6 @@ impl CollectionView {
             .children(children)
     }
 
-    /// The tabs of a page's top bar, with what the bar needs to fit them.
     pub(super) fn page_bar_tabs(&self, window: &Window, cx: &mut Context<Self>) -> PageBar {
         let tabs = self.nav_tabs();
         let controls = crate::ui::window_controls::controls(window, cx);
@@ -770,7 +698,6 @@ mod tests {
 
     #[test]
     fn an_extension_that_is_not_running_or_whose_when_fails_adds_no_tab() {
-        // Turned off, removed, stopped or in safe mode: not among the manifests.
         assert!(plan(&[], Page::Steam, &[], &[], &ExtSnapshot::default(), &none(), Hidden::default(), everywhere).is_empty());
         let m = [manifest("top-bar", &tab("dl", "downloads", "when = \"data.ready\""))];
         assert!(plan(&[], Page::Steam, &[], &m, &ExtSnapshot::default(), &none(), Hidden::default(), everywhere).is_empty());

@@ -1,6 +1,3 @@
-//! Text and file helpers shared by the providers: ports of `metadata/blank.ts`,
-//! `metadata/match.ts`.
-
 use std::collections::HashSet;
 
 use heronite_data::models::CollectionGameMetadata;
@@ -14,13 +11,11 @@ macro_rules! re {
 }
 pub(crate) use re;
 
-/// `blankMetadata`.
 pub fn blank_metadata(app_name: &str, runner: &str) -> CollectionGameMetadata {
     CollectionGameMetadata { app_name: app_name.to_owned(), runner: runner.to_owned(), ..Default::default() }
 }
 
-/// `uniqueNames`: trims, drops empties, de-duplicates case-insensitively and
-/// stops at `max` entries.
+/// Trims, drops empties, deduplicates case-insensitively, and caps at `max`.
 pub fn unique_names<'a, I, S>(values: I, max: usize) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -45,7 +40,6 @@ where
     out
 }
 
-/// `uniqueNames(values)` with the default cap of 12.
 pub fn unique_names12<'a, I, S>(values: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -54,8 +48,7 @@ where
     unique_names(values, 12)
 }
 
-/// `clipText`: collapses whitespace; `None` when empty; over-long text is cut
-/// to `max - 1` characters plus an ellipsis.
+/// Collapses whitespace and truncates to `max` chars (with trailing ellipsis); `None` if empty.
 pub fn clip_text(value: Option<&str>, max: usize) -> Option<String> {
     let text = re!(r"\s+").replace_all(value.unwrap_or(""), " ");
     let text = text.trim();
@@ -70,12 +63,10 @@ pub fn clip_text(value: Option<&str>, max: usize) -> Option<String> {
     }
 }
 
-/// `clipText(value)` with the default cap of 2000.
 pub fn clip(value: Option<&str>) -> Option<String> {
     clip_text(value, 2000)
 }
 
-/// `stripHtml`.
 pub fn strip_html(value: Option<&str>) -> String {
     let Some(value) = value.filter(|v| !v.is_empty()) else {
         return String::new();
@@ -121,8 +112,7 @@ pub fn html_to_text(value: Option<&str>) -> String {
     s.trim().to_owned()
 }
 
-/// Decodes the HTML entities of `text` in one pass (`&amp;lt;` is `&lt;`):
-/// numeric ones and the named ones text commonly has; others stay as written.
+/// Decodes common named and numeric HTML entities in a single pass.
 pub fn decode_entities(text: &str) -> String {
     re!(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
         .replace_all(text, |caps: &regex::Captures| {
@@ -177,9 +167,6 @@ pub fn decode_entities(text: &str) -> String {
         .into_owned()
 }
 
-/// [`clip_text`] for text whose lines matter ([`html_to_text`]): `None`
-/// when empty; over-long text is cut to `max - 1` characters plus an
-/// ellipsis; the line breaks stay.
 pub fn clip_lines(value: &str, max: usize) -> Option<String> {
     let text = value.trim();
     if text.is_empty() {
@@ -193,14 +180,11 @@ pub fn clip_lines(value: &str, max: usize) -> Option<String> {
     }
 }
 
-/// `normalizeTitle` of `playnite/mapper.ts`, but accents fold and letters of
-/// any script stay ([`title_key`]). `""` when the title has no letter or digit.
 pub fn normalize_title(title: &str) -> String {
     title_key(title)
 }
 
-/// `titleQueries` of `metadata/match.ts`: the title as is, without an edition
-/// suffix, with `" - "` turned into `": "`, and without a demo/beta marker.
+/// Generates search query variants (original, without edition suffix, ` - ` -> `: `, without demo/beta markers).
 pub fn title_queries(title: &str) -> Vec<String> {
     let cleaned = re!(r"\s+").replace_all(&title.replace('_', " "), " ").trim().to_owned();
     let no_edition =
@@ -214,7 +198,6 @@ pub fn title_queries(title: &str) -> Vec<String> {
     [cleaned, no_edition, colon, no_marker].into_iter().filter(|q| seen.insert(q.clone())).filter(|q| q.chars().count() >= 2).collect()
 }
 
-/// `scoreTitle`.
 pub fn score_title(query: &str, name: &str) -> i32 {
     let wanted = normalize_title(query);
     let got = normalize_title(name);
@@ -239,7 +222,7 @@ pub fn score_title(query: &str, name: &str) -> i32 {
     0
 }
 
-/// `pickBestMatch` (first best score wins ties).
+/// Returns the highest-scoring item meeting `min_score` (first wins ties).
 pub fn pick_best_match<'a, T>(title: &str, items: &'a [T], name_of: impl Fn(&T) -> String, min_score: i32) -> Option<&'a T> {
     let mut best: Option<(&T, i32)> = None;
     for item in items {
@@ -254,18 +237,15 @@ pub fn pick_best_match<'a, T>(title: &str, items: &'a [T], name_of: impl Fn(&T) 
     best.map(|(i, _)| i)
 }
 
-/// Default `minScore` of `pickBestMatch`.
 pub const MIN_MATCH_SCORE: i32 = 45;
 
-/// `folderName`: `${runner}_${appName}` with runs of unusual characters
-/// replaced by `_`, at most 120 characters.
+/// Sanitized `${runner}_${appName}` directory name capped at 120 chars.
 pub fn folder_name(runner: &str, app_name: &str) -> String {
     let joined = format!("{runner}_{app_name}");
     let replaced = re!(r"[^a-zA-Z0-9._-]+").replace_all(&joined, "_");
     replaced.chars().take(120).collect()
 }
 
-/// `encodeURIComponent`.
 pub fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -277,16 +257,12 @@ pub fn encode_uri_component(s: &str) -> String {
     out
 }
 
-/// `localArtUrl(kind, ...segments)`.
 pub fn local_art_url(kind: &str, segments: &[&str]) -> String {
     let rest: Vec<String> = segments.iter().map(|s| encode_uri_component(s)).collect();
     format!("localart://{kind}/{}", rest.join("/"))
 }
 
-/// Image type from the first bytes. `extended` also knows gif and avif
-/// (`art.ts`'s form; `metadata/images.ts` has the narrower one). AVIF is an
-/// ISO media file with an AVIF brand ([`heronite_images::is_avif`]), not
-/// any `ftyp` file: an MP4 is none.
+/// Sniffs image extension from magic bytes; `extended` also recognizes GIF and AVIF.
 pub fn sniff_image_ext(bytes: &[u8], extended: bool) -> Option<&'static str> {
     if bytes.len() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 {
         return Some("jpg");
@@ -308,19 +284,13 @@ pub fn sniff_image_ext(bytes: &[u8], extended: bool) -> Option<&'static str> {
 
 pub const ALLOWED_EXT: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "avif"];
 
-/// Videos a game's background or cover may be (an animated one): it plays
-/// with "Animated backgrounds" or "Animated covers" on, else shows its first
-/// frame.
 pub const VIDEO_EXT: [&str; 5] = ["webm", "mp4", "mkv", "mov", "m4v"];
 
-/// Whether a file of extension `ext` (normalized) can be the art of `kind`:
-/// a picture, or a video for the background and the covers.
 pub fn art_ext_allowed(kind: crate::types::ArtKind, ext: &str) -> bool {
     ALLOWED_EXT.contains(&ext) || (kind != crate::types::ArtKind::Logo && VIDEO_EXT.contains(&ext))
 }
 
-/// Lowercase extension without the dot; the JPEG ones (`jpeg`, `jfif`,
-/// `jpe`, `jif`) become `jpg`.
+/// Lowercases and strips leading `.`, normalizing JPEG aliases to `"jpg"`.
 pub fn normalize_ext(ext: &str) -> String {
     let v = ext.trim_start_matches('.').to_lowercase();
     if matches!(v.as_str(), "jpeg" | "jfif" | "jpe" | "jif") {
@@ -330,12 +300,10 @@ pub fn normalize_ext(ext: &str) -> String {
     }
 }
 
-/// Current time as JS `Date.now()`.
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-/// `new Date().toISOString()`.
 pub fn now_iso() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
 }

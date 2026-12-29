@@ -26,11 +26,9 @@ pub const LAUNCH_KIND: &str = "client";
 /// this folder: `EA Desktop/<version>/EA Desktop/EALauncher.exe`).
 pub const EA_DESKTOP: &str = "Program Files/Electronic Arts/EA Desktop";
 
-/// The EA app's programs, in the order it is started by.
 pub const EA_PROGRAMS: [&str; 2] = ["EALauncher.exe", "EADesktop.exe"];
 
-/// The numbers of an EA Desktop version folder (`12.10.2.5` is `[12, 10, 2, 5]`),
-/// to order versions numerically.
+/// Numeric segments of an EA Desktop version folder (`12.10.2.5` -> `[12, 10, 2, 5]`).
 pub fn ea_version_key(name: &str) -> Vec<u64> {
     name.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).filter_map(|n| n.parse().ok()).collect()
 }
@@ -49,7 +47,6 @@ impl Client {
         }
     }
 
-    /// The brand (not translated).
     pub fn name(self) -> &'static str {
         match self {
             Client::BattleNet => "Battle.net",
@@ -59,7 +56,6 @@ impl Client {
         }
     }
 
-    /// The store's short name: the "Library" of a game's details.
     pub fn store(self) -> &'static str {
         match self {
             Client::BattleNet => "Battle.net",
@@ -84,12 +80,10 @@ impl Client {
         }
     }
 
-    /// The client that `app_name` is the [`config_app`](Self::config_app) of.
     pub fn from_config_app(app_name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.config_app() == app_name)
     }
 
-    /// The prefix folder a new setup gets inside `defaultWinePrefixDir`.
     pub fn prefix_folder(self) -> &'static str {
         match self {
             Client::BattleNet => "Battle.net",
@@ -133,10 +127,6 @@ impl Client {
         }
     }
 
-    /// The client's program in `named`, a folder or a program an install
-    /// key names ([`install_keys`](Self::install_keys)): the first of the
-    /// file names of [`exe_candidates`](Self::exe_candidates) there that
-    /// `exists`.
     pub fn exe_in_folder(self, named: &Path, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
         let is_program = named.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
         let folder = if is_program { named.parent()? } else { named };
@@ -198,7 +188,6 @@ impl Client {
         }
     }
 
-    /// Arguments passed when starting the client cold under Wine/Proton.
     pub fn wine_open_args(self) -> &'static [&'static str] {
         match self {
             // Without it the window stays white under Proton.
@@ -207,7 +196,6 @@ impl Client {
         }
     }
 
-    /// The client's main program: while it runs, a game request goes to it.
     pub fn main_program(self) -> &'static str {
         match self {
             Client::BattleNet => "battle.net.exe",
@@ -300,7 +288,6 @@ pub fn prefix_of(paths: &DataPaths, client: Client, home: &str) -> Option<PathBu
     Some(PathBuf::from(crate::game_config::expand_tilde(prefix, home)))
 }
 
-/// When a client's games were last brought in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastSync {
@@ -319,7 +306,6 @@ pub struct ClientPrefs {
     pub removed: BTreeMap<Client, BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub removed_owned: BTreeMap<Client, BTreeSet<String>>,
-    /// When the account's library was last read (`games`: what it owns).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub owned: BTreeMap<Client, LastSync>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -329,7 +315,6 @@ pub struct ClientPrefs {
 }
 
 impl ClientPrefs {
-    /// A missing or unreadable file: nothing synced yet.
     pub fn load(paths: &DataPaths) -> Self {
         json_store::read(&paths.clients()).unwrap_or_default()
     }

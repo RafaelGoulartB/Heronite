@@ -26,7 +26,6 @@ fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain([0]).collect()
 }
 
-/// A value of the registry, as [`values`] reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
     Str(String),
@@ -52,7 +51,6 @@ impl Drop for Open {
     }
 }
 
-/// The number value `name` (a `REG_DWORD`) of the key `key`.
 pub fn dword(hive: Hive, key: &str, name: &str) -> Option<u32> {
     let (key, name) = (wide(key), wide(name));
     let mut value = 0u32;
@@ -72,7 +70,6 @@ pub fn dword(hive: Hive, key: &str, name: &str) -> Option<u32> {
     (r == 0).then_some(value)
 }
 
-/// The text value `name` of the key `key` (`Software\Valve\Steam`).
 pub fn string(hive: Hive, key: &str, name: &str) -> Option<String> {
     let root = root(hive);
     let (key, name) = (wide(key), wide(name));
@@ -201,7 +198,6 @@ pub fn values(hive: Hive, key: &str) -> Option<Vec<(String, Value)>> {
     Some(out)
 }
 
-/// Sets the text value `name` of the key `key`, creating the key if needed.
 pub fn set_string(hive: Hive, key: &str, name: &str, value: &str) -> std::io::Result<()> {
     let (key, name, data) = (wide(key), wide(name), wide(value));
     let bytes = (data.len() * 2) as u32;

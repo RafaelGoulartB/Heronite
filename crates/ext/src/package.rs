@@ -1,6 +1,3 @@
-//! A general extension's package: a `.heronite-ext` zip, or its folder
-//! unpacked.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -10,23 +7,16 @@ use heronite_package::id::{content_digest, is_windows_reserved, sha256_hex};
 use crate::manifest::{self, Manifest, MANIFEST_FILE};
 use crate::ExtError;
 
-/// What a package file is called.
 pub const PACKAGE_EXTENSION: &str = "heronite-ext";
 pub const README: &str = "README.md";
 pub const ICONS: [&str; 2] = ["icon.png", "icon.svg"];
 pub const LICENSES: [&str; 3] = ["LICENSE", "LICENSE.md", "LICENSE.txt"];
-/// What the host keeps beside an installed package's files; never part of
-/// the package.
+/// Host-managed metadata file stored alongside installed files; rejected inside archives.
 pub const RECORD: &str = "install.json";
-/// All the modules together.
 pub const MAX_SCRIPTS: u64 = 4 * 1024 * 1024;
-/// The folder the assets are in.
 pub const ASSETS_DIR: &str = "assets";
-/// The largest one asset may be.
 pub const MAX_ASSET: u64 = 24 * 1024 * 1024;
-/// All the assets together.
 pub const MAX_ASSETS: u64 = 40 * 1024 * 1024;
-/// The largest zip read.
 pub const MAX_ARCHIVE: u64 = 48 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MAX_TEXT_FILE: u64 = 64 * 1024;
@@ -41,7 +31,6 @@ const ZIP_LIMITS: ZipLimits = ZipLimits {
     max_compression_ratio: 1000,
 };
 
-/// What an asset is, by its file's extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AssetKind {
     Image,
@@ -52,7 +41,6 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    /// The kind of the file at `path` (its extension, any case).
     pub fn of(path: &str) -> Option<Self> {
         let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
         Some(match ext.as_str() {
@@ -66,8 +54,6 @@ impl AssetKind {
     }
 }
 
-/// The kind of the package file `path` when it is an asset
-/// (`assets/<path>` with a known extension).
 pub fn asset_kind(path: &str) -> Option<AssetKind> {
     let rest = path.strip_prefix(ASSETS_DIR)?.strip_prefix('/')?;
     if rest.is_empty() {
@@ -76,9 +62,7 @@ pub fn asset_kind(path: &str) -> Option<AssetKind> {
     AssetKind::of(rest)
 }
 
-/// The file of asset `name` (its path under `assets/`, as `ext-asset:`
-/// names it) in the installed package folder `dir`, when the name is a safe
-/// path of a known kind and the file is there.
+/// Resolves a validated, non-symlink file path under `<dir>/assets/<name>`.
 pub fn asset_path(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
     let name = name.trim_start_matches('/');
     heronite_ext_runtime::loader::check_path(name).ok()?;
@@ -106,7 +90,6 @@ fn cap(path: &str) -> Option<u64> {
     }
 }
 
-/// A package, read and checked.
 #[derive(Debug, Clone)]
 pub struct ExtPackage {
     pub manifest: Manifest,
@@ -121,7 +104,6 @@ pub struct ExtPackage {
 }
 
 impl ExtPackage {
-    /// Every file, as installed.
     pub fn files(&self) -> Vec<(String, Vec<u8>)> {
         let mut out = vec![(MANIFEST_FILE.to_owned(), self.manifest_text.clone().into_bytes())];
         out.extend(self.scripts.iter().map(|(p, s)| (p.clone(), s.clone().into_bytes())));
@@ -138,18 +120,15 @@ impl ExtPackage {
         out
     }
 
-    /// The assets' total size, bytes.
     pub fn assets_bytes(&self) -> u64 {
         self.assets.values().map(|b| b.len() as u64).sum()
     }
 
-    /// The modules' total size, bytes.
     pub fn scripts_bytes(&self) -> u64 {
         self.scripts.values().map(|s| s.len() as u64).sum()
     }
 }
 
-/// Reads the package at `path`: a folder, or a zip (`.heronite-ext`).
 pub fn read(path: &Path) -> Result<ExtPackage, ExtError> {
     let meta = std::fs::metadata(path).map_err(|e| ExtError::Package(format!("{}: {e}", path.display())))?;
     if meta.is_dir() {
@@ -165,22 +144,18 @@ pub fn read(path: &Path) -> Result<ExtPackage, ExtError> {
     }
 }
 
-/// Reads a package from its zip's bytes.
 pub fn read_zip(bytes: &[u8]) -> Result<ExtPackage, ExtError> {
     let digest = sha256_hex(bytes);
     let files = archive::read_zip_entries(bytes, ZIP_LIMITS, cap)?;
     assemble(files, digest)
 }
 
-/// Reads an installed package's folder (its files, not [`RECORD`]).
 pub fn read_installed(dir: &Path) -> Result<ExtPackage, ExtError> {
     let files = read_folder(dir, &[RECORD])?;
     let digest = content_digest(&files);
     assemble(files, digest)
 }
 
-/// Builds a package from files already in memory (`/`-separated paths);
-/// `sha256` is what it is known by.
 pub fn from_files(files: Vec<(String, Vec<u8>)>, sha256: Option<String>) -> Result<ExtPackage, ExtError> {
     for (path, bytes) in &files {
         let max = cap(path).ok_or_else(|| ExtError::Package(format!("unexpected file: {path}")))?;

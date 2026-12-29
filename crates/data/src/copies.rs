@@ -28,7 +28,6 @@ pub struct CopiesFile {
 }
 
 impl CopiesFile {
-    /// The user's decisions; a missing or broken file has none.
     pub fn read(paths: &DataPaths) -> Self {
         json_store::read(&paths.copies()).unwrap_or_else(|e| {
             log::warn!("{}: {e:#}", paths.copies().display());
@@ -69,7 +68,6 @@ impl CopiesFile {
     }
 }
 
-/// Links `keys` as copies of one game (with the groups they are already in).
 pub fn link(paths: &DataPaths, keys: &[String]) -> Result<()> {
     if keys.len() < 2 {
         return Ok(());
@@ -160,7 +158,6 @@ pub fn detach(paths: &DataPaths, key: &str, members: &[String]) -> Result<()> {
     })
 }
 
-/// Puts back the decisions read before a change (the Undo of a link).
 pub fn restore(paths: &DataPaths, before: &CopiesFile) -> Result<()> {
     json_store::update::<CopiesFile, _>(&paths.copies(), |file| {
         *file = before.clone();
@@ -168,7 +165,6 @@ pub fn restore(paths: &DataPaths, before: &CopiesFile) -> Result<()> {
     })
 }
 
-/// Makes `key` the default copy of its group (`members`).
 pub fn set_preferred(paths: &DataPaths, key: &str, members: &[String]) -> Result<()> {
     json_store::update::<CopiesFile, _>(&paths.copies(), |file| {
         file.preferred.retain(|k| !members.contains(k));
@@ -246,7 +242,6 @@ pub struct CopyGroup {
     pub manual: bool,
 }
 
-/// The groups of a loaded Collection.
 #[derive(Debug, Clone, Default)]
 pub struct CopyGroups {
     pub groups: Vec<CopyGroup>,
@@ -259,7 +254,6 @@ pub struct CopyGroups {
 }
 
 impl CopyGroups {
-    /// The group of a game, if it has other copies.
     pub fn get(&self, key: &str) -> Option<&CopyGroup> {
         self.by_key.get(key).map(|i| &self.groups[*i])
     }
@@ -331,7 +325,6 @@ struct Sets<'a> {
     members: Vec<Vec<usize>>,
     stores: Vec<BTreeSet<&'a str>>,
     manual: Vec<bool>,
-    /// The set holds a game unlinked from Steam.
     not_on_steam: Vec<bool>,
 }
 
@@ -370,8 +363,6 @@ impl Sets<'_> {
     }
 }
 
-/// Finds the groups among `games` (the loaded Collection) with the user's
-/// decisions in `file`.
 pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
     let index: HashMap<&str, usize> = games.iter().enumerate().map(|(i, g)| (g.key.as_str(), i)).collect();
     let mut sets = Sets {
@@ -440,7 +431,6 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
     out
 }
 
-/// The possible copies of each game, and [`CopyGroups::versions`].
 fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &CopiesFile) -> (HashMap<String, Vec<String>>, Vec<Vec<String>>) {
     let mut by_id: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, g) in games.iter().enumerate().filter(|(_, g)| joinable(g)) {
@@ -560,7 +550,6 @@ fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>)
         .cmp(&chosen(a))
         .then(b.installed.cmp(&a.installed))
         .then(a.family.is_some().cmp(&b.family.is_some()))
-        // ISO 8601 dates of one format sort as text.
         .then_with(|| b.last_played.cmp(&a.last_played))
         .then(b.playtime_minutes.cmp(&a.playtime_minutes))
         .then_with(|| store_rank(store_of(a)).cmp(&store_rank(store_of(b))))
@@ -579,7 +568,6 @@ pub fn store_label(game: &CollectionGame) -> &str {
         .unwrap_or(game.source_label)
 }
 
-/// The title a copy goes by in its store (the Collection's when the store has none).
 pub fn own_title(game: &CollectionGame) -> &str {
     Some(game.game.title.trim()).filter(|t| !t.is_empty()).unwrap_or(&game.title)
 }
@@ -607,7 +595,6 @@ pub fn copy_details(copies: &[&CollectionGame]) -> Vec<Option<String>> {
         .collect()
 }
 
-/// The figures of a group as one game.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Totals {
     pub playtime_minutes: u64,

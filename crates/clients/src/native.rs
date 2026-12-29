@@ -23,7 +23,6 @@ const INSTALLERS: [&str; 4] = ["battle.net-setup.exe", "eaappinstaller.exe", "ub
 /// How often closing looks whether the client is gone.
 const CLOSE_POLL: Duration = Duration::from_millis(200);
 
-/// An installer that was started.
 pub(crate) trait Running {
     /// Whether it ended; an error when it never ran (the administrator prompt was declined, or the program could not start).
     fn ended(&mut self) -> Result<bool, ElevatedError>;
@@ -206,7 +205,6 @@ fn under(path: &str, folder: &Path) -> bool {
     !folder.is_empty() && normal(path).starts_with(&format!("{folder}\\"))
 }
 
-/// The client's programs running from the folder of its program `exe`.
 fn own(procs: &dyn Procs, client: Client, exe: &Path) -> Vec<WinProgram> {
     let Some(folder) = exe.parent() else { return Vec::new() };
     procs.prefix_programs("", None).into_iter().filter(|p| client.programs().contains(&p.name.as_str()) && under(&p.path, folder)).collect()
@@ -236,7 +234,6 @@ pub(crate) fn close(procs: &dyn Procs, client: Client, exe: &Path, timeout: Dura
     Ok(())
 }
 
-/// Closes the client installed on this PC.
 pub(crate) fn close_here(procs: &dyn Procs, client: Client, timeout: Duration) -> Result<(), String> {
     let exe = find_exe(client, &Place::machine()).ok_or_else(|| not_installed(client))?;
     close(procs, client, &exe, timeout)

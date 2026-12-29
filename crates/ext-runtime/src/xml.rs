@@ -186,7 +186,6 @@ fn read(text: &str, max_elements: usize) -> Result<Doc, String> {
                 }
             }
             Event::Eof => break,
-            // Declarations, comments, processing instructions, the DTD.
             _ => {}
         }
     }

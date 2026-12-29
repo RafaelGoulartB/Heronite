@@ -3,7 +3,6 @@
 
 use super::Emulator;
 
-/// How an emulator spells a boolean in its file.
 #[derive(Clone, Copy)]
 pub enum Bools {
     /// `true` / `false`.
@@ -27,10 +26,8 @@ impl Bools {
     }
 }
 
-/// Where the Connect token lives.
 #[derive(Clone, Copy)]
 pub enum Token {
-    /// A key in the config file.
     Plain(&'static str),
     /// A key in the config file, encrypted (`secret.rs`).
     Encrypted(&'static str),

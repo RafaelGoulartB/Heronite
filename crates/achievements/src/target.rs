@@ -8,7 +8,6 @@ use heronite_data::CollectionGame;
 use crate::model::{LocalPin, Source};
 use crate::prefs::Prefs;
 
-/// One source to read for a game.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SourceTarget {
     Steam {
@@ -93,7 +92,6 @@ pub struct LocalTarget {
     pub pin: Option<LocalPin>,
 }
 
-/// What identifies a ROM on RetroAchievements.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RetroTarget {
     /// The ROM files, the one picked to play first.
@@ -103,7 +101,6 @@ pub struct RetroTarget {
     /// Platform names of the metadata (`PlayStation 2`).
     pub platforms: Vec<String>,
     pub title: String,
-    /// The game picked by hand for a ROM no set matches.
     pub pinned_game_id: Option<u32>,
 }
 

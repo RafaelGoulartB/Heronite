@@ -40,7 +40,6 @@ impl AddSourceState {
         }
     }
 
-    /// Invalidates any in-flight probe and clears its preview/error.
     pub(super) fn invalidate_probe(&mut self) {
         self.probe_seq = self.probe_seq.wrapping_add(1);
         self.probing = false;
@@ -66,7 +65,6 @@ impl WineManagerPage {
         cx.notify();
     }
 
-    /// Back to the overview, dropping the form.
     pub(super) fn close_add_source(&mut self, cx: &mut Context<Self>) {
         self.show(View::Overview);
         self.add_source.saving = false;
@@ -127,7 +125,6 @@ impl WineManagerPage {
         .detach();
     }
 
-    /// Persists the probed custom source and seeds its release cache.
     pub(super) fn save_custom_source(&mut self, cx: &mut Context<Self>) {
         if self.add_source.saving {
             return;

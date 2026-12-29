@@ -52,7 +52,6 @@ struct State {
     runtime: Arc<GameRuntime>,
     window: Option<MainWindow>,
     subscriber: Option<UnboundedSender<LaunchEvent>>,
-    /// Games started by this process (pid once known).
     running: HashMap<String, Option<u32>>,
     /// The step of each launch that has not started its game yet (message, cancellable), replayed to a window that opens meanwhile.
     steps: HashMap<String, (String, bool)>,
@@ -72,7 +71,6 @@ struct State {
     /// The graceful quit began: no new windows, requests or quits.
     quitting: bool,
     fake_launch: bool,
-    /// `--fullscreen` was asked for: every window of this run opens fullscreen.
     fullscreen: bool,
     settings: SysSettings,
     settings_stamp: Option<SystemTime>,
@@ -109,7 +107,6 @@ pub fn running_games(cx: &App) -> std::collections::HashSet<String> {
     cx.try_global::<Hub>().map(|h| h.0.borrow().running.keys().cloned().collect()).unwrap_or_default()
 }
 
-/// The pid of the running game `app_name` started by this process, once known.
 pub fn game_pid(cx: &App, app_name: &str) -> Option<u32> {
     cx.try_global::<Hub>().and_then(|h| h.0.borrow().runtime.pid_of(app_name))
 }

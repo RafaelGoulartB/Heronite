@@ -48,7 +48,6 @@ pub fn parse_inline(line: &str) -> Vec<Span> {
     while i < line.len() {
         let rest = &line[i..];
         let c = bytes[i];
-        // `**bold**` and `__bold__`.
         if rest.starts_with("**") || rest.starts_with("__") {
             let mark = &rest[..2];
             let boundary_ok = mark == "**" || i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
@@ -134,7 +133,6 @@ fn numbered(line: &str) -> Option<(u32, &str)> {
     Some((line[..digits].parse().ok()?, text))
 }
 
-/// Reads a whole `Rich` text into blocks.
 pub fn parse(markdown: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut code: Option<Vec<String>> = None;

@@ -33,7 +33,6 @@ struct Shown {
     view: Option<heronite_ext::desktop::DesktopView>,
     /// The route of the desktop page on screen; empty for the Collection.
     route: String,
-    /// The focused game.
     focused: Option<String>,
     /// The multi-selection, in the order the games were picked.
     picked: Vec<String>,
@@ -161,7 +160,6 @@ fn short(text: &str) -> String {
 }
 
 impl ExtensionsService {
-    /// Queues `event` for the extensions that listen for it.
     pub fn dispatch_event(&mut self, event: ExtEvent, cx: &mut Context<Self>) {
         let Some(manager) = &self.manager else { return };
         manager.emit_event(event);
@@ -209,7 +207,6 @@ impl ExtensionsService {
         .detach();
     }
 
-    /// New unlocks of the game `key`.
     fn achievements_unlocked(&mut self, key: &str, unlocks: &[(String, String)], by: Option<&str>, cx: &mut Context<Self>) {
         for (id, name) in unlocks.iter().take(MAX_UNLOCKS) {
             let by = by.map(str::to_owned);
@@ -328,7 +325,6 @@ impl ExtensionsService {
     }
 }
 
-/// What changed from `old` to `new`, as events.
 pub(super) fn library_changes(old: &Library, new: &Library, cause_of: &dyn Fn(&str, &str) -> EventCause) -> Vec<ExtEvent> {
     #[derive(Default)]
     struct Burst {

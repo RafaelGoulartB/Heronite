@@ -34,7 +34,6 @@ fn desktop() -> Option<Desktop> {
     desktop_of(|name| std::env::var_os(name).filter(|v| !v.is_empty()).map(|v| v.to_string_lossy().into_owned()))
 }
 
-/// [`desktop`] from the session's variables (Linux).
 fn desktop_of(var: impl Fn(&str) -> Option<String>) -> Option<Desktop> {
     if var("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         Some(Desktop::Hyprland)

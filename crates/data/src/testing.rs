@@ -53,7 +53,6 @@ fn build_fake_tool() -> Result<PathBuf, String> {
     Ok(exe)
 }
 
-/// What the fake tool does for one kind of call, in order.
 #[derive(Clone, Debug, Default)]
 pub struct Reply {
     actions: Vec<(&'static str, String)>,
@@ -64,7 +63,6 @@ impl Reply {
         Self::default()
     }
 
-    /// Writes `line` and a line feed to stdout.
     pub fn out(self, line: &str) -> Self {
         self.out_raw(&format!("{line}\n"))
     }
@@ -75,7 +73,6 @@ impl Reply {
         self
     }
 
-    /// Writes `line` and a line feed to stderr.
     pub fn err(self, line: &str) -> Self {
         self.err_raw(&format!("{line}\n"))
     }
@@ -108,7 +105,6 @@ fn escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 
-/// A fake command-line tool in a test's folder (see the module docs).
 #[derive(Debug)]
 pub struct FakeTool {
     bin: PathBuf,
@@ -129,7 +125,6 @@ impl FakeTool {
         tool
     }
 
-    /// The program to run.
     pub fn bin(&self) -> &Path {
         &self.bin
     }
@@ -151,7 +146,6 @@ impl FakeTool {
         self
     }
 
-    /// Answers the calls no [`FakeTool::on`] rule took.
     pub fn otherwise(self, reply: Reply) -> Self {
         self.on(&[], reply)
     }
@@ -185,7 +179,6 @@ impl FakeTool {
         self.log_lines().into_iter().filter(|l| !l.starts_with("env ")).collect()
     }
 
-    /// The values of `name` the calls got ([`FakeTool::record_env`]).
     pub fn env_seen(&self, name: &str) -> Vec<String> {
         let prefix = format!("env {name}=");
         self.log_lines().into_iter().filter_map(|l| l.strip_prefix(&prefix).map(str::to_string)).collect()

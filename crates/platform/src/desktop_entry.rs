@@ -5,7 +5,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// What a `.desktop` file says of a program.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DesktopEntry {
     pub path: PathBuf,
@@ -18,7 +17,6 @@ pub struct DesktopEntry {
     pub icon: String,
     pub working_dir: Option<String>,
     pub categories: Vec<String>,
-    /// It runs in a terminal.
     pub terminal: bool,
     /// The menu leaves it out (`NoDisplay`, `Hidden`).
     pub hidden: bool,
@@ -261,7 +259,6 @@ fn entry_id(root: &Path, path: &Path) -> String {
     path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace(['/', '\\'], "-")
 }
 
-/// [`local_files`] of `dirs`, read by the host in one go.
 fn host_files(dirs: &[PathBuf]) -> Vec<(String, PathBuf, String)> {
     const SCRIPT: &str = r#"for d; do [ -d "$d" ] && find -L "$d" -maxdepth 5 -type f -name '*.desktop' -exec sh -c 'for f; do printf "\036%s\037%s\n" "$0" "$f"; cat "$f"; done' "$d" {} +; done; exit 0"#;
     let mut cmd = Command::new("sh");

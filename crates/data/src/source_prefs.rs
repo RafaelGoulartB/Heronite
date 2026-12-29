@@ -25,7 +25,6 @@ pub fn protondb_library_on(m: &MetadataSettings) -> bool {
     cfg!(target_os = "linux") && protondb_library_enabled(m)
 }
 
-/// Whether source `id` may be asked.
 pub fn is_on(m: &MetadataSettings, id: &str) -> bool {
     match id {
         ids::STEAM_TAGS => m.steam_tags,
@@ -46,7 +45,6 @@ pub fn set_on(m: &mut MetadataSettings, id: &str, on: bool) {
     }
 }
 
-/// Whether the merge may take `field` from source `id`.
 pub fn is_field_on(m: &MetadataSettings, id: &str, field: &str) -> bool {
     !m.sources.get(id).is_some_and(|p| p.fields_off.iter().any(|f| f == field))
 }

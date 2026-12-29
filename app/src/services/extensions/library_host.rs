@@ -224,7 +224,6 @@ fn path_key(path: &Path) -> PathBuf {
     }
 }
 
-/// The game's cover when it is a file on this computer.
 fn local_cover(g: &CollectionGame) -> Option<PathBuf> {
     let url = g.art.as_ref()?.cover_url.as_deref()?;
     let path = url.strip_prefix("file://").unwrap_or(url);

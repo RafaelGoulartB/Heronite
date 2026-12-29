@@ -3,7 +3,8 @@ use heronite_data::maintenance::human_size;
 use heronite_i18n::tr;
 use heronite_storage::{Group, Item, Kind, State as Use, Sweep};
 
-use super::{group_label, item_meta, remove, size_text, sweep_label, State};
+use super::render::sorted;
+use super::{group_label, item_meta, remove, size_text, sweep_label};
 use crate::console::list::{Outcome, Row, Value};
 use crate::icons::Icon;
 use crate::pages::settings::SettingsPage;
@@ -11,7 +12,7 @@ use crate::pages::PageEvent;
 
 const SWEEP: &str = "sweep";
 
-fn item_icon(item: &Item) -> Icon {
+pub(super) fn item_icon(item: &Item) -> Icon {
     match item.kind {
         Kind::Game { .. } => Icon::SportsEsports,
         Kind::Prefix { .. } | Kind::Build { .. } => Icon::WineBar,
@@ -21,11 +22,6 @@ fn item_icon(item: &Item) -> Icon {
         Kind::Leftover => Icon::Folder,
         Kind::Download => Icon::Download,
     }
-}
-
-fn sorted<'a>(st: &State, mut items: Vec<&'a Item>) -> Vec<&'a Item> {
-    items.sort_by_key(|i| (i.state != Use::Unused, std::cmp::Reverse(st.own(i).unwrap_or(0))));
-    items
 }
 
 pub fn console_rows(d: &SettingsPage) -> Vec<Row> {

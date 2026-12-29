@@ -21,7 +21,7 @@ pub enum SyncMode {
 }
 
 impl SyncMode {
-    fn flag(self) -> Option<&'static str> {
+    pub fn flag(self) -> Option<&'static str> {
         match self {
             SyncMode::Both => None,
             SyncMode::ForceDownload => Some("--force-download"),
@@ -40,8 +40,6 @@ pub fn sync_args(app_name: &str, saves_path: &str, flag: Option<&str>) -> Vec<St
     args
 }
 
-/// Runs `legendary sync-saves` for `app_name` with `saves_path`; returns
-/// legendary's output.
 pub fn sync(data_paths: &DataPaths, app_name: &str, saves_path: &str, mode: SyncMode) -> Result<String> {
     sync_flag(data_paths, app_name, saves_path, mode.flag())
 }
@@ -115,7 +113,6 @@ pub(crate) fn detect_path_with(data_paths: &DataPaths, legendary: &Legendary, ap
     Ok(installed_save_path(data_paths, app_name))
 }
 
-/// Whether the game supports cloud saves (the library's `cloud_save_enabled`).
 pub fn supported(data_paths: &DataPaths, app_name: &str) -> bool {
     let lib = json_store::read_value(&data_paths.legendary_library()).unwrap_or(Value::Null);
     lib.get("library")

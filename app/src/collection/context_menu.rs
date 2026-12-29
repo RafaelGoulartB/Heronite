@@ -14,13 +14,11 @@ use heronite_i18n::{n_, tr, trn};
 pub(super) struct ContextMenuState {
     pub key: SharedString,
     pub position: Point<Pixels>,
-    /// The one flyout shown, if any.
     pub open: Option<Flyout>,
     /// Opened on a selected game: the menu acts on the whole selection.
     pub batch: bool,
 }
 
-/// Rows of the menu that open a flyout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Flyout {
     Status,
@@ -28,14 +26,12 @@ pub(super) enum Flyout {
     /// The Play / Install row: the game's actions or the other ways to install.
     Install,
     Categories,
-    /// "Manage installation" (the store's install actions).
     Manage,
     /// "Saves": the backup now and the after-play backup switch.
     Saves,
     /// "Shortcuts": desktop / menu shortcuts, Steam, "Remove from recent".
     Shortcuts,
     Help,
-    /// "Metadata" of a selection (`metadata_menu.rs`).
     Metadata,
     /// One extension `game_menu` nested submenu (max 1 flyout level).
     Ext(usize),
@@ -51,7 +47,6 @@ const SUBMENUS: [(Flyout, &str, Icon, &str); 3] = [
     (Flyout::Help, "cm-help", Icon::InfoOutlined, n_!("Help")),
 ];
 
-/// The submenu an action of the menu sits in, if any.
 fn submenu_of(action: &GameAction) -> Option<Flyout> {
     use GameAction as A;
     match action {
@@ -62,7 +57,6 @@ fn submenu_of(action: &GameAction) -> Option<Flyout> {
     }
 }
 
-/// Actions under the "Saves" row.
 fn in_saves(action: &GameAction) -> bool {
     matches!(action, GameAction::Ludusavi | GameAction::AutoBackup { .. })
 }
@@ -127,6 +121,20 @@ pub(super) fn item(id: impl Into<ElementId>) -> Stateful<Div> {
         .hover(|s| s.bg(theme::menu_item_hover()).text_color(theme::text_bright()))
 }
 
+/// The row that opens the `flyout` beside it.
+fn flyout_item(id: impl Into<ElementId>, ic: Icon, label: impl IntoElement, flyout: Flyout, cx: &Context<CollectionView>) -> Stateful<Div> {
+    item(id)
+        .child(icon(ic, px(18.), theme::text_muted()))
+        .child(label)
+        .child(div().flex_1())
+        .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
+        .on_hover(cx.listener(move |this, h: &bool, _, cx| {
+            if *h {
+                this.show_flyout(Some(flyout), cx);
+            }
+        }))
+}
+
 pub(super) fn smart_in_line(id: impl Into<ElementId>, names: &[String]) -> Stateful<Div> {
     div()
         .id(id)
@@ -143,7 +151,6 @@ pub(super) fn smart_in_line(id: impl Into<ElementId>, names: &[String]) -> State
         .tooltip(crate::ui::tooltip(tr!("Smart categories: their rules put the game in them.")))
 }
 
-/// Inner padding of the menu (and its flyouts).
 const PAPER_PAD: f32 = 6.;
 
 fn paper() -> Div {
@@ -151,6 +158,7 @@ fn paper() -> Div {
 }
 
 pub(super) fn place_flyout(fly: Div, left: bool) -> Div {
+    let fly = div().absolute().top(px(-6.)).occlude().child(fly);
     let offset = px(PAPER_PAD + 4.);
     if left {
         fly.right(relative(1.)).mr(offset)
@@ -167,7 +175,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Opens the log viewer on the logs of the game under `key`.
     pub(super) fn open_game_log(&mut self, key: &str, cx: &mut Context<Self>) {
         let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.lib.as_ref().and_then(|l| l.get(key)).cloned()) else { return };
         let (app, title) = (game.app_name.clone(), game.title.clone());
@@ -233,7 +240,6 @@ impl CollectionView {
         let key: SharedString = game.key.clone().into();
         let playing = self.playing.contains_key(&game.app_name);
 
-        // Rows by group (see `menu_place`); separators between the groups.
         let mut groups: [Vec<AnyElement>; GROUPS] = Default::default();
         // Play or Install hidden: no row, nor the flyout of other ways; Stop stays.
         if playing || !crate::ui::hidden_parts::primary_hidden(game.installed) {
@@ -317,33 +323,16 @@ impl CollectionView {
                 }
             })
         };
-        let sub = |id: &'static str, ic: Icon, label: SharedString, open: bool, body: Div, hover| {
-            let row = item(id)
-                .on_hover(hover)
-                .child(icon(ic, px(18.), theme::text_muted()))
-                .child(label)
-                .child(div().flex_1())
-                .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()));
-            let mut wrap = div().relative().child(row);
-            if open {
-                wrap = wrap.child(place_flyout(div().absolute().top(px(-6.)).occlude().child(body), flyout_left));
-            }
-            wrap
+        let sub = |id: &'static str, ic: Icon, label: &'static str, flyout: Flyout, body: Div| {
+            div()
+                .relative()
+                .child(flyout_item(id, ic, label, flyout, cx))
+                .when(open == Some(flyout), |d| d.child(place_flyout(body, flyout_left)))
         };
-        let status =
-            sub("cm-b-status", Icon::Flag, tr!("Status").into(), open == Some(Flyout::Status), status_fly, fold(Some(Flyout::Status)));
-        let rate =
-            sub("cm-b-rate", Icon::Star, tr!("Your rating").into(), open == Some(Flyout::Rating), rate_fly, fold(Some(Flyout::Rating)));
-        let cats =
-            sub("cm-b-cats", Icon::Label, tr!("Add to").into(), open == Some(Flyout::Categories), cats_fly, fold(Some(Flyout::Categories)));
-        let meta = sub(
-            "cm-b-meta",
-            Icon::CloudDownload,
-            tr!("Metadata").into(),
-            open == Some(Flyout::Metadata),
-            meta_fly,
-            fold(Some(Flyout::Metadata)),
-        );
+        let status = sub("cm-b-status", Icon::Flag, tr!("Status"), Flyout::Status, status_fly);
+        let rate = sub("cm-b-rate", Icon::Star, tr!("Your rating"), Flyout::Rating, rate_fly);
+        let cats = sub("cm-b-cats", Icon::Label, tr!("Add to"), Flyout::Categories, cats_fly);
+        let meta = sub("cm-b-meta", Icon::CloudDownload, tr!("Metadata"), Flyout::Metadata, meta_fly);
         let all_fav = games.iter().all(|g| g.favourite);
         let all_hidden = games.iter().all(|g| g.hidden);
         let removable = !self.removable_selection().0.is_empty();
@@ -427,7 +416,6 @@ impl CollectionView {
             )
     }
 
-    /// "Status" row with its flyout of statuses.
     fn status_row(
         lib: &Library,
         game: &CollectionGame,
@@ -437,18 +425,7 @@ impl CollectionView {
         cx: &mut Context<Self>,
     ) -> Div {
         let current = game.status_id.clone();
-        let mut status_row = div().relative().child(
-            item("cm-status")
-                .child(icon(Icon::Flag, px(18.), theme::text_muted()))
-                .child(tr!("Status"))
-                .child(div().flex_1())
-                .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
-                .on_hover(cx.listener(|this, h: &bool, _, cx| {
-                    if *h {
-                        this.show_flyout(Some(Flyout::Status), cx);
-                    }
-                })),
-        );
+        let mut status_row = div().relative().child(flyout_item("cm-status", Icon::Flag, tr!("Status"), Flyout::Status, cx));
         if status_open {
             let mut fly = paper().py(px(6.)).min_w(px(220.)).max_h(px(420.));
             for st in lib.statuses.iter() {
@@ -466,13 +443,12 @@ impl CollectionView {
                         })),
                 );
             }
-            let fly = place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left);
+            let fly = place_flyout(fly, flyout_left);
             status_row = status_row.child(fly);
         }
         status_row
     }
 
-    /// "Your rating" with the control that gives it in a flyout.
     fn rating_menu_row(&self, key: &SharedString, open: bool, flyout_left: bool, cx: &mut Context<Self>) -> Div {
         let rating = self.facts.rating(key);
         let row = item("cm-rating")
@@ -489,7 +465,7 @@ impl CollectionView {
                 }
             }));
         let fly = open.then(|| self.rating_fly(Rated::Game(key.clone()), rating, cx));
-        div().relative().child(row).children(fly.map(|fly| place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left)))
+        div().relative().child(row).children(fly.map(|fly| place_flyout(fly, flyout_left)))
     }
 
     fn rating_fly(&self, rated: Rated, rating: Option<u8>, cx: &mut Context<Self>) -> Div {
@@ -508,18 +484,7 @@ impl CollectionView {
     }
 
     fn categories_row(&self, game: &CollectionGame, key: &SharedString, open: bool, flyout_left: bool, cx: &mut Context<Self>) -> Div {
-        let mut row = div().relative().child(
-            item("cm-categories")
-                .child(icon(Icon::Label, px(18.), theme::text_muted()))
-                .child(tr!("Add to"))
-                .child(div().flex_1())
-                .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
-                .on_hover(cx.listener(|this, h: &bool, _, cx| {
-                    if *h {
-                        this.show_flyout(Some(Flyout::Categories), cx);
-                    }
-                })),
-        );
+        let mut row = div().relative().child(flyout_item("cm-categories", Icon::Label, tr!("Add to"), Flyout::Categories, cx));
         if !open {
             return row;
         }
@@ -547,7 +512,7 @@ impl CollectionView {
                 .child(tr!("Manage categories…"))
                 .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx))),
         );
-        let fly = place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left);
+        let fly = place_flyout(fly, flyout_left);
         row = row.child(fly);
         row
     }
@@ -602,22 +567,11 @@ impl CollectionView {
         flyout_left: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut row = div().relative().child(
-            item(id)
-                .child(icon(ic, px(18.), theme::text_muted()))
-                .child(label)
-                .child(div().flex_1())
-                .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
-                .on_hover(cx.listener(move |this, h: &bool, _, cx| {
-                    if *h {
-                        this.show_flyout(Some(flyout), cx);
-                    }
-                })),
-        );
+        let mut row = div().relative().child(flyout_item(id, ic, label, flyout, cx));
         if open {
             let rows: Vec<Stateful<Div>> = actions.into_iter().map(|a| Self::action_row(key, a, false, cx)).collect();
             let fly = paper().min_w(px(240.)).children(rows);
-            row = row.child(place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left));
+            row = row.child(place_flyout(fly, flyout_left));
         }
         row
     }
@@ -633,18 +587,7 @@ impl CollectionView {
         if actions.is_empty() {
             return None;
         }
-        let mut row = div().relative().child(
-            item("cm-saves")
-                .child(icon(Icon::Save, px(18.), theme::text_muted()))
-                .child(tr!("Saves"))
-                .child(div().flex_1())
-                .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
-                .on_hover(cx.listener(|this, h: &bool, _, cx| {
-                    if *h {
-                        this.show_flyout(Some(Flyout::Saves), cx);
-                    }
-                })),
-        );
+        let mut row = div().relative().child(flyout_item("cm-saves", Icon::Save, tr!("Saves"), Flyout::Saves, cx));
         if !open {
             return Some(row);
         }
@@ -676,11 +619,10 @@ impl CollectionView {
             _ => Self::action_row(key, a, false, cx),
         });
         let fly = paper().min_w(px(260.)).children(rows);
-        row = row.child(place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left));
+        row = row.child(place_flyout(fly, flyout_left));
         Some(row)
     }
 
-    /// One plain row: a click runs the action.
     fn action_row(key: &SharedString, a: GameActionItem, fold: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let (k, action) = (key.clone(), a.action);
         item(SharedString::from(format!("cm-{}", a.id)))
@@ -740,18 +682,8 @@ impl CollectionView {
                     continue;
                 }
                 let flyout = Flyout::Ext(idx);
-                let mut wrap = div().relative().child(
-                    item(SharedString::from(format!("cm-ext-{idx}")))
-                        .child(icon(ic, px(18.), theme::text_muted()))
-                        .child(mi.label.clone())
-                        .child(div().flex_1())
-                        .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
-                        .on_hover(cx.listener(move |this, h: &bool, _, cx| {
-                            if *h {
-                                this.show_flyout(Some(flyout), cx);
-                            }
-                        })),
-                );
+                let mut wrap =
+                    div().relative().child(flyout_item(SharedString::from(format!("cm-ext-{idx}")), ic, mi.label.clone(), flyout, cx));
                 if open == Some(flyout) {
                     let mut fly = paper().min_w(px(230.));
                     for (si, sub) in sub_items.into_iter().enumerate() {
@@ -771,7 +703,7 @@ impl CollectionView {
                                 })),
                         );
                     }
-                    wrap = wrap.child(place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left));
+                    wrap = wrap.child(place_flyout(fly, flyout_left));
                 }
                 rows.push(wrap.into_any_element());
             } else if let Some(cmd) = mi.command {

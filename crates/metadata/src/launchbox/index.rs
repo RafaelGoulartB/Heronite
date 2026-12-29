@@ -25,7 +25,6 @@ CREATE TABLE images (game INTEGER NOT NULL, kind INTEGER NOT NULL, region INTEGE
 
 pub(super) const SCHEMA_AFTER: &str = "CREATE INDEX games_steam ON games (steam) WHERE steam IS NOT NULL;";
 
-/// The picture types the source uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ImageKind {
@@ -132,11 +131,9 @@ pub struct LbImage {
     pub file: String,
 }
 
-/// A game of the database with everything the source maps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LbGame {
     pub id: i64,
-    /// LaunchBox's platform name.
     pub platform: String,
     pub name: String,
     /// `YYYY-MM-DD` or `YYYY`.
@@ -146,7 +143,6 @@ pub struct LbGame {
     pub images: Vec<LbImage>,
 }
 
-/// A name of a game found in `names`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NameHit {
     pub game: i64,
@@ -194,7 +190,6 @@ impl Index {
         Ok(out)
     }
 
-    /// The games named `key` on `platforms`.
     pub fn by_key(&self, platforms: &[i64], key: &str) -> Result<Vec<NameHit>> {
         if platforms.is_empty() || key.is_empty() {
             return Ok(Vec::new());
@@ -243,7 +238,6 @@ impl Index {
         Ok(None)
     }
 
-    /// The games with Steam app id `id` on `platforms`.
     pub fn by_steam_id(&self, platforms: &[i64], id: i64) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare_cached("SELECT id, platform FROM games WHERE steam = ? ORDER BY id")?;
         let rows = stmt.query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
@@ -292,7 +286,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// One game with its details and pictures.
     pub fn game(&self, id: i64) -> Result<Option<LbGame>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT g.id, p.name, g.name, g.released, g.steam, g.seq FROM games g JOIN platforms p ON p.id = g.platform WHERE g.id = ?",

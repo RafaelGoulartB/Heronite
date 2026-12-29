@@ -77,7 +77,6 @@ pub struct SourceOption {
 }
 
 impl SourceOption {
-    /// The value an option has when nothing is stored.
     pub fn default_value(&self) -> OptionValue {
         match (&self.default, self.kind) {
             (Some(v), _) => v.clone(),
@@ -87,7 +86,6 @@ impl SourceOption {
         }
     }
 
-    /// Whether this required option is missing.
     pub(crate) fn missing(&self, value: &OptionValue) -> bool {
         self.required && value.is_blank()
     }

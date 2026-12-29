@@ -37,7 +37,6 @@ impl Pc {
         Self { paths: DataPaths::at(dir.path().join("data")), into: dir.path().join("Games"), _dir: dir }
     }
 
-    /// Installs `version` of the recomp, a zip with these files.
     fn install(&self, version: &str, files: &[(String, Vec<u8>)]) -> Result<Outcome, InstallError> {
         let (recomp, net) = recomp(version, "game.zip", zip_of(files));
         install(&net, &self.paths, &recomp, &recomp.builds[0], &self.into, &AtomicBool::new(false), &|_| {})

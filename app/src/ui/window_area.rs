@@ -23,7 +23,6 @@ impl Global for ContextMenuHosts {}
 const SHADOW_SIZE: Pixels = px(0.0);
 #[cfg(target_os = "linux")]
 const SHADOW_SIZE: Pixels = px(20.0);
-/// The frame's border, drawn inside its shadow.
 const FRAME_BORDER: f32 = 1.;
 const BORDER_SIZE: Pixels = px(FRAME_BORDER);
 /// Half-width of the resize hit band on each side of the visible frame edge.
@@ -35,7 +34,6 @@ pub fn init_window_chrome(cx: &mut App) {
     Root::register_plugin::<WindowChrome>(cx, WindowChrome::new);
 }
 
-/// Returns whether an input context menu is currently open in `window`.
 pub(crate) fn input_context_menu_open(window: &Window, cx: &App) -> bool {
     cx.try_global::<ContextMenuHosts>()
         .and_then(|hosts| hosts.0.get(&window.window_handle().window_id()))
@@ -43,7 +41,6 @@ pub(crate) fn input_context_menu_open(window: &Window, cx: &App) -> bool {
         .is_some_and(|overlay| overlay.read(cx).is_open())
 }
 
-/// Opens the right-click Cut/Copy/Paste/Select All menu for an input at `position`.
 pub(crate) fn show_input_context_menu(
     capabilities: gpui_kit::base::input::InputContextMenuCapabilities,
     position: Point<Pixels>,
@@ -77,7 +74,6 @@ pub fn content_bounds(window: &Window) -> Bounds<Pixels> {
     inset(window.viewport_size(), frame_insets(decorations, window_paddings(window)))
 }
 
-/// The size of [`content_bounds`]: what layouts fit in.
 pub fn content_size(window: &Window) -> Size<Pixels> {
     content_bounds(window).size
 }

@@ -1,5 +1,3 @@
-//! Finding the binary and reading Ludusavi's own `config.yaml`.
-
 use std::path::Path;
 
 use heronite_launch::probe::Probe;
@@ -8,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use super::runner::CommandRunner;
 use crate::pathutil::{join, join_all};
 
-/// `LudusaviDetectedConfig`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LudusaviDetected {
@@ -30,7 +27,7 @@ pub struct LudusaviDetected {
     pub version: Option<String>,
 }
 
-/// `yamlGet`: a scalar at a nested key path of the (indentation-only) config.
+/// Reads a scalar at a nested key path from indentation-based YAML.
 pub fn yaml_get(text: &str, keys: &[&str]) -> Option<String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut from = 0usize;
@@ -102,7 +99,6 @@ fn expand_home(value: Option<String>, home: &str) -> Option<String> {
     }
 }
 
-/// `resolveBinary`: the preferred path, `$PATH`, then the usual places.
 pub fn resolve_binary(probe: &dyn Probe, preferred: Option<&str>) -> Option<String> {
     let preferred = preferred.map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
     if cfg!(windows) {
@@ -254,12 +250,10 @@ pub fn custom_games(runner: &dyn CommandRunner, probe: &dyn Probe, preferred: Op
     }
 }
 
-/// `restore.path` of Ludusavi's `config.yaml`.
 pub fn parse_restore_path(yaml: &str, home: &str) -> Option<String> {
     expand_home(yaml_get(yaml, &["restore", "path"]), home)
 }
 
-/// `detectLudusavi`.
 pub fn detect_ludusavi(runner: &dyn CommandRunner, probe: &dyn Probe, preferred: Option<&str>) -> Option<LudusaviDetected> {
     let binary = resolve_binary(probe, preferred)?;
     let home = probe.home();

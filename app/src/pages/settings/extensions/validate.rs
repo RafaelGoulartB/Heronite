@@ -7,7 +7,6 @@ use heronite_ext::ExtSnapshot;
 use heronite_i18n::tr;
 use serde_json::Value;
 
-/// Validates every visible and enabled value-holding field of `schema`.
 pub(super) fn validate_all(
     schema: &SettingsSchema,
     ext_id: &str,
@@ -54,7 +53,6 @@ pub(super) fn validate_all(
     errors
 }
 
-/// Validates a single non-secret field value.
 pub(super) fn validate_field(field: &SettingField, value: Option<&Value>) -> Option<String> {
     match &field.kind {
         FieldKind::Text => {
@@ -210,8 +208,6 @@ pub(super) fn pick_problem(field: &SettingField, is_dir: bool, is_file: bool, pa
     }
 }
 
-/// A saved choice the (listed) options no longer have: invalid until the
-/// user picks again.
 pub(super) fn stale_option(field: &SettingField, value: Option<&Value>) -> Option<String> {
     let (options, options_from) = match &field.kind {
         FieldKind::Select { options, options_from } | FieldKind::Multiselect { options, options_from } => (options, options_from),
@@ -228,8 +224,6 @@ pub(super) fn stale_option(field: &SettingField, value: Option<&Value>) -> Optio
     chosen.iter().any(|c| !options.iter().any(|o| o.value == *c)).then(|| tr!("This option is no longer available.").into())
 }
 
-/// Bounds, then the step: the value is a whole number of steps from the
-/// minimum (from 0 without one).
 fn check_number(n: f64, lo: Option<f64>, hi: Option<f64>, step: Option<f64>) -> Option<String> {
     if let Some(err) = check_number_bounds(n, lo, hi) {
         return Some(err);
@@ -238,8 +232,6 @@ fn check_number(n: f64, lo: Option<f64>, hi: Option<f64>, step: Option<f64>) -> 
     (!on_step(n, lo.unwrap_or(0.0), step)).then(|| tr!("Must be a multiple of {step}.", step = format_num(step)))
 }
 
-/// Whether `n` is `base` plus a whole number of `step`s (floating point
-/// error of a few ulps allowed).
 pub(super) fn on_step(n: f64, base: f64, step: f64) -> bool {
     let k = (n - base) / step;
     (k - k.round()).abs() < 1e-9 * k.abs().max(1.0)
@@ -290,9 +282,6 @@ fn validate_text_rules(field: &SettingField, s: &str, trim_required_only: bool) 
     }
     None
 }
-
-// ---------------------------------------------------------------------------
-// Visibility & enablement expression evaluator (`visible`, `enabled`).
 
 pub(super) fn is_visible(field: &SettingField, ext_id: &str, values: &BTreeMap<String, Value>, snapshot: &ExtSnapshot) -> bool {
     match field.visible.as_deref() {
@@ -442,10 +431,6 @@ fn split_once_outside_quotes<'a>(s: &'a str, sep: &str) -> Option<(&'a str, &'a 
     let parts = split_top_level(s, sep);
     (parts.len() == 2).then(|| (parts[0], parts[1]))
 }
-
-// ---------------------------------------------------------------------------
-// Bounded, linear-time Thompson NFA regex matcher for `validate.pattern`.
-// `schema.rs` specifies: "A regular expression the whole value must match".
 
 /// Matches `pattern` against the entire string `text` in linear time (Thompson NFA).
 pub(super) fn matches_pattern(pattern: &str, text: &str) -> bool {
@@ -642,7 +627,7 @@ impl Parser {
                 continue;
             }
             if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|&n| n != ']') {
-                self.next(); // '-'
+                self.next();
                 let end = match self.next()? {
                     '\\' => self.next()?,
                     x => x,

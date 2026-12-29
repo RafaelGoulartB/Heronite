@@ -32,7 +32,6 @@ impl Info {
     }
 }
 
-/// What [`create`] made.
 #[derive(Clone, Debug)]
 pub struct Created {
     pub path: PathBuf,
@@ -185,20 +184,6 @@ pub(crate) fn copy_hashed(src: &Path, dst: &Path) -> io::Result<(String, u64)> {
     }
     output.sync_all()?;
     Ok((hex(&hasher.finalize()), total))
-}
-
-pub(crate) fn hash_file(path: &Path) -> io::Result<String> {
-    let mut input = fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = input.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex(&hasher.finalize()))
 }
 
 fn hex(bytes: &[u8]) -> String {

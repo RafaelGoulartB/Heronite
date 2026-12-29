@@ -1,5 +1,3 @@
-//! The "Covers" tab: the covers' shape and what sits on them, in both views.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -27,7 +25,6 @@ const SHAPES: [(CoverAspect, &str); 6] = [
     (CoverAspect::Banner, "16:9"),
 ];
 
-/// Room for the cover of a shape.
 const SAMPLE: (f32, f32) = (48., 57.);
 
 /// The names Settings → Appearance → "Cover aspect" gives the shapes.
@@ -75,7 +72,6 @@ impl CollectionView {
         out
     }
 
-    /// The shapes, each cut out of the selected game's cover.
     fn shape_tiles(&mut self, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let current = self.card_shape;
         let cover = self.selected.clone().and_then(|key| self.cover(&key, SAMPLE.0, SAMPLE.0 * 1.5, scale, 150));

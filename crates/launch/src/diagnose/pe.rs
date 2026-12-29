@@ -67,7 +67,6 @@ fn c_string<R: Read + Seek>(f: &mut R, img: &Image, rva: u32) -> Option<String> 
 pub struct Info {
     /// `IMAGE_FILE_HEADER.Machine`: [`MACHINE_X86`], [`MACHINE_X64`] or another.
     pub machine: u16,
-    /// DLL names, as [`imports`] gives them.
     pub imports: Vec<String>,
     /// `SizeOfStackReserve`, in bytes.
     pub stack_reserve: u64,
@@ -79,7 +78,6 @@ pub struct Info {
 pub const MACHINE_X86: u16 = 0x14c;
 pub const MACHINE_X64: u16 = 0x8664;
 
-/// [`Info`] of `path`.
 pub fn info(path: &Path) -> io::Result<Info> {
     let mut f = File::open(path)?;
     info_of(&mut f)

@@ -15,7 +15,6 @@ use crate::theme;
 use crate::ui::controls::toggle;
 use crate::ui::icon;
 
-/// What an exception is for and what it costs.
 pub(super) fn exception_text(e: Exception) -> (&'static str, &'static str, &'static str) {
     match e {
         Exception::Network => (
@@ -118,7 +117,6 @@ impl SettingsPanel {
         self.set_sandbox(s, cx);
     }
 
-    /// The folder the game sees as its home.
     pub(super) fn sandbox_home(&self) -> Option<String> {
         let f = self.facts()?;
         if self.sandbox().system_home {

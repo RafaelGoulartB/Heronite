@@ -48,7 +48,6 @@ pub trait PaletteCommands: Sized + 'static {
     /// shown.
     fn palette_commands(page: Option<&Self>, ctx: &CommandCtx, cx: &App) -> Vec<PageCommand>;
 
-    /// Runs `id` (one of the listed commands).
     fn run_palette_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>);
 
     /// A dialog or question of the page is open: global shortcuts and the
@@ -57,7 +56,6 @@ pub trait PaletteCommands: Sized + 'static {
         false
     }
 
-    /// Esc: closes the page's dialog or question when one is open.
     fn close_modal(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
         false
     }

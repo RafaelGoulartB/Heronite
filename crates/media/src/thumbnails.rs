@@ -17,7 +17,6 @@ type Meta = serde_json::Map<String, serde_json::Value>;
 /// Quiet period after a generation before the cache is trimmed.
 pub const MAINTENANCE_DELAY: Duration = Duration::from_millis(1500);
 
-/// Size of the cache (`CollectionScreenshotCacheInfo`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheInfo {
     pub size_bytes: u64,
@@ -175,9 +174,8 @@ impl ThumbnailCache {
         self.inner.root.join(format!("{}.jpg", cache_key(source)))
     }
 
-    /// The cached preview if it exists and is not older than `source`.
-    /// A hit refreshes its LRU clock.
-    pub fn cached_path(&self, source: &Path) -> Option<PathBuf> {
+    #[cfg(test)]
+    fn cached_path(&self, source: &Path) -> Option<PathBuf> {
         let cache = self.cache_path_for(source);
         self.current(source, &cache).then_some(cache)
     }
@@ -204,7 +202,6 @@ impl ThumbnailCache {
         let _ = fs::write(sidecar(&new), meta.to_string());
     }
 
-    /// Makes sure the preview exists and returns its JPEG path.
     pub fn thumbnail_path(&self, source: &Path) -> Result<PathBuf, ThumbError> {
         if posters::is_video(source) {
             return self.ensure_poster(source).map(|(p, _)| p);
@@ -401,7 +398,6 @@ impl ThumbnailCache {
         let is_writing = |name: &str| writing.contains(&root.join(name));
         let images: HashSet<&str> = names.iter().map(String::as_str).filter(|n| n.ends_with(".jpg")).collect();
 
-        // Orphan sidecars.
         for n in &names {
             if let Some(stem) = n.strip_suffix(".json").filter(|s| s.ends_with(".jpg")) {
                 if !images.contains(stem) && !is_writing(stem) {

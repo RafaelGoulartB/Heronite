@@ -9,7 +9,6 @@ use heronite_images::{BackdropSource, ImageRef, Opts};
 
 use super::CollectionView;
 
-/// What a draw depends on, besides the picture.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Look {
     pub blur: f32,
@@ -23,12 +22,10 @@ pub(super) struct StagePreview {
     picture: Option<(String, (u32, u32))>,
     source: Option<Arc<BackdropSource>>,
     shown: Option<(Look, Arc<RenderImage>)>,
-    /// Decoding the picture or drawing a look.
     task: Option<Task<()>>,
 }
 
 impl StagePreview {
-    /// The last look drawn of `picture`.
     pub(super) fn image(&self, picture: &str) -> Option<Arc<RenderImage>> {
         self.picture.as_ref().filter(|(p, _)| p == picture)?;
         self.shown.as_ref().map(|(_, img)| img.clone())

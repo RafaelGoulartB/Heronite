@@ -22,7 +22,6 @@ const LOGO_H: f32 = 120.;
 /// Width the theme's cover pictures are requested at.
 const THEME_COVER_W: f32 = 320.;
 
-/// What the game widgets of a theme's Focus or drawer layout are built for.
 pub(super) struct GameWidgets<'a> {
     pub vm: &'a FocusVm,
     pub contents: &'a Contents,
@@ -32,9 +31,7 @@ pub(super) struct GameWidgets<'a> {
     pub vw: f32,
     pub vh: f32,
     pub scale: f32,
-    /// Height of `drawer.head`'s art.
     pub hero_h: f32,
-    /// The game's logo, when the layout shows it.
     pub logo: Option<(ImageSource, f32, f32)>,
     /// Prepared once so availability and the widget describe the same state.
     pub health: Option<AnyElement>,
@@ -233,7 +230,6 @@ impl CollectionView {
         self.images.get_or_request(&id, || art.stage(key), w, h, Variant::Fit { ink: None }, 300).map(ImageSource::Render)
     }
 
-    /// The pictures a theme's Focus or drawer layout shows of `vm`.
     pub(super) fn theme_game_images(
         &mut self,
         drawn: &Drawn,
@@ -355,7 +351,6 @@ impl CollectionView {
                         )
                         .into_any_element(),
                 ),
-                // Built together below.
                 _ => None,
             };
             if let Some(el) = el {
@@ -461,7 +456,6 @@ impl CollectionView {
         }
     }
 
-    /// The filters set by facet, for the Details chips.
     pub(super) fn active_facets(&self) -> Vec<(&'static str, SharedString)> {
         heronite_data::collection::FACET_KINDS
             .iter()
@@ -469,7 +463,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// The section titles that are menus, into the view.
     pub(super) fn on_title(&self, cx: &mut Context<Self>) -> focus::OnTitle {
         let weak = cx.entity().downgrade();
         Rc::new(move |action, window, cx| {
@@ -477,12 +470,11 @@ impl CollectionView {
         })
     }
 
-    /// Callbacks of the details into the view (focus panel and grid drawer).
     pub(super) fn focus_actions(&self, cx: &mut Context<Self>) -> focus::FocusActions {
         let weak = cx.entity().downgrade();
         let (w1, w2, w3, w4, w5, w6, w7) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak);
         focus::FocusActions {
-            on_scroll: Box::new(cx.listener(|_, _: &(), _, cx| cx.notify()).into_fn()),
+            on_scroll: self.notify_fn(cx),
             on_facet: Rc::new(move |f, v, _, cx| {
                 w1.update(cx, |this, cx| {
                     this.toggle_facet(f, &v);
@@ -561,7 +553,6 @@ impl CollectionView {
         covers
     }
 
-    /// Images inside the overview HTML, by URL, sized for a `column` wide text.
     pub(super) fn focus_html_images(&mut self, vm: &super::vm::FocusVm, column: f32, scale: f32) -> HashMap<String, ImageSource> {
         let mut html_images: HashMap<String, ImageSource> = HashMap::new();
         let Some(blocks) = vm.overview_html.as_ref() else { return html_images };
@@ -580,7 +571,6 @@ impl CollectionView {
     }
 }
 
-/// The Focus page with no game selected.
 fn no_game_selected() -> AnyElement {
     div()
         .size_full()
@@ -593,7 +583,6 @@ fn no_game_selected() -> AnyElement {
         .into_any_element()
 }
 
-/// The draggable scrollbar of a page that scrolls with `scroll`.
 pub(super) fn page_scrollbar(
     id: &'static str,
     scroll: &ScrollHandle,
@@ -613,14 +602,4 @@ pub(super) fn page_scrollbar(
         },
         None,
     )
-}
-
-trait IntoFn {
-    fn into_fn(self) -> Box<dyn Fn(&mut Window, &mut App)>;
-}
-
-impl<F: Fn(&(), &mut Window, &mut App) + 'static> IntoFn for F {
-    fn into_fn(self) -> Box<dyn Fn(&mut Window, &mut App)> {
-        Box::new(move |w, cx| self(&(), w, cx))
-    }
 }

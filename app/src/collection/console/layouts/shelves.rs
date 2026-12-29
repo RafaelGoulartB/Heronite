@@ -141,7 +141,6 @@ impl CollectionView {
             let on = i == si;
             let dim = theme.dim_others;
             let (title, count) = (shelf.title.clone(), shelf.total);
-            // The focused shelf is bright; the others step back.
             list = list.child(motion::spring(("shelf-fx", i), div().flex().flex_col(), motion::SOFT, on, move |d, t| {
                 let t = if dim { t.clamp(0., 1.) } else { 1. };
                 d.opacity(0.5 + 0.5 * t)

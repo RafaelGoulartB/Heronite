@@ -5,11 +5,9 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::{words, ExtensionsDialog, Snapshot};
-use crate::icons::Icon;
+use crate::dialogs::addon_parts as parts;
 use crate::theme;
 use crate::ui::controls::{action_button, button, error_box, ButtonKind};
-use crate::ui::fields::{field_label, input_box, meta_text};
-use crate::ui::icon;
 
 impl ExtensionsDialog {
     fn list_row(&self, url: &str, builtin: bool, snapshot: &Snapshot, cx: &mut Context<Self>) -> Div {
@@ -33,24 +31,7 @@ impl ExtensionsDialog {
                 cx.listener(move |this, _, _, cx| this.remove_list(url.clone(), cx)),
             )
         });
-        div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .py(px(10.))
-            .child(icon(if builtin { Icon::Check } else { Icon::Link }, px(16.), theme::text_muted()))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(name))
-                    .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(url.to_string()))
-                    .child(div().text_size(px(12.)).text_color(theme::text_muted()).child(state)),
-            )
-            .children(remove)
+        parts::list_row(name, url.to_string(), state, builtin, remove)
     }
 
     pub(super) fn render_lists(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -61,60 +42,17 @@ impl ExtensionsDialog {
             }
             rows = rows.child(self.list_row(url, *builtin, snapshot, cx));
         }
-        let add = div()
-            .flex()
-            .items_end()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(field_label(tr!("Add a list by its address")))
-                    .child(input_box(&self.list_input, false)),
-            )
-            .child(
-                button("ext-list-add", ButtonKind::Glass, tr!("Add"))
-                    .mb(px(2.))
-                    .on_click(cx.listener(|this, _, window, cx| this.add_list(window, cx))),
-            );
+        let add =
+            button("ext-list-add", ButtonKind::Glass, tr!("Add")).on_click(cx.listener(|this, _, window, cx| this.add_list(window, cx)));
+        let add = parts::add_list_row(tr!("Add a list by its address"), &self.list_input, false, add);
         let error = self.list_error.clone().map(error_box);
-        div()
-            .id("ext-lists")
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .size_full()
-            .overflow_y_scroll()
-            .p(px(18.))
-            .rounded(px(theme::r_card()))
-            .bg(theme::card_fill())
-            .border_1()
-            .border_color(theme::card_border())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_size(px(16.)).text_color(theme::text_primary()).child(tr!("Lists in use")))
-                    .child(button("ext-lists-back", ButtonKind::Ghost, tr!("Back to the sources")).on_click(cx.listener(|this, _, _, cx| {
-                        this.lists_open = false;
-                        cx.notify();
-                    }))),
-            )
-            .child(rows)
-            .child(add)
-            .children(error)
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .child(div().pt(px(1.)).child(icon(Icon::Warning, px(14.), theme::readable(theme::warning()))))
-                    .child(div().flex_1().min_w_0().child(meta_text(tr!(
-                        "Anyone can publish a list. Heronite checks that a source's files are the ones its list names, not what the source does: add only lists from people you trust. Removing a list keeps the sources installed from it."
-                    )))),
-            )
+        let back = button("ext-lists-back", ButtonKind::Ghost, tr!("Back to the sources")).on_click(cx.listener(|this, _, _, cx| {
+            this.lists_open = false;
+            cx.notify();
+        }));
+        let note = parts::warning_note(tr!(
+            "Anyone can publish a list. Heronite checks that a source's files are the ones its list names, not what the source does: add only lists from people you trust. Removing a list keeps the sources installed from it."
+        ));
+        parts::lists_page("ext-lists", back, [Some(rows), Some(add), error, Some(note)].into_iter().flatten())
     }
 }

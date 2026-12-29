@@ -311,7 +311,6 @@ pub(super) fn monotonic_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
-/// A running process, as the Toolhelp snapshot lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessEntry {
     pub pid: u32,
@@ -319,7 +318,6 @@ pub struct ProcessEntry {
     pub name: String,
 }
 
-/// Every process running now.
 pub fn snapshot() -> Vec<ProcessEntry> {
     // SAFETY: a process snapshot; INVALID_HANDLE_VALUE is a failure.
     let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -354,7 +352,6 @@ pub fn session_id(pid: u32) -> Option<u32> {
     (ok != 0).then_some(session)
 }
 
-/// The full path of the program `pid` runs.
 pub fn exe_path(pid: u32) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;

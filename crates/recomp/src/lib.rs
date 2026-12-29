@@ -1,12 +1,4 @@
-//! Recomps: console games rebuilt to run natively on a PC, published by their developers on
-//! GitHub and listed by community catalogues.
-//!
-//! [`catalog`] reads the catalogues ([`Source`]) into one list, [`install()`] downloads a build,
-//! checks it and adds it to the library as a local game, and [`updates`] compares what is
-//! [`installed`] with the list. [`import`] brings in the ones other launchers installed. None of it holds or downloads game files: a recomp asks its player
-//! for their own copy of the game.
-//!
-//! Everything here blocks: run it off the UI thread.
+//! Native console recompilation catalog, installation, and updates (all operations block).
 
 pub mod catalog;
 mod files;

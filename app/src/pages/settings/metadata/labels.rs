@@ -31,7 +31,6 @@ thread_local! {
     static LIZARDBYTE_LOGO: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, crate::assets::Assets::get("icons/brand-lizardbyte.svg").expect("embedded by Assets' icons/*.svg").data.into_owned()));
 }
 
-/// The store or brand mark of a source that has one in the app's assets.
 fn logo(id: &str) -> Option<Logo> {
     Some(match id {
         "steam" | ids::STEAM_TAGS => Logo::Icon(Icon::BrandSteam),
@@ -115,7 +114,6 @@ pub(super) fn waiting(s: SourceStatus) -> bool {
     matches!(s, SourceStatus::NeedsKey | SourceStatus::NeedsSignIn | SourceStatus::NeedsDownload)
 }
 
-/// The dot and the words of a status.
 pub(super) fn status(s: SourceStatus) -> Div {
     let c = status_colour(s);
     div()
@@ -127,7 +125,6 @@ pub(super) fn status(s: SourceStatus) -> Div {
         .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme::text_muted()).child(status_word(s)))
 }
 
-/// A store id of [`AppliesTo::Stores`] as people know it.
 fn store_name(id: &str) -> &str {
     match id {
         "legendary" | "epic" => "Epic Games",
@@ -142,7 +139,6 @@ fn store_name(id: &str) -> &str {
 
 const GAME_KINDS: [&str; 1] = [n_!("Visual novels")];
 
-/// The kind of game a source is about, as shown.
 pub(crate) fn kind_name(kind: &GameKind) -> &str {
     GAME_KINDS.iter().find(|k| **k == kind.name).map_or(kind.name.as_str(), |k| tr(k))
 }
@@ -182,7 +178,6 @@ pub(super) fn row_audience(r: &SourceRow) -> String {
     }
 }
 
-/// A field a source fills, as its chip says it.
 pub(crate) fn field_name(field: &str) -> &str {
     match field {
         extra_fields::TIME_TO_BEAT => tr!("Time to beat"),

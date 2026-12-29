@@ -1,5 +1,3 @@
-//! Thunderstore's listing and package endpoints.
-
 use heronite_i18n::tr;
 use serde::Deserialize;
 
@@ -7,7 +5,6 @@ use crate::http::{self, null_default};
 
 const BASE: &str = "https://thunderstore.io/api";
 
-/// The `ordering` of a listing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Ordering {
     #[default]
@@ -28,7 +25,6 @@ impl Ordering {
     }
 }
 
-/// One package of a community's listing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listing {
     pub namespace: String,
@@ -39,7 +35,6 @@ pub struct Listing {
     pub rating_count: u64,
     /// RFC 3339.
     pub last_updated: String,
-    /// Category names.
     pub categories: Vec<String>,
     pub is_deprecated: bool,
     pub is_nsfw: bool,
@@ -169,7 +164,6 @@ impl DepRef {
     }
 }
 
-/// One version of a package.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Version {
     pub version_number: String,

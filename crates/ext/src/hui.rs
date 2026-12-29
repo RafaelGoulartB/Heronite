@@ -1,5 +1,3 @@
-//! HUI (Heronite UI) declarative UI AST and strict off-UI-thread validator.
-
 use std::collections::HashSet;
 
 use heronite_package::id::{https_url, is_format_char, one_line};
@@ -11,8 +9,6 @@ use crate::ExtError;
 mod layout;
 pub use layout::{BackgroundFit, BackgroundImage, LayoutAlign, LayoutBackground, LayoutDirection, LayoutJustify, LayoutStyle};
 
-/// Vocabulary understood by the document reader, independent of which
-/// packages happen to be installed or running.
 pub(crate) fn capabilities() -> Value {
     serde_json::json!({
         "surfaces": ["dialog", "wizard", "page", "sheet", "widget", "overlay"],
@@ -36,21 +32,13 @@ pub(crate) fn capabilities() -> Value {
     })
 }
 
-/// Current HUI schema version.
 pub const HUI_VERSION: u32 = 1;
-/// Maximum nesting depth of a HUI node tree.
 pub const MAX_HUI_DEPTH: usize = 24;
-/// Maximum number of nodes across a single HUI surface.
 pub const MAX_HUI_NODES: usize = 4_000;
-/// Maximum serialized byte size of a HUI surface's `state` payload (256 KiB).
 pub const MAX_HUI_STATE_BYTES: usize = 256 * 1024;
-/// Maximum characters in titles, labels, and headings.
 pub const MAX_TITLE_CHARS: usize = 120;
-/// Maximum characters in body text fields.
 pub const MAX_TEXT_CHARS: usize = 4_000;
-/// Maximum characters in `Rich` markdown blocks.
 pub const MAX_RICH_CHARS: usize = 32_768;
-/// Maximum wizard steps in a `Wizard` surface.
 pub const MAX_WIZARD_STEPS: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -121,7 +109,6 @@ pub enum ChartKind {
     Donut,
 }
 
-/// Top-level HUI surface rendered by Desktop or Console host views.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum HuiSurface {
@@ -157,7 +144,6 @@ pub enum HuiSurface {
     },
 }
 
-/// How a video fills its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VideoFit {
@@ -166,7 +152,6 @@ pub enum VideoFit {
     Cover,
 }
 
-/// Whether `src` is a source a `video` node may name.
 pub fn video_src_ok(src: &str) -> bool {
     if let Some(name) = src.strip_prefix("ext-asset:") {
         return heronite_ext_runtime::loader::check_path(name).is_ok()
@@ -289,7 +274,7 @@ pub enum SegmentVariant {
     Scale,
 }
 
-/// Validated semantic HUI node. Every `id` is namespaced as `ext:<ext_id>:<surface>:<node>`.
+/// Every `id` is namespaced as `ext:<ext_id>:<surface>:<node>`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum HuiNode {
@@ -553,7 +538,6 @@ pub enum HuiNode {
     },
 }
 
-/// Declarative side-effects a HUI `update()` handler may request the host to perform.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "effect", rename_all = "camelCase")]
 pub enum HuiEffect {
@@ -567,7 +551,7 @@ pub enum HuiEffect {
         body: Option<String>,
         #[serde(default)]
         local: bool,
-        /// `"follow"` (`None`) or `"manual"`, as the http host calls take it.
+        /// `"follow"` (`None`) or `"manual"`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         redirect: Option<String>,
     },
@@ -631,15 +615,12 @@ pub enum HuiEffect {
 }
 
 impl HuiEffect {
-    /// Whether the host may carry it out only for a turn the user caused
-    /// (a click), never for a timer's, a job's or a request's.
+    /// True when the effect requires a user gesture (never timers, jobs, or requests).
     pub fn needs_gesture(&self) -> bool {
         matches!(self, Self::MoveDir { .. } | Self::OpenSurface { .. })
     }
 }
 
-/// Complete response of a HUI `view()` or `update()` turn: surface + optional
-/// persisted state (capped at 256 KiB) + optional effects.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HuiFrame {
@@ -752,7 +733,6 @@ pub const ALLOWED_ICONS: &[&str] = &[
     "zap",
 ];
 
-/// Whether `name` is an allowed semantic icon name for HUI nodes.
 pub fn is_allowed_icon(name: &str) -> bool {
     ALLOWED_ICONS.contains(&name)
 }
@@ -1210,7 +1190,6 @@ impl<'a> Validator<'a> {
     }
 }
 
-/// Validates and parses a JSON HUI surface document off the UI thread.
 pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result<HuiSurface, ExtError> {
     let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI surface must be a JSON object".into()))?;
     if let Some(ver) = obj.get("version") {
@@ -1296,35 +1275,22 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
     }
 }
 
-/// The most actions a widget's title has.
 pub const MAX_WIDGET_ACTIONS: usize = 3;
 
-/// The most effects one frame may ask for.
 pub const MAX_EFFECTS: usize = 32;
-/// The most `schedule` effects (timers) in one frame.
 pub const MAX_SCHEDULES: usize = 8;
-/// The most `startJob` effects in one frame.
 pub const MAX_JOBS: usize = 8;
-/// The most `moveDir` effects in one frame.
 pub const MAX_MOVES: usize = 8;
 const MAX_MOVE_PATH_CHARS: usize = 1024;
-/// The shortest and longest a `schedule` waits.
 pub const MIN_SCHEDULE_MS: u64 = 100;
 pub const MAX_SCHEDULE_MS: u64 = 60 * 60 * 1000;
-/// The longest a toast's message, a route and a game key may be.
 pub const MAX_TOAST_CHARS: usize = 500;
 pub const MAX_ROUTE_CHARS: usize = 256;
-/// The largest an effect's JSON arguments or request body may be.
 pub const MAX_EFFECT_ARGS_BYTES: usize = 64 * 1024;
 pub const MAX_EFFECT_BODY_BYTES: usize = 256 * 1024;
 const MAX_EFFECT_HEADERS: usize = 16;
 const MAX_URL_CHARS: usize = 2048;
 
-/// Checks every effect of a frame (serde only reads their shape): how many
-/// there are, the length and characters of every text, the range of a
-/// `schedule`, a request's method and address (`https`, or any `http(s)` host
-/// for a local one, which the broker then checks against the manifest's hosts
-/// and the user's local origins), names and sizes.
 pub fn validate_effects(effects: &[HuiEffect]) -> Result<(), ExtError> {
     let bad = |m: String| Err(ExtError::Hui(format!("effect: {m}")));
     if effects.len() > MAX_EFFECTS {
@@ -1461,7 +1427,6 @@ pub fn validate_effects(effects: &[HuiEffect]) -> Result<(), ExtError> {
     Ok(())
 }
 
-/// Validates a full HUI frame (`{ version?, surface | kind..., state?, effects? }`).
 pub fn parse_hui_frame(ext_id: &str, surface_id: &str, value: Value) -> Result<HuiFrame, ExtError> {
     let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI frame must be a JSON object".into()))?;
     let state = obj.get("state").cloned().unwrap_or(Value::Null);
@@ -1476,9 +1441,7 @@ pub fn parse_hui_frame(ext_id: &str, surface_id: &str, value: Value) -> Result<H
     Ok(HuiFrame { version: HUI_VERSION, surface, state, effects })
 }
 
-/// What one `onSurface` answer asks for: a new frame, or only effects
-/// and/or state (`{ effects: [{ type: "close" }] }`), the surface on screen
-/// staying as it is.
+/// `surface` is `None` when an `onSurface` reply updates only state and/or effects.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HuiUpdate {
     pub surface: Option<HuiSurface>,
@@ -1486,8 +1449,6 @@ pub struct HuiUpdate {
     pub effects: Vec<HuiEffect>,
 }
 
-/// Reads an `onSurface` answer that may leave the surface as it is
-/// ([`HuiUpdate`]); one with a surface is read as [`parse_hui_frame`] does.
 pub fn parse_hui_update(ext_id: &str, surface_id: &str, value: Value) -> Result<HuiUpdate, ExtError> {
     let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI frame must be a JSON object".into()))?;
     if obj.contains_key("surface") || obj.contains_key("kind") {
@@ -1507,7 +1468,6 @@ pub fn parse_hui_update(ext_id: &str, surface_id: &str, value: Value) -> Result<
     Ok(HuiUpdate { surface: None, state, effects })
 }
 
-/// Enforces the [`MAX_HUI_STATE_BYTES`] (256 KiB) cap on a surface's `state` JSON.
 pub fn validate_state_size(state: &Value) -> Result<(), ExtError> {
     let encoded = serde_json::to_vec(state).map_err(|e| ExtError::Hui(e.to_string()))?;
     if encoded.len() > MAX_HUI_STATE_BYTES {

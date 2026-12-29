@@ -217,7 +217,6 @@ impl EmulatorEditDialog {
         UserEmulator { definition_id: self.definition_id.clone(), ..Default::default() }
     }
 
-    /// Debug helper: picks a catalog definition as if chosen in the select.
     pub fn debug_select_definition(&mut self, id: &str, cx: &mut Context<Self>) {
         self.select_definition(id, cx);
     }

@@ -9,7 +9,6 @@ use crate::paths::AppPaths;
 
 /// Lengths offered in Settings, in seconds.
 pub const SECONDS: [u32; 5] = [15, 30, 60, 120, 300];
-/// Frame rates offered in Settings.
 pub const FPS: [u32; 2] = [30, 60];
 /// Margins for a save from the panel offered in Settings, in seconds.
 pub const PANEL_MARGINS: [u32; 3] = [0, 5, 10];
@@ -86,7 +85,6 @@ impl Resolution {
     }
 }
 
-/// How a replay is recorded, for every game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     pub seconds: u32,
@@ -196,9 +194,7 @@ impl ReplayPrefs {
     /// Writes the options atomically, keeping keys this struct does not model.
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         json_store::update_value(&paths.replay_prefs(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
+            json_store::object_mut(doc);
             doc["enabled"] = json!(self.enabled);
             self.options.write(doc);
             doc["games"] = json!(self.games);

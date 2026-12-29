@@ -32,13 +32,11 @@ use crate::icons::Icon;
 use labels::*;
 pub use labels::{a_button_name, confirm_name, console_button_name, glyphs_name, layout_name};
 
-/// What the library has, for the pickers (a tab's games, a shelf's kind).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
-    /// `(key, name)`: the key is what `status:<key>` carries (the slug of the default statuses, the id of a custom one).
+    /// `(key, name)` where `key` is the slug for built-in statuses or id for custom ones.
     pub statuses: Vec<(String, String)>,
     pub categories: Vec<String>,
-    /// The smart categories, `(id, name)`, in their order.
     pub smart: Vec<(String, String)>,
     pub platforms: Vec<String>,
     pub stores: Vec<String>,
@@ -46,7 +44,6 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// `platform` gives the platform a game is shown under.
     pub fn build(lib: &Library, categories: &Categories, smart: &SmartGroups, platform: impl Fn(&CollectionGame) -> String) -> Self {
         let (mut stores, mut platforms, mut genres) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for g in &lib.games {
@@ -74,7 +71,6 @@ impl Facts {
         }
     }
 
-    /// The name of the status `key` (the key itself when the library has no such status), or of a whole `smart:<id>` kind.
     pub fn status_name(&self, key: &str) -> String {
         if let Some(id) = key.strip_prefix("smart:") {
             return self.smart.iter().find(|(k, _)| k == id).map_or_else(|| id.to_string(), |(_, n)| n.clone());
@@ -87,19 +83,16 @@ impl Facts {
 pub struct Data {
     pub facts: Facts,
     pub saved: Vec<ConsoleTheme>,
-    /// The themes installed as packages (`heronite_themes::console`), ready to apply; picked as [`PACKAGE`]`<id>`.
     pub installed: Vec<InstalledLook>,
 }
 
-/// The prefix of an installed theme's key in the pickers and in `based_on`: a package's id never clashes with a saved theme's.
+/// Prefix so installed theme package ids never clash with saved theme ids.
 pub const PACKAGE: &str = "package:";
 
-/// The key the pickers and `based_on` use for `look`.
 pub fn package_key(look: &InstalledLook) -> String {
     format!("{PACKAGE}{}", look.theme.id)
 }
 
-/// The theme of a key of [`theme_list`]: a preset's id, [`PACKAGE`]`<id>` for an installed one, or a saved theme's id.
 pub fn find_theme(key: &str, data: &Data) -> Option<ConsoleTheme> {
     if let Some(id) = key.strip_prefix(PACKAGE) {
         return data.installed.iter().find(|l| l.theme.id == id).map(|l| l.theme.clone());
@@ -112,7 +105,6 @@ pub struct Ctx<'a> {
     pub data: &'a Data,
 }
 
-/// A block of options, a card on the desktop.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Card {
     Theme,
@@ -152,7 +144,6 @@ impl Card {
     }
 }
 
-/// The Customize panel's groups (LB / RB) and the cards each one holds.
 pub const PANEL: [(&str, &[Card]); 6] = [
     (n_!("Screens"), &[Card::Theme, Card::Tabs, Card::Navigation, Card::Shelves, Card::Hero]),
     (n_!("Covers"), &[Card::Covers]),
@@ -162,7 +153,6 @@ pub const PANEL: [(&str, &[Card]); 6] = [
     (n_!("More"), &[Card::GamePage, Card::Menu, Card::Layouts, Card::Startup]),
 ];
 
-/// Every card, in the order of the desktop page.
 pub const CARDS: [Card; 14] = [
     Card::Theme,
     Card::Tabs,
@@ -180,8 +170,6 @@ pub const CARDS: [Card; 14] = [
     Card::Startup,
 ];
 
-// --------------------------------------------------------------------------- Rows.
-
 pub fn rows(card: Card, cx: &Ctx) -> Vec<Row> {
     let mut v = match card {
         Card::Theme => theme_rows(cx),
@@ -195,12 +183,10 @@ pub fn rows(card: Card, cx: &Ctx) -> Vec<Row> {
     v
 }
 
-/// The rows of a group of the Customize panel: its cards under their titles (a group of one card has no title).
 pub fn group_rows(group: usize, cx: &Ctx) -> Vec<Row> {
     cards_rows(PANEL[group.min(PANEL.len() - 1)].1, cx)
 }
 
-/// Every card, for the Settings page in console mode.
 pub fn all_rows(cx: &Ctx) -> Vec<Row> {
     cards_rows(&CARDS, cx)
 }
@@ -254,34 +240,28 @@ fn opt_row(o: &Opt, cx: &Ctx) -> Row {
     row
 }
 
-/// Whether the option `id` matters for the tabs the theme has.
 pub fn applies(id: &str, theme: &ConsoleTheme) -> bool {
     // Spotlight's page sections are also the Showcase game page's.
     let showcase = theme.game_page == GamePage::Showcase && id.starts_with("layouts.spotlight_sections.");
     showcase || opt(id).is_none_or(|o| o.on.is_empty() || o.on.iter().any(|l| theme.uses(*l)))
 }
 
-/// Whether a tab of the theme shows shelves (a layout with them).
 pub fn uses_shelves(theme: &ConsoleTheme) -> bool {
     SHELF_LAYOUTS.iter().any(|l| theme.uses(*l))
 }
 
-/// The theme in use differs from the theme it started from.
 pub fn is_edited(prefs: &ConsolePrefs, data: &Data) -> bool {
     base_theme(prefs, data).is_none_or(|b| b != prefs.theme)
 }
 
-/// The preset, installed or saved theme the prefs started from (`None` once it was deleted or uninstalled).
 pub fn base_theme(prefs: &ConsolePrefs, data: &Data) -> Option<ConsoleTheme> {
     find_theme(&prefs.based_on, data)
 }
 
-/// The saved theme the prefs are based on, when there is one.
 pub fn based_on_saved<'a>(prefs: &ConsolePrefs, saved: &'a [ConsoleTheme]) -> Option<&'a ConsoleTheme> {
     saved.iter().find(|t| t.id == prefs.based_on)
 }
 
-/// Built-in themes, then the installed ones, then the saved ones, as `(key, name)` ([`find_theme`]).
 pub fn theme_list(data: &Data) -> Vec<(String, String)> {
     presets::all()
         .into_iter()
@@ -318,7 +298,6 @@ fn theme_rows(cx: &Ctx) -> Vec<Row> {
     v
 }
 
-/// The line under the theme row: what it is, and whether it was changed.
 pub fn theme_note(p: &ConsolePrefs, data: &Data, edited: bool) -> String {
     let base = base_theme(p, data);
     let text = base.as_ref().map(|b| if b.description.is_empty() { String::new() } else { tr(&b.description).to_string() });
@@ -362,7 +341,6 @@ fn tab_rows(cx: &Ctx) -> Vec<Row> {
     v
 }
 
-/// What a tab can show, as `(source, label)`: the fixed choices, then the library's statuses, categories, stores, systems and genres; the current value is kept even when the library has no such thing now.
 pub fn source_options(facts: &Facts, current: &str) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = vec![
         ("all".into(), tr!("All games").into()),
@@ -384,7 +362,6 @@ pub fn source_options(facts: &Facts, current: &str) -> Vec<(String, String)> {
     v
 }
 
-/// The name a shelf kind shows when it has no title of its own; `status_name` gives that of a status (by its slug or id), or of a smart category given its whole `smart:<id>` kind.
 pub fn kind_label(kind: &str, status_name: impl Fn(&str) -> String) -> String {
     let (k, value) = kind.split_once(':').unwrap_or((kind, ""));
     match k {
@@ -405,7 +382,6 @@ pub fn kind_label(kind: &str, status_name: impl Fn(&str) -> String) -> String {
     }
 }
 
-/// What a shelf kind is, under its name.
 pub fn kind_group(kind: &str) -> &'static str {
     match kind.split_once(':').map_or(kind, |(k, _)| k) {
         "recent" => tr!("The ones played last"),
@@ -425,7 +401,6 @@ pub fn kind_group(kind: &str) -> &'static str {
     }
 }
 
-/// The name a shelf shows: its own title, else its kind's.
 pub fn shelf_title(s: &ShelfSpec, status_name: impl Fn(&str) -> String) -> String {
     if s.title.trim().is_empty() {
         kind_label(&s.kind, status_name)
@@ -447,7 +422,7 @@ fn shelf_rows(cx: &Ctx) -> Vec<Row> {
     v
 }
 
-/// The shelf kinds that are not in the theme yet, grouped, for the picker: `(group, kind, name)`.
+/// Shelf kinds not yet in the theme, as `(group, kind, name)`.
 pub fn addable_kinds(cx: &Ctx) -> Vec<(&'static str, String, String)> {
     let f = &cx.data.facts;
     let have: BTreeSet<&str> = cx.prefs.theme.shelves.iter().map(|s| s.kind.as_str()).collect();
@@ -479,7 +454,6 @@ fn pick_rows(cx: &Ctx) -> Vec<Row> {
     v
 }
 
-/// The place of a named focus colour among [`ACCENTS`] (their number for a custom one).
 fn accent_index(accent: &str) -> usize {
     ACCENTS.iter().position(|(n, _)| *n == accent).unwrap_or(ACCENTS.len())
 }

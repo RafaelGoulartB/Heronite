@@ -18,7 +18,7 @@ use crate::accounts::RetroAccount;
 use crate::target::RetroTarget;
 use api::Listed;
 
-pub use api::{search_games, validate_account, GameHit, Profile};
+pub use api::{search_games, GameHit};
 
 pub fn fetch(ctx: &Ctx, target: &RetroTarget) -> Fetch {
     fetch_from(ctx, api::BASE, target)

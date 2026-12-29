@@ -1,5 +1,3 @@
-//! Console mode rows of Settings → Backups (under Ludusavi's).
-
 use gpui_kit::*;
 use heronite_backup::Part;
 use heronite_data::settings::{BackupPatch, DEFAULT_BACKUP_KEEP};

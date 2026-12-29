@@ -14,7 +14,6 @@ use crate::ui::fields::{choose_path, input_box, labeled, meta_text, paragraph, p
 use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
-/// A line with an icon in front (issues, notes).
 pub(super) fn icon_line(ic: Icon, color: Rgba, text: impl Into<SharedString>) -> Div {
     div()
         .flex()
@@ -24,7 +23,6 @@ pub(super) fn icon_line(ic: Icon, color: Rgba, text: impl Into<SharedString>) ->
         .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_primary()).child(text.into()))
 }
 
-/// Monospace lines in a scrolling box.
 pub(super) fn mono_box(id: &'static str, lines: impl IntoIterator<Item = String>, scroll: Option<&ScrollHandle>) -> Stateful<Div> {
     let mut b = div()
         .id(id)
@@ -63,7 +61,6 @@ pub(super) fn spinner(id: &'static str, size: f32, color: Rgba) -> AnyElement {
     .into_any_element()
 }
 
-/// "Show …" / "Hide …" disclosure row.
 pub(super) fn disclosure(id: &'static str, open: bool, label: &str) -> Stateful<Div> {
     div()
         .id(id)

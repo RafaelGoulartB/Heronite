@@ -1,5 +1,3 @@
-//! Search in console Settings.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::fuzzy::fold;
@@ -33,7 +31,6 @@ impl Hit {
     }
 }
 
-/// Whether every word of `words` is in `text` (both folded).
 fn has_all(text: &str, words: &[&str]) -> bool {
     !words.is_empty() && words.iter().all(|w| text.contains(w))
 }
@@ -108,7 +105,6 @@ impl SettingsPage {
         out
     }
 
-    /// Searches for `query` (the results replace the last ones).
     pub(super) fn console_search(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
         let folded = fold(&query);
         let words: Vec<&str> = folded.split_whitespace().collect();
@@ -117,7 +113,6 @@ impl SettingsPage {
         self.console.find.hits = hits;
     }
 
-    /// Search's rows: the field, then the results.
     pub(super) fn console_find_rows(&self) -> Vec<Row> {
         let f = &self.console.find;
         let mut rows = Vec::new();
@@ -139,7 +134,6 @@ impl SettingsPage {
         rows
     }
 
-    /// A press on Search's rows.
     pub(super) fn console_find_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let rows = self.console_find_rows();
         match self.console.list.on_pad(pad, &rows) {
@@ -169,7 +163,6 @@ impl SettingsPage {
         });
     }
 
-    /// Shows the section of result `i` with its row focused.
     fn console_open_hit(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(hit) = self.console.find.hits.get(i).cloned() else { return };
         let Some(nav) = entries().iter().position(|(e, _)| *e == Entry::Sec(hit.sec)) else { return };

@@ -1,5 +1,3 @@
-//! The tabs of the Statistics page.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::stats::{Period, Span};
@@ -43,7 +41,6 @@ impl Tab {
         }
     }
 
-    /// The spans the tab can show.
     pub(super) fn spans(self) -> &'static [Span] {
         match self {
             Tab::Overview => &[Span::Week, Span::Month, Span::Year, Span::All],

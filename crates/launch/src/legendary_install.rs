@@ -3,13 +3,12 @@
 //! ships the same binary inside its package; see [`crate::store_tools`]).
 
 use std::fs;
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+pub(crate) use heronite_data::digest::sha256_of;
 use heronite_data::DataPaths;
-use sha2::{Digest, Sha256};
 
 use crate::net::{Cancel, Net, CANCELLED};
 use crate::probe::Probe;
@@ -19,7 +18,8 @@ use crate::store_tools::LEGENDARY;
 pub const VERSION: &str = LEGENDARY.version();
 
 /// Release asset for this system and CPU, `None` where legendary has no build.
-pub fn asset_name() -> Option<&'static str> {
+#[cfg(test)]
+pub(crate) fn asset_name() -> Option<&'static str> {
     LEGENDARY.asset_name()
 }
 
@@ -63,21 +63,6 @@ pub(crate) fn install_binary(name: &str, url: &str, sha256: &str, target: &Path,
         return Err(fail(why.unwrap_or_else(|| format!("the downloaded {name} does not run"))));
     }
     heronite_platform::fs::rename_replacing(&part, target).map_err(|e| fail(format!("installing {name}: {e}")))
-}
-
-/// SHA-256 of the file at `path`, lower-case hex.
-pub(crate) fn sha256_of(path: &Path) -> io::Result<String> {
-    let mut file = fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn runs_version(bin: &Path) -> bool {

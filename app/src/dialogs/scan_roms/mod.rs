@@ -16,7 +16,8 @@ use crate::ui::controls::{action_button, button, card_box, error_box, ButtonKind
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{meta_text, new_input, on_commit};
 
-/// Where the dialog starts (from a saved scanner / the emulator manager).
+pub(crate) use console::target_rows;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScanInitial {
     pub emulator_id: Option<String>,

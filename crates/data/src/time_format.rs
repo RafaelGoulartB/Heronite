@@ -7,7 +7,6 @@ use crate::paths::AppPaths;
 
 const KEY: &str = "timeFormat";
 
-/// The choice in `appearance.json`.
 pub fn load(paths: &AppPaths) -> TimeFormat {
     saved(paths).unwrap_or_default()
 }
@@ -33,10 +32,7 @@ pub fn carry_over_console_clock(paths: &AppPaths) -> Result<()> {
 /// Writes the choice, keeping the other keys of the file.
 pub fn save(paths: &AppPaths, format: TimeFormat) -> Result<()> {
     json_store::update_value(&paths.appearance(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
-        doc.as_object_mut().expect("object").insert(KEY.into(), Value::from(format.as_str()));
+        json_store::object_mut(doc).insert(KEY.into(), Value::from(format.as_str()));
         Ok(())
     })
 }

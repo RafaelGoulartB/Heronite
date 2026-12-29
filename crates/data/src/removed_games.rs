@@ -13,7 +13,6 @@ use crate::xbox::{self, XboxPrefs};
 
 const STEAM: &str = "steam";
 
-/// Where a removed game came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
     Steam(String),
@@ -51,7 +50,6 @@ impl Origin {
     }
 }
 
-/// A game taken out of the Collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedGame {
     pub app_name: String,
@@ -130,7 +128,6 @@ pub fn release(paths: &DataPaths, game: &RemovedGame) -> Result<()> {
     forget(paths, app)
 }
 
-/// Drops the record of `app_name`.
 pub fn forget(paths: &DataPaths, app_name: &str) -> Result<()> {
     json_store::update_if_changed::<RemovedFile, _>(&paths.removed_games(), |file| {
         file.games.shift_remove(app_name);

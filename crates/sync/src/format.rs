@@ -78,7 +78,6 @@ pub struct GameState {
 /// Older versions skip these keys.
 pub const CATEGORY_PREFIX: &str = "category:";
 
-/// The category a field key stands for.
 pub fn category_of(key: &str) -> Option<&str> {
     key.strip_prefix(CATEGORY_PREFIX).filter(|n| !n.is_empty())
 }

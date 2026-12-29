@@ -1,9 +1,3 @@
-//! Ludusavi integration (port of `local-library/ludusavi.ts`): binary and
-//! config detection, `find --api` / `backup --api` command construction and
-//! JSON parsing, the after-play backup flow, backups while a game runs
-//! ([`PeriodicBackups`]), and restoring a backup into the
-//! game's current prefix ([`restore`]).
-
 mod backup;
 mod commands;
 mod detect;

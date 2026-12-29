@@ -58,7 +58,6 @@ fn tokenize(src: &str) -> Vec<Tok> {
                 out.push(Tok::Str(s));
             }
             '/' => {
-                // `//` line comment
                 it.next();
                 if it.peek() == Some(&'/') {
                     for c in it.by_ref() {
@@ -72,7 +71,6 @@ fn tokenize(src: &str) -> Vec<Tok> {
                 it.next();
             }
             _ => {
-                // unquoted token
                 let mut s = String::new();
                 while let Some(&c) = it.peek() {
                     if c.is_whitespace() || c == '{' || c == '}' || c == '"' {
@@ -125,7 +123,6 @@ pub fn parse(src: &str) -> Vdf {
     Vdf::Obj(parse_obj(&toks, &mut pos))
 }
 
-/// `path` of every library listed in a `libraryfolders.vdf`.
 pub fn library_paths(src: &str) -> Option<Vec<String>> {
     let doc = parse(src);
     let Vdf::Obj(folders) = doc.get("libraryfolders")? else { return None };

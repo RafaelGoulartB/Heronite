@@ -1,5 +1,3 @@
-//! The game's processes, from `/proc`.
-
 use std::collections::HashMap;
 
 /// Caches `/proc/<pid>/stat` and reaper checks across multiple lookups so a

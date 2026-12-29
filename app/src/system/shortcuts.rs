@@ -72,7 +72,6 @@ fn home() -> String {
     dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The Steam that "Add to Steam" works on.
 struct SteamTarget {
     locator: SteamLocator,
     /// The folder with Steam's users: `HERONITE_STEAM_DIR`, else the one among the Steam folders found ([`users_root`]).
@@ -102,7 +101,6 @@ impl SteamTarget {
             || (!self.redirected && heronite_platform::flatpak::active() && self.client().is_available())
     }
 
-    /// The running Steam's debugger ([`steam_client_for`]).
     fn client(&self) -> SteamClient {
         steam_client_for(&self.locator).0
     }
@@ -117,7 +115,6 @@ impl SteamTarget {
     }
 }
 
-/// What lets Steam's Flatpak start a program of the system.
 const FLATPAK_STEAM_PERMISSION: &str = "flatpak override --user --talk-name=org.freedesktop.Flatpak com.valvesoftware.Steam";
 
 /// Where Steam keeps its users among the folders of `locator`: the folder in use when it has `userdata`, else the first install that has one (the Flatpak's or the Snap's beside an empty `~/.steam/steam`), else what `steam::steam_root` makes of the folder in use.
@@ -129,7 +126,6 @@ fn users_root(locator: &SteamLocator) -> PathBuf {
     locator.installs().into_iter().find(has_users).unwrap_or_else(|| steam::steam_root(locator.steam_path.clone()))
 }
 
-/// The executable shortcuts (and the autostart entry) point at.
 pub(crate) fn own_exe() -> PathBuf {
     // In an AppImage the executable lives in a mount that is gone after the app quits; the AppImage file itself is what shortcuts must start.
     if let Some(appimage) = super::own_exe::own_appimage() {
@@ -263,7 +259,6 @@ pub fn icon_file(data_paths: &DataPaths, lib: &Library, game: &CollectionGame) -
     render(&art::card_cover(&ctx, game), 256, 256, &dir.join(format!("{}.png", game.app_name)), true, &image_opts(data_paths))
 }
 
-/// Grid artwork for Steam, generated into the app cache.
 fn steam_art(data_paths: &DataPaths, lib: &Library, game: &CollectionGame) -> ArtFiles {
     let shots = (!lib.settings.screenshots.folder.is_empty()).then(|| PathBuf::from(&lib.settings.screenshots.folder));
     let ctx = ArtContext::new(data_paths, shots.as_deref());
@@ -349,7 +344,6 @@ pub fn add_shortcuts(data_paths: &DataPaths, runner: &str, app_name: &str) -> Ou
     out
 }
 
-/// Context-menu "Remove shortcuts".
 pub fn remove_shortcuts(data_paths: &DataPaths, runner: &str, app_name: &str) -> Outcome {
     remove_in(&Roots::detect(), data_paths, runner, app_name)
 }
@@ -367,7 +361,6 @@ fn remove_in(roots: &Roots, data_paths: &DataPaths, runner: &str, app_name: &str
     out
 }
 
-/// `shortcutsExists`: for the menu label.
 pub fn shortcuts_exist(data_paths: &DataPaths, runner: &str, app_name: &str) -> bool {
     find_game(data_paths, runner, app_name).is_ok_and(|(_, g)| manages_shortcuts(&g) && menu::exists(&Roots::detect(), &g.title))
 }
@@ -407,7 +400,6 @@ pub fn steam_client_for(locator: &SteamLocator) -> (SteamClient, String) {
     (SteamClient::new(addr), told_by)
 }
 
-/// Where `.desktop` wrappers for the `steam://addnonsteamgame` fallback live (Linux).
 fn wrapper_dir() -> PathBuf {
     Roots::detect().applications.join(steam::WRAPPER_DIR)
 }
@@ -435,7 +427,6 @@ fn added(out: &mut Outcome, target: &SteamTarget, done: String, title: &str) {
     ));
 }
 
-/// "Add to Steam".
 pub fn add_to_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -> Outcome {
     let mut out = Outcome::default();
     let (lib, game) = match find_game(data_paths, runner, app_name) {
@@ -557,7 +548,6 @@ pub fn remove_from_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -
     out
 }
 
-/// `isAddedToSteam`: for the menu label.
 pub fn is_added_to_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -> bool {
     let Ok((_, game)) = find_game(data_paths, runner, app_name) else { return false };
     let target = SteamTarget::find(data_paths);

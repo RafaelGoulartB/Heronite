@@ -15,11 +15,12 @@ pub const JSON: &str = "--json";
 
 const TIMEOUT: Duration = Duration::from_secs(180);
 
-/// What legendary says starts the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolved {
-    /// The game's program, to start as the launch's process.
-    Game { command: Command, target_exe: String },
+    Game {
+        command: Command,
+        target_exe: String,
+    },
     /// A link the EA app or Ubisoft Connect opens.
     Link(String),
 }
@@ -126,7 +127,6 @@ pub fn parse(stdout: &str, env: &Env) -> Result<Resolved, String> {
     })
 }
 
-/// The store app a link of [`Resolved::Link`] opens.
 pub fn link_client(uri: &str) -> Client {
     if uri.starts_with("uplay:") {
         Client::Ubisoft

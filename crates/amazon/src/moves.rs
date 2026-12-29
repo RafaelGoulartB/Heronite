@@ -73,7 +73,6 @@ fn move_with(
     Ok(new_path)
 }
 
-/// Copies `old` to `target` and removes `old`.
 fn copy_then_remove(old: &Path, target: &Path, cancel: &Cancel, on_percent: &mut dyn FnMut(f64)) -> Result<()> {
     let total = tree_size(old).max(1);
     let mut copied = 0u64;
@@ -130,7 +129,6 @@ fn copy_tree(src: &Path, dst: &Path, cancel: &Cancel, progress: &mut dyn FnMut(u
     Ok(())
 }
 
-/// The same link at `to`.
 fn copy_link(from: &Path, to: &Path, cancel: &Cancel, progress: &mut dyn FnMut(u64)) -> Result<()> {
     let target = fs::read_link(from)?;
     #[cfg(windows)]

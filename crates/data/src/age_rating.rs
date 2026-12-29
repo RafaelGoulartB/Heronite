@@ -57,7 +57,6 @@ impl RatingSystem {
         }
     }
 
-    /// Where the board rates games.
     pub fn region(self) -> &'static str {
         match self {
             Self::Esrb => tr!("United States and Canada"),
@@ -117,7 +116,6 @@ impl RatingSystem {
     }
 }
 
-/// One board's rating of a game, as stored in `ageRatings`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgeRating {

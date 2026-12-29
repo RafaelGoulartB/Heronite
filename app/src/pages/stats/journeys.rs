@@ -6,7 +6,7 @@ use gpui_kit::*;
 use heronite_data::stats::{fmt_secs, game_sheet, median, month_short, GameSheet, Journeys, Lane, Period, Span, Stats};
 use heronite_i18n::{tr, trn};
 
-use super::desktop::{eyebrow, hint, panel, panel_head, GAP, R_PANEL};
+use super::desktop::{big_count, cover_thumb, eyebrow, hint, icon_tile, panel, panel_head, GAP, R_PANEL};
 use super::marks::{marks, Mark};
 use super::{series_color, short_date, today, StatsPage};
 use crate::icons::Icon;
@@ -67,7 +67,6 @@ fn frac(p: &Period, d: NaiveDate) -> f32 {
     ((d - p.start).num_days() as f32 / total).clamp(0., 1.)
 }
 
-/// Ticks of the axis: `(day, label)`.
 fn ticks(p: &Period) -> Vec<(NaiveDate, String)> {
     match p.span {
         Span::Week | Span::Month => (0..5)
@@ -105,12 +104,10 @@ fn ticks(p: &Period) -> Vec<(NaiveDate, String)> {
 }
 
 impl StatsPage {
-    /// Status slug of `game` (`beaten`, `playing`...).
     pub(super) fn game_slug(&self, game: usize) -> &str {
         self.facts.slug(game)
     }
 
-    /// The day `game` was beaten (or completed), see [`super::facts`].
     pub(super) fn finished_on(&self, game: usize) -> Option<NaiveDate> {
         self.facts.beaten_on(game)
     }
@@ -130,7 +127,6 @@ impl StatsPage {
         }
     }
 
-    /// Eyebrow, the number of journeys and the story line (hero of the tab).
     pub(super) fn render_journeys_total(&self, st: &Stats) -> Option<Div> {
         let j = self.journeys.clone()?;
         let p = j.period?;
@@ -138,20 +134,7 @@ impl StatsPage {
         let beaten = j.lanes.iter().filter(|l| self.finished_on(l.game).is_some_and(|d| p.contains(d))).count();
         let abandoned = j.lanes.iter().chain(&j.tried).filter(|l| self.abandoned_on(l.game).is_some_and(|d| p.contains(d))).count();
         let period = if st.period.span == Span::All { tr!("all time").to_string() } else { st.period.label() };
-        let number = div()
-            .flex()
-            .items_baseline()
-            .gap(px(14.))
-            .mt(px(8.))
-            .mb(px(12.))
-            .font_family(theme::font_heading())
-            .font_weight(theme::W_BOLD)
-            .child(div().text_size(px(96.)).line_height(px(96.)).child(j.lanes.len().to_string()))
-            .child(div().text_size(px(44.)).text_color(theme::white_a(0.85)).child(if j.lanes.len() == 1 {
-                tr!("journey")
-            } else {
-                tr!("journeys")
-            }));
+        let number = big_count(j.lanes.len().to_string(), if j.lanes.len() == 1 { tr!("journey") } else { tr!("journeys") });
         let sep = || div().size(px(4.)).rounded_full().bg(theme::white_a(0.35));
         let fact = |n: usize, rest: String| {
             div()
@@ -188,7 +171,6 @@ impl StatsPage {
         vec![self.journey_insights(&j, &p), self.journey_parallel(&j, &p, cx), self.journey_lanes(st, &j, &p, window, cx)]
     }
 
-    /// Four sentences about the period's journeys.
     fn journey_insights(&self, j: &Journeys, p: &Period) -> AnyElement {
         let finished: Vec<i64> = j
             .lanes
@@ -208,17 +190,7 @@ impl StatsPage {
                 .bg(rgba(0x161b24d6))
                 .border_1()
                 .border_color(theme::white_a(0.08))
-                .child(
-                    div()
-                        .flex_none()
-                        .size(px(36.))
-                        .rounded(px(10.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(theme::white_a(0.06))
-                        .child(icon(ic, px(18.), theme::accent())),
-                )
+                .child(icon_tile(ic))
                 .child(div().text_size(px(13.5)).text_color(theme::white_a(0.82)).child(super::sections::sentence(text)))
         };
         let mut cards = Vec::new();
@@ -250,7 +222,6 @@ impl StatsPage {
         div().flex().gap(px(GAP)).children(cards).into_any_element()
     }
 
-    /// A row split like the lanes: the title column, the time axis, the number columns.
     fn lane_row(left: impl IntoElement, axis: impl IntoElement, right: impl IntoElement) -> Div {
         div()
             .flex()
@@ -284,7 +255,6 @@ impl StatsPage {
         d
     }
 
-    /// How many games were going in each week (each day of a month).
     fn journey_parallel(&self, j: &Journeys, p: &Period, cx: &mut Context<Self>) -> AnyElement {
         let max = j.parallel.iter().map(|x| x.1).max().unwrap_or(1).max(1);
         let step = Journeys::step(p.span);
@@ -584,41 +554,27 @@ impl StatsPage {
         let cover = self.cover(g, 30., 40., window);
         let status = self.game_status(g);
         let new = !lane.from_before(p);
-        let left = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(30.))
-                    .h(px(40.))
-                    .rounded(px(6.))
-                    .overflow_hidden()
-                    .bg(theme::white_a(0.06))
-                    .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(div().text_size(px(13.5)).font_weight(theme::W_BOLD).truncate().child(self.game_title(g)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(11.5))
-                            .text_color(theme::text_muted())
-                            .children(status.map(|(name, c)| {
-                                div().flex().items_center().gap(px(5.)).child(div().size(px(7.)).rounded_full().bg(c)).child(name)
-                            }))
-                            .when(new, |d| d.child(super::super::status_pill(tr!("New"), theme::accent()))),
-                    ),
-            );
+        let left = div().flex().items_center().gap(px(12.)).child(cover_thumb(cover, 30., 40., 6.).flex_none()).child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(div().text_size(px(13.5)).font_weight(theme::W_BOLD).truncate().child(self.game_title(g)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(11.5))
+                        .text_color(theme::text_muted())
+                        .children(status.map(|(name, c)| {
+                            div().flex().items_center().gap(px(5.)).child(div().size(px(7.)).rounded_full().bg(c)).child(name)
+                        }))
+                        .when(new, |d| d.child(super::super::status_pill(tr!("New"), theme::accent()))),
+                ),
+        );
         let (first, last) = (lane.first().unwrap_or(p.start), lane.last().unwrap_or(p.start));
         let (x0, x1) = (frac(p, first), frac(p, last));
         let mut axis = div().relative().h(px(LANE_H));
@@ -734,7 +690,6 @@ impl StatsPage {
             .into_any_element()
     }
 
-    /// The open lane: the game's days or weeks on the same axis and its facts.
     fn lane_open(&mut self, lane: &Lane, p: &Period, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(h) = self.history.clone() else { return div().into_any_element() };
         let g = lane.game;

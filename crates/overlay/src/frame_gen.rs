@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-/// How a running game got MAKO's settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mako {
     /// From this file (`MAKO_CONFIG`), which it reads again when it changes.

@@ -23,7 +23,6 @@ pub struct Check {
     pub asks: Vec<(String, String)>,
     /// Files downloaded from the internet: `(name, address)`.
     pub downloads: Vec<(String, String)>,
-    /// Programs and commands the script runs, as it wrote them.
     pub runs: Vec<String>,
     /// The script asks questions or for a disc while it runs.
     pub interactive: bool,
@@ -52,7 +51,6 @@ pub fn check(script: &Script) -> Check {
     check_with(script, &|names| which_any(names).is_some())
 }
 
-/// [`check`] with the program lookup given (tests).
 pub fn check_with(script: &Script, have: &dyn Fn(&[&str]) -> bool) -> Check {
     let mut c = Check::default();
     match runners::runner(&script.runner) {

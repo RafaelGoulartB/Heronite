@@ -1,5 +1,3 @@
-//! The input thread, on evdev.
-
 mod grab;
 mod queue;
 

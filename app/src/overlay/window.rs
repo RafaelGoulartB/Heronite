@@ -48,7 +48,6 @@ impl Display {
         }
     }
 
-    /// The console scale for the display the overlay shows on.
     pub fn scale(&self) -> f32 {
         (self.height / PX_PER_SCALE).clamp(1., 2.)
     }
@@ -58,7 +57,6 @@ impl Display {
         (self.height - 2. * EDGE * self.scale()).max(400.)
     }
 
-    /// The monitor the native surfaces go on, when it could be read.
     #[cfg(windows)]
     pub fn screen(&self) -> Option<heronite_platform::overlay_window::Screen> {
         self.screen.as_ref().ok().copied()
@@ -160,7 +158,6 @@ fn layer_shell(_namespace: &str, _side: Side, _bottom: bool, _margin: Pixels, _k
     WindowKind::Normal
 }
 
-/// A panel [`open_panel`] opened.
 pub struct OpenedPanel<V: 'static> {
     pub handle: WindowHandle<V>,
     /// Windows: places and shows the native window, then gives what hands the foreground back to the game when the panel closes.
@@ -168,7 +165,6 @@ pub struct OpenedPanel<V: 'static> {
     pub shown: Option<Task<anyhow::Result<Option<heronite_platform::overlay_window::FocusReturn>>>>,
 }
 
-/// Opens the panel along one side of the screen.
 pub fn open_panel<V: Render>(
     cx: &mut App,
     display: Display,

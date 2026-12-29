@@ -15,7 +15,6 @@ use crate::ui::game_actions::{icon_of, menu_note, target_summary};
 use crate::ui::icon;
 
 impl CollectionView {
-    /// The game's actions, in the user's order.
     pub(super) fn actions_of(&self, key: &str) -> &[Action] {
         self.user_actions.get(key).map(Vec::as_slice).unwrap_or_default()
     }
@@ -60,7 +59,6 @@ impl CollectionView {
         true
     }
 
-    /// Runs the action `id` of the game under `key`.
     pub(super) fn run_user_action(&mut self, key: &str, id: &str, cx: &mut Context<Self>) {
         self.facts.launch_menu_open = false;
         self.context_menu = None;
@@ -128,7 +126,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The game settings on Start, where the actions are edited.
     pub(super) fn open_actions_editor(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.facts.launch_menu_open = false;
         self.context_menu = None;
@@ -183,7 +180,7 @@ impl CollectionView {
                 .child(tr!("Edit actions\u{2026}"))
                 .on_click(cx.listener(move |this, _, window, cx| this.open_actions_editor(&k, window, cx))),
         );
-        place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left).into_any_element()
+        place_flyout(fly, flyout_left).into_any_element()
     }
 }
 

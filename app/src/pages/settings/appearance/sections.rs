@@ -14,14 +14,12 @@ use crate::ui::controls::{icon_button, row, tabs, toggle, toggle_row, with_sub_r
 use crate::ui::dropdown::{menu_item, menu_panel};
 use crate::ui::icon;
 
-/// A section being dragged to another place.
 struct SectionDrag {
     block: Block,
     from: usize,
     name: SharedString,
 }
 
-/// The installed extensions' sections: id, name and whose it is.
 pub(crate) fn ext_section_labels() -> Vec<(String, String, String)> {
     use heronite_ext::manifest::WidgetTarget;
     let mut out: Vec<(String, String, String)> = Vec::new();
@@ -132,7 +130,6 @@ fn dlc_view_picker(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyEleme
 
 const VIDEO_CACHE_SIZES: [u32; 5] = [0, 25, 50, 100, 250];
 
-/// Under "Store media": videos, screenshots or both.
 fn media_kinds_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     use heronite_data::settings::StoreMediaKinds;
     let items = [
@@ -170,7 +167,6 @@ fn autoplay_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement 
         .into_any_element()
 }
 
-/// Under "Store media": how much of the trailers stays on this PC.
 fn video_cache_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let now = d.settings.video_cache_limit_mb;
     let labels: Vec<(u32, String)> =
@@ -196,8 +192,6 @@ fn video_cache_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyEleme
         .into_any_element()
 }
 
-/// Moves `block` by `delta` places among the page's own sections and the
-/// extensions' (`ids`), and saves the order.
 fn move_block(d: &mut SettingsPage, ids: &[String], block: &Block, delta: i32, cx: &mut Context<SettingsPage>) {
     let (own, ext) = theme::ext_sections().moved(&theme::appearance().sections, ids, block, delta);
     set_ext_sections(d, ext, cx);
@@ -275,7 +269,6 @@ pub(super) fn game_sections(d: &SettingsPage, cx: &mut Context<SettingsPage>) ->
     with_sub_rows(title, rows)
 }
 
-/// One section: its handle, name, what it adds (`extra`), arrows and switch.
 fn section_row(
     block: &Block,
     i: usize,

@@ -49,7 +49,6 @@ const ALL: [Step; 14] = [
     Step::Console,
 ];
 
-/// What the dialog asks the Collection to do (it has the window).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Page(Page),
@@ -142,7 +141,6 @@ impl Step {
         }
     }
 
-    /// One line on what it is for (the tips and the source tiles).
     pub fn description(self) -> &'static str {
         match self {
             Step::Steam => tr!("Open Steam and your games come in by themselves, installed or not, with Steam's play time."),
@@ -157,7 +155,6 @@ impl Step {
         }
     }
 
-    /// Where the feature lives, for later.
     pub fn how(self) -> &'static str {
         match self {
             Step::Statuses => tr!("Right-click a game \u{2192} Status"),
@@ -166,7 +163,6 @@ impl Step {
         }
     }
 
-    /// What clicking the step does.
     pub fn action(self) -> Action {
         match self {
             Step::Steam => Action::Page(Page::Steam),
@@ -185,7 +181,6 @@ impl Step {
         }
     }
 
-    /// The label of a tip's action.
     pub fn tip_label(self) -> &'static str {
         match self {
             Step::Palette => tr!("Try it"),
@@ -196,7 +191,6 @@ impl Step {
     }
 }
 
-/// What the dialog knows about this setup.
 #[derive(Clone, Debug, Default)]
 pub struct Facts {
     pub steam_games: usize,
@@ -217,7 +211,6 @@ pub struct Facts {
     /// Whether Ludusavi is installed (`None` while looking).
     pub ludusavi: Option<bool>,
     pub tray: bool,
-    /// Layout currently used in the Collection.
     pub mode: heronite_data::ui_state::CollectionMode,
     pub done: BTreeSet<String>,
     pub skipped: BTreeSet<String>,

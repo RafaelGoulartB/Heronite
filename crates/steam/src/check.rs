@@ -12,7 +12,6 @@ use crate::{blocked_message, library, port_taken_message, Steam};
 /// The end of [`Steam::library_check`]'s why when the client answers but has not loaded the library yet.
 const STILL_LOADING: &str = "it answers but is still loading the library";
 
-/// Whether the library can be read from the client now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryAccess {
     Ready,
@@ -23,11 +22,9 @@ pub enum LibraryAccess {
     /// Steam runs without its debugging interface: it started before the flag file was there (it is now, for its next start).
     NeedsRestart,
     PortTaken,
-    /// No Steam install was found.
     NotInstalled,
 }
 
-/// What [`Steam::library_check`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryCheck {
     pub access: LibraryAccess,

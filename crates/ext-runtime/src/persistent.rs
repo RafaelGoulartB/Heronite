@@ -9,7 +9,6 @@
 //! exceeding it, or jobs that never run out, poisons the engine and the host
 //! restarts the extension. Code the interrupt cannot stop is the process's to
 //! end ([`TurnClock`]). Out of memory, the request fails instead of waiting.
-
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -25,15 +24,11 @@ use crate::loader::{self, Bridge, Modules, PackageLoader, PackageResolver};
 use crate::proto::{self, GuestToHost, HostToGuest};
 use crate::{arrays, convert, describe, exception_text, html, run_one_job, type_error, xml, Intrinsics};
 
-/// The time the package's modules have to load.
 pub const ACTIVATE_BUDGET: Duration = Duration::from_secs(5);
-/// The least a timer waits.
 pub const MIN_TIMER_DELAY: Duration = Duration::from_millis(100);
-/// Timers waiting at once.
 pub const MAX_TIMERS: usize = 32;
 const MAX_TIMER_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
-/// The budget of a turn whose request is no longer pending (a timer set at
-/// load, a host call answered after its request ended).
+/// Budget for turns with no pending request (timers set at load, late host replies).
 pub const DEFAULT_TURN_BUDGET: Duration = Duration::from_secs(1);
 const MAX_TURN_BUDGET: Duration = Duration::from_secs(60);
 const MAX_PENDING_CALLS: usize = 256;
@@ -43,7 +38,6 @@ const OWNERLESS_WINDOW: Duration = Duration::from_secs(10);
 const OWNERLESS_CALLS: usize = 100;
 const OWNERLESS_TIME: Duration = Duration::from_secs(2);
 const MAX_LISTENERS: usize = 64;
-/// The export that hears every event (besides the `ctx.on` listeners).
 pub const EVENT_HANDLER: &str = "onEvent";
 const MAX_NAME: usize = 128;
 const STACK: usize = 1024 * 1024;
@@ -58,9 +52,7 @@ struct Timer {
     owner: u64,
 }
 
-/// When the running turn must end, for another thread to read: the
-/// process's watcher ends a process whose turn the interrupt did not stop
-/// (see the module docs).
+/// Shared atomic turn deadline read by the watcher thread to terminate uninterruptible turns.
 #[derive(Debug)]
 pub struct TurnClock {
     origin: Instant,
@@ -79,7 +71,6 @@ impl TurnClock {
         self.deadline.store(nanos, Ordering::Release);
     }
 
-    /// When the running turn must end; `None` between turns.
     pub fn deadline(&self) -> Option<Instant> {
         match self.deadline.load(Ordering::Acquire) {
             0 => None,
@@ -87,8 +78,6 @@ impl TurnClock {
         }
     }
 
-    /// Whether, at `now`, a turn has run past its deadline by more than
-    /// `cap`.
     pub fn overrun(&self, now: Instant, cap: Duration) -> bool {
         self.deadline().is_some_and(|d| now.saturating_duration_since(d) > cap)
     }
@@ -96,13 +85,11 @@ impl TurnClock {
 
 #[derive(Default)]
 struct State {
-    /// When the running turn must end; `None` between turns.
     deadline: Cell<Option<Instant>>,
     clock: Arc<TurnClock>,
     over: Cell<bool>,
     next_call: Cell<u64>,
     current: Cell<u64>,
-    /// Requests that failed this turn because it went over its budget.
     over_ids: RefCell<Vec<u64>>,
     calls: RefCell<HashMap<u64, (Handles, u64)>>,
     methods: RefCell<BTreeMap<String, Vec<String>>>,
@@ -141,8 +128,7 @@ impl State {
         self.calls.borrow().values().any(|(_, owner)| *owner == req_id) || self.timers.borrow().iter().any(|t| t.owner == req_id)
     }
 
-    /// Drops every handle into the engine: done before the engine goes, as
-    /// a handle must not outlive its runtime.
+    // Must drop all QuickJS persistent handles before the runtime drops.
     fn clear(&self) {
         self.calls.borrow_mut().clear();
         self.timers.borrow_mut().clear();
@@ -355,10 +341,8 @@ impl Request {
     }
 }
 
-/// The engine of one extension (see the module docs).
 pub struct PersistentEngine {
-    // Dropped in this order: every handle into the engine before the
-    // context and the runtime, the bytecode after them.
+    // Field drop order is load-bearing: handles before context/runtime, bytecode last.
     state: Rc<State>,
     api: Persistent<Object<'static>>,
     namespace: Persistent<Object<'static>>,
@@ -383,9 +367,6 @@ impl Drop for PersistentEngine {
 }
 
 impl PersistentEngine {
-    /// Starts from an [`HostToGuest::Activate`]: the engine and its
-    /// [`GuestToHost::Ready`], or the [`GuestToHost::Error`] that tells why
-    /// it did not start (also for any other first message).
     pub fn start(message: HostToGuest) -> (Option<Self>, GuestToHost) {
         let HostToGuest::Activate { files, entry, memory_limit, granted_modules, ops } = message else {
             return (None, GuestToHost::Error { message: "the first message must activate the extension".into() });
@@ -407,8 +388,6 @@ impl PersistentEngine {
         Self::activate_with_ops(files, entry, memory_limit, granted, &[])
     }
 
-    /// [`Self::activate`], with the operations (`library.get`) the granted
-    /// modules answer: `heronite:<module>` refuses any other method.
     pub fn activate_with_ops(
         files: &BTreeMap<String, String>,
         entry: &str,
@@ -488,12 +467,10 @@ impl PersistentEngine {
         }
     }
 
-    /// The functions the entry module exports.
     pub fn exports(&self) -> &[String] {
         &self.exports
     }
 
-    /// The engine's memory in use, in bytes.
     pub fn heap_bytes(&self) -> usize {
         usize::try_from(self.rt.memory_usage().malloc_size).unwrap_or(0)
     }
@@ -506,37 +483,28 @@ impl PersistentEngine {
         GuestToHost::Heartbeat { heap_bytes: self.heap_bytes() }
     }
 
-    /// After [`HostToGuest::Shutdown`], or once poisoned: the process ends.
     pub fn is_shut_down(&self) -> bool {
         self.shut_down
     }
 
-    /// Shut down because a turn left jobs that would not run out (see the
-    /// module docs), or the engine had no memory left to go on: the process
-    /// ends as failed.
-    pub fn is_poisoned(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_poisoned(&self) -> bool {
         self.exit_code != 0
     }
 
-    /// What the process ends with: `0`, or once poisoned
-    /// [`proto::EXIT_POISONED_COUNTED`] when the turn's request failed over
-    /// its budget (the host counted that), else [`proto::EXIT_POISONED`];
-    /// [`proto::EXIT_OUT_OF_MEMORY`] when it had no memory left to go on.
+    /// `0` on clean exit, or `proto::EXIT_POISONED*` / `proto::EXIT_OUT_OF_MEMORY` when poisoned.
     pub fn exit_code(&self) -> i32 {
         self.exit_code
     }
 
-    /// The running turn's deadline, for a watcher on another thread.
     pub fn turn_clock(&self) -> Arc<TurnClock> {
         self.state.clock.clone()
     }
 
-    /// When the next timer is due, if one waits.
     pub fn next_timer(&self) -> Option<Instant> {
         self.state.timers.borrow().iter().map(|t| t.due).min()
     }
 
-    /// Handles one message of the host; returns what to send it, in order.
     pub fn handle(&mut self, message: HostToGuest) -> Vec<GuestToHost> {
         if self.shut_down {
             return Vec::new();
@@ -556,9 +524,6 @@ impl PersistentEngine {
         }
     }
 
-    /// Runs the first timer that is due (the earliest set first), as a turn
-    /// of its own with the budget of the request that set it; returns what
-    /// to send the host.
     pub fn run_timers(&mut self) -> Vec<GuestToHost> {
         if self.shut_down {
             return Vec::new();
@@ -609,9 +574,6 @@ impl PersistentEngine {
         self.finish(Vec::new())
     }
 
-    /// Makes the budget of request `owner` the running one, for a turn
-    /// about to begin ([`DEFAULT_TURN_BUDGET`] for a request no longer
-    /// pending).
     fn use_budget_of(&mut self, owner: u64) {
         let budget = self.requests.iter().find(|r| r.req_id == owner).map(|r| r.budget);
         self.turn_budget = budget.unwrap_or(DEFAULT_TURN_BUDGET);

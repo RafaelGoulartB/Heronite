@@ -149,7 +149,6 @@ pub fn explanation(f: &Finding, r: &Report) -> String {
     }
 }
 
-/// The settings a [`Fix::Settings`] turns on, as one label.
 fn settings_label(changes: &[(&'static str, serde_json::Value)]) -> &'static str {
     let has = |k: &str| changes.iter().any(|(key, _)| *key == k);
     if has("autoInstallVkd3d") {
@@ -167,7 +166,6 @@ fn settings_label(changes: &[(&'static str, serde_json::Value)]) -> &'static str
     }
 }
 
-/// The button that applies `fix`.
 pub fn fix_label(fix: &Fix, r: &Report) -> String {
     let proton = |p: &Option<String>| p.clone().unwrap_or_else(|| "Proton".into());
     match fix {
@@ -182,7 +180,6 @@ pub fn fix_label(fix: &Fix, r: &Report) -> String {
     }
 }
 
-/// What the dialog says while `fix` runs.
 pub fn working(fix: &Fix) -> String {
     match fix {
         Fix::Winetricks(verbs) => tr!("Installing {verb}\u{2026}", verb = components(verbs)),

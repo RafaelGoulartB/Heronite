@@ -1,6 +1,3 @@
-//! Argument and result types: ports of the Collection types in `src/common/types/local-library.ts`
-//! that the metadata/art backend uses.
-
 pub use heronite_data::cover_family::CoverFamily;
 use heronite_data::library::CollectionGame;
 use heronite_data::models::{CollectionGameArt, CollectionGameMetadata, LocalGameMeta};
@@ -37,7 +34,6 @@ impl<T> Lookup<T> {
         }
     }
 
-    /// [`map`](Self::map) with a function that may find nothing.
     pub fn and_then<U>(self, f: impl FnOnce(T) -> Lookup<U>) -> Lookup<U> {
         match self {
             Self::Found(v) => f(v),
@@ -47,8 +43,7 @@ impl<T> Lookup<T> {
         }
     }
 
-    /// A provider failure: transport errors are `Unreachable`, the rest
-    /// (bad status, bad JSON) count as an answer without data.
+    /// Maps transport errors to `Unreachable` and other errors (bad status/JSON) to `NotFound`.
     pub fn from_error(err: &anyhow::Error) -> Self {
         if crate::http::is_unreachable(err) {
             Self::Unreachable
@@ -58,7 +53,7 @@ impl<T> Lookup<T> {
     }
 }
 
-/// How a source found the game. The order is from surest to least sure.
+/// Ordered from highest to lowest confidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MatchedBy {
@@ -71,14 +66,11 @@ pub enum MatchedBy {
 }
 
 impl MatchedBy {
-    /// Whether the match can be saved without asking: everything but a
-    /// fuzzy title.
+    /// True when the match can be saved without user review (everything except `FuzzyTitle`).
     pub fn is_sure(self) -> bool {
         self != Self::FuzzyTitle
     }
 
-    /// [`ExactTitle`](Self::ExactTitle) when `found` is `title` once
-    /// normalized, else [`FuzzyTitle`](Self::FuzzyTitle).
     pub fn by_title(title: &str, found: Option<&str>) -> Self {
         if found.is_some_and(|f| crate::util::score_title(title, f) == 100) {
             Self::ExactTitle
@@ -88,8 +80,7 @@ impl MatchedBy {
     }
 }
 
-/// The year of a release date (`2011-04-18`, `2011`, or as Steam writes it,
-/// `18 Apr, 2011`); `None` when unknown.
+/// Parses a release year from ISO (`2011-04-18`, `2011`) or Steam (`18 Apr, 2011`) dates.
 pub fn release_year(date: Option<&str>) -> Option<i32> {
     let date = date?;
     let head: String = date.chars().take(4).collect();
@@ -99,7 +90,6 @@ pub fn release_year(date: Option<&str>) -> Option<i32> {
     }
 }
 
-/// `CollectionMetadataCandidate`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataCandidate {
@@ -108,32 +98,24 @@ pub struct MetadataCandidate {
     pub match_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_year: Option<i32>,
-    /// `None` (absent in older data): not said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched_by: Option<MatchedBy>,
-    /// Which game of the source this is (IGDB id, Steam app id, Lutris
-    /// slug). `None`: the source has no ids (the store's own record).
+    /// Source-specific game ID (IGDB ID, Steam app ID, Lutris slug), or `None` if id-less.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub match_id: Option<String>,
     pub metadata: CollectionGameMetadata,
-    /// The pictures of `metadata` the source flags as adult, by field id
-    /// (`cover`, `hero`, `coverSquare`, `coverWide`). Unless
-    /// `settings.metadata.allowAdultCovers` is on, the gather drops them
-    /// ([`MetadataCandidate::drop_adult`]) so the next source fills them.
+    /// Field IDs (`cover`, `hero`, `coverSquare`, `coverWide`) flagged adult by the source.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adult_pictures: Vec<String>,
-    /// Documented series labels; only a unique, supported choice is merged.
+    /// Candidate series labels; only a unique, supported choice is merged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series_options: Vec<String>,
-    /// A proposed series may be selected explicitly, but never saved by an
-    /// unattended refresh without corroboration.
+    /// Requires explicit selection or corroboration before an unattended refresh saves `series`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub series_needs_review: bool,
 }
 
 impl MetadataCandidate {
-    /// The candidate of `source` for `metadata`: its title and release year
-    /// are the match shown to the user.
     pub fn new(source: &str, metadata: CollectionGameMetadata, matched_by: Option<MatchedBy>) -> Self {
         let match_year = release_year(metadata.release_date.as_deref());
         Self {
@@ -149,7 +131,6 @@ impl MetadataCandidate {
         }
     }
 
-    /// Clears the pictures flagged adult.
     pub fn drop_adult(&mut self) {
         for field in std::mem::take(&mut self.adult_pictures) {
             if let Some(kind) = ArtKind::from_field(&field) {
@@ -158,14 +139,11 @@ impl MetadataCandidate {
         }
     }
 
-    /// Says which game of the source this is.
     pub fn with_id(mut self, id: Option<String>) -> Self {
         self.match_id = id.filter(|i| !i.is_empty());
         self
     }
 
-    /// The candidate as a choice the user can pick: its game, where it is
-    /// known, its cover as the thumbnail.
     pub fn hit(&self) -> SourceHit {
         let md = &self.metadata;
         let platform = (!md.platforms.is_empty()).then(|| md.platforms.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
@@ -183,40 +161,31 @@ impl MetadataCandidate {
     }
 }
 
-/// A game a source has: a search hit, or what a source proposed for a game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceHit {
     pub source: String,
-    /// The game's id in the source; `None` when it has none (it cannot be
-    /// pinned).
+    /// `None` when the source has no pinnable ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
-    /// Platform names as the source writes them ("PlayStation, PC").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
-    /// A small cover (an `http` URL).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb_url: Option<String>,
-    /// How the source found it for the game; `None` for a search hit.
+    /// `None` for search hits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched_by: Option<MatchedBy>,
-    /// Its name in another script (the original Japanese of a visual
-    /// novel), shown after the year.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alt_title: Option<String>,
-    /// The source flags the thumbnail as adult: it is left out unless
-    /// adult covers are allowed ([`crate::sources::SourceRegistry::search`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub thumb_adult: bool,
 }
 
 impl SourceHit {
-    /// Clears the thumbnail when it is flagged adult.
     pub fn drop_adult(&mut self) {
         if std::mem::take(&mut self.thumb_adult) {
             self.thumb_url = None;
@@ -224,7 +193,6 @@ impl SourceHit {
     }
 }
 
-/// Why a source was not asked about a game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotAsked {
@@ -238,7 +206,6 @@ pub enum NotAsked {
     Failing,
 }
 
-/// What one source answered about a game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "state")]
 pub enum SourceAnswer {
@@ -255,7 +222,6 @@ pub enum SourceAnswer {
     },
 }
 
-/// A details source and its answer, for the per-game dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceState {
@@ -263,7 +229,6 @@ pub struct SourceState {
     pub answer: SourceAnswer,
 }
 
-/// `CollectionMetadataPreview`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataPreview {
@@ -277,11 +242,8 @@ pub struct MetadataPreview {
     /// hold local data only and must not be saved as a fetch.
     #[serde(default)]
     pub offline: bool,
-    /// Every details source that is offered (and any other that answered),
-    /// in registry order, with its answer.
     #[serde(default)]
     pub sources: Vec<SourceState>,
-    /// Fields the record keeps as they are ([`crate::record::locked_fields`]).
     #[serde(default)]
     pub locks: Vec<String>,
     /// Set when an automatic update would not save these candidates but
@@ -291,8 +253,6 @@ pub struct MetadataPreview {
     pub review: Option<crate::review::ReviewReason>,
 }
 
-/// `CollectionMetadataApplyArgs` (plus the optional Steam `language` that
-/// the TS `GameRef` carries; without it Steam text is English).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataApplyArgs {
@@ -301,10 +261,10 @@ pub struct MetadataApplyArgs {
     pub title: String,
     #[serde(default)]
     pub steam_app_id: Option<String>,
-    /// A source id or `"auto"`.
+    /// Source ID or `"auto"`.
     #[serde(default)]
     pub source: Option<String>,
-    /// field -> source id | `"keep"` | `"clear"` ([`crate::merge::CLEAR`]).
+    /// `field -> source_id | "keep" | "clear"` ([`crate::merge::CLEAR`]).
     #[serde(default)]
     pub field_picks: Option<IndexMap<String, String>>,
     #[serde(default)]
@@ -319,42 +279,31 @@ pub struct MetadataApplyArgs {
     pub lutris_slug: Option<String>,
     #[serde(default)]
     pub language: Option<String>,
-    /// Only these fields (`METADATA_FIELDS` ids) are merged; the others stay
-    /// exactly as they are, their recorded source too. `None`: all.
+    /// Subset of `METADATA_FIELDS` to merge; `None` merges all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only_fields: Option<Vec<String>>,
-    /// Only these sources are asked (sources that are off never are).
-    /// `None`: every source that is on.
+    /// Subset of enabled sources to query; `None` queries all enabled sources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only_sources: Option<Vec<String>>,
-    /// source id -> the game of that source the user chose (looked up by
-    /// that id, saved as pinned), or `None` to go back to finding it
-    /// automatically. Sources left out keep what the record has.
+    /// `source_id -> Some(game_id)` to pin or `None` to clear pin; omitted sources stay unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pins: Option<IndexMap<String, Option<String>>>,
-    /// The sources the user unlinked the game from: not asked, their match
-    /// and ids forgotten and the game saved as not on them
-    /// ([`crate::record::unlink`]) until one of their games is pinned. Steam
-    /// stays for a game with its own Steam id.
+    /// Sources unlinked from this game (ignored until re-pinned; own Steam IDs are kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unlinks: Option<Vec<String>>,
-    /// field -> locked after saving. A field named here takes the merge's
-    /// value (the user's pick) before the lock is set; a locked field not
-    /// named keeps its value.
+    /// `field -> locked`: applied after merging any picked value for that field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locks: Option<IndexMap<String, bool>>,
 }
 
 impl MetadataApplyArgs {
-    /// Whether the arguments unlink the game from `source` ([`Self::unlinks`]);
-    /// a game of it pinned here wins.
+    /// True if `source` is unlinked and not re-pinned in this request.
     pub fn unlinking(&self, source: &str) -> bool {
         let pinned = self.pins.as_ref().is_some_and(|p| p.get(source).is_some_and(Option::is_some));
         !pinned && self.unlinks.as_ref().is_some_and(|u| u.iter().any(|s| s == source))
     }
 }
 
-/// `CollectionMetadataSearchHit`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataSearchHit {
@@ -367,7 +316,6 @@ pub struct MetadataSearchHit {
     pub extra: Option<String>,
 }
 
-/// `CollectionMetadataBulkItem`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkItem {
@@ -379,8 +327,7 @@ pub struct BulkItem {
 }
 
 impl BulkItem {
-    /// `game` as a bulk job takes it; `None` for a software tool, which may share the name of a
-    /// game (Vortex): nothing is searched for it.
+    /// Returns `None` for software tools so they are never matched against game databases.
     pub fn of(game: &CollectionGame) -> Option<Self> {
         (!game.is_software()).then(|| Self {
             app_name: game.app_name.clone(),
@@ -391,7 +338,6 @@ impl BulkItem {
     }
 }
 
-/// `CollectionMetadataBulkArgs`, plus what to update.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkArgs {
@@ -400,24 +346,21 @@ pub struct BulkArgs {
     pub overwrite_existing: Option<bool>,
     #[serde(default)]
     pub preserve_manual: Option<bool>,
-    /// `None`: `settings.metadata.downloadImages`.
+    /// `None` inherits `settings.metadata.downloadImages`.
     #[serde(default)]
     pub download_images: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<crate::job::UpdateMode>,
-    /// Ids of [`crate::job::bulk_fields`]; the others stay exactly as they
-    /// are. `None`: every `METADATA_FIELDS` entry and no extras.
+    /// Subset of [`crate::job::bulk_fields`]; `None` updates all `METADATA_FIELDS` and no extras.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<Vec<String>>,
-    /// The sources to ask, among those that are on (one = "only this
-    /// source"). `None`: every source that is on.
+    /// Subset of enabled sources; `None` queries all enabled sources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sources: Option<Vec<String>>,
     #[serde(default)]
     pub kind: crate::job::JobKind,
 }
 
-/// `CollectionMetadataBulkState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BulkState {
@@ -428,8 +371,6 @@ pub enum BulkState {
     Done,
 }
 
-/// `CollectionMetadataBulkProgress` of the running or last job, plus the jobs waiting and every
-/// game's result.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkProgress {
@@ -443,34 +384,27 @@ pub struct BulkProgress {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_title: Option<String>,
     pub errors: Vec<String>,
-    /// The job this is about (1, 2, ... per session; 0 = none yet).
+    /// Monotonic per-session job counter (`0` = none yet).
     #[serde(default)]
     pub job: u64,
     #[serde(default)]
     pub kind: crate::job::JobKind,
     #[serde(default)]
     pub mode: Option<crate::job::UpdateMode>,
-    /// When the job started and finished (Unix ms; 0 = not yet).
+    /// Unix ms (`0` = not yet).
     #[serde(default)]
     pub started_at_ms: i64,
     #[serde(default)]
     pub finished_at_ms: i64,
-    /// One per game done so far, in the job's order; a stopped job ends
-    /// with the games it left ([`crate::job::SkipReason::Stopped`]). Never
-    /// capped: a result is a few hundred bytes.
     #[serde(skip)]
     pub results: Vec<std::sync::Arc<crate::job::GameResult>>,
-    /// The jobs waiting, first to run first.
     #[serde(default)]
     pub queued: Vec<crate::job::QueuedJob>,
-    /// The last finished or stopped job can be undone
-    /// (`MetadataService::undo_bulk_metadata`).
     #[serde(default)]
     pub can_undo: bool,
 }
 
-/// `CollectionGameDetailsPatch`. `critic_score`: `None` leaves it, `Some(None)`
-/// clears it (JSON `null`), `Some(Some(n))` sets it.
+/// `critic_score`: `None` leaves unchanged, `Some(None)` clears (JSON `null`), `Some(Some(n))` sets.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetailsPatch {
@@ -507,8 +441,7 @@ pub struct DetailsPatch {
     pub critic_score: Option<Option<f64>>,
     #[serde(default)]
     pub websites: Option<Vec<String>>,
-    /// One rating per board, as `ageRatings` stores them; `Some(vec![])`
-    /// clears them.
+    /// `Some(vec![])` clears all ratings.
     #[serde(default)]
     pub age_ratings: Option<Vec<heronite_data::age_rating::AgeRating>>,
 }
@@ -521,7 +454,6 @@ where
     Option::<T>::deserialize(d).map(Some)
 }
 
-/// `CollectionGameDetailsResult`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DetailsResult {
     pub metadata: CollectionGameMetadata,
@@ -529,9 +461,6 @@ pub struct DetailsResult {
     pub meta: Option<LocalGameMeta>,
 }
 
-/// `CollectionArtKind`: a picture of a game. `Cover` is the tall cover;
-/// the other cover families ([`CoverFamily`]) have their own kinds. `Logo`
-/// is the game's title as a transparent picture (console mode's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArtKind {
@@ -545,10 +474,8 @@ pub enum ArtKind {
 }
 
 impl ArtKind {
-    /// Every kind, the tall cover and the background first.
     pub const ALL: [ArtKind; 5] = [Self::Cover, Self::Hero, Self::CoverSquare, Self::CoverWide, Self::Logo];
 
-    /// Its field id (`cover`, `hero`, `coverSquare`, `coverWide`, `logo`).
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Hero => "hero",
@@ -557,12 +484,10 @@ impl ArtKind {
         }
     }
 
-    /// The kind of a field id (`cover`, `hero`, `coverSquare`, `coverWide`, `logo`).
     pub fn from_field(field: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|k| k.as_str() == field)
     }
 
-    /// The cover of `family`.
     pub fn cover(family: CoverFamily) -> Self {
         match family {
             CoverFamily::Tall => Self::Cover,
@@ -571,7 +496,6 @@ impl ArtKind {
         }
     }
 
-    /// The family of a cover; `None` for the background and the logo.
     pub fn family(self) -> Option<CoverFamily> {
         match self {
             Self::Cover => Some(CoverFamily::Tall),
@@ -581,8 +505,7 @@ impl ArtKind {
         }
     }
 
-    /// The start of its file names in `metadata-art/<game>/` and
-    /// `art/<game>/` (`cover.jpg`, `cover-square.jpg`, `hero-<ms>.png`).
+    /// Filename stem under `metadata-art/<game>/` and `art/<game>/`.
     pub fn file_stem(self) -> &'static str {
         match self {
             Self::Cover => "cover",
@@ -593,7 +516,6 @@ impl ArtKind {
         }
     }
 
-    /// The address of this picture in a record.
     pub fn of_record(self, md: &CollectionGameMetadata) -> Option<&str> {
         match self {
             Self::Cover => md.cover_url.as_deref(),
@@ -614,7 +536,6 @@ impl ArtKind {
         }
     }
 
-    /// The address of this picture in an `art.json` entry.
     pub fn of_art(self, art: &CollectionGameArt) -> Option<&str> {
         match self {
             Self::Cover => art.cover_url.as_deref(),
@@ -636,7 +557,6 @@ impl ArtKind {
     }
 }
 
-/// `CollectionWebImage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebImage {
@@ -644,45 +564,29 @@ pub struct WebImage {
     pub thumb_url: String,
     pub width: u32,
     pub height: u32,
-    /// SteamGridDB's style of the picture (`alternate`, `white_logo`,
-    /// `official`...), which its image search filters by; empty elsewhere.
+    /// SteamGridDB style tag (`alternate`, `white_logo`, `official`, ...); empty elsewhere.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub style: String,
-    /// A moving picture of SteamGridDB: it plays with "Animated backgrounds"
-    /// (a background, a WebM) or "Animated covers" on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub animated: bool,
 }
 
-/// A picture a source has by region (LaunchBox's box art): the region as
-/// the source names it (`North America`; `""` for none) and the picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegionImage {
+    /// Region name (e.g. `"North America"`), or `""` if unspecified.
     pub region: String,
     pub image: WebImage,
 }
 
-/// The art picker's search results, by where they come from. `launchbox`:
-/// only the Covers dialog asks for them (they are of one game).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtImages {
     pub launchbox: Vec<RegionImage>,
     pub steamgrid: Vec<WebImage>,
-    /// SteamGridDB has more, which it did not send (it was busy, or did not answer).
+    /// True if SteamGridDB had additional results that failed or timed out.
     pub steamgrid_partial: bool,
     pub web: Vec<WebImage>,
 }
 
-/// `SteamHeroCacheResult`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SteamHeroCacheResult {
-    pub url: String,
-    pub path: String,
-    pub from_cache: bool,
-}
-
-/// `IgdbCredentialTest`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IgdbCredentialTest {
     pub ok: bool,

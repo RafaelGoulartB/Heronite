@@ -5,16 +5,13 @@ use super::sources::{game_verbs, Act, Entry, GameBits, Kind};
 use crate::collection::game_actions::GameAction;
 use crate::icons::Icon;
 
-/// What choosing an item of the quick launcher asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Chosen {
     Play(String),
     Stop(String),
     BackToGame(String),
     OpenFolder(String),
-    /// Open the game's store page in the browser.
     StorePage(String),
-    /// Set the game's status (`CompletionStatus::id`).
     Status(String, String),
     Favourite(String),
     Hide(String),

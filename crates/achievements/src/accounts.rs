@@ -52,7 +52,6 @@ pub fn write(paths: &DataPaths, accounts: &Accounts) -> Result<()> {
     Ok(())
 }
 
-/// Read-modify-write of the file.
 pub fn update(paths: &DataPaths, f: impl FnOnce(&mut Accounts)) -> Result<Accounts> {
     let mut accounts = read(paths);
     f(&mut accounts);

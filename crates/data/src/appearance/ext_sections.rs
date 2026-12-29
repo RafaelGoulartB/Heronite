@@ -13,7 +13,6 @@ pub const DEFAULT_AFTER: Section = Section::Achievements;
 const MAX_PLACES: usize = 64;
 const MAX_UNKNOWN_AFTER: usize = 64;
 
-/// One extension section's place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtPlace {
     pub id: String,
@@ -106,10 +105,7 @@ impl ExtSections {
     pub fn save(&self, paths: &AppPaths) -> anyhow::Result<()> {
         let value = self.to_value();
         json_store::update_value(&paths.appearance(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Default::default());
-            }
-            doc.as_object_mut().expect("object").insert(KEY.to_owned(), value);
+            json_store::object_mut(doc).insert(KEY.to_owned(), value);
             Ok(())
         })
     }
@@ -118,7 +114,6 @@ impl ExtSections {
         self.places.iter().find(|p| p.id == id)
     }
 
-    /// Whether the section `id` is switched off.
     pub fn hidden(&self, id: &str) -> bool {
         self.place(id).is_some_and(|p| p.hidden)
     }

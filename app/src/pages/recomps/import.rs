@@ -16,7 +16,6 @@ use crate::ui::fields::meta_text;
 use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
-/// "RecompLauncher, Quiver Launcher": who installed `found`.
 pub(super) fn launchers<'a>(found: impl Iterator<Item = &'a Found> + Clone) -> String {
     let has = |source: Source| found.clone().any(|f| f.launcher == source);
     Source::ALL.into_iter().filter(|s| has(*s)).map(launcher_name).collect::<Vec<_>>().join(", ")
@@ -79,7 +78,6 @@ impl RecompsPage {
             .into_any_element()
     }
 
-    /// Asks once about the recomps other launchers have.
     pub(super) fn render_offer(&self, cx: &mut Context<Self>) -> Option<Div> {
         let svc = self.svc.read(cx);
         let n = svc.offered().count();
@@ -115,7 +113,6 @@ impl RecompsPage {
         )
     }
 
-    /// The options' line on them.
     pub(super) fn render_import_option(&self, cx: &mut Context<Self>) -> Div {
         let n = self.svc.read(cx).found().len();
         let line = match n {

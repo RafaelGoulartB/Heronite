@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use crate::files::fits;
 use crate::Os;
 
-/// How deep a program is looked for.
 const DEPTH: usize = 6;
 /// More files than this in a build are not looked at.
 const MOST_FILES: usize = 20_000;
@@ -17,7 +16,6 @@ const HELPERS: [&str; 24] = [
     "crash", "handler", "unins", "setup", "install", "redist", "helper", "extract", "patch", "convert", "decomp", "compress", "ffmpeg",
     "ffprobe", "python", "node", "7z", "test", "editor", "dump", "builder", "compiler", "server", "shader",
 ];
-/// Folders of what a build brings along.
 const SIDE_FOLDERS: [&str; 12] =
     ["tools", "tool", "python", "redist", "_redist", "scripts", "resources", "lib", "libs", "plugins", "node_modules", "licenses"];
 
@@ -42,7 +40,6 @@ fn starts_with(path: &Path, magic: &[u8]) -> bool {
     fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == magic
 }
 
-/// Whether the file at `path` is a program of `os`, by what is in it.
 pub(crate) fn is_program(path: &Path, os: Os) -> bool {
     match os {
         Os::Linux => starts_with(path, b"\x7fELF"),

@@ -116,7 +116,6 @@ pub fn round_button(id: impl Into<ElementId>, ic: Icon, diameter: f32, bg_alpha:
         .child(icon(ic, px(diameter * 0.52), theme::round_icon()))
 }
 
-/// Pill chip (`.collectionFocus__chip`).
 pub fn chip(text: impl Into<SharedString>) -> Div {
     div()
         .px(px(6.72))
@@ -135,7 +134,6 @@ pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) 
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }
 
-/// [`tooltip`] with a title over the text, for a label that needs a sentence or two to be understood.
 pub fn tooltip_titled(
     title: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -144,7 +142,6 @@ pub fn tooltip_titled(
     move |_, cx| cx.new(|_| TitledTip(title.clone(), text.clone())).into()
 }
 
-/// The box [`tooltip_titled`] shows, for a view that draws it itself.
 pub fn titled_tip_box(title: SharedString, text: SharedString) -> Div {
     glass::glass_menu_surface(theme::R_ITEM)
         .flex()

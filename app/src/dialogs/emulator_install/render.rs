@@ -184,7 +184,6 @@ impl EmulatorInstallDialog {
             .child(right)
     }
 
-    /// The lines under an installing (installed, failed) emulator's name, and its buttons.
     fn render_job(&self, id: &str, job: &Job, cx: &mut Context<Self>) -> (Vec<AnyElement>, Vec<AnyElement>) {
         match &job.state {
             JobState::Running { progress, cancel } => {
@@ -257,7 +256,6 @@ impl EmulatorInstallDialog {
         }
     }
 
-    /// Install (or Retry) and the menu of the ways to install.
     fn render_install(&self, id: &str, retry: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some((_, chosen)) = self.chosen(id, cx) else { return vec![] };
         let can = chosen.available;

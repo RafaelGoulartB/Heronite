@@ -13,7 +13,6 @@ struct Target {
     text: SharedString,
     /// Tells two jumps to the same setting apart, so the flash plays again.
     generation: u64,
-    /// Window bounds of the element, from its last prepaint.
     bounds: Option<Bounds<Pixels>>,
 }
 
@@ -41,7 +40,6 @@ pub fn clear() {
     TARGET.with(|t| *t.borrow_mut() = None);
 }
 
-/// Where the flashed element was drawn, once it was.
 pub fn target_bounds() -> Option<Bounds<Pixels>> {
     TARGET.with(|t| t.borrow().as_ref().and_then(|t| t.bounds))
 }

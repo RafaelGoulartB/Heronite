@@ -1,5 +1,3 @@
-//! Lutris provider: port of `fetchLutrisMetadata`.
-
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::text::platform_names;
 use serde_json::Value;

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::companions::Companions;
-use super::process::{finish_aborted, run_script};
+use super::process::{finish_aborted, run_script, tell};
 use super::reopened::OtherGames;
 use super::session::{apply_mods, fail, finish};
 use super::state::{Control, Shared};
@@ -33,19 +33,7 @@ pub(super) fn run_steam(
     extras: &SteamExtras,
 ) {
     let probe = shared.services.lock().unwrap().probe.clone();
-    let status = |n: Notice| {
-        if n.warning {
-            log.warning(&n.log);
-        } else {
-            log.info(&n.log);
-        }
-        let app_name = req.app_name.clone();
-        shared.send(if !n.warning && !control.playing.load(Ordering::SeqCst) {
-            LaunchEvent::Preparing { app_name, message: n.message, cancellable: !n.uncancellable }
-        } else {
-            LaunchEvent::Status { app_name, message: n.message, warning: n.warning }
-        })
-    };
+    let status = |n: Notice| tell(shared, log, req, control, n);
     if let Some(script) = &extras.before_script {
         status(Notice::info("Running the script before launch...", tr!("Running the script before launch...")));
         let cancelled = || control.abort.load(Ordering::SeqCst) || control.kill.load(Ordering::SeqCst);

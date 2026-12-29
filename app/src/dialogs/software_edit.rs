@@ -21,7 +21,6 @@ pub struct SoftwareEditDialog {
     arguments: Entity<InputState>,
     folder: Entity<InputState>,
     error: Option<SharedString>,
-    /// The name and start to save.
     pub saved: Option<(String, Launch)>,
 }
 
@@ -43,7 +42,6 @@ fn typed_launch(base: Option<&Launch>, program: &str, arguments: &str, folder: &
     }
 }
 
-/// What is wrong with the start, for the user.
 fn problem(launch: &Launch) -> Option<String> {
     let target = launch.target.as_str();
     if launch.app_id.is_some() || launch.entry.is_some() {

@@ -1,4 +1,3 @@
-/// A problem with a theme's package, its files or where it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThemeError {
     NotAPackage(String),

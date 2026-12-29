@@ -12,7 +12,6 @@ use crate::{CopyRule, FomodChoices, FomodGroupChoice, FomodStepChoice};
 /// depends on its own flag may never settle; the last state stays).
 const SETTLE_ROUNDS: usize = 8;
 
-/// What the UI draws for the current step.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StepView {
     pub name: String,
@@ -30,7 +29,6 @@ pub struct GroupView {
 pub struct PluginView {
     pub name: String,
     pub description: String,
-    /// Found in the archive.
     pub image: Option<std::path::PathBuf>,
     /// The type with the flags and files of now.
     pub state: PluginType,
@@ -76,7 +74,8 @@ impl Wizard {
         &self.installer.info
     }
 
-    pub fn module_dependencies_met(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn module_dependencies_met(&self) -> bool {
         self.installer.module_dependencies.as_ref().is_none_or(|d| d.holds(&Flags::new(), &|f| self.lookup(f)))
     }
 
@@ -149,7 +148,6 @@ impl Wizard {
         self.settle();
     }
 
-    /// Whether every group of the current step has what its rule asks.
     pub fn can_next(&self) -> bool {
         let Some(si) = self.current() else { return true };
         self.installer.steps[si].groups.iter().enumerate().all(|(gi, g)| {

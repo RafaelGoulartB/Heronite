@@ -17,7 +17,6 @@ pub struct Art {
     pub covers: Vec<Option<ImageSource>>,
     pub titles: Vec<SharedString>,
     pub columns: Vec<[SharedString; 3]>,
-    /// Background art of the most played game.
     pub stage: Option<ImageSource>,
 }
 
@@ -113,7 +112,6 @@ fn landscape() -> Div {
         )
 }
 
-/// Where a cover goes while there are no games: a neutral block.
 pub fn slot(w: f32, h: f32, radius: f32) -> Div {
     div()
         .flex_none()
@@ -138,7 +136,6 @@ pub fn cover(art: &Art, i: usize, w: f32, h: f32, radius: f32) -> Div {
     }
 }
 
-/// Where a cover will go: a dashed outline with a plus.
 pub fn ghost(w: f32, h: f32) -> Div {
     div()
         .flex()

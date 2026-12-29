@@ -26,7 +26,6 @@ pub fn field_label(text: impl Into<SharedString>) -> Div {
         .child(text)
 }
 
-/// A label above any control (an input, a row of input + button, a select).
 pub fn labeled(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
     div().flex().flex_col().child(field_label(label)).child(control)
 }

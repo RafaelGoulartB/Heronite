@@ -1,11 +1,3 @@
-//! "Getting started" on the Collection: it opens by itself once
-//! per setup (a new one, or one updated from a version without it), from the
-//! bulb next to the View button until it is closed once, and always from the
-//! command palette (Ctrl K). Using a feature anywhere ticks its step.
-//! A step that leads elsewhere (a page, the palette, console mode) brings
-//! the dialog back where that step lives once the user is back on the Collection.
-//! `HERONITE_NO_ONBOARDING=1` keeps it from opening by itself (screenshots).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::onboarding::Onboarding;
@@ -19,7 +11,7 @@ use heronite_i18n::tr;
 pub(super) struct OnboardingGlue {
     state: Onboarding,
     pending: Vec<(Step, Action)>,
-    /// The step to show again once back from where the dialog led.
+    /// Re-opens the dialog on this step once the user returns to the Collection.
     resume: Option<Step>,
 }
 
@@ -40,7 +32,6 @@ impl CollectionView {
         self.open_onboarding_at(None, cx);
     }
 
-    /// Opens "Getting started" where `step` lives (else on its three cards).
     pub(super) fn open_onboarding_at(&mut self, step: Option<Step>, cx: &mut Context<Self>) {
         let Some(ctx) = self.dialog_ctx() else { return };
         let done = self.onboarding.state.done.clone();
@@ -77,6 +68,7 @@ impl CollectionView {
 
     pub(super) fn maybe_open_onboarding(&mut self, cx: &mut Context<Self>) {
         let state = &self.onboarding.state;
+        // `HERONITE_NO_ONBOARDING=1` suppresses auto-opening (e.g. for screenshots).
         if state.shown || state.hidden || self.dialog.is_some() || crate::console::active() || crate::env::flag("HERONITE_NO_ONBOARDING") {
             return;
         }
@@ -88,7 +80,6 @@ impl CollectionView {
         self.open_onboarding(cx);
     }
 
-    /// Runs what the dialog asked for.
     pub(super) fn sync_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(step) = self.onboarding.resume {
             let back = self.page == crate::pages::Page::Collection
@@ -151,14 +142,12 @@ impl CollectionView {
         }
     }
 
-    /// The user used a feature of "Getting started" (once is enough).
     pub(super) fn mark_onboarding(&mut self, step: Step) {
         if self.onboarding.state.done.insert(step.id().to_owned()) {
             self.save_onboarding();
         }
     }
 
-    /// The bulb next to the View button, until the dialog is closed once.
     pub(super) fn onboarding_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         (!self.onboarding.state.hidden).then(|| {
             tool_button("btn-onboarding", Icon::Lightbulb, false)

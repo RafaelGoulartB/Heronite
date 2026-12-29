@@ -212,7 +212,6 @@ fn build(app: &App, os: Os) -> Option<Build> {
     Some(Build { source: Source::RecompLauncher, os, version: tag.clone(), file })
 }
 
-/// `text` as a part of an address.
 fn encoded(text: &str) -> String {
     text.bytes()
         .map(|b| match b {

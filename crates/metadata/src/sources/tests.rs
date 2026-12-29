@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use heronite_data::models::LocalGameMeta;
 use heronite_data::settings::STORE_MEDIA;
-use parking_lot::RwLock;
 
 use super::*;
 use crate::igdb::Igdb;
@@ -16,7 +15,6 @@ fn registry() -> SourceRegistry {
         igdb: Arc::new(Igdb::new()),
         steam: Arc::new(SteamState::default()),
         stores: Arc::new(StoreLibraries::default()),
-        playnite: Arc::new(RwLock::new(None)),
         launchbox: Arc::new(crate::launchbox::LaunchBox::new()),
         gamedb: Arc::new(crate::gamedb::GameDbState::default()),
     })

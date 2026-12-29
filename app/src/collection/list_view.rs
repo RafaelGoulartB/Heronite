@@ -20,7 +20,6 @@ pub(super) const ROW_INSET: f32 = 4.;
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type OnHover = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 
-/// Backdrop style of the list column.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ListSurface {
     /// Built-in Focus, Grid or List surface (paints the default stage gradient in Focus).
@@ -68,7 +67,6 @@ impl CollectionView {
         self.card_w * self.card_aspect
     }
 
-    /// Settings → Appearance → "Cover aspect" of the cards.
     pub(super) fn set_card_shape(&mut self, shape: CoverAspect) {
         self.card_shape = shape;
         self.card_aspect = card_aspect(shape);
@@ -78,7 +76,6 @@ impl CollectionView {
         (1.5 / self.card_aspect).sqrt()
     }
 
-    /// Size the covers are requested at.
     fn cover_request(&self) -> (f32, f32) {
         if self.focus_rows() {
             return (list_row::THUMB_W, list_row::THUMB_W * self.cover_aspect);
@@ -357,7 +354,6 @@ impl CollectionView {
         )
     }
 
-    /// The card `el` in its place, with the game's context menu on a right click.
     fn with_context_menu(&self, spot: CardSpot, el: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id(spot.element_id())
@@ -534,7 +530,6 @@ impl CollectionView {
         )
     }
 
-    /// The list when the search and the filters hide every game.
     fn render_no_match(&self, cx: &mut Context<Self>) -> Div {
         let filtered = self.filters_on() > 0;
         let hint = if filtered { tr!("Try another search, or clear the filters.") } else { tr!("Try another name.") };
@@ -573,7 +568,6 @@ impl CollectionView {
 
 const FOCUS_STORES_INSET: f32 = 3.;
 
-/// How every card looks, from Settings → Appearance → Covers.
 fn card_look() -> card::CardLook {
     let a = theme::appearance();
     card::CardLook {
@@ -587,7 +581,6 @@ fn card_look() -> card::CardLook {
     }
 }
 
-/// Height / width of a card of `shape`.
 pub(super) fn card_aspect(shape: CoverAspect) -> f32 {
     match shape {
         CoverAspect::Steam => 3. / 2.,

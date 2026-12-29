@@ -1,6 +1,3 @@
-//! Emulator detection (PATH, Flatpak, libretro cores): port of
-//! `emulation/detect.ts` plus `addDetectedEmulators` of `emulation/index.ts`.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -15,29 +12,20 @@ use crate::pathutil::{dirname, has_dir, join, join_all, unique};
 use crate::store::{self, upsert_emulator_in};
 use crate::types::{DetectedEmulator, DetectedEmulatorProfile, UpsertUserEmulatorArgs};
 
-/// What detection needs from the machine (replaceable in tests).
 pub trait DetectEnv {
-    /// Absolute path of `name` on `$PATH`.
     fn which(&self, name: &str) -> Option<String>;
-    /// `flatpak info <id>` succeeds.
     fn flatpak_installed(&self, id: &str) -> bool;
     fn exists(&self, path: &str) -> bool;
-    /// File names in a directory (empty when unreadable).
     fn read_dir(&self, dir: &str) -> Vec<String>;
     fn home(&self) -> String;
-    /// A variable of the environment, `None` when unset or empty
-    /// (`ProgramFiles`, `LOCALAPPDATA`... on Windows).
     fn var(&self, _key: &str) -> Option<String> {
         None
     }
-    /// Windows: the roots of the fixed and removable drives (`D:\`), none
-    /// on other systems or when unknown.
     fn fixed_drives(&self) -> Vec<String> {
         vec![]
     }
 }
 
-/// The real machine (read-only; `flatpak info` is the only process it spawns).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemEnv;
 
@@ -95,8 +83,6 @@ impl DetectEnv for SystemEnv {
     }
 }
 
-/// The program a Scoop shim (`scoop\shims\<name>.exe`) starts: the `path`
-/// line of the `<name>.shim` next to it.
 pub(crate) fn scoop_shim_target(exe: &str) -> Option<String> {
     let shim = Path::new(exe).with_extension("shim");
     let text = std::fs::read_to_string(shim).ok()?;
@@ -105,21 +91,16 @@ pub(crate) fn scoop_shim_target(exe: &str) -> Option<String> {
     Path::new(target).is_file().then(|| target.to_string())
 }
 
-/// Where Scoop keeps its apps: the user's (`%SCOOP%`, else `~\scoop`) and
-/// the global one (`%SCOOP_GLOBAL%`, else `%ProgramData%\scoop`).
 pub(crate) fn scoop_apps(env: &dyn DetectEnv) -> Vec<String> {
     let user = env.var("SCOOP").unwrap_or_else(|| join(&env.home(), "scoop"));
     let global = env.var("SCOOP_GLOBAL").or_else(|| env.var("ProgramData").map(|d| join(&d, "scoop")));
     unique([Some(join(&user, "apps")), global.map(|g| join(&g, "apps"))])
 }
 
-/// The system drive's root (`C:\`).
 pub(crate) fn system_drive(env: &dyn DetectEnv) -> String {
     format!("{}\\", env.var("SystemDrive").unwrap_or_else(|| "C:".into()))
 }
 
-/// Windows: the drives to look for emulators and ROMs on: the system drive
-/// first, then the other fixed and removable drives, each once.
 pub(crate) fn drives(env: &dyn DetectEnv) -> Vec<String> {
     let mut all = vec![system_drive(env)];
     for drive in env.fixed_drives() {
@@ -138,7 +119,6 @@ fn core_file_name(core: &str) -> String {
     format!("{}{ext}", core.strip_suffix(other).filter(|_| cfg!(windows)).unwrap_or(core))
 }
 
-/// `retroArchCoreDirs`.
 pub fn retroarch_core_dirs(env: &dyn DetectEnv, install_dir: Option<&str>) -> Vec<String> {
     let home = env.home();
     if cfg!(windows) {
@@ -168,14 +148,11 @@ pub fn retroarch_core_dirs(env: &dyn DetectEnv, install_dir: Option<&str>) -> Ve
     ])
 }
 
-/// `findCorePath`.
 pub fn find_core_path(env: &dyn DetectEnv, core: &str, install_dir: Option<&str>) -> Option<String> {
     find_any_core_path(env, &[core], install_dir)
 }
 
-/// The first of `cores` (by preference, not by folder) in a core folder: a
-/// preferred core anywhere beats a stand-in next to RetroArch, so its saves
-/// and states stay the ones in use.
+/// Searches by core preference first across all core dirs so a preferred core anywhere beats a fallback next to RetroArch.
 pub fn find_any_core_path(env: &dyn DetectEnv, cores: &[impl AsRef<str>], install_dir: Option<&str>) -> Option<String> {
     if cores.is_empty() {
         return None;
@@ -187,8 +164,7 @@ pub fn find_any_core_path(env: &dyn DetectEnv, cores: &[impl AsRef<str>], instal
     })
 }
 
-/// `existingProfiles` / `attachDetectedCores`: the catalog profiles usable
-/// with this install (core-based ones only when the core file exists).
+/// Catalog profiles usable with this install (core-based profiles require an installed core).
 pub fn existing_profiles(env: &dyn DetectEnv, definition_id: &str, executable: &str, launch_kind: &str) -> Vec<DetectedEmulatorProfile> {
     let Some(def) = emulator_definition(definition_id) else {
         return vec![];
@@ -211,8 +187,6 @@ pub fn existing_profiles(env: &dyn DetectEnv, definition_id: &str, executable: &
     out
 }
 
-/// The profiles a new emulator of `definition_id` starts with: the catalog's,
-/// with RetroArch cores resolved next to `executable`.
 pub fn profiles_for_definition(env: &dyn DetectEnv, definition_id: &str, executable: &str, launch_kind: &str) -> Vec<UserEmulatorProfile> {
     let mut profiles = store::default_profiles(definition_id, None);
     let Some(def) = emulator_definition(definition_id) else {
@@ -240,8 +214,7 @@ pub fn profiles_for_definition(env: &dyn DetectEnv, definition_id: &str, executa
     profiles
 }
 
-/// `(profile id, core)` for each catalog profile of `emulator` that has no
-/// core and whose system has one installed.
+/// Returns `(profile_id, core_path)` for catalog profiles missing a core that is now installed.
 pub fn missing_cores(env: &dyn DetectEnv, emulator: &UserEmulator) -> Vec<(String, String)> {
     // A Windows RetroArch under Wine cannot load the cores of this system.
     let Some(def) = emulator_definition(&emulator.definition_id).filter(|_| emulator.launch_kind != "wine") else {
@@ -259,9 +232,7 @@ pub fn missing_cores(env: &dyn DetectEnv, emulator: &UserEmulator) -> Vec<(Strin
         .collect()
 }
 
-/// Gives the profiles of emulator `id` without a core the one installed now
-/// (a profile made before its core was, or by a Heronite that knew fewer
-/// cores). Writes only when it finds one; returns how many it filled.
+/// Populates missing core paths for `id` on disk; returns how many profiles were updated.
 pub fn fill_missing_cores(paths: &DataPaths, env: &dyn DetectEnv, id: &str) -> Result<usize> {
     let Some(emulator) = store::get_user_emulator(paths, id)? else {
         return Ok(0);
@@ -302,9 +273,6 @@ pub(crate) fn windows_install(env: &dyn DetectEnv, def: &EmulatorDefinition) -> 
     None
 }
 
-/// Windows: a program winget installed: its links (`%LOCALAPPDATA%\Microsoft\WinGet\Links`, and
-/// `%ProgramFiles%\WinGet\Links` for every user), then the folders of the package `package_id`
-/// (`...\WinGet\Packages\<Id>_<source>`), a few levels down, for one of `binaries`.
 pub(crate) fn winget_install(env: &dyn DetectEnv, binaries: &[String], package_id: Option<&str>) -> Option<String> {
     let local = env.var("LOCALAPPDATA").map(|l| join_all(&l, &["Microsoft", "WinGet"]));
     let machine = env.var("ProgramFiles").map(|p| join(&p, "WinGet"));
@@ -329,8 +297,6 @@ pub(crate) fn winget_install(env: &dyn DetectEnv, binaries: &[String], package_i
     None
 }
 
-/// One of `binaries` in `dir` or up to `depth` folders below it (letter case aside), the
-/// shallowest first.
 fn find_below(env: &dyn DetectEnv, dir: &str, binaries: &[String], depth: usize) -> Option<String> {
     let mut names = env.read_dir(dir);
     names.sort();
@@ -345,9 +311,6 @@ fn find_below(env: &dyn DetectEnv, dir: &str, binaries: &[String], depth: usize)
     names.iter().find_map(|n| find_below(env, &join(dir, n), binaries, depth - 1))
 }
 
-/// Windows: where programs are installed, with the name shown for it:
-/// Program Files, Program Files (x86), `%LOCALAPPDATA%\Programs`,
-/// `%LOCALAPPDATA%`, `%APPDATA%` and the root of each drive ([`drives`]).
 pub(crate) fn windows_install_bases(env: &dyn DetectEnv) -> Vec<(String, String)> {
     let local = env.var("LOCALAPPDATA");
     let mut bases = vec![
@@ -361,8 +324,6 @@ pub(crate) fn windows_install_bases(env: &dyn DetectEnv) -> Vec<(String, String)
     bases.into_iter().filter_map(|(base, label)| base.map(|b| (b, label))).collect()
 }
 
-/// `detectEmulators`: `$PATH`, then Flatpak on Linux, the usual install
-/// folders on Windows.
 pub fn detect_emulators(env: &dyn DetectEnv, existing: &[UserEmulator]) -> Vec<DetectedEmulator> {
     let mut found = Vec::new();
     for def in emulator_definitions() {
@@ -421,8 +382,7 @@ fn detect_one(env: &dyn DetectEnv, def: &EmulatorDefinition, existing: &[UserEmu
     })
 }
 
-/// `addDetectedEmulators`: registers every detected emulator that is not
-/// yet known (and refreshes the core paths of known ones).
+/// Registers newly detected emulators and refreshes missing core paths on existing ones.
 pub fn add_detected_emulators(paths: &DataPaths, env: &dyn DetectEnv) -> Result<Vec<UserEmulator>> {
     let current = store::list_user_emulators(paths)?;
     let detected = detect_emulators(env, &current);
@@ -433,9 +393,33 @@ pub fn add_detected_emulators(paths: &DataPaths, env: &dyn DetectEnv) -> Result<
     store::list_user_emulators(paths)
 }
 
-/// The pure part of `addDetectedEmulators`. A known profile's core is
-/// replaced by the detected one unless `core_exists` says it is still there
-/// (one the user picked stays).
+/// The profiles of a detected emulator as its entry gets them, completed by the catalog's.
+pub(crate) fn profiles_of(item: &DetectedEmulator) -> Vec<UserEmulatorProfile> {
+    let def = emulator_definition(&item.definition_id);
+    item.profiles
+        .iter()
+        .map(|p| {
+            let cat = def.and_then(|d| d.profiles.iter().find(|c| c.id == p.id));
+            UserEmulatorProfile {
+                id: p.id.clone(),
+                definition_profile_id: Some(p.id.clone()),
+                name: p.name.clone(),
+                platform_id: p.platform_id.clone().or_else(|| cat.map(|c| c.platform_id.clone())),
+                platform_name: Some(p.platform_name.clone()),
+                arguments: p.arguments.clone().or_else(|| cat.map(|c| c.arguments.clone())).unwrap_or_else(|| "{ImagePath}".into()),
+                extensions: p.extensions.clone().or_else(|| cat.map(|c| c.extensions.clone())).unwrap_or_default(),
+                core_path: p.core_path.clone(),
+                folder_indicator: cat.and_then(|c| c.folder_indicator.clone()),
+                rom_glob: cat.and_then(|c| c.rom_glob.clone()),
+                playlist_extensions: cat.and_then(|c| c.playlist_extensions.clone()),
+                working_dir: cat.and_then(|c| c.working_dir.clone()),
+                extra: Default::default(),
+            }
+        })
+        .collect()
+}
+
+/// Merges detected emulators into `emulators`, preserving existing user-picked cores while `core_exists` holds.
 pub fn apply_detected(
     emulators: &mut Vec<UserEmulator>,
     snapshot: &[UserEmulator],
@@ -448,29 +432,7 @@ pub fn apply_detected(
                 && e.executable == item.executable
                 && e.flatpak_id.clone().unwrap_or_default() == item.flatpak_id.clone().unwrap_or_default()
         });
-        let def = emulator_definition(&item.definition_id);
-        let incoming: Vec<UserEmulatorProfile> = item
-            .profiles
-            .iter()
-            .map(|p| {
-                let cat = def.and_then(|d| d.profiles.iter().find(|c| c.id == p.id));
-                UserEmulatorProfile {
-                    id: p.id.clone(),
-                    definition_profile_id: Some(p.id.clone()),
-                    name: p.name.clone(),
-                    platform_id: p.platform_id.clone().or_else(|| cat.map(|c| c.platform_id.clone())),
-                    platform_name: Some(p.platform_name.clone()),
-                    arguments: p.arguments.clone().or_else(|| cat.map(|c| c.arguments.clone())).unwrap_or_else(|| "{ImagePath}".into()),
-                    extensions: p.extensions.clone().or_else(|| cat.map(|c| c.extensions.clone())).unwrap_or_default(),
-                    core_path: p.core_path.clone(),
-                    folder_indicator: cat.and_then(|c| c.folder_indicator.clone()),
-                    rom_glob: cat.and_then(|c| c.rom_glob.clone()),
-                    playlist_extensions: cat.and_then(|c| c.playlist_extensions.clone()),
-                    working_dir: cat.and_then(|c| c.working_dir.clone()),
-                    extra: Default::default(),
-                }
-            })
-            .collect();
+        let incoming = profiles_of(item);
         let profiles = match existing {
             Some(ex) => {
                 let mut merged: Vec<UserEmulatorProfile> = ex
@@ -637,7 +599,6 @@ mod tests {
         assert_eq!(winget_install(&env, &bins, None), Some(link));
     }
 
-    /// The cores each profile of `profiles` got, as `(profile, core file)`.
     fn cores_of(profiles: &[DetectedEmulatorProfile]) -> Vec<(String, String)> {
         let file = |c: &str| c.rsplit(['/', '\\']).next().unwrap_or(c).to_string();
         profiles.iter().filter_map(|p| Some((p.id.clone(), file(p.core_path.as_deref()?)))).collect()

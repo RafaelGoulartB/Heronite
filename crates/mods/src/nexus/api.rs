@@ -1,7 +1,5 @@
 //! Nexus REST v1 (`api.nexusmods.com/v1`): every call carries the user's API key.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use heronite_i18n::tr;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -11,36 +9,9 @@ use crate::http::{self, HttpError};
 
 const BASE: &str = "https://api.nexusmods.com/v1";
 
-const NONE: u64 = u64::MAX;
-static HOURLY: AtomicU64 = AtomicU64::new(NONE);
-static DAILY: AtomicU64 = AtomicU64::new(NONE);
-
-/// Requests left `(this hour, today)` as of the last Nexus answer, `None`
-/// before any call.
-pub fn rate_limits() -> Option<(u32, u32)> {
-    let (h, d) = (HOURLY.load(Ordering::Relaxed), DAILY.load(Ordering::Relaxed));
-    if h == NONE && d == NONE {
-        return None;
-    }
-    let side = |v: u64| if v == NONE { u32::MAX } else { v as u32 };
-    Some((side(h), side(d)))
-}
-
-fn note_rate_limits<T>(reply: &http::Reply<T>) {
-    let read = |name: &str| reply.header(name).and_then(|v| v.trim().parse::<u32>().ok());
-    if let Some(h) = read("x-rl-hourly-remaining") {
-        HOURLY.store(h.into(), Ordering::Relaxed);
-    }
-    if let Some(d) = read("x-rl-daily-remaining") {
-        DAILY.store(d.into(), Ordering::Relaxed);
-    }
-}
-
 pub(super) fn rest<T: DeserializeOwned>(api_key: &str, path: &str) -> Result<T, HttpError> {
     let headers = [("apikey", api_key), ("Application-Name", "Heronite"), ("Application-Version", env!("CARGO_PKG_VERSION"))];
-    let reply = http::get_json_reply::<T>(&format!("{BASE}{path}"), &headers)?;
-    note_rate_limits(&reply);
-    Ok(reply.value)
+    http::get_json::<T>(&format!("{BASE}{path}"), &headers)
 }
 
 #[derive(Debug, Deserialize)]
@@ -79,7 +50,6 @@ struct RawLink {
     uri: String,
 }
 
-/// The CDN URL of a file.
 pub fn download_link(api_key: &str, link: &NxmLink) -> Result<String, String> {
     let mut path = format!("/games/{}/mods/{}/files/{}/download_link.json", http::encode(&link.domain), link.mod_id, link.file_id);
     if let (Some(key), Some(expires)) = (&link.key, link.expires) {
@@ -97,7 +67,6 @@ pub fn download_link(api_key: &str, link: &NxmLink) -> Result<String, String> {
     links.into_iter().map(|l| l.uri).find(|u| !u.is_empty()).ok_or_else(|| tr!("Nexus Mods gave no download link").to_string())
 }
 
-/// A mod page (`mods/{id}.json`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct NexusMod {

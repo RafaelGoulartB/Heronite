@@ -1,5 +1,3 @@
-//! The parts of the app each system has.
-
 use std::sync::OnceLock;
 
 /// A part of the app that not every system has.
@@ -30,7 +28,6 @@ pub enum Feature {
     /// Steam's per-game settings: the launch options line and, on Linux,
     /// the compatibility tool (Proton) forced for a game.
     SteamGameSettings,
-    /// Running games in a sandbox (bubblewrap).
     Sandbox,
     LaunchExtras,
     /// What Linux's launch wraps a game in: wrapper commands, GameMode,

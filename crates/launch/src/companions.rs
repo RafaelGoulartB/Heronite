@@ -18,7 +18,6 @@ pub const KEY: &str = "heroniteCompanions";
 /// Longest wait before a program starts, in seconds.
 pub const MAX_DELAY_SECS: u32 = 600;
 
-/// One program of the setting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Companion {
     pub path: String,

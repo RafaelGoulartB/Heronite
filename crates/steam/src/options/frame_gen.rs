@@ -10,7 +10,6 @@ use super::{base_name, Settings};
 
 const LAUNCHER_NAME: &str = "mako-launch";
 
-/// The frame generation keys at their defaults.
 pub(super) fn defaults(s: &mut Settings) {
     for key in [lsfg::KEY_ENABLED, lsfg::KEY_PERFORMANCE, lsfg::KEY_HDR] {
         s.insert(key.into(), Value::Bool(false));

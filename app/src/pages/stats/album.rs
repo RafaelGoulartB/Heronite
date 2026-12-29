@@ -1,5 +1,3 @@
-//! The Album tab: the screenshots taken in game as statistics and memories.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -9,7 +7,7 @@ use gpui_kit::*;
 use heronite_data::stats::{capture_hours, captures_per_session, fmt_secs, moments, History, Moment, Span, Stats};
 use heronite_i18n::{tr, trn};
 
-use super::desktop::{eyebrow, hint, panel, panel_head, GAP};
+use super::desktop::{big_count, eyebrow, hint, panel, panel_head, GAP};
 use super::sections::{row, sentence};
 use super::viewer::Photo;
 use super::{day_label, Shot, StatsPage};
@@ -34,7 +32,6 @@ const COLLAGE: usize = 6;
 const CHIPS_MAX: usize = 40;
 const CHIP_TITLE_W: f32 = 200.;
 
-/// The album of `st`'s period for the game `pick` (or all).
 pub(super) fn album_view(st: &Stats, h: &History, all: &HashMap<usize, Vec<Shot>>, pick: Option<usize>) -> AlbumView {
     let mut in_period: Vec<Photo> = all
         .iter()
@@ -106,7 +103,6 @@ impl StatsPage {
         self.recompute(cx);
     }
 
-    /// The game whose art leads the tab: the most photographed of the period.
     pub(super) fn album_lead(&self) -> Option<usize> {
         let a = self.album.as_ref()?;
         self.album_game.or_else(|| a.games.first().map(|g| g.0))
@@ -156,7 +152,6 @@ impl StatsPage {
             }))
     }
 
-    /// Hero of the tab: the number of captures and a collage of the period.
     pub(super) fn render_album_total(&mut self, st: &Stats, window: &Window, cx: &mut Context<Self>) -> Div {
         let period = if st.period.span == Span::All { tr!("all time").to_string() } else { st.period.label() };
         let Some(a) = self.album.clone() else {
@@ -167,20 +162,8 @@ impl StatsPage {
                 .child(div().mt(px(14.)).text_size(px(18.)).child(tr!("Reading your screenshots\u{2026}")));
         };
         let n = a.photos.len();
-        let number = div()
-            .flex()
-            .items_baseline()
-            .gap(px(14.))
-            .mt(px(8.))
-            .mb(px(12.))
-            .font_family(theme::font_heading())
-            .font_weight(theme::W_BOLD)
-            .child(div().text_size(px(96.)).line_height(px(96.)).child(heronite_data::stats::group_thousands(n as u64)))
-            .child(div().text_size(px(44.)).text_color(theme::white_a(0.85)).child(if n == 1 {
-                tr!("screenshot")
-            } else {
-                tr!("screenshots")
-            }));
+        let number =
+            big_count(heronite_data::stats::group_thousands(n as u64), if n == 1 { tr!("screenshot") } else { tr!("screenshots") });
         let sep = || div().size(px(4.)).rounded_full().bg(theme::white_a(0.35));
         let mut story = div().flex().flex_wrap().items_center().gap(px(14.)).text_size(px(16.)).text_color(theme::white_a(0.78));
         if self.album_game.is_none() && n > 0 {

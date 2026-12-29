@@ -126,7 +126,6 @@ fn first_choices(d: &SettingsPage, line: &super::FieldLine) -> (Vec<(Option<Stri
     (options, index)
 }
 
-/// Opens the on-screen keyboard for a text option.
 fn edit_text(d: &mut SettingsPage, id: String, key: String, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(o) = d.metadata.row(&id).and_then(|r| r.options.iter().find(|o| o.option.key == key)) else { return };
     // A secret is typed again, never shown.

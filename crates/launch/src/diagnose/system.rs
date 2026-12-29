@@ -121,7 +121,6 @@ impl Distro {
     }
 }
 
-/// What [`super::diagnose`] knows of the computer.
 #[derive(Debug, Clone, Default)]
 pub struct System {
     /// `/proc/sys/vm/max_map_count` (`None`: unreadable).
@@ -129,7 +128,6 @@ pub struct System {
     pub distro: Distro,
     /// The vendor of the card the screens start on.
     pub gpu: Option<Vendor>,
-    /// NVIDIA's own driver is loaded.
     pub nvidia_driver: bool,
     /// Folders of the 64-bit libraries (the 32-bit ones live elsewhere).
     pub lib64_dirs: Vec<String>,

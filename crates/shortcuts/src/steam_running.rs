@@ -90,12 +90,10 @@ pub fn remove_with_client(client: &SteamClient, steam: &Path, game: &GameId, wra
     Ok(true)
 }
 
-/// `isAddedToSteam` through the running client.
 pub fn is_added_with_client(client: &SteamClient, game: &GameId) -> Result<bool> {
     Ok(client.shortcuts()?.iter().any(|s| matches(s, game)))
 }
 
-/// How to reach the `steam://` handler of the running client.
 #[derive(Debug, Clone)]
 pub struct UrlHandler {
     /// The `steam` command; it hands the URL to the running client and exits.
@@ -126,7 +124,6 @@ fn escape_desktop_value(v: &str) -> String {
     v.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 
-/// `encodeURIComponent`.
 pub fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

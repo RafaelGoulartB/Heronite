@@ -29,7 +29,6 @@ fn store(paths: &DataPaths) -> CacheStore<'_> {
     CacheStore::new(paths, "nile_install_info", Some(LIFESPAN_MINUTES))
 }
 
-/// The cached info or `nile install --info`.
 pub fn install_info(paths: &DataPaths, nile: &Nile, app_name: &str) -> Result<InstallInfo> {
     let cache = store(paths);
     if let Some(size) = cache.get(app_name).as_ref().and_then(download_size) {

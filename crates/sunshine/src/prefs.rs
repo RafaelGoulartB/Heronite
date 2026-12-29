@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 
 pub use crate::api::DEFAULT_ADDRESS;
 
-/// Which games go to Sunshine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Games {
     #[default]
@@ -78,9 +77,7 @@ impl Prefs {
     /// Writes atomically, keeping keys this struct does not model.
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         json_store::update_value(&paths.sunshine_prefs(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
+            json_store::object_mut(doc);
             doc["enabled"] = json!(self.enabled);
             doc["address"] = json!(self.address);
             doc["username"] = json!(self.username);

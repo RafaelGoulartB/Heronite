@@ -10,7 +10,6 @@ use crate::ui::dialog::{dialog_scrolled, title_of, DialogProps, PAD};
 use crate::ui::icon;
 use heronite_i18n::{tr, trn};
 
-/// The button for more of them, under the last row.
 const MORE_H: f32 = 52.;
 
 impl CollectionView {
@@ -135,7 +134,6 @@ impl CollectionView {
         let content_h = shown.div_ceil(cols) as f32 * (ROW_H + GRID_GAP) + more + 26.;
         let content_h = content_h.min((vh * 0.9).min(1100.) - 90.);
 
-        // Rows near the viewport get their thumbnails.
         let scroll = self.shots.gallery_scroll.clone();
         let view_h = f32::from(scroll.bounds().size.height).max(content_h);
         let off = -f32::from(scroll.offset().y);
@@ -227,7 +225,6 @@ pub fn thumb_tile(id: SharedString, src: Option<ImageSource>, hover_zoom: bool) 
     tile
 }
 
-/// Round translucent icon button (`collectionFocus__iconBtn`).
 pub fn icon_button(id: impl Into<ElementId>, ic: Icon, d: f32, alpha: f32, hover_alpha: f32) -> Stateful<Div> {
     div()
         .id(id)

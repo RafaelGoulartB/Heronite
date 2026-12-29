@@ -16,7 +16,6 @@ use crate::status::resolve_status_id;
 use crate::text::facet_key;
 use crate::ui_state::ViewFilters;
 
-/// What a condition looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     Installed,
@@ -28,9 +27,7 @@ pub enum Field {
     /// In the hidden list (seen only while hidden games are shown).
     Hidden,
     HasNotes,
-    /// A game of another store also owned on Steam.
     AlsoOnSteam,
-    /// Shared by another member of the Steam Family.
     FamilyShared,
     Status,
     Category,
@@ -60,11 +57,9 @@ pub enum Field {
     Hltb,
 }
 
-/// The kind of value a field compares with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
     Flag,
-    /// `in` a list of names (any of them).
     Names,
     Number,
 }
@@ -161,7 +156,6 @@ impl Field {
     }
 }
 
-/// How a condition compares.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     Is(bool),
@@ -246,12 +240,10 @@ impl Cond {
     }
 }
 
-/// What the rules read besides the games themselves.
 #[derive(Clone, Copy)]
 pub struct Facts<'a> {
     pub organize: Organize<'a>,
     pub wiki: Option<&'a WikiCache>,
-    /// `app_name` of the installed games with an update waiting.
     pub updates: Option<&'a HashSet<String>>,
     pub today: NaiveDate,
 }
@@ -461,7 +453,6 @@ impl Rule {
         Rule::All(all.into_iter().map(Rule::Cond).collect())
     }
 
-    /// Whether the rule uses `field` anywhere.
     pub fn uses(&self, field: Field) -> bool {
         match self {
             Rule::All(list) | Rule::Any(list) => list.iter().any(|r| r.uses(field)),
@@ -584,7 +575,6 @@ pub fn is_hex_colour(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The groups as loaded, in the user's order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SmartGroups {
     pub groups: Vec<SmartGroup>,
@@ -636,10 +626,7 @@ pub fn save(paths: &DataPaths, groups: &[SmartGroup]) -> Result<()> {
         }
     }
     json_store::update_value(&paths.smart_groups(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
-        let obj = doc.as_object_mut().expect("object");
+        let obj = json_store::object_mut(doc);
         let unread: Vec<Value> = obj
             .get("groups")
             .and_then(Value::as_array)
@@ -667,7 +654,6 @@ pub fn remove(paths: &DataPaths, id: &str) -> Result<()> {
     save(paths, &all)
 }
 
-/// Pins or unpins the group `id`.
 pub fn set_pinned(paths: &DataPaths, id: &str, pinned: bool) -> Result<()> {
     let mut all = SmartGroups::load(paths).groups;
     if let Some(g) = all.iter_mut().find(|g| g.id == id) {

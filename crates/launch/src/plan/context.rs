@@ -6,7 +6,6 @@ use serde_json::Value;
 use crate::emulators::EmulatorsFile;
 use crate::settings::GlobalSettings;
 
-/// Everything read from disk that plan building needs.
 #[derive(Debug, Clone)]
 pub struct PlanContext {
     pub paths: DataPaths,
@@ -14,13 +13,11 @@ pub struct PlanContext {
     pub emulators: EmulatorsFile,
     /// `language` from `store/config.json` (legendary's `--language`).
     pub ui_language: Option<String>,
-    /// `<data>/known_fixes.json`, if downloaded.
     pub known_fixes: Option<Value>,
     /// `store_cache/umu.json` (umu ids cached by Heroic), if present.
     pub umu_ids: Option<Value>,
     /// The umu database (see [`crate::umu_ids`]); empty before it is downloaded.
     pub umu_database: Vec<crate::umu_ids::Entry>,
-    /// Whether this machine can use MAKO ([`crate::mako::supported`]).
     pub mako_support: Result<(), crate::mako::Unsupported>,
 }
 
@@ -55,7 +52,6 @@ impl PlanContext {
     }
 }
 
-/// Per-launch inputs from the caller.
 #[derive(Debug, Clone, Default)]
 pub struct LaunchOptions {
     /// Extra arguments after the game's configured `launcherArgs`.

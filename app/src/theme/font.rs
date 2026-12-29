@@ -28,7 +28,6 @@ pub fn font_heading() -> SharedString {
 }
 
 /// Family of figures, logs and keyboard hints: the theme's mono font, else [`FONT_MONO`].
-#[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
 pub fn font_mono() -> SharedString {
     super::pack::font_mono().unwrap_or(SharedString::new_static(FONT_MONO))
 }

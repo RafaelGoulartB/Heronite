@@ -63,7 +63,6 @@ impl ThumbRing {
     }
 }
 
-/// Styled slider backed by `gpui_kit::base::slider::Slider`.
 #[derive(IntoElement)]
 pub struct Slider {
     state: Entity<SliderState>,

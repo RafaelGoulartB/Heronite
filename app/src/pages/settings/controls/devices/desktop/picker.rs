@@ -1,5 +1,3 @@
-//! What a button sends, chosen among the emulated controller's buttons, the
-//! keyboard's keys and the mouse's.
 use super::*;
 use crate::pages::settings::controls::{styled_glyph, table};
 use heronite_data::console_theme::Glyphs;
@@ -14,7 +12,6 @@ pub(in crate::pages::settings::controls::devices) enum Kind {
 
 const POP_W: f32 = 460.;
 
-/// As they are on a keyboard.
 const KEYBOARD: &[&[&str]] = &[
     &["Esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"],
     &["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Backspace"],
@@ -24,7 +21,6 @@ const KEYBOARD: &[&[&str]] = &[
     &["LeftCtrl", "LeftAlt", "Space", "Left", "Down", "Right"],
 ];
 
-/// A click on the drawing.
 pub(in crate::pages::settings::controls) fn pick(
     d: &mut SettingsPage,
     selected: Part,
@@ -50,7 +46,6 @@ pub(super) fn open(d: &mut SettingsPage, code: &'static str, window: &mut Window
     table::open_edit(d, table::Edit::Button(code), window, cx);
 }
 
-/// The tab with what `code` sends now.
 fn show(s: &mut State, code: &str) {
     s.page = match s.draft.buttons.get(code) {
         Some(dst) if dst.starts_with("Key") => Kind::Keyboard,

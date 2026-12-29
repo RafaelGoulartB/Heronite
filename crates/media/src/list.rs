@@ -50,12 +50,10 @@ impl GameQuery {
     }
 }
 
-/// One screenshot file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Screenshot {
     /// Path relative to the captures root (`Game/shot.png`), stable across runs.
     pub id: String,
-    /// Absolute path of the file.
     pub path: PathBuf,
     /// File name without directories.
     pub name: String,
@@ -64,7 +62,6 @@ pub struct Screenshot {
     pub taken_at: Option<f64>,
 }
 
-/// Result of [`list_screenshots`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ScreenshotsResult {
     /// The captures root (when configured).
@@ -173,7 +170,6 @@ fn list_images(folder: &Path, depth: u32) -> Vec<Found> {
     nested
 }
 
-/// Screenshots of `game` under the captures root `folder`.
 pub fn list_screenshots(folder: &Path, game: &GameQuery) -> ScreenshotsResult {
     if folder.as_os_str().is_empty() {
         return ScreenshotsResult::default();

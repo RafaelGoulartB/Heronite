@@ -4,7 +4,6 @@ use crate::parse::wlr::virtual_connector;
 /// `color-mode` 1: BT.2100, Mutter's HDR.
 pub const COLOR_MODE_BT2100: u32 = 1;
 
-/// One entry of `monitors`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MutterMonitor {
     pub connector: String,
@@ -12,13 +11,9 @@ pub struct MutterMonitor {
     pub product: String,
     pub serial: String,
     pub modes: Vec<MutterMode>,
-    /// `display-name`.
     pub display_name: Option<String>,
-    /// `is-builtin`.
     pub builtin: bool,
-    /// `color-mode`.
     pub color_mode: Option<u32>,
-    /// `supported-color-modes`.
     pub supported_color_modes: Vec<u32>,
 }
 
@@ -28,9 +23,7 @@ pub struct MutterMode {
     pub width: i32,
     pub height: i32,
     pub refresh: f64,
-    /// `is-current`.
     pub current: bool,
-    /// `is-preferred`.
     pub preferred: bool,
     /// `refresh-rate-mode` is `"variable"`: a VRR mode.
     pub variable: bool,
@@ -42,7 +35,6 @@ pub struct MutterLogical {
     pub x: i32,
     pub y: i32,
     pub primary: bool,
-    /// The connectors of the monitors it shows.
     pub connectors: Vec<String>,
 }
 
@@ -50,7 +42,6 @@ fn mode(m: &MutterMode) -> Mode {
     Mode { width: m.width.max(0) as u32, height: m.height.max(0) as u32, refresh: Refresh::from_hz(m.refresh) }
 }
 
-/// The monitors Mutter reported.
 pub fn monitors(monitors: Vec<MutterMonitor>, logical: &[MutterLogical]) -> Vec<Monitor> {
     monitors
         .into_iter()

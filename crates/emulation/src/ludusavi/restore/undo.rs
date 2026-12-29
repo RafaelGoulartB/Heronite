@@ -22,7 +22,6 @@ pub struct UndoEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UndoRecord {
-    /// The folder of this copy.
     #[serde(skip)]
     pub dir: PathBuf,
     pub created_at: String,
@@ -100,7 +99,6 @@ fn prune(game_dir: &Path) {
     }
 }
 
-/// The newest undo copy of a game.
 pub fn latest(root: &Path, app_name: &str) -> Option<UndoRecord> {
     let dir = copies(&root.join(game_key(app_name))).pop()?;
     let mut record: UndoRecord = serde_json::from_str(&fs::read_to_string(dir.join("undo.json")).ok()?).ok()?;
@@ -133,7 +131,6 @@ pub fn undo(record: &UndoRecord) -> Result<usize> {
     Ok(done)
 }
 
-/// Deletes an undo copy.
 pub fn discard(record: &UndoRecord) {
     if let Err(e) = fs::remove_dir_all(&record.dir) {
         log::warn!("could not remove the undo copy {}: {e}", record.dir.display());

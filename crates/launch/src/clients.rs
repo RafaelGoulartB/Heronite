@@ -208,7 +208,6 @@ fn wine_plan(
     LaunchPlan::Wine { process, runtime, prefix }
 }
 
-/// Adds the game's programs to the plan.
 pub(crate) fn attach_companions(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &GameSettings) {
     match plan.process().map(|p| p.prep.wine.clone()) {
         Some(Some(wine)) => {

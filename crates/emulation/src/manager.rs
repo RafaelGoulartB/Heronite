@@ -43,7 +43,6 @@ impl Health {
     }
 }
 
-/// Whether `emulator` can be launched.
 pub fn emulator_health(env: &dyn DetectEnv, emulator: &UserEmulator) -> Health {
     if emulator.launch_kind == "flatpak" {
         if cfg!(windows) {
@@ -100,7 +99,6 @@ pub struct EmulatorSummary {
     pub missing_folders: Vec<String>,
 }
 
-/// Everything the manager page shows.
 pub fn overview(paths: &DataPaths, env: &dyn DetectEnv) -> Result<Vec<EmulatorSummary>> {
     let emulators = store::list_user_emulators(paths)?;
     let scanners = store::list_rom_scanners(paths)?;
@@ -120,14 +118,6 @@ pub fn overview(paths: &DataPaths, env: &dyn DetectEnv) -> Result<Vec<EmulatorSu
         .collect())
 }
 
-/// Scanners that point at an emulator that no longer exists (left behind by
-/// hand edits; `remove_user_emulator` removes its own).
-pub fn orphan_scanners(paths: &DataPaths) -> Result<Vec<RomScanner>> {
-    let emulators = store::list_user_emulators(paths)?;
-    Ok(store::list_rom_scanners(paths)?.into_iter().filter(|s| !emulators.iter().any(|e| e.id == s.emulator_id)).collect())
-}
-
-/// How many saved ROM folders use a profile of an emulator.
 pub fn scanners_using_profile(scanners: &[RomScanner], emulator_id: &str, profile_id: &str) -> usize {
     scanners.iter().filter(|s| s.emulator_id == emulator_id && s.profile_id == profile_id).count()
 }
@@ -238,6 +228,5 @@ mod tests {
         assert_eq!(o[1].emulator.id, b.id);
         assert_eq!(o[0].missing_folders, gone);
         assert_eq!(scanners_using_profile(&o[0].scanners, &a.id, &a.profiles[0].id), 2);
-        assert!(orphan_scanners(&paths).unwrap().is_empty());
     }
 }

@@ -1,6 +1,5 @@
 //! GOG's language codes and the English names its installers expect.
 
-/// `(code, English name)`.
 const LANGUAGES: &[(&str, &str)] = &[
     ("af-ZA", "Afrikaans"),
     ("ar", "Arabic"),
@@ -98,7 +97,6 @@ pub fn code_of(name: &str) -> Option<&'static str> {
     LANGUAGES.iter().find(|(_, n)| n.eq_ignore_ascii_case(name.trim())).map(|(c, _)| *c)
 }
 
-/// Whether `value` (a code or an English name, any case) is this language.
 pub fn matches(code: &str, value: &str) -> bool {
     value.eq_ignore_ascii_case(code) || value.eq_ignore_ascii_case(&english_name(code))
 }

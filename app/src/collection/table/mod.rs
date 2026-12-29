@@ -24,7 +24,6 @@ pub(super) struct TableState {
     layout: Layout,
     /// Pointer x and column width at the start of a drag.
     resize: Option<(f32, f32)>,
-    /// Column highlighted by keyboard traversal.
     cursor: Option<usize>,
     descriptions: cells::Descriptions,
 }

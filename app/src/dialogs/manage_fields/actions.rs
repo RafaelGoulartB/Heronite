@@ -72,7 +72,6 @@ impl ManageFieldsDialog {
         cx.notify();
     }
 
-    /// Merges the selected names into the name typed under them.
     pub(super) fn merge_selected(&mut self, cx: &mut Context<Self>) {
         let to = self.merge_name.read(cx).value().trim().to_string();
         if self.selected.len() < 2 || to.is_empty() {
@@ -82,7 +81,6 @@ impl ManageFieldsDialog {
         self.run(self.field, Op::Change { from, to: Some(to) }, cx);
     }
 
-    /// Merges a suggested group into its most used name.
     pub(super) fn merge_group(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
         let from = self.names_of(&keys);
         let Some(to) = from.first().cloned() else { return };
@@ -95,7 +93,6 @@ impl ManageFieldsDialog {
         self.run(self.field, Op::Apart(names), cx);
     }
 
-    /// Selects the names of a suggested group, to merge them under another name.
     pub(super) fn select_group(&mut self, keys: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = keys;
         self.confirm_remove = None;

@@ -6,6 +6,7 @@ use heronite_i18n::tr;
 use super::look::set_look;
 use super::{set_sliders, Field, SettingsPage};
 use crate::icons::Icon;
+use crate::pages::settings::files;
 use crate::theme;
 use crate::ui::controls::{button, button_sm, card, ButtonKind};
 use crate::ui::fields::{input_box, meta_text};
@@ -45,7 +46,6 @@ pub(super) fn ensure_loaded(d: &mut SettingsPage, cx: &mut Context<SettingsPage>
     }));
 }
 
-/// Puts `look` on screen and saves it (the sliders follow).
 pub(super) fn apply_look(d: &mut SettingsPage, look: Appearance, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let values = [
         (Field::CollectionOpacity, look.collection_opacity),
@@ -78,7 +78,6 @@ fn add_profile(d: &mut SettingsPage, name: String, look: Appearance, cx: &mut Co
     store(d, cx);
 }
 
-/// A tile: a band in the look's colours on the current theme, its name and a note.
 fn tile(id: SharedString, look: &Appearance, name: SharedString, note: SharedString, active: bool) -> Stateful<Div> {
     let (tr_, tg, tb) = if theme::is_light() { look.solid_tint_light.rgb() } else { look.solid_tint.rgb() };
     let (ar, ag, ab) = theme::look_accent(look).unwrap_or((240, 138, 44));
@@ -117,6 +116,24 @@ pub(super) fn selected_mark() -> Div {
     ))
 }
 
+/// The cross that deletes a saved tile, at its top right corner.
+pub(super) fn delete_mark(id: SharedString) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top(px(6.))
+        .right(px(6.))
+        .size(px(22.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(theme::black_a(0.55))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::black_a(0.8)))
+        .child(icon(Icon::Close, px(14.), theme::white_a(0.85)))
+}
+
 pub(super) fn profiles_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     ensure_loaded(d, cx);
     let current = d.appearance.ui;
@@ -147,31 +164,15 @@ pub(super) fn profiles_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage
                     tile(format!("profile-{i}").into(), &p.look, p.name.clone().into(), tr!("Yours").into(), active)
                         .on_click(cx.listener(move |d, _, window, cx| apply_look(d, look, window, cx))),
                 )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("profile-{i}-delete")))
-                        .absolute()
-                        .top(px(6.))
-                        .right(px(6.))
-                        .size(px(22.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(theme::black_a(0.55))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme::black_a(0.8)))
-                        .child(icon(Icon::Close, px(14.), theme::white_a(0.85)))
-                        .on_click(cx.listener(move |d, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(list) = d.appearance.profiles.as_mut() {
-                                if i < list.len() {
-                                    list.remove(i);
-                                }
-                            }
-                            store(d, cx);
-                        })),
-                ),
+                .child(delete_mark(format!("profile-{i}-delete").into()).on_click(cx.listener(move |d, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(list) = d.appearance.profiles.as_mut() {
+                        if i < list.len() {
+                            list.remove(i);
+                        }
+                    }
+                    store(d, cx);
+                }))),
         );
     }
     let save = button_sm("profile-save", ButtonKind::Glass, tr!("Save as profile")).on_click(cx.listener(|d, _, window, cx| {
@@ -213,45 +214,15 @@ pub(super) fn profiles_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage
     ])
 }
 
-/// Writes the look on screen to a file the user picks.
 fn export(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let look = d.appearance.ui;
-    let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| std::path::PathBuf::from("."));
-    let rx = cx.prompt_for_new_path(&dir, Some("heronite-look.json"));
-    cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(path))) = rx.await else { return };
-        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let res = cx.background_spawn(async move { export_look(&path, &name, &look) }).await;
-        if let Err(err) = res {
-            this.update(cx, |d, cx| {
-                d.error = Some(format!("{err:#}").into());
-                cx.notify();
-            })
-            .ok();
-        }
-    })
-    .detach();
+    files::export("heronite-look.json", cx, move |path, name| export_look(path, name, &look));
 }
 
 /// Reads a look from a file, keeps it as a profile and applies it.
 fn import(cx: &mut Context<SettingsPage>) {
-    let rx =
-        cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
-    cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(paths))) = rx.await else { return };
-        let Some(path) = paths.into_iter().next() else { return };
-        let res = cx.background_spawn(async move { import_look(&path) }).await;
-        this.update_in(cx, |d, window, cx| match res {
-            Ok((name, look)) => {
-                add_profile(d, name, look, cx);
-                apply_look(d, look, window, cx);
-            }
-            Err(err) => {
-                d.error = Some(format!("{err:#}").into());
-                cx.notify();
-            }
-        })
-        .ok();
-    })
-    .detach();
+    files::import(cx, import_look, |d, (name, look), window, cx| {
+        add_profile(d, name, look, cx);
+        apply_look(d, look, window, cx);
+    });
 }

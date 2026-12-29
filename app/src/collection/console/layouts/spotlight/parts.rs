@@ -44,7 +44,6 @@ pub(super) fn glass(a: f32) -> Hsla {
     kit::shade(a)
 }
 
-/// A pill button: an icon and maybe a label (`wide`: the long Play).
 pub(super) fn button(
     id: (&'static str, usize),
     focused: bool,
@@ -125,7 +124,6 @@ pub(super) fn ring(radius: f32, t: f32) -> Div {
         }])
 }
 
-/// A section's title ("About this game").
 pub(super) fn section_title(text: &str) -> Div {
     if !look::theme().layouts.showcase_glass {
         let gold: Hsla = theme::console_focus().into();
@@ -149,7 +147,6 @@ pub(super) fn section_title(text: &str) -> Div {
     div().h(u(TITLE_H)).text_size(u(TITLE)).font_weight(theme::W_BOLD).text_color(kit::strong()).whitespace_nowrap().child(text.to_string())
 }
 
-/// One fact: a small label over its value.
 fn fact(label: &str, value: Div) -> Div {
     div()
         .flex()
@@ -159,12 +156,10 @@ fn fact(label: &str, value: Div) -> Div {
         .child(value.h(u(22.)).flex().items_center().text_size(u(16.)).font_weight(theme::W_BOLD).text_color(kit::strong()))
 }
 
-/// A thin bar between two facts.
 fn divider() -> Div {
     div().flex_none().w(px(1.)).h(u(30.)).mx(u(20.)).bg(kit::ink(0.22))
 }
 
-/// The genres as soft chips, at most four.
 pub(super) fn genre_chips(g: &CollectionGame) -> Div {
     div().flex().gap(u(6.)).h(u(CHIPS_H)).children(g.genres().into_iter().take(4).map(|genre| {
         div()

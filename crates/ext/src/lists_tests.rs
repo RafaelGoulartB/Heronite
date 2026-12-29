@@ -86,16 +86,10 @@ fn a_cached_list_uses_the_same_release_for_the_badge_permissions_and_download() 
     let cached = read_list(&Fake(HashMap::new()), tmp.path(), &location);
     assert!(cached.from_cache);
     assert_eq!(cached.index, live.index);
-    let mut installed = InstalledVersion {
-        id: "backloggd-status".into(),
-        version: "1.0.0".parse().unwrap(),
-        list: Some(URL.into()),
-        permissions_digest: "a".repeat(64),
-    };
+    let mut installed = InstalledVersion { id: "backloggd-status".into(), version: "1.0.0".parse().unwrap(), list: Some(URL.into()) };
     let copies = [cached];
     let offered = updates(&copies, std::slice::from_ref(&installed));
     assert_eq!(offered.len(), 1);
-    assert!(offered[0].permissions_changed);
     let selected = &offered[0].entry;
     assert_eq!(selected.permissions_digest, digest);
     assert_eq!(download(&fetcher, &location, selected).unwrap().manifest.version.to_string(), version);
@@ -130,12 +124,7 @@ fn another_list_can_withdraw_the_newest_release_but_never_supply_its_replacement
             "revoked":[{"id":"backloggd-status","versions":["1.2.0"]}]
         }),
     );
-    let installed = [InstalledVersion {
-        id: "backloggd-status".into(),
-        version: "1.0.0".parse().unwrap(),
-        list: Some(URL.into()),
-        permissions_digest: digest_v("1.0.0"),
-    }];
+    let installed = [InstalledVersion { id: "backloggd-status".into(), version: "1.0.0".parse().unwrap(), list: Some(URL.into()) }];
     let copies = [origin, other];
     let offers = updates(&copies, &installed);
     assert_eq!(offers.len(), 1);

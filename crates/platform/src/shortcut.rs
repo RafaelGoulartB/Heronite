@@ -18,7 +18,6 @@ use windows::Win32::UI::Shell::{
 
 use crate::com::Com;
 
-/// What a shortcut starts and how it looks.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Link {
     pub target: PathBuf,
@@ -107,12 +106,10 @@ fn decode_with(bytes: &[u8], resolve: bool) -> io::Result<Link> {
     }
 }
 
-/// Writes the shortcut `path` (replacing it).
 pub fn write(path: &Path, link: &Link) -> io::Result<()> {
     std::fs::write(path, encode(link)?)
 }
 
-/// Reads the shortcut `path`.
 pub fn read(path: &Path) -> io::Result<Link> {
     decode(&std::fs::read(path)?)
 }

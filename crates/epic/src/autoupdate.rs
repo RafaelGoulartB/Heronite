@@ -1,33 +1,22 @@
-//! Automatic game updates (`autoUpdateGames`): which of the updates found may
-//! be queued right now.
-
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// One game with an update available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub app_name: String,
-    /// `ignoreGameUpdates` in the game's settings.
     pub ignored: bool,
-    /// Already in the download queue (or downloading).
     pub queued: bool,
-    /// Being played right now.
     pub playing: bool,
-    /// A verify, move or other operation is running on it.
     pub busy: bool,
 }
 
-/// The conditions of the moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Gates {
-    /// `autoUpdateGames`.
     pub enabled: bool,
     pub offline: bool,
     pub metered: bool,
 }
 
-/// Why nothing is queued at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Block {
     Disabled,
@@ -47,16 +36,12 @@ impl Block {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Plan {
-    /// Queue these updates now.
     pub queue: Vec<String>,
-    /// Being played or busy: queue them when the game exits / the operation ends.
     pub deferred: Vec<String>,
-    /// Games that ignore updates.
     pub ignored: Vec<String>,
     pub blocked: Option<Block>,
 }
 
-/// Decides what to do with the updates found.
 pub fn plan(gates: &Gates, candidates: &[Candidate]) -> Plan {
     let blocked = if !gates.enabled {
         Some(Block::Disabled)

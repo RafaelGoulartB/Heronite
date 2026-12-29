@@ -54,7 +54,6 @@ fn manager() -> io::Result<Manager> {
     Manager::RequestAsync().and_then(|op| op.join()).map_err(io::Error::other)
 }
 
-/// Every media session.
 pub fn sessions(mut want_thumbnail: impl FnMut(&MediaSession) -> bool) -> io::Result<Vec<MediaSession>> {
     let manager = manager()?;
     // An error when no app plays anything.

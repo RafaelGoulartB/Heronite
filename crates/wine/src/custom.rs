@@ -16,7 +16,6 @@ const KEY: &str = "sources";
 const PROBE_RELEASES: usize = 20;
 const CUSTOM_ARCHIVES: &[&str] = &[".tar.xz", ".tar.gz", ".tar.zst"];
 
-/// A user-added GitHub repository that publishes Proton `.tar.*` releases.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomSource {
@@ -30,14 +29,12 @@ pub struct CustomSource {
     pub asset_filter: Option<String>,
 }
 
-/// One selectable archive variant discovered during [`probe_github_source`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProbeVariant {
     /// Short label for the UI (`Default`, `x86_64_v3`, `wow64`, ...).
     pub label: String,
     /// `None` for the automatic default, or a filter token stored in [`CustomSource::asset_filter`].
     pub filter: Option<String>,
-    /// Filename matched on the newest release.
     pub example_file: String,
 }
 
@@ -234,7 +231,6 @@ pub fn probe_github_source(data_paths: &DataPaths, remote: &dyn Remote, input: &
     probe_from_releases(&github, &suggested_name, &json, cfg!(target_arch = "aarch64"))
 }
 
-/// Pure probe logic over a raw GitHub releases JSON payload.
 pub fn probe_from_releases(github: &str, suggested_name: &str, json: &str, arm: bool) -> Result<ProbeResult> {
     let list: Vec<GhRelease> = serde_json::from_str(json).context("unexpected GitHub releases response")?;
     if list.is_empty() {

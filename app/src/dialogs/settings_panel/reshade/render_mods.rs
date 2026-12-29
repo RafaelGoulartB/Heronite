@@ -13,11 +13,10 @@ use heronite_launch::reshade::Overview;
 use super::render::{buttons, warn_line};
 use super::render_setup::link;
 use super::SettingsPanel;
+use crate::dialogs::settings_panel::folds::chevron;
 use crate::dialogs::settings_panel::parts::help;
-use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, row, ButtonKind};
-use crate::ui::icon;
 
 const RENODX_LIST: &str = "https://github.com/clshortfuse/renodx/wiki/mods";
 
@@ -80,29 +79,14 @@ impl SettingsPanel {
             Some(f) if blocked => tr!("{name} · not available with anti-cheat", name = f.name.clone()).to_string(),
             Some(f) => tr!("{name} · available", name = f.name.clone()).to_string(),
         };
-        let chevron = div()
-            .id("renodx-toggle")
-            .flex_none()
-            .size(px(30.))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .bg(theme::button_fill())
-            .border_1()
-            .border_color(theme::button_border())
-            .hover(|s| s.bg(theme::button_fill_hover()))
-            .child(icon(if open { Icon::FaChevronUp } else { Icon::FaChevronDown }, px(12.), theme::button_text()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.reshade.renodx_details = !this.reshade.renodx_details;
-                cx.notify();
-            }));
+        let chevron = chevron("renodx-toggle".into(), open).on_click(cx.listener(|this, _, _, cx| {
+            this.reshade.renodx_details = !this.reshade.renodx_details;
+            cx.notify();
+        }));
         let section = div().flex().flex_col().child(row(tr!("HDR (RenoDX)"), Some(&status), chevron));
         if !open {
             return section;
         }
-        // Opened: the two steps in order, then what HDR needs.
         let mut inner = div()
             .mt(px(4.))
             .mb(px(12.))

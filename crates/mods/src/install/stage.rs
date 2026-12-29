@@ -13,17 +13,14 @@ use heronite_installer::exec::Io;
 use crate::fsutil::{entries, find_ci, remove_any};
 use crate::paths::GameDirs;
 
-/// What is being installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Archive(PathBuf),
     Folder(PathBuf),
 }
 
-/// The files of a [`Source`], ready to be read.
 #[derive(Debug)]
 pub struct Staged {
-    /// Folder holding the files.
     pub root: PathBuf,
     /// The folder is a scratch copy: it is moved out of and removed on drop.
     pub owned: bool,

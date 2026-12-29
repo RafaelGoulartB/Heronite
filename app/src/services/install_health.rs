@@ -79,7 +79,6 @@ impl InstallHealth {
         self.states.get(key).cloned().unwrap_or(InstallPresence::Present)
     }
 
-    /// Collection keys (`runner_appName`) currently known to be missing or offline.
     pub fn unhealthy_keys(&self) -> HashSet<String> {
         self.states.keys().cloned().collect()
     }

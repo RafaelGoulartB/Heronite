@@ -41,7 +41,6 @@ fn sheet_rows(all: Vec<Row>) -> Vec<Row> {
     rows
 }
 
-/// A panel on the right over a light dim, sliding in.
 pub(in crate::collection::console) fn side_sheet(id: &'static str, body: impl IntoElement) -> AnyElement {
     let panel = div()
         .absolute()

@@ -2,7 +2,6 @@ use regex::Regex;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-/// Minimum score for a folder to be accepted.
 pub const MIN_SCORE: i32 = 64;
 
 const STOPWORDS: [&str; 7] = ["a", "an", "and", "of", "the", "to", "for"];
@@ -184,7 +183,6 @@ pub fn score_screenshot_folder(query: &str, folder: &str) -> i32 {
     (score - penalty).max(0)
 }
 
-/// Result of [`pick_screenshot_folder`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderMatch {
     pub folder: String,

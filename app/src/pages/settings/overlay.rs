@@ -18,7 +18,7 @@ use crate::overlay::{labels, HotkeyState};
 use crate::pages::PageCtx;
 use crate::theme;
 use crate::ui::controls::{caption, card, icon_badge, row, row_lead, tabs as seg_tabs, toggle, toggle_row, with_sub_rows};
-use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modifier_text, select_field, HotkeyPress};
+use crate::ui::fields::{hotkey_box, labeled, meta_text, select_field};
 
 pub struct State {
     pub(super) prefs: OverlayPrefs,
@@ -90,7 +90,6 @@ impl State {
     }
 }
 
-/// Lists the controllers when the section shows.
 pub fn shown(cx: &mut Context<SettingsPage>) {
     cx.spawn(async move |this, cx| {
         let list = cx.background_spawn(async { heronite_overlay::input::list_controllers() }).await;
@@ -184,7 +183,6 @@ pub(super) fn button_short(b: ChordButton) -> String {
     }
 }
 
-/// The button in the menu.
 pub(super) fn button_label(b: ChordButton) -> String {
     match b {
         ChordButton::Left => tr!("D-pad left").into(),
@@ -224,12 +222,10 @@ pub(super) fn pad_choices() -> &'static [PadOpen] {
     PadOpen::offered()
 }
 
-/// Whether Settings offers a choice of the overlay's controller button.
 pub(super) fn pad_choosable() -> bool {
     pad_choices().len() > 1
 }
 
-/// The buttons the screenshot can use here.
 pub(super) fn screenshot_buttons() -> Vec<ChordButton> {
     ChordButton::ALL.into_iter().filter(|b| !stands_for_guide(*b)).collect()
 }
@@ -429,7 +425,6 @@ fn stop_recording(d: &mut SettingsPage, next: Record, cx: &mut Context<SettingsP
     cx.notify();
 }
 
-/// A controller event while recording.
 #[cfg(windows)]
 fn recorded(d: &mut SettingsPage, ev: heronite_platform::controllers::Event, cx: &mut Context<SettingsPage>) {
     use heronite_platform::controllers::{Axis, Event};
@@ -569,7 +564,6 @@ pub(super) fn replay_shortcut_row(d: &SettingsPage, cx: &mut Context<SettingsPag
         .into_any_element()
 }
 
-/// [`replay_shortcut_row`] in a card of its own.
 pub(super) fn replay_shortcut_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     card([replay_shortcut_row(d, cx)])
 }
@@ -655,24 +649,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let hotkey = hotkey_box(
         div().id("overlay-hotkey").track_focus(&d.overlay.hotkey).cursor_pointer().on_key_down(cx.listener(
             |d, ev: &KeyDownEvent, window, cx| {
-                cx.stop_propagation();
-                let a = match hotkey_press(&ev.keystroke, false) {
-                    HotkeyPress::Set(a) => a,
-                    HotkeyPress::Leave => {
-                        d.overlay.hotkey_refused = None;
-                        return d.leave_hotkey_field(window, cx);
-                    }
-                    HotkeyPress::NeedsModifier(a) => {
-                        d.overlay.hotkey_refused = Some(needs_modifier_text(&a.replace("CommandOrControl", "Ctrl")));
-                        return cx.notify();
-                    }
-                    HotkeyPress::Clear | HotkeyPress::Ignore => return,
-                };
-                d.overlay.hotkey_refused = shortcuts::taken_by(d, Shortcut::Overlay, &a, cx);
-                if d.overlay.hotkey_refused.is_none() {
+                if let Some(a) = shortcuts::typed(d, Shortcut::Overlay, |d| &mut d.overlay.hotkey_refused, ev, window, cx) {
                     update(d, cx, |p| p.keyboard_accelerator = a);
+                    cx.notify();
                 }
-                cx.notify();
             },
         )),
         p.keyboard_accelerator.clone(),
@@ -842,7 +822,6 @@ pub(super) fn console_apply_pad_shot(
     true
 }
 
-/// Console mode rows.
 pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     let p = &d.overlay.prefs;

@@ -4,15 +4,13 @@ use heronite_i18n::{tr, trn};
 
 use super::{installed_count, StoreKind, StorePage, Then};
 use crate::console::kit::{self, u};
-use crate::console::layers::HasLayer;
+use crate::console::layers::{open_osk, open_sheet, HasLayer};
 use crate::console::list::{Outcome, Row};
-use crate::console::osk::{Osk, OskEvent};
-use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::Layer;
-use crate::console::{hint, Btn, Hint, Pad, PadTarget};
+use crate::console::{Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::pages::store_folder::StoreFolder;
-use crate::pages::{stores, PageEvent};
+use crate::pages::{console_page, stores, PageEvent};
 use crate::services::downloads::Store;
 
 impl<K: StoreKind> HasLayer for StorePage<K> {
@@ -151,20 +149,16 @@ impl<K: StoreKind> StorePage<K> {
         rows
     }
 
-    fn confirm_logout_sheet(&mut self, cx: &mut Context<Self>) {
+    fn confirm_logout_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rows = vec![Row::action("no", tr!("Cancel")), Row::action("yes", tr!("Log out")).danger()];
         let title = tr!("Log out of {store}?", store = self.store().name());
-        let sheet = cx.new(|_| Sheet::new(title, Some(tr!("Your installed games stay on disk.").to_string()), rows));
-        let sub = cx.subscribe(&sheet, |this, _, ev: &SheetEvent, cx| {
-            let SheetEvent::Activate(id) = ev;
-            this.layer.close();
-            if id.as_ref() == "yes" {
+        let message = Some(tr!("Your installed games stay on disk.").to_string());
+        open_sheet(&mut self.layer, title, message, rows, window, cx, |this: &mut Self, id, _, cx| {
+            if id == "yes" {
                 let store = this.store();
                 this.svc.update(cx, |s, cx| s.store_logout(store, cx));
             }
-            cx.notify();
         });
-        self.layer.open(&sheet, sub);
     }
 
     fn console_activate(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -182,20 +176,14 @@ impl<K: StoreKind> StorePage<K> {
             "galaxy-launch" => self.toggle_galaxy_launch(cx),
             "collection-games" => self.toggle_collection_games(cx),
             "playtime-sync" => self.toggle_gog_playtime_sync(cx),
-            "logout" => self.confirm_logout_sheet(cx),
+            "logout" => self.confirm_logout_sheet(window, cx),
             "login-window" => self.start_window_login(cx),
             "browser" => self.with_login_url(Then::Browser, cx),
             "code" => {
                 let title = if self.store() == Store::Itch { tr!("API key") } else { tr!("Code or page address") };
-                let osk = cx.new(|_| Osk::new(title, ""));
-                let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
-                    if let OskEvent::Done(text) = ev {
-                        this.submit_code(text.trim().to_string(), cx);
-                    }
-                    this.layer.close();
-                    cx.notify();
+                open_osk(&mut self.layer, title, "", window, cx, |this: &mut Self, text, _, cx| {
+                    this.submit_code(text.trim().to_string(), cx);
                 });
-                self.layer.open(&osk, sub);
             }
             _ => {
                 let folder = self.folder.clone();
@@ -208,33 +196,10 @@ impl<K: StoreKind> StorePage<K> {
         let rows = self.console_rows(cx);
         let error = self.svc.read(cx).store(self.store()).last_error.clone().and_then(|e| e.lines().next().map(str::to_owned));
         let list = self.console_list.render_cards(self.id("console"), &rows, !self.layer.is_open() && self.dialog.is_none());
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
+        stores::console_screen(self.page())
             .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .gap(u(36.))
-                    .child(kit::wordmark(&stores::title().to_uppercase()))
-                    .child(stores::console_tabs(self.page()))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
+                console_page::body()
                     .gap(u(10.))
-                    .px(u(46.))
-                    .pb(u(16.))
                     .child(list)
                     .children(error.map(|e| kit::body_text(e).text_color(crate::theme::danger_text()))),
             )
@@ -246,16 +211,7 @@ impl<K: StoreKind> StorePage<K> {
 
 impl<K: StoreKind> PadTarget for StorePage<K> {
     fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.layer.pad(pad, window, cx) {
-            cx.notify();
-            return true;
-        }
-        if let Some(view) = self.dialog.clone() {
-            let used = crate::console::registry::hook_for(&view).is_some_and(|h| h.pad(pad, window, cx));
-            if !used && pad == Pad::B {
-                self.dialog = None;
-                self.dialog_sub = None;
-            }
+        if self.layer.pad(pad, window, cx) || console_page::dialog_pad(&mut self.dialog, &mut self.dialog_sub, pad, window, cx) {
             cx.notify();
             return true;
         }
@@ -277,12 +233,6 @@ impl<K: StoreKind> PadTarget for StorePage<K> {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        if let Some(h) = self.layer.hints(cx) {
-            return h;
-        }
-        if let Some(view) = &self.dialog {
-            return crate::console::registry::hook_for(view).map(|h| h.hints(cx)).unwrap_or_else(|| vec![hint(Btn::B, tr!("Close"))]);
-        }
-        vec![hint(Btn::A, tr!("Select"))]
+        console_page::hints(&self.layer, self.dialog.as_ref(), cx)
     }
 }

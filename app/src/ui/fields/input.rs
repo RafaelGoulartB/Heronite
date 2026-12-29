@@ -43,7 +43,6 @@ fn focus_ring<T: 'static + Focusable>(input: &Entity<T>) -> Canvas<()> {
     .inset_0()
 }
 
-/// A new single-line input holding `value`.
 pub fn new_input(window: &mut Window, cx: &mut App, value: &str, placeholder: &str) -> Entity<InputState> {
     let (value, placeholder) = (value.to_string(), placeholder.to_string());
     cx.new(|cx| {
@@ -54,7 +53,6 @@ pub fn new_input(window: &mut Window, cx: &mut App, value: &str, placeholder: &s
     })
 }
 
-/// A new multi-line input of `rows` rows holding `value`.
 pub fn new_textarea(window: &mut Window, cx: &mut App, value: &str, rows: usize) -> Entity<TextareaState> {
     let value = value.to_string();
     cx.new(|cx| {
@@ -90,7 +88,6 @@ pub fn input_box_with(input: &Entity<InputState>, trailing: AnyElement) -> Div {
     field_row(input, false, None, Some(trailing)).pr(px(5.))
 }
 
-/// Input row: optional leading element, the text input, optional trailing one.
 fn field_row(input: &Entity<InputState>, disabled: bool, leading: Option<AnyElement>, trailing: Option<AnyElement>) -> Div {
     input_surface()
         .relative()
@@ -130,7 +127,6 @@ pub fn duration_field(hours: &Entity<InputState>, minutes: &Entity<InputState>) 
         .child(focus_ring(minutes))
 }
 
-/// Multi-line input of `rows` rows (body font).
 pub fn textarea_box(state: &Entity<TextareaState>, rows: usize) -> Div {
     input_surface()
         .relative()
@@ -142,7 +138,6 @@ pub fn textarea_box(state: &Entity<TextareaState>, rows: usize) -> Div {
         .child(focus_ring(state))
 }
 
-/// Search bar of the artwork pickers: magnifier + borderless input on the glass input surface.
 pub fn search_box(input: &Entity<InputState>) -> Div {
     search_row(input, None)
 }
@@ -189,7 +184,6 @@ pub fn path_field(
     ))
 }
 
-/// Opens the platform file chooser and reports the choice.
 pub fn choose_path<V: 'static>(
     window: &mut Window,
     cx: &mut Context<V>,

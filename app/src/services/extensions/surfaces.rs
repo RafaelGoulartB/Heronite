@@ -16,14 +16,12 @@ pub struct ActiveSurfaceId(pub u64);
 
 #[derive(Clone, Debug)]
 pub struct ActiveSurface {
-    pub id: ActiveSurfaceId,
     pub ext_id: String,
     pub surface_id: String,
     /// The state its last frame gave (host-owned, `null` before the first).
     pub state: Value,
     /// The last frame that read; `None` until the first arrives.
     pub surface: Option<HuiSurface>,
-    /// Effects waiting for the renderer (see the module).
     pub pending: Vec<HuiEffect>,
     /// Why the last turn gave no frame (the last good one stays).
     pub error: Option<String>,
@@ -49,7 +47,6 @@ impl ActiveSurface {
 /// The most turns a surface keeps waiting for the one in flight.
 pub const MAX_QUEUED_TURNS: usize = 64;
 
-/// A turn that waits for the surface to be free.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueuedTurn {
     pub kind: TurnKind,
@@ -59,7 +56,6 @@ pub struct QueuedTurn {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnKind {
-    /// What the user (or an effect's answer) said, by the node's action name.
     Msg(Value),
     /// Starts the surface again for other `props` (a widget that follows the focused game): its state starts over, the last frame stays up.
     Open(Value),
@@ -124,7 +120,6 @@ fn valid_surface_id(id: &str) -> bool {
 }
 
 impl ExtensionsService {
-    /// Runs the command `command_id` of `ext_id` with `args`.
     pub fn invoke_command(
         &mut self,
         ext_id: &str,
@@ -150,10 +145,6 @@ impl ExtensionsService {
             };
             result.map_err(|e| e.to_string())
         })
-    }
-
-    pub fn surfaces(&self) -> impl Iterator<Item = &ActiveSurface> {
-        self.surfaces.values()
     }
 
     pub fn surface(&self, id: ActiveSurfaceId) -> Option<&ActiveSurface> {
@@ -195,7 +186,6 @@ impl ExtensionsService {
         self.surfaces.insert(
             id,
             ActiveSurface {
-                id,
                 ext_id: ext_id.to_owned(),
                 surface_id: surface_id.to_owned(),
                 state: Value::Null,
@@ -217,7 +207,6 @@ impl ExtensionsService {
         self.submit_turn(id, QueuedTurn { kind: TurnKind::Open(props), gesture: false }, cx);
     }
 
-    /// Sends `msg` (what the user did, by the node's action name and value) to the surface `id`, with its state.
     pub fn send_surface_msg(&mut self, id: ActiveSurfaceId, msg: Value, cx: &mut Context<Self>) -> Result<(), String> {
         self.send_surface_event(id, msg, true, cx)
     }
@@ -245,7 +234,6 @@ impl ExtensionsService {
         cx.notify();
     }
 
-    /// Starts `turn` on the free surface `id`.
     fn start_turn(&mut self, id: ActiveSurfaceId, turn: QueuedTurn, cx: &mut Context<Self>) {
         let Some(s) = self.surfaces.get_mut(&id) else { return };
         s.busy = true;
@@ -259,7 +247,6 @@ impl ExtensionsService {
         self.run_surface(id, payload, false, turn.gesture, cx);
     }
 
-    /// Takes the effects of `id` the renderer carries out.
     pub fn take_pending_effects(&mut self, id: ActiveSurfaceId) -> Vec<HuiEffect> {
         self.surfaces.get_mut(&id).map(|s| std::mem::take(&mut s.pending)).unwrap_or_default()
     }
@@ -271,7 +258,6 @@ impl ExtensionsService {
         }
     }
 
-    /// One `onSurface` turn of `id`.
     fn run_surface(&mut self, id: ActiveSurfaceId, payload: Value, first: bool, gesture: bool, cx: &mut Context<Self>) {
         let Some(manager) = self.manager.clone() else { return };
         let Some(s) = self.surfaces.get(&id) else { return };
@@ -404,9 +390,8 @@ mod tests {
 
     #[test]
     fn a_native_action_can_release_only_its_own_active_dialog() {
-        use super::{ActiveSurface, ActiveSurfaceId, HuiSurface};
+        use super::{ActiveSurface, HuiSurface};
         let mut dialog = ActiveSurface {
-            id: ActiveSurfaceId(1),
             ext_id: "chooser".into(),
             surface_id: "pick".into(),
             state: serde_json::Value::Null,

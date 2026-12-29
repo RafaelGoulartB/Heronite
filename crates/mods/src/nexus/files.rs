@@ -4,7 +4,6 @@ use serde::Deserialize;
 
 use super::null_default;
 
-/// One file of a mod page.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct NexusFile {

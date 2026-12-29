@@ -11,7 +11,6 @@ use crate::cmd::Legendary;
 use crate::library;
 use crate::ops::OpResult;
 
-/// One game of the launcher's `.item` files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LauncherGame {
     pub app_name: String,
@@ -163,7 +162,6 @@ fn retake(data_paths: &DataPaths, legendary: &Legendary, games: &[LauncherGame])
     taken
 }
 
-/// legendary's command line that takes `game` in.
 pub fn import_args(game: &LauncherGame) -> Vec<String> {
     let args = ["import", &game.app_name, &game.install_location, "--platform", "Windows", "--with-dlcs"];
     args.into_iter().map(String::from).collect()

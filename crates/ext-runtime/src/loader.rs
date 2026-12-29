@@ -2,7 +2,6 @@
 //! `.js` or `.mjs` file of the package the host checked (a path relative to
 //! the importing module, that never leaves the package), or to a virtual
 //! `heronite:<module>` module the extension was granted.
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -14,7 +13,6 @@ use rquickjs::{Context, Ctx, Function, Module, Runtime};
 
 use crate::describe;
 
-/// What a virtual module's name starts with.
 pub const VIRTUAL: &str = "heronite:";
 const MAX_PATH: usize = 255;
 
@@ -44,8 +42,6 @@ pub fn is_module_path(path: &str) -> bool {
     path.ends_with(".js") || path.ends_with(".mjs")
 }
 
-/// `path` as a package path: relative, `/`-separated, with no empty, `.`
-/// or `..` part, no `\`, `:` or control character.
 pub fn check_path(path: &str) -> Result<(), String> {
     let ok = !path.is_empty()
         && path.len() <= MAX_PATH
@@ -58,8 +54,6 @@ pub fn check_path(path: &str) -> Result<(), String> {
     }
 }
 
-/// `name` as the name of a virtual module (`library`, `http`): lowercase
-/// letters, digits, `-`, `_` and `.`, starting with a letter.
 pub fn check_module_name(name: &str) -> Result<(), String> {
     let ok = name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -71,8 +65,6 @@ pub fn check_module_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// What `import name` in module `base` loads: a module of `files` or a
-/// granted virtual one. The text of the error is for the author.
 pub fn resolve(files: &BTreeSet<String>, granted: &[String], base: &str, name: &str) -> Result<String, String> {
     if let Some(module) = name.strip_prefix(VIRTUAL) {
         return if granted.iter().any(|g| g == module) {

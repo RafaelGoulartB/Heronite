@@ -16,7 +16,6 @@ use serde_json::{json, Value};
 /// store's, and where the ROM goes while it is not downloaded.
 pub const EXT_LAUNCH_KEY: &str = "extLaunch";
 
-/// How an `emulator` entry of `store.sync` is written.
 pub(super) enum EmulatedStoreGame {
     /// Started by its emulator (`installed` while the ROM is in the folder).
     Ready { entry: Box<EmulatedEntry>, installed: bool },

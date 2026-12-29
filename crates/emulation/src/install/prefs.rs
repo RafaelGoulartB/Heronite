@@ -17,14 +17,12 @@ pub fn default_downloads_dir(paths: &DataPaths) -> PathBuf {
     paths.tools_dir().join("emulators")
 }
 
-/// The folder the user picked, when there is one.
 pub fn chosen_downloads_dir(app: &AppPaths) -> Option<PathBuf> {
     let value = json_store::read_value(&app.emulator_install_prefs()).ok()?;
     let folder = PathBuf::from(value.get(FOLDER)?.as_str()?);
     folder.is_absolute().then_some(folder)
 }
 
-/// Where the next download goes.
 pub fn downloads_dir(paths: &DataPaths, app: &AppPaths) -> PathBuf {
     chosen_downloads_dir(app).unwrap_or_else(|| default_downloads_dir(paths))
 }
@@ -32,9 +30,7 @@ pub fn downloads_dir(paths: &DataPaths, app: &AppPaths) -> PathBuf {
 /// Remembers `folder` for the next downloads; `None` goes back to the default.
 pub fn set_downloads_dir(app: &AppPaths, folder: Option<&Path>) -> Result<()> {
     json_store::update_value(&app.emulator_install_prefs(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
+        json_store::object_mut(doc);
         match folder {
             Some(folder) => doc[FOLDER] = json!(folder.to_string_lossy()),
             None => {

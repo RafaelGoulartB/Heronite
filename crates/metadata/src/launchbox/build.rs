@@ -1,5 +1,3 @@
-//! Building the index from the archive.
-
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
@@ -15,7 +13,6 @@ use crate::rom_names::{match_key, strip_extension};
 use crate::sources::download::{Cancelled, DownloadProgress, Phase};
 use crate::util::clip;
 
-/// What a build read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Built {
     pub games: u64,

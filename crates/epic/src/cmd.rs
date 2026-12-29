@@ -7,7 +7,6 @@ use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use heronite_launch::{legendary::find_legendary, PlanContext, SystemProbe};
 
-/// The legendary binary and the config folder it works on.
 #[derive(Debug, Clone)]
 pub struct Legendary {
     pub bin: PathBuf,
@@ -15,14 +14,12 @@ pub struct Legendary {
     pub config_dir: PathBuf,
 }
 
-/// Result of a finished run.
 #[derive(Debug, Clone, Default)]
 pub struct Output {
     pub stdout: String,
     pub stderr: String,
     /// `None` when killed by a signal.
     pub code: Option<i32>,
-    /// The run was stopped through its [`Cancel`].
     pub aborted: bool,
 }
 
@@ -72,7 +69,6 @@ impl Legendary {
         cmd
     }
 
-    /// Runs to completion and returns the output. Blocking.
     pub fn run<S: AsRef<str>>(&self, args: &[S], env: &[(String, String)]) -> Result<Output> {
         self.run_streaming(args, env, &Cancel::new(), |_| {})
     }

@@ -76,7 +76,6 @@ fn lead(pos: f32) -> f32 {
     pos.clamp(0., LEAD)
 }
 
-/// The "All games" icon: the grid of the library on a soft tile.
 fn all_games(w: f32, h: f32, k: f32) -> Div {
     div()
         .size_full()
@@ -157,7 +156,6 @@ impl CollectionView {
                                 .rounded(u(radius))
                                 .grayscale(grey)
                                 .into_any_element(),
-                            // No picture: the name in the tile.
                             None => div()
                                 .size_full()
                                 .flex()
@@ -221,7 +219,6 @@ impl CollectionView {
                         .child(face),
                 )
                 .when(ring > 0.01, |d| {
-                    // A thin ring a little way out, and a soft glow of the same colour.
                     d.child(
                         div()
                             .absolute()

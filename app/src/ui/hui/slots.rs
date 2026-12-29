@@ -5,7 +5,6 @@ use std::sync::RwLock;
 use heronite_data::ui_state::ExtSlotPrefs;
 use heronite_ext::manifest::WidgetTarget;
 
-/// A kind of contribution a manifest makes to the interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Contribution {
     Command,
@@ -20,7 +19,6 @@ pub enum Contribution {
     ConsoleShelf,
     CardBadge,
     GameField,
-    /// A widget, for each place it may be drawn in.
     Widget(WidgetTarget),
     /// A part of the interface it hides (`[[contributes.hide]]`, the
     /// target as the local id); switched off, the part shows again.
@@ -87,7 +85,6 @@ static PREFS: RwLock<Option<BTreeMap<String, ExtSlotPrefs>>> = RwLock::new(None)
 /// load that what it built from them is stale.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Changes each time the prefs do.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Acquire)
 }
@@ -117,7 +114,6 @@ pub fn prefs() -> BTreeMap<String, ExtSlotPrefs> {
     PREFS.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
-/// Whether `item_id` is switched off in `slot`.
 pub fn is_hidden(slot: &str, item_id: &str) -> bool {
     PREFS
         .read()
@@ -133,7 +129,6 @@ pub fn filter_and_order<T>(slot: &str, items: Vec<(String, T)>) -> Vec<(String, 
     apply_prefs(prefs.as_ref(), items)
 }
 
-/// [`filter_and_order`] with the prefs of one slot given.
 pub fn apply_prefs<T>(prefs: Option<&ExtSlotPrefs>, items: Vec<(String, T)>) -> Vec<(String, T)> {
     let Some(prefs) = prefs else { return items };
     let mut kept: Vec<(String, T)> = items.into_iter().filter(|(k, _)| !prefs.hidden.iter().any(|h| h == k)).collect();

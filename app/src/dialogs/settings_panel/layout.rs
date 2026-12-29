@@ -69,7 +69,6 @@ pub enum Setting {
     Sandbox,
 }
 
-/// A caption and the settings of its card.
 pub type Block = (&'static str, &'static [Setting]);
 
 use Setting::*;
@@ -158,7 +157,6 @@ impl Setting {
         )
     }
 
-    /// Its name, as its row says it.
     pub fn name(self) -> &'static str {
         match self {
             LaunchOption => tr!("Start with"),
@@ -281,7 +279,6 @@ impl Setting {
         }
     }
 
-    /// Whether `label` (in English) is one of the labels inside it.
     pub fn has_label(self, label: &str) -> bool {
         self.labels().contains(&label)
     }

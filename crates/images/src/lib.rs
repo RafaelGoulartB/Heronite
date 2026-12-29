@@ -25,8 +25,6 @@ pub use thumbs::{evict_downloads, evict_lru, evict_oldest, EvictStats};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Default blur (physical px) used behind translucent panels.
-pub const PANEL_GLASS_BLUR_PX: f32 = 20.0;
 /// Relative luminance (linear light) above which [`Variant::Backdrop`] at full
 /// strength rolls the art off, and the level it never goes past: white text
 /// keeps a 4.5:1 contrast over the brightest art once the Collection's scrims
@@ -62,7 +60,6 @@ pub fn backdrop_knee_cap(rolloff: f32) -> (f32, f32) {
 /// The part of a cover's height its [`Variant::Reflection`] mirrors.
 pub const REFLECTION_PART: f32 = 0.3;
 
-/// One place an image can come from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ImageRef {
     File(PathBuf),
@@ -88,7 +85,6 @@ impl ImageRef {
     }
 }
 
-/// A decoded, resized image ready to hand to GPUI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decoded {
     pub width: u32,
@@ -114,7 +110,6 @@ impl Decoded {
     }
 }
 
-/// What to produce from a source image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Variant {
     Cover,
@@ -156,7 +151,6 @@ impl std::hash::Hash for Variant {
     }
 }
 
-/// Pipeline configuration. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Opts {
     /// HTTP cache of the data folder (`<data>/images-cache`).
@@ -169,7 +163,6 @@ pub struct Opts {
     /// Whole-request timeout (connect + headers + body).
     pub http_timeout: Duration,
     pub max_download_bytes: u64,
-    /// Resampling filter for the cover resize.
     pub filter: Filter,
     /// Decode JPEGs with DCT downscaling (1/2, 1/4, 1/8) when the target is smaller.
     pub jpeg_scaled_decode: bool,
@@ -239,13 +232,6 @@ pub fn load_backdrop(
     load(chain, target_w, target_h, Variant::Backdrop { blur_px, saturation, rolloff }, opts)
 }
 
-/// Like [`load_stage`] with a stronger blur ([`PANEL_GLASS_BLUR_PX`] is a good
-/// value) for use behind translucent panels. Cached independently.
-pub fn load_panel_glass(chain: &[ImageRef], target_w: u32, target_h: u32, blur_px: f32, saturation: f32, opts: &Opts) -> Result<Decoded> {
-    load(chain, target_w, target_h, Variant::Glass { blur_px, saturation }, opts)
-}
-
-/// Generic entry point behind the `load_*` helpers.
 pub fn load(chain: &[ImageRef], target_w: u32, target_h: u32, variant: Variant, opts: &Opts) -> Result<Decoded> {
     if chain.is_empty() {
         return Err(ImageError::NoCandidates);

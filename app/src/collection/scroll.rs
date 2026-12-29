@@ -31,7 +31,6 @@ impl CollectionView {
         (end + extra - self.list_state.viewport_bounds().bottom()).max(px(0.))
     }
 
-    /// Mouse wheel over the list.
     fn on_wheel(&mut self, delta: ScrollDelta, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.ui.mode == super::CollectionMode::List {
             let (x, y) = match delta {

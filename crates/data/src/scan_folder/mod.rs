@@ -1,5 +1,3 @@
-//! Detect games and rank their launch programs for folder imports.
-
 mod installed;
 mod titles;
 
@@ -24,8 +22,6 @@ const NEST_LEVELS: usize = 2;
 const MAX_NESTED: usize = 2;
 const MAX_PROGRAMS: usize = 8;
 
-/// Folders never searched (lower case): redistributables, anti-cheat
-/// installers, runtimes bundled with games, Windows' own folders.
 const SKIP_DIRS: [&str; 44] = [
     "$recycle.bin",
     "system volume information",
@@ -73,7 +69,6 @@ const SKIP_DIRS: [&str; 44] = [
     "lib64",
 ];
 
-/// Starts of program names that never start a game (lower case).
 const NOT_GAME_PREFIXES: [&str; 51] = [
     "unins",
     "setup",
@@ -128,7 +123,6 @@ const NOT_GAME_PREFIXES: [&str; 51] = [
     "pbsvc",
 ];
 
-/// Parts of program names that never start a game (lower case).
 const NOT_GAME_PARTS: [&str; 13] = [
     "crashhandler",
     "crashreport",
@@ -165,7 +159,6 @@ pub struct Program {
     size: u64,
 }
 
-/// Why a found game is already in the Collection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Known {
     #[default]
@@ -179,11 +172,9 @@ pub struct FoundGame {
     pub folder: PathBuf,
     pub title: String,
     pub programs: Vec<Program>,
-    /// Index in `programs` of the one that starts it.
     pub chosen: usize,
     pub import: bool,
     pub known: Known,
-    /// Every program of it was hidden from searches.
     pub hidden: bool,
     loose: bool,
 }
@@ -193,7 +184,6 @@ impl FoundGame {
         &self.programs[self.chosen.min(self.programs.len() - 1)]
     }
 
-    /// The full paths of its programs, as hiding it keeps them.
     pub fn program_paths(&self) -> Vec<String> {
         self.programs.iter().map(|p| p.path.to_string_lossy().into_owned()).collect()
     }
@@ -202,11 +192,10 @@ impl FoundGame {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scan {
     pub games: Vec<FoundGame>,
-    /// The folder was too big to read whole (see [`MAX_ENTRIES`]).
+    /// True if [`MAX_ENTRIES`] was hit or `stop` was signaled.
     pub truncated: bool,
 }
 
-/// What the Collection already has, to tell the games found that it has.
 #[derive(Clone, Debug, Default)]
 pub struct KnownGames {
     executables: HashSet<String>,
@@ -236,8 +225,6 @@ pub fn scan(root: &Path, linux_programs: bool, max_entries: Option<usize>, stop:
     Scan { games: group(root, programs), truncated }
 }
 
-/// Marks the games all of whose programs were hidden (full paths) and
-/// leaves them unselected.
 pub fn mark_hidden(games: &mut [FoundGame], hidden: &[String]) {
     let keys: HashSet<String> = hidden.iter().map(|p| path_key(Path::new(p))).collect();
     for g in games {
@@ -248,7 +235,6 @@ pub fn mark_hidden(games: &mut [FoundGame], hidden: &[String]) {
     }
 }
 
-/// Marks the games the Collection has and leaves them unselected.
 pub fn mark_known(games: &mut [FoundGame], known: &KnownGames) {
     for g in games {
         let by_path = g.programs.iter().any(|p| known.executables.contains(&path_key(&p.path)))
@@ -264,8 +250,6 @@ pub fn mark_known(games: &mut [FoundGame], known: &KnownGames) {
     }
 }
 
-/// The games to add first, then those maybe in the Collection (by title),
-/// those in it, and those hidden from searches; in the same order otherwise.
 pub fn sort_unadded_first(games: &mut [FoundGame]) {
     games.sort_by_key(|g| {
         let known = match g.known {
@@ -335,7 +319,6 @@ fn skip_dir(name: &str, parent: &Path) -> bool {
     drive_root && matches!(lower.as_str(), "windows" | "users" | "programdata")
 }
 
-/// Stem and extension of a file name (a leading dot starts no extension).
 fn split_name(name: &str) -> (&str, &str) {
     match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => (stem, ext),
@@ -343,11 +326,9 @@ fn split_name(name: &str) -> (&str, &str) {
     }
 }
 
-/// What a file's name says it may be, before anything else of it is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Candidate {
     Program(Kind),
-    /// A Linux program if it is executable and an ELF file.
     Elf,
 }
 
@@ -360,11 +341,8 @@ impl Candidate {
     }
 }
 
-/// Extensions of programs that may start a game; all but the first only
-/// when Linux programs count.
 const PROGRAM_EXTS: [&str; 8] = ["exe", "appimage", "x86_64", "x86", "sh", "", "bin", "run"];
 
-/// `name`: a file in `dir`.
 fn candidate(name: &str, dir: &Path, linux_programs: bool) -> Option<Candidate> {
     // The extension alone, without an allocation, rules out most files.
     let (_, ext) = split_name(name);
@@ -391,7 +369,6 @@ fn may_be_game(stem: &str) -> bool {
     !NOT_GAME_PREFIXES.iter().any(|p| stem.starts_with(p)) && !NOT_GAME_PARTS.iter().any(|p| stem.contains(p)) && !stem.contains(".so")
 }
 
-/// `dir`: the folder the script is in.
 fn starts_game(stem: &str, dir: &Path) -> bool {
     let folder = dir.file_name().map(|n| simple(&n.to_string_lossy())).unwrap_or_default();
     ["start", "run", "launch", "play", "game"].iter().any(|p| stem.starts_with(p)) || (!folder.is_empty() && simple(stem) == folder)
@@ -479,7 +456,6 @@ fn group(root: &Path, programs: Vec<Program>) -> Vec<FoundGame> {
         FoundGame { folder, title, programs, chosen: 0, import: true, known: Known::No, hidden: false, loose }
     };
     if merged.is_empty() {
-        // The folder of one game.
         if !in_root.is_empty() {
             games.push(found(root.to_path_buf(), folder_title(root), in_root, false));
         }
@@ -585,7 +561,6 @@ mod tests {
             Tree(dir)
         }
 
-        /// `rel` with `/` between folders, as a native path.
         fn at(&self, rel: &str) -> PathBuf {
             rel.split('/').fold(self.0.clone(), |acc, seg| acc.join(seg))
         }

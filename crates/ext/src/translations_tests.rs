@@ -14,7 +14,6 @@ fn manifest(extra: &str) -> Result<Manifest, ExtError> {
     parse(&format!("{BASE}{extra}"))
 }
 
-/// One of every contribution, setting and pick whose text Heronite draws.
 const EVERYTHING: &str = r#"
 description = "Plans what to play."
 

@@ -20,7 +20,6 @@ const AFTER_GAME: Duration = Duration::from_secs(60);
 /// Art references are updated every this many conversions (and at the end).
 const REFS_BATCH: usize = 25;
 
-/// Where the service is, for the settings page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
     Off,
@@ -81,7 +80,6 @@ pub struct Compression {
     prefs: ScreenshotPrefs,
     /// Games the launcher runs (`app_name`).
     games: HashSet<String>,
-    /// To the worker thread, once a run started it.
     runs: Option<Sender<Run>>,
     reports_tx: UnboundedSender<Report>,
     /// The run in flight: its id and cancel flag.

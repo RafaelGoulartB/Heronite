@@ -23,7 +23,6 @@ pub(super) struct Change {
 }
 
 impl MetadataDialog {
-    /// Opens "Change" for `source` and searches it for the game's title.
     pub(super) fn open_change(&mut self, source: &str, window: &mut Window, cx: &mut Context<Self>) {
         let hint = if self.linked_by_hand(source) { tr!("Name, store address or app id") } else { tr!("Search this source") };
         let input = new_input(window, cx, &self.title, hint);

@@ -48,7 +48,6 @@ impl ModList {
     }
 }
 
-/// Where the game is on the mod sites.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameLinks {
@@ -96,7 +95,6 @@ pub struct ModEntry {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
 pub enum ModSource {
-    /// Added from an archive or a folder on disk.
     #[default]
     File,
     Nexus {
@@ -133,7 +131,6 @@ pub struct UpdateInfo {
     pub checked_at: String,
 }
 
-/// The options picked in a FOMOD installer, by step / group / plugin name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FomodChoices {
@@ -165,7 +162,6 @@ pub struct CopyRule {
     pub priority: i64,
 }
 
-/// Progress of a long job (download, extract, copy), for the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Progress {
     pub done: u64,

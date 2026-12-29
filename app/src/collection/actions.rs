@@ -22,7 +22,6 @@ impl CollectionView {
         })
     }
 
-    /// Hosts `view` as the open dialog and reacts to its events.
     pub(super) fn open_dialog<V>(&mut self, view: Entity<V>, cx: &mut Context<Self>)
     where
         V: Render + EventEmitter<crate::dialogs::DialogEvent>,
@@ -507,7 +506,6 @@ impl CollectionView {
         self.list_state.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) });
     }
 
-    /// The row of the list with the selected game's card.
     fn row_of_selected(&self) -> Option<usize> {
         let sel = self.selected.as_ref()?;
         self.items.iter().position(|it| match *it {

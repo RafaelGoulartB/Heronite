@@ -8,11 +8,10 @@ use super::commands::{CommandCtx, PageCommand, PaletteCommands};
 use super::methods::{self, Tone};
 use super::shelf::{covers_width, Of, Shelf};
 use super::store_reading::StoreReading;
-use super::{columns, stores, Page, PageCtx, PageEvent};
-use crate::console::kit::{self, u};
+use super::{columns, console_page, stores, Page, PageCtx, PageEvent};
 use crate::console::layers::HasLayer;
 use crate::console::list::{Outcome, Row};
-use crate::console::{hint, Btn, Hint, Pad, PadTarget};
+use crate::console::{Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::services::steam_library::{SteamLibrary, SteamLibraryEvent, SteamState};
 use crate::theme;
@@ -135,7 +134,6 @@ impl SteamPage {
         self.svc.update(cx, |s, cx| s.sync(cx));
     }
 
-    /// The status of the client.
     fn status(&self, cx: &App) -> (String, Tone) {
         let (text, tone) = match self.svc.read(cx).state() {
             SteamState::Off => (tr!("Off"), Tone::Neutral),
@@ -203,7 +201,6 @@ impl SteamPage {
         text.map(str::to_string)
     }
 
-    /// The button the status calls for: open Steam, restart it, or read.
     fn main_action(&self, cx: &App) -> (&'static str, &'static str, bool) {
         let s = self.svc.read(cx);
         match s.state() {
@@ -255,7 +252,6 @@ impl SteamPage {
         parts.join("  \u{b7}  ")
     }
 
-    /// The outcome of the last read asked for here.
     fn result_line(&self, cx: &App) -> Option<(String, bool)> {
         let s = self.svc.read(cx);
         if let Some(e) = &s.error {
@@ -289,7 +285,6 @@ impl SteamPage {
         }
     }
 
-    /// The Steam client on this PC: its state and what to do about it.
     fn render_local(&mut self, cx: &mut Context<Self>) -> Div {
         let (state, stuck) = {
             let s = self.svc.read(cx);
@@ -339,7 +334,6 @@ impl SteamPage {
         div().child(caption(tr!("Client"))).child(card(rows.into_iter().flatten()))
     }
 
-    /// What reading Steam brings into the Collection, and what it leaves out.
     fn render_about(&self) -> Div {
         let facts = [
             methods::brings(tr!("Reads the Steam app already open and signed in here")),
@@ -385,27 +379,7 @@ impl SteamPage {
     fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows(cx);
         let list = self.console_list.render_cards("steam-console", &rows, !self.layer.is_open());
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .gap(u(36.))
-                    .child(kit::wordmark(&stores::title().to_uppercase()))
-                    .child(stores::console_tabs(Page::Steam))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(div().flex().flex_col().flex_1().min_h_0().px(u(46.)).pb(u(16.)).child(list))
-            .children(self.layer.view())
-            .into_any_element()
+        stores::console_screen(Page::Steam).child(console_page::body().child(list)).children(self.layer.view()).into_any_element()
     }
 }
 
@@ -476,10 +450,7 @@ impl PadTarget for SteamPage {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        if let Some(h) = self.layer.hints(cx) {
-            return h;
-        }
-        vec![hint(Btn::A, tr!("Select"))]
+        console_page::hints(&self.layer, None, cx)
     }
 }
 

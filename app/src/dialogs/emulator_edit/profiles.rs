@@ -73,7 +73,6 @@ impl EmulatorEditDialog {
         cx.notify();
     }
 
-    /// Writes the open profile's inputs back into `self.profiles`.
     pub(super) fn commit_profile(&mut self, cx: &App) {
         let (Some(i), Some(f)) = (self.open_profile, self.form.as_ref()) else { return };
         let emulator = self.definition_snapshot();

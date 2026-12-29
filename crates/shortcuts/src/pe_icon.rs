@@ -3,7 +3,6 @@ const RT_GROUP_ICON: u32 = 14;
 
 const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// The picture [`main_icon`] picked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IconImage {
     Png(Vec<u8>),

@@ -5,18 +5,7 @@ use crate::json_store;
 use crate::paths::DataPaths;
 
 fn list_mut<'a>(doc: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
-    if !doc.is_object() {
-        *doc = Value::Object(Default::default());
-    }
-    let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| Value::Object(Default::default()));
-    if !games.is_object() {
-        *games = Value::Object(Default::default());
-    }
-    let list = games.as_object_mut().expect("object").entry(key).or_insert_with(|| Value::Array(Vec::new()));
-    if !list.is_array() {
-        *list = Value::Array(Vec::new());
-    }
-    list.as_array_mut().expect("array")
+    json_store::list_in(json_store::object_in(json_store::object_mut(doc), "games"), key)
 }
 
 fn is_entry(v: &Value, app_name: &str) -> bool {
@@ -76,24 +65,12 @@ pub fn unhide_game(paths: &DataPaths, app_name: &str) -> Result<()> {
     })
 }
 
-/// Toggles hidden; returns the new state.
-pub fn toggle_hidden(paths: &DataPaths, app_name: &str, title: &str) -> Result<bool> {
-    if contains(&paths.store_config(), "hidden", app_name)? {
-        unhide_game(paths, app_name)?;
-        Ok(false)
-    } else {
-        hide_game(paths, app_name, title)?;
-        Ok(true)
-    }
-}
-
 /// Favourites of many games in one write: `(app_name, title, on)`. A game
 /// already in the list keeps its place and title; one added goes at the end.
 pub fn set_favourites(paths: &DataPaths, games: &[(String, String, bool)]) -> Result<()> {
     set_many(paths, "favourites", games)
 }
 
-/// Hidden flags of many games in one write, like [`set_favourites`].
 pub fn set_hidden(paths: &DataPaths, games: &[(String, String, bool)]) -> Result<()> {
     set_many(paths, "hidden", games)
 }
@@ -141,7 +118,6 @@ pub fn list_entries(paths: &DataPaths, key: &str) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// Empties `games.<key>`; returns how many entries were dropped.
 pub fn clear_list(paths: &DataPaths, key: &str) -> Result<usize> {
     json_store::update_value(&paths.store_config(), |doc| {
         let list = list_mut(doc, key);
@@ -151,7 +127,6 @@ pub fn clear_list(paths: &DataPaths, key: &str) -> Result<usize> {
     })
 }
 
-/// "Remove from recent".
 pub fn remove_recent(paths: &DataPaths, app_name: &str) -> Result<()> {
     json_store::update_value(&paths.store_config(), |doc| {
         list_mut(doc, "recent").retain(|v| !is_entry(v, app_name));
@@ -186,11 +161,11 @@ mod tests {
         assert_eq!(favs[1], json!({"appName": "a", "title": "Game A!"}));
         assert!(!toggle_favourite(&paths, "a", "x").unwrap());
 
-        assert!(toggle_hidden(&paths, "h", "Hidden").unwrap());
+        hide_game(&paths, "h", "Hidden").unwrap();
         hide_game(&paths, "h", "Hidden").unwrap();
         let v = json_store::read_value(&paths.store_config()).unwrap();
         assert_eq!(v["games"]["hidden"].as_array().unwrap().len(), 1);
-        assert!(!toggle_hidden(&paths, "h", "Hidden").unwrap());
+        unhide_game(&paths, "h").unwrap();
         remove_recent(&paths, "r").unwrap();
         let v = json_store::read_value(&paths.store_config()).unwrap();
         assert!(v["games"]["hidden"].as_array().unwrap().is_empty());

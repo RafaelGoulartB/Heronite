@@ -14,7 +14,6 @@ const MAX_API_BYTES: u64 = 1024 * 1024;
 /// The release's list of every file's SHA-256 (`sha256sum`'s format), signed
 /// once in [`CHECKSUMS_SIGNATURE`].
 pub const CHECKSUMS: &str = "SHA256SUMS";
-/// The minisign signature of [`CHECKSUMS`].
 pub const CHECKSUMS_SIGNATURE: &str = "SHA256SUMS.minisig";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +54,6 @@ pub struct Release {
     pub checksums: Option<Checksums>,
 }
 
-/// The signed list of the release's checksums.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checksums {
     pub list: Asset,
@@ -131,7 +129,6 @@ impl Release {
         self.proof(self.windows_signature(kind))
     }
 
-    /// The file of `package`'s format for this architecture.
     pub fn package(&self, package: Package) -> Option<&Asset> {
         let suffix = package.file_suffix()?;
         self.packages.iter().find(|a| a.name.starts_with("heronite") && a.name.ends_with(&suffix))

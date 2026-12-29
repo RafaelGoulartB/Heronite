@@ -12,13 +12,11 @@ use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::icon;
 
-/// What the notice says (see the module docs).
 #[derive(Clone, Debug)]
 pub struct FamilyNotice {
     pub family: CoverFamily,
     /// The games without a picture of the family; `None` while counted.
     pub lacking: Option<usize>,
-    /// A source that gives the family can be asked now.
     pub can_download: bool,
     /// The download of the family queued since the aspect was picked.
     pub job: Option<u64>,
@@ -46,7 +44,6 @@ impl MetadataHub {
         cx.notify();
     }
 
-    /// Counts what `family` lacks over the Collection and shows the notice.
     pub fn show_notice(&mut self, family: CoverFamily, cx: &mut Context<Self>) {
         // A download of the family already queued is the one to tell about.
         let job = self.family_job(family);

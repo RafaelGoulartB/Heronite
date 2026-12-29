@@ -13,7 +13,6 @@ use super::{home, Activity, Clients, ClientsEvent, Notice, Progress};
 use crate::services::proton_setup::{self, Setup as WineSetup};
 
 impl Clients {
-    /// Sets the client up in a prefix of its own.
     pub fn install(&mut self, client: Client, cx: &mut Context<Self>) {
         if self.frozen == Some(client) || self.state(client).busy() {
             return;

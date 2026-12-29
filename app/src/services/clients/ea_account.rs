@@ -13,7 +13,6 @@ use super::{ea_vault, Clients, ClientsEvent};
 /// The account is read at most this often by itself, whether the last read worked or not.
 const EVERY: chrono::TimeDelta = chrono::TimeDelta::hours(6);
 
-/// The EA account, as the EA page shows it.
 #[derive(Clone, Default)]
 pub struct EaAccount {
     /// Signed in: the name EA shows (`""` when it gave none).

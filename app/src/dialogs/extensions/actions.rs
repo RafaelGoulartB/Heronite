@@ -21,7 +21,6 @@ pub(super) fn package_path(chosen: &Path) -> PathBuf {
 }
 
 impl ExtensionsDialog {
-    /// The installer of `path`, reading it off the UI thread.
     pub(super) fn open_file(&mut self, path: PathBuf, back: bool, cx: &mut Context<Self>) {
         let path = package_path(&path);
         self.face = Face::Confirm(Box::new(Confirm {
@@ -53,7 +52,6 @@ impl ExtensionsDialog {
         cx.notify();
     }
 
-    /// "Install from a file…": the file chooser, then the installer.
     pub(super) fn pick_file(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         choose_path(
             window,
@@ -66,7 +64,6 @@ impl ExtensionsDialog {
         );
     }
 
-    /// Downloads and checks `offer`'s files, then shows the installer.
     pub(super) fn prepare(&mut self, offer: &Offer, cx: &mut Context<Self>) {
         if self.preparing.is_some() {
             return;
@@ -159,7 +156,6 @@ impl ExtensionsDialog {
         self.hub.update(cx, |h, cx| h.read_extensions(true, cx));
     }
 
-    /// Adds the list typed in "Lists…" and reads it.
     pub(super) fn add_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let url = self.list_input.read(cx).value().trim().to_string();
         if url.is_empty() || self.hub.read(cx).extensions.fake.is_some() {

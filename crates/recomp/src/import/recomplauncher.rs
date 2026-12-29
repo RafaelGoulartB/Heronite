@@ -1,5 +1,3 @@
-//! RecompLauncher's `library.json`.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

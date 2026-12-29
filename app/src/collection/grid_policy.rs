@@ -3,7 +3,6 @@ use heronite_themes::ThemeGridConfig;
 
 use crate::services::extensions::GridProposal;
 
-/// How much [`GridGap`] scales the grid's gaps.
 pub(super) fn gap_factor(gap: GridGap) -> f32 {
     match gap {
         GridGap::Tight => 0.5,

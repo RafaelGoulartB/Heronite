@@ -146,7 +146,6 @@ fn fetch_collections(
     Ok(Some(collections))
 }
 
-/// The account's collections as last read.
 fn saved_collections(paths: &DataPaths, profile_id: i64) -> Vec<Collection> {
     let saved: Collections = json_store::read(&paths.itch_collections()).unwrap_or_default();
     if saved.profile_id == profile_id {
@@ -235,7 +234,6 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             }
         }
     }
-    // The account's games and, signed in or out, the installed ones.
     let account = db::account(paths);
     let (mut games, acquired) = match (&conn, &account) {
         (Some(conn), Some(account)) => (db::owned(conn, account.user_id)?, db::acquired(conn, account.user_id)?),
@@ -291,7 +289,6 @@ fn instant(raw: &str) -> Option<String> {
     }
 }
 
-/// One owned game (and its install) as a `GameInfo`.
 pub(crate) fn to_game_info(game: &Owned, cave: Option<&Cave>) -> Value {
     let title = if game.title.is_empty() { "???" } else { game.title.as_str() };
     let linux_build = game.linux && !cfg!(windows);

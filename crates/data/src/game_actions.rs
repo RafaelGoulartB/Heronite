@@ -36,7 +36,6 @@ pub struct Action {
 }
 
 impl Action {
-    /// Whether it starts as the game's session.
     pub fn plays(&self) -> bool {
         self.counts_as_playing && self.kind != ActionKind::Open
     }
@@ -65,7 +64,6 @@ pub struct PlaySetup {
     pub main: Option<String>,
 }
 
-/// How a game's session is told to go on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackBy {
@@ -77,12 +75,10 @@ pub enum TrackBy {
     Chosen,
 }
 
-/// What the user says of how to tell the game is running.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Tracking {
     pub by: TrackBy,
-    /// Full path of a program or a folder.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub target: String,
     /// Never start a session for this game unless Heronite launched it.
@@ -91,7 +87,6 @@ pub struct Tracking {
 }
 
 impl Tracking {
-    /// The program or folder to follow, once one is chosen.
     pub fn chosen(&self) -> Option<&str> {
         Some(self.target.trim()).filter(|t| self.by == TrackBy::Chosen && !t.is_empty())
     }
@@ -140,19 +135,16 @@ fn actions_of(list: impl IntoIterator<Item = Value>) -> Vec<Action> {
         .collect()
 }
 
-/// Every game's actions by game key, in the order the user gave them.
 pub fn load(paths: &DataPaths) -> HashMap<String, Vec<Action>> {
     let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
     file.games.into_iter().map(|(key, list)| (key, actions_of(list))).filter(|(_, list)| !list.is_empty()).collect()
 }
 
-/// The games whose Play asks how to play (keys).
 pub fn load_ask_on_play(paths: &DataPaths) -> HashSet<String> {
     let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
     file.ask_on_play.into_iter().collect()
 }
 
-/// Whether Play of the game under `key` asks how to play.
 pub fn set_ask_on_play(paths: &DataPaths, key: &str, on: bool) -> Result<()> {
     json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| {
         file.ask_on_play.retain(|k| k != key);
@@ -173,7 +165,6 @@ pub fn load_play(paths: &DataPaths) -> HashMap<String, PlaySetup> {
         .collect()
 }
 
-/// How the game under `key` is told to be running.
 pub fn tracking_of(paths: &DataPaths, key: &str) -> Tracking {
     let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
     file.tracking.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
@@ -185,7 +176,6 @@ pub fn load_tracking(paths: &DataPaths) -> HashMap<String, Tracking> {
     file.tracking.into_iter().filter_map(|(key, v)| Some((key, serde_json::from_value(v).ok()?))).collect()
 }
 
-/// Sets how the game under `key` is told to be running.
 pub fn set_tracking(paths: &DataPaths, key: &str, tracking: &Tracking) -> Result<()> {
     json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| {
         if tracking.by == TrackBy::Automatic && !tracking.ignore_outside {
@@ -216,11 +206,6 @@ pub fn save_with_play(paths: &DataPaths, key: &str, actions: &[Action], play: &P
         put_actions(file, key, actions)?;
         put_play(file, key, play)
     })
-}
-
-/// Replaces a game's [`PlaySetup`] (the default removes it from the file).
-pub fn set_play(paths: &DataPaths, key: &str, play: &PlaySetup) -> Result<()> {
-    json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| put_play(file, key, play))
 }
 
 fn put_actions(file: &mut ActionsFile, key: &str, actions: &[Action]) -> Result<()> {
@@ -265,7 +250,6 @@ pub fn add_missing(paths: &DataPaths, games: &[(String, Vec<Action>, bool)]) -> 
     })
 }
 
-/// A new id, unique among `taken`.
 pub fn new_id(taken: &[Action]) -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let mut n = (nanos % 0xffff_ffff) as u64;
@@ -375,7 +359,7 @@ mod tests {
         save(&p, "g", std::slice::from_ref(&tool)).unwrap();
         assert_eq!(load_play(&p)["g"], play);
         assert_eq!(main_of(&p, "g"), None);
-        set_play(&p, "g", &PlaySetup::default()).unwrap();
+        save_with_play(&p, "g", std::slice::from_ref(&tool), &PlaySetup::default()).unwrap();
         assert!(load_play(&p).is_empty());
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(p.game_actions()).unwrap()).unwrap();
         assert!(raw.get("play").is_none());

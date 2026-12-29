@@ -4,7 +4,6 @@ use heronite_emulation::install::download::is_archive;
 
 use crate::Os;
 
-/// How a release's file is installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     /// The program itself: an AppImage, a Linux executable or a portable `.exe`.

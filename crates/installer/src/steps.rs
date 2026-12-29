@@ -16,7 +16,6 @@ pub struct Step {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    /// Makes a file executable.
     Chmodx(String),
     Execute(Execute),
     Extract(Extract),
@@ -34,18 +33,15 @@ pub enum Action {
         optional: bool,
         remove_source: bool,
     },
-    /// Moves `src` into the folder `dst`.
     Move {
         src: String,
         dst: String,
         optional: bool,
     },
-    /// Renames `src` to `dst`.
     Rename {
         src: String,
         dst: String,
     },
-    /// Replaces the variables inside a text file.
     SubstituteVars(String),
     WriteFile {
         file: String,
@@ -112,7 +108,6 @@ pub struct InputMenu {
     pub preselect: Option<String>,
 }
 
-/// A runner task (`task: {name: ..}`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Task {
     CreatePrefix {
@@ -158,7 +153,6 @@ pub enum Task {
     },
     /// Nothing to do: no disc is mounted inside Wine here.
     EjectDisc,
-    /// Runs a DOS program with DOSBox.
     DosExec {
         executable: String,
         args: String,
@@ -168,7 +162,6 @@ pub enum Task {
     },
 }
 
-/// Reads one entry of the `installer` list (`runner`: the script's).
 pub fn parse(entry: &Value, runner: &str) -> Step {
     let (name, params) = match entry {
         Value::Object(m) if !m.is_empty() => {
@@ -451,7 +444,6 @@ impl Task {
     }
 }
 
-/// The last part of a path (`$GAMEDIR/a/setup.exe` -> `setup.exe`).
 pub fn short(path: &str) -> String {
     let p = path.trim().trim_end_matches(['/', '\\']);
     p.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()).unwrap_or(p).to_string()

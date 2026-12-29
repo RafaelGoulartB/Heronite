@@ -2,7 +2,6 @@
 //! `import library from "heronite:library"` and `library.get(...)`), and
 //! the `heronite:<module>` each belongs to.
 
-/// Every operation the broker answers.
 pub const OPS: &[&str] = &[
     "http.get",
     "http.post",

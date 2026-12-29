@@ -55,7 +55,6 @@ pub fn keeps(image: &WebImage, shown: Option<&str>) -> bool {
     shown.is_none_or(|s| if s == ANIMATED { image.animated } else { image.style == s })
 }
 
-/// A pill of a filter row: lit when `on`.
 pub fn pill(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -78,7 +77,6 @@ pub fn pill(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         })
 }
 
-/// A count beside a pill's name, dimmed.
 pub fn count(n: usize) -> Div {
     div().text_color(theme::text_dim()).child(n.to_string())
 }

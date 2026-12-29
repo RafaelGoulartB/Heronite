@@ -46,7 +46,6 @@ impl MetadataService {
         }
     }
 
-    /// Whether source `id` is on in the saved settings.
     pub fn source_on(&self, id: &str) -> bool {
         source_prefs::is_on(&self.metadata_settings(), id)
     }
@@ -110,7 +109,6 @@ impl MetadataService {
         self.sources().field_order(settings, field)
     }
 
-    /// Whether the user set an order for `field`.
     pub fn is_field_customised(&self, settings: &MetadataSettings, field: &str) -> bool {
         source_prefs::is_field_customised(settings, field)
     }
@@ -154,7 +152,6 @@ impl MetadataService {
         result
     }
 
-    /// The progress of the download of `id`, while one runs.
     pub fn source_download_progress(&self, id: &str) -> Option<ProgressSnapshot> {
         self.downloads.lock().get(id).map(|p| p.snapshot())
     }

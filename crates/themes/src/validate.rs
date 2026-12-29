@@ -10,22 +10,16 @@ use crate::ThemeError;
 pub const MAX_IMAGE_SIDE: u32 = 4096;
 /// The most pixels a picture may have (16 MP).
 pub const MAX_IMAGE_PIXELS: u64 = 16_000_000;
-/// The largest picture file.
 pub const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
-/// The largest preview.
 pub const MAX_PREVIEW_BYTES: u64 = 512 * 1024;
-/// The largest font file.
 pub const MAX_FONT_BYTES: u64 = 2 * 1024 * 1024;
-/// The largest icon.
 pub const MAX_SVG_BYTES: u64 = 64 * 1024;
-/// The most elements an icon may have.
 pub const MAX_SVG_NODES: usize = 500;
 /// The contrast text must have on what it sits on.
 pub const MIN_CONTRAST: f32 = 4.5;
 /// The app's own families, which a theme's font may not take the name of.
 pub const RESERVED_FAMILIES: &[&str] = &["Cabin", "Rubik", "Noto Sans Mono", ".SystemUIFont"];
 
-/// What a picture file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PictureFormat {
     Png,
@@ -33,7 +27,6 @@ pub enum PictureFormat {
     WebP,
 }
 
-/// A picture's header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PictureInfo {
     pub format: PictureFormat,
@@ -224,7 +217,6 @@ pub fn validate_preview(bytes: &[u8], name: &str) -> Result<PictureInfo, ThemeEr
     Ok(info)
 }
 
-/// What a font's name table says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FontInfo {
     /// nameID 1.
@@ -373,7 +365,6 @@ impl std::fmt::Display for ContrastIssue {
     }
 }
 
-/// The contrast of `a` on `b`, opaque.
 pub fn contrast_of(a: Rgba8, b: Rgba8) -> f32 {
     contrast(a.to_rgb(), b.to_rgb())
 }
@@ -398,8 +389,6 @@ pub fn check_palette_contrast(p: &ThemePalette) -> Vec<(&'static str, &'static s
         .collect()
 }
 
-/// [`check_palette_contrast`] for every scheme of `m`, its own colours and
-/// each variant's.
 pub fn check_manifest_contrast(m: &ThemeManifest) -> Vec<ContrastIssue> {
     let mut out = Vec::new();
     for scheme in &m.schemes {

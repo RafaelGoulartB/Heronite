@@ -24,7 +24,6 @@ pub struct InstallParams {
     pub runner: String,
     #[serde(default)]
     pub platform_to_install: String,
-    /// The game's `GameInfo` at the time it was queued.
     #[serde(default)]
     pub game_info: Value,
     /// Download size as text (`25.87 GiB`).
@@ -83,7 +82,6 @@ pub enum ElementKind {
     Update,
 }
 
-/// `DMStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DmStatus {
@@ -93,7 +91,6 @@ pub enum DmStatus {
     Paused,
 }
 
-/// `DMQueueElement`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DmElement {
     pub params: InstallParams,
@@ -138,7 +135,6 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// The whole file.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DmFile {
     #[serde(default)]

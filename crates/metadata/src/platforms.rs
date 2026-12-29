@@ -5,7 +5,6 @@ use std::path::Path;
 
 use heronite_data::models::LocalGameMeta;
 
-/// A database a source matches platforms against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Database {
     LaunchBox,

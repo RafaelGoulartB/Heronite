@@ -1,5 +1,3 @@
-//! The EOS Overlay through `legendary eos-overlay ...` (port of `legendary/eos_overlay/eos_overlay.ts`).
-
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -13,7 +11,7 @@ use crate::cmd::{Cancel, Legendary};
 use crate::ops::{home, OpResult};
 use crate::progress::ProgressParser;
 
-/// `eosOverlayAppName`: the id Heroic gives the overlay in its status maps.
+/// Overlay app ID used in status maps (Heroic format compatibility).
 pub const APP_NAME: &str = "98bc04bc842e4906993fd6d6644ffb8d";
 
 fn installed_file(data_paths: &DataPaths) -> PathBuf {
@@ -24,7 +22,6 @@ fn version_file(data_paths: &DataPaths) -> PathBuf {
     data_paths.legendary_config_dir().join("overlay_version.json")
 }
 
-/// Where the overlay is installed by default (`toolsPath/eos_overlay`).
 pub fn default_install_path(data_paths: &DataPaths) -> PathBuf {
     data_paths.tools_dir().join("eos_overlay")
 }
@@ -36,7 +33,6 @@ pub struct Status {
     pub install_path: Option<String>,
 }
 
-/// `getStatus`.
 pub fn status(data_paths: &DataPaths) -> Status {
     let file = installed_file(data_paths);
     if !file.exists() {
@@ -51,7 +47,7 @@ pub fn status(data_paths: &DataPaths) -> Status {
     Status { installed: true, version: text("version"), install_path }
 }
 
-/// `updateInfo`: `legendary status` refreshes `overlay_version.json` (it does nothing without the overlay installed).
+/// Runs `legendary status` to refresh `overlay_version.json` when installed.
 pub fn update_info(data_paths: &DataPaths, legendary: &Legendary) {
     if !status(data_paths).installed {
         return;
@@ -61,8 +57,7 @@ pub fn update_info(data_paths: &DataPaths, legendary: &Legendary) {
     }
 }
 
-/// `getLatestVersion`: the build version from `overlay_version.json`
-/// (refreshing it first when the file does not exist). Empty when unknown.
+/// Reads `data.buildVersion` from `overlay_version.json` (refreshing if missing); empty if unknown.
 pub fn latest_version(data_paths: &DataPaths, legendary: &Legendary) -> String {
     let file = version_file(data_paths);
     if !file.exists() {
@@ -126,7 +121,6 @@ pub fn install(data_paths: &DataPaths, legendary: &Legendary, cancel: &std::sync
     }
 }
 
-/// `remove` (the caller asks the user first).
 pub fn remove(legendary: &Legendary) -> OpResult {
     match legendary.run(&["eos-overlay", "remove", "-y"], &[]) {
         Err(err) => OpResult { ok: false, aborted: false, warning: false, message: format!("{err:#}") },
@@ -143,12 +137,10 @@ fn prefix_args<'a>(action: &'a str, prefix: Option<&'a str>) -> Vec<&'a str> {
     args
 }
 
-/// `enable` for a valid prefix folder (see [`prefix_folder`]).
 pub fn enable(legendary: &Legendary, prefix: Option<&str>) -> OpResult {
     switch(legendary, "enable", prefix, tr!("EOS Overlay enabled"))
 }
 
-/// `disable` for a valid prefix folder.
 pub fn disable(legendary: &Legendary, prefix: Option<&str>) -> OpResult {
     switch(legendary, "disable", prefix, tr!("EOS Overlay disabled"))
 }
@@ -161,7 +153,6 @@ fn switch(legendary: &Legendary, action: &str, prefix: Option<&str>, done: &str)
     }
 }
 
-/// `isEnabled` (`info`): legendary prints `Overlay enabled: Yes|No`.
 pub fn is_enabled(legendary: &Legendary, prefix: Option<&str>) -> bool {
     match legendary.run(&prefix_args("info", prefix), &[]) {
         Ok(out) => parse_enabled(&format!("{}\n{}", out.stdout, out.stderr)),
@@ -172,22 +163,20 @@ pub fn is_enabled(legendary: &Legendary, prefix: Option<&str>) -> bool {
     }
 }
 
-/// Whether `legendary eos-overlay info` says the overlay is enabled.
 pub fn parse_enabled(output: &str) -> bool {
     output.lines().any(|l| l.contains("Overlay enabled") && l.contains("Yes"))
 }
 
-/// What the Wine prefix of a game gives the overlay commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrefixFolder {
-    /// Not Linux (the overlay is global there).
+    /// Non-Linux (overlay is global).
     NotApplicable,
-    /// A prefix is configured but it is not a Wine prefix (no `user.reg`).
+    /// Prefix is unset or missing `user.reg`.
     Invalid,
     Valid(String),
 }
 
-/// `getWinePrefixFolder`: `pfx` inside a Proton prefix, checked for `user.reg`.
+/// Resolves the game's Wine prefix (appending `pfx` for Proton) and checks for `user.reg`.
 pub fn prefix_folder(data_paths: &DataPaths, app_name: &str) -> PrefixFolder {
     if !cfg!(target_os = "linux") || app_name.is_empty() {
         return PrefixFolder::NotApplicable;

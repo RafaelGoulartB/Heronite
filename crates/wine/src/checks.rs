@@ -39,7 +39,6 @@ pub trait Remote: Send + Sync {
     fn releases(&self, source: &Source, count: usize, now: u64) -> ApiReply;
 }
 
-/// The real GitHub.
 pub struct GitHub;
 
 impl Remote for GitHub {
@@ -58,7 +57,6 @@ struct SourceCheck {
     checked_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     feed: Option<String>,
-    /// Why the last check failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }

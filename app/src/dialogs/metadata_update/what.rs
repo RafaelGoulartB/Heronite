@@ -5,6 +5,7 @@ use heronite_i18n::{tr, trn};
 use heronite_metadata::{bulk_fields, BulkArgs, UpdateMode};
 
 use super::{footer_note, tick, MetadataUpdate, Step};
+use crate::dialogs::choice_tile;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
@@ -94,8 +95,7 @@ impl MetadataUpdate {
         for m in [UpdateMode::Fill, UpdateMode::Refresh, UpdateMode::Replace] {
             let on = self.mode == m;
             row = row.child(
-                div()
-                    .id(SharedString::from(format!("mu-mode-{m:?}")))
+                choice_tile(format!("mu-mode-{m:?}"), on)
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -103,11 +103,6 @@ impl MetadataUpdate {
                     .gap(px(2.))
                     .px(px(14.))
                     .py(px(10.))
-                    .rounded(px(theme::R_TILE))
-                    .border_1()
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
-                    .when(!on, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::ink_a(0.06))))
                     .child(div().text_size(px(13.5)).text_color(theme::text_primary()).child(mode_title(m)))
                     .child(div().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(mode_line(m)))
                     .on_click(cx.listener(move |this, _, _, cx| {

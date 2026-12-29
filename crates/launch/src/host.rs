@@ -4,7 +4,6 @@ use heronite_i18n::tr;
 
 use crate::native::Platform;
 
-/// The system a build of a game is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Os {
     Windows,
@@ -13,7 +12,6 @@ pub enum Os {
 }
 
 impl Os {
-    /// The system Heronite runs on.
     pub const HOST: Os = if cfg!(windows) { Os::Windows } else { Os::Linux };
 
     /// A store's name for a platform, any case: Epic's `Windows` / `Mac`, GOG's `windows` / `linux`
@@ -45,18 +43,15 @@ impl From<Platform> for Os {
     }
 }
 
-/// How a build runs here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunMode {
     /// As it is: it is made for this system.
     Native,
-    /// Through Wine or Proton.
     Wine,
     /// Not on this system ([`unavailable_reason`] says why).
     Unavailable,
 }
 
-/// How a build made for `build` runs on this system.
 pub fn run_mode(build: Os) -> RunMode {
     run_mode_on(Os::HOST, heronite_platform::supported(heronite_platform::Feature::Wine), build)
 }

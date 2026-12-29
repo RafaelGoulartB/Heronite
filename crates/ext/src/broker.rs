@@ -1,5 +1,3 @@
-//! Unified [`RuntimeBroker`] implementing [`crate::supervisor::HostBroker`].
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -40,19 +38,12 @@ use crate::ExtError;
 
 type RequestRecorder = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
-/// Runs a command of another extension for `ext.run`: the
-/// [`crate::supervisor::ExtensionSupervisor`] in the app.
 pub trait ExtRunner: Send + Sync {
-    /// Calls `onCommand(payload)` of `ext_id` as request `invocation` (from
-    /// [`next_invocation`]), with a command's limits; what it settles to.
     fn run_command(&self, ext_id: &str, payload: Value, invocation: u64) -> Result<Value, ExtError>;
-    /// Whether `ext_id` was stopped after failing too often, until the user
-    /// turns it on again.
     fn is_stopped(&self, ext_id: &str) -> bool;
 }
 type ErrorRecorder = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
-/// Per-extension broker context held by [`RuntimeBroker`].
 pub struct ExtRuntimeContext {
     pub manifest: Manifest,
     pub data_dir: PathBuf,
@@ -96,31 +87,19 @@ impl Bucket {
 
 const NOTIFY_BURST: f64 = 5.0;
 const NOTIFY_PER_SEC: f64 = 0.5;
-/// One system notification (`ui.notify`'s `system`) every 30 seconds.
 const SYSTEM_NOTIFY_PER_SEC: f64 = 1.0 / 30.0;
-/// `downloads.pause` and `downloads.resume`, together, at most this many
-/// times in [`DOWNLOADS_CONTROL_WINDOW`] for each extension: a pause may
-/// restart a download from its beginning, so the queue must not flap.
+// Pauses may restart downloads from zero, so cap pause/resume flapping.
 const DOWNLOADS_CONTROL_MAX: usize = 6;
 const DOWNLOADS_CONTROL_WINDOW: Duration = Duration::from_secs(60);
-/// `games.updateAchievements` announces at most this many unlocks in
-/// [`UNLOCK_NOTICES_WINDOW`] for each extension; the others are recorded
-/// without a notice.
+/// Max announced achievement unlocks per minute; excess unlocks are recorded silently.
 pub const UNLOCK_NOTICES_MAX: usize = 10;
 const UNLOCK_NOTICES_WINDOW: Duration = Duration::from_secs(60);
-/// `ext.run` at most this many times in [`EXT_RUN_WINDOW`] for each calling
-/// extension.
 const EXT_RUN_MAX: usize = 30;
 const EXT_RUN_WINDOW: Duration = Duration::from_secs(60);
-/// The JSON of `ext.run`'s `args`, as a command's arguments elsewhere.
 const MAX_EXT_RUN_ARGS: usize = MAX_ACTION_ARGS;
-/// The JSON of what `ext.run` answers.
 const MAX_EXT_RUN_ANSWER: usize = 64 * 1024;
-/// The games one `data.read` asks for (`gameKeys`).
 const MAX_READ_GAMES: usize = 500;
-/// The most characters `ui.copy` puts on the clipboard.
 const MAX_COPY_TEXT: usize = 100_000;
-/// `ui.copy`'s `label`, as a toast's button label.
 const MAX_COPY_LABEL: usize = 40;
 const LOG_BURST: f64 = 200.0;
 const LOG_PER_SEC: f64 = 20.0;
@@ -130,31 +109,23 @@ const DENIED_FOR: Duration = Duration::from_secs(300);
 const MAX_NOTIFY_TITLE: usize = 120;
 const MAX_NOTIFY_MESSAGE: usize = 500;
 const MAX_LOG_LINE: usize = 2000;
-/// The most bytes `assets.readText` and `assets.readBytes` give.
 pub const MAX_ASSET_READ: u64 = 4 * 1024 * 1024;
 const MAX_ASSET_LIST: usize = 256;
 const MAX_SURFACE_PROPS: usize = 64 * 1024;
-/// A toast's button label (`ui.notify`'s `action.label`), as a list item's badge.
 const MAX_ACTION_LABEL: usize = 40;
-/// The JSON of `ui.notify`'s `action.args`.
 const MAX_ACTION_ARGS: usize = 2048;
 const MAX_QUESTION_TITLE: usize = crate::hui::MAX_TITLE_CHARS;
 const MAX_QUESTION_MESSAGE: usize = crate::hui::MAX_TEXT_CHARS;
-/// Button labels and `ui.prompt`'s `label`, as a HUI button's.
 const MAX_QUESTION_BUTTON: usize = 64;
-/// `ui.prompt`'s starting text and its answer.
 const MAX_PROMPT_TEXT: usize = crate::hui::MAX_TEXT_CHARS;
 const MAX_PROMPT_PLACEHOLDER: usize = 120;
 const MAX_CHOICES: usize = 50;
 const MAX_CHOICE_ID: usize = 64;
 const MAX_CHOICE_LABEL: usize = 120;
 const MAX_CHOICE_DESCRIPTION: usize = 240;
-/// A category the user named may be longer than one an extension names
-/// ([`structure::MAX_NAME`]): renaming or deleting it takes its name as it is.
+// Existing user-created category names may exceed `structure::MAX_NAME`.
 const MAX_EXISTING_NAME: usize = 1024;
 
-/// Routes all guest host calls (`ctx.*` / `heronite:<module>`) to their
-/// respective brokers with full permission, scope, gesture, and budget checks.
 pub struct RuntimeBroker {
     contexts: RwLock<HashMap<String, Arc<ExtRuntimeContext>>>,
     data_store: Arc<ExtDataStore>,
@@ -166,24 +137,16 @@ pub struct RuntimeBroker {
     error_recorder: RwLock<Option<ErrorRecorder>>,
     budgets: Mutex<HashMap<(String, u64), (Arc<CallBudget>, Instant)>>,
     buckets: Mutex<HashMap<(String, &'static str), Bucket>>,
-    /// When each extension last paused or resumed the downloads, within
-    /// [`DOWNLOADS_CONTROL_WINDOW`].
     download_controls: Mutex<HashMap<String, VecDeque<Instant>>>,
-    /// When each extension's last announced unlocks were ([`Self::allow_unlock_notice`]).
     unlock_notices: Mutex<HashMap<String, VecDeque<Instant>>>,
     asking: Mutex<()>,
     denied: Mutex<HashMap<(String, String), Instant>>,
-    /// The extensions with a question (`ui.confirm`, ...) open now: one each.
     questions: Mutex<BTreeSet<String>>,
-    /// What runs another extension's command (`ext.run`); weak, as it holds
-    /// this broker.
+    /// Weak to avoid a reference cycle with the supervisor.
     runner: RwLock<Option<Weak<dyn ExtRunner>>>,
-    /// When each extension called `ext.run`, within [`EXT_RUN_WINDOW`].
     ext_runs: Mutex<HashMap<String, VecDeque<Instant>>>,
-    /// The extensions waiting for an `ext.run` now: one each.
     ext_running: Mutex<HashSet<String>>,
-    /// The requests that run a command for `ext.run`: their handler may not
-    /// call it again.
+    /// Invocations started via `ext.run`; prevents re-entrant cross-extension call chains.
     run_by_other: Mutex<HashSet<u64>>,
 }
 
@@ -218,8 +181,6 @@ impl RuntimeBroker {
         }
     }
 
-    /// Sets what runs another extension's command for `ext.run` (without it
-    /// `ext.run` is refused, and no extension counts as stopped).
     pub fn set_runner(&self, runner: Weak<dyn ExtRunner>) {
         *self.runner.write() = Some(runner);
     }
@@ -228,8 +189,6 @@ impl RuntimeBroker {
         self.runner.read().as_ref().and_then(Weak::upgrade)
     }
 
-    /// Extension `ext_id` as another extension may reach it: registered (installed
-    /// and turned on) and not stopped after its failures.
     fn reachable(&self, ext_id: &str) -> Option<Arc<ExtRuntimeContext>> {
         let ctx = self.context(ext_id)?;
         if self.runner().is_some_and(|r| r.is_stopped(ext_id)) {
@@ -238,8 +197,6 @@ impl RuntimeBroker {
         Some(ctx)
     }
 
-    /// Attaches callbacks for recording network host requests and broker errors
-    /// into [`crate::supervisor::ExtensionSupervisor`]'s `ActivityStats`.
     pub fn set_activity_recorders(
         &self,
         on_request: impl Fn(&str, &str) + Send + Sync + 'static,
@@ -249,9 +206,6 @@ impl RuntimeBroker {
         *self.error_recorder.write() = Some(Arc::new(on_error));
     }
 
-    /// Registers an installed extension into the broker, opening its grants, KV,
-    /// settings, undo journal, and removed-store-games stores; its package
-    /// files, when given, are in `package_dir` (what `assets.*` reads).
     pub fn register_extension_in(
         &self,
         manifest: Manifest,
@@ -330,8 +284,6 @@ impl RuntimeBroker {
         self.contexts.read().get(ext_id).cloned()
     }
 
-    /// Game `key` as `ext_id` may see it (its read scopes in force; `None`
-    /// when the game is unknown, hidden to it, or it may read no games).
     pub fn game_for(&self, ext_id: &str, key: &str) -> Option<GameRecord> {
         let ctx = self.context(ext_id)?;
         if !read_active(&ctx.manifest, &ctx.grants, LibraryReadScope::Games) {
@@ -341,8 +293,6 @@ impl RuntimeBroker {
         self.redact(&ctx, game)
     }
 
-    /// Sets the synced `[[data]]` key `key` of `ext_id` (of game `game_key`, or
-    /// global) to what another PC brought: `null` clears it.
     pub fn apply_synced_value(&self, ext_id: &str, game_key: Option<&str>, key: &str, value: Value) -> bool {
         let Some(ctx) = self.context(ext_id) else { return false };
         let scope = if game_key.is_some() { DataScope::Game } else { DataScope::Global };
@@ -361,8 +311,6 @@ impl RuntimeBroker {
         done
     }
 
-    /// Whether the extension of `m` sees hidden games now: `library.read.hidden`
-    /// in force, and the games not locked behind the PIN.
     pub(crate) fn reads_hidden(&self, m: &Manifest, grants: &GrantStore) -> bool {
         read_active(m, grants, LibraryReadScope::Hidden) && !self.library.hidden_locked()
     }
@@ -371,8 +319,6 @@ impl RuntimeBroker {
         !self.reads_hidden(&ctx.manifest, &ctx.grants) && self.is_hidden(key)
     }
 
-    /// Refuses game `key` when it is hidden to `ctx`'s extension, as if the
-    /// library had no such game.
     fn need_visible(&self, ctx: &ExtRuntimeContext, key: &str) -> Result<(), String> {
         if self.hidden_to(ctx, key) {
             return Err(format!("no game {key} in the library"));
@@ -380,19 +326,14 @@ impl RuntimeBroker {
         Ok(())
     }
 
-    /// Whether `ext_id` may be shown game `key` (a HUI effect that names it):
-    /// a game hidden to it is not there, as for its calls.
     pub fn sees_game(&self, ext_id: &str, key: &str) -> bool {
         self.context(ext_id).is_some_and(|ctx| !self.hidden_to(&ctx, key))
     }
 
-    /// `g` as `ctx`'s extension may see it (see [`redact_for`]).
     fn redact(&self, ctx: &ExtRuntimeContext, g: GameRecord) -> Option<GameRecord> {
         redact_for(&ctx.manifest, &ctx.grants, self.reads_hidden(&ctx.manifest, &ctx.grants), g)
     }
 
-    /// Whether the library marks game `key` hidden (a game it does not know
-    /// is not).
     pub fn is_hidden(&self, key: &str) -> bool {
         self.library.is_hidden(key)
     }
@@ -428,23 +369,16 @@ impl RuntimeBroker {
         map.entry((ext_id.to_owned(), bucket)).or_insert_with(|| Bucket { tokens: capacity, last: Instant::now() }).take(capacity, per_sec)
     }
 
-    /// One more `downloads.pause` or `downloads.resume` of `ext_id` now, unless
-    /// it made [`DOWNLOADS_CONTROL_MAX`] of them in the last minute.
     fn allow_download_control(&self, ext_id: &str) -> bool {
         let mut map = self.download_controls.lock();
         take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), DOWNLOADS_CONTROL_MAX, DOWNLOADS_CONTROL_WINDOW)
     }
 
-    /// One more announced unlock of `ext_id` now (`games.updateAchievements`),
-    /// unless it had [`UNLOCK_NOTICES_MAX`] of them in the last minute: past
-    /// that, its unlocks are recorded without a notice.
     fn allow_unlock_notice(&self, ext_id: &str) -> bool {
         let mut map = self.unlock_notices.lock();
         take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), UNLOCK_NOTICES_MAX, UNLOCK_NOTICES_WINDOW)
     }
 
-    /// `data.read`: a value another extension publishes with `expose = true`,
-    /// from the snapshot (that extension is not asked).
     fn data_read(&self, ctx: &ExtRuntimeContext, args: &Value, call: &CallCtx) -> Result<Value, String> {
         let other = req_str(args, "extension")?;
         let key = req_str(args, "key")?;
@@ -493,15 +427,12 @@ impl RuntimeBroker {
         }
     }
 
-    /// `ext.run`: runs a command another extension marks `expose = true`, as
-    /// a click on it would, and answers what its `onCommand` returned.
     fn ext_run(&self, ctx: &ExtRuntimeContext, args: &Value, call: &CallCtx) -> Result<Value, String> {
         let ext_id = &ctx.manifest.id;
         let other = req_str(args, "extension")?;
         let command = req_str(args, "command")?;
         let (other_shown, command_shown) = (crate::manifest::shown(other), crate::manifest::shown(command));
-        // No chains: the command another extension runs never runs a third
-        // one (nor the first back), so no request waits on one that waits on it.
+        // Prevent call chains and deadlocks across extensions.
         if self.run_by_other.lock().contains(&call.invocation) {
             return Err("ext.run cannot be called from a command another extension ran".into());
         }
@@ -564,8 +495,6 @@ impl RuntimeBroker {
         Ok(answer)
     }
 
-    /// Lets the call through when `key` is not an optional permission of the
-    /// manifest, or the user approved it.
     fn gate(&self, ctx: &ExtRuntimeContext, call: &CallCtx, key: &str) -> Result<(), String> {
         let m = &ctx.manifest;
         if !m.permissions.covers_optional(key) || optional_approved(ctx, key) {
@@ -600,8 +529,6 @@ impl RuntimeBroker {
         }
     }
 
-    /// A permission that must be in the manifest (`declared`) and, if it is
-    /// optional, approved ([`Self::gate`]).
     fn need(&self, ctx: &ExtRuntimeContext, call: &CallCtx, declared: bool, key: &str) -> Result<(), String> {
         if !declared {
             return Err(format!("{key} permission is not granted"));
@@ -1123,7 +1050,6 @@ impl RuntimeBroker {
                 )?;
                 self.gestures.require(ext_id, gesture.as_ref(), "games.addLocal").map_err(|e| e.to_string())?;
                 let mut spec: SideloadSpec = serde_json::from_value(args).map_err(|e| format!("invalid sideload spec: {e}"))?;
-                // Verify executable resides inside the granted handle.
                 let handle = HandleId(spec.handle_id.clone());
                 let (_grant, abs_exe) = ctx.fs.resolve_confined_path(&handle, &spec.exe_path, true).map_err(|e| e.to_string())?;
                 spec.exe_path = abs_exe.to_string_lossy().into_owned();
@@ -1515,10 +1441,7 @@ impl RuntimeBroker {
         }
     }
 
-    /// A HUI `http` effect of `ext_id`'s surface: the same request a script's
-    /// `http.fetch` sends (`{ url, method?, headers?, body?, timeoutMs?, redirect? }`),
-    /// under the same hosts, rate and budget, answered as
-    /// `{ status, headers, body, url }`. Blocking: a worker thread's.
+    /// Blocking HTTP effect for a HUI surface; call from a worker thread.
     pub fn effect_http(&self, ext_id: &str, request: Value) -> Result<Value, String> {
         let ctx = self.context(ext_id).ok_or_else(|| format!("{ext_id} is not enabled"))?;
         let call = CallCtx { invocation: 0, gesture: None, budget: Arc::new(CallBudget::default()) };
@@ -1689,9 +1612,6 @@ impl RuntimeBroker {
         Ok(json!({ "name": dest.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()), "bytes": content.len() }))
     }
 
-    /// `ui.confirm`, `ui.prompt`, `ui.choose`: asks the user and waits for the
-    /// answer (`true`/`false`, the text or `null`, the item's id or `null`).
-    /// One question of an extension at a time.
     fn ask_user(&self, ctx: &ExtRuntimeContext, call: &CallCtx, op: &str, args: &Value) -> Result<Value, String> {
         let question = question_of(op, args)?;
         let ext_id = &ctx.manifest.id;
@@ -1766,7 +1686,6 @@ fn req_handle(args: &Value, key: &str) -> Result<HandleId, String> {
     Ok(HandleId(req_str(args, key)?.to_owned()))
 }
 
-/// How a refusal names `game`: its title, else its key.
 fn shown_title(game: &GameRecord) -> &str {
     if game.title.trim().is_empty() {
         &game.key
@@ -1807,7 +1726,6 @@ pub(crate) fn needs_gesture(op: &str) -> bool {
     )
 }
 
-/// Marks an extension's question open while it lives.
 struct OpenQuestion<'a> {
     questions: &'a Mutex<BTreeSet<String>>,
     ext_id: &'a str,
@@ -1819,8 +1737,6 @@ impl Drop for OpenQuestion<'_> {
     }
 }
 
-/// The text `key` of `args`: required, at most `max` characters, no control
-/// or invisible characters (line breaks only when `newlines`).
 fn question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Result<String, String> {
     match args.get(key) {
         Some(Value::String(s)) => heronite_package::id::check_text(key, s, max, newlines).map(|()| s.clone()),
@@ -1829,7 +1745,6 @@ fn question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Result<
     }
 }
 
-/// [`question_text`] for a text that may be left out (an empty one is left out).
 fn opt_question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Result<Option<String>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -1838,8 +1753,6 @@ fn opt_question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Res
     }
 }
 
-/// The question `op` asks with `args`, checked: what breaks a limit is
-/// refused, as a HUI frame is.
 fn question_of(op: &str, args: &Value) -> Result<Question, String> {
     if !args.is_object() {
         return Err(format!("{op} takes an object such as {{ title, message }}"));
@@ -1875,7 +1788,6 @@ fn question_of(op: &str, args: &Value) -> Result<Question, String> {
     Ok(Question { title, message, kind })
 }
 
-/// `ui.choose`'s `items`: 1 to [`MAX_CHOICES`] of `{ id, label, description? }`, ids unique.
 fn choices_of(items: Option<&Value>) -> Result<Vec<QuestionChoice>, String> {
     let list = items.and_then(Value::as_array).ok_or("items is a list of { id, label, description? }")?;
     if list.is_empty() || list.len() > MAX_CHOICES {
@@ -1896,9 +1808,6 @@ fn choices_of(items: Option<&Value>) -> Result<Vec<QuestionChoice>, String> {
     Ok(out)
 }
 
-/// What the script gets for `answer`: `ui.confirm` `true` or `false`,
-/// `ui.prompt` the text (one line, cleaned, clipped) or `null`, `ui.choose`
-/// the id of an item it offered or `null`.
 fn answer_value(kind: &QuestionKind, answer: QuestionAnswer) -> Value {
     match (kind, answer) {
         (QuestionKind::Confirm { .. }, answer) => json!(answer == QuestionAnswer::Confirmed),
@@ -1911,9 +1820,6 @@ fn answer_value(kind: &QuestionKind, answer: QuestionAnswer) -> Value {
     }
 }
 
-/// `ui.copy`'s `{ text, label? }`, checked: `text` is any text of at most
-/// [`MAX_COPY_TEXT`] characters with no control character but line breaks
-/// and tabs; `label` is one line, as a HUI text.
 fn copy_request(args: &Value) -> Result<CopyRequest, String> {
     if !args.is_object() {
         return Err("ui.copy takes an object such as { text, label }".into());
@@ -1970,8 +1876,6 @@ fn is_synced(m: &Manifest, key: &str, scope: DataScope) -> bool {
     m.data_key(key).is_some_and(|d| d.sync && d.scope == scope)
 }
 
-/// The arguments of `data.setMany` as a [`DataBatch`]: `global`, `games`,
-/// `lists` and `replace`, each optional.
 fn data_batch(args: &Value) -> Result<DataBatch, String> {
     let field = |name: &str| args.get(name).filter(|v| !v.is_null());
     let object = |name: &str, v: &Value| -> Result<BTreeMap<String, Value>, String> {
@@ -2039,9 +1943,6 @@ fn check_browser_url(url: &str) -> Result<String, String> {
     Ok(parsed.to_string())
 }
 
-/// Sets where the ROM of an `emulator` entry is: `rom_path` inside the granted
-/// folder `handle_id`, as `games.addLocal` checks a program's (no `..`, no
-/// absolute path, no link), whether or not the file is there yet.
 fn confine_rom(ctx: &ExtRuntimeContext, entry: &mut StoreGameEntry) -> Result<(), String> {
     let StoreLaunchKind::Emulator { handle_id, rom_path, rom_file, .. } = &mut entry.launch else { return Ok(()) };
     let shown = crate::manifest::shown;
@@ -2096,7 +1997,6 @@ fn collect_assets(dir: &Path, prefix: &str, out: &mut Vec<Value>) {
     }
 }
 
-/// Runs its closure when dropped: what a call undoes however it ends.
 struct Released<F: FnMut()>(F);
 
 impl<F: FnMut()> Drop for Released<F> {
@@ -2105,8 +2005,6 @@ impl<F: FnMut()> Drop for Released<F> {
     }
 }
 
-/// Notes a use at `now` in `times` (the uses of the last `window`, oldest
-/// first), unless there were `max` of them already.
 fn take_from_window(times: &mut VecDeque<Instant>, now: Instant, max: usize, window: Duration) -> bool {
     while times.front().is_some_and(|t| now.saturating_duration_since(*t) >= window) {
         times.pop_front();
@@ -2126,9 +2024,6 @@ pub(crate) fn read_active(m: &Manifest, grants: &GrantStore, scope: LibraryReadS
     !m.permissions.covers_optional(&key) || grants.is_optional_approved(&key)
 }
 
-/// `g` as the extension of `m` may see it: what its read scopes (the ones in
-/// force) do not cover is taken out, and a hidden game is not shown at all
-/// unless it `reads_hidden` ([`RuntimeBroker::reads_hidden`]).
 pub(crate) fn redact_for(m: &Manifest, grants: &GrantStore, reads_hidden: bool, mut g: GameRecord) -> Option<GameRecord> {
     let has = |scope| read_active(m, grants, scope);
     if g.hidden && !reads_hidden {

@@ -21,7 +21,6 @@ pub(super) struct SourceDrag {
     name: SharedString,
 }
 
-/// What follows the pointer while a row is dragged: its name.
 pub(in crate::pages::settings) struct DragGhost(pub SharedString);
 
 impl Render for DragGhost {
@@ -39,14 +38,12 @@ impl Render for DragGhost {
     }
 }
 
-/// The caption of a card, with a dim hint beside it.
 pub(super) fn caption_hint(text: &str, hint: Option<&str>) -> Div {
     div().flex().items_end().gap(px(4.)).child(caption(text.to_string())).children(
         hint.map(|h| div().mb(px(6.)).text_size(px(12.)).line_height(px(CAPTION_H)).text_color(theme::text_dim()).child(h.to_string())),
     )
 }
 
-/// The three cards, each with its caption; a kind with no source is left out.
 pub(super) fn cards(d: &SettingsPage, narrow: bool, cx: &mut Context<SettingsPage>) -> Vec<AnyElement> {
     let kinds = [(SourceKind::Details, tr!("Game details")), (SourceKind::Pictures, tr!("Pictures")), (SourceKind::Extras, tr!("Extras"))];
     let mut out = Vec::new();
@@ -74,7 +71,6 @@ pub(super) fn cards(d: &SettingsPage, narrow: bool, cx: &mut Context<SettingsPag
     out
 }
 
-/// A closed row; `place` is its index among the rows of its kind.
 fn row(r: &SourceRow, place: usize, movable: bool, open: bool, narrow: bool, cx: &mut Context<SettingsPage>) -> Stateful<Div> {
     let id = r.descriptor.id.clone();
     let name = labels::name(&r.descriptor.name).to_string();

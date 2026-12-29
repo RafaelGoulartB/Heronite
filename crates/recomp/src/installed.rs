@@ -1,7 +1,3 @@
-//! The recomps Heronite downloaded: which one each game of the library is, which version, and
-//! where. One that is uninstalled keeps its record, so installing it again gives the same game its
-//! program (and its saves) back.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -13,24 +9,20 @@ use serde_json::{json, Map, Value};
 
 use crate::{Os, Recomp, Ref, Source};
 
-/// Where a recomp another launcher installed came from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Brought {
     pub launcher: Source,
-    /// The launcher's data folder, and its name for the recomp there.
     pub data: PathBuf,
     pub id: String,
-    /// The launcher's Wine prefix it runs in: always the launcher's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<PathBuf>,
-    /// The user updated it here: the folder is Heronite's from then on.
+    /// True once Heronite took over the folder via an in-place update.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub handed_over: bool,
 }
 
 impl Brought {
-    /// As [`crate::import::Found::key`].
     pub fn key(&self) -> String {
         Ref { source: self.launcher, id: self.id.clone() }.key()
     }
@@ -39,42 +31,32 @@ impl Brought {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Installed {
-    /// Its game in the library (a local one: `sideload_<app_name>`).
     pub app_name: String,
-    /// The recomp, in the catalogue its build came from.
     #[serde(flatten)]
     pub from: Ref,
     pub name: String,
-    /// The project it comes from ([`Recomp::repo`]).
     #[serde(default)]
     pub repo: String,
     pub os: Os,
     pub version: String,
-    /// The version the catalogue's list named when it was downloaded, when Quiver had verified a
-    /// newer one by then: that list has no update for it.
+    /// Catalog-listed version at install time when Quiver served a newer verified build.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub listed: String,
-    /// The file downloaded, and its SHA-256 when known: a project may replace the file of a version.
     #[serde(default)]
     pub file: String,
     #[serde(default)]
     pub sha256: String,
-    /// The folder of its own Heronite downloads it into, and the program there.
     pub folder: PathBuf,
     pub program: PathBuf,
-    /// Its files are there; `false` once it was uninstalled.
     #[serde(default)]
     pub installed: bool,
-    /// A Windows build of it was installed once: its game has Wine settings, the user's by now.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wine: bool,
-    /// The version the user was told of.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub offered: String,
-    /// Another launcher installed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brought: Option<Brought>,
-    /// Its program was gone when [`list`] looked: a disk that is not there, or files deleted by hand.
+    /// Set by [`list`] when `program` is missing on disk.
     #[serde(skip)]
     pub broken: bool,
     #[serde(flatten)]
@@ -82,25 +64,24 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// Its game's key in the Collection.
     pub fn game_key(&self) -> String {
         format!("sideload_{}", self.app_name)
     }
 
-    /// The launcher that still updates it, and whose files its files are.
+    /// Original launcher that still owns this install (`None` if installed by or handed over to Heronite).
     pub fn kept_by(&self) -> Option<&Brought> {
         self.brought.as_ref().filter(|b| !b.handed_over)
     }
 }
 
-/// Every record, the ones uninstalled too. A record this version cannot read is left out.
+/// All records (including uninstalled), skipping entries unreadable by this version.
 pub fn all(paths: &DataPaths) -> Vec<Installed> {
     let doc = json_store::read_value(&paths.recomps()).unwrap_or_default();
     let list = doc.get("recomps").and_then(Value::as_array).cloned().unwrap_or_default();
     list.into_iter().filter_map(|r| serde_json::from_value(r).ok()).collect()
 }
 
-/// The recomps installed: those the library still has as installed games.
+/// Currently installed recomps still present in the sideload library.
 pub fn list(paths: &DataPaths) -> Vec<Installed> {
     let records = all(paths);
     if records.is_empty() {
@@ -113,27 +94,17 @@ pub fn list(paths: &DataPaths) -> Vec<Installed> {
     installed.map(|r| Installed { broken: !r.program.is_file(), ..r.clone() }).collect()
 }
 
-/// The record of the library game `app_name`.
 pub fn of_game(paths: &DataPaths, app_name: &str) -> Option<Installed> {
     all(paths).into_iter().find(|r| r.app_name == app_name)
 }
 
-/// The record of `recomp`, installed or not; the newest one when there are several.
 pub(crate) fn of_recomp(paths: &DataPaths, recomp: &Recomp) -> Option<Installed> {
     all(paths).into_iter().rfind(|r| recomp.is(&r.from))
 }
 
-/// Changes the record of the game `app_name` with `change`, or adds `new` when it has none.
 fn update(paths: &DataPaths, app_name: &str, change: impl Fn(&mut Value), new: Option<Value>) -> Result<()> {
     json_store::update_value(&paths.recomps(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let list = doc.as_object_mut().expect("made an object above").entry("recomps").or_insert_with(|| json!([]));
-        if !list.is_array() {
-            *list = json!([]);
-        }
-        let list = list.as_array_mut().expect("made a list above");
+        let list = json_store::list_mut(doc, "recomps");
         match list.iter_mut().find(|r| r["appName"].as_str() == Some(app_name)) {
             Some(record) => change(record),
             None => list.extend(new),
@@ -142,7 +113,6 @@ fn update(paths: &DataPaths, app_name: &str, change: impl Fn(&mut Value), new: O
     })
 }
 
-/// Writes `record` in the place of its game's.
 pub(crate) fn save(paths: &DataPaths, record: &Installed) -> Result<()> {
     let value = serde_json::to_value(record)?;
     update(paths, &record.app_name, |r| *r = value.clone(), Some(value.clone()))
@@ -152,14 +122,12 @@ pub(crate) fn mark_removed(paths: &DataPaths, app_name: &str) -> Result<()> {
     update(paths, app_name, |r| r["installed"] = json!(false), None)
 }
 
-/// The user was told that `version` is out: said once.
 pub fn mark_offered(paths: &DataPaths, app_name: &str, version: &str) -> Result<()> {
     update(paths, app_name, |r| r["offered"] = json!(version), None)
 }
 
 static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Windows paths from the folder scanner and a launcher can differ in case and separators.
 pub(crate) fn is_same(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         let key = |p: &Path| heronite_data::scan_hidden::path_key(&p.to_string_lossy());
@@ -169,18 +137,15 @@ pub(crate) fn is_same(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// `folder` as told apart from others when one is picked: `Game` and `GAME` may be one on any disk.
 fn same(folder: &Path) -> String {
     folder.to_string_lossy().to_lowercase()
 }
 
-/// A recomp's folder while something is downloaded into it or deleted from it: nothing else is
-/// done there until this is dropped.
+// Exclusive in-process lock on a recomp folder during install/remove.
 #[derive(Debug)]
 pub(crate) struct Claim(PathBuf);
 
 impl Claim {
-    /// `None`: something else is being done in `folder`.
     pub(crate) fn on(folder: &Path) -> Option<Self> {
         let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
         if busy.contains(&same(folder)) {
@@ -201,8 +166,6 @@ impl Drop for Claim {
     }
 }
 
-/// The folder a new recomp goes into: `<into>/<its name>`, or the next free one when something
-/// else is there, is going there, or is another recomp's (`taken`) even if it is gone now.
 pub(crate) fn free_folder(into: &Path, recomp: &Recomp, taken: &[PathBuf]) -> Claim {
     let clean: String =
         recomp.name.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '\'' | '&') { c } else { ' ' }).collect();

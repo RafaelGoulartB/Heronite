@@ -5,7 +5,6 @@ use std::net::SocketAddr;
 #[cfg(any(test, target_os = "linux", windows))]
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// Who listens on a local port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortUse {
     Free,
@@ -18,13 +17,6 @@ pub enum PortUse {
     Unknown,
 }
 
-/// The local ports `pids` listen on, lowest first.
-pub fn ports_of(pids: &[u32]) -> Vec<u16> {
-    let mut ports: Vec<_> = listen_addrs_of(pids).into_iter().map(|addr| addr.port()).collect();
-    ports.dedup();
-    ports
-}
-
 /// The loopback endpoints that reach the listening sockets of `pids`.
 /// Lowest port first; retain the address family rather than just the port.
 /// Wildcard listeners give the same family's loopback address.
@@ -35,7 +27,6 @@ pub fn listen_addrs_of(pids: &[u32]) -> Vec<SocketAddr> {
     addrs
 }
 
-/// Who listens on `port`.
 pub fn port_use(port: u16, prefer: &[u32]) -> PortUse {
     imp::port_use(port, prefer)
 }

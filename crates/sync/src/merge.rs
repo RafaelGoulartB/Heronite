@@ -12,15 +12,11 @@ use crate::local::{CategoryChange, Changes, ExtChange, ExtGameFieldChange, Field
 /// What a sync did, for Settings → Sync.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Summary {
-    /// Fields changed here.
     pub fields: usize,
-    /// Sessions added here.
     pub sessions: usize,
-    /// Play times changed here.
     pub playtime: usize,
     /// Games of the other PCs that are not in this Collection (yet).
     pub waiting: usize,
-    /// Smart groups added, changed or deleted here.
     pub groups: usize,
 }
 
@@ -32,11 +28,9 @@ impl Summary {
 
 #[derive(Debug, Clone)]
 pub struct Outcome {
-    /// What to write here.
     pub changes: Changes,
     /// What to remember until the next sync.
     pub ledger: Ledger,
-    /// This PC's new file.
     pub own: DeviceFile,
     pub summary: Summary,
 }

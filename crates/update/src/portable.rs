@@ -23,7 +23,6 @@ const MAX_BYTES: u64 = 4 << 30;
 
 static SWAP: Mutex<()> = Mutex::new(());
 
-/// A portable copy, writable in place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Portable {
     /// The copy's folder ([`heronite_platform::dirs::portable_root`]).
@@ -42,7 +41,6 @@ impl Portable {
         Ok(Self { root, exe })
     }
 
-    /// Where an update is downloaded and unpacked.
     pub fn staging(&self) -> PathBuf {
         self.root.join("cache").join("update")
     }

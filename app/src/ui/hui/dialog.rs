@@ -26,39 +26,32 @@ use crate::ui::video::{VideoEvent, VideoOptions, VideoPlayer};
 /// Debounce delay before `TextInput` / `Search` changes dispatch `onSurface`.
 const INPUT_DEBOUNCE: Duration = Duration::from_millis(250);
 
-/// Pending inline confirmation requested by a `HuiNode::Button { confirm }`.
 struct PendingConfirm {
     label: String,
     prompt: String,
     action: String,
 }
 
-/// Interactive desktop host view for an open [`ActiveSurfaceId`].
 pub struct HuiSurfaceView {
     surface_id: ActiveSurfaceId,
     ext_id: String,
     ext_name: String,
     svc: Entity<ExtensionsService>,
     scroll: ScrollHandle,
-    /// Retained local `InputState` keyed by namespaced `ext:<id>:<surface>:<node>`.
     inputs: HashMap<String, Entity<InputState>>,
     /// Input subscriptions kept alive for the view's lifetime.
     input_subs: HashMap<String, Subscription>,
-    /// Debounced pending dispatch task per input node id.
     debounce: HashMap<String, Task<()>>,
     selections: Selections,
     scale_preview: Option<ScalePreview>,
-    /// Open `HuiNode::Select` popups.
     open_selects: HashSet<String>,
     /// Last message sent (used by the crash-isolation Retry banner).
     last_msg: Option<Value>,
-    /// Optional inline confirm prompt for destructive extension buttons.
     confirm: Option<PendingConfirm>,
     /// Last known surface tree (kept visible if a later turn fails).
     last_good: Option<HuiSurface>,
     /// The text of each input the script last was told (by a change, a submit or the `values` of a click), or set itself: a frame whose value differs sets the field only if the user has not typed since.
     sent: HashMap<String, String>,
-    /// The `name` each retained input reports under.
     input_names: HashMap<String, String>,
     /// The click in flight (a second identical one waits for the answer).
     last_click: Option<Value>,
@@ -68,19 +61,15 @@ pub struct HuiSurfaceView {
     video_subs: HashMap<String, Subscription>,
     /// `video` nodes whose source could not be found, already told.
     dead_videos: HashSet<String>,
-    /// The overlay was dismissed (its close is on its way).
     dismissed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    /// A dialog, wizard, sheet or page over the Collection.
     Dialog,
     /// A widget inside a panel, not a dialog of its own.
     Inline,
-    /// The body of a navigable page (`Page::Ext`).
     Page,
-    /// An `overlay` over the whole window (the Collection's top layer).
     Overlay,
 }
 
@@ -96,12 +85,10 @@ impl HuiSurfaceView {
         Self::build(surface_id, Mode::Inline, cx)
     }
 
-    /// A `Page` surface as the body of a navigable page.
     pub fn new_page(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
         Self::build(surface_id, Mode::Page, cx)
     }
 
-    /// An `Overlay` surface drawn over the whole window by the Collection.
     pub fn new_overlay(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
         Self::build(surface_id, Mode::Overlay, cx)
     }
@@ -405,7 +392,6 @@ impl HuiSurfaceView {
         self.input_subs.insert(id.to_owned(), sub);
     }
 
-    /// Tells the script what the field `name` (node `node_id`) holds now.
     fn send_field(&mut self, node_id: &str, action: &str, name: &str, value: String, cx: &mut Context<Self>) {
         self.sent.insert(node_id.to_owned(), value.clone());
         self.dispatch(json!({ "action": action, "name": name, "value": value }), cx);

@@ -19,10 +19,8 @@ mod windows {
 
     use heronite_platform::registry::{set_string, string, Hive};
 
-    /// The scheme's key under `HKEY_CURRENT_USER`.
     pub(super) const CLASSES_KEY: &str = r"Software\Classes\heronite";
 
-    /// Writes the scheme under `key` (`HKEY_CURRENT_USER`), only what differs.
     pub(super) fn register(key: &str, exe: &Path) -> std::io::Result<()> {
         let exe = exe.display();
         let open = format!(r"{key}\shell\open\command");

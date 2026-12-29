@@ -90,7 +90,6 @@ pub struct Osk {
     col: usize,
     shift: bool,
     layout: Layout,
-    /// A picture above the text (the capture it is about).
     image: Option<std::path::PathBuf>,
 }
 
@@ -103,7 +102,6 @@ impl Osk {
         Self { title: title.into(), text: Text::Initial(initial.to_string()), row: 1, col: 0, shift: false, layout, image: None }
     }
 
-    /// Shows `path` above the text.
     pub fn image(mut self, path: Option<std::path::PathBuf>) -> Self {
         self.image = path;
         self
@@ -269,7 +267,6 @@ impl Osk {
         })))
     }
 
-    /// The compact sheet: title, the text over a few lines, the keys.
     fn render_compact(&self, editor: AnyView, cx: &mut Context<Self>) -> Div {
         let field = div()
             .h(u(86.))
@@ -340,21 +337,7 @@ impl Osk {
         div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(Self::click_out)).child(kit::scrim()).child(
             div().absolute().left_0().right_0().bottom(u(70.)).flex().justify_center().child(kit::panel_in(
                 "osk-panel",
-                div()
-                    .w(u(820.))
-                    .flex()
-                    .flex_col()
-                    .gap(u(16.))
-                    .p(u(24.))
-                    .rounded(u(24.))
-                    .bg(theme::console_sidebar())
-                    .border_1()
-                    .border_color(kit::ink(0.1))
-                    .child(kit::title(self.title.clone(), 22.))
-                    .shadow(kit::shadow(0.5, 18., 48.))
-                    .eats_clicks()
-                    .child(field)
-                    .child(grid),
+                kit::panel_box(820., 16., 24.).child(kit::title(self.title.clone(), 22.)).eats_clicks().child(field).child(grid),
             )),
         )
     }

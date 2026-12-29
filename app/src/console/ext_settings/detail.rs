@@ -89,7 +89,6 @@ impl Detail {
     }
 }
 
-/// What a row of the page does besides editing a field.
 #[derive(Clone, Debug)]
 pub(super) enum Act {
     Field(Bind),
@@ -291,7 +290,6 @@ fn permission_rows(page: &mut Page, ext: &InstalledExtSummary, grants: &[GrantEn
 }
 
 impl ExtensionsConsole {
-    /// The extension `id`'s page, its settings loading.
     pub(super) fn open_detail(&mut self, id: String, cx: &mut Context<Self>) {
         self.detail = Some(Detail::new(id.clone()));
         self.load_detail(id, cx);
@@ -357,7 +355,6 @@ impl ExtensionsConsole {
         cx.notify();
     }
 
-    /// What a press on the row `id` of the page does.
     pub(super) fn detail_activate(&mut self, page: &Page, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(act) = page.acts.get(id).cloned() else { return };
         let ext_id = match &self.detail {
@@ -526,7 +523,6 @@ impl ExtensionsConsole {
         }
     }
 
-    /// ◀ ▶ (or A) on a switch, a choice or a number.
     pub(super) fn detail_changed(&mut self, page: &Page, id: &str, value: RowValue, cx: &mut Context<Self>) {
         let Some(Act::Field(bind)) = page.acts.get(id).cloned() else { return };
         match (bind, value) {

@@ -12,7 +12,6 @@ use sha2::{Digest, Sha256};
 
 use crate::release::{Asset, Checksums, Proof, Release};
 
-/// The running AppImage, writable in place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub appimage: PathBuf,
@@ -58,7 +57,6 @@ impl Target {
         Ok(Self { appimage: path })
     }
 
-    /// The hidden file a download goes to, next to the AppImage.
     pub fn staging(&self) -> PathBuf {
         let name = self.appimage.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.appimage.with_file_name(format!(".{name}.update"))

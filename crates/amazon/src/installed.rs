@@ -8,10 +8,8 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Installed {
-    /// Product id (the `app_name` of the library).
     pub id: String,
     pub version: String,
-    /// Install folder.
     pub path: String,
     /// Bytes on disk, when nile recorded it.
     pub size: Option<u64>,

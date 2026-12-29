@@ -31,7 +31,6 @@ pub(super) struct Queue {
 }
 
 impl Queue {
-    /// The next event to handle.
     pub fn next(&mut self) -> Option<InputEvent> {
         let ev = self.unread.pop_front()?;
         if let Some((code, down)) = guide_change(&ev) {

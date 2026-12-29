@@ -1,15 +1,10 @@
-//! Whether a graphics mod is risky for a game.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::anticheat::AntiCheatInfo;
 
-/// Where a warning comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// areweanticheatyet.com.
     List,
-    /// A file or folder of the anti-cheat.
     File(PathBuf),
 }
 
@@ -27,7 +22,6 @@ pub struct Risk {
     pub findings: Vec<Finding>,
 }
 
-/// What a known anti-cheat means for a mod.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
     /// Installed once the user accepts the risk (ReShade's standard build).

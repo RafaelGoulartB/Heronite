@@ -17,7 +17,6 @@ pub fn set_dev_folders(dirs: Vec<PathBuf>) {
     *FOLDERS.lock().unwrap_or_else(|e| e.into_inner()) = dirs;
 }
 
-/// The `--ext-dev` folders.
 pub fn dev_folders() -> Vec<PathBuf> {
     folders()
 }
@@ -56,7 +55,6 @@ impl Drop for DevWatch {
 }
 
 impl ExtensionsService {
-    /// Watches the folder of development extension `id`.
     pub(super) fn watch_dev(&mut self, id: String, dir: PathBuf, cx: &mut Context<Self>) {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, mut rx) = unbounded::<()>();

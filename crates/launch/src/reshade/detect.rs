@@ -21,7 +21,6 @@ pub enum Api {
 }
 
 impl Api {
-    /// `RenderApi` of `Compatibility.ini`.
     pub fn from_compat(v: &str) -> Option<Self> {
         Some(match v.trim().to_ascii_uppercase().as_str() {
             "D3D8" => Api::D3d8,
@@ -79,7 +78,6 @@ impl Api {
     }
 }
 
-/// The render API from the DLLs an executable imports.
 pub fn api_from_imports(imports: &[String]) -> Option<Api> {
     let has = |f: &dyn Fn(&str) -> bool| imports.iter().any(|i| f(i));
     let d3d8 = has(&|i| i.starts_with("d3d8"));
@@ -147,7 +145,6 @@ impl Arch {
     }
 }
 
-/// Where and how ReShade goes for one executable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub exe: PathBuf,
@@ -166,7 +163,6 @@ pub struct Target {
 
 const SMALL_STACK: u64 = 1024 * 1024;
 
-/// Reads `exe`.
 pub fn target(exe: &Path, compat: Option<&Compat>) -> Result<Target, String> {
     let info = pe::info(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
     let arch = Arch::of_machine(info.machine).ok_or_else(|| format!("{}: unsupported machine {:#x}", exe.display(), info.machine))?;
@@ -266,7 +262,6 @@ pub const OFF_SUFFIX: &str = ".heronite-off";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Occupant {
     Free,
-    /// A ReShade DLL (`off`: renamed with [`OFF_SUFFIX`]).
     ReShade {
         path: PathBuf,
         off: bool,

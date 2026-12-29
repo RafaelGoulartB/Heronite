@@ -19,7 +19,6 @@ pub const XSTS_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 /// An XSTS token this close to its end is renewed first.
 const MARGIN_MINUTES: i64 = 10;
 
-/// One sign-in's secret (PKCE) and the page to open for it.
 #[derive(Debug, Clone)]
 pub struct SignIn {
     pub verifier: String,
@@ -28,7 +27,6 @@ pub struct SignIn {
 }
 
 impl SignIn {
-    /// A new sign-in for `client_id`, with fresh random secrets.
     pub fn new(client_id: &str) -> Result<Self> {
         Ok(Self::with_secrets(client_id, random(32)?, random(16)?))
     }
@@ -127,7 +125,6 @@ fn parse_live(status: u16, body: &str) -> Result<Live> {
     })
 }
 
-/// The tokens for a sign-in's code.
 pub fn redeem(http: &dyn Http, client_id: &str, sign_in: &SignIn, code: &str) -> Result<Live> {
     let req = token_request(client_id, &[("grant_type", "authorization_code"), ("code", code), ("code_verifier", &sign_in.verifier)]);
     let (status, body) = http.send(req)?;
@@ -152,7 +149,6 @@ fn xbl_error(status: u16, doc: &Value, what: &str) -> anyhow::Error {
     }
 }
 
-/// The XSTS token for a Microsoft account access token.
 pub fn xsts(http: &dyn Http, access_token: &str) -> Result<Xsts> {
     let user = json!({
         "RelyingParty": "http://auth.xboxlive.com",

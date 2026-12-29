@@ -1,6 +1,4 @@
-//! A game's graphics card settings (`heroniteGpu*`, Heronite keys): which card draws it, the NVIDIA
-//! driver's frame generation (Smooth Motion), the upscaler upgrades of GE-Proton and
-//! Proton-CachyOS, Mesa's switches and what DXVK tells DirectX games about the card.
+//! Per-game GPU settings (`heroniteGpu*`) and environment variable generation.
 
 pub mod detect;
 pub mod preference;
@@ -11,38 +9,22 @@ pub use self::preference::{Preference, KEY_PREFERENCE};
 use crate::env::Env;
 use crate::probe::Probe;
 
-/// PCI address of the card that draws the game (`0000:01:00.0`).
 pub const KEY_DEVICE: &str = "heroniteGpuDevice";
-/// Heroic's switch for the NVIDIA card of a hybrid laptop.
 pub const KEY_PRIME: &str = "nvidiaPrime";
-/// NVIDIA Smooth Motion: the driver's frame generation for Vulkan and DirectX games (RTX 40 and
-/// newer, driver 575 and newer).
 pub const KEY_SMOOTH_MOTION: &str = "heroniteGpuSmoothMotion";
-/// Reflex in Vulkan games, through dxvk-nvapi's layer (GE-Proton and Proton-CachyOS ship it;
-/// DirectX games have Reflex without it).
 pub const KEY_REFLEX: &str = "heroniteGpuReflex";
-/// A [`SHADER_CACHE_BYTES`] NVIDIA shader cache that is never trimmed.
 pub const KEY_SHADER_CACHE: &str = "heroniteGpuShaderCache";
-/// GE-Proton / Proton-CachyOS download the newest DLSS into the prefix.
 pub const KEY_DLSS_UPGRADE: &str = "heroniteGpuDlssUpgrade";
-/// [`DlssPreset::id`]; only used with [`KEY_DLSS_UPGRADE`].
 pub const KEY_DLSS_PRESET: &str = "heroniteGpuDlssPreset";
 pub const KEY_DLSS_INDICATOR: &str = "heroniteGpuDlssIndicator";
-/// FSR 3.1 games get FSR 4 (RDNA 4 cards).
 pub const KEY_FSR4_UPGRADE: &str = "heroniteGpuFsr4Upgrade";
 pub const KEY_FSR4_INDICATOR: &str = "heroniteGpuFsr4Indicator";
 pub const KEY_XESS_UPGRADE: &str = "heroniteGpuXessUpgrade";
-/// Mesa's Anti-Lag layer (`VK_AMD_anti_lag` on any Mesa driver).
 pub const KEY_ANTI_LAG: &str = "heroniteGpuAntiLag";
-/// `mesa_glthread`: OpenGL work on a second thread (Mesa drivers).
 pub const KEY_GLTHREAD: &str = "heroniteGpuGlthread";
-/// [`Vsync::id`].
 pub const KEY_VSYNC: &str = "heroniteGpuVsync";
-/// [`Vendor::id`] DirectX games are told the card is from; empty: the real one.
 pub const KEY_VENDOR: &str = "heroniteGpuVendor";
-/// Video memory DirectX games are told the card has, in MiB; `0` or empty: all of it.
 pub const KEY_VRAM: &str = "heroniteGpuVram";
-/// The keys new games inherit from the global defaults (besides Heroic's `nvidiaPrime`).
 pub const INHERITED_KEYS: [&str; 17] = [
     KEY_DEVICE,
     KEY_PREFERENCE,
@@ -63,27 +45,23 @@ pub const INHERITED_KEYS: [&str; 17] = [
     KEY_PRIME,
 ];
 
-/// Size of the bigger NVIDIA shader cache: 10 GiB (the driver's own is 1 GiB and is trimmed, so big
-/// games compile their shaders again).
+/// 10 GiB NVIDIA shader cache (driver default is 1 GiB and gets trimmed).
 pub const SHADER_CACHE_BYTES: &str = "10737418240";
-/// The video memory choices, in MiB.
+/// MiB choices for VRAM spoofing.
 pub const VRAM_CHOICES: [u32; 8] = [2048, 3072, 4096, 6144, 8192, 10240, 12288, 16384];
 
 pub const NVIDIA: u16 = 0x10de;
 pub const AMD: u16 = 0x1002;
 pub const INTEL: u16 = 0x8086;
 
-/// The DLSS model the game uses, through the driver's preset override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DlssPreset {
-    /// The game's own.
     #[default]
     Game,
-    /// The newest model of the DLSS file.
     Latest,
-    /// The transformer model (DLSS 4).
+    /// Transformer model (DLSS 4).
     K,
-    /// The last CNN model: lighter on the card.
+    /// Lighter CNN model.
     E,
 }
 
@@ -113,10 +91,8 @@ impl DlssPreset {
     }
 }
 
-/// Whether frames wait for the screen's refresh.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Vsync {
-    /// The game's own setting.
     #[default]
     Game,
     On,
@@ -139,7 +115,6 @@ impl Vsync {
     }
 }
 
-/// A card maker, as DirectX games see it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Vendor {
     Nvidia,
@@ -183,12 +158,10 @@ impl Vendor {
     }
 }
 
-/// The game's graphics card settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Gpu {
-    /// PCI address; empty: the system's choice (or [`Gpu::dedicated`]).
+    /// PCI address (`0000:01:00.0`); empty uses system default (or `dedicated`).
     pub device: String,
-    /// Heroic's `nvidiaPrime`, used when no card is picked.
     pub dedicated: bool,
     pub smooth_motion: bool,
     pub reflex: bool,
@@ -203,9 +176,8 @@ pub struct Gpu {
     pub glthread: bool,
     pub vsync: Vsync,
     pub vendor: Option<Vendor>,
-    /// MiB; `0`: all of it.
+    /// Spoofed VRAM in MiB (`0` = disabled).
     pub vram: u32,
-    /// Windows' per-program GPU preference ([`KEY_PREFERENCE`]).
     pub preference: Preference,
 }
 
@@ -259,8 +231,7 @@ const VSYNC_VARS: [(&str, &str, &str); 3] =
     [("vblank_mode", "3", "0"), ("__GL_SYNC_TO_VBLANK", "1", "0"), ("MESA_VK_WSI_PRESENT_MODE", "fifo", "immediate")];
 
 impl Gpu {
-    /// The settings that apply on a card of `vendor` (PCI id; `None`: unknown, everything applies):
-    /// the other makers' options are off, as the settings hide them.
+    /// Masks out vendor-specific options that do not apply to `vendor` (`None` keeps all).
     pub fn for_card(&self, vendor: Option<u16>) -> Gpu {
         let mut g = self.clone();
         let Some(vendor) = vendor else { return g };
@@ -278,8 +249,6 @@ impl Gpu {
     }
 }
 
-/// The maker (PCI id) of the card that draws the game: the picked one, NVIDIA for Heroic's
-/// "dedicated GPU", else the card the screens start on.
 pub fn target_vendor(g: &Gpu, probe: &dyn Probe) -> Option<u16> {
     if !g.device.is_empty() {
         if let Some(c) = detect::card_at(&g.device, probe) {
@@ -291,13 +260,10 @@ pub fn target_vendor(g: &Gpu, probe: &dyn Probe) -> Option<u16> {
     detect::primary_card(probe).map(|c| c.vendor_id)
 }
 
-/// [`Gpu::for_card`] for the card that draws the game on this computer.
 pub fn for_launch(g: &Gpu, probe: &dyn Probe) -> Gpu {
     g.for_card(target_vendor(g, probe))
 }
 
-/// The variables for any game run here, Linux or Windows: the card, the driver switches, vsync of
-/// OpenGL and Mesa's Vulkan.
 pub fn env(g: &Gpu, probe: &dyn Probe) -> Env {
     let mut env = device_env(g, probe);
     let flags = Gpu::switches(g);
@@ -319,7 +285,6 @@ pub fn env(g: &Gpu, probe: &dyn Probe) -> Env {
     env
 }
 
-/// The variables for Windows games.
 pub fn wine_env(g: &Gpu, proton: bool, user_dxvk_config: Option<&str>) -> Env {
     let mut env = Env::new();
     if proton {
@@ -421,8 +386,6 @@ fn slot_of_tag(tag: &str) -> Option<String> {
     }
 }
 
-/// Every variable of the settings for a Steam game's launch options (Steam runs Windows games
-/// through Proton).
 pub fn launch_options_vars(g: &Gpu, probe: &dyn Probe, user_dxvk_config: Option<&str>) -> Vec<(String, String)> {
     let g = &for_launch(g, probe);
     let mut env = env(g, probe);
@@ -432,8 +395,7 @@ pub fn launch_options_vars(g: &Gpu, probe: &dyn Probe, user_dxvk_config: Option<
     out
 }
 
-/// Takes the variables [`launch_options_vars`] writes out of a launch line's `env` into settings
-/// keys of `s`.
+/// Extracts recognized GPU env vars from `env` into `s`.
 pub fn read_launch_options(env: &mut Vec<(String, String)>, s: &mut Map<String, Value>) {
     let get = |env: &Vec<(String, String)>, k: &str| env.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
     let take = |env: &mut Vec<(String, String)>, k: &str| env.retain(|(key, _)| key != k);
@@ -523,8 +485,6 @@ pub fn read_launch_options(env: &mut Vec<(String, String)>, s: &mut Map<String, 
     }
 }
 
-/// The setting key a variable of [`env`] or [`wine_env`] comes from (`DXVK_CONFIG` holds vsync, the
-/// maker and the memory: [`KEY_VSYNC`]).
 pub fn var_setting(var: &str) -> Option<&'static str> {
     if let Some((key, ..)) = SWITCHES.iter().find(|(_, v, ..)| *v == var) {
         return Some(key);
@@ -540,7 +500,6 @@ pub fn var_setting(var: &str) -> Option<&'static str> {
     }
 }
 
-/// The settings of a launch line without any of these variables.
 pub fn launch_options_defaults(s: &mut Map<String, Value>) {
     read_launch_options(&mut Vec::new(), s);
 }

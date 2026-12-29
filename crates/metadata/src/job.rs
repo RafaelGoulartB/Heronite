@@ -1,6 +1,3 @@
-//! What a bulk metadata job is asked to do and what it reports: how it treats what a game has
-//! ([`UpdateMode`]).
-
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::settings::ALL_FIELDS;
 use indexmap::IndexMap;
@@ -10,21 +7,18 @@ use crate::review::ReviewReason;
 use crate::sources::extra_fields;
 use crate::types::{BulkArgs, BulkItem, BulkProgress, BulkState};
 
-/// How a job treats the fields a game already has. Each maps onto the
-/// merge's options ([`UpdateMode::merge_flags`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateMode {
     Fill,
     Refresh,
-    /// Starts over: replaces hand edits, finds again the games that were guessed by another
-    /// name, and empties what came from a source that is off or of another game. A source that
-    /// only has no value now, or did not answer, keeps what it gave.
+    /// Overwrites manual edits, re-matches guessed titles, and clears stale values
+    /// from disabled or mismatched sources.
     Replace,
 }
 
 impl UpdateMode {
-    /// The merge's `(overwrite_existing, preserve_manual)`.
+    /// Returns `(overwrite_existing, preserve_manual)`.
     pub fn merge_flags(self) -> (bool, bool) {
         match self {
             Self::Fill => (false, true),
@@ -34,8 +28,6 @@ impl UpdateMode {
     }
 }
 
-/// What asked for a job; the header pill and the results name it. Later
-/// presets ("fix matches") add theirs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JobKind {
@@ -45,54 +37,37 @@ pub enum JobKind {
     Covers(CoverFamily),
 }
 
-/// The fields a job can update besides `METADATA_FIELDS`: the extras with a bulk path.
 pub const BULK_EXTRA_FIELDS: [&str; 1] = [extra_fields::STEAM_TAGS];
 
-/// Every field a job can update: `METADATA_FIELDS`, the covers of the
-/// other families (`coverSquare`, `coverWide`), then [`BULK_EXTRA_FIELDS`].
-/// A job fills a family's covers only while the family is kept
-/// (`heronite_data::cover_family`), unless it is that family's download.
+/// All fields updatable by a bulk job (`ALL_FIELDS` + [`BULK_EXTRA_FIELDS`]).
 pub fn bulk_fields() -> Vec<String> {
     ALL_FIELDS.iter().chain(BULK_EXTRA_FIELDS.iter()).map(|f| f.to_string()).collect()
 }
 
 impl BulkArgs {
-    /// "Fill what is missing": every empty field of `games`, extras too,
-    /// from every source that is on.
     pub fn fill_missing(games: Vec<BulkItem>) -> Self {
         Self { kind: JobKind::FillMissing, ..Self::update(games, UpdateMode::Fill, None, None) }
     }
 
-    /// A job chosen field by field. `fields` (ids of [`bulk_fields`]) and
-    /// `sources` (source ids) `None`: all of them.
     pub fn update(games: Vec<BulkItem>, mode: UpdateMode, fields: Option<Vec<String>>, sources: Option<Vec<String>>) -> Self {
         Self { games, mode: Some(mode), fields: Some(fields.unwrap_or_else(bulk_fields)), sources, ..Default::default() }
     }
 
-    /// "Download the <family> covers": the covers of `family` for the games
-    /// of `games` that have no picture of it (fetched or set by hand), from
-    /// the sources that give that family only. Leaves every other field,
-    /// the tall cover and its source included, as it is.
     pub fn download_covers(games: Vec<BulkItem>, family: CoverFamily) -> Self {
         Self { kind: JobKind::Covers(family), ..Self::update(games, UpdateMode::Fill, Some(vec![family.field().to_owned()]), None) }
     }
 }
 
-/// A field a job changed and the source its new value came from (for Steam
-/// tags: `steamtags`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldChange {
-    /// A [`bulk_fields`] id.
     pub field: String,
     pub source: String,
-    /// The field had a value and is empty now ("Replace everything" took away a value of a
-    /// source that is off or of another game); `source` is then empty.
+    /// True when `UpdateMode::Replace` cleared a stale value (`source` is then empty).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub emptied: bool,
 }
 
-/// What a job did with one game. The UI words each one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind", content = "reason")]
 pub enum GameOutcome {
@@ -111,7 +86,7 @@ pub enum NoChangeReason {
     NothingMissing,
     NothingNew,
     Locked,
-    /// Nothing changed, and a source that could have had something new did not answer.
+    /// Nothing changed, and at least one eligible source did not respond.
     SourceMissed,
 }
 
@@ -127,21 +102,19 @@ pub enum SkipReason {
     NoDetails,
 }
 
-/// One game of a job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameResult {
-    /// `runner:appName`, the key of `metadata.json`.
+    /// `runner:appName`.
     pub key: String,
     pub app_name: String,
     pub runner: String,
     pub title: String,
     pub outcome: GameOutcome,
-    /// What changed, in `bulk_fields` order; empty unless `Updated`.
+    /// Non-empty only when `outcome` is [`GameOutcome::Updated`].
     pub changes: Vec<FieldChange>,
 }
 
-/// A job waiting for the running one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueuedJob {
@@ -151,7 +124,6 @@ pub struct QueuedJob {
     pub games: usize,
 }
 
-/// [`BulkProgress::results`] counted by outcome.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JobTally {
     pub updated: usize,
@@ -159,23 +131,18 @@ pub struct JobTally {
     pub not_found: usize,
     pub offline: usize,
     pub failed: usize,
-    /// Sent to the review queue.
     pub to_review: usize,
-    /// Skipped for being fetched, having no source or being "in no source",
-    /// not for a Stop.
+    /// Excludes `SkipReason::Stopped` (counted separately in `stopped`).
     pub skipped: usize,
     pub stopped: usize,
-    /// Fields changed over every game.
     pub fields: usize,
 }
 
 impl BulkProgress {
-    /// A job is running or stopping.
     pub fn is_running(&self) -> bool {
         matches!(self.state, BulkState::Running | BulkState::Cancelling)
     }
 
-    /// Games of the running job not done yet.
     pub fn left(&self) -> usize {
         if self.is_running() {
             self.total.saturating_sub(self.results.len())
@@ -203,61 +170,34 @@ impl BulkProgress {
     }
 }
 
-/// What a set of games has, read from `metadata.json` (and the Steam tags
-/// cache) without asking any source.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GameCounts {
     pub games: usize,
-    /// No record, or one without a value in any field (games marked "in no
-    /// source" left out, as in the next two).
     pub no_details: usize,
-    /// The last fetch found the game in no source (`fetchError`).
     pub failed_last_time: usize,
-    /// Waiting in the review queue.
     pub to_review: usize,
-    /// The three above, each game once.
+    /// Deduplicated union of `no_details`, `failed_last_time`, and `to_review`.
     pub without_match: usize,
-    /// Details but no description.
     pub no_description: usize,
-    /// Details but no cover.
     pub no_cover: usize,
-    /// Per cover family in use beside the tall one: the games with details
-    /// and no picture of that family, shown cropped from another one
-    /// ([`crate::service::Attention::cropped`]). Not part of
-    /// `needs_attention`.
+    /// Games missing a non-tall cover family (excluded from `needs_attention`).
     pub cropped: IndexMap<CoverFamily, usize>,
-    /// Marked "in no source" by the user.
     pub in_no_source: usize,
-    /// Games with any reason of [`crate::service::Attention`]; the others
-    /// are complete.
     pub needs_attention: usize,
-    /// Games where "Fill what is missing" has a field to look at.
     pub games_missing: usize,
-    /// The fields "Fill what is missing" would look at, over every game.
     pub fields_missing: usize,
-    /// Per [`bulk_fields`] id: the games that lack it.
     pub missing_by_field: IndexMap<String, usize>,
-    /// Per source a job may ask (`MetadataService::bulk_sources`, in that
-    /// order): the games it is for (none while it waits for its download).
     pub reach: IndexMap<String, usize>,
-    /// The sources of `reach` that cannot be asked until their database is
-    /// downloaded.
     pub needs_download: Vec<String>,
 }
 
-/// What [`MetadataService::undo_bulk_metadata`](crate::MetadataService::undo_bulk_metadata) did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UndoReport {
     pub job: u64,
-    /// Records put back as they were (or removed, when the job created them).
     pub games: usize,
-    /// Parts of records left as they are because they changed after the job.
+    /// Fields left untouched because they changed after the job finished.
     pub kept: usize,
-    /// Pictures the job had copied that nothing uses any more.
     pub files_removed: usize,
-    /// Pictures the job had replaced, put back.
     pub files_restored: usize,
-    /// Entries of the review queue put back as they were (the job's added
-    /// ones removed).
     pub reviews: usize,
 }

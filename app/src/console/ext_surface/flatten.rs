@@ -57,7 +57,6 @@ pub(super) enum RowBinding {
         on_pick: String,
     },
     Link(String),
-    /// A `Tabs` node: the id of each of its tabs.
     Tab {
         node: String,
         ids: Vec<String>,
@@ -78,7 +77,6 @@ pub(super) struct Flat {
     pub primary: Option<(String, Json)>,
     pub secondary: Option<(String, Json)>,
     pub wizard: Option<usize>,
-    /// The ids of the `Tabs` rows, in order.
     pub tab_rows: Vec<String>,
     /// What its text fields hold (by name), sent with a click like the desktop does.
     pub values: serde_json::Map<String, Json>,
@@ -86,7 +84,6 @@ pub(super) struct Flat {
 
 pub(super) struct Ctx<'a> {
     pub ext_id: &'a str,
-    /// The tab each `Tabs` node shows (by node id).
     pub tabs: &'a HashMap<String, usize>,
     /// For the addresses of pictures (`None`: nothing is resolved).
     pub app: Option<&'a gpui_kit::App>,

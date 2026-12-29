@@ -72,12 +72,10 @@ impl CollectionView {
         self.view_look.list_height_drag.unwrap_or_else(|| theme::appearance().list_row_height())
     }
 
-    /// A slider that changes how the background is drawn is being dragged.
     pub(in crate::collection) fn stage_look_in_hand(&self) -> bool {
         matches!(self.view_look.held, Some(Held::Slider(f)) if f.redraws_stage())
     }
 
-    /// A slider between its name and its value.
     pub(super) fn slider_row(&mut self, field: LookField, label: &'static str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.look_slider(field, window, cx);
         let shown = match state.read(cx).value() {
@@ -101,7 +99,6 @@ impl CollectionView {
         self.look_row(format!("look-{field:?}"), Some(Held::Slider(field)), row)
     }
 
-    /// The value `field` has in use now.
     fn look_value(&self, field: LookField) -> f32 {
         let a = theme::appearance();
         match field {

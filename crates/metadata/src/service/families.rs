@@ -107,7 +107,6 @@ impl MetadataService {
     }
 }
 
-/// What [`MetadataService::family_lack`] found.
 #[derive(Debug, Clone, Default)]
 pub struct FamilyLack {
     /// The games lacking a picture of the family, in the order given.

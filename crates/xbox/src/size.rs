@@ -65,9 +65,7 @@ pub fn measure(paths: &DataPaths, games: &[XboxGame], format: &dyn Fn(u64) -> St
         let wrote = json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
             let Some(entry) = entry_mut(doc, &app) else { return Ok(false) };
             let install = entry.entry("install").or_insert_with(|| json!({}));
-            if !install.is_object() {
-                *install = json!({});
-            }
+            json_store::object_mut(install);
             install["install_size"] = json!(size);
             entry.insert(PACKAGE_KEY.into(), json!(game.package));
             Ok(true)

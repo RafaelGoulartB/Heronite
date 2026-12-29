@@ -1,5 +1,3 @@
-//! Resolving a game to its emulator engine and listing its states.
-
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 

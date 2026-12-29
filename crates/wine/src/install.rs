@@ -126,7 +126,6 @@ pub fn install_into(
     let _ = fs::remove_file(&tar_file);
     let _ = fs::remove_file(&part_file);
 
-    // Download (+ the checksum's hash while streaming).
     let algorithm = source_checksum.as_deref().map(HashKind::of_checksum).unwrap_or(HashKind::Sha512);
     let digest = match download_file(download, &part_file, info.downsize.unwrap_or(0), algorithm, cancel, on_progress) {
         Ok(d) => d,

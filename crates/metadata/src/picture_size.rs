@@ -10,14 +10,12 @@ use heronite_data::cover_family::CoverFamily;
 
 use crate::http::{Http, APP_UA};
 
-/// The most of a picture read to learn its size.
 pub const HEAD_MAX: usize = 512 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 
 const SQUARE_FROM: f32 = 0.85;
 const WIDE_FROM: f32 = 1.33;
 
-/// The cover family a picture of `width` x `height` belongs to.
 pub fn family_of(width: u32, height: u32) -> CoverFamily {
     let ratio = width as f32 / height.max(1) as f32;
     if ratio < SQUARE_FROM {
@@ -46,7 +44,6 @@ pub enum Head {
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
-/// The size of the picture at `url`.
 pub fn fetch_size(http: &Http, url: &str) -> Result<Option<(u32, u32)>> {
     let r = http.get(url).header("User-Agent", APP_UA).timeout(HEAD_TIMEOUT).send_head(HEAD_MAX, |head| read_head(head) != Head::More)?;
     match r.status {
@@ -85,7 +82,6 @@ pub fn read_head(head: &[u8]) -> Head {
     }
 }
 
-/// [`read_head`]'s size, when it has one.
 pub fn picture_size(head: &[u8]) -> Option<(u32, u32)> {
     match read_head(head) {
         Head::Size(w, h) => Some((w, h)),

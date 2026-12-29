@@ -80,7 +80,6 @@ pub struct Sink {
 }
 
 struct Shared {
-    /// Set: cut the sound and end now.
     cancel: Owned,
     /// Set: the writer has exited. What it wrote plays; if it never opened
     /// the pipe, nothing will come.
@@ -111,7 +110,6 @@ impl Sink {
         Ok(Sink { path, shared, finished: false })
     }
 
-    /// The pipe's path (`\\.\pipe\...`), for the writer to open.
     pub fn path(&self) -> &str {
         &self.path
     }
@@ -184,7 +182,6 @@ fn serve(mut pipe: Pipe, shared: &Shared) {
                 let volume = f32::from_bits(shared.volume.load(Ordering::Relaxed));
                 match out.play(&mut queued, volume, &shared.cancel) {
                     Ok(Played::All) => {}
-                    // Dropping the output stops it.
                     Ok(Played::Cancelled) => return,
                     // Not opened again: the same output would take a little
                     // sound and hold the reading, and the picture, once more.
@@ -217,7 +214,6 @@ fn serve(mut pipe: Pipe, shared: &Shared) {
     }
 }
 
-/// A handle closed when dropped: the pipe or an event.
 struct Owned(HANDLE);
 
 // SAFETY: kernel handles are not tied to a thread: a pipe and an event may be
@@ -373,7 +369,6 @@ impl Drop for Pipe {
 
 enum Read {
     Data(usize),
-    /// The writer closed the pipe.
     End,
     Cancelled,
     Failed(Error),
@@ -389,10 +384,8 @@ impl Read {
     }
 }
 
-/// How [`Output::play`] ended.
 enum Played {
     All,
-    /// `cancel` was set meanwhile.
     Cancelled,
     /// The output took nothing for [`STALL`].
     Stalled,
@@ -403,7 +396,6 @@ enum Played {
 struct Output {
     client: IAudioClient,
     render: IAudioRenderClient,
-    /// Frames the buffer holds.
     size: u32,
     started: bool,
     /// Frames written while not started yet.
@@ -448,7 +440,6 @@ impl Output {
             let room = self.size.saturating_sub(padding);
             if room == 0 {
                 if !self.started {
-                    // A buffer smaller than the head.
                     self.start()?;
                     continue;
                 }

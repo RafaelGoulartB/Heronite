@@ -62,7 +62,6 @@ fn level_percent(level: &str) -> Option<u8> {
     })
 }
 
-/// Disconnects a Bluetooth controller (`bluetoothctl disconnect <addr>`).
 #[cfg(not(windows))]
 pub fn disconnect(address: &str) -> Result<(), String> {
     let mut cmd = Command::new("bluetoothctl");

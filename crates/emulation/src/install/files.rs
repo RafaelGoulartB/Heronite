@@ -1,6 +1,4 @@
-//! The files of a downloaded build in its folder. Portable emulators keep saves, memory cards and
-//! settings beside the program, so only the files the [`Record`] lists are ever replaced or
-//! deleted, and of those only the ones still as they came: everything else is the user's.
+//! Managed build file tracking, atomic swaps, and removal while preserving user data.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -11,7 +9,6 @@ use heronite_platform::fs::rename_replacing;
 
 use super::download::{is_leftover, read_record, sha256_of, write_record, Record, APP_DIR, APP_NEW, APP_OLD, RECORD};
 
-/// The files in `root`, links included: relative to it, with `/` between folders.
 pub(super) fn list(root: &Path) -> io::Result<Vec<String>> {
     let mut out = Vec::new();
     let mut folders = vec![(root.to_path_buf(), String::new())];
@@ -30,7 +27,6 @@ pub(super) fn list(root: &Path) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
-/// The bytes of everything in `root`, each file and folder counted as a disk block at least.
 pub(super) fn weight(root: &Path) -> u64 {
     let entries = fs::read_dir(root).into_iter().flatten().flatten();
     entries
@@ -62,7 +58,6 @@ pub(super) fn combine(from: &Path, to: &Path) -> io::Result<()> {
     fs::remove_dir(from)
 }
 
-/// What tells a file as it came from one changed since: its SHA-256, or where a link points.
 fn print_of(path: &Path) -> io::Result<String> {
     let kind = fs::symlink_metadata(path)?.file_type();
     if kind.is_symlink() {
@@ -74,7 +69,6 @@ fn print_of(path: &Path) -> io::Result<String> {
     sha256_of(path)
 }
 
-/// The folder in `fresh` that holds everything unpacked, else `fresh` itself.
 pub(super) fn unwrapped(fresh: &Path) -> PathBuf {
     let mut entries = fs::read_dir(fresh).into_iter().flatten().flatten();
     match (entries.next(), entries.next()) {
@@ -83,8 +77,7 @@ pub(super) fn unwrapped(fresh: &Path) -> PathBuf {
     }
 }
 
-/// The [`Record::sums`] of `files`, which another launcher put in `dir` at `at` (seconds since
-/// 1970). Of one written later it is not known how it came: its sum is none that a file has.
+// Files modified after `at` get an empty sum so they are treated as user-modified.
 pub(super) fn sums_since(dir: &Path, files: &[String], at: i64) -> BTreeMap<String, String> {
     let written = |path: &Path| {
         let time = fs::symlink_metadata(path).and_then(|m| m.modified()).ok()?;
@@ -97,8 +90,6 @@ pub(super) fn sums_since(dir: &Path, files: &[String], at: i64) -> BTreeMap<Stri
     files.iter().map(|f| (f.clone(), sum(f))).collect()
 }
 
-/// The files unpacked in `fresh` as the [`Record`] of the folder `dir` names them once they are in
-/// `root`, with their [`Record::sums`].
 pub(super) fn shipped(fresh: &Path, dir: &Path, root: &Path) -> io::Result<(Vec<String>, BTreeMap<String, String>)> {
     let (mut files, mut sums) = (Vec::new(), BTreeMap::new());
     for file in list(fresh)? {
@@ -112,24 +103,17 @@ pub(super) fn shipped(fresh: &Path, dir: &Path, root: &Path) -> io::Result<(Vec<
     Ok((files, sums))
 }
 
-/// `name`, of a [`Record`], reaches nothing outside the build's folder: the record is a file anyone
-/// may edit.
+// Rejects traversal components since `install.json` is user-editable on disk.
 pub(super) fn is_inside(name: &str) -> bool {
     !name.is_empty() && Path::new(name).components().all(|c| matches!(c, Component::Normal(_)))
 }
 
-/// `path` as a [`Record`] names it: relative to the build's folder, with `/` between folders.
-/// `None` for one that is not in it.
 pub(super) fn recorded_name(dir: &Path, path: &Path) -> Option<String> {
     let parts: Vec<_> = path.strip_prefix(dir).ok()?.components().map(|c| c.as_os_str().to_string_lossy()).collect();
     Some(parts.join("/")).filter(|name| is_inside(name))
 }
 
-/// The files in the folder `dir` that Heronite put there and are still there, relative to it: the
-/// ones as they came, then the ones changed since. A build without a list of them only has its
-/// `program` known: the rest may be the user's. The program itself always counts as it came: some
-/// update themselves. What is behind a folder the user made a link of never does: it may be
-/// another program's too.
+// Partitions tracked files into `(unmodified_or_program, user_modified)`, skipping anything behind user symlinks.
 fn own_files(dir: &Path, record: Option<&Record>, program: Option<&str>) -> (Vec<String>, Vec<String>) {
     let mut files: Vec<String> = match record.and_then(|r| r.files.as_ref()) {
         Some(files) => files.clone(),
@@ -147,13 +131,11 @@ fn own_files(dir: &Path, record: Option<&Record>, program: Option<&str>) -> (Vec
     here.partition(|f| !behind_link(dir, f) && (programs.contains(&Some(f)) || as_it_came(f)))
 }
 
-/// One of the folders `file` is in, below `dir`, is a link.
 fn behind_link(dir: &Path, file: &str) -> bool {
     let folders = Path::new(file).ancestors().skip(1).filter(|f| !f.as_os_str().is_empty());
     folders.map(|f| dir.join(f)).any(|f| fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_symlink()))
 }
 
-/// Something is at `path`, a broken link included.
 fn is_there(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
@@ -167,7 +149,6 @@ fn same_contents(a: &Path, b: &Path) -> bool {
     size(a).is_some() && size(a) == size(b) && matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// Removes `folder` and those above it, below `top`, while they are empty.
 fn remove_empty_up_to(top: &Path, folder: &Path) {
     for f in folder.ancestors().take_while(|f| *f != top && f.starts_with(top)) {
         if fs::remove_dir(f).is_err() {
@@ -176,7 +157,6 @@ fn remove_empty_up_to(top: &Path, folder: &Path) {
     }
 }
 
-/// Removes the empty folders in `folder`, and itself when nothing is left. A link is left alone.
 fn remove_empty(folder: &Path) {
     if !is_real_dir(folder) {
         return;
@@ -189,9 +169,7 @@ fn remove_empty(folder: &Path) {
 
 #[derive(Default)]
 struct Moves {
-    /// The renames done so far, so a failed update can be undone.
     done: Vec<(PathBuf, PathBuf)>,
-    /// The files of the build before that were changed since, with their [`Record::sums`].
     changed: HashMap<PathBuf, String>,
 }
 
@@ -214,8 +192,6 @@ impl Moves {
         }
     }
 
-    /// Renames what is at `path`, a file of the user's where the build has its own, to a free
-    /// `<name>.old`.
     fn set_aside(&mut self, path: &Path) -> io::Result<()> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let free = (1..).map(|n| if n == 1 { format!("{name}.old") } else { format!("{name}.old{n}") });
@@ -223,7 +199,6 @@ impl Moves {
         self.rename(path, &to)
     }
 
-    /// Moves `from` to `to`, into the folders already there.
     fn merge(&mut self, from: &Path, to: &Path) -> io::Result<()> {
         if is_real_dir(from) && to.is_dir() {
             for entry in fs::read_dir(from)?.collect::<io::Result<Vec<_>>>()? {
@@ -242,8 +217,6 @@ impl Moves {
         self.rename(from, to)
     }
 
-    /// Moves what is in the folder `from` into `to`, except what `to` has too and Heronite's own
-    /// files beside a build.
     fn carry(&mut self, from: &Path, to: &Path) -> io::Result<()> {
         for entry in fs::read_dir(from)?.collect::<io::Result<Vec<_>>>()? {
             let (old, new) = (entry.path(), to.join(entry.file_name()));
@@ -257,10 +230,6 @@ impl Moves {
     }
 }
 
-/// Puts the unpacked `fresh` in as `<dir>/app` ([`Record::root`]) in place of the build before it, whose program was
-/// `old_program`; `program` is the new one (both as a [`Record`] names them). The user's files
-/// stay, next to the new program when a versioned folder of the archive has another name now.
-/// When it fails the previous build is put back.
 pub(super) fn swap_in(dir: &Path, fresh: &Path, old_program: Option<&str>, program: &str) -> io::Result<()> {
     let backup = dir.join(APP_OLD);
     let _ = fs::remove_dir_all(&backup);
@@ -312,7 +281,6 @@ fn replace(moves: &mut Moves, dir: &Path, fresh: &Path, old_program: Option<&str
     moves.merge(fresh, &app)
 }
 
-/// Puts the downloaded `part` in as the program `target`, a file of its own in the folder `dir`.
 pub(super) fn put_program(dir: &Path, part: &Path, target: &Path) -> io::Result<()> {
     // Known not to be Heronite's: the user put a program of the same name there.
     let theirs = read_record(dir).and_then(|r| r.files).is_some_and(|files| !files.iter().any(|f| dir.join(f) == target));
@@ -327,10 +295,7 @@ pub(super) fn put_program(dir: &Path, part: &Path, target: &Path) -> io::Result<
     put
 }
 
-/// Deletes the build in `dir` that runs `program`: only what Heronite put there (the files its
-/// record lists and are as they came, what an interrupted download left). The folder goes too
-/// unless something of the user's is in it; then it keeps its record, and can be downloaded into
-/// again.
+// Deletes unmodified build files; keeps `install.json` with empty `files` if user files remain.
 pub(crate) fn remove_build(dir: &Path, program: &Path) -> io::Result<()> {
     let gone = |res: io::Result<()>| match res {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),

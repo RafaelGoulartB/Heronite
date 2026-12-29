@@ -17,7 +17,6 @@ use crate::ui::icon;
 
 const BAR_W: f32 = 420.;
 
-/// The download's state for `id` as the hub has it.
 fn ui_of(id: &str, cx: &App) -> SourceDownloadUi {
     if cx.has_global::<HubGlobal>() {
         hub(cx).read(cx).source_download(id)
@@ -49,7 +48,6 @@ fn when(at: SystemTime) -> String {
     }
 }
 
-/// The line under the bar.
 fn progress_text(p: &ProgressSnapshot) -> String {
     match p.phase {
         Phase::Starting => tr!("Starting the download\u{2026}").into(),

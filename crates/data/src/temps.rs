@@ -53,7 +53,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<
     result
 }
 
-/// The pid in a temp name of our shape, if `name` has it.
 pub fn tmp_owner_pid(name: &str) -> Option<i32> {
     let rest = name.strip_prefix('.')?.strip_suffix(".tmp")?;
     let at = rest.rfind(MARK)?;

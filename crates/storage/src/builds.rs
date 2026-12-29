@@ -11,7 +11,6 @@ use serde_json::Value;
 
 use crate::{Ctx, Group, Item, Kind, State};
 
-/// A build the Wine Manager installed, and what runs on it.
 #[derive(Clone, Debug)]
 pub struct Build {
     pub release: WineVersionInfo,

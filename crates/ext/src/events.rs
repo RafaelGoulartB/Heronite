@@ -1,7 +1,3 @@
-//! Extension event bus (with coalescing and echo-loop suppression) and
-//! background scheduler (15-minute floor, paused while playing unless opted
-//! in; and the runs while a game runs, `playing`).
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -16,12 +12,9 @@ use crate::manifest::{
     ActivationEvent, BackgroundPermission, LibraryReadScope, Manifest, MAX_BACKGROUND_PLAYING, MIN_BACKGROUND_EVERY, MIN_BACKGROUND_PLAYING,
 };
 
-/// What an extension is told in place of the route of a page another
-/// extension adds (it does not learn which extensions the user has).
+/// Redacted route name used when reporting another extension's page so extensions cannot enumerate peers.
 pub const OTHER_EXTENSION_ROUTE: &str = "extension";
 
-/// `route` as extension `ext_id` may be told it: `ext:<id>/<page>` only for
-/// its own pages, [`OTHER_EXTENSION_ROUTE`] for another extension's.
 pub fn route_seen_by(route: &str, ext_id: &str) -> String {
     match route.strip_prefix("ext:") {
         Some(rest) if rest.split_once('/').is_some_and(|(id, _)| id == ext_id) => route.to_owned(),
@@ -30,7 +23,7 @@ pub fn route_seen_by(route: &str, ext_id: &str) -> String {
     }
 }
 
-/// Who caused a library mutation (used to suppress extension echo loops).
+/// Mutation origin used to suppress extension echo loops.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EventCause {
@@ -62,7 +55,6 @@ impl EventCause {
     }
 }
 
-/// Host events delivered to subscribed extensions.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExtEvent {
     Startup,
@@ -100,8 +92,7 @@ pub enum ExtEvent {
         key: String,
         achievement_id: String,
         name: String,
-        /// The extension that unlocked it (`games.updateAchievements`), which
-        /// is not told; `None` for Heronite's own sources.
+        /// Unlocking extension id (excluded from receiving its own unlock event), or `None` for native sources.
         by: Option<String>,
     },
     SelectionChanged {
@@ -116,19 +107,14 @@ pub enum ExtEvent {
         path: String,
         query: BTreeMap<String, String>,
     },
-    /// The user entered or left console mode.
     ModeChanged {
         mode: AppMode,
     },
-    /// Another page is on screen on the desktop (its route name, see [`Self::seen_by`]).
     PageChanged {
         route: String,
     },
-    /// View controls only, never the user's search text or game list.
+    /// View controls only; never includes search text or the game list.
     ViewChanged(crate::desktop::DesktopView),
-    /// The download queue's state, queue or running download changed, or the
-    /// running one moved on (`[permissions.downloads] observe`; each
-    /// extension is told what it may see of it, see [`DownloadsChange::seen_by`]).
     DownloadsChanged(DownloadsChange),
 }
 
@@ -168,7 +154,6 @@ events! {
 }
 
 impl ExtEvent {
-    /// Serializes the event payload delivered to guest JS listeners.
     pub fn payload(&self) -> Value {
         match self {
             Self::Startup | Self::Shutdown | Self::LibraryLoaded => json!({}),
@@ -201,8 +186,6 @@ impl ExtEvent {
         }
     }
 
-    /// Whether the event is about games of the library (so an extension needs
-    /// `library.read.games` to hear it).
     pub fn carries_games(&self) -> bool {
         !matches!(
             self,
@@ -217,8 +200,6 @@ impl ExtEvent {
         )
     }
 
-    /// The event as extension `ext_id` hears it: the route of a page another
-    /// extension adds is [`OTHER_EXTENSION_ROUTE`] ([`route_seen_by`]).
     pub fn seen_by(&self, ext_id: &str) -> ExtEvent {
         match self {
             Self::PageChanged { route } => Self::PageChanged { route: route_seen_by(route, ext_id) },
@@ -226,7 +207,6 @@ impl ExtEvent {
         }
     }
 
-    /// The game keys the event names (none for the ones that carry no game).
     pub fn game_keys(&self) -> Vec<&str> {
         match self {
             Self::GamesChanged { keys, .. } | Self::SelectionChanged { keys } => keys.iter().map(String::as_str).collect(),
@@ -241,7 +221,6 @@ impl ExtEvent {
         }
     }
 
-    /// The event as an extension that may not see some games should hear it.
     pub fn visible_to(&self, visible: &dyn Fn(&str) -> bool) -> Option<ExtEvent> {
         match self {
             Self::GamesChanged { keys, changed, cause } => {
@@ -251,8 +230,6 @@ impl ExtEvent {
                 let keys: Vec<String> = keys.iter().filter(|k| visible(k)).cloned().collect();
                 (!keys.is_empty()).then(|| Self::GamesChanged { keys, changed: changed.clone(), cause: cause.clone() })
             }
-            // A selection with some games hidden is a shorter selection; an
-            // empty one is not worth a delivery.
             Self::SelectionChanged { keys } => {
                 let keys: Vec<String> = keys.iter().filter(|k| visible(k)).cloned().collect();
                 (!keys.is_empty() || self.game_keys().is_empty()).then_some(Self::SelectionChanged { keys })
@@ -261,8 +238,6 @@ impl ExtEvent {
         }
     }
 
-    /// Whether `manifest` is eligible to receive `self` (activation, permissions,
-    /// targeting, and echo-loop suppression).
     pub fn should_deliver_to(&self, manifest: &Manifest) -> bool {
         // Targeted events only go to their owning extension.
         match self {
@@ -290,7 +265,6 @@ impl ExtEvent {
             return false;
         }
 
-        // Launch observation permission gate.
         if matches!(self, Self::GameStarted { .. } | Self::GameStopped { .. } | Self::SessionRecorded { .. })
             && !manifest.permissions.launch.observe
         {
@@ -311,7 +285,6 @@ impl ExtEvent {
     }
 }
 
-/// Coalescing queue of pending [`ExtEvent`]s.
 #[derive(Debug, Default)]
 pub struct EventBus {
     queue: Mutex<VecDeque<ExtEvent>>,
@@ -322,7 +295,6 @@ impl EventBus {
         Self::default()
     }
 
-    /// Enqueues `event`, coalescing consecutive bursts where safe.
     pub fn push(&self, event: ExtEvent) {
         let mut q = self.queue.lock();
         match event {
@@ -379,7 +351,6 @@ impl EventBus {
         }
     }
 
-    /// Drains all currently queued (coalesced) events in FIFO order.
     pub fn drain(&self) -> Vec<ExtEvent> {
         self.queue.lock().drain(..).collect()
     }
@@ -395,26 +366,16 @@ impl EventBus {
 
 #[derive(Debug, Clone)]
 struct ScheduleEntry {
-    /// The scheduled run (`every`) and when it is due next.
     every: Option<(Duration, Instant)>,
     while_playing: bool,
-    /// The run while a game runs (`playing`): its interval, and when it is
-    /// due next (`None` while no game runs).
     playing: Option<(Duration, Option<Instant>)>,
-    /// A run while a game runs was started and has not ended yet.
     playing_busy: bool,
 }
 
-/// Periodic background task scheduler for extensions declaring `[permissions.background]`.
 pub struct Scheduler {
     entries: Mutex<BTreeMap<String, ScheduleEntry>>,
-    /// The games running now, as `launch.running` reads them: started and
-    /// not stopped yet (a game told twice that it started is one game).
     running: Mutex<BTreeSet<String>>,
     games_running: AtomicUsize,
-    /// Called when runs while a game runs become due where none were: the
-    /// first game started while an extension has `playing`, or such an
-    /// extension came while a game runs ([`Self::playing_wanted`]).
     wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
@@ -434,9 +395,7 @@ impl Scheduler {
         }
     }
 
-    /// `wake` is called each time runs while a game runs may become due (see
-    /// [`Self::playing_wanted`]), so whoever asks [`Self::due_playing_at`]
-    /// need not ask while none can be.
+    /// Invoked whenever [`Self::playing_wanted`] transitions to `true`.
     pub fn set_playing_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
         *self.wake.lock() = Some(Box::new(wake));
     }
@@ -447,13 +406,10 @@ impl Scheduler {
         }
     }
 
-    /// Registers an extension's background schedule (enforcing the 15-minute
-    /// floor of `every`, and the bounds of `playing`).
     pub fn register(&self, ext_id: &str, bg: BackgroundPermission, now: Instant) {
         let every = bg.every.map(|every| every.max(MIN_BACKGROUND_EVERY)).map(|every| (every, now + every));
         let playing = bg.playing.map(|p| p.clamp(MIN_BACKGROUND_PLAYING, MAX_BACKGROUND_PLAYING));
         let started = self.is_game_running();
-        // While a game runs, its first run is one interval after it came.
         let playing = playing.map(|p| (p, started.then(|| now + p)));
         let wanted = started && playing.is_some();
         let busy = self.entries.lock().get(ext_id).is_some_and(|e| e.playing_busy);
@@ -469,8 +425,6 @@ impl Scheduler {
         self.entries.lock().remove(ext_id);
     }
 
-    /// Game `key` started at `now`: with the first game, the runs while a
-    /// game runs are due one interval later.
     pub fn game_started(&self, key: &str, now: Instant) {
         let first = {
             let mut running = self.running.lock();
@@ -496,8 +450,6 @@ impl Scheduler {
         }
     }
 
-    /// Game `key` stopped (one it was not told started changes nothing):
-    /// with the last one, no run while a game runs is due any more.
     pub fn game_stopped(&self, key: &str) {
         let mut running = self.running.lock();
         if !running.remove(key) {
@@ -513,7 +465,6 @@ impl Scheduler {
         }
     }
 
-    /// Games running now.
     pub fn games_running(&self) -> usize {
         self.games_running.load(Ordering::SeqCst)
     }
@@ -522,20 +473,14 @@ impl Scheduler {
         self.games_running() > 0
     }
 
-    /// The keys of the games running now, in key order.
     pub fn running_keys(&self) -> Vec<String> {
         self.running.lock().iter().cloned().collect()
     }
 
-    /// Whether a run while a game runs may be due: a game runs and an
-    /// extension has `playing`. While it is not, [`Self::due_playing_at`]
-    /// gives nothing, and the wake comes when it may.
     pub fn playing_wanted(&self) -> bool {
         self.is_game_running() && self.entries.lock().values().any(|e| e.playing.is_some())
     }
 
-    /// Returns extension IDs whose periodic background run is due at `now`,
-    /// advancing their `next_run` timestamps.
     pub fn due_at(&self, now: Instant) -> Vec<String> {
         let playing = self.is_game_running();
         let mut map = self.entries.lock();
@@ -553,9 +498,7 @@ impl Scheduler {
         due
     }
 
-    /// The extensions whose run while a game runs is due at `now`, each then
-    /// marked as running until [`Self::playing_done`]; the next one is one
-    /// interval later. One whose last run has not ended skips this one.
+    /// Returns due while-playing extension IDs and marks them busy until [`Self::playing_done`].
     pub fn due_playing_at(&self, now: Instant) -> Vec<String> {
         if !self.is_game_running() {
             return Vec::new();
@@ -575,7 +518,6 @@ impl Scheduler {
         due
     }
 
-    /// The run while a game runs of `ext_id` ended (or was not started).
     pub fn playing_done(&self, ext_id: &str) {
         if let Some(entry) = self.entries.lock().get_mut(ext_id) {
             entry.playing_busy = false;

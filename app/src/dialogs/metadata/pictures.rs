@@ -333,7 +333,6 @@ impl MetadataDialog {
             .child(div().flex().flex_none().child(self.clear_button(field, cx)).child(self.lock_button(field, cx)))
     }
 
-    /// The fields drawn as pictures, in the order shown.
     pub(super) fn picture_fields(fields: &[&'static str]) -> Vec<&'static str> {
         fields.iter().copied().filter(|f| is_picture(f)).collect()
     }

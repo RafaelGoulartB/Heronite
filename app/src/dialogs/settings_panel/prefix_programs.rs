@@ -8,7 +8,6 @@
 //! The list is read off the UI thread when the button is first drawn (and
 //! again after a run or "Clear the list"), not on the click: the picker must
 //! open from the click itself, or the desktop may keep it behind the window.
-
 use std::path::Path;
 
 use gpui_kit::prelude::*;
@@ -31,13 +30,10 @@ use crate::ui::icon;
 
 const MENU_W: f32 = 340.;
 
-/// Whether the global setting keeps the programs run in a prefix (on when missing).
 fn remembers(paths: &DataPaths, home: &str) -> bool {
     heronite_data::game_config::load_global(paths, home).get(prefix_programs::KEY).and_then(Value::as_bool).unwrap_or(true)
 }
 
-/// The programs to offer for `prefix`: none when the setting is off, and only
-/// those still there.
 fn offered(paths: &DataPaths, home: &str, prefix: &str) -> Vec<String> {
     if !remembers(paths, home) {
         return Vec::new();
@@ -45,7 +41,6 @@ fn offered(paths: &DataPaths, home: &str, prefix: &str) -> Vec<String> {
     prefix_programs::recent(paths, prefix).into_iter().filter(|p| Path::new(p).is_file()).collect()
 }
 
-/// Keeps `exe` in `prefix`'s list when the setting is on. Called off the UI thread.
 fn remember(paths: &DataPaths, home: &str, prefix: &str, exe: &str) {
     if remembers(paths, home) {
         if let Err(e) = prefix_programs::record(paths, prefix, exe) {
@@ -54,7 +49,6 @@ fn remember(paths: &DataPaths, home: &str, prefix: &str, exe: &str) {
     }
 }
 
-/// The folder of `path`, shown under its name.
 fn folder_of(path: &str) -> String {
     Path::new(path).parent().map(|d| d.display().to_string()).unwrap_or_default()
 }
@@ -78,8 +72,6 @@ impl SettingsPanel {
         choose_path(window, cx, false, tr!("Choose the .exe to run"), |this: &mut Self, path, _, cx| this.run_exe(path, cx));
     }
 
-    /// Reads the programs offered for the prefix off the UI thread, unless
-    /// they are already read (or being read) for that prefix.
     fn load_recent_exes(&mut self, cx: &mut Context<Self>) {
         let prefix = self.run_exe_prefix();
         if self.recent_exes_prefix == prefix {
@@ -104,7 +96,6 @@ impl SettingsPanel {
         .detach();
     }
 
-    /// Keeps `exe`, run in `prefix`, off the UI thread, then reads the list again.
     pub(super) fn remember_exe(&mut self, prefix: String, exe: String, cx: &mut Context<Self>) {
         let (paths, home) = (self.paths.clone(), self.home.clone());
         cx.spawn(async move |this, cx| {
@@ -130,7 +121,6 @@ impl SettingsPanel {
         .detach();
     }
 
-    /// The "Run .exe in prefix" button (`id`) and, while open, its menu below it.
     pub(super) fn run_exe_button(&mut self, id: &'static str, label: &str, enabled: bool, cx: &mut Context<Self>) -> Div {
         self.load_recent_exes(cx);
         let open = enabled && self.open_select == Some(id) && !self.recent_exes.is_empty();
@@ -204,8 +194,6 @@ impl SettingsPanel {
             })))
     }
 
-    /// Console mode's "Run a program in the prefix…": the programs run before
-    /// in a sheet, or the file browser when there are none.
     pub(super) fn console_run_exe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Console mode's file browser is drawn in the window, so the list can be read on the press.
         let Some(prefix) = self.run_exe_prefix() else { return self.console_choose_exe(window, cx) };
@@ -217,7 +205,6 @@ impl SettingsPanel {
         .detach();
     }
 
-    /// The programs run before in a sheet, or the file browser when there are none.
     fn console_run_exe_sheet(&mut self, list: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         if list.is_empty() {
             return self.console_choose_exe(window, cx);

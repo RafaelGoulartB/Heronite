@@ -61,7 +61,6 @@ pub struct State {
     preview_light: bool,
     opts: Opts,
     aspect_open: bool,
-    /// The menu of how "DLC" shows is open.
     dlc_open: bool,
     notice_watch: Option<Subscription>,
     label_open: bool,
@@ -361,12 +360,10 @@ fn save_background(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     d.saved(res, cx);
 }
 
-/// A slider row: label (with the live value) on the left, the slider on the right.
 fn slider_row(label: String, state: &Entity<SliderState>) -> AnyElement {
     slider_row_with(label, None, state)
 }
 
-/// A [`slider_row`] with a description under the label.
 fn slider_row_with(label: String, note: Option<&str>, state: &Entity<SliderState>) -> AnyElement {
     let slider = Slider::new(state).bg(theme::accent()).text_color(theme::accent());
     row(label, note, div().w(px(260.)).child(slider)).into_any_element()
@@ -378,6 +375,24 @@ fn set_sliders(a: &State, values: &[(Field, f32)], window: &mut Window, cx: &mut
             state.update(cx, |s, cx| s.set_value(*v, window, cx));
         }
     }
+}
+
+fn default_background(a: &mut State, window: &mut Window, cx: &mut Context<SettingsPage>) {
+    let defaults = heronite_data::models::BackgroundSettings::default();
+    a.enabled = defaults.enabled;
+    a.blur = defaults.blur.get() as f32;
+    a.dimming = defaults.dimming.get() as f32;
+    a.saturation = defaults.saturation.get() as f32;
+    a.scrim = defaults.scrim.get() as f32;
+    a.ui.collection_opacity = Appearance::default().collection_opacity;
+    let values = [
+        (Field::CollectionOpacity, a.ui.collection_opacity),
+        (Field::Blur, a.blur),
+        (Field::Dimming, a.dimming),
+        (Field::Saturation, a.saturation),
+        (Field::Scrim, a.scrim),
+    ];
+    set_sliders(a, &values, window, cx);
 }
 
 fn slider_of(a: &State, field: Field) -> &Entity<SliderState> {
@@ -590,26 +605,7 @@ fn background_view(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div 
     let background = card(rows);
 
     let reset = button("bg-reset", ButtonKind::Glass, tr!("Reset background")).on_click(cx.listener(|d, _, window, cx| {
-        let defaults = heronite_data::models::BackgroundSettings::default();
-        let a = &mut d.appearance;
-        a.enabled = defaults.enabled;
-        a.blur = defaults.blur.get() as f32;
-        a.dimming = defaults.dimming.get() as f32;
-        a.saturation = defaults.saturation.get() as f32;
-        a.scrim = defaults.scrim.get() as f32;
-        a.ui.collection_opacity = Appearance::default().collection_opacity;
-        set_sliders(
-            a,
-            &[
-                (Field::CollectionOpacity, a.ui.collection_opacity),
-                (Field::Blur, a.blur),
-                (Field::Dimming, a.dimming),
-                (Field::Saturation, a.saturation),
-                (Field::Scrim, a.scrim),
-            ],
-            window,
-            cx,
-        );
+        default_background(&mut d.appearance, window, cx);
         schedule_preview(d, cx);
         apply_interface(d, true, cx);
         save_background(d, cx);
@@ -716,7 +712,6 @@ pub(super) fn console_animated_row(d: &SettingsPage) -> crate::console::list::Ro
     )
 }
 
-/// "Animated covers", as [`console_animated_row`].
 pub(super) fn console_animated_covers_row(d: &SettingsPage) -> crate::console::list::Row {
     use crate::console::list::Row;
     let a = d.appearance.ui;
@@ -729,14 +724,12 @@ pub(super) fn console_animated_covers_row(d: &SettingsPage) -> crate::console::l
     })
 }
 
-/// The console's "Categories on covers" choices: off, then each style.
 fn console_categories() -> (Vec<SharedString>, Vec<Option<heronite_data::appearance::CategoryStyle>>) {
     let items = look::category_style_items();
     let labels = std::iter::once(SharedString::from(tr!("Off"))).chain(items.iter().map(|(_, l)| SharedString::from(*l))).collect();
     (labels, std::iter::once(None).chain(items.iter().map(|(s, _)| Some(*s))).collect())
 }
 
-/// The value at `i` of `items`.
 fn pick<T: Copy>(items: &[(T, &'static str)], i: Option<usize>) -> Option<T> {
     i.and_then(|i| items.get(i).map(|(v, _)| *v))
 }
@@ -945,22 +938,7 @@ pub(super) fn console_apply(
         },
         Outcome::Activate(id) => match id.as_ref() {
             "bg-reset" => {
-                let defaults = heronite_data::models::BackgroundSettings::default();
-                let a = &mut d.appearance;
-                a.enabled = defaults.enabled;
-                a.blur = defaults.blur.get() as f32;
-                a.dimming = defaults.dimming.get() as f32;
-                a.saturation = defaults.saturation.get() as f32;
-                a.scrim = defaults.scrim.get() as f32;
-                a.ui.collection_opacity = Appearance::default().collection_opacity;
-                let values = [
-                    (Field::CollectionOpacity, a.ui.collection_opacity),
-                    (Field::Blur, a.blur),
-                    (Field::Dimming, a.dimming),
-                    (Field::Saturation, a.saturation),
-                    (Field::Scrim, a.scrim),
-                ];
-                set_sliders(a, &values, window, cx);
+                default_background(&mut d.appearance, window, cx);
                 apply_interface(d, true, cx);
                 save_background(d, cx);
                 schedule_preview(d, cx);

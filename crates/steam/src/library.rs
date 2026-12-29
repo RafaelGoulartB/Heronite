@@ -11,16 +11,14 @@ use heronite_launch::install_state::steam_sideload_entry;
 use heronite_launch::steam::{is_non_game_steam_app, SteamInstalledGame};
 use heronite_shortcuts::steam_client::SteamClient;
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-/// What an import did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ImportReport {
     /// Games in the Steam library (after the filters).
     pub owned: usize,
     /// New Steam entries in the Collection, not counting `hidden_added`.
     pub added: usize,
-    /// Steam entries whose play time or last played date moved up.
     pub playtime: usize,
     /// Steam entries that went from "Not played" to "Played".
     pub promoted: usize,
@@ -46,10 +44,8 @@ impl ImportReport {
     }
 }
 
-/// What a read of the client found.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LibraryRead {
-    /// The account's own games.
     pub owned: Vec<SteamOwnedGame>,
     /// Games another member of the Steam Family shares with the account, each with its [`SteamOwnedGame::share`].
     pub family: Vec<SteamOwnedGame>,
@@ -65,7 +61,6 @@ pub(crate) fn not_a_game(name: &str, app_id: &str) -> bool {
 /// Whether the client has loaded the account's library.
 const LOADED: &str = "(typeof appStore.m_bIsInitialized === 'boolean' ? appStore.m_bIsInitialized : appStore.allApps.length > 0)";
 
-/// Whether the client has loaded the account's library yet ([`LOADED`]).
 pub fn library_loaded(client: &SteamClient) -> Result<bool> {
     client.eval(LOADED)?.as_bool().ok_or_else(|| anyhow!("the Steam client did not say whether its library is loaded"))
 }
@@ -179,7 +174,6 @@ pub fn import(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>) -> 
     import_from(paths, read, steam_bin, SteamSource::Client)
 }
 
-/// [`import`] of a library read from `source`.
 pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>, source: SteamSource) -> Result<ImportReport> {
     let LibraryRead { owned, family } = read;
     let family = if source == SteamSource::Client { family } else { SteamOwnedFile::read(paths).family };
@@ -204,7 +198,6 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
     drop(existing);
 
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
-    // Family entries whose game is neither shared nor owned any more.
     let gone: HashSet<String> = metas
         .games
         .values()
@@ -278,15 +271,7 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
             Ok(())
         })?;
         json_store::update_value(&paths.sideload_library(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Map::new());
-            }
-            let obj = doc.as_object_mut().expect("object");
-            let games = obj.entry("games").or_insert_with(|| Value::Array(Vec::new()));
-            if !games.is_array() {
-                *games = Value::Array(Vec::new());
-            }
-            let list = games.as_array_mut().expect("array");
+            let list = json_store::list_mut(doc, "games");
             list.retain(|g| g.get("app_name").and_then(Value::as_str).is_none_or(|app| !gone.contains(app)));
             for (info, _) in &new {
                 list.push(serde_json::to_value(info)?);
@@ -356,15 +341,7 @@ pub fn restore(paths: &DataPaths, app_id: &str, title: &str, steam_bin: Option<&
         Ok(())
     })?;
     json_store::update_value(&paths.sideload_library(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Map::new());
-        }
-        let obj = doc.as_object_mut().expect("object");
-        let games = obj.entry("games").or_insert_with(|| Value::Array(Vec::new()));
-        if !games.is_array() {
-            *games = Value::Array(Vec::new());
-        }
-        let list = games.as_array_mut().expect("array");
+        let list = json_store::list_mut(doc, "games");
         if !list.iter().any(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name.as_str())) {
             list.push(serde_json::to_value(&info)?);
         }
@@ -393,15 +370,10 @@ fn sync_playtime(paths: &DataPaths, entries: &[(String, &SteamOwnedGame)]) -> Re
         return Ok(0);
     }
     json_store::update_value(&paths.timestamps(), |root| {
-        if !root.is_object() {
-            *root = Value::Object(Map::new());
-        }
-        let map = root.as_object_mut().expect("object");
+        let map = json_store::object_mut(root);
         for (app, g) in &changed {
             let entry = map.entry(app.clone()).or_insert_with(|| json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 0}));
-            if !entry.is_object() {
-                *entry = json!({});
-            }
+            json_store::object_mut(entry);
             let total = entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0);
             // Steam counts a game in the background as played: the time the
             // sessions here left out stays out.

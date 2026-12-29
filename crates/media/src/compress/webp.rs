@@ -110,7 +110,6 @@ fn vp8l_payload(simple: &[u8]) -> Option<&[u8]> {
     simple.get(20..20 + len)
 }
 
-/// Extras of the extended container.
 pub struct Extras<'a> {
     pub icc: Option<&'a [u8]>,
     pub exif: Option<&'a [u8]>,

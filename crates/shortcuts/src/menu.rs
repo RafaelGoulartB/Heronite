@@ -49,14 +49,12 @@ const MENU_UNDER_DATA_DIR: &str = "applications";
 #[cfg(windows)]
 const MENU_UNDER_DATA_DIR: &str = r"Microsoft\Windows\Start Menu\Programs";
 
-/// What [`add`] wrote.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Written {
     pub desktop: Option<PathBuf>,
     pub menu: Option<PathBuf>,
 }
 
-/// `(Desktop file, menu file)` of a title.
 pub fn shortcut_files(roots: &Roots, title: &str) -> (Option<PathBuf>, PathBuf) {
     imp::shortcut_files(roots, title)
 }
@@ -70,12 +68,10 @@ pub fn add(roots: &Roots, game: &GameId, exe: &Path, icon: Option<&Path>, deskto
     imp::add(roots, game, exe, icon, desktop, menu)
 }
 
-/// Removes both shortcuts when present; returns what was removed.
 pub fn remove(roots: &Roots, title: &str) -> Result<Vec<PathBuf>> {
     imp::remove(roots, title)
 }
 
-/// `shortcutsExists`: either shortcut is there.
 pub fn exists(roots: &Roots, title: &str) -> bool {
     imp::exists(roots, title)
 }

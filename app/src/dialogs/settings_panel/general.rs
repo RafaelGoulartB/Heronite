@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use std::sync::OnceLock;
 
-use super::parts::{captioned, heading, help, rows, Rows};
+use super::parts::{captioned, heading, help, round_button, rows, Rows};
 use super::{Section, SettingsPanel, Target};
 use crate::icons::Icon;
 use crate::system::screens;
@@ -13,7 +13,6 @@ use crate::system::settings::{can_close_on_launch, KEY_CLOSE_ON_LAUNCH, KEY_MINI
 use crate::theme;
 use crate::ui::controls::{button_sm, row, with_sub_rows, ButtonKind};
 use crate::ui::fields::choose_path;
-use crate::ui::icon;
 use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::{tr, Lang, Preference, TimeFormat};
 use heronite_launch::outside::KEY_OUTSIDE_PROGRAMS;
@@ -42,7 +41,6 @@ pub enum GlobalView {
 }
 
 impl SettingsPanel {
-    /// A panel bound to the global settings showing `view`.
     pub fn new_global(paths: DataPaths, view: GlobalView, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::new(paths, Target::Defaults, Section::General, window, cx);
         this.global_view = view;
@@ -497,25 +495,13 @@ impl SettingsPanel {
                     .gap(px(10.))
                     .py(px(8.))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(theme::text_primary()).child(p.clone()))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("wine-path-del-{i}")))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(28.))
-                            .rounded_full()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme::ink_a(0.10)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let mut now = this.custom_paths();
-                                if i < now.len() {
-                                    now.remove(i);
-                                    this.set("customWinePaths", serde_json::json!(now), cx);
-                                }
-                            }))
-                            .child(icon(Icon::DeleteOutline, px(16.), theme::text_muted())),
-                    ),
+                    .child(round_button(format!("wine-path-del-{i}"), Icon::DeleteOutline).on_click(cx.listener(move |this, _, _, cx| {
+                        let mut now = this.custom_paths();
+                        if i < now.len() {
+                            now.remove(i);
+                            this.set("customWinePaths", serde_json::json!(now), cx);
+                        }
+                    }))),
             );
         }
         let add = self.outline_button("wine-path-add", tr!("Add path"), true, cx, |_, window, cx| {

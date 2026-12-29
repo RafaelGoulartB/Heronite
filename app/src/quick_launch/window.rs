@@ -2,7 +2,6 @@ use gpui_kit::*;
 
 use crate::collection::palette::PaletteView;
 
-/// Opens the window with the view `build` makes.
 pub(super) fn open<V: Render>(
     cx: &mut App,
     activation_token: Option<String>,

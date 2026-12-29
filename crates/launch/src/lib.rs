@@ -1,5 +1,3 @@
-//! Launching games and tracking playtime.
-
 pub mod actions;
 pub mod anticheat_data;
 pub mod antimicrox;
@@ -13,8 +11,8 @@ pub mod diagnose;
 pub mod dxvk;
 pub mod emulators;
 pub mod env;
-pub mod epic_native_setup;
-pub mod fake_epic;
+mod epic_native_setup;
+pub(crate) mod fake_epic;
 pub mod ffmpeg_install;
 pub mod first_launch;
 pub mod focus;

@@ -223,7 +223,6 @@ fn to_review_note(n: usize) -> Div {
         .child(div().truncate().text_size(px(12.)).text_color(theme::text_muted()).child(trn!(n, "{n} to review", "{n} to review")))
 }
 
-/// The pill's popover.
 fn pill_popover(view: Option<PillView>, cx: &mut Context<CollectionView>) -> AnyElement {
     match view {
         Some(PillView::Job(v)) => job_popover(*v, cx),
@@ -232,7 +231,6 @@ fn pill_popover(view: Option<PillView>, cx: &mut Context<CollectionView>) -> Any
     }
 }
 
-/// The idle fill's games to review.
 fn idle_popover(rows: Vec<(String, &'static str, Option<ImageSource>)>, n: usize, cx: &mut Context<CollectionView>) -> AnyElement {
     let head = div()
         .flex()
@@ -251,7 +249,6 @@ fn idle_popover(rows: Vec<(String, &'static str, Option<ImageSource>)>, n: usize
         .into_any_element()
 }
 
-/// The popover of a bulk update.
 fn job_popover(v: JobView, cx: &mut Context<CollectionView>) -> AnyElement {
     let p = &v.p;
     let running = p.is_running();

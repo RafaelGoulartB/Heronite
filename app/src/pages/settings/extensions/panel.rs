@@ -1,5 +1,3 @@
-//! Standardized, host-owned extension settings panel (`ExtensionSettingsPanel`).
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -149,7 +147,6 @@ impl ExtensionSettingsPanel {
         cx.notify();
     }
 
-    /// Loads extension settings, host options catalog, and `UiState.ext_slots` off the UI thread.
     pub(super) fn load_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.loading = true;
         self.load_error = None;
@@ -231,9 +228,7 @@ impl ExtensionSettingsPanel {
                     let ph = field.placeholder.as_deref().unwrap_or("");
                     let key = field.key.clone();
                     let input = self.make_text_input(key.clone(), &val, ph, false, window, cx, move |panel, text| {
-                        panel.values.insert(key.clone(), Value::String(text));
-                        panel.errors.remove(&key);
-                        panel.save_feedback = None;
+                        panel.set_value(&key, Value::String(text));
                     });
                     self.inputs.insert(field.key.clone(), input);
                 }
@@ -382,6 +377,12 @@ impl ExtensionSettingsPanel {
         input
     }
 
+    pub(super) fn set_value(&mut self, key: &str, val: Value) {
+        self.values.insert(key.to_owned(), val);
+        self.errors.remove(key);
+        self.save_feedback = None;
+    }
+
     pub(super) fn set_list_cell(&mut self, list_key: &str, idx: usize, sub_key: &str, val: Value) {
         let entry = self.values.entry(list_key.to_owned()).or_insert_with(|| Value::Array(Vec::new()));
         if let Value::Array(arr) = entry {
@@ -471,9 +472,7 @@ impl ExtensionSettingsPanel {
                         if let Some((lkey, idx, skey)) = list_target {
                             panel.set_list_cell(&lkey, idx, &skey, val);
                         } else {
-                            panel.values.insert(setting_key.clone(), val);
-                            panel.errors.remove(&setting_key);
-                            panel.save_feedback = None;
+                            panel.set_value(&setting_key, val);
                         }
                     }
                     Err(e) => {
@@ -487,8 +486,6 @@ impl ExtensionSettingsPanel {
         .detach();
     }
 
-    /// The folder or file field a pick is for (a list's item field when
-    /// `list_target` names one).
     fn pick_field(&self, setting_key: &str, list_target: Option<&(String, usize, String)>) -> Option<heronite_ext::schema::SettingField> {
         let schema = &self.loaded.as_ref()?.schema;
         match list_target {
@@ -500,7 +497,6 @@ impl ExtensionSettingsPanel {
         }
     }
 
-    /// Whether what is on screen differs from what is saved.
     pub(super) fn has_pending_edits(&self) -> bool {
         !self.secret_edits.is_empty() || self.loaded.as_ref().is_some_and(|l| l.values != self.values)
     }

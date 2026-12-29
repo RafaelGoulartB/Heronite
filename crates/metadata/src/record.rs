@@ -21,7 +21,6 @@ const IGDB: &str = "igdb";
 pub(crate) const STEAM: &str = "steam";
 const LUTRIS: &str = "lutris";
 
-/// Which game of a source a record is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceMatch {
@@ -65,7 +64,6 @@ fn stored(md: &CollectionGameMetadata) -> IndexMap<String, SourceMatch> {
     md.extra.get(SOURCE_MATCHES).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
 }
 
-/// The match of `source`, if the record has one.
 pub fn source_match(md: &CollectionGameMetadata, source: &str) -> Option<SourceMatch> {
     let entry = stored(md).shift_remove(source);
     match legacy_id(md, source) {
@@ -134,7 +132,6 @@ pub fn clear_source_match(md: &mut CollectionGameMetadata, source: &str) {
     }
 }
 
-/// Takes away the link of a game to `source`.
 pub fn unlink(md: &mut CollectionGameMetadata, source: &str) {
     drop_link(md, source);
     set_not_on(md, source, true);
@@ -219,7 +216,6 @@ pub fn unpin(md: &mut CollectionGameMetadata, source: &str) {
     }
 }
 
-/// The ids of the sources the user pinned.
 pub fn pinned_ids(md: &CollectionGameMetadata) -> IndexMap<String, String> {
     source_matches(md).into_iter().filter(|(_, m)| m.pinned).map(|(s, m)| (s, m.id)).collect()
 }
@@ -261,7 +257,6 @@ pub fn set_locked(md: &mut CollectionGameMetadata, field: &str, locked: bool) {
     }
 }
 
-/// The user's "In no source" for a game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoMatch {

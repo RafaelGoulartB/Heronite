@@ -9,7 +9,6 @@ use crate::settings::GameSettings;
 pub const KEY_LIMIT: &str = "heroniteFpsLimit";
 /// MangoHud starts hidden (see [`Hud::Hidden`]).
 pub const KEY_MANGOHUD_HIDDEN: &str = "heroniteMangohudHidden";
-/// [`Method::id`].
 pub const KEY_METHOD: &str = "heroniteFpsLimitMethod";
 /// MangoHud waits before presenting a frame (`fps_limit_method=early`): smoother frame times for a
 /// little more latency.
@@ -20,7 +19,6 @@ pub const KEY_NO_FOCUS: &str = "heroniteFpsLimitNoFocus";
 /// The settings the limit replaces; the panel clears them when it writes one.
 pub const LEGACY_DXVK: (&str, &str) = ("enableDXVKFpsLimit", "DXVKFpsCap");
 pub const LEGACY_MANGOHUD: &str = "heroniteMangohudFpsLimit";
-/// Fields of the `gamescope` object.
 pub const LEGACY_GAMESCOPE: [&str; 3] = ["enableLimiter", "fpsLimiter", "fpsLimiterNoFocus"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -125,7 +123,6 @@ fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-/// The limit a launch applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Applied {
     /// Never [`Method::Auto`].
@@ -141,7 +138,6 @@ impl Applied {
     }
 }
 
-/// What can limit one game's frame rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Tools {
     /// gamescope runs the game anyway (its upscaling is on).
@@ -188,7 +184,6 @@ impl Tools {
         }
     }
 
-    /// The tools of a launch from Heronite.
     pub fn detect(s: &GameSettings, probe: &dyn Probe) -> Tools {
         let deck = probe.env_var("SteamDeck").as_deref() == Some("1");
         let gamescope = !deck && probe.which("gamescope").is_some();
@@ -216,7 +211,6 @@ pub fn uses_dxvk(kind: &str, name: &str, bin: &str, auto_install_dxvk: bool, win
     }
 }
 
-/// What MangoHud draws when the game starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hud {
     Shown,

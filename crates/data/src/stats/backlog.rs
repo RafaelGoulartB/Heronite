@@ -20,7 +20,6 @@ impl Goal {
     }
 }
 
-/// The goal of `target` games in `year` with `done` beaten, as of `today`.
 pub fn goal(target: u32, done: u32, year: i32, today: NaiveDate) -> Goal {
     let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).expect("year");
     let next = NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("year");

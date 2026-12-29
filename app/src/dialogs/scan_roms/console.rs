@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
+use heronite_launch::emulators::UserEmulator;
 
 use super::{profile_label, text_of, ScanRomsDialog};
 use crate::console::browser::PickKind;
@@ -10,6 +11,35 @@ use crate::console::list::{Outcome, Row, Value};
 use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::theme;
+
+/// The emulator and the profile that run the games of a folder.
+pub(crate) fn target_rows(emulators: &[UserEmulator], emulator_id: &str, profile_id: &str) -> Vec<Row> {
+    let choice = |id: &'static str, label: &'static str, names: Vec<SharedString>, none: &'static str, index: usize| {
+        if names.is_empty() {
+            Row::choice(id, label, vec![none.into()], 0).enabled(false)
+        } else {
+            Row::choice(id, label, names, index)
+        }
+    };
+    let index = emulators.iter().position(|e| e.id == emulator_id);
+    let profiles = index.map(|i| emulators[i].profiles.as_slice()).unwrap_or_default();
+    vec![
+        choice(
+            "emulator",
+            tr!("Emulator"),
+            emulators.iter().map(|e| e.name.clone().into()).collect(),
+            tr!("No emulators yet"),
+            index.unwrap_or(0),
+        ),
+        choice(
+            "profile",
+            tr!("System / profile"),
+            profiles.iter().map(|p| profile_label(p).into()).collect(),
+            "\u{2014}",
+            profiles.iter().position(|p| p.id == profile_id).unwrap_or(0),
+        ),
+    ]
+}
 
 impl HasLayer for ScanRomsDialog {
     fn layer_mut(&mut self) -> &mut Layer {
@@ -25,23 +55,7 @@ impl ScanRomsDialog {
     fn console_rows(&self, cx: &App) -> Vec<Row> {
         let dir = text_of(&self.directory, cx);
         let busy = self.loading;
-        let names: Vec<SharedString> = self.state.emulators.iter().map(|e| SharedString::from(e.name.clone())).collect();
-        let emu_index = self.state.emulators.iter().position(|e| e.id == self.emulator_id).unwrap_or(0);
-        let profiles: Vec<SharedString> =
-            self.emulator().map(|e| e.profiles.iter().map(|p| SharedString::from(profile_label(p))).collect()).unwrap_or_default();
-        let profile_index = self.emulator().and_then(|e| e.profiles.iter().position(|p| p.id == self.profile_id)).unwrap_or(0);
-
-        let mut rows = Vec::new();
-        rows.push(if names.is_empty() {
-            Row::choice("emulator", tr!("Emulator"), vec![tr!("No emulators yet").into()], 0).enabled(false)
-        } else {
-            Row::choice("emulator", tr!("Emulator"), names, emu_index)
-        });
-        rows.push(if profiles.is_empty() {
-            Row::choice("profile", tr!("System / profile"), vec!["\u{2014}".into()], 0).enabled(false)
-        } else {
-            Row::choice("profile", tr!("System / profile"), profiles, profile_index)
-        });
+        let mut rows = target_rows(&self.state.emulators, &self.emulator_id, &self.profile_id);
         rows.push(Row::text("dir", tr!("ROM folder"), dir.clone()).icon(Icon::FolderOpen));
         rows.push(
             Row::text("glob", tr!("ROM glob pattern (optional)"), text_of(&self.rom_glob, cx))

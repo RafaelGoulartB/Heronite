@@ -12,7 +12,6 @@ use crate::protondb::{ProtonDbRatings, ProtonDbTier};
 use crate::ratings;
 use crate::text::{facet_key, locale_cmp, parse_calendar_date};
 
-/// The field the Collection's list is split into sections by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum GroupBy {
     None,
@@ -20,23 +19,17 @@ pub enum GroupBy {
     Status,
     Category,
     Store,
-    /// Where the game runs: the emulated system, Linux, Mac or PC.
     Platform,
-    /// The emulator an emulated game is played with.
     Emulator,
     Genre,
     Developer,
     Series,
-    /// How the game is played (single player, co-operative...).
     GameMode,
     Year,
     Playtime,
     InstallSize,
     Installed,
-    /// The month of the latest activity ([`last_activity`]) in the current
-    /// year, its year before.
     Activity,
-    /// The user's own rating, in the sections of the scale it is given in.
     Rating,
     ProtonDb,
 }
@@ -94,21 +87,17 @@ impl GroupBy {
     }
 }
 
-/// Values kept outside the library, keyed by game unless noted.
 #[derive(Debug, Clone, Default)]
 pub struct GameExtras {
     pub added: HashMap<String, String>,
     /// Size on disk of installed games, in bytes.
     pub sizes: HashMap<String, u64>,
-    /// Name of the system an emulated game runs on.
     pub systems: HashMap<String, String>,
     pub system_ids: HashMap<String, String>,
     pub emulators: HashMap<String, String>,
-    /// Compatibility ratings by Steam app id.
     pub protondb: ProtonDbRatings,
 }
 
-/// Everything sorting and grouping read besides the games themselves.
 #[derive(Clone, Copy, Default)]
 pub struct Organize<'a> {
     pub extras: Option<&'a GameExtras>,
@@ -162,7 +151,6 @@ impl Organize<'_> {
         self.system(g).unwrap_or(g.source_label)
     }
 
-    /// The emulated systems among `games`, by name.
     pub fn systems_of<'g>(&'g self, games: &[&CollectionGame]) -> Vec<&'g str> {
         let mut names: Vec<&str> = games.iter().filter_map(|g| self.system(g)).collect();
         names.sort_by(|a, b| locale_cmp(a, b));
@@ -187,7 +175,6 @@ impl Organize<'_> {
     }
 }
 
-/// Times the game was played (sessions recorded).
 pub fn times_played(g: &CollectionGame) -> usize {
     g.sessions.as_ref().map_or(0, |s| s.len())
 }
@@ -360,13 +347,11 @@ pub fn sort_name(title: &str) -> String {
     out
 }
 
-/// A section of the grouped list.
 #[derive(Debug, Clone)]
 pub struct GameGroup {
     /// Status id for status groups; `<field>:<value>` for the others.
     pub id: String,
     pub name: String,
-    /// Colour of a status or ProtonDB tier.
     pub color: Option<String>,
     pub games: Vec<Game>,
 }
@@ -471,7 +456,6 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
         }
         _ => {}
     }
-    // key -> (label, games), in first-seen order
     let mut sections: Vec<(String, String, Vec<Game>)> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut without = Vec::new();
@@ -525,8 +509,6 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
 /// (manual ones start with `category:`).
 pub const SMART_SECTION: &str = "smart-category:";
 
-/// A smart category for [`group_games_with`]: its id, its name and the
-/// keys of the games in it.
 #[derive(Debug, Clone, Default)]
 pub struct SmartSection {
     pub id: String,

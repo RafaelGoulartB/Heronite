@@ -6,7 +6,6 @@ use heronite_i18n::tr;
 
 use crate::{downloads, Ctx, Item, Kind};
 
-/// What a removal did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Removed {
     /// Bytes deleted for good.

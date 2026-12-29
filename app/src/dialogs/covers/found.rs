@@ -57,7 +57,6 @@ impl CoversDialog {
         launchbox.chain(sgdb).chain(web).collect()
     }
 
-    /// The sources that found pictures, in the grid's order, and how many each.
     pub(super) fn source_counts(&self) -> Vec<(&'static str, usize)> {
         let r = &self.results;
         let style = self.style_shown();

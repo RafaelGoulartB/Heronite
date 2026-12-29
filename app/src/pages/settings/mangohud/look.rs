@@ -1,5 +1,3 @@
-//! The Look tab: where the HUD sits, its direction, its text and background, and its colours.
-
 use crate::ui::slider::Slider;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -13,7 +11,6 @@ use crate::ui::colour_picker::{ColourPicker, PickerEvent};
 use crate::ui::controls::{button_sm, caption, card, row, tabs, toggle_row, ButtonKind};
 use crate::ui::fields::meta_text;
 
-/// The settings of this tab the search finds (`super::reveal`).
 pub(super) const LABELS: &[&str] = &[
     "Position",
     "Move it right",
@@ -55,7 +52,7 @@ fn slider_row(d: &SettingsPage, key: &str, label: &'static str, shown: String) -
     row(label, None, control).into_any_element()
 }
 
-fn number(conf: &Conf, key: &str) -> f32 {
+pub(super) fn number(conf: &Conf, key: &str) -> f32 {
     conf.value_or_default(key).and_then(|v| v.parse().ok()).unwrap_or(0.)
 }
 
@@ -103,7 +100,6 @@ fn switch(key: &'static str, label: &str, note: Option<&str>, conf: &Conf, cx: &
         .into_any_element()
 }
 
-/// Opens the picker of the colour `key` (or closes it when it is open).
 pub(super) fn open_picker(d: &mut SettingsPage, key: &str, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(&(key, _)) = COLOURS.iter().find(|(k, _)| *k == key) else { return };
     if d.mangohud.picker.as_ref().is_some_and(|(k, _)| *k == key) {

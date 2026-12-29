@@ -17,7 +17,6 @@ pub(in crate::collection) enum CategoryRef {
     Smart(String),
 }
 
-/// A category as the lists show it.
 #[derive(Clone, Debug)]
 pub(in crate::collection) struct CategoryEntry {
     pub r: CategoryRef,
@@ -60,7 +59,6 @@ impl CollectionView {
         self.category_entries().into_iter().filter(|c| c.pinned).collect()
     }
 
-    /// Games of the library in the category.
     pub(in crate::collection) fn category_count(&self, r: &CategoryRef) -> usize {
         match r {
             CategoryRef::Manual(name) => {
@@ -71,7 +69,6 @@ impl CollectionView {
         }
     }
 
-    /// The category filters the list now.
     pub(in crate::collection) fn category_on(&self, r: &CategoryRef) -> bool {
         match r {
             CategoryRef::Manual(name) => self.ui.categories.contains(name),
@@ -112,7 +109,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Pins the category to the header or takes it off.
     pub(in crate::collection) fn set_category_pinned(&mut self, r: &CategoryRef, pinned: bool, cx: &mut Context<Self>) {
         match r {
             CategoryRef::Manual(name) => {
@@ -132,7 +128,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The smart categories `g` is in, in their order.
     pub(in crate::collection) fn smart_categories_of(&self, g: &CollectionGame) -> Vec<&SmartGroup> {
         self.smart_groups.groups.iter().filter(|s| self.group_members(s).contains(&g.key)).collect()
     }

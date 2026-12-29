@@ -49,10 +49,8 @@ pub struct SearchMod {
     pub version: String,
     #[serde(deserialize_with = "null_default")]
     pub author: String,
-    /// Small picture URL.
     #[serde(rename = "thumbnailUrl")]
     pub thumbnail: Option<String>,
-    /// Full-size picture URL.
     #[serde(rename = "pictureUrl")]
     pub picture: Option<String>,
     pub endorsements: u64,

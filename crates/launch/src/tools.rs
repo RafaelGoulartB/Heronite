@@ -1,6 +1,4 @@
-//! The compatibility tools in `<data>/tools`: DXVK, VKD3D-Proton, DXVK-NVAPI and winetricks (port
-//! of `installOrUpdateTool`, `DXVK.getLatest` and `Winetricks.download` in
-//! `backend/tools/index.ts`).
+//! Downloads and manages compatibility tools (DXVK, VKD3D-Proton, DXVK-NVAPI, winetricks) in `<data>/tools`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,7 +30,6 @@ impl Tool {
         }
     }
 
-    /// Name shown to the user.
     pub fn label(self) -> &'static str {
         match self {
             Tool::Dxvk => "DXVK",
@@ -93,7 +90,6 @@ pub fn parse_vulkan_summary(text: &str) -> Vulkan {
     }
 }
 
-/// Asks `vulkaninfo` (when installed).
 pub fn detect_vulkan() -> Vulkan {
     let mut cmd = std::process::Command::new("vulkaninfo");
     cmd.arg("--summary").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -121,7 +117,6 @@ pub fn installed_version(paths: &DataPaths, tool: Tool) -> Option<String> {
     (is_safe_name(&version) && tool_dir(paths, tool).join(&version).is_dir()).then_some(version)
 }
 
-/// Folder of the newest installed release.
 pub fn installed_dir(paths: &DataPaths, tool: Tool) -> Option<PathBuf> {
     installed_version(paths, tool).map(|v| tool_dir(paths, tool).join(v))
 }

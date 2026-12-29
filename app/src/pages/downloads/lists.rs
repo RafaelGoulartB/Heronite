@@ -1,5 +1,3 @@
-//! What waits in the queue, the updates to put in it, and the history.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -344,7 +342,6 @@ impl DownloadsPage {
         div().flex().flex_col().gap(px(8.)).py(px(10.)).child(row).children(self.failure(el, &key, cx))
     }
 
-    /// Why `el` failed, and what helps when it was the space.
     fn failure(&self, el: &DmElement, key: &str, cx: &mut Context<Self>) -> Option<Div> {
         let error = el.error.as_deref().filter(|_| el.status == Some(DmStatus::Error))?;
         let no_space = disk_was_full(error);

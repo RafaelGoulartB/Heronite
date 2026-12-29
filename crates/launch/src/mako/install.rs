@@ -19,7 +19,6 @@ static LOCK: Mutex<()> = Mutex::new(());
 const EXTRACTING: &str = ".extracting-";
 const NEW_LINK: &str = ".current-new";
 
-/// The release in use (`installed.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
     /// `5.5.0`.

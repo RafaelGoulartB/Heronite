@@ -17,7 +17,6 @@ const RECENT: usize = 3;
 const NEXT: usize = 2;
 pub(super) const ROW_ICON: f32 = 34.;
 
-/// One achievement ready to draw.
 pub(super) struct Row {
     pub name: SharedString,
     pub description: SharedString,
@@ -53,7 +52,6 @@ impl Row {
     }
 }
 
-/// What the panel shows.
 pub(super) enum Body<'a> {
     Set {
         set: &'a AchievementSet,
@@ -77,7 +75,6 @@ pub(super) enum Body<'a> {
 pub(super) struct Actions {
     pub view_all: Rc<dyn Fn(&mut Window, &mut App)>,
     pub refresh: Rc<dyn Fn(&mut Window, &mut App)>,
-    /// Opens Settings → Achievements.
     pub settings: Rc<dyn Fn(&mut Window, &mut App)>,
     /// Asks the user to confirm, then removes what an extension imported for the game.
     pub remove_imported: Rc<dyn Fn(&mut Window, &mut App)>,
@@ -294,7 +291,6 @@ fn refresh_link(status: String, refreshing: bool, refresh: Rc<dyn Fn(&mut Window
         .on_click(move |_, w, cx| refresh(w, cx))
 }
 
-/// A panel with only a message and a button (no set to show).
 fn notice(source: Source, text: &str, detail: Option<SharedString>, button: Stateful<Div>) -> (Option<AnyElement>, Div) {
     let body = panel(false)
         .child(

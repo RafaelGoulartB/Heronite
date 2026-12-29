@@ -11,7 +11,7 @@ use heronite_data::store_libraries::Source;
 use heronite_data::{game_config, json_store, DataPaths};
 use heronite_epic::cache_store::CacheStore;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::api::{self, parallel_map};
 use crate::cmd::Gogdl;
@@ -78,7 +78,6 @@ pub fn sync_enabled(paths: &DataPaths) -> bool {
         != Some(true)
 }
 
-/// Enables or disables GOG playtime sync in `config.json` -> `defaultSettings`.
 pub fn set_sync_enabled(paths: &DataPaths, home: &str, enabled: bool) -> Result<()> {
     game_config::set_global_setting(paths, home, DISABLE_SYNC_KEY, Value::Bool(!enabled))
 }
@@ -155,10 +154,7 @@ pub fn has_queued(paths: &DataPaths, user_id: &str) -> bool {
 fn enqueue(paths: &DataPaths, user_id: &str, session: PlaytimeSession) -> Result<()> {
     let path = queue_path(paths);
     json_store::update_value(&path, |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Map::new());
-        }
-        let obj = doc.as_object_mut().expect("object");
+        let obj = json_store::object_mut(doc);
         let mut items = parse_queue_entries(obj.get(user_id));
         if !items.iter().any(|s| s.app_name == session.app_name && s.session_date == session.session_date) {
             items.push(session);
@@ -249,7 +245,6 @@ fn sync_session_to(
     }
 }
 
-/// Uploads queued play sessions for `creds.user_id`.
 pub fn flush_queue_with_creds(paths: &DataPaths, creds: &Credentials) -> usize {
     flush_queue_from(paths, creds, GAMEPLAY_BASE)
 }

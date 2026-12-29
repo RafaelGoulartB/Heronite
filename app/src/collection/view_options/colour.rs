@@ -1,5 +1,3 @@
-//! The "Colour" tab: the theme, the accent and the panels.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{Accent, Appearance, InterfaceMode, SolidTint, Theme};

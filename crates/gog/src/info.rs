@@ -18,7 +18,6 @@ const LIFESPAN_MINUTES: u64 = 60 * 6;
 /// Bytes per language key; `"*"` is shared by every language.
 pub type Sizes = BTreeMap<String, (u64, u64)>;
 
-/// A DLC the account owns for the game.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dlc {
     pub id: String,
@@ -97,7 +96,6 @@ fn text(doc: &Value, key: &str) -> String {
 }
 
 impl InstallInfo {
-    /// Reads the JSON `gogdl info` prints.
     pub fn parse(platform: &str, doc: &Value) -> Self {
         let linux = platform == "linux";
         let sizes = if linux {

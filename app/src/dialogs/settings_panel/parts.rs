@@ -4,13 +4,14 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::SettingsPanel;
+use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, caption, card, row, toggle, with_sub_rows, ButtonKind};
 use crate::ui::fields::{choose_path, field_label, input_box, path_field, select_field, select_menu_field, SelectOption};
+use crate::ui::icon;
 
 const SEARCH_FROM: usize = 8;
 
-/// Info callout (`.defaults-hint`): a quiet glass box.
 pub fn hint(text: &str) -> Div {
     div()
         .px(px(14.))
@@ -30,11 +31,24 @@ pub fn help(text: &str) -> Div {
     div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.to_string())
 }
 
+/// A small round button with only an icon, at the end of a row.
+pub fn round_button(id: String, ic: Icon) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_full()
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::ink_a(0.10)))
+        .child(icon(ic, px(16.), theme::text_muted()))
+}
+
 pub fn danger_text(text: &str) -> Div {
     div().text_size(px(13.)).text_color(theme::danger_text()).child(text.to_string())
 }
 
-/// Group heading above a card.
 pub fn heading(text: &str) -> Div {
     caption(text.to_string())
 }
@@ -44,12 +58,10 @@ pub fn captioned() -> Div {
     div().flex().flex_col()
 }
 
-/// Vertical stack of cards and what goes under them.
 pub fn column() -> Div {
     div().flex().flex_col().gap(px(6.))
 }
 
-/// The rows of one card: toggle rows, field blocks, custom rows.
 #[derive(Default)]
 pub struct Rows(Vec<AnyElement>);
 
@@ -63,12 +75,10 @@ impl Rows {
         self
     }
 
-    /// A form field (select, input, path...) with its explanation under it.
     pub fn field(self, el: impl IntoElement) -> Self {
         self.child(div().py(px(12.)).child(el))
     }
 
-    /// [`field_help`] as a row.
     pub fn field_help(self, el: impl IntoElement, notes: Vec<Div>) -> Self {
         self.child(field_help(el, notes))
     }
@@ -96,7 +106,6 @@ impl Rows {
     }
 }
 
-/// A form field followed by one or more help lines.
 pub fn field_help(el: impl IntoElement, notes: Vec<Div>) -> AnyElement {
     div().flex().flex_col().gap(px(5.)).py(px(12.)).child(el).children(notes).into_any_element()
 }
@@ -205,7 +214,6 @@ impl SettingsPanel {
         row(label.to_string(), help_text, control).id(id).cursor_pointer()
     }
 
-    /// Labelled text input bound to input `id`.
     pub(super) fn text_row(&self, id: &'static str, label: Option<&str>, help_text: Option<&str>, cx: &mut Context<Self>) -> Div {
         let field = div()
             .flex()

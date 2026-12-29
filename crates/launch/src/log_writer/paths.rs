@@ -1,12 +1,9 @@
-//! Where the log files live.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::DataPaths;
 
 use super::GameLogType;
 
-/// Where the log files live.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogPaths {
     /// The logs folder (`games/`, `runners/`).
@@ -33,7 +30,6 @@ impl LogPaths {
         self.base.join("runners").join(format!("{runner}.log"))
     }
 
-    /// Today's launcher log.
     pub fn launcher_log(&self, date: chrono::NaiveDate) -> PathBuf {
         self.launcher_dir.join(format!("heronite-rs-{}.log", date.format("%Y-%m-%d")))
     }

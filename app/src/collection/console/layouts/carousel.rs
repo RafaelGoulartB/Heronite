@@ -136,7 +136,6 @@ impl Nav {
         Self { filter: if k.carousel < FILTERS.len() { k.carousel } else { CAROUSEL_INSTALLED }, ..Self::default() }
     }
 
-    /// The pill (its id in `FILTERS`).
     pub(crate) fn filter(&self) -> usize {
         self.filter
     }
@@ -174,10 +173,8 @@ fn at<const N: usize>(table: &[f32; N], a: f32) -> f32 {
     table[i] + (table[i + 1] - table[i]) * (a - i as f32)
 }
 
-/// The pose of a cover `d` places from the middle.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Pose {
-    /// Its height, in heights of the middle cover.
     scale: f32,
     width: f32,
     /// In widths of the middle cover, with the side of `d`.
@@ -339,7 +336,6 @@ fn bar_pills(filter: usize, focused: bool) -> Div {
     div().absolute().inset_0().flex().items_center().justify_center().child(row)
 }
 
-/// One fact under the name: a small label over its value.
 fn fact(label: &str, value: Div) -> Div {
     div()
         .flex()
@@ -350,7 +346,6 @@ fn fact(label: &str, value: Div) -> Div {
         .child(value.h(u(21.)).flex().items_center().gap(u(7.)).text_size(u(15.5)).font_weight(theme::W_BOLD).text_color(kit::strong()))
 }
 
-/// A thin bar between two facts.
 fn divider() -> Div {
     div().flex_none().w(px(1.)).h(u(28.)).mx(u(22.)).bg(kit::ink(0.2))
 }
@@ -735,7 +730,6 @@ impl CollectionView {
                     }
                     None => face,
                 };
-                // A thin ring a little way out from the cover.
                 let gap = 6. * k;
                 let ring_colour: Hsla = theme::console_focus().into();
                 // The fan: each cover slides out from behind the middle one

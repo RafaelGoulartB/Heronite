@@ -1,5 +1,4 @@
-//! The first launch of a game in a Wine prefix (port of the part of Heroic's `prepareWineLaunch`
-//! that follows `verifyWinePrefix`, `legendarySetup` and `installFixes`).
+//! First-launch setup in a Wine prefix (prerequisites, winetricks, known fixes).
 
 use heronite_i18n::tr;
 use std::cell::Cell;
@@ -29,11 +28,8 @@ pub struct Prerequisite {
 pub trait EpicSetup: Send + Sync {
     /// `getInstallInfo(...).manifest.prerequisites` (`Ok(None)`: none).
     fn prerequisites(&self, app_name: &str, platform: &str) -> Result<Option<Prerequisite>, String>;
-    /// `eos_overlay.getStatus().isInstalled`.
     fn eos_overlay_installed(&self) -> bool;
-    /// `eos_overlay.isEnabled(appName)` for a valid prefix folder.
     fn eos_overlay_enabled(&self, prefix: &str) -> bool;
-    /// `eos_overlay.enable(appName)` for a valid prefix folder.
     fn eos_overlay_enable(&self, prefix: &str) -> Result<(), String>;
     /// Windows: the folder of the game `title` that the EA app or Ubisoft Connect starts from the
     /// link `uri`, when the store's app knows it.
@@ -344,7 +340,6 @@ impl Prep<'_> {
         }
     }
 
-    /// Whether `verb` is in the prefix afterwards.
     fn winetricks_install(&self, ctx: &PlanContext, settings: &GameSettings, verb: &str, incomplete: &Cell<bool>) -> bool {
         // Heroic downloads the script the first time it is needed.
         if !self.probe.exists(&winetricks_path(ctx)) {
@@ -381,7 +376,6 @@ impl Prep<'_> {
     }
 }
 
-/// Deletes the files `patterns` name in the C: drive of `prefix` (see [`FirstLaunch::stale_files`]).
 fn remove_stale_files(prefix: &str, patterns: &[String]) {
     let drive = heronite_data::clients::drive_c(Path::new(prefix));
     for file in patterns.iter().flat_map(|p| matching_files(&drive, p)) {

@@ -16,7 +16,6 @@ use crate::ui::controls::{caption, card, card_box, icon_badge, icon_button_sm, r
 use crate::ui::dropdown::{menu_item, menu_panel};
 use crate::ui::{icon, scroll_of, with_scrollbar};
 
-/// The default build's menu scrolls past this height.
 const MENU_H: f32 = 320.;
 
 impl WineManagerPage {
@@ -37,8 +36,6 @@ impl WineManagerPage {
         side_nav::header(Icon::Home, tr!("Overview"), [], lead, Some(check.into_any_element()))
     }
 
-    /// The default build, every installed one with what uses it, and what
-    /// goes for all of them.
     pub(super) fn render_overview(&self, cx: &mut Context<Self>) -> Div {
         // Both read once, so that nothing moves down when the default build shows.
         if !self.loaded || !self.usage.read_once {
@@ -64,7 +61,6 @@ impl WineManagerPage {
             .child(self.render_options(cx))
     }
 
-    /// Nothing is installed: the build to begin with.
     fn render_first(&self, cx: &mut Context<Self>) -> Div {
         let source = self.first_source();
         match self.recommended(source.kind()) {

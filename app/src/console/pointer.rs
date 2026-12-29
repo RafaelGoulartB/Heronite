@@ -106,7 +106,6 @@ pub fn press_hover(pads: impl Into<Rc<[Pad]>>, window: &mut Window, cx: &mut App
     });
 }
 
-/// Whether the presses being routed come from a hover.
 pub fn hovering() -> bool {
     HOVERING.get()
 }
@@ -127,7 +126,6 @@ pub fn show_cursor() {
     gpui_windows::show_cursor();
 }
 
-/// `n` presses of `pad`.
 pub fn repeat(pad: Pad, n: usize) -> impl Iterator<Item = Pad> {
     std::iter::repeat_n(pad, n)
 }
@@ -152,7 +150,6 @@ pub fn focus_or_activate(steps: Vec<Pad>) -> Vec<Pad> {
 
 /// Elements a click (the left button) can press through.
 pub trait Clickable: InteractiveElement + Sized {
-    /// A left click sends `pads` (nothing when empty).
     fn on_pads(self, pads: impl Into<Rc<[Pad]>>) -> Self {
         let pads: Rc<[Pad]> = pads.into();
         if pads.is_empty() {
@@ -298,7 +295,6 @@ pub fn layer(axis: WheelAxis) -> impl IntoElement {
 pub enum Step {
     /// A left click at a point, in fractions of the window (0..=1).
     Click(f32, f32),
-    /// The mouse moved to a point (a hover).
     Move(f32, f32),
     /// The wheel turned by lines (positive = up) at the window's middle.
     Wheel(f32),

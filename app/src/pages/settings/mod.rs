@@ -1,5 +1,3 @@
-//! Settings page (☰ → Settings, Ctrl ,): the ONE place for configuration.
-
 mod about;
 mod achievements;
 mod advanced;
@@ -12,6 +10,7 @@ mod console_mode;
 mod controls;
 mod defaults;
 pub(crate) mod extensions;
+mod files;
 mod hooks;
 mod integrations;
 mod launchers;
@@ -69,10 +68,7 @@ use crate::ui::{with_scrollbar, SHEET_BAR_INSET};
 const FIND_FRAMES: u8 = 30;
 
 const NAV_W: f32 = 264.;
-/// Widest the header and the content of a section get, the same for all of
-/// them so nothing moves sideways from one to the next.
 const COLUMN_W: f32 = super::side_nav::BODY_MAX;
-/// Width of the column of icons a narrow window shows instead of the list.
 const RAIL_W: f32 = 60.;
 const COMPACT_BELOW: f32 = 1000.;
 
@@ -80,12 +76,10 @@ fn window_w(window: &Window) -> f32 {
     f32::from(crate::ui::content_size(window).width)
 }
 
-/// The section list is a column of icons (the window is narrow).
 fn compact(window: &Window) -> bool {
     window_w(window) < COMPACT_BELOW
 }
 
-/// The content's padding on each side.
 fn pad_x(window: &Window) -> f32 {
     if compact(window) {
         22.
@@ -94,14 +88,12 @@ fn pad_x(window: &Window) -> f32 {
     }
 }
 
-/// The room beside the section list: the window without the sheet's inset
-/// and its 1px borders, and the content's padding.
+/// Available content width beside the sidebar (minus sheet inset, borders, and padding).
 pub(crate) fn room(window: &Window) -> f32 {
     let nav = if compact(window) { RAIL_W } else { NAV_W };
     (window_w(window) - 26. - nav - 2. * pad_x(window)).max(0.)
 }
 
-/// The width of a section's content.
 fn column_w(window: &Window) -> f32 {
     room(window).min(COLUMN_W)
 }
@@ -109,8 +101,6 @@ fn column_w(window: &Window) -> f32 {
 struct PendingSection(Section);
 impl Global for PendingSection {}
 
-/// Makes the Settings page open on `section` the next time it is shown
-/// (call before navigating to it).
 pub fn request_section(section: Section, cx: &mut App) {
     cx.set_global(PendingSection(section));
 }
@@ -136,7 +126,6 @@ pub struct LibraryOffer {
     pub art: crate::images::ArtChains,
 }
 
-/// Called by the Collection right before it shows the Settings page.
 pub fn offer(settings: EffectiveSettings, chain: Vec<ImageRef>, library: Option<LibraryOffer>, cx: &mut App) {
     cx.set_global(Offer { settings, chain, library });
 }
@@ -155,14 +144,11 @@ pub struct SettingsPage {
     cloud: cloud::State,
     section: Section,
     topic: Option<Topic>,
-    /// The tab each item of the list was left on, for the next visit.
     left_on: HashMap<Section, Place>,
     reveal_section: bool,
     global: Option<Entity<SettingsPanel>>,
     defaults: Option<Entity<SettingsPanel>>,
-    /// The section list shows the categories under Game defaults.
     defaults_open: bool,
-    /// The window is narrow: the list is a column of icons.
     compact: bool,
     defaults_section: HSection,
     library: library::State,
@@ -183,15 +169,13 @@ pub struct SettingsPage {
     controls: controls::State,
     console: console::ConsoleState,
     nav_scroll: ScrollHandle,
-    /// The scroll of the icons a narrow window shows instead of the list.
     rail_scroll: ScrollHandle,
     nav_open: bool,
     nav_search: Entity<InputState>,
     nav_query: String,
     nav_lang: heronite_i18n::Lang,
     nav_focus: FocusHandle,
-    /// The list's item the keyboard is on (not its number: the lines under
-    /// Game defaults come and go above the rest).
+    /// Keyed by Pick rather than index because items under Game defaults expand/collapse.
     nav_cursor: Option<search::Pick>,
     nav_bounds: nav_keys::ItemBounds,
     content_scroll: ScrollHandle,
@@ -363,12 +347,9 @@ impl SettingsPage {
         }
     }
 
-    /// Called when the page is shown again: lists and flags may have changed
-    /// from the Collection (context menu, header).
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         appearance::refresh(self, window, cx);
         if cx.has_global::<Offer>() {
-            // Another game may be focused now; the settings are re-read below.
             let offer = cx.remove_global::<Offer>();
             self.appearance.set_chain(offer.chain);
             if let Some(l) = offer.library {
@@ -376,7 +357,6 @@ impl SettingsPage {
                 console_mode::library_changed(self);
             }
         }
-        // Before the section shows: Library then has no first read to do.
         self.library.reload(&self.ctx, cx);
         if let Some(section) = take_requested_section(cx) {
             self.select(section, window, cx);
@@ -401,8 +381,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// The Collection hid the page: its sections free what only a visible one
-    /// needs (`refresh` brings it back when the page is shown).
     pub fn hidden(&mut self, window: &mut Window) {
         controls::hidden(self);
         self.launchers.dismiss();
@@ -412,8 +390,6 @@ impl SettingsPage {
         self.logs.release();
     }
 
-    /// The Collection reloaded its library while the page is on screen (a
-    /// game was uninstalled from Storage): Storage looks again.
     pub fn set_library(&mut self, offer: LibraryOffer, cx: &mut Context<Self>) {
         let changed = self.storage.set_library(offer.lib, offer.art);
         console_mode::library_changed(self);
@@ -425,8 +401,6 @@ impl SettingsPage {
         }
     }
 
-    /// Records the result of a settings write (any Collection section) and
-    /// tells the Collection to reload.
     fn saved(&mut self, result: anyhow::Result<EffectiveSettings>, cx: &mut Context<Self>) {
         match result {
             Ok(s) => {
@@ -440,8 +414,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// Drops the questions before a destructive action (Other launchers,
-    /// Library); true when one was open.
     fn dismiss_confirms(&mut self) -> bool {
         let launchers = self.launchers.dismiss();
         let library = self.library.dismiss();
@@ -464,7 +436,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// Starts the background work a section needs.
     fn on_section_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.section, Section::Overlay | Section::Replay) {
             audio::refresh(self, cx);
@@ -512,20 +483,15 @@ impl SettingsPage {
         self.global.clone().expect("created above")
     }
 
-    /// `body` above the row saying whether it goes to the cloud account
-    /// (Backups, Saves, Screenshots).
     fn with_cloud_row(&self, upload: Upload, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         div().flex().flex_col().gap(px(18.)).child(body).child(cloud::link_row(self, upload, cx)).into_any_element()
     }
 
-    /// Body of a Collection section plus the last write error, if any.
     fn collection_section(body: AnyElement, error: Option<SharedString>) -> AnyElement {
         let error = error.map(|e| library::notice_line(e, true));
         div().flex().flex_col().child(body).children(error).into_any_element()
     }
 
-    /// Left column of the sheet: the search and the section pills, with a
-    /// scrollbar when the window is too short for all of them.
     fn nav(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut col = div()
             .id("settings-nav")
@@ -580,8 +546,6 @@ impl SettingsPage {
                 }
             }
         } else {
-            // The matches, best first, without the group captions: each
-            // section with the settings found in it. Enter opens the first.
             let hits = search::search(&self.nav_query);
             if !hits.is_empty() {
                 col = col.child(group_heading(tr!("Sections")));
@@ -601,10 +565,8 @@ impl SettingsPage {
                         .child(help_text(tr!("Try another word: the search looks in every category."))),
                 );
             }
-            // What Enter opens: the cursor's item, else the best match.
             let best = hits.first().map(search::Hit::pick);
             let enter = |ix: usize, pick: search::Pick| cursor.map_or(best == Some(pick), |c| c == ix);
-            // Its ↵ (a pill's label does not fill it: a spacer pushes the ↵ right).
             let hint = |d: Stateful<Div>, on: bool, spacer: bool| {
                 d.when(on, |d| d.when(spacer, |d| d.child(div().flex_1())).child(kbd("\u{21b5}")))
             };
@@ -646,8 +608,6 @@ impl SettingsPage {
         sidebar(NAV_W).child(div().flex_none().px(px(16.)).pt(px(24.)).pb(px(8.)).child(self.nav_search_box(cx))).child(list)
     }
 
-    /// The section list of a narrow window: the search's button, then an
-    /// icon per section (its name under the pointer), a line between groups.
     fn rail(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let cursor = if self.nav_open { None } else { self.nav_cursor_shown(window) };
         let search = div()
@@ -719,8 +679,6 @@ impl SettingsPage {
         sidebar(RAIL_W).items_center().pt(px(18.)).child(search).child(list)
     }
 
-    /// The whole section list over the page of a narrow window, while the
-    /// search or the list has the keyboard; a click beside it closes it.
     fn nav_overlay(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         if self.nav_search.read(cx).focus_handle(cx).is_focused(window) {
             self.nav_open = true;
@@ -741,7 +699,6 @@ impl SettingsPage {
         Some(div().absolute().inset_0().child(shade).child(list))
     }
 
-    /// The search above the section list, with a clear button once something is typed.
     fn nav_search_box(&self, cx: &mut Context<Self>) -> Div {
         let clear = (!self.nav_query.is_empty()).then(|| {
             icon_button("settings-search-clear", Icon::Close, 14., true)
@@ -753,15 +710,11 @@ impl SettingsPage {
             .child(search_box_with(&self.nav_search, clear.unwrap_or_else(|| kbd("Ctrl F").into_any_element())))
     }
 
-    /// Opens what the search found: a section, or a setting (its section and
-    /// Game defaults tab, scrolled to it, flashing for a moment).
     fn pick(&mut self, pick: search::Pick, window: &mut Window, cx: &mut Context<Self>) {
         let (section, setting) = match pick {
-            // Again on Game defaults: its lines fold or open.
             search::Pick::Section(Section::GameDefaults) if self.section == Section::GameDefaults && self.nav_query.is_empty() => {
                 return self.toggle_defaults_list(cx);
             }
-            // An item of the list: the tab it was left on, else its first.
             search::Pick::Section(item) if self.nav_query.is_empty() => {
                 if self.section.home() != item {
                     let first = item.family().next().unwrap_or(item);
@@ -811,7 +764,13 @@ impl SettingsPage {
         if section == Section::Metadata {
             metadata::reveal(self, setting.label);
         }
-        crate::ui::find::set_target(search::shown(setting.label));
+        self.flash_to(search::shown(setting.label), cx);
+        cx.notify();
+    }
+
+    /// Lights the row called `text` for a moment, and scrolls to it.
+    fn flash_to(&mut self, text: String, cx: &mut Context<Self>) {
+        crate::ui::find::set_target(text);
         self.find_frames = FIND_FRAMES;
         self.find_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(crate::ui::find::FLASH).await;
@@ -821,11 +780,8 @@ impl SettingsPage {
             })
             .ok();
         }));
-        cx.notify();
     }
 
-    /// Scrolls the content to the setting picked in the search once it was
-    /// drawn (its bounds come from the frame before), a quarter down the view.
     fn scroll_to_found(&mut self, window: &mut Window) {
         if self.find_frames == 0 {
             return;
@@ -846,8 +802,6 @@ impl SettingsPage {
         window.request_animation_frame();
     }
 
-    /// Esc in a field of the page (the Collection asks): empties the search
-    /// when it has the keyboard and text.
     pub fn search_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let focused = self.nav_search.read(cx).focus_handle(cx).is_focused(window);
         if !focused || self.nav_query.is_empty() {
@@ -857,7 +811,6 @@ impl SettingsPage {
         true
     }
 
-    /// Empties the nav's search: every section shows again.
     fn clear_nav_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.nav_search.update(cx, |s, cx| s.set_value("", window, cx));
         self.nav_query.clear();
@@ -866,7 +819,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// Ctrl F on the page: the keyboard in the nav's search, its text selected.
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.nav_open = compact(window);
         self.nav_search.update(cx, |s, cx| {
@@ -876,7 +828,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// The content of the current section.
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let section = self.section;
         match section {
@@ -1032,7 +983,6 @@ impl Render for SettingsPage {
             .top(px(14.))
             .right(px(20.))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Navigate(Page::Collection))));
-        // The sheet floats over the blurred art, inset from the window edges.
         let (nav, overlay) = if compact(window) {
             (self.rail(window, cx), self.nav_overlay(window, cx))
         } else {

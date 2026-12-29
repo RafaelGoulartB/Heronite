@@ -1,5 +1,3 @@
-//! Plans for emulated games (port of Heroic's `emulation/launch.ts`).
-
 use std::path::Path;
 
 use heronite_data::game_config::expand_tilde;
@@ -22,7 +20,6 @@ pub(super) enum EmulatorOutcome {
     Wine { executable: String, args: Vec<String> },
 }
 
-/// `pickRomPath`.
 pub fn pick_rom_path(meta: &LocalGameMeta, extra_args: &[String], probe: &dyn Probe) -> Option<String> {
     let requested =
         extra_args.first().filter(|s| !s.is_empty()).cloned().or_else(|| meta.selected_rom_path.clone().filter(|s| !s.is_empty()));

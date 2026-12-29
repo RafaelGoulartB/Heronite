@@ -71,7 +71,6 @@ impl Line {
         }
     }
 
-    /// What the mode does for this line.
     fn about(self, mode: Mode) -> &'static str {
         match (self, mode) {
             (Line::Library, Mode::Off) => tr!("Statuses, favourites, notes, play time and sessions, the same on every PC."),
@@ -92,7 +91,6 @@ impl Line {
     }
 }
 
-/// What is being sent, for "Uploading {what}…".
 pub(super) fn upload_what(upload: Upload) -> &'static str {
     match upload {
         Upload::Backups => tr!("the backup"),
@@ -123,8 +121,6 @@ fn status_of(d: &SettingsPage, line: Line) -> Option<(Hsla, String)> {
     })
 }
 
-/// How the line stands: its upload running or waiting for the account, how
-/// much is sent, and when it last went (or why it failed).
 fn status_text(d: &SettingsPage, p: &SyncPrefs, line: Line, cx: &App) -> Option<String> {
     if !line.mode(p).is_on() {
         return None;
@@ -205,8 +201,6 @@ fn send_now(d: &SettingsPage, line: Line, manual: bool, cx: &mut App) {
     }
 }
 
-/// A line: its icon, name, how it stands, what its mode does, the space it
-/// takes, "Send now" and its mode.
 fn line_row(d: &SettingsPage, p: &SyncPrefs, line: Line, cx: &mut Context<SettingsPage>) -> AnyElement {
     let mode = line.mode(p);
     let ready = p.ready();

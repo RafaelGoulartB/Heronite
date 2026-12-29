@@ -24,7 +24,6 @@ fn same<'a>(a: &[&'a str], b: &[&'a str]) -> bool {
     a.len() == b.len() && a.iter().all(|k| b.contains(k))
 }
 
-/// The preset the settings are, if any.
 pub(super) fn current_preset(conf: &Conf) -> Option<&'static str> {
     let shown = conf.shown();
     let details = details_on(conf);

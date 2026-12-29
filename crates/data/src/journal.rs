@@ -76,7 +76,6 @@ impl Entry {
         }
     }
 
-    /// The entry about a saved replay.
     pub fn with_clip(mut self, clip: String) -> Self {
         self.clip = Some(clip);
         self
@@ -149,7 +148,6 @@ pub struct LeftOff {
     pub extra: Extra,
 }
 
-/// One game's journal.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GameJournal {
     pub entries: Vec<Entry>,
@@ -190,7 +188,6 @@ pub fn load(paths: &DataPaths, key: &str) -> GameJournal {
     GameJournal { entries, left_off }
 }
 
-/// Adds `entry` to the journal of `key`.
 pub fn add(paths: &DataPaths, key: &str, entry: &Entry) -> Result<()> {
     let value = serde_json::to_value(entry)?;
     json_store::update::<JournalFile, _>(&paths.journal(), |file| {

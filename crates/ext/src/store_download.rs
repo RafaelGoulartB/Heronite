@@ -7,7 +7,6 @@
 //!
 //! A game's [`StoreCover`] is fetched the same way ([`fetch_cover`]), into the
 //! extension's data folder.
-
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -26,20 +25,13 @@ use crate::permissions::{origin_of, GrantStore, HandleId};
 use crate::storage::ExtSettingsStore;
 use crate::store_sync::{check_cover_fields, check_download_fields, DownloadAuth, InstallPlan, StoreCover};
 
-/// How often the progress is reported, at most.
 const REPORT_EVERY: Duration = Duration::from_millis(250);
 const CHUNK: usize = 256 * 1024;
-/// A download whose server sends nothing for this long fails: a connection
-/// that went quiet (a server asleep, a peer gone) may never end on its own,
-/// and the queue's one worker would wait for it.
+// Abort stalled connections so a silent peer cannot block the single download worker forever.
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
-/// How often a download that waits for its server sees whether it was cancelled.
 const CANCEL_POLL: Duration = Duration::from_millis(250);
-/// Chunks read ahead of the writes.
 const READ_AHEAD: usize = 4;
 
-/// What a download of one extension uses of it: its manifest, grants, folders,
-/// brokers and secrets ([`Self::of`] an extension that runs).
 pub struct DownloadTarget<'a> {
     pub manifest: &'a Manifest,
     pub grants: &'a GrantStore,
@@ -62,59 +54,34 @@ impl<'a> DownloadTarget<'a> {
     }
 }
 
-/// Why a download did not end with the file in place. None of them holds the
-/// secret's value; addresses are [`shown`] (no query).
+/// Download failure reasons (never contain secret values; URLs are scrubbed via [`shown`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadError {
-    /// Cancelled (or paused): the partial file is gone.
     Cancelled,
-    /// The plan is not a `download` one, or no longer a valid one (the
-    /// manifest's `[library] install`, a field): for the extension's developer.
     Plan(String),
-    /// The secret the plan's `auth` names is not set.
     SecretMissing(String),
-    /// The secret could not be read from the keyring, or cannot be sent in a header.
     SecretUnusable(String),
-    /// The address is neither on a local origin the user granted nor on a host
-    /// the extension may reach: nothing was sent.
     NotAllowed(String),
-    /// The ROM's folder was granted read-only (or is not a folder).
     ReadOnly,
-    /// The ROM's place is not inside the folder any more (the folder was
-    /// revoked, a link is on the way, a folder is in its place).
     Place(String),
-    /// The server answered this status.
     Status(u16),
-    /// The connection failed or was refused by the broker's rules.
     Network(String),
-    /// The extension's rate left no room for the request in time: try again later.
     RateLimited,
-    /// The file is larger than the room left on the folder's disk.
     NoSpace { needed: u64, free: u64 },
-    /// The server closed the connection before the length it announced.
     Incomplete { got: u64, expected: u64 },
-    /// The server sent nothing for `secs` seconds.
     Stalled { secs: u64 },
-    /// The file is not the one the plan's `sha256` names.
     Checksum,
-    /// Writing the file failed.
     Disk(String),
 }
 
-/// A progress report.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DownloadProgress {
     pub done: u64,
-    /// The server's length, else the plan's `size`.
     pub total: Option<u64>,
     pub elapsed: Duration,
 }
 
-/// Downloads the file of the `download` plan `plan` to `rom_path` in the
-/// granted folder `handle_id` (the entry's `emulator` launch): through
-/// `<file>.part`, checked against the plan's `sha256` when it has one, then
-/// put in place. On any failure or cancel the `.part` is removed and the file
-/// that was there is untouched. Answers where the file is.
+/// Downloads a ROM into `(handle_id, rom_path)` via a `.part` file, verifies optional SHA-256, and renames atomically.
 pub fn download_rom(
     t: &DownloadTarget<'_>,
     plan: &InstallPlan,
@@ -156,9 +123,7 @@ pub fn download_rom(
     Ok(dest)
 }
 
-/// Removes the downloaded file `rom_path` of the granted folder `handle_id`
-/// (and a `.part` left beside it), never through a link: what Uninstall does
-/// for a store ROM Heronite can download again. `false` when it was not there.
+/// Removes a downloaded ROM and any leftover `.part` file without following symlinks; returns `false` if absent.
 pub fn remove_rom(t: &DownloadTarget<'_>, handle_id: &str, rom_path: &str) -> Result<bool, DownloadError> {
     let dest = writable_place(t, &HandleId(handle_id.to_owned()), rom_path)?;
     let _ = remove_part(&part_of(&dest));
@@ -170,8 +135,6 @@ pub fn remove_rom(t: &DownloadTarget<'_>, handle_id: &str, rom_path: &str) -> Re
     }
 }
 
-/// Where `rom_path` of `handle` is, checked as `store.sync` checks it, in a
-/// folder granted read-write; a folder in its place is refused.
 fn writable_place(t: &DownloadTarget<'_>, handle: &HandleId, rom_path: &str) -> Result<PathBuf, DownloadError> {
     if parse_relative_components(rom_path).map_err(|e| DownloadError::Place(e.to_string()))?.is_empty() {
         return Err(DownloadError::Place("rom_path names no file in the folder".into()));
@@ -186,8 +149,6 @@ fn writable_place(t: &DownloadTarget<'_>, handle: &HandleId, rom_path: &str) -> 
     Ok(dest)
 }
 
-/// The header `auth` names, its value read from the keyring now (the caller
-/// drops it once the request is sent).
 fn auth_header(t: &DownloadTarget<'_>, auth: Option<&DownloadAuth>) -> Result<Option<(String, String)>, DownloadError> {
     let Some(auth) = auth else { return Ok(None) };
     let value = match t.settings.get_secret(&auth.secret) {
@@ -201,10 +162,6 @@ fn auth_header(t: &DownloadTarget<'_>, auth: Option<&DownloadAuth>) -> Result<Op
     Ok(Some((auth.header_name().to_owned(), auth.header_value(&value))))
 }
 
-/// Sends the request through the extension's local broker when `url` is on
-/// one of its granted local origins, else through its public one when the
-/// address is a host it may reach; else nothing is sent. `whole` as for
-/// [`PublicHttpBroker::open_stream`].
 fn open(t: &DownloadTarget<'_>, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, DownloadError> {
     let local = origin_of(url).ok().is_some_and(|o| t.grants.local_origin(&o).is_some());
     if local {
@@ -226,23 +183,15 @@ fn open(t: &DownloadTarget<'_>, url: &str, auth: Option<OriginHeader<'_>>, whole
     })
 }
 
-/// The largest cover Heronite keeps.
 pub const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
-/// The folder of an extension's data folder its fetched covers are in.
 pub const COVERS_DIR: &str = "covers";
-/// The most a cover's request may take, its body included.
 const COVER_TIMEOUT: Duration = Duration::from_secs(30);
-/// The file types a cover may be, by their first bytes.
 const COVER_TYPES: [&str; 4] = ["png", "jpg", "webp", "gif"];
 
-/// Why a cover was not fetched (for the log: addresses [`shown`], no secret).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoverError {
-    /// As for a download (never [`DownloadError::Cancelled`], `ReadOnly`, `Place`, `NoSpace` or `Checksum`).
     Fetch(DownloadError),
-    /// Larger than [`MAX_COVER_BYTES`].
     TooLarge,
-    /// Not a PNG, JPEG, WebP or GIF picture.
     NotAnImage,
 }
 
@@ -273,20 +222,16 @@ impl std::fmt::Display for CoverError {
     }
 }
 
-/// The name of the cover file of the game `app_name` from `url`, without its
-/// extension: a changed address is another file, an unchanged one the same.
 pub fn cover_stem(app_name: &str, url: &str) -> String {
     let digest = Sha256::digest(url.trim().as_bytes());
     let short: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
     format!("{app_name}-{short}")
 }
 
-/// The cover file `stem` ([`cover_stem`]) in `dir`, when it was fetched already.
 pub fn existing_cover(dir: &Path, stem: &str) -> Option<PathBuf> {
     COVER_TYPES.iter().map(|ext| dir.join(format!("{stem}.{ext}"))).find(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
 }
 
-/// The file type of a picture by its first bytes, if it is one a cover may be.
 pub(crate) fn picture_type(head: &[u8]) -> Option<&'static str> {
     if head.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
@@ -301,11 +246,7 @@ pub(crate) fn picture_type(head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Fetches `cover` into `dir` as `<stem>.<type>` (through `<file>.part`):
-/// through the extension's brokers as [`download_rom`] does, the token its
-/// `auth` names read now and sent only to the cover's origin. At most
-/// [`MAX_COVER_BYTES`], and only a PNG, JPEG, WebP or GIF picture. Answers
-/// where the file is.
+/// Fetches `cover` (PNG/JPEG/WebP/GIF, max [`MAX_COVER_BYTES`]) into `dir` as `<stem>.<ext>`.
 pub fn fetch_cover(t: &DownloadTarget<'_>, cover: &StoreCover, dir: &Path, stem: &str) -> Result<PathBuf, CoverError> {
     check_cover_fields(cover).map_err(DownloadError::Plan)?;
     let header = auth_header(t, cover.auth.as_ref())?;
@@ -348,7 +289,6 @@ pub fn fetch_cover(t: &DownloadTarget<'_>, cover: &StoreCover, dir: &Path, stem:
     Ok(dest)
 }
 
-/// Makes the folders of `rom_path` that are not there yet, inside the grant.
 fn make_parent(t: &DownloadTarget<'_>, handle: &HandleId, rom_path: &str, dest: &Path) -> Result<(), DownloadError> {
     if dest.parent().is_some_and(Path::is_dir) {
         return Ok(());
@@ -374,7 +314,6 @@ fn remove_part(part: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes the `.part` when dropped, unless it became the file.
 struct PartGuard(Option<PathBuf>);
 
 impl Drop for PartGuard {
@@ -398,12 +337,8 @@ fn create_part(part: &Path) -> io::Result<fs::File> {
     opts.open(part)
 }
 
-/// Reads `body` on a thread of its own, in chunks, into a channel that holds
-/// [`READ_AHEAD`] of them; an empty chunk is the end. A read that blocks
-/// (ureq has no timeout between two reads) then holds only that thread,
-/// which never touches the file: the download sees its cancel and a server
-/// that went quiet meanwhile. The thread ends at its next read once nobody
-/// waits for it.
+// Reads `body` on a background thread so `write_file` can poll cancellation and stall timeouts
+// (ureq has no per-read timeout on streaming bodies).
 fn read_ahead(mut body: Box<dyn Read + Send>) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
     let (tx, rx) = sync_channel(READ_AHEAD);
     std::thread::Builder::new().name("ext-rom-download".into()).spawn(move || loop {

@@ -32,7 +32,6 @@ pub fn sign_in(http: &dyn Http, login_window: &str) -> Result<Session, Error> {
     Ok(session)
 }
 
-/// The games `session`'s account owns.
 pub fn read(http: &dyn Http, session: &mut Session) -> Result<Vec<OwnedGame>, Error> {
     let token = token(http, session)?;
     let offers = owned_offers(http, &token)?;
@@ -75,7 +74,6 @@ pub fn token(http: &dyn Http, session: &mut Session) -> Result<String, Error> {
     Err(Error::Failed(anyhow::anyhow!("accounts.ea.com redirected more than {MAX_HOPS} times")))
 }
 
-/// The OAuth error a redirect carries, in its query or fragment.
 fn redirect_error(url: &url::Url) -> Option<String> {
     let fragment = url.fragment().map(|f| url::form_urlencoded::parse(f.as_bytes()).into_owned().collect::<Vec<_>>()).unwrap_or_default();
     url.query_pairs().into_owned().chain(fragment).find(|(k, _)| k == "error").map(|(_, v)| v)
@@ -126,7 +124,6 @@ fn token_from(resp: &Response) -> Result<String, Error> {
     }
 }
 
-/// Runs a GraphQL query; its `data`.
 fn graphql(http: &dyn Http, token: &str, query: &str, variables: Value) -> Result<Value, Error> {
     let headers = vec![("Authorization", format!("Bearer {token}")), ("Accept", "application/json".into())];
     let resp =

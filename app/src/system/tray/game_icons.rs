@@ -37,7 +37,6 @@ impl GameIcons {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Gets ready for a menu that lists `games` (their `appName`s).
     pub fn prepare(self: &Arc<Self>, games: &[&str]) {
         let (unseen, stamp) = {
             let s = self.state();
@@ -73,7 +72,6 @@ impl GameIcons {
             .ok()
     }
 
-    /// Reads where the pictures of `wanted` come from.
     fn read(&self, wanted: HashSet<String>) {
         let read = read_chains(&self.data_paths, &wanted);
         let mut s = self.state();

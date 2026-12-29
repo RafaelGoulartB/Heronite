@@ -107,7 +107,6 @@ fn of_game(snap: &ExtSnapshot, global: &Arc<ExtThemeData>, game_key: &str) -> Ar
     Arc::new(global.with_game(values, colors))
 }
 
-/// `snap` as themes read it, for the game `game_key` when given.
 #[cfg(test)]
 pub(super) fn to_theme_data(snap: &ExtSnapshot, game_key: Option<&str>) -> ExtThemeData {
     let global = Arc::new(global_data(snap));
@@ -154,7 +153,6 @@ pub(super) fn summaries(
                     risk_level: heronite_ext::RiskLevel::Low,
                     permissions_summary: Vec::new(),
                     grants_count,
-                    has_settings: false,
                 },
             }
         })
@@ -221,7 +219,6 @@ fn shown_summary(
     let (risk_level, permissions_summary) = super::describe(&m);
     InstalledExtSummary {
         id,
-        has_settings: !m.settings.is_empty(),
         manifest: Some(Arc::new(m)),
         source: Some(source),
         record: Some(record),
@@ -309,7 +306,6 @@ label = "Small page"
             risk_level: heronite_ext::RiskLevel::Low,
             permissions_summary: Vec::new(),
             grants_count: 0,
-            has_settings: false,
         };
         let english = vec![summary("en"), broken];
         assert_eq!(english[0].manifest.as_ref().unwrap().contributes.commands[0].label, "Small test: copy");

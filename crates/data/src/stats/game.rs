@@ -29,8 +29,6 @@ fn bar_steps(period: Period, today: NaiveDate) -> (NaiveDate, NaiveDate, i64) {
     }
 }
 
-/// The game sheet of `game` for `period` (narrowed like [`super::compute`]
-/// for all time).
 pub fn game_sheet(h: &History, game: usize, period: Period, today: NaiveDate) -> GameSheet {
     let period = if period.span == Span::All {
         Period { span: Span::All, start: h.since.unwrap_or(today).min(today), end: today + Duration::days(1) }

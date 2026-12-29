@@ -81,13 +81,11 @@ fn timestamp_stem(now: NaiveDateTime) -> String {
     )
 }
 
-/// `uniqueScreenshotPath`: the timestamp name in `folder`, with `-2`, `-3`...
-/// before the extension while the file exists.
+/// Timestamp-based PNG path in `folder`, appending `-2`, `-3`, … on collisions.
 pub fn unique_screenshot_path(folder: &Path, now: NaiveDateTime) -> PathBuf {
     unique_capture_path(folder, now, "png")
 }
 
-/// [`unique_screenshot_path`] for a capture of another kind (`mp4`).
 pub fn unique_capture_path(folder: &Path, now: NaiveDateTime, extension: &str) -> PathBuf {
     let stem = timestamp_stem(now);
     let mut candidate = folder.join(format!("{stem}.{extension}"));
@@ -99,8 +97,6 @@ pub fn unique_capture_path(folder: &Path, now: NaiveDateTime, extension: &str) -
     candidate
 }
 
-/// Where the replays of `game` go: the `replays` folder inside its
-/// captures folder.
 pub fn replay_folder(game: &ActiveGame, root: &Path) -> PathBuf {
     capture_folder(game, root).join(crate::list::REPLAYS_FOLDER)
 }
@@ -117,23 +113,20 @@ pub fn save_moment(game: &ActiveGame, root: &Path, png: &[u8]) -> std::io::Resul
     Ok(target)
 }
 
-/// Temp file used while the PNG is written (`.<app>-capture.tmp`; hidden so
-/// listing never shows it).
+/// Hidden temp filename (`.<app>-capture.tmp`) so directory listings skip in-progress captures.
 pub fn temporary_name(app_name: &str) -> String {
     let safe = sanitize_filename::sanitize(app_name);
     format!(".{}-capture.tmp", if safe.is_empty() { "game" } else { &safe })
 }
 
-/// A game that is currently running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveGame {
     pub app_name: String,
     pub runner: String,
     pub title: String,
-    /// Other names that may name the captures folder.
     pub aliases: Vec<String>,
     pub steam_app_id: Option<String>,
-    /// Orders sessions: the most recent one receives the captures.
+    /// Most recently started session receives captures.
     pub started_at: std::time::SystemTime,
 }
 
@@ -143,8 +136,7 @@ impl ActiveGame {
     }
 }
 
-/// `captureFolder`: the matched game folder under `root`, else
-/// `<root>/<sanitized title>` (falling back to the app name, then `Game`).
+/// Resolves the best-matching existing folder under `root`, or falls back to `<root>/<sanitized title>`.
 pub fn capture_folder(game: &ActiveGame, root: &Path) -> PathBuf {
     let folders = list_game_folders(root);
     let mut queries = vec![game.title.clone()];
@@ -158,12 +150,11 @@ pub fn capture_folder(game: &ActiveGame, root: &Path) -> PathBuf {
     root.join(if name.is_empty() { "Game" } else { &name })
 }
 
-/// `currentGame`: the most recently started game.
+/// Most recently started game.
 pub fn current_game<'a>(games: impl IntoIterator<Item = &'a ActiveGame>) -> Option<&'a ActiveGame> {
     games.into_iter().max_by_key(|g| g.started_at)
 }
 
-/// Settings the service needs (`screenshots.*` of `local_library/settings.json`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CaptureConfig {
     pub enabled: bool,
@@ -185,7 +176,6 @@ impl CaptureConfig {
     }
 }
 
-/// Why a capture did not happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
     Disabled,
@@ -213,7 +203,6 @@ impl Asked {
     }
 }
 
-/// Result of one capture attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureOutcome {
     Saved(PathBuf),
@@ -221,7 +210,6 @@ pub enum CaptureOutcome {
     Failed(String),
 }
 
-/// Which mechanism delivers the shortcut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShortcutBackend {
     Hyprland,
@@ -230,7 +218,6 @@ pub enum ShortcutBackend {
     Windows,
 }
 
-/// Events emitted by the service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureEvent {
     Saved { app_name: String, runner: String, path: PathBuf },
@@ -239,7 +226,6 @@ pub enum CaptureEvent {
     ShortcutError { error: String },
 }
 
-/// `CollectionScreenshotCaptureStatus`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaptureStatus {
     pub registered: bool,
@@ -264,7 +250,6 @@ impl std::fmt::Debug for GameOutput {
     }
 }
 
-/// [`CaptureService`] construction options.
 #[derive(Debug, Clone, Default)]
 pub struct ServiceOptions {
     /// Reverse-DNS desktop id the portal is told for an app outside a
@@ -279,10 +264,8 @@ pub struct ServiceOptions {
     pub game_output: Option<GameOutput>,
 }
 
-/// A [`GlobalHotkey`] to register.
 #[derive(Debug, Clone)]
 pub struct HotkeySpec {
-    /// The shortcut's id in its portal session.
     pub id: &'static str,
     /// Shown by the desktop; on Hyprland it also recognises a bind left
     /// behind by a crash.
@@ -295,7 +278,6 @@ pub struct HotkeySpec {
     pub accelerator: String,
     /// The focused window (the game) does not get the keys (Hyprland).
     pub consume: bool,
-    /// See [`ServiceOptions::portal_app_id`].
     pub portal_app_id: Option<String>,
 }
 

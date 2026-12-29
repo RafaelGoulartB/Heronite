@@ -1,5 +1,3 @@
-//! A fresh read of a source folded into the local copy.
-
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};

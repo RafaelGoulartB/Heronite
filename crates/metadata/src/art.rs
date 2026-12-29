@@ -1,6 +1,3 @@
-//! Custom cover/hero overrides (`art.json` + `local_library/art/`): port of
-//! `src/local-library/art.ts`.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -20,7 +17,6 @@ const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_COVER_BYTES: u64 = 64 * 1024 * 1024;
 const DOWNLOAD_UA: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0";
 
-/// `collectionArtKey`.
 pub fn art_key(runner: &str, app_name: &str) -> String {
     format!("{runner}:{app_name}")
 }
@@ -78,7 +74,6 @@ fn hydrate(paths: &DataPaths, art: Option<&CollectionGameArt>) -> CollectionGame
     next
 }
 
-/// `getCollectionGameArt`.
 pub fn get_collection_game_art(paths: &DataPaths, runner: &str, app_name: &str) -> Result<CollectionGameArt> {
     let file: ArtFile = json_store::read(&paths.art())?;
     Ok(hydrate(paths, file.games.get(&art_key(runner, app_name))))
@@ -115,10 +110,8 @@ fn apply_art_file(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind
     write_art(paths, runner, app_name, &current)
 }
 
-/// `setCollectionGameArt`: copies a local image (or a `localart://` one) into
-/// `local_library/art/<runner_app>/<kind>-<ms>.<ext>` and points `art.json`
-/// at it, deleting the previous managed file of that kind. `kind` names the
-/// cover family too ([`ArtKind::cover`]); [`ArtKind::Cover`] is the tall one.
+/// Copies a local or `localart://` image into `local_library/art/` and updates `art.json`,
+/// deleting the previous managed file of `kind`.
 pub fn set_collection_game_art(
     paths: &DataPaths,
     runner: &str,
@@ -203,8 +196,7 @@ fn download_image_bytes(http: &Http, url: &str, kind: ArtKind) -> Result<(Vec<u8
     Ok((resp.body, ext))
 }
 
-/// `setCollectionGameArtFromUrl`: downloads `image_url` (then `thumb_url` as a
-/// fallback) and applies it like [`set_collection_game_art`].
+/// Downloads `image_url` (falling back to `thumb_url`) and applies it as custom art.
 pub fn set_collection_game_art_from_url(
     paths: &DataPaths,
     http: &Http,
@@ -231,8 +223,6 @@ pub fn set_collection_game_art_from_url(
     Err(anyhow!(tr!("Could not download image: {error}", error = last.map(|e| e.to_string()).unwrap_or_else(|| "undefined".into()))))
 }
 
-/// `clearCollectionGameArt`: reset one kind (a cover family or the
-/// background) to the default art.
 pub fn clear_collection_game_art(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind) -> Result<CollectionGameArt> {
     let mut current = get_collection_game_art(paths, runner, app_name)?;
     remove_managed(paths, kind.of_art(&current));
@@ -240,7 +230,6 @@ pub fn clear_collection_game_art(paths: &DataPaths, runner: &str, app_name: &str
     write_art(paths, runner, app_name, &current)
 }
 
-/// `removeAllCollectionGameArt`: every kind, every cover family.
 pub fn remove_all_collection_game_art(paths: &DataPaths, runner: &str, app_name: &str) -> Result<()> {
     for kind in ArtKind::ALL {
         clear_collection_game_art(paths, runner, app_name, kind)?;

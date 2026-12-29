@@ -13,12 +13,10 @@ use crate::dialogs::batch_edit::{BatchEditApply, BatchEditDialog};
 use crate::dialogs::remove_game::{RemoveGameDialog, Target as RemoveTarget};
 use crate::dialogs::DialogEvent;
 
-/// The dock's open popover.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum DockPop {
     Status,
     Categories,
-    /// "Fill what is missing" and "Update metadata…" (`metadata_menu.rs`).
     Metadata,
 }
 
@@ -42,7 +40,6 @@ impl Tri {
     }
 }
 
-/// What a click on a category does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Step {
     /// Every game back in or out as it was when the selection was made.
@@ -92,7 +89,6 @@ impl Selection {
     }
 }
 
-/// What a batch change touched and what it left each game with.
 enum After {
     Status(String),
     /// The category and whether each game (in `Undo::games` order) is in it.
@@ -148,7 +144,6 @@ struct Undo {
     keys: Vec<SharedString>,
     games: Vec<Snap>,
     details: Option<DetailsBefore>,
-    /// What the change was, for the undo's toast.
     message: String,
 }
 
@@ -164,7 +159,6 @@ fn extras_of(g: &CollectionGame) -> SetStatusExtras {
 }
 
 impl CollectionView {
-    /// The selected games, in the order they were picked.
     pub(super) fn selected_games(&self) -> Vec<Arc<CollectionGame>> {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         self.sel.keys.iter().filter_map(|k| lib.get(k).cloned()).collect()
@@ -221,7 +215,6 @@ impl CollectionView {
         self.groups.iter().filter(|g| !(g.collapsed && g.show_header)).flat_map(|g| g.cards.iter().map(|c| c.key.clone())).collect()
     }
 
-    /// A card was clicked.
     pub(super) fn card_clicked(&mut self, key: SharedString, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers();
         let ctrl = m.control || m.platform;
@@ -292,7 +285,6 @@ impl CollectionView {
         self.set_selection(keys);
     }
 
-    /// How many of the group's games are selected, of how many.
     pub(super) fn group_selection(&self, group_id: &str) -> Option<(usize, usize)> {
         let g = self.groups.iter().find(|g| g.id.as_ref() == group_id)?;
         Some((g.cards.iter().filter(|c| self.sel.contains(&c.key)).count(), g.cards.len()))
@@ -418,7 +410,6 @@ impl CollectionView {
         self.mark_onboarding(crate::dialogs::onboarding::Step::Statuses);
     }
 
-    /// The rating `games` all have.
     pub(super) fn common_rating(&self, games: &[Arc<CollectionGame>]) -> Option<u8> {
         let first = self.facts.rating(&games.first()?.key)?;
         games.iter().all(|g| self.facts.rating(&g.key) == Some(first)).then_some(first)

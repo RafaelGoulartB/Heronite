@@ -1,5 +1,3 @@
-//! Manual details editing: port of `metadata/edit.ts`.
-
 use anyhow::Result;
 use heronite_data::field_names::NameRules;
 use heronite_data::json_store;
@@ -33,10 +31,8 @@ fn set_manual_array(
     }
 }
 
-/// `updateCollectionGameDetails`: patch semantics of the details editor. Only
-/// the fields present in the patch change; edited fields get the `manual`
-/// source so later fetches keep them. `title`/`notes` are also mirrored into
-/// the overlay's `LocalGameMeta` when the game has one.
+/// Applies a partial edit, marking changed fields as `"manual"` and mirroring
+/// `title`/`notes` into `LocalGameMeta` when present.
 pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -> Result<DetailsResult> {
     let runner = as_runner(&patch.runner).to_owned();
     let mut next = current_or_blank(paths, &runner, &patch.app_name)?;
@@ -120,7 +116,6 @@ fn sync_local_game_meta(paths: &DataPaths, patch: &DetailsPatch) -> Result<Optio
     })
 }
 
-/// A tag field of the details: the lists the batch editor changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ListField {
     Genres,
@@ -136,7 +131,6 @@ impl ListField {
     pub const ALL: [ListField; 7] =
         [Self::Genres, Self::Developers, Self::Publishers, Self::Themes, Self::GameModes, Self::Platforms, Self::Features];
 
-    /// The field's key in `fieldSources`.
     pub fn key(self) -> &'static str {
         match self {
             Self::Genres => "genres",
@@ -179,9 +173,6 @@ impl ListField {
     }
 }
 
-/// What the batch editor does to one tag field of every game: names given to
-/// all of them and names taken from all of them. The rest of each game's list
-/// stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListDelta {
     pub add: Vec<String>,
@@ -200,10 +191,9 @@ impl ListDelta {
     }
 }
 
-/// The batch editor's changes (F3 with several games selected).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchDetails {
-    /// A series for all of them; `Some("")` clears it.
+    /// `Some("")` clears it.
     pub series: Option<String>,
     pub lists: Vec<(ListField, ListDelta)>,
 }
@@ -214,11 +204,9 @@ impl BatchDetails {
     }
 }
 
-/// What a game's metadata entry was before a batch edit (`None`: it had none),
-/// under its `metadata.json` key.
+/// Snapshot of previous `metadata.json` entries for undo (`None` = newly created).
 pub type DetailsBefore = Vec<(String, Option<CollectionGameMetadata>)>;
 
-/// Applies `edit` to every `(runner, app_name)` in one write of `metadata.json`.
 pub fn update_many_details(paths: &DataPaths, games: &[(String, String)], edit: &BatchDetails) -> Result<DetailsBefore> {
     if games.is_empty() || edit.is_empty() {
         return Ok(Vec::new());
@@ -247,7 +235,6 @@ pub fn update_many_details(paths: &DataPaths, games: &[(String, String)], edit: 
     })
 }
 
-/// Puts back the entries [`update_many_details`] returned (undo).
 pub fn restore_details(paths: &DataPaths, before: &DetailsBefore) -> Result<()> {
     if before.is_empty() {
         return Ok(());

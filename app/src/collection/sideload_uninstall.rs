@@ -201,7 +201,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// A store client's game is uninstalled in the client: offers to open it.
     fn ask_client_uninstall(&mut self, title: &str, client: Client, window: &mut Window, cx: &mut Context<Self>) {
         let name = client.name();
         let mut spec = Confirm::new(
@@ -224,7 +223,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// A game of the Xbox app is uninstalled there: offers to open it.
     fn ask_xbox_uninstall(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
         let name = heronite_data::xbox::NAME;
         let mut spec = Confirm::new(

@@ -57,7 +57,6 @@ mod windows {
     /// Win32 `ERROR_SHARING_VIOLATION`.
     const ERROR_SHARING_VIOLATION: i32 = 32;
 
-    /// Handle to the open socket file held by [`Listener`].
     #[derive(Clone)]
     pub(in super::super) struct Lock(Arc<Mutex<Option<File>>>);
 

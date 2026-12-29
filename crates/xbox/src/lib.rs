@@ -9,11 +9,9 @@ use std::path::{Path, PathBuf};
 
 use heronite_platform::packages::{self, Package};
 
-/// The Xbox app's package family.
 pub const XBOX_APP_FAMILY: &str = "Microsoft.GamingApp_8wekyb3d8bbwe";
 /// The Xbox app's AUMID: what opens its window.
 pub const XBOX_APP: &str = "Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App";
-/// The Xbox app's product id in the Microsoft Store.
 pub const XBOX_APP_STORE_ID: &str = "9MV0B5HZVK9Z";
 
 /// Microsoft's own packages that carry Xbox files and are not games.
@@ -28,7 +26,6 @@ const NOT_GAMES: [&str; 8] = [
     "Microsoft.XboxSpeechToTextOverlay",
 ];
 
-/// A game installed as a package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XboxGame {
     pub family: String,
@@ -53,12 +50,9 @@ impl XboxGame {
     }
 }
 
-/// What this user's packages hold.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scan {
-    /// The Xbox app is installed.
     pub xbox_app: bool,
-    /// The games, by title.
     pub games: Vec<XboxGame>,
 }
 

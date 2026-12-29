@@ -11,10 +11,9 @@ use super::commands::{CommandCtx, PageCommand, PaletteCommands};
 use super::methods::{self, Method, Tone};
 use super::shelf::{covers_width, Of, Shelf};
 use super::store_reading::StoreReading;
-use super::{empty_row, list_item, stores, Page, PageCtx, PageEvent};
-use crate::console::kit::{self, u};
+use super::{console_page, empty_row, list_item, stores, Page, PageCtx, PageEvent};
 use crate::console::list::{Outcome, Row};
-use crate::console::{hint, Btn, Hint, Pad, PadTarget};
+use crate::console::{Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::services::xbox_library::{open_xbox_app, XboxLibrary, XboxLibraryEvent};
 use crate::theme;
@@ -105,14 +104,12 @@ impl XboxPage {
         cx.notify();
     }
 
-    /// The game's key in the Collection, while it is there.
     fn collection_key(&self, game: &XboxGame, cx: &App) -> Option<String> {
         let app = heronite_xbox::collection::app_name(&game.family);
         let removed = self.svc.read(cx).found.as_ref().is_some_and(|f| f.removed.contains(&app));
         (!removed).then(|| format!("sideload_{app}"))
     }
 
-    /// The status of the Xbox app.
     fn status(&self, cx: &App) -> (String, Tone) {
         if !self.reading.enabled(cx) {
             return (tr!("Off").into(), Tone::Neutral);
@@ -147,7 +144,6 @@ impl XboxPage {
         }
     }
 
-    /// The outcome of the last read asked for here, or of opening the app.
     fn result_line(&self, cx: &App) -> Option<(String, bool)> {
         if let Some(e) = &self.error {
             return Some((e.clone(), true));
@@ -477,27 +473,7 @@ impl XboxPage {
     fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows(cx);
         let list = self.console_list.render_cards("xbox-console", &rows, !self.layer.is_open());
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .gap(u(36.))
-                    .child(kit::wordmark(&stores::title().to_uppercase()))
-                    .child(stores::console_tabs(Page::Xbox))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(div().flex().flex_col().flex_1().min_h_0().px(u(46.)).pb(u(16.)).child(list))
-            .children(self.layer.view())
-            .into_any_element()
+        stores::console_screen(Page::Xbox).child(console_page::body().child(list)).children(self.layer.view()).into_any_element()
     }
 }
 
@@ -568,10 +544,7 @@ impl PadTarget for XboxPage {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        if let Some(h) = self.layer.hints(cx) {
-            return h;
-        }
-        vec![hint(Btn::A, tr!("Select"))]
+        console_page::hints(&self.layer, None, cx)
     }
 }
 

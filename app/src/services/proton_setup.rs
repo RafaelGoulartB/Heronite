@@ -125,7 +125,6 @@ async fn update_latest(entity: &Entity<ProtonSetup>, cx: &mut AsyncApp) -> Durat
     UPDATE_EVERY
 }
 
-/// The app's Wine Manager jobs (installs, removals, release checks).
 pub fn manager(cx: &mut App) -> WineManager {
     get(cx).read(cx).manager.clone()
 }

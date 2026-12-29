@@ -55,7 +55,6 @@ impl OverlayPanel {
         Some((Utc::now() - elapsed).timestamp_millis())
     }
 
-    /// The note of the capture at `path`.
     pub(super) fn shot_note(&self, path: &std::path::Path) -> Option<&Entry> {
         self.journal()?.entries.iter().find(|e| e.shot.as_deref().is_some_and(|s| journal::is_shot(s, path)))
     }
@@ -112,7 +111,6 @@ impl OverlayPanel {
         true
     }
 
-    /// Y on capture `i`: writes its note.
     pub(super) fn capture_note(&mut self, i: usize, cx: &mut Context<Self>) {
         if self.journal().is_none() {
             return;

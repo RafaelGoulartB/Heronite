@@ -1,5 +1,3 @@
-//! Installed general extensions, under the data folder `<root>`.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::temps::write_atomic;
@@ -13,13 +11,10 @@ use crate::package::{self, ExtPackage, RECORD};
 use crate::permissions::{permissions_digest, PermissionDiff};
 use crate::ExtError;
 
-/// Under the data folder: installed packages.
 pub const PACKAGES_DIR: &str = "extensions/general";
-/// Under the data folder: what each extension keeps.
 pub const DATA_DIR: &str = "extensions/data";
 const KEPT_DIR: &str = ".kept";
 
-/// Where an installed extension came from.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", tag = "kind", content = "at")]
 pub enum InstallOrigin {
@@ -30,7 +25,6 @@ pub enum InstallOrigin {
     Local(String),
 }
 
-/// `install.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallRecord {
@@ -56,8 +50,7 @@ fn yes() -> bool {
     true
 }
 
-/// What is kept of an extension removed with its settings
-/// (`.kept/<id>.json`).
+/// Metadata retained in `.kept/<id>.json` when an extension is removed with `keep_settings`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Kept {
@@ -69,7 +62,6 @@ pub struct Kept {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// An installed extension, read back.
 #[derive(Debug, Clone)]
 pub struct Installed {
     pub id: String,
@@ -78,7 +70,6 @@ pub struct Installed {
     pub record: InstallRecord,
 }
 
-/// What [`ExtStore::install`] did.
 #[derive(Debug, Clone)]
 pub struct InstallOutcome {
     pub installed: Installed,
@@ -86,7 +77,6 @@ pub struct InstallOutcome {
     pub kept: Option<Kept>,
 }
 
-/// Whether a list revoked `m`'s version.
 pub fn check_revoked(list: &[RevokedEntry], m: &Manifest) -> Result<(), ExtError> {
     let version = m.version.to_string();
     match revoked(list, &m.id, &version) {
@@ -103,14 +93,12 @@ fn now_iso() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-/// The installed general extensions under one data folder.
 #[derive(Debug, Clone)]
 pub struct ExtStore {
     root: PathBuf,
 }
 
 impl ExtStore {
-    /// `root`: the data folder (`DataPaths`' root).
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
@@ -126,7 +114,6 @@ impl ExtStore {
         Ok(self.packages_dir().join(id))
     }
 
-    /// `<root>/extensions/data/<id>/` (not created).
     pub fn data_dir(&self, id: &str) -> Result<PathBuf, ExtError> {
         if !valid_id(id) {
             return Err(ExtError::NotInstalled(crate::manifest::shown(id)));
@@ -134,7 +121,6 @@ impl ExtStore {
         Ok(self.root.join(DATA_DIR).join(id))
     }
 
-    /// [`Self::data_dir`], created (readable only by the user).
     pub fn ensure_data_dir(&self, id: &str) -> Result<PathBuf, ExtError> {
         let dir = self.data_dir(id)?;
         std::fs::create_dir_all(&dir)?;
@@ -146,7 +132,7 @@ impl ExtStore {
         Ok(dir)
     }
 
-    /// Puts back what an interrupted install left (call once at startup).
+    /// Recovers interrupted installs on startup.
     pub fn recover(&self) {
         folders::recover(&self.packages_dir());
     }
@@ -175,7 +161,6 @@ impl ExtStore {
         Ok(())
     }
 
-    /// The record of installed extension `id`.
     pub fn read_record(&self, id: &str) -> Option<InstallRecord> {
         let text = std::fs::read_to_string(self.package_dir(id).ok()?.join(RECORD)).ok()?;
         serde_json::from_str(&text).ok()
@@ -191,7 +176,6 @@ impl ExtStore {
         Ok(())
     }
 
-    /// Changes installed extension `id`'s record.
     pub fn update_record(&self, id: &str, f: impl FnOnce(&mut InstallRecord)) -> Result<InstallRecord, ExtError> {
         let mut record = self.read_record(id).ok_or_else(|| ExtError::NotInstalled(id.to_owned()))?;
         f(&mut record);
@@ -199,7 +183,6 @@ impl ExtStore {
         Ok(record)
     }
 
-    /// Turns it on or off (on again clears what stopped it).
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<InstallRecord, ExtError> {
         self.update_record(id, |r| {
             r.enabled = enabled;
@@ -210,8 +193,6 @@ impl ExtStore {
         })
     }
 
-    /// Notes a failure; at `max_failures` in a row it is stopped with
-    /// `reason`.
     pub fn record_failure(&self, id: &str, reason: &str, max_failures: u32) -> Result<InstallRecord, ExtError> {
         let reason = heronite_package::net::scrub(&heronite_package::id::one_line(reason));
         self.update_record(id, |r| {
@@ -222,8 +203,6 @@ impl ExtStore {
         })
     }
 
-    /// Marks `id` stopped with `reason` (the circuit breaker's end): it is not
-    /// loaded again until the user enables it ([`Self::set_enabled`]).
     pub fn record_stopped(&self, id: &str, reason: &str) -> Result<(), ExtError> {
         let reason = heronite_package::net::scrub(&heronite_package::id::one_line(reason));
         self.update_record(id, |r| {
@@ -234,14 +213,11 @@ impl ExtStore {
         .map(|_| ())
     }
 
-    /// The manifest of installed `id`, read leniently (`None` when it is not
-    /// there or cannot be read: nothing is checked against the record), for
-    /// cleaning up after an extension that no longer loads.
+    /// Reads the installed manifest without digest/record verification, for cleanup of broken installs.
     pub fn read_installed_manifest(&self, id: &str) -> Option<Manifest> {
         package::read_installed(&self.package_dir(id).ok()?).ok().map(|p| p.manifest)
     }
 
-    /// A run went well: the count of failures in a row starts again.
     pub fn record_success(&self, id: &str) -> Result<(), ExtError> {
         if self.read_record(id).is_some_and(|r| r.failures_in_a_row == 0) {
             return Ok(());
@@ -249,15 +225,11 @@ impl ExtStore {
         self.update_record(id, |r| r.failures_in_a_row = 0).map(|_| ())
     }
 
-    /// What updating installed `id` to `new` changes in its permissions
-    /// (`None` when it is not installed: see [`Self::read_kept`]).
     pub fn update_diff(&self, new: &Manifest) -> Option<PermissionDiff> {
         let installed = package::read_installed(&self.package_dir(&new.id).ok()?).ok()?;
         Some(PermissionDiff::between(&installed.manifest, new))
     }
 
-    /// Installs `pkg` (replacing the version installed, keeping whether it
-    /// was enabled), recording where it came from.
     pub fn install(
         &self,
         pkg: &ExtPackage,
@@ -296,7 +268,6 @@ impl ExtStore {
         })
     }
 
-    /// Removes `id`.
     pub fn remove(&self, id: &str, keep_settings: bool) -> Result<bool, ExtError> {
         let dir = self.package_dir(id)?;
         if !dir.is_dir() {
@@ -326,9 +297,7 @@ impl ExtStore {
         folders::delete(&self.packages_dir(), id).map_err(store_err)
     }
 
-    /// Reads installed `id`: its files checked against the record (a folder
-    /// changed since it was installed does not load), and refused when a
-    /// list revokes its version.
+    /// Loads `id` after verifying content digest against `install.json` and revocation list.
     pub fn load(&self, id: &str, revoked: &[RevokedEntry]) -> Result<Installed, ExtError> {
         let dir = self.package_dir(id)?;
         if !dir.is_dir() {
@@ -347,12 +316,10 @@ impl ExtStore {
         Ok(Installed { id: id.to_owned(), dir, package, record })
     }
 
-    /// Every installed extension, by id: each read as [`Self::load`] does.
     pub fn list(&self, revoked: &[RevokedEntry]) -> Vec<(String, Result<Installed, ExtError>)> {
         folders::folders(&self.packages_dir()).into_iter().map(|(id, _)| (id.clone(), self.load(&id, revoked))).collect()
     }
 
-    /// The data folder's root, for tests and the backup.
     pub fn root(&self) -> &Path {
         &self.root
     }

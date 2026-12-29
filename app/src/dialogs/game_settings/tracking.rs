@@ -25,7 +25,6 @@ pub(super) struct TrackingState {
     by: TrackBy,
     open: bool,
     target: Entity<InputState>,
-    /// What the target is on the disk, read when it changes.
     found: Found,
 }
 

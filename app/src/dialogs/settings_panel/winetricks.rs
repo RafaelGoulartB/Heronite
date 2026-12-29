@@ -26,7 +26,6 @@ pub(super) struct WinetricksPage {
     pub(super) installed: Vec<String>,
     pub(super) category: Category,
     pub(super) run: Option<Run>,
-    /// Why nothing can be installed (no usable Wine...).
     pub(super) problem: Option<String>,
 }
 
@@ -55,7 +54,6 @@ impl SettingsPanel {
         self.winetricks.as_ref()
     }
 
-    /// The Winetricks page takes Compatibility's place.
     pub(super) fn shows_winetricks(&self) -> bool {
         self.winetricks_open() && self.section == Section::Compatibility && self.view == View::Section
     }
@@ -132,7 +130,6 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// Installs `verb` with `winetricks -q`, streaming its output.
     pub(super) fn winetricks_install(&mut self, verb: String, cx: &mut Context<Self>) {
         let Some(app) = self.facts().map(|f| f.app_name.clone()) else { return };
         let Some(steam) = self.winetricks_settings() else { return };
@@ -253,7 +250,6 @@ impl SettingsPanel {
         (list, custom)
     }
 
-    /// The desktop page (in place of Compatibility).
     pub(super) fn winetricks_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(page) = &self.winetricks else { return div() };
         let running = page.run.as_ref().map(|r| r.verb.clone());

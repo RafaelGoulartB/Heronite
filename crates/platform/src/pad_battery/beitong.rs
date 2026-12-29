@@ -5,7 +5,7 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use super::{Driver, Reading};
+use super::{first_reading, Driver, Reading};
 use crate::hid::{Collection, Device};
 
 pub(super) const VENDOR: u16 = 0x20BC;
@@ -37,25 +37,10 @@ fn read(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Opt
         return Ok(None);
     }
     let deadline = Instant::now() + BUDGET;
-    // An error is returned only when nothing could be asked at all.
-    let mut failure = None;
-    let mut asked = false;
     let found = collections.iter().filter(|c| {
         c.vendor == vendor && c.product == product && c.usage_page == 0x00FF && c.usage == 0x0003 && c.output_len >= 3 && c.input_len >= 5
     });
-    for collection in found {
-        match Device::open(collection).and_then(|device| ask(&device, product, deadline)) {
-            Ok(Some(reading)) => return Ok(Some(reading)),
-            Ok(None) => asked = true,
-            Err(e) => {
-                failure.get_or_insert(e);
-            }
-        }
-    }
-    match failure {
-        Some(e) if !asked => Err(e),
-        _ => Ok(None),
-    }
+    first_reading(found, |collection| ask(&Device::open(collection)?, product, deadline))
 }
 
 fn ask(device: &Device, product: u16, deadline: Instant) -> io::Result<Option<Reading>> {

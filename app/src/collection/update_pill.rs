@@ -133,7 +133,6 @@ impl CollectionView {
     }
 }
 
-/// A pill tinted with `color`: a light wash of it, its border and text.
 fn tinted_pill(color: Rgba, open: bool) -> Stateful<Div> {
     let tint = |a: f32| Hsla { a, ..color.into() };
     div()

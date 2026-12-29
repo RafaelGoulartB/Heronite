@@ -21,7 +21,6 @@ fn entry_text(exe: &Path) -> String {
     )
 }
 
-/// What [`apply_in`] did.
 #[derive(Debug, PartialEq, Eq)]
 enum Change {
     None,

@@ -4,12 +4,13 @@ use heronite_ext::schema::{FieldKind, OptionsSource, SettingField};
 use heronite_i18n::tr;
 use serde_json::{Map, Value};
 
+use super::config_tab::choice_chips;
 use super::panel::{list_input_key, table_input_key, ExtensionSettingsPanel};
 use super::sources::{resolve_choices, resolve_source};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button_sm, icon_button_sm, row, toggle, ButtonKind};
-use crate::ui::fields::{field_label, input_box, meta_text, select_field};
+use crate::ui::fields::{field_label, input_box, meta_text};
 
 impl ExtensionSettingsPanel {
     pub(super) fn render_list_field(
@@ -155,63 +156,15 @@ impl ExtensionSettingsPanel {
             }
             FieldKind::Select { options, options_from } => {
                 let choices = resolve_choices(options, options_from.as_ref(), &self.catalog, &self.values);
-                let current = val.and_then(Value::as_str).unwrap_or("");
-                let shown =
-                    choices.iter().find(|(v, _)| v == current).map(|(_, l)| l.clone()).unwrap_or_else(|| tr!("Choose\u{2026}").into());
-                let sel_key = format!("list-sel:{list_key}:{idx}:{}", sub.key);
-                let open = self.open_select.as_deref() == Some(sel_key.as_str());
-                let opts = choices.iter().map(|(v, l)| (SharedString::from(l.clone()), v == current)).collect();
-                let values: Vec<String> = choices.into_iter().map(|(v, _)| v).collect();
-                let (lk, sk, toggle_k) = (list_key.to_owned(), sub.key.clone(), sel_key.clone());
-                select_field(
-                    &sel_key,
-                    Some(&label),
-                    shown,
-                    disabled,
-                    open,
-                    opts,
-                    cx,
-                    move |this: &mut Self, _, cx| {
-                        let is_open = this.open_select.as_deref() == Some(toggle_k.as_str());
-                        this.open_select = (!is_open).then(|| toggle_k.clone());
-                        cx.notify();
-                    },
-                    move |this: &mut Self, i, _, cx| {
-                        this.open_select = None;
-                        if let Some(v) = values.get(i) {
-                            this.set_list_cell(&lk, idx, &sk, Value::String(v.clone()));
-                        }
-                        cx.notify();
-                    },
-                )
+                let id = format!("list-sel:{list_key}:{idx}:{}", sub.key);
+                let (lk, sk) = (list_key.to_owned(), sub.key.clone());
+                self.choice_select(id, &label, choices, val, disabled, cx, move |this, v| this.set_list_cell(&lk, idx, &sk, v))
             }
             FieldKind::Multiselect { options, options_from } => {
                 let choices = resolve_choices(options, options_from.as_ref(), &self.catalog, &self.values);
-                let selected: Vec<String> = val
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
-                    .unwrap_or_default();
-                let mut chips = div().flex().flex_wrap().gap(px(6.));
-                for (ci, (opt_val, opt_label)) in choices.into_iter().enumerate() {
-                    let on = selected.iter().any(|s| s == &opt_val);
-                    let (lk, sk, ov, sel_now) = (list_key.to_owned(), sub.key.clone(), opt_val.clone(), selected.clone());
-                    chips = chips.child(super::config_tab::multi_chip(
-                        SharedString::from(format!("ext-lms-{list_key}-{idx}-{}-{ci}", sub.key)),
-                        opt_label,
-                        on,
-                        disabled,
-                        cx.listener(move |this, _, _, cx| {
-                            let mut next = sel_now.clone();
-                            if let Some(p) = next.iter().position(|x| x == &ov) {
-                                next.remove(p);
-                            } else {
-                                next.push(ov.clone());
-                            }
-                            this.set_list_cell(&lk, idx, &sk, Value::Array(next.into_iter().map(Value::String).collect()));
-                            cx.notify();
-                        }),
-                    ));
-                }
+                let id = format!("ext-lms-{list_key}-{idx}-{}", sub.key);
+                let (lk, sk) = (list_key.to_owned(), sub.key.clone());
+                let chips = choice_chips(&id, choices, val, disabled, cx, move |this, v| this.set_list_cell(&lk, idx, &sk, v));
                 div().flex().flex_col().child(field_label(label)).child(chips)
             }
             FieldKind::Folder { pick, access, .. } | FieldKind::File { pick, access, .. } => {
@@ -322,38 +275,10 @@ impl ExtensionSettingsPanel {
                     }
                     FieldKind::Select { options, options_from } => {
                         let choices = resolve_choices(options, options_from.as_ref(), &self.catalog, &self.values);
-                        let current = c_val.and_then(Value::as_str).unwrap_or("");
-                        let shown = choices
-                            .iter()
-                            .find(|(v, _)| v == current)
-                            .map(|(_, l)| l.clone())
-                            .unwrap_or_else(|| tr!("Choose\u{2026}").into());
-                        let sel_key = format!("tbl-sel:{}:{row_id}:{}", field.key, c.key);
-                        let open = self.open_select.as_deref() == Some(sel_key.as_str());
-                        let opts = choices.iter().map(|(v, l)| (SharedString::from(l.clone()), v == current)).collect();
-                        let values: Vec<String> = choices.into_iter().map(|(v, _)| v).collect();
-                        let (tk, rid, ck, toggle_k) = (field.key.clone(), row_id.clone(), c.key.clone(), sel_key.clone());
-                        div().flex_1().min_w(px(140.)).child(select_field(
-                            &sel_key,
-                            Some(&c_label),
-                            shown,
-                            disabled,
-                            open,
-                            opts,
-                            cx,
-                            move |this: &mut Self, _, cx| {
-                                let is_open = this.open_select.as_deref() == Some(toggle_k.as_str());
-                                this.open_select = (!is_open).then(|| toggle_k.clone());
-                                cx.notify();
-                            },
-                            move |this: &mut Self, i, _, cx| {
-                                this.open_select = None;
-                                if let Some(v) = values.get(i) {
-                                    this.set_table_cell(&tk, &rid, &ck, Value::String(v.clone()));
-                                }
-                                cx.notify();
-                            },
-                        ))
+                        let id = format!("tbl-sel:{}:{row_id}:{}", field.key, c.key);
+                        let (tk, rid, ck) = (field.key.clone(), row_id.clone(), c.key.clone());
+                        let set = move |this: &mut Self, v| this.set_table_cell(&tk, &rid, &ck, v);
+                        div().flex_1().min_w(px(140.)).child(self.choice_select(id, &c_label, choices, c_val, disabled, cx, set))
                     }
                     _ => div(),
                 };

@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::json_store;
 use crate::paths::AppPaths;
@@ -65,7 +65,6 @@ impl Hook {
 
 const EXTENSION: &str = if cfg!(windows) { "ps1" } else { "sh" };
 
-/// The program or script of each hook that has one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hooks(BTreeMap<Hook, String>);
 
@@ -84,10 +83,7 @@ impl Hooks {
     pub fn set(&mut self, paths: &AppPaths, hook: Hook, path: &str) -> Result<()> {
         let path = path.trim();
         json_store::update_value(&paths.hooks(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
-            let doc = doc.as_object_mut().expect("object");
+            let doc = json_store::object_mut(doc);
             match path.is_empty() {
                 true => doc.remove(hook.name()),
                 false => doc.insert(hook.name().into(), path.into()),
@@ -102,7 +98,6 @@ impl Hooks {
     }
 }
 
-/// The script Heronite makes for `hook`.
 pub fn script_path(paths: &AppPaths, hook: Hook) -> PathBuf {
     paths.hooks_dir().join(format!("{}.{EXTENSION}", hook.name()))
 }

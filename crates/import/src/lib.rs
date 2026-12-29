@@ -20,7 +20,6 @@ use heronite_data::launchers::Launcher;
 use heronite_data::steam_roots::linux_candidates;
 use heronite_data::DataPaths;
 
-/// A launcher found on this machine and what its library holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub launcher: Launcher,
@@ -50,7 +49,6 @@ impl Found {
 pub struct Include {
     /// Its games that are not installed ([`Game::not_installed`]).
     pub not_installed: bool,
-    /// Its games of Steam, Epic, GOG... ([`Game::store`]).
     pub store_games: bool,
 }
 
@@ -75,7 +73,6 @@ pub struct Game {
     /// Portrait cover and wide banner, as files.
     pub cover: Option<String>,
     pub banner: Option<String>,
-    /// The command line that asks the launcher to start it.
     pub command: String,
     /// Its Wine prefix (Windows games).
     pub prefix: Option<String>,
@@ -119,7 +116,6 @@ pub struct Own {
     pub env: Vec<(String, String)>,
 }
 
-/// A Wine or Proton build (`wineVersion` of the game settings).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wine {
     /// `wine`, or Proton's `proton` script.

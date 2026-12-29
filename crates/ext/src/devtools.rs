@@ -1,9 +1,3 @@
-//! What an extension's author needs: start one ([`new_extension`]), check a
-//! folder the way an install reads it ([`check`]), make the `.heronite-ext`
-//! file ([`pack`], the same bytes every time), write its entry for a list
-//! ([`index_entry`]) and a whole list on this computer that Heronite can add
-//! ([`write_local_list`]). `heronite-rs ext new|check|pack|list` call these.
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -16,9 +10,7 @@ use crate::package::{self, ExtPackage, ASSETS_DIR, PACKAGE_EXTENSION};
 use crate::permissions::{self, ItemKind, PermissionItem, RiskLevel};
 use crate::ExtError;
 
-/// The address a local list's entries carry: a list on this computer reads
-/// its files from beside it and never fetches this (the entry must still
-/// have an `https` address to be a valid entry).
+/// Placeholder HTTPS URL for local lists (schema requires `https://`, never fetched).
 pub const LOCAL_PLACEHOLDER_URL: &str = "https://local.invalid/";
 
 fn manifest_template(id: &str, name: &str) -> String {
@@ -102,9 +94,6 @@ fn readme_template(name: &str, id: &str) -> String {
     )
 }
 
-/// Makes folder `dir` hold a new extension `id` named `name`: its
-/// `extension.toml` (commented), a `main.js` with `onCommand` and
-/// `onSurface`, a `README.md` and an `assets/` folder.
 pub fn new_extension(dir: &Path, id: &str, name: &str) -> Result<PathBuf, ExtError> {
     if !valid_id(id) {
         return Err(ExtError::Manifest(format!("id \"{}\" must be 2 to 40 lowercase letters, digits and single dashes", shown(id))));
@@ -127,7 +116,6 @@ pub fn new_extension(dir: &Path, id: &str, name: &str) -> Result<PathBuf, ExtErr
     Ok(dir.to_path_buf())
 }
 
-/// What [`check`] found.
 #[derive(Debug, Clone, Default)]
 pub struct CheckReport {
     pub manifest: Option<Manifest>,
@@ -141,12 +129,10 @@ pub struct CheckReport {
 }
 
 impl CheckReport {
-    /// Whether it would install.
     pub fn ok(&self) -> bool {
         self.errors.is_empty() && self.manifest.is_some()
     }
 
-    /// The report as text lines, for a terminal.
     pub fn render(&self) -> String {
         let mut out = String::new();
         if let Some(m) = &self.manifest {
@@ -198,8 +184,6 @@ impl CheckReport {
     }
 }
 
-/// Reads `dir` exactly as an install does ([`package::read`]) and says what
-/// is wrong with it, what is only worth a look, and what it asks for.
 pub fn check(dir: &Path) -> CheckReport {
     let mut report = CheckReport::default();
     let pkg = match package::read(dir) {
@@ -320,8 +304,6 @@ fn zip_bytes(pkg: &ExtPackage) -> Result<Vec<u8>, ExtError> {
     Ok(w.finish().map_err(zerr)?.into_inner())
 }
 
-/// Packs folder `dir` into `<out_dir>/<id>-<version>.heronite-ext` and
-/// returns its path.
 pub fn pack(dir: &Path, out_dir: &Path) -> Result<PathBuf, ExtError> {
     let pkg = package::read(dir)?;
     let bytes = zip_bytes(&pkg)?;
@@ -336,9 +318,6 @@ pub fn pack(dir: &Path, out_dir: &Path) -> Result<PathBuf, ExtError> {
     Ok(file)
 }
 
-/// The entry of `extensions/index.json` for `pkg`, whose zip is at
-/// `package_url` (`https`) and is `size` bytes with SHA-256 `sha256`: the
-/// object [`crate::index::parse`] accepts.
 pub fn index_entry(pkg: &ExtPackage, package_url: &str, sha256: &str, size: u64) -> Value {
     let m = &pkg.manifest;
     // One line per thing it can access (two picks of a file are one line).
@@ -370,9 +349,6 @@ pub fn index_entry(pkg: &ExtPackage, package_url: &str, sha256: &str, size: u64)
     entry
 }
 
-/// Builds a list on this computer in `out_dir` from the extensions in
-/// `ext_dirs`: `index.json` and, beside it, each package as
-/// `<id>.heronite-ext` (where [`ListLocation::File`] lists look).
 pub fn write_local_list(out_dir: &Path, ext_dirs: &[PathBuf], name: &str) -> Result<PathBuf, ExtError> {
     if ext_dirs.is_empty() {
         return Err(ExtError::Package("a list needs at least one extension folder".into()));

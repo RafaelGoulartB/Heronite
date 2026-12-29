@@ -12,13 +12,11 @@ use crate::manifest::valid_id;
 use crate::package::{Package, RECORD};
 use crate::ExtensionError;
 
-/// `install.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallRecord {
     /// ISO 8601, UTC.
     pub installed_at: String,
-    /// The file or folder it was installed from, as given.
     pub from: String,
     /// [`Package::sha256`].
     pub sha256: String,

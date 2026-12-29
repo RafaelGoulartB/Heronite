@@ -23,7 +23,6 @@ pub struct Catalog {
     pub games: Vec<Entry>,
 }
 
-/// Mods that fit every game of an engine.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Generic {
     pub unreal: Option<RenoDx>,
@@ -42,7 +41,6 @@ pub struct Entry {
 pub struct Match {
     #[serde(default)]
     pub steam: Vec<String>,
-    /// Executable file names.
     #[serde(default)]
     pub exe: Vec<String>,
     #[serde(default)]
@@ -60,7 +58,6 @@ pub struct RenoDx {
     pub status: String,
     pub addon64: Option<String>,
     pub addon32: Option<String>,
-    /// RenoDX's note for the game.
     #[serde(default)]
     pub note: Option<String>,
 }
@@ -77,7 +74,6 @@ pub enum Engine {
     Unity,
 }
 
-/// How a game was matched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum How {
     Steam,
@@ -87,7 +83,6 @@ pub enum How {
     Engine(Engine),
 }
 
-/// The RenoDX mod for a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     /// The entry's id, or `generic-unreal` / `generic-unity`.

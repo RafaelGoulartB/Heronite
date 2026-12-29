@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use heronite_i18n::tr;
 
-/// What the app knows about a file a `fileDependency` names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileState {
     /// There and in use (a plugin that is on, a file of an enabled mod).

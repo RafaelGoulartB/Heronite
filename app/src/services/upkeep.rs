@@ -16,7 +16,6 @@ pub struct Upkeep {
     data_paths: DataPaths,
     app_paths: AppPaths,
     running: bool,
-    /// The last backup this process made or tried.
     last: Option<Outcome>,
 }
 
@@ -74,7 +73,6 @@ impl Upkeep {
         self.last.as_ref()
     }
 
-    /// "Back up now".
     pub fn back_up_now(&mut self, cx: &mut Context<Self>) {
         self.back_up(true, cx);
     }
@@ -139,7 +137,6 @@ impl Upkeep {
 /// What the restore at this start did, for the Collection's first toast.
 static RESTORE_NOTICE: Mutex<Option<(String, bool)>> = Mutex::new(None);
 
-/// Records the result of `heronite_backup::restore::apply_pending`.
 pub fn set_restore_result(result: &anyhow::Result<Restored>) {
     let notice = match result {
         Ok(r) => {

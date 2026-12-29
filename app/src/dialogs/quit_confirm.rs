@@ -31,7 +31,6 @@ pub fn name_list(names: &[String]) -> String {
     }
 }
 
-/// The body of the question.
 pub fn message(games: &[String], post_game: bool) -> String {
     if games.is_empty() {
         return tr!("Post-game tasks (backups, cloud saves) are still running. If you quit now they are interrupted.").into();

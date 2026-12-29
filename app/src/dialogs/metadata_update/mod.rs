@@ -24,18 +24,13 @@ use crate::services::widgets::Covers;
 use crate::theme;
 use crate::ui::dialog::{dialog, DialogProps};
 
-/// The games the dialog can work on, gathered by the Collection when it opens.
 #[derive(Default)]
 pub struct UpdateGames {
-    /// The selected games, when opened from a selection.
     pub selected: Option<Vec<BulkItem>>,
-    /// What the list shows now.
     pub shown: Vec<BulkItem>,
-    /// Every game of the Collection.
     pub all: Vec<BulkItem>,
     /// The list's search and filters as words, when any is on.
     pub filters: Option<String>,
-    /// Computes a game's cover chain on demand.
     pub art: crate::images::ArtChains,
 }
 
@@ -230,7 +225,6 @@ impl MetadataUpdate {
         false
     }
 
-    /// Shows the last job's results.
     pub fn show_results(&mut self, cx: &mut Context<Self>) {
         self.go(Step::Update, cx);
     }

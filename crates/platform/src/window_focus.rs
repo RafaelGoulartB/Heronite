@@ -112,7 +112,6 @@ fn top_level_windows() -> Vec<(isize, u32)> {
     found
 }
 
-/// Gives `hwnd` the foreground.
 unsafe fn bring_forward(hwnd: HWND) -> bool {
     // SAFETY: the handles are only passed to Windows, which checks them.
     unsafe {

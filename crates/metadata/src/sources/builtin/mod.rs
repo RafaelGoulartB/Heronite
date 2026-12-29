@@ -7,7 +7,6 @@ use heronite_data::models::CollectionGameMetadata;
 use heronite_data::settings::STORE_MEDIA;
 use heronite_data::source_prefs::ids::{GAMEDB, HOW_LONG_TO_BEAT, PROTONDB, STEAMGRIDDB, STEAM_TAGS, WEB_IMAGES};
 use heronite_i18n::n_;
-use parking_lot::RwLock;
 
 use super::descriptor::extra_fields::{LINUX_RATING, STEAM_TAGS as STEAM_TAGS_FIELD, TIME_TO_BEAT};
 use super::download::SourceDownload;
@@ -25,7 +24,7 @@ use crate::igdb::{Igdb, IgdbCredentials};
 use crate::launchbox::{self, map as lb_map, LaunchBox};
 use crate::libretro;
 use crate::lutris::{fetch_lutris_metadata, search_lutris};
-use crate::providers::{fetch_playnite_metadata, metadata_from_store_game, PlayniteSource, StoreLibraries};
+use crate::providers::{metadata_from_store_game, StoreLibraries};
 use crate::steam::{self, SteamState};
 use crate::steam_name;
 use crate::types::{release_year, ArtKind, Lookup, MatchedBy, MetadataCandidate, SourceHit};
@@ -80,12 +79,11 @@ const GAMEDB_FIELDS: [&str; 12] = [
 ];
 
 /// The service's state the adapters share with its other entry points
-/// (IGDB token and queue, Steam caches, parsed store libraries, Playnite).
+/// (IGDB token and queue, Steam caches, parsed store libraries).
 pub(crate) struct Shared {
     pub igdb: Arc<Igdb>,
     pub steam: Arc<SteamState>,
     pub stores: Arc<StoreLibraries>,
-    pub playnite: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
     pub launchbox: Arc<LaunchBox>,
     pub gamedb: Arc<GameDbState>,
 }
@@ -354,7 +352,6 @@ fn libretro_platforms() -> Vec<String> {
         .collect()
 }
 
-/// Every built-in source, in registry order.
 pub fn builtin_descriptors() -> &'static [SourceDescriptor] {
     &BUILTIN
 }
@@ -373,7 +370,7 @@ pub(super) fn registry(shared: Shared) -> SourceRegistry {
             GAMEDB => Entry::Lookup(Arc::new(GameDbSource::new(d, shared.gamedb.clone()))),
             STORE => Entry::Lookup(Arc::new(StoreSource { d, stores: shared.stores.clone() })),
             LUTRIS => Entry::Lookup(Arc::new(LutrisSource { d })),
-            PLAYNITE => Entry::Lookup(Arc::new(PlayniteDump { d, source: shared.playnite.clone() })),
+            PLAYNITE => Entry::Lookup(Arc::new(PlayniteSource { d })),
             LAUNCHBOX => Entry::Lookup(Arc::new(LaunchBoxSource { d, db: shared.launchbox.clone() })),
             STEAMGRIDDB => Entry::Lookup(Arc::new(SteamGridSource { d })),
             LIBRETRO => Entry::Lookup(Arc::new(LibretroSource { d, client: libretro::Libretro::new() })),
@@ -589,19 +586,19 @@ impl LutrisSource {
     }
 }
 
-struct PlayniteDump {
+/// Finds nothing itself: the Playnite import writes its values. It stays a
+/// lookup so those values keep their place in the order of each field.
+struct PlayniteSource {
     d: &'static SourceDescriptor,
-    source: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
 }
 
-impl MetadataSource for PlayniteDump {
+impl MetadataSource for PlayniteSource {
     fn descriptor(&self) -> &SourceDescriptor {
         self.d
     }
 
-    fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
-        let src = self.source.read().clone();
-        local(fetch_playnite_metadata(ctx.paths, src.as_deref(), &game.app_name, &game.runner)).map(candidate(self.d, MatchedBy::SourceId))
+    fn lookup(&self, _ctx: &SourceContext<'_>, _game: &SourceGame) -> Lookup<MetadataCandidate> {
+        Lookup::NotFound
     }
 }
 
@@ -629,7 +626,6 @@ impl MetadataSource for SteamGridSource {
 }
 
 impl SteamGridSource {
-    /// The pictures of the SteamGridDB game `find` finds, for the fields asked.
     fn pictures(
         &self,
         ctx: &SourceContext<'_>,

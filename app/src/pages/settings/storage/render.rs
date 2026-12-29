@@ -168,7 +168,6 @@ fn overview(st: &State, cx: &mut Context<SettingsPage>) -> Div {
     card.child(legend)
 }
 
-/// The space the ticked choices free, the choices, and the button.
 fn free_up(st: &State, cx: &mut Context<SettingsPage>) -> AnyElement {
     let parts: Vec<(Sweep, usize, u64)> = Sweep::ALL
         .into_iter()
@@ -391,12 +390,11 @@ fn sweep_details(st: &State, s: Sweep) -> Div {
 }
 
 /// Sorted for a list: what can go first, then the biggest.
-fn sorted<'a>(st: &State, mut items: Vec<&'a Item>) -> Vec<&'a Item> {
+pub(super) fn sorted<'a>(st: &State, mut items: Vec<&'a Item>) -> Vec<&'a Item> {
     items.sort_by_key(|i| (i.state != Use::Unused, std::cmp::Reverse(st.own(i).unwrap_or(0))));
     items
 }
 
-/// The games: the treemap and the list.
 fn games(d: &mut SettingsPage, column: f32, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
     let st = &d.storage;
     let mut games: Vec<Item> = st.group_items(Group::Games).into_iter().cloned().collect();
@@ -469,7 +467,6 @@ fn games(d: &mut SettingsPage, column: f32, window: &mut Window, cx: &mut Contex
     div().child(header).child(tree).child(div().h(px(10.))).child(list).into_any_element()
 }
 
-/// The biggest games as tiles of their art, sized by the space they take.
 fn treemap(d: &mut SettingsPage, games: &[Item], width: f32, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let mut sized: Vec<&Item> = games.iter().filter(|i| i.size.is_some_and(|s| s > 0)).collect();
     sized.sort_by_key(|i| std::cmp::Reverse(i.size.unwrap_or(0)));
@@ -571,7 +568,6 @@ fn treemap(d: &mut SettingsPage, games: &[Item], width: f32, window: &mut Window
     card_box().py(px(12.)).gap(px(10.)).child(div().text_size(px(13.)).text_color(theme::text_muted()).truncate().child(line)).child(area)
 }
 
-/// One kind of thing other than games: a caption with its total, the rows.
 fn group_block(d: &mut SettingsPage, group: Group, window: &mut Window, cx: &mut Context<SettingsPage>) -> Option<AnyElement> {
     let st = &d.storage;
     let items: Vec<Item> = sorted(st, st.group_items(group)).into_iter().cloned().collect();
@@ -631,14 +627,7 @@ fn leading(d: &mut SettingsPage, item: &Item, scale: f32) -> AnyElement {
         }
         return stack.into_any_element();
     }
-    let ic = match item.kind {
-        Kind::Prefix { .. } | Kind::Build { .. } => Icon::WineBar,
-        Kind::Runtime => Icon::Build,
-        Kind::SteamPrefix { .. } | Kind::SteamShaders { .. } => Icon::SportsEsports,
-        Kind::Cache(_) => Icon::Refresh,
-        Kind::Download => Icon::Download,
-        Kind::Leftover | Kind::Game { .. } => Icon::Folder,
-    };
+    let ic = if matches!(item.kind, Kind::Game { .. }) { Icon::Folder } else { super::console::item_icon(item) };
     div()
         .flex()
         .flex_none()
@@ -651,7 +640,6 @@ fn leading(d: &mut SettingsPage, item: &Item, scale: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// Size, open, remove (or uninstall); the inline confirmation in its place.
 fn trailing(d: &SettingsPage, item: &Item, cx: &mut Context<SettingsPage>) -> AnyElement {
     let st = &d.storage;
     let id = item.id.clone();

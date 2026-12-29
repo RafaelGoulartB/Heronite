@@ -1,18 +1,4 @@
-//! The keyboard shortcuts an extension gives its commands
-//! (`[[contributes.keybindings]]`): how a `key` is written, read and shown,
-//! and the shortcuts that stay Heronite's own.
-//!
-//! A shortcut is modifiers and one key joined by `+`, in lowercase:
-//! `ctrl+shift+e`. It holds `ctrl` or `alt` (a key alone, or with shift only,
-//! types into the search field), and it is kept in one order,
-//! `ctrl+alt+shift+<key>`, so the app compares texts. [`RESERVED`] lists the
-//! shortcuts no extension may take: those of the `?` dialog and the
-//! text-editing ones. The app checks the list again when a key is pressed, so
-//! Heronite's own shortcuts always win.
-
-/// The shortcuts that are Heronite's own, with what they do: every shortcut
-/// with `ctrl` or `alt` that the `?` dialog lists (a test of the app keeps
-/// the two together), and the text-editing ones every field answers.
+/// Host-reserved shortcuts (synced with the `?` shortcuts dialog by an app test).
 pub const RESERVED: &[(&str, &str)] = &[
     ("ctrl+k", "the command palette"),
     ("ctrl+l", "switch Collection view"),
@@ -35,23 +21,19 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("alt+f4", "close the window"),
 ];
 
-/// What Heronite does with `key` (a normalised shortcut), when it is one of
-/// its own.
 pub fn reserved(key: &str) -> Option<&'static str> {
     RESERVED.iter().find(|(k, _)| *k == key).map(|(_, what)| *what)
 }
 
-/// A shortcut read from a manifest's `key`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chord {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
-    /// `a`-`z`, `0`-`9` or `f1`-`f12`.
+    /// `a`-`z`, `0`-`9`, or `f1`-`f12`.
     pub key: String,
 }
 
-/// Whether `key` is one a shortcut may end in.
 pub fn is_key(key: &str) -> bool {
     if let [c] = key.as_bytes() {
         return c.is_ascii_lowercase() || c.is_ascii_digit();
@@ -62,8 +44,6 @@ pub fn is_key(key: &str) -> bool {
 }
 
 impl Chord {
-    /// Reads `text` (`ctrl+shift+e`); the error says what is wrong, without
-    /// the field's name.
     pub fn parse(text: &str) -> Result<Chord, String> {
         if text != text.to_ascii_lowercase() {
             return Err(format!("\"{text}\" is written in lowercase: \"{}\"", text.to_ascii_lowercase()));
@@ -102,7 +82,7 @@ impl Chord {
         Ok(Chord { ctrl, alt, shift, key: key.to_owned() })
     }
 
-    /// The shortcut as manifests are kept: `ctrl+alt+shift+<key>`.
+    /// Normalized canonical form (`ctrl+alt+shift+<key>`).
     pub fn text(&self) -> String {
         let mut out = String::new();
         for (on, name) in [(self.ctrl, "ctrl+"), (self.alt, "alt+"), (self.shift, "shift+")] {
@@ -114,8 +94,6 @@ impl Chord {
         out
     }
 
-    /// The shortcut as the interface shows it, as the `?` dialog writes
-    /// Heronite's own: `Ctrl Shift E`.
     pub fn label(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         for (on, name) in [(self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift")] {
@@ -128,8 +106,6 @@ impl Chord {
     }
 }
 
-/// [`Chord::label`] of a manifest's (normalised) `key`; the text itself when
-/// it does not read.
 pub fn label(key: &str) -> String {
     Chord::parse(key).map_or_else(|_| key.to_owned(), |c| c.label())
 }

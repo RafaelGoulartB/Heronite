@@ -34,7 +34,6 @@ impl Rate {
     /// One request a second, when the manifest does not say.
     pub const DEFAULT: Rate = Rate { count: 1, per: Duration::from_secs(1) };
 
-    /// The time between two requests.
     pub fn interval(&self) -> Duration {
         self.per / self.count.max(1)
     }
@@ -75,7 +74,6 @@ pub struct Network {
     pub rate: Rate,
 }
 
-/// A checked `source.toml`.
 #[derive(Debug, Clone)]
 pub struct Manifest {
     pub id: String,
@@ -221,7 +219,6 @@ pub(crate) fn http_url(name: &str, value: &str) -> Result<(), ExtensionError> {
 }
 
 impl Manifest {
-    /// Parses and checks `source.toml`.
     pub fn parse(text: &str) -> Result<Self, ExtensionError> {
         let table: Table = text.parse().map_err(|e: toml::de::Error| err(format!("source.toml is not valid TOML: {}", e.message())))?;
         let api = match table.get("api") {
@@ -309,7 +306,6 @@ impl Manifest {
         })
     }
 
-    /// The descriptor the registry lists it with.
     pub fn descriptor(&self) -> SourceDescriptor {
         SourceDescriptor {
             id: self.id.clone(),

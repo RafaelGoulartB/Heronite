@@ -24,7 +24,6 @@ const LONGEST_LINK: u64 = 4096;
 
 const TARS: [&str; 7] = [".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tar.zst"];
 
-/// Whether `name` is an archive [`unpack`] unpacks.
 pub fn is_archive(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [".zip", ".7z", ".rar"].iter().chain(&TARS).any(|e| lower.ends_with(e))
@@ -175,7 +174,6 @@ pub(super) fn unzip(archive: &Path, dest: &Path, cancel: &dyn Fn() -> bool) -> R
     Ok(())
 }
 
-/// [`std::io::copy`] that `cancel` can stop.
 fn copy(from: &mut dyn Read, to: &mut fs::File, cancel: &dyn Fn() -> bool) -> std::io::Result<()> {
     let mut buf = vec![0u8; 256 * 1024];
     loop {

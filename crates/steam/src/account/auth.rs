@@ -10,7 +10,6 @@ const API: &str = "https://api.steampowered.com";
 const RENEWAL_NONE: &str = "0";
 /// `EAuthTokenRevokeAction::Permanent`: the refresh token stops working for good, and the sign-in leaves the account's authorized devices.
 const REVOKE_PERMANENT: &str = "1";
-/// `EResult::OK`.
 const OK: i32 = 1;
 /// The `EResult`s that say a refresh token is dead: InvalidParam, InvalidPassword, AccessDenied, Revoked, Expired.
 const TOKEN_DEAD: [i32; 5] = [8, 5, 15, 26, 27];
@@ -29,7 +28,6 @@ impl std::fmt::Display for SignedOut {
 
 impl std::error::Error for SignedOut {}
 
-/// A renewed access token, and the new refresh token when Steam gave one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Renewed {
     pub access_token: String,
@@ -90,7 +88,6 @@ pub fn revoke(http: &dyn Http, access_token: &str, refresh_token: &str) -> Resul
     Ok(())
 }
 
-/// What a Steam token (a JWT) says about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claims {
     /// The account's SteamID64.
@@ -99,7 +96,6 @@ pub struct Claims {
     pub expires: i64,
 }
 
-/// The claims of a token.
 pub fn claims(token: &str) -> Option<Claims> {
     let payload = token.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;

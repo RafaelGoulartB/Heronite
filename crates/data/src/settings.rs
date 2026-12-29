@@ -34,8 +34,6 @@ pub const METADATA_FIELDS: [&str; 15] = [
     "logo",
 ];
 
-/// Every field the merge knows: [`METADATA_FIELDS`], then the cover family
-/// fields (`coverSquare`, `coverWide`).
 pub const ALL_FIELDS: [&str; 17] = [
     "description",
     "releaseDate",
@@ -58,17 +56,13 @@ pub const ALL_FIELDS: [&str; 17] = [
 
 pub const STORE_MEDIA: &str = "storeMedia";
 
-/// `MetadataSourceId`: the built-in ids of a `fieldPriority`. Every one but
-/// `manual` is a details source of `heronite_metadata::sources` (its tests
-/// check the two agree). A saved list keeps other ids too.
+/// Built-in metadata source ids (kept in sync with `heronite_metadata::sources`).
 pub const SOURCE_IDS: [&str; 8] = ["igdb", "steam", "store", "playnite", "lutris", "launchbox", "manual", "gamedb"];
 
 pub const ADDED_SOURCES: [&str; 3] = ["launchbox", "libretro", "gamedb"];
 
 pub const ADDED_TO_FIELDS: [(&str, &str); 3] = [("ageRatings", "playnite"), ("criticScore", "playnite"), ("gameModes", "playnite")];
 
-/// The sources added to `field`'s default after files had saved it: the
-/// [`ADDED_SOURCES`] and that field's [`ADDED_TO_FIELDS`].
 pub fn added_sources(field: &str) -> Vec<&'static str> {
     ADDED_SOURCES.into_iter().chain(ADDED_TO_FIELDS.into_iter().filter(|(f, _)| *f == field).map(|(_, id)| id)).collect()
 }
@@ -108,7 +102,6 @@ pub fn default_field_priority(field: &str) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
-/// Cover aspect preset of the card grid (`data-cover-aspect`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CoverAspect {
     #[default]
@@ -121,7 +114,7 @@ pub enum CoverAspect {
 }
 
 impl CoverAspect {
-    /// `asCoverAspect`: unknown values mean `steam`.
+    /// Unknown values default to `Steam`.
     pub fn parse(value: &str) -> Self {
         match value {
             "igdb" => Self::Igdb,
@@ -145,7 +138,6 @@ impl CoverAspect {
     }
 }
 
-/// Normalised `settings.json` plus the Heroic values the screen reads.
 #[derive(Debug, Clone)]
 pub struct EffectiveSettings {
     pub grey_uninstalled_games: bool,
@@ -252,7 +244,6 @@ impl EffectiveSettings {
         s
     }
 
-    /// Folder where screenshots live (`localart://screenshots/...`), if set.
     pub fn screenshots_folder(&self) -> Option<&std::path::Path> {
         let f = self.screenshots.folder.as_str();
         (!f.is_empty()).then(|| std::path::Path::new(f))
@@ -264,7 +255,6 @@ fn non_empty_trimmed(s: &str) -> Option<&str> {
     (!t.is_empty()).then_some(t)
 }
 
-/// Backups the folder keeps when `keep` is unset.
 pub const DEFAULT_BACKUP_KEEP: u32 = 10;
 /// Parts of a backup that can be left out (the Collection is always in).
 pub const BACKUP_OPTIONAL_PARTS: [&str; 3] = ["settings", "art", "logins"];
@@ -274,7 +264,6 @@ pub const DEFAULT_IMAGE_CACHE_LIMIT_MB: u32 = 1024;
 /// The store videos kept when unset: the start of the trailer of about a
 /// dozen games, so it plays at once while the rest streams.
 pub const DEFAULT_VIDEO_CACHE_LIMIT_MB: u32 = 50;
-/// A hand-edited size is clamped to this.
 pub const MAX_VIDEO_CACHE_LIMIT_MB: u32 = 1024;
 
 /// Shortest and longest time between save backups while a game runs, in
@@ -302,16 +291,12 @@ fn fallback_ludusavi() -> LudusaviSettings {
     }
 }
 
-/// Reads `settings.json` + the store config and applies defaults.
 pub fn load(paths: &DataPaths) -> Result<EffectiveSettings> {
     let file: CollectionSettingsFile = json_store::read(&paths.collection_settings())?;
     let config: StoreConfigFile = json_store::read(&paths.store_config()).unwrap_or_default();
     Ok(EffectiveSettings::for_paths(paths, &file, &config))
 }
 
-// Normalisation (same clamps and defaults as the TS)
-
-/// `Partial<CollectionBackgroundSettings>`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PartialBackground {
     pub enabled: Option<bool>,
@@ -333,8 +318,7 @@ impl From<&BackgroundSettings> for PartialBackground {
     }
 }
 
-/// `normalizeBackground`: rounds and clamps (blur 0-40, dimming 0-90,
-/// saturation 0-150, scrim 0-150); a missing value takes the default.
+/// Rounds and clamps (blur 0..=40, dimming 0..=90, saturation 0..=150, scrim 0..=150).
 pub fn normalize_background(value: Option<&PartialBackground>) -> BackgroundSettings {
     let defaults = BackgroundSettings::default();
     let clamp = |raw: Option<f64>, min: f64, max: f64, default: JsNum| -> JsNum {
@@ -441,8 +425,6 @@ pub fn update_metadata(paths: &DataPaths, edit: impl FnOnce(&mut MetadataSetting
     load(paths)
 }
 
-// Setters (read-modify-write of local_library/settings.json)
-
 pub fn save_ui(
     paths: &DataPaths,
     grey_uninstalled_games: Option<bool>,
@@ -468,8 +450,7 @@ pub fn save_ui(
     load(paths)
 }
 
-/// `setCollectionScreenshotsSettings`. The default folder is stored as
-/// empty, so it keeps following [`DataPaths::default_screenshots`].
+/// Stores the default folder as empty so it keeps following [`DataPaths::default_screenshots`].
 pub fn save_screenshots(
     paths: &DataPaths,
     folder: &str,
@@ -548,7 +529,6 @@ pub fn save_video_cache_limit(paths: &DataPaths, limit_mb: u32) -> Result<Effect
     load(paths)
 }
 
-/// What the "Store media" section shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StoreMediaKinds {
     #[default]
@@ -612,8 +592,8 @@ pub fn save_read_steam_library(paths: &DataPaths, on: bool) -> Result<()> {
     })
 }
 
-/// `setCollectionMetadataSettings`: `patch` replaces the metadata section after
-/// normalisation; `field_priority` entries are merged over the current ones.
+/// Replaces the metadata section after normalisation; `field_priority` entries
+/// are merged over the current ones.
 pub fn save_metadata(paths: &DataPaths, patch: &MetadataSettings) -> Result<EffectiveSettings> {
     let current = load(paths)?.metadata;
     json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |file| {
@@ -640,12 +620,10 @@ pub fn set_cover_family_kept(paths: &DataPaths, family: crate::cover_family::Cov
     })
 }
 
-/// Whether a family a view starts using is fetched for the games lacking it.
 pub fn set_fill_cover_families(paths: &DataPaths, on: bool) -> Result<EffectiveSettings> {
     update_metadata(paths, |m| m.fill_cover_families = on)
 }
 
-/// Saves just the grey-uninstalled flag (the toggle in the settings dialog).
 pub fn save_grey_uninstalled(paths: &DataPaths, grey: bool) -> Result<EffectiveSettings> {
     save_ui(paths, Some(grey), None)
 }

@@ -21,9 +21,6 @@ pub const TRANSPARENT_LOGO_PNG: [u8; 68] = [
 
 const SCHEMES: [&str; 2] = ["heronite", "heronite-rs"];
 
-// Ids (steam-rom-manager's generate-app-id)
-
-/// zlib's CRC-32.
 pub fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &b in data {
@@ -35,17 +32,16 @@ pub fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-/// `appid` stored in `shortcuts.vdf` (and the short grid id).
+/// Non-Steam `shortcuts.vdf` `appid` (CRC-32 with high bit set).
 pub fn shortcut_appid(exe: &str, app_name: &str) -> u32 {
     crc32(format!("{exe}{app_name}").as_bytes()) | 0x8000_0000
 }
 
-/// Grid file ids of a shortcut.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GridIds {
-    /// `generateAppId`: Big Picture grid (`<id>.jpg`).
+    /// Big Picture grid ID (`<id>.jpg`).
     pub big_picture: String,
-    /// `generateShortAppId`: every other grid image.
+    /// Short grid ID used by all other artwork files.
     pub other: String,
 }
 
@@ -59,8 +55,7 @@ impl GridIds {
     }
 }
 
-/// `defaultSteamPath` without the quotes wrapping it (old configs). An
-/// apostrophe inside a folder name is part of it.
+/// Strips wrapping single quotes from legacy `defaultSteamPath` configs without touching inner apostrophes.
 pub fn clean_steam_path(raw: &str) -> PathBuf {
     PathBuf::from(raw.trim_matches('\''))
 }
@@ -83,10 +78,7 @@ fn usable_root(roots: &[PathBuf]) -> Option<PathBuf> {
     roots.iter().find(|r| r.join("userdata").is_dir()).or_else(|| roots.iter().find(|r| steam_roots::is_valid_install_dir(r))).cloned()
 }
 
-/// Best-effort "is the Steam client running" (`isSteamRunning`): pid files
-/// next to / above the install folder, and Steam Deck game mode counts as
-/// running. On Windows, where Steam writes no pid file, a `steam.exe`
-/// running from `steam`.
+/// Best-effort check for a running Steam client (PID files, gamescope session, or Windows `steam.exe` path).
 pub fn is_steam_running(steam: &Path) -> bool {
     if std::env::var("XDG_CURRENT_DESKTOP").as_deref() == Ok("gamescope") {
         return true;
@@ -143,8 +135,6 @@ pub fn user_folders(userdata: &Path) -> Result<Vec<String>, String> {
     Ok(folders)
 }
 
-// shortcuts.vdf
-
 fn key_eq(e: &Entry, key: &str) -> bool {
     e.key.eq_ignore_ascii_case(key.as_bytes())
 }
@@ -172,7 +162,6 @@ fn write_doc(file: &Path, doc: &Document) -> Result<()> {
     heronite_data::temps::write_atomic(file, &vdf::serialize(doc), None).with_context(|| format!("writing {}", file.display()))
 }
 
-/// `checkIfShortcutObjectIsValid`: problems found (empty = valid).
 pub fn validate(doc: &Document) -> Vec<String> {
     let mut errors = Vec::new();
     match doc.get("shortcuts") {
@@ -199,13 +188,11 @@ pub fn validate(doc: &Document) -> Vec<String> {
 /// added through `steam://addnonsteamgame`.
 pub const WRAPPER_DIR: &str = "heronite-rs-steam-shortcuts";
 
-/// `<runner>-<appName>.desktop`, Heroic's `steamShortcutWrapperPath` name.
 pub fn wrapper_file_name(game: &GameId) -> String {
     format!("{}-{}.desktop", game.runner, game.app_name)
 }
 
-/// `matchesHeroicGame`: a launch link of `game`, or a wrapper of `game` as
-/// the executable or shortcut path.
+/// Matches a shortcut by its wrapper path or launch-link options.
 pub fn matches_shortcut(exe: &str, shortcut_path: &str, launch_options: &str, game: &GameId) -> bool {
     let name = wrapper_file_name(game);
     let tail = format!("{WRAPPER_DIR}/{name}");
@@ -302,9 +289,7 @@ const PICTURE_EXT: &str = ".jpg";
 pub struct ArtFiles {
     /// `<id>p.jpg`: vertical cover (600x900).
     pub cover: Option<PathBuf>,
-    /// `<id>.jpg`: wide header.
     pub header: Option<PathBuf>,
-    /// `<id>_hero.jpg`: hero background.
     pub hero: Option<PathBuf>,
     /// `<id>_logo.jpg`; the transparent logo is written when `None`.
     pub logo: Option<PathBuf>,
@@ -314,8 +299,7 @@ fn image_exists(path: &Path) -> bool {
     path.with_extension("png").exists() || path.with_extension("jpg").exists()
 }
 
-/// `prepareImagesForSteam`: copies the artwork into `grid/` unless an image
-/// with that name is already there. Failures are returned, not fatal.
+/// Copies artwork into `grid/` without overwriting existing images; returns non-fatal errors.
 pub fn install_art(config_dir: &Path, ids: &GridIds, art: &ArtFiles) -> Vec<String> {
     let grid = config_dir.join("grid");
     let mut errors = Vec::new();
@@ -344,7 +328,6 @@ pub fn install_art(config_dir: &Path, ids: &GridIds, art: &ArtFiles) -> Vec<Stri
     errors
 }
 
-/// `removeImagesFromSteam`.
 pub fn remove_art(config_dir: &Path, ids: &GridIds) -> Vec<String> {
     let grid = config_dir.join("grid");
     if !grid.exists() {
@@ -399,7 +382,7 @@ fn ensure_not_running(steam: &Path, adding: bool, title: &str) -> Result<()> {
     Ok(())
 }
 
-/// Adds `game` to every Steam user (`addNonSteamGame`, Steam closed).
+/// Adds `game` to every Steam user (requires Steam to be closed).
 pub fn add_game(steam: &Path, game: &GameId, spec: &ShortcutSpec, art: &ArtFiles) -> Result<Report> {
     ensure_not_running(steam, true, &game.title)?;
     let userdata = steam.join("userdata");
@@ -456,8 +439,7 @@ pub fn add_game(steam: &Path, game: &GameId, spec: &ShortcutSpec, art: &ArtFiles
     Ok(report)
 }
 
-/// Removes `game` from every Steam user (`removeNonSteamGame`, Steam closed).
-/// A missing Steam folder counts as "already removed", as in Heroic.
+/// Removes `game` from every Steam user (requires Steam to be closed); a missing Steam folder succeeds cleanly.
 pub fn remove_game(steam: &Path, game: &GameId) -> Result<Report> {
     ensure_not_running(steam, false, &game.title)?;
     let userdata = steam.join("userdata");
@@ -506,7 +488,6 @@ pub fn remove_game(steam: &Path, game: &GameId) -> Result<Report> {
     Ok(report)
 }
 
-/// What sits where [`enable_client_api_on_next_start`] puts its flag file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientApiFlag {
     On,
@@ -514,7 +495,6 @@ pub enum ClientApiFlag {
     Missing,
 }
 
-/// What is in `steam`'s folder in place of the flag file.
 pub fn client_api_flag(steam: &Path) -> ClientApiFlag {
     match fs::symlink_metadata(steam.join(crate::steam_client::FLAG_FILE)) {
         Ok(m) if m.is_file() => ClientApiFlag::On,
@@ -523,8 +503,7 @@ pub fn client_api_flag(steam: &Path) -> ClientApiFlag {
     }
 }
 
-/// `enableSteamClientApiOnNextStart`: creates the flag file that makes the
-/// next Steam start open its debugging interface.
+/// Creates `.cef-enable-remote-debugging` so the next Steam start exposes its debugging interface.
 pub fn enable_client_api_on_next_start(steam: &Path) {
     let flag = steam.join(crate::steam_client::FLAG_FILE);
     // Anything already there is left alone, a dangling link too: tools that
@@ -561,7 +540,6 @@ pub fn find_appid(steam: &Path, game: &GameId) -> Option<u32> {
     })
 }
 
-/// `isAddedToSteam` for at least one user (reads the files; never writes).
 pub fn is_added(steam: &Path, game: &GameId) -> bool {
     let userdata = steam.join("userdata");
     let Ok(folders) = user_folders(&userdata) else { return false };

@@ -1,7 +1,3 @@
-//! Top-level [`ExtManager`] coordinating installed extensions, runtime grants,
-//! the process supervisor, published snapshots, event delivery, background
-//! scheduling, and the [`RuntimeBroker`].
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -26,28 +22,17 @@ use crate::store::{ExtStore, Installed};
 use crate::supervisor::{next_invocation, ExtensionSupervisor, InvokeOptions, LaunchSpec, SupervisorConfig};
 use crate::ExtError;
 
-/// What one extension may take to answer `onBeforeLaunch`.
 pub const BEFORE_LAUNCH_EACH: Duration = Duration::from_secs(3);
-/// What all of them may take together.
 pub const BEFORE_LAUNCH_TOTAL: Duration = Duration::from_secs(6);
-/// The handler `launch.hook` / `launch.veto` extensions export.
 pub const BEFORE_LAUNCH_HANDLER: &str = "onBeforeLaunch";
-/// The most environment variables one extension may add to a launch.
 pub const MAX_LAUNCH_ENV: usize = 32;
-/// The longest an environment variable's value may be.
 pub const MAX_ENV_VALUE: usize = 1024;
-/// The longest reason a veto may give.
 pub const MAX_VETO_REASON: usize = 200;
 
-/// Names of environment variables only the launcher sets (exactly, or by
-/// prefix, see [`env_name_allowed`]).
 const OWNED_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "SHELL", "DISPLAY", "WAYLAND_DISPLAY", "LD_PRELOAD", "LD_LIBRARY_PATH"];
 const OWNED_ENV_PREFIXES: &[&str] = &["WINE", "PROTON", "STEAM", "DXVK", "VKD3D", "XDG_", "LD_", "DYLD_"];
 
-/// Whether an extension with `launch.hook` may set environment variable
-/// `name`: `[A-Z_][A-Z0-9_]{0,63}`, and not one the launcher owns (`PATH`,
-/// `LD_*`, `WINE*`, `PROTON*`, `STEAM*`, `DXVK*`, `VKD3D*`, `HOME`, `USER`,
-/// `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_*`).
+/// Allows `[A-Z_][A-Z0-9_]{0,63}` excluding launcher-owned names/prefixes.
 pub fn env_name_allowed(name: &str) -> bool {
     let mut bytes = name.bytes();
     let shape = bytes.next().is_some_and(|b| b.is_ascii_uppercase() || b == b'_')
@@ -56,9 +41,6 @@ pub fn env_name_allowed(name: &str) -> bool {
     shape && !OWNED_ENV.contains(&name) && !OWNED_ENV_PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
-/// The environment variables of an `onBeforeLaunch` answer's `env` that may
-/// be set: allowed names ([`env_name_allowed`]), string values on one line of
-/// at most [`MAX_ENV_VALUE`] characters, at most [`MAX_LAUNCH_ENV`] of them.
 pub fn filter_env(raw: &Value) -> BTreeMap<String, String> {
     let Some(map) = raw.as_object() else { return BTreeMap::new() };
     let mut out = BTreeMap::new();
@@ -74,16 +56,12 @@ pub fn filter_env(raw: &Value) -> BTreeMap<String, String> {
     out
 }
 
-/// The extension data this computer syncs ([`ExtManager::synced_values`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SyncedValues {
     pub global: BTreeMap<String, Value>,
     pub per_game: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
-/// What of `[permissions.background]` runs: each part declared and, when
-/// optional, approved (`background` for `every`, `background.playing` for
-/// `playing`, which also needs `launch.observe` as it names the games).
 fn background_allowed(m: &Manifest, grants: &GrantStore) -> Option<crate::manifest::BackgroundPermission> {
     let mut bg = m.permissions.background?;
     let approved = |key: &str| !m.permissions.covers_optional(key) || grants.is_optional_approved(key);
@@ -97,14 +75,10 @@ fn background_allowed(m: &Manifest, grants: &GrantStore) -> Option<crate::manife
     (bg.every.is_some() || bg.playing.is_some()).then_some(bg)
 }
 
-/// What `backgroundTick` is given while a game runs: `playing` the games
-/// running now that the extension may see.
 pub fn playing_tick_payload(playing: &[String]) -> Value {
     serde_json::json!({ "reason": "playing", "playing": playing })
 }
 
-/// What the extensions with `launch.hook` / `launch.veto` answered before a
-/// game starts ([`ExtManager::before_launch`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BeforeLaunch {
     pub cancelled: Option<(String, String)>,
@@ -115,8 +89,6 @@ pub struct BeforeLaunch {
     pub ran: Vec<(String, Result<(), String>)>,
 }
 
-/// Top-level coordinator wiring [`ExtStore`], [`ExtensionSupervisor`],
-/// [`ExtDataStore`], [`EventBus`], [`Scheduler`], and [`RuntimeBroker`].
 pub struct ExtManager {
     store: ExtStore,
     local_library_ext_dir: PathBuf,
@@ -133,14 +105,10 @@ pub struct ExtManager {
 }
 
 impl ExtManager {
-    /// Creates an [`ExtManager`] rooted at `root_dir` using the OS keyring for
-    /// secrets and sealed cookies.
     pub fn new(root_dir: impl Into<PathBuf>, supervisor_config: SupervisorConfig, library_host: Arc<dyn LibraryHost>) -> Self {
         Self::with_secrets(root_dir, supervisor_config, library_host, Arc::new(OsSecretBackend))
     }
 
-    /// Creates an [`ExtManager`] with an explicit [`SecretBackend`] (useful in
-    /// tests or headless environments).
     pub fn with_secrets(
         root_dir: impl Into<PathBuf>,
         supervisor_config: SupervisorConfig,
@@ -152,8 +120,6 @@ impl ExtManager {
         Self::with_paths(root_dir, local_library_ext_dir, supervisor_config, library_host, secrets)
     }
 
-    /// Creates an [`ExtManager`] with explicit root and local-library-extension
-    /// directories (the latter holds persisted `undo.json` journals).
     pub fn with_paths(
         root_dir: impl Into<PathBuf>,
         local_library_ext_dir: impl Into<PathBuf>,
@@ -239,10 +205,6 @@ impl ExtManager {
         &self.data_store
     }
 
-    pub fn event_bus(&self) -> &Arc<EventBus> {
-        &self.event_bus
-    }
-
     pub fn scheduler(&self) -> &Arc<Scheduler> {
         &self.scheduler
     }
@@ -255,25 +217,19 @@ impl ExtManager {
         &self.broker
     }
 
-    /// Cheap `Arc` clone of the latest published [`ExtSnapshot`] for UI rendering.
     pub fn snapshot(&self) -> Arc<ExtSnapshot> {
         self.data_store.snapshot()
     }
 
-    /// Recovers interrupted installs and registers all enabled installed
-    /// extensions into the broker, data store, scheduler, and supervisor.
     pub fn load_installed(&self, revoked: &[RevokedEntry]) -> Vec<(String, Result<(), ExtError>)> {
         self.store.recover();
         self.register_listed(&self.store.list(revoked))
     }
 
-    /// Registers the enabled extensions of `listed` (what [`ExtStore::list`]
-    /// read, after [`ExtStore::recover`]), so a caller that also shows them
-    /// reads each package once.
     pub fn register_listed(&self, listed: &[(String, Result<Installed, ExtError>)]) -> Vec<(String, Result<(), ExtError>)> {
         let mut results = Vec::new();
         for (id, loaded) in listed {
-            // A folder being worked on (`register_dev`) wins over the installed copy.
+            // Dev registrations take precedence over installed copies.
             if self.is_dev(id) {
                 continue;
             }
@@ -288,11 +244,9 @@ impl ExtManager {
         results
     }
 
-    /// Registers one already-installed extension across all subsystems.
     pub fn register_installed(&self, installed: &Installed) -> Result<(), ExtError> {
         let id = installed.package.manifest.id.clone();
         self.register_package(&installed.package, Some(self.store.packages_dir().join(&id)))?;
-        // What failed before the last restart still counts towards the limit.
         self.supervisor.seed_failures(&id, installed.record.failures_in_a_row);
         Ok(())
     }
@@ -323,10 +277,7 @@ impl ExtManager {
         }
     }
 
-    /// Registers the unpacked extension in `dir` for development, as if
-    /// installed: its manifest and files read like an install does
-    /// ([`package::read`]), nothing written to the installed packages and no
-    /// install record or digest check.
+    /// Registers an unpacked directory for development without writing an install record.
     pub fn register_dev(&self, dir: &Path) -> Result<Manifest, ExtError> {
         let dir = std::fs::canonicalize(dir).map_err(|e| ExtError::Package(format!("{}: {e}", dir.display())))?;
         let pkg = package::read(&dir)?;
@@ -342,8 +293,6 @@ impl ExtManager {
         Ok(pkg.manifest)
     }
 
-    /// Reads the folder of development extension `id` again and registers
-    /// what it holds now; the old process is stopped.
     pub fn reload_dev(&self, id: &str) -> Result<Manifest, ExtError> {
         let dir = self.dev.read().get(id).cloned().ok_or_else(|| ExtError::NotInstalled(id.to_owned()))?;
         let pkg = package::read(&dir)?;
@@ -356,9 +305,7 @@ impl ExtManager {
         Ok(pkg.manifest)
     }
 
-    /// The file a `video` (or other media) node of registered extension
-    /// `ext_id` names: `ext-asset:<name>` in its package's `assets/`, or
-    /// `handle:<id>` a file the user granted it.
+    /// Resolves `ext-asset:<name>` or `handle:<id>` media references for `ext_id`.
     pub fn media_path(&self, ext_id: &str, src: &str) -> Option<PathBuf> {
         let ctx = self.broker.context(ext_id)?;
         if let Some(name) = src.strip_prefix("ext-asset:") {
@@ -369,29 +316,22 @@ impl ExtManager {
         (grant.kind == crate::manifest::PickKind::File && grant.path.is_file()).then_some(grant.path)
     }
 
-    /// Whether a registered extension asks to read the hidden games
-    /// (`library.read.hidden`): only then does it need them in the library.
     pub fn any_reads_hidden(&self) -> bool {
         self.manifests.read().values().any(|m| m.permissions.library.read.contains(&LibraryReadScope::Hidden))
     }
 
-    /// The manifest of registered extension `id`.
     pub fn manifest(&self, id: &str) -> Option<Manifest> {
         self.manifests.read().get(id).cloned()
     }
 
-    /// Whether `id` was registered from a folder for development
-    /// ([`Self::register_dev`]).
     pub fn is_dev(&self, id: &str) -> bool {
         self.dev.read().contains_key(id)
     }
 
-    /// The development extensions and their folders.
     pub fn dev_extensions(&self) -> Vec<(String, PathBuf)> {
         self.dev.read().iter().map(|(id, dir)| (id.clone(), dir.clone())).collect()
     }
 
-    /// Unregisters and stops an extension across all subsystems.
     pub fn unregister(&self, ext_id: &str) {
         self.supervisor.unregister(ext_id);
         self.scheduler.unregister(ext_id);
@@ -400,23 +340,18 @@ impl ExtManager {
         self.dev.write().remove(ext_id);
     }
 
-    /// Returns the [`GrantStore`] for a registered extension.
     pub fn grants(&self, ext_id: &str) -> Option<Arc<GrantStore>> {
         self.broker.context(ext_id).map(|c| c.grants.clone())
     }
 
-    /// Returns the [`ExtSettingsStore`] for a registered extension.
     pub fn settings(&self, ext_id: &str) -> Option<Arc<ExtSettingsStore>> {
         self.broker.context(ext_id).map(|c| c.settings.clone())
     }
 
-    /// Invokes an exported handler of `ext_id` without a user-gesture token.
     pub fn invoke(&self, ext_id: &str, handler: &str, args: Value, opts: InvokeOptions) -> Result<Value, ExtError> {
         self.supervisor.invoke(ext_id, handler, args, opts)
     }
 
-    /// Invokes an exported handler of `ext_id` with a fresh, host-minted
-    /// user-gesture token.
     pub fn invoke_with_gesture(&self, ext_id: &str, handler: &str, args: Value, opts: InvokeOptions) -> Result<Value, ExtError> {
         let invocation = next_invocation();
         let _token = self.gestures.mint_for(ext_id, invocation, DEFAULT_GESTURE_TTL);
@@ -425,9 +360,6 @@ impl ExtManager {
         res
     }
 
-    /// Moves a folder between `ext_id`'s picked handles for a `moveDir`
-    /// effect of a turn the user caused (the app keeps the others out), as
-    /// [`crate::ConfinedFsBroker::move_dir_with_progress`] does.
     #[allow(clippy::too_many_arguments)]
     pub fn move_dir_for_user(
         &self,
@@ -448,9 +380,6 @@ impl ExtManager {
         res
     }
 
-    /// The user approved optional permission `key` of `ext_id` (from its
-    /// Permissions tab, or a dialog the app showed): kept, and, for
-    /// `background`, the extension goes on the schedule now.
     pub fn approve_optional(&self, ext_id: &str, key: &str) -> Result<(), ExtError> {
         let manifest = self.manifests.read().get(ext_id).cloned().ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         let grants = self.grants(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
@@ -462,7 +391,6 @@ impl ExtManager {
         Ok(())
     }
 
-    /// Takes back one grant of `ext_id` ([`crate::permissions::GrantEntry::id`].
     pub fn revoke_grant(&self, ext_id: &str, grant_id: &str) -> Result<bool, ExtError> {
         let grants = self.grants(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         let revoked = grants.revoke(grant_id)?;
@@ -472,7 +400,6 @@ impl ExtManager {
         Ok(revoked)
     }
 
-    /// Queues an event on the coalescing [`EventBus`].
     pub fn emit_event(&self, event: ExtEvent) {
         match &event {
             ExtEvent::GameStarted { key } => self.scheduler.game_started(key, Instant::now()),
@@ -523,7 +450,6 @@ impl ExtManager {
         ev.visible_to(&|key| !self.broker.is_hidden(key))
     }
 
-    /// Drains queued events and delivers each to eligible registered extensions.
     pub fn flush_events(&self) -> Vec<(String, Result<(), ExtError>)> {
         let events = self.event_bus.drain();
         let manifests: Vec<Manifest> = self.manifests.read().values().cloned().collect();
@@ -539,12 +465,10 @@ impl ExtManager {
         outcomes
     }
 
-    /// Runs background `backgroundTick` handlers for all extensions currently due.
     pub fn tick_scheduler(&self, now: Instant) -> Vec<(String, Result<Value, ExtError>)> {
         let due = self.scheduler.due_at(now);
         let mut outcomes = Vec::new();
         for ext_id in due {
-            // The user may have taken the permission back since it was scheduled.
             let allowed = self
                 .manifests
                 .read()
@@ -561,11 +485,6 @@ impl ExtManager {
         outcomes
     }
 
-    /// The extensions whose `backgroundTick` is due at `now` while a game
-    /// runs ([`Scheduler::due_playing_at`]), each with the games it is told
-    /// of: those running that it may see (hidden ones only with
-    /// `library.read.hidden`, as `launch.running` gives them). One that may
-    /// see none of them is not called this time.
     pub fn due_playing(&self, now: Instant) -> Vec<(String, Vec<String>)> {
         let due = self.scheduler.due_playing_at(now);
         if due.is_empty() {
@@ -575,7 +494,6 @@ impl ExtManager {
         let mut out = Vec::new();
         for ext_id in due {
             let seen = self.manifests.read().get(&ext_id).cloned().zip(self.grants(&ext_id)).and_then(|(m, g)| {
-                // The user may have taken the permission back since it was scheduled.
                 background_allowed(&m, &g)?.playing?;
                 let reads_hidden = self.broker.reads_hidden(&m, &g);
                 let seen: Vec<String> = running.iter().filter(|k| reads_hidden || !self.broker.is_hidden(k)).cloned().collect();
@@ -589,10 +507,7 @@ impl ExtManager {
         out
     }
 
-    /// Calls the `backgroundTick` of each extension due while a game runs
-    /// ([`Self::due_playing`]), each on a thread of its own so a slow one
-    /// holds no other back; gives the ones called. A tick has the limits of
-    /// a scheduled one, and the next is skipped while it runs.
+    /// Runs due while-playing `backgroundTick` handlers on dedicated threads so a slow extension does not stall others.
     pub fn tick_playing(&self, now: Instant) -> Vec<String> {
         let mut started = Vec::new();
         for (ext_id, playing) in self.due_playing(now) {
@@ -614,11 +529,7 @@ impl ExtManager {
         started
     }
 
-    /// Asks every registered extension with `launch.hook` or `launch.veto`
-    /// (approved, when optional) about the game `game_key` about to start.
     pub fn before_launch(&self, game_key: &str) -> BeforeLaunch {
-        // Each asked extension with what of its answer counts: `env` with an
-        // active hook, `cancel` with an active veto.
         let mut asked: Vec<(Manifest, bool, bool)> = Vec::new();
         for (id, m) in self.manifests.read().iter() {
             let Some(grants) = self.grants(id) else { continue };
@@ -692,13 +603,7 @@ impl ExtManager {
         out
     }
 
-    /// Deletes everything private an extension kept, for good, without its
-    /// package having to load: every keyring secret (the ones its settings
-    /// declare, read leniently from the installed package or the registered
-    /// manifest when there is one, and every one it wrote with
-    /// `ctx.secrets.set`, from its registry), the sealed cookie jars, and its
-    /// data folder (settings, storage, grants, synced values, caches) and
-    /// undo journal. It is unregistered first (its process stops).
+    /// Unregisters `id` and permanently deletes its secrets, cookies, data dir, undo journal, and kept metadata.
     pub fn forget_private(&self, id: &str) -> Result<(), ExtError> {
         if !heronite_package::id::valid_id(id) {
             return Err(ExtError::NotInstalled(crate::manifest::shown(id)));
@@ -747,8 +652,7 @@ impl ExtManager {
         package::read(&dir).ok().map(|p| p.manifest)
     }
 
-    /// What this computer has under `[[data]]` keys with `sync = true`, for
-    /// `heronite-sync` to send: keys as `ext:<id>/<key>`.
+    /// Collects all `sync = true` data keys formatted as `ext:<id>/<key>`.
     pub fn synced_values(&self) -> SyncedValues {
         let snapshot = self.data_store.snapshot();
         let mut out = SyncedValues::default();
@@ -775,7 +679,6 @@ impl ExtManager {
         out
     }
 
-    /// Takes in what `heronite-sync` brought for extension keys.
     pub fn apply_synced(&self, global: &[(String, Value)], per_game: &[(String, String, Value)]) -> usize {
         let split = |full: &str| -> Option<(String, String)> {
             let rest = full.strip_prefix("ext:")?;
@@ -796,7 +699,6 @@ impl ExtManager {
         taken
     }
 
-    /// Undoes the most recent library batch mutation persisted for `ext_id`.
     pub fn undo_last_batch(&self, ext_id: &str) -> Result<Option<UndoEntry>, ExtError> {
         self.broker.undo_last_batch(ext_id)
     }
@@ -869,7 +771,6 @@ mod tests {
     use crate::library_host::*;
     use crate::store_sync::{StoreGameEntry, StoreSyncReport};
 
-    /// A library with one hidden game, `secret`.
     struct OneHidden(NoopLibraryHost);
 
     impl LibraryHost for OneHidden {

@@ -58,7 +58,6 @@ impl From<PanelTab> for Tab {
 }
 
 impl Tab {
-    /// Whether this system has it (Settings lists only those).
     pub fn available(self) -> bool {
         self != Tab::FrameGen || heronite_launch::mako::supported().is_ok()
     }
@@ -119,7 +118,6 @@ pub struct OverlayPanel {
     /// Focused capture in the Screenshots grid (`None` = the rows have it).
     grid: Option<usize>,
     grid_scroll: ScrollHandle,
-    /// The button chosen in Home's "Capture" row.
     capture: usize,
     /// The rows drawn with the mixer or the "Capture" row (they scroll when the panel is short for them).
     rows_scroll: ScrollHandle,
@@ -131,19 +129,14 @@ pub struct OverlayPanel {
     focus: FocusHandle,
     #[cfg(target_os = "linux")]
     window: AnyWindowHandle,
-    /// The on-screen keyboard over the panel, and what it writes.
     osk: Option<(Entity<Osk>, Subscription)>,
     writing: Option<notes::Writing>,
-    /// The replay of the game running, when it applies to it.
     replay: Option<crate::services::replay::PanelState>,
-    /// The game's achievements, as the achievements service has them.
     achievements: Option<achievements::Shown>,
     _achievements_sub: Option<Subscription>,
     /// Their icons and the media's covers (made when first drawn).
     icons: Option<achievements::Icons>,
-    /// The media players and what the media row chose.
     media: media::Media,
-    /// This panel, for the clicks of what it draws.
     me: WeakEntity<Self>,
 }
 
@@ -184,7 +177,6 @@ impl OverlayPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let replay = game.as_ref().and_then(|_| OverlayService::replay_panel(cx));
-        // The mouse presses like the controller.
         let me = cx.entity().downgrade();
         let route = me.clone();
         pointer::set_router(window, cx, move |pad, window, cx| {
@@ -229,7 +221,6 @@ impl OverlayPanel {
         this.load_all(paths, cx);
         this.watch_achievements(cx);
         this.watch_media(cx);
-        // The clock and the session time.
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(20)).await;
             let tick = this.update(cx, |this, cx| {
@@ -539,12 +530,10 @@ impl OverlayPanel {
             .child(self.glyph(Btn::RB).on_pads([Pad::RB]))
     }
 
-    /// Home's "Capture" row: its label, then a round button per capture.
     fn render_capture(&self, r: &Row, focused: bool, route: Option<&[Pad]>) -> Div {
         let (at, all) = self.chosen_capture();
         let fg: Hsla = if focused { theme::console_on_focus().into() } else { theme::text_primary().into() };
         let buttons = all.iter().enumerate().map(|(i, c)| {
-            // The mouse over a button chooses it, a click runs it.
             let to: Vec<Pad> = route
                 .map(|route| {
                     let step = if i > at { Pad::Right } else { Pad::Left };
@@ -552,42 +541,12 @@ impl OverlayPanel {
                 })
                 .unwrap_or_default();
             let click: Vec<Pad> = route.map(|_| to.iter().copied().chain([Pad::A]).collect()).unwrap_or_default();
-            let (bg, ink): (Hsla, Hsla) = match (focused, i == at) {
-                (true, true) => (fg, theme::console_focus().into()),
-                (true, false) => (theme::black_a(0.08), fg),
-                (false, _) => (theme::white_a(0.1), fg),
-            };
-            div()
-                .flex_none()
-                .size(u(40.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(bg)
-                .on_hover_pads(to)
-                .on_pads(click)
-                .child(icon(c.icon(), u(20.), ink))
+            round_button(c.icon(), focused, i == at, fg).on_hover_pads(to).on_pads(click)
         });
         let row = kit::row_base(focused)
             .children(r.icon.map(|ic| icon(ic, u(22.), fg)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .py(u(10.))
-                    .child(div().text_size(u(18.)).text_color(fg).truncate().child(r.label.clone()))
-                    .children(
-                        r.desc
-                            .clone()
-                            .filter(|_| focused)
-                            .map(|d| div().text_size(u(13.)).line_height(u(18.)).truncate().text_color(Hsla { a: 0.7, ..fg }).child(d)),
-                    ),
-            )
+            .child(row_text(r, fg, Hsla { a: 0.7, ..fg }, focused))
             .child(div().flex().flex_none().gap(u(8.)).children(buttons));
-        // A click on the row itself runs the chosen one.
         let click: Vec<Pad> = route.map(|route| route.iter().copied().chain([Pad::A]).collect()).unwrap_or_default();
         div().on_hover_pads(route.map(<[Pad]>::to_vec).unwrap_or_default()).on_pads(click).child(row)
     }
@@ -819,4 +778,28 @@ impl Render for OverlayPanel {
         }
         panel
     }
+}
+
+/// A round button inside a row with several, one of them `chosen`; the row's ink is `fg`.
+fn round_button(ic: Icon, focused: bool, chosen: bool, fg: Hsla) -> Div {
+    let (bg, ink): (Hsla, Hsla) = match (focused, chosen) {
+        (true, true) => (fg, theme::console_focus().into()),
+        (true, false) => (theme::black_a(0.08), fg),
+        (false, _) => (theme::white_a(0.1), fg),
+    };
+    div().flex_none().size(u(40.)).rounded_full().flex().items_center().justify_center().bg(bg).child(icon(ic, u(20.), ink))
+}
+
+/// The label of a row, and under it its description when `described`.
+fn row_text(r: &Row, fg: Hsla, sub: Hsla, described: bool) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .py(u(10.))
+        .child(div().text_size(u(18.)).text_color(fg).truncate().child(r.label.clone()))
+        .children(
+            r.desc.clone().filter(|_| described).map(|d| div().text_size(u(13.)).line_height(u(18.)).truncate().text_color(sub).child(d)),
+        )
 }

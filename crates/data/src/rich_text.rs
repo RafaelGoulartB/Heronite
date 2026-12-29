@@ -1,13 +1,7 @@
-//! The formatting of a description the user wrote: a few marks of Markdown.
-//!
-//! `**bold**`, `*italic*`, `<u>underline</u>`, `~~strikethrough~~`, `# heading`
-//! and `- list`. Unlike Markdown, a line break is a line break, so a text
-//! written before there was any formatting reads as it always did. A mark that
-//! does not close, or stands between spaces, is just text; `\*` is a `*`.
+//! Lightweight Markdown-like formatting for user descriptions (line breaks are preserved).
 
 use std::ops::Range;
 
-/// Text in one style.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Span {
     pub text: String,
@@ -26,7 +20,6 @@ impl Span {
         self.same_style(&Span::default())
     }
 
-    /// The style `mark` (not one of whole lines) puts on.
     fn style(&mut self, mark: Mark) -> &mut bool {
         match mark {
             Mark::Bold => &mut self.bold,
@@ -46,7 +39,7 @@ pub enum Block {
     Heading(Vec<Span>),
     Para(Vec<Span>),
     ListItem(Vec<Span>),
-    /// Only in the HTML of a store.
+    /// Produced only from store HTML descriptions.
     Image {
         url: String,
         width: u32,
@@ -54,7 +47,6 @@ pub enum Block {
     },
 }
 
-/// What the buttons of the editor do to the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Bold,
@@ -68,8 +60,6 @@ pub enum Mark {
 impl Mark {
     pub const ALL: [Mark; 6] = [Self::Bold, Self::Italic, Self::Underline, Self::Strike, Self::Heading, Self::List];
 
-    /// What goes around the text, the form the buttons write first; `html`:
-    /// for a text pasted as HTML, where only tags are read.
     fn forms(self, html: bool) -> &'static [(&'static str, &'static str)] {
         match (self, html) {
             (Self::Bold, false) => &[("**", "**"), ("<b>", "</b>")],
@@ -98,8 +88,6 @@ enum Kind {
     ListItem,
 }
 
-/// A block before its marks are read: its lines without the spaces that do
-/// not count, and where each byte of them stands in the source.
 struct Section {
     kind: Kind,
     text: String,
@@ -108,7 +96,6 @@ struct Section {
 
 fn sections(source: &str) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
-    // Whether the last one takes the line that follows.
     let mut open = false;
     for line in source.lines() {
         let (mut text, mut at) = (String::with_capacity(line.len()), Vec::with_capacity(line.len()));
@@ -142,7 +129,7 @@ fn sections(source: &str) -> Vec<Section> {
     out
 }
 
-/// The blocks of `text`; `None` when nothing in it is formatted.
+/// Returns `None` when `text` contains no formatting or escapes.
 pub fn parse(text: &str) -> Option<Vec<Block>> {
     let block = |s: Section| match s.kind {
         Kind::Heading => Block::Heading(inline(&s.text)),
@@ -154,11 +141,10 @@ pub fn parse(text: &str) -> Option<Vec<Block>> {
         Block::Para(spans) => spans.iter().any(|s| !s.is_plain()),
         _ => true,
     };
-    // An escaped mark alone also has to lose its backslash.
+    // An escaped mark alone still needs parsing to strip its backslash.
     (blocks.iter().any(formatted) || escapes(text)).then_some(blocks)
 }
 
-/// The words of `blocks`, for the places that show one style.
 pub fn plain(blocks: &[Block]) -> String {
     let mut out = String::new();
     let mut in_list = false;
@@ -180,8 +166,7 @@ pub fn plain(blocks: &[Block]) -> String {
     out
 }
 
-/// `blocks` as the editor writes them: [`parse`] gives them back (a picture
-/// has no mark and is left out).
+/// Serializes `blocks` back to editor markup (`Block::Image` is omitted).
 pub fn to_text(blocks: &[Block]) -> String {
     let mut out = String::new();
     let mut in_list = false;
@@ -206,7 +191,6 @@ pub fn to_text(blocks: &[Block]) -> String {
     out
 }
 
-/// `span` with its marks; `before` and `after` are the characters it stands between.
 fn marked_text(span: &Span, before: Option<char>, after: Option<char>) -> String {
     let words = span.text.trim();
     let plain = if parse(&span.text).is_none() {
@@ -219,7 +203,7 @@ fn marked_text(span: &Span, before: Option<char>, after: Option<char>) -> String
     }
     let lead = &span.text[..span.text.len() - span.text.trim_start().len()];
     let trail = &span.text[lead.len() + words.len()..];
-    // Between other letters or marks only the tags are not misread.
+    // Adjacent to non-whitespace or punctuation, use HTML tags so marks are not misread.
     let clear = |edge: &str, c: Option<char>| !edge.is_empty() || c.is_none_or(char::is_whitespace);
     let marks = clear(lead, before) && clear(trail, after) && !words.starts_with(['*', '~']) && !words.ends_with(['*', '~', '\\']);
     let mut text = plain;
@@ -231,7 +215,6 @@ fn marked_text(span: &Span, before: Option<char>, after: Option<char>) -> String
     format!("{lead}{text}{trail}")
 }
 
-/// Whether `text` was pasted as HTML (a store's page, Playnite's description).
 pub fn is_html(text: &str) -> bool {
     const TAGS: [&str; 16] = ["p", "br", "div", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "a", "span", "img", "blockquote"];
     text.match_indices('<').any(|(at, _)| {
@@ -245,10 +228,8 @@ pub fn is_html(text: &str) -> bool {
     })
 }
 
-/// Whether the tag that `rest` is the attributes of has its own `>`: in
-/// "<A or <b>B</b>" the first one never ends. A quoted value may hold either.
-/// No tag has more attributes than are read: a text full of quotes that never
-/// close is not read to its end for each tag.
+/// Checks for a closing `>` (skipping quoted attributes), capped at 32 attributes
+/// to stay O(n) on inputs with unclosed quotes.
 fn ends(mut rest: &str) -> bool {
     for _ in 0..32 {
         let Some(i) = rest.find(['<', '>', '=']) else { return false };
@@ -294,15 +275,11 @@ fn push(out: &mut Vec<Span>, text: &str, style: &Span) {
     }
 }
 
-/// Gives `out` what `text` shows, piece by piece, each with its style.
 fn pieces(text: &str, out: &mut dyn FnMut(Range<usize>, &Span)) {
-    // Its bytes stand where the ones of `text` do.
+    // ASCII lowercasing preserves byte offsets of `text`.
     pieces_in(text, &text.to_ascii_lowercase(), 0, &Span::default(), out);
 }
 
-/// The marks of `text`, those inside others included: a mark whose style is on
-/// already is text, so they nest four deep at most. `base`: where `text`
-/// starts in the whole.
 fn pieces_in(text: &str, lower: &str, base: usize, style: &Span, out: &mut dyn FnMut(Range<usize>, &Span)) {
     let mut unclosed = Unclosed::default();
     let mut from = 0;
@@ -325,8 +302,7 @@ fn pieces_in(text: &str, lower: &str, base: usize, style: &Span, out: &mut dyn F
     out(base + from..base + text.len(), style);
 }
 
-/// The marks and tags nothing closes from some point on: nothing closes a
-/// later one either, so a text full of them is read once and not once for each.
+/// Memoizes unclosed delimiters so repeated unclosed marks stay O(n).
 #[derive(Default)]
 struct Unclosed(Vec<&'static str>);
 
@@ -348,20 +324,17 @@ impl Unclosed {
 
 enum Search<T> {
     Closed(T),
-    /// What stands there opens nothing.
     NotAMark,
     Unclosed,
 }
 
 type Marked = (Range<usize>, usize);
 
-/// `style` with `mark` on; `None` when it is already.
 fn with(style: &Span, mark: Mark) -> Option<Span> {
     let mut next = style.clone();
     (!std::mem::replace(next.style(mark), true)).then_some(next)
 }
 
-/// The marked text that opens at `at`: where it is, where what follows it starts, and its style.
 fn marked(text: &str, lower: &str, at: usize, style: &Span, unclosed: &mut Unclosed) -> Option<(Range<usize>, usize, Span)> {
     const TAGS: [(&str, &str, Mark); 8] = [
         ("<b>", "</b>", Mark::Bold),
@@ -423,12 +396,9 @@ fn between(text: &str, at: usize, mark: &'static str) -> Search<Marked> {
     Search::Unclosed
 }
 
-/// `words` without `form` around them, when what opens them is closed by what
-/// ends them: `**a** and **b**` is two marked words.
 fn unmarked<'a>(words: &'a str, (open, close): (&'static str, &'static str)) -> Option<&'a str> {
     let inner = words.strip_prefix(open)?.strip_suffix(close).filter(|inner| !inner.is_empty())?;
     if open == "*" && words.starts_with("**") && !words.starts_with("***") {
-        // Its first `*` is half of a bold.
         return None;
     }
     let one = if open.starts_with('<') {
@@ -439,7 +409,6 @@ fn unmarked<'a>(words: &'a str, (open, close): (&'static str, &'static str)) -> 
     one.then_some(inner)
 }
 
-/// Adds `text` to `out` without the marks of `mark` in it, for one around all of it.
 fn without(text: &str, lower: &str, style: &Span, mark: Mark, html: bool, out: &mut String) {
     let mut unclosed = Unclosed::default();
     let (mut from, mut at) = (0, 0);
@@ -464,7 +433,6 @@ fn without(text: &str, lower: &str, style: &Span, mark: Mark, html: bool, out: &
     out.push_str(&text[from..]);
 }
 
-/// A character a block shows (never a space): where it stands in the source, and its style.
 #[derive(Clone)]
 struct Glyph {
     at: usize,
@@ -472,7 +440,6 @@ struct Glyph {
     style: Span,
 }
 
-/// What `source` shows, block by block.
 fn glyphs(source: &str) -> Vec<(Section, Vec<Glyph>)> {
     let of = |section: Section| {
         let mut out = Vec::new();
@@ -485,7 +452,6 @@ fn glyphs(source: &str) -> Vec<(Section, Vec<Glyph>)> {
     sections(source).into_iter().map(of).collect()
 }
 
-/// Whether `text` shows what `wanted` does, in the same styles.
 fn shows(text: &str, wanted: &[(Section, Vec<Glyph>)]) -> bool {
     let same = |a: &[Glyph], b: &[Glyph]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.c == b.c && a.style.same_style(&b.style));
     if is_html(text) {
@@ -495,9 +461,6 @@ fn shows(text: &str, wanted: &[(Section, Vec<Glyph>)]) -> bool {
     shown.len() == wanted.len() && shown.iter().zip(wanted).all(|((a, x), (b, y))| a.kind == b.kind && same(x, y))
 }
 
-/// `source` with the blocks that have something in `selected` marked anew, in
-/// the styles of `wanted`, and what is selected then. `tags`: `<b>` rather than
-/// `**`; `escape`: a `\*` for every `*` that is just text.
 fn rewritten(source: &str, selected: &Range<usize>, wanted: &[(Section, Vec<Glyph>)], tags: bool, escape: bool) -> (String, Range<usize>) {
     const MARKS: [Mark; 4] = [Mark::Underline, Mark::Strike, Mark::Bold, Mark::Italic];
     let form = |mark: Mark| mark.forms(false)[if tags { mark.forms(false).len() - 1 } else { 0 }];
@@ -512,7 +475,6 @@ fn rewritten(source: &str, selected: &Range<usize>, wanted: &[(Section, Vec<Glyp
         let (mut spaces, mut escaped, mut next) = (String::new(), false, 0);
         for (i, c) in source[*start..end].char_indices() {
             let Some(glyph) = glyphs.get(next).filter(|g| g.at == start + i) else {
-                // A space, or a mark, which is left out.
                 escaped = c == '\\';
                 if c.is_whitespace() {
                     spaces.push(c);
@@ -523,7 +485,7 @@ fn rewritten(source: &str, selected: &Range<usize>, wanted: &[(Section, Vec<Glyp
             open.drain(keep..).rev().for_each(|m| out.push_str(form(m).1));
             let first = next == 0 || spaces.contains('\n');
             out.push_str(&std::mem::take(&mut spaces));
-            // The one that goes on for longer holds the others.
+            // Open longer-running styles first to avoid unnecessary tag close/reopen.
             let mut opens: Vec<(usize, Mark)> = MARKS
                 .into_iter()
                 .filter(|m| glyph.style.has(*m) && !open.contains(m))
@@ -550,9 +512,7 @@ fn rewritten(source: &str, selected: &Range<usize>, wanted: &[(Section, Vec<Glyp
     (out, now.unwrap_or(selected.clone()))
 }
 
-/// `text` with `mark` put on `selected` (byte offsets) or, when all of it has
-/// it already, taken off, and what is selected afterwards. Whatever else is
-/// marked stays as it reads: the first way of writing it that does is taken.
+/// Toggles `mark` over `selected` (byte offsets) and returns the updated text and selection.
 pub fn toggle(text: &str, selected: Range<usize>, mark: Mark) -> (String, Range<usize>) {
     if mark.of_line() {
         return toggle_lines(text, selected, mark);
@@ -567,7 +527,6 @@ pub fn toggle(text: &str, selected: Range<usize>, mark: Mark) -> (String, Range<
     }
     let on = !chosen.iter().all(|g| g.style.has(mark));
     chosen.iter_mut().for_each(|g| *g.style.style(mark) = on);
-    // The marks as a person would write them, then with a tag, then all anew.
     let ways: [&dyn Fn() -> (String, Range<usize>); 5] = [
         &|| toggle_marks(text, selected.clone(), mark, false),
         &|| toggle_marks(text, selected.clone(), mark, true),
@@ -578,22 +537,18 @@ pub fn toggle(text: &str, selected: Range<usize>, mark: Mark) -> (String, Range<
     ways.iter().map(|way| way()).find(|(next, _)| shows(next, &wanted)).unwrap_or((text.to_owned(), selected.clone()))
 }
 
-/// [`toggle`] by the marks around the selection and on its lines, each of
-/// which gets its own. `tag`: a tag even where a shorter mark would do.
 fn toggle_marks(text: &str, mut selected: Range<usize>, mark: Mark, tag: bool) -> (String, Range<usize>) {
     let html = is_html(text);
     let forms = mark.forms(html);
     let (before, after) = (&text[..selected.start], &text[selected.end..]);
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-    // Inside a word a single `*` is not read as a mark: its tag is.
+    // Single `*` is ignored intraword, so fall back to `<i>`.
     let inside = mark == Mark::Italic && (word(before.chars().next_back()) || word(after.chars().next()));
     let (open, close) = if !html && (tag || inside) { forms[forms.len() - 1] } else { forms[0] };
     if selected.is_empty() {
-        // Nothing selected: the marks, with the cursor between them.
         let at = selected.start + open.len();
         return (format!("{before}{open}{close}{after}"), at..at);
     }
-    // The marks may be right outside what is selected.
     let half = |open: &str| open == "*" && before.ends_with("**") && !before.ends_with("***");
     let outside = |(open, close): &(&str, &str)| before.ends_with(open) && after.starts_with(close) && !half(open);
     if let Some(&(open, close)) = forms.iter().find(|form| outside(form)) {
@@ -602,12 +557,9 @@ fn toggle_marks(text: &str, mut selected: Range<usize>, mark: Mark, tag: bool) -
             let next = format!("{}{}{}", &text[..around.start], &text[selected.clone()], &text[around.end..]);
             return (next, around.start..around.start + selected.len());
         }
-        // Of two marked runs: both are in what is marked now.
         selected = around;
     }
     let (before, after) = (&text[..selected.start], &text[selected.end..]);
-    // A line in its parts: the spaces and the mark of the line before its
-    // words, the words, and the spaces after them.
     let parts = |line: &str| {
         let words = line.trim_start();
         let words = if html { words } else { heading(words).or_else(|| list_item(words)).unwrap_or(words) }.trim_start();
@@ -642,12 +594,11 @@ fn toggle_marks(text: &str, mut selected: Range<usize>, mark: Mark, tag: bool) -
     (format!("{before}{changed}{after}"), selected.start..selected.start + changed.len())
 }
 
-/// [`toggle`] of a mark of whole lines: a heading, a list.
 fn toggle_lines(text: &str, selected: Range<usize>, mark: Mark) -> (String, Range<usize>) {
     let html = is_html(text);
     let (open, close) = mark.forms(html)[0];
     let start = text[..selected.start].rfind('\n').map_or(0, |i| i + 1);
-    // What ends with the line break does not have the line after it.
+    // Exclude the line after a trailing newline.
     let last = selected.end - usize::from(!selected.is_empty() && text[..selected.end].ends_with('\n'));
     let end = text[last..].find('\n').map_or(text.len(), |i| last + i);
     let lines: Vec<&str> = text[start..end].split('\n').collect();
@@ -660,7 +611,6 @@ fn toggle_lines(text: &str, selected: Range<usize>, mark: Mark) -> (String, Rang
         }
         .map(str::to_owned)
     };
-    // The mark also goes on an empty line, to type after it.
     let blank = lines.iter().all(|l| l.trim().is_empty());
     let all = !blank && lines.iter().filter(|l| !l.trim().is_empty()).all(|l| off(l).is_some());
     let changed: Vec<String> = lines
@@ -671,7 +621,6 @@ fn toggle_lines(text: &str, selected: Range<usize>, mark: Mark) -> (String, Rang
             Some(_) => (*line).to_owned(),
             None => {
                 let words = line.trim();
-                // A line is one thing: a heading, or an item of a list.
                 let words = if html { words } else { heading(words).or_else(|| list_item(words)).unwrap_or(words) };
                 format!("{open}{words}{close}")
             }
@@ -688,7 +637,6 @@ fn toggle_lines(text: &str, selected: Range<usize>, mark: Mark) -> (String, Rang
 mod tests {
     use super::*;
 
-    /// The spans as HTML, to read them at a glance.
     fn show(blocks: &[Block]) -> String {
         let spans = |s: &[Span]| -> String {
             s.iter()
@@ -889,7 +837,6 @@ mod tests {
         assert_eq!(toggle("a\n**# b**", 4..7, Mark::Bold).0, "a\n\\# b");
     }
 
-    /// Every selection of these texts, with every mark, there and back.
     #[test]
     fn a_button_never_changes_the_words() {
         for t in [

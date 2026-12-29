@@ -20,7 +20,6 @@ use crate::net::{scrub, HostRule, RateLimiter};
 use crate::record::{self, GameKeys, Hit};
 use crate::{store, ExtensionError};
 
-/// A loaded extension.
 pub struct ScriptSource {
     descriptor: SourceDescriptor,
     manifest: Manifest,

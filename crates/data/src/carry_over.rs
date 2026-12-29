@@ -11,7 +11,6 @@ use crate::paths::DataPaths;
 
 const RUNNER: &str = "sideload";
 
-/// Carries `from`'s data over to `to` (app names of two `sideload` games).
 pub fn carry_over(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     if from == to {
         return Ok(());
@@ -185,10 +184,7 @@ fn playtime(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
         let Some(all) = doc.as_object_mut() else { return Ok(()) };
         let Some(Value::Object(mine)) = all.get(from).cloned() else { return Ok(()) };
         let entry = all.entry(to.to_string()).or_insert_with(|| json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 0}));
-        if !entry.is_object() {
-            *entry = json!({});
-        }
-        let theirs = entry.as_object_mut().expect("object");
+        let theirs = json_store::object_mut(entry);
         let minutes = |m: &Map<String, Value>| m.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0);
         let total = minutes(theirs) + minutes(&mine);
         theirs.insert("totalPlayed".into(), json!(total.round() as u64));

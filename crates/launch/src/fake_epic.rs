@@ -1,7 +1,4 @@
-//! Fake `EpicGamesLauncher.exe` wrapper for Epic games that verify ownership through their parent
-//! process (Rockstar Games Launcher titles such as GTA V, GTA V Enhanced and Red Dead Redemption 2,
-//! Returnal, etc.), ported from Heroic's `USE_FAKE_EPIC_EXE` handling in
-//! `storeManagers/legendary/games.ts`.
+//! Fake `EpicGamesLauncher.exe` wrapper for Epic games that verify ownership via their parent process (`USE_FAKE_EPIC_EXE`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,7 +41,6 @@ pub enum FakeEpicOutcome {
     Use(String),
     /// Not requested, or setup failed with a warning (launch without wrapper).
     Skip,
-    /// The user stopped the launch while downloading.
     Cancelled,
 }
 
@@ -67,7 +63,6 @@ pub fn is_enabled(value: Option<&str>) -> bool {
     }
 }
 
-/// Whether this Epic launch should run under the fake `EpicGamesLauncher.exe`.
 pub(crate) fn is_requested(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -95,8 +90,8 @@ pub(crate) fn is_requested(
     is_enabled(inherited.as_deref())
 }
 
-/// Ensures the pinned `EpicGamesLauncher.exe` is in `<data>/tools/epic/`.
-pub fn ensure(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
+#[cfg(test)]
+fn ensure(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
     ensure_pinned(paths, net, cancel, SHA256, || {})
 }
 

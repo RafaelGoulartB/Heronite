@@ -9,7 +9,6 @@ use crate::procs::Procs;
 /// `config.json` → `defaultSettings`: count play time only while the game's window has the focus.
 pub const KEY_FOCUS_ONLY: &str = "heronitePlaytimeFocusOnly";
 
-/// What has the focus on the desktop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Active {
     /// The processes the focused window belongs to; none when no window has the focus.
@@ -25,7 +24,6 @@ pub trait FocusProbe: Send + Sync {
     fn windowed(&self) -> Option<Vec<u32>>;
 }
 
-/// Whether the game's window has the focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Game,
@@ -35,10 +33,8 @@ pub enum Focus {
     Unknown,
 }
 
-/// How the focus is watched.
 #[derive(Debug, Clone, Copy)]
 pub struct FocusConfig {
-    /// How often the desktop is asked.
     pub poll: Duration,
     /// The game in the background for less than this still counts: a look at another window, the
     /// focus lost for a moment while the game changes its window.
@@ -91,7 +87,6 @@ impl GameProcs<'_> {
     }
 }
 
-/// Asks the desktop whether `game`'s window has the focus.
 pub(crate) fn game_focus(probe: &dyn FocusProbe, procs: &dyn Procs, game: &GameProcs) -> Focus {
     let active = match probe.active() {
         Some(Active::Game) => return Focus::Game,
@@ -108,7 +103,6 @@ pub(crate) fn game_focus(probe: &dyn FocusProbe, procs: &dyn Procs, game: &GameP
     }
 }
 
-/// What a look at the focus changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Change {
     /// The game has been in the background for the grace period: its time stopped counting when it
@@ -138,7 +132,6 @@ impl AwayClock {
         Self { grace, total, stay: None, paused: false, gone_since: None }
     }
 
-    /// Takes a look at the focus in.
     pub(crate) fn observe(&mut self, now: Instant, focus: Focus) -> Option<Change> {
         if focus == Focus::Other {
             let (since, latest) = self.stay.get_or_insert((now, now));

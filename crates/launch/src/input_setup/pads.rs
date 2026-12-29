@@ -12,7 +12,6 @@ const MARK: &str = "# Managed by Heronite.";
 const PREFIX: &str = "55-heronite-";
 const SEPARATOR: &str = "#heronite-next";
 
-/// A controller model with a rule of ours.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PadRule {
     /// "054c:05c4".

@@ -109,12 +109,10 @@ fn game_changed(game_pid: u32, changed: Option<usize>) {
     }
 }
 
-/// Makes `id` (an [`Output::name`] of [`AudioState::outputs`]) the default output.
 pub fn set_default_output(id: &str) {
     reported("setting the default output", native::set_default_device(id));
 }
 
-/// Makes `id` (an [`Output::name`] of [`AudioState::inputs`]) the microphone.
 pub fn set_default_input(id: &str) {
     reported("setting the default microphone", native::set_default_device(id));
 }

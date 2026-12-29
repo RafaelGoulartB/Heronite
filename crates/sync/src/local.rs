@@ -6,7 +6,7 @@ use heronite_data::models::{CompletionStatus, LocalGameSession, LocalMetaFile, S
 use heronite_data::smart_groups::{self, SmartGroup, SmartGroups};
 use heronite_data::status::SetStatusExtras;
 use heronite_data::{config_games, json_store, ratings, status, status_history, DataPaths, Library};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::format::{Field, Playtime};
 
@@ -23,7 +23,6 @@ pub struct LocalGame {
     pub status_at: Option<String>,
     pub playtime: Playtime,
     pub sessions: Vec<LocalGameSession>,
-    /// The custom categories it is in.
     pub categories: BTreeSet<String>,
     /// Per-game extension synced fields (`ext:<id>/<key>`).
     pub ext_fields: BTreeMap<String, Value>,
@@ -46,7 +45,6 @@ impl LocalGame {
 
 #[derive(Debug, Clone, Default)]
 pub struct LocalLibrary {
-    /// By Collection key.
     pub games: BTreeMap<String, LocalGame>,
     /// The statuses the user made (not the built-in ones).
     pub custom_statuses: Vec<CompletionStatus>,
@@ -76,9 +74,7 @@ pub fn storable_group(id: &str, value: &Value) -> bool {
 /// has it: keys written `ext:<id>/<key>`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LocalExt {
-    /// Extension-wide keys.
     pub global: BTreeMap<String, Value>,
-    /// By Collection game key, then key.
     pub per_game: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
@@ -142,7 +138,6 @@ pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
     Ok(LocalLibrary { games, custom_statuses, groups, ext: BTreeMap::new() })
 }
 
-/// One field of one game to change here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldChange {
     pub key: String,
@@ -155,7 +150,6 @@ pub struct FieldChange {
     pub at: String,
 }
 
-/// A game put in a custom category, or taken out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CategoryChange {
     pub runner: String,
@@ -189,13 +183,10 @@ pub struct ExtChange {
     pub value: Value,
 }
 
-/// What the other PCs bring to this one.
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     pub fields: Vec<FieldChange>,
-    /// New sessions by `appName`.
     pub sessions: BTreeMap<String, Vec<LocalGameSession>>,
-    /// New totals by `appName`.
     pub playtime: BTreeMap<String, Playtime>,
     /// This PC's own totals they were merged from: a game that runs may add to them meanwhile.
     pub playtime_read: BTreeMap<String, u64>,
@@ -231,7 +222,6 @@ impl Changes {
     }
 }
 
-/// Writes `changes` into the data folder.
 pub fn write(paths: &DataPaths, changes: &Changes) -> Result<()> {
     // Statuses first: a game may move to one of them.
     for s in &changes.statuses {
@@ -328,15 +318,7 @@ fn write_ratings(paths: &DataPaths, changes: &Changes) -> Result<()> {
         return Ok(());
     }
     json_store::update_value(&paths.ratings(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let root = doc.as_object_mut().expect("object");
-        let map = root.entry("ratings").or_insert_with(|| json!({}));
-        if !map.is_object() {
-            *map = json!({});
-        }
-        let map = map.as_object_mut().expect("object");
+        let map = json_store::object_in(json_store::object_mut(doc), "ratings");
         for c in list {
             match c.value.as_u64().filter(|n| *n > 0) {
                 Some(n) => {
@@ -377,16 +359,9 @@ fn write_playtime(paths: &DataPaths, playtime: &BTreeMap<String, Playtime>, read
         return Ok(());
     }
     json_store::update_value(&paths.timestamps(), |root| {
-        if !root.is_object() {
-            *root = Value::Object(Map::new());
-        }
-        let map = root.as_object_mut().expect("object");
+        let map = json_store::object_mut(root);
         for (app_name, p) in playtime {
-            let entry = map.entry(app_name.clone()).or_insert_with(|| Value::Object(Map::new()));
-            if !entry.is_object() {
-                *entry = Value::Object(Map::new());
-            }
-            let entry = entry.as_object_mut().expect("object");
+            let entry = json_store::object_in(map, app_name.clone());
             // What a session saved here since the merge read the total is not lost.
             let stored = entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
             let minutes = match read.get(app_name) {

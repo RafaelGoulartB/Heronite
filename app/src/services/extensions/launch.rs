@@ -26,14 +26,12 @@ pub(super) fn set_state(manager: Option<Arc<ExtManager>>, installed: &[Installed
     *STATE.write().unwrap_or_else(|e| e.into_inner()) = Some(HookState { manager, hooked });
 }
 
-/// What the extensions ask of a game about to start.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct LaunchHook {
     /// Variables to add to the game's process (already checked by the manager).
     pub env: Vec<(String, String)>,
 }
 
-/// Asks the extensions about the game `app_name` of `runner`.
 pub fn before_launch(runner: &str, app_name: &str) -> Result<LaunchHook, String> {
     let (manager, names) = {
         let state = STATE.read().unwrap_or_else(|e| e.into_inner());
@@ -45,7 +43,6 @@ pub fn before_launch(runner: &str, app_name: &str) -> Result<LaunchHook, String>
     outcome(manager.before_launch(&format!("{runner}_{app_name}")), &names)
 }
 
-/// What the extensions answered, as the launch needs it.
 fn outcome(answer: BeforeLaunch, names: &BTreeMap<String, String>) -> Result<LaunchHook, String> {
     for (id, result) in &answer.ran {
         if let Err(e) = result {

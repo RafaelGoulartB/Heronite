@@ -3,7 +3,6 @@
 
 use crate::plan::FirstLaunch;
 
-/// What a game needs.
 struct Fix {
     /// The game's app name (`<client>_<id>`, see `heronite_clients::collection::app_name`).
     app_name: &'static str,

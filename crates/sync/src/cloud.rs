@@ -19,7 +19,6 @@ pub const CAPTURES_DIR: &str = "Screenshots";
 
 const MAX_SAVES_DELETED: &str = "50";
 
-/// What goes up besides the library sync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Upload {
     Backups,
@@ -30,7 +29,6 @@ pub enum Upload {
 impl Upload {
     pub const ALL: [Upload; 3] = [Upload::Backups, Upload::Saves, Upload::Captures];
 
-    /// The key in `sync.json` `uploads`.
     pub fn key(self) -> &'static str {
         match self {
             Upload::Backups => "backups",
@@ -90,7 +88,7 @@ fn pc_folder(app: &AppPaths, p: &SyncPrefs) -> String {
     name
 }
 
-fn cloud_error(e: RcloneError) -> SyncError {
+pub(crate) fn cloud_error(e: RcloneError) -> SyncError {
     match e {
         RcloneError::Cancelled => SyncError::Cancelled,
         other => SyncError::from_cloud(other.to_string()),
@@ -302,7 +300,6 @@ pub fn upload_captures(
     result
 }
 
-/// A backup in the account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudBackup {
     /// The PC's folder (`Backups/<pc>`).
@@ -321,14 +318,20 @@ impl CloudBackup {
     }
 }
 
-/// The backups of every PC in the account, newest first (one listing, when
-/// the user asks).
-pub fn list_backups(data: &DataPaths, app: &AppPaths) -> Result<Vec<CloudBackup>, SyncError> {
+/// The settings and [`root`], when the cloud is set up.
+fn open(data: &DataPaths, app: &AppPaths) -> Result<(SyncPrefs, Rclone, String), SyncError> {
     let p = prefs::load(app).map_err(|e| SyncError::Data(format!("{e:#}")))?;
     if !p.ready() {
         return Err(SyncError::Off);
     }
     let (rc, root) = root(data, app, &p)?;
+    Ok((p, rc, root))
+}
+
+/// The backups of every PC in the account, newest first (one listing, when
+/// the user asks).
+pub fn list_backups(data: &DataPaths, app: &AppPaths) -> Result<Vec<CloudBackup>, SyncError> {
+    let (_, rc, root) = open(data, app)?;
     let files = rc.list_files(&remote_path(&root, BACKUPS_DIR), "/*/heronite-*.zip").map_err(cloud_error)?;
     let mut list: Vec<CloudBackup> = files
         .into_iter()
@@ -349,11 +352,7 @@ pub fn download_backup(data: &DataPaths, app: &AppPaths, backup: &CloudBackup, i
     if target.join(heronite_backup::manifest::MANIFEST_FILE).is_file() {
         return Ok(target);
     }
-    let p = prefs::load(app).map_err(|e| SyncError::Data(format!("{e:#}")))?;
-    if !p.ready() {
-        return Err(SyncError::Off);
-    }
-    let (rc, root) = root(data, app, &p)?;
+    let (_, rc, root) = open(data, app)?;
     let dir = remote_path(&root, &format!("{BACKUPS_DIR}/{}", backup.pc));
     let inbox = app.sync_mirror_dir().join("inbox");
     fs::create_dir_all(&inbox).map_err(|e| SyncError::Data(e.to_string()))?;
@@ -419,11 +418,7 @@ pub fn download_saves(
     cancel: &Cancel,
     on_percent: &mut dyn FnMut(u8),
 ) -> Result<(), SyncError> {
-    let p = prefs::load(app).map_err(|e| SyncError::Data(format!("{e:#}")))?;
-    if !p.ready() {
-        return Err(SyncError::Off);
-    }
-    let (rc, root) = root(data, app, &p)?;
+    let (_, rc, root) = open(data, app)?;
     fs::create_dir_all(into).map_err(|e| SyncError::Data(e.to_string()))?;
     let from = remote_path(&root, &format!("{SAVES_DIR}/{pc}"));
     let to = into.to_string_lossy().into_owned();
@@ -439,11 +434,7 @@ pub fn download_captures(
     cancel: &Cancel,
     on_percent: &mut dyn FnMut(u8),
 ) -> Result<(), SyncError> {
-    let p = prefs::load(app).map_err(|e| SyncError::Data(format!("{e:#}")))?;
-    if !p.ready() {
-        return Err(SyncError::Off);
-    }
-    let (rc, root) = root(data, app, &p)?;
+    let (p, rc, root) = open(data, app)?;
     fs::create_dir_all(into).map_err(|e| SyncError::Data(e.to_string()))?;
     let from = remote_path(&root, CAPTURES_DIR);
     let to = into.to_string_lossy().into_owned();

@@ -191,7 +191,6 @@ impl LogViewer {
         cx.notify();
     }
 
-    /// (name, detail) shown for an entry.
     pub(super) fn label(&self, e: &LogEntry) -> (String, String) {
         let title = |app: &str| self.titles.get(app).cloned().unwrap_or_else(|| app.to_string());
         let day = || {

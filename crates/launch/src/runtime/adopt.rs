@@ -1,5 +1,3 @@
-//! Games that outlive the app.
-
 mod detected;
 
 use std::collections::hash_map::Entry;
@@ -15,7 +13,7 @@ use heronite_data::{json_store, DataPaths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::process::{run_script, wait_for_the_prefix};
+use super::process::{log_notice, run_script, wait_for_the_prefix};
 use super::reopened::{self, Followed, Rules, Wanted};
 use super::session::{finish, release_mods, spawn_checkpointer, spawn_focus_watch, SessionEnd};
 use super::state::{Control, Ledger, Shared};
@@ -28,13 +26,12 @@ use crate::procs::{monotonic_ms, signal_tree, ticks_age, Procs, Sig};
 use crate::record::{iso, Checkpointer};
 use crate::trail::Trail;
 
-/// A session picked up again; what the app needs to show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdoptedGame {
     pub app_name: String,
     pub runner: String,
     pub title: String,
-    /// It was started outside Heronite ([`Launcher::follow_outside`]).
+    /// Started outside Heronite ([`Launcher::follow_outside`]).
     pub outside: bool,
 }
 
@@ -46,7 +43,6 @@ struct RunningFile {
     extra: Map<String, Value>,
 }
 
-/// One running game, as written to `running.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RunningEntry {
@@ -54,34 +50,25 @@ pub(super) struct RunningEntry {
     pub(super) runner: String,
     pub(super) title: String,
     pub(super) boot_id: String,
-    /// The session row's `startedAt`, exactly: the row is found by it.
+    // Exact `startedAt` key used to locate the session row.
     pub(super) started_at: String,
     /// [`monotonic_ms`] when the game started: rebuilds the session clock (suspend not counted, as
     /// for a session that never stopped being tracked).
     pub(super) mono_start_ms: u64,
-    /// `totalPlayed` before the session (see [`Checkpointer::resume`]).
     #[serde(default)]
     pub(super) base_total: Option<f64>,
-    /// `totalPlayed` as the session last left it (see [`Checkpointer::left_at`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) left_at: Option<f64>,
-    /// `awaySeconds` before the session, like `base_total`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_away: Option<f64>,
-    /// Milliseconds of the session the game spent in the background, which are not play time (see
-    /// [`crate::focus`]).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) away_ms: u64,
-    /// A checkpoint already stored part of the session.
     #[serde(default)]
     pub(super) written: bool,
-    /// Stop patterns only reach processes started since (see [`Control`]).
     #[serde(default)]
     pub(super) since_ticks: u64,
-    /// How its FPS limit changes while it runs (see [`crate::live_fps`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) live_fps: Option<crate::live_fps::LiveFps>,
-    /// See [`AdoptedGame::outside`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     outside: bool,
     pub(super) tracked: Tracked,
@@ -91,13 +78,11 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
-/// How the game is followed.
 // One per running game, read and written now and then: size does not matter.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Tracked {
-    /// A game found by the optional process scan. Heronite owns neither its group nor its children.
     #[serde(rename_all = "camelCase")]
     Detected {
         pids: Vec<(u32, u64)>,
@@ -105,7 +90,6 @@ pub(super) enum Tracked {
         #[serde(skip_serializing_if = "Option::is_none")]
         rom: Option<String>,
     },
-    /// A process group the app started; also what runs once it is gone.
     #[serde(rename_all = "camelCase")]
     Process {
         pid: u32,
@@ -124,16 +108,13 @@ pub(super) enum Tracked {
         hold_awake: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gpu_exe: Option<String>,
-        /// How the game is found once that group is gone, and what of it was running.
         #[serde(default)]
         rules: Rules,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         found: Vec<(u32, u64)>,
-        /// [`monotonic_ms`] since when the program the user chose is waited for.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gone_ms: Option<u64>,
     },
-    /// A Steam game: the pids Steam's logs named, with their start ticks.
     #[serde(rename_all = "camelCase")]
     Steam {
         app_id: String,
@@ -148,7 +129,6 @@ pub(super) enum Tracked {
     },
 }
 
-/// How a Steam game is found when a launcher of its own takes over ([`HandOn`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct SavedHandOn {
@@ -156,19 +136,14 @@ pub(super) struct SavedHandOn {
     since: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     companions: Vec<String>,
-    /// The launcher's processes, while only that is open: `pids` is empty then.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     launcher: Vec<(u32, u64)>,
-    /// The program or folder the user chose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chosen: Option<String>,
-    /// [`monotonic_ms`] when the last of the game's processes ended, while it is waited for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gone_ms: Option<u64>,
-    /// [`monotonic_ms`] when this was written: until then nothing of it was missed.
     #[serde(default)]
     seen_ms: u64,
-    /// Only the first program Steam started is the game, by the user's choice.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     only_first: bool,
 }
@@ -230,7 +205,6 @@ fn remove(paths: &DataPaths, app_name: &str) {
     }
 }
 
-/// Writes the session down once the game really runs (right after [`Control::set_playing`]).
 pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, mut tracked: Tracked) {
     let Some(boot_id) = shared.procs.boot_id() else { return };
     let Some(&(started_at, start)) = control.clock.get() else { return };
@@ -267,7 +241,6 @@ pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, 
     *control.running.lock().unwrap() = Some(entry);
 }
 
-/// What a process plan's session writes down (see [`remember`]).
 pub(super) fn process_entry(
     shared: &Shared,
     pid: u32,
@@ -291,7 +264,6 @@ pub(super) fn process_entry(
     })
 }
 
-/// What a Steam session writes down (see [`remember`]).
 pub(super) fn steam_entry(
     shared: &Shared,
     control: &Control,
@@ -309,8 +281,6 @@ fn steam_pids(procs: &dyn Procs, pids: &BTreeSet<u32>) -> Vec<(u32, u64)> {
     pids.iter().filter_map(|p| procs.start_ticks(*p).map(|t| (*p, t))).collect()
 }
 
-/// After a checkpoint: the base, the time in the background, whether something was written, Steam's
-/// current pids.
 pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
     let mut running = control.running.lock().unwrap();
     let Some(entry) = running.as_mut() else { return };
@@ -358,14 +328,12 @@ pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
     save(&shared.paths, entry);
 }
 
-/// Steam started the game anew at `since`, in the same session.
 pub(super) fn began_again(control: &Control, since: u64) {
     if let Some(RunningEntry { tracked: Tracked::Steam { hand_on: Some(saved), .. }, .. }) = control.running.lock().unwrap().as_mut() {
         saved.since = since;
     }
 }
 
-/// The program or folder the user chose as the Steam game of the session.
 pub(super) fn chosen_of(control: &Control) -> Option<PathBuf> {
     match &control.running.lock().unwrap().as_ref()?.tracked {
         Tracked::Steam { hand_on: Some(saved), .. } => saved.chosen.as_ref().map(PathBuf::from),
@@ -373,7 +341,6 @@ pub(super) fn chosen_of(control: &Control) -> Option<PathBuf> {
     }
 }
 
-/// Whether `pid`, one of the session's as it was last written down, is another program's by now.
 pub(super) fn is_reused(control: &Control, procs: &dyn Procs, pid: u32) -> bool {
     let running = control.running.lock().unwrap();
     let Some(Tracked::Steam { pids, hand_on: Some(saved), .. }) = running.as_ref().map(|e| &e.tracked) else { return false };
@@ -381,7 +348,6 @@ pub(super) fn is_reused(control: &Control, procs: &dyn Procs, pid: u32) -> bool 
     known.is_some_and(|(_, ticks)| procs.start_ticks(pid) != Some(*ticks))
 }
 
-/// The session ended: nothing to pick up any more.
 pub(super) fn forget(shared: &Shared, control: &Control, app_name: &str) {
     if control.running.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
         remove(&shared.paths, app_name);
@@ -417,12 +383,10 @@ fn still_running(procs: &dyn Procs, launcher_wait: Duration, boot_id: Option<&st
     }
 }
 
-/// The [`monotonic_ms`] of `t`.
 fn ms_of(t: Instant) -> u64 {
     monotonic_ms().saturating_sub(t.elapsed().as_millis() as u64)
 }
 
-/// The program the user chose may have started while the app was closed: the wait ended then.
 fn chosen_started_since(shared: &Shared, entry: &mut RunningEntry) {
     let Tracked::Process { rules, found, gone_ms, .. } = &mut entry.tracked else { return };
     let Some(gone) = *gone_ms else { return };
@@ -432,12 +396,11 @@ fn chosen_started_since(shared: &Shared, entry: &mut RunningEntry) {
     (*found, *gone_ms) = (now, None);
 }
 
-/// The time since the [`monotonic_ms`] `ms`.
 fn since_ms(ms: u64) -> Duration {
     Duration::from_millis(monotonic_ms().saturating_sub(ms))
 }
 
-/// Whether the computer did not start again since the session began. Windows' boot id says nothing.
+// Windows' boot_id is a constant; compare wall-clock vs monotonic delta instead.
 fn same_boot(entry: &RunningEntry) -> bool {
     let Ok(started_at) = DateTime::parse_from_rfc3339(&entry.started_at) else { return false };
     let since = (Utc::now() - started_at.with_timezone(&Utc)).num_milliseconds();
@@ -445,9 +408,6 @@ fn same_boot(entry: &RunningEntry) -> bool {
     (since - ran).abs() < 120_000
 }
 
-/// Whether a Steam game whose own launcher was open when the app closed, or was about to open, can
-/// still be followed: the game started from it since (`entry` then names it), or it is still to come:
-/// Steam says so, or the launcher is open.
 fn still_waited_for(shared: &Shared, boot_id: Option<&str>, entry: &mut RunningEntry) -> bool {
     if boot_id != Some(entry.boot_id.as_str()) || !same_boot(entry) {
         return false;
@@ -497,13 +457,12 @@ fn still_waited_for(shared: &Shared, boot_id: Option<&str>, entry: &mut RunningE
     waits
 }
 
-/// Those of `pids` that still run: an id can be another program's by now.
 fn alive(procs: &dyn Procs, pids: &[(u32, u64)]) -> Vec<(u32, u64)> {
     pids.iter().copied().filter(|(p, t)| procs.is_alive(*p) && procs.start_ticks(*p) == Some(*t)).collect()
 }
 
 impl Launcher {
-    /// Picks up the games a previous run of the app left running (see the module docs).
+    /// Re-attaches to games left running from a previous Heronite session.
     pub fn adopt(&self, on_adopt: &mut dyn FnMut(&AdoptedGame)) -> usize {
         let shared = &self.shared;
         let file = load(&shared.paths);
@@ -550,8 +509,7 @@ impl Launcher {
         adopted
     }
 
-    /// Whether a session of `app` there is already takes it in; `None` without one. One whose game is gone
-    /// may be about to end, so it is asked again.
+    /// Whether an existing session already owns `app`; `None` if no session matches.
     pub fn takes_in(&self, app: &RunningApp) -> Option<bool> {
         let sessions = self.shared.sessions.lock().unwrap();
         let control = sessions.values().find(|c| c.steam_app.as_deref() == Some(app.app_id.as_str()))?;
@@ -566,8 +524,7 @@ impl Launcher {
         })
     }
 
-    /// Follows a Steam game that runs already and that Heronite did not start: its session begins
-    /// now. False while neither the game nor its launcher is found.
+    /// Begins tracking an already-running Steam game started outside Heronite; returns `false` until its game or launcher process is found.
     pub fn follow_outside(
         &self,
         game: &AdoptedGame,
@@ -655,7 +612,6 @@ impl Launcher {
         self.pick_up(entry, true, on_adopt)
     }
 
-    /// Goes on with the session `entry` describes.
     fn pick_up(&self, entry: RunningEntry, new: bool, on_adopt: &mut dyn FnMut(&AdoptedGame)) -> bool {
         let shared = self.shared.clone();
         let app_name = entry.app_name.clone();
@@ -803,11 +759,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
         } => {
             let services = shared.services.lock().unwrap().clone();
             let status = |n: Notice| {
-                if n.warning {
-                    log.warning(&n.log);
-                } else {
-                    log.info(&n.log);
-                }
+                log_notice(&log, &n);
                 shared.send(LaunchEvent::Status { app_name: entry.app_name.clone(), message: n.message, warning: n.warning })
             };
             // The lock held for the previous run died with it.
@@ -898,11 +850,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             if let Some(script) = after_script.as_ref().filter(|_| finished) {
                 let probe = shared.services.lock().unwrap().probe.clone();
                 let status = |n: Notice| {
-                    if n.warning {
-                        log.warning(&n.log);
-                    } else {
-                        log.info(&n.log);
-                    }
+                    log_notice(&log, &n);
                     shared.send(LaunchEvent::Status { app_name: entry.app_name.clone(), message: n.message, warning: n.warning })
                 };
                 run_script(&shared, &control, &*probe, script, &log, &status);

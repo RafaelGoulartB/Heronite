@@ -105,7 +105,6 @@ pub const PROGRAM_KEY: &str = "heroniteLauncherProgram";
 /// user until a live Playnite import supplies the launch settings.
 pub const BACKUP_ONLY_KEY: &str = "heronitePlayniteBackupOnly";
 
-/// When a launcher's games were last brought in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastImport {

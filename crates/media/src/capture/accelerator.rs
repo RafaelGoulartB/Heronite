@@ -1,11 +1,8 @@
 use serde::Deserialize;
 
-/// A parsed Electron accelerator (`CommandOrControl+Shift+F10`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Accelerator {
-    /// Modifier names as written, in order.
     pub modifiers: Vec<String>,
-    /// The key as written (`F10`, `Esc`, `PrintScreen`, `a`).
     pub key: String,
 }
 
@@ -28,9 +25,7 @@ fn is_modifier(name: &str) -> bool {
     )
 }
 
-/// Whether the shortcut backends of this system can register `accelerator`,
-/// for a recorder to refuse the keys they cannot (punctuation, a modifier
-/// alone) when they are pressed, not when a game starts.
+/// Whether the current OS shortcut backends can register `accelerator`.
 pub fn is_bindable(accelerator: &str) -> bool {
     if cfg!(windows) {
         to_windows_hotkey(accelerator).is_some()
@@ -39,18 +34,15 @@ pub fn is_bindable(accelerator: &str) -> bool {
     }
 }
 
-/// Hyprland modifier masks (`modmask` in `hyprctl binds -j`).
+/// Hyprland `modmask` flags (`hyprctl binds -j`).
 pub const MOD_SHIFT: u32 = 1;
 pub const MOD_CTRL: u32 = 4;
 pub const MOD_ALT: u32 = 8;
 pub const MOD_SUPER: u32 = 64;
 
-/// How a shortcut is expressed for Hyprland.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HyprlandBinding {
-    /// `CTRL + SHIFT + F10`, the string given to `hl.bind` / `hl.unbind`.
     pub keys: String,
-    /// The key alone (`F10`).
     pub key: String,
     pub modmask: u32,
 }
@@ -65,7 +57,6 @@ fn hypr_modifier(name: &str) -> Option<(&'static str, u32)> {
     })
 }
 
-/// `toHyprlandAccelerator`.
 pub fn to_hyprland_binding(accelerator: &str) -> Option<HyprlandBinding> {
     let acc = parse_accelerator(accelerator)?;
     let mut names = Vec::new();
@@ -154,28 +145,20 @@ fn keysym_name(key: &str) -> String {
     key.to_owned()
 }
 
-// ---------------------------------------------------------------------------
-// Windows `RegisterHotKey`
-
-/// `RegisterHotKey` modifier flags (`MOD_*` of `winuser.h`).
+/// Windows `RegisterHotKey` `MOD_*` flags (`winuser.h`).
 pub const WIN_MOD_ALT: u32 = 0x0001;
 pub const WIN_MOD_CONTROL: u32 = 0x0002;
 pub const WIN_MOD_SHIFT: u32 = 0x0004;
 pub const WIN_MOD_WIN: u32 = 0x0008;
-/// Holding the keys down does not repeat the hotkey.
 pub const WIN_MOD_NOREPEAT: u32 = 0x4000;
 
-/// How a shortcut is given to Windows' `RegisterHotKey`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowsHotkey {
-    /// `MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN` (without `MOD_NOREPEAT`).
+    /// `MOD_*` flags without `WIN_MOD_NOREPEAT`.
     pub modifiers: u32,
-    /// The virtual-key code (`VK_F10`).
     pub vk: u32,
 }
 
-/// The `RegisterHotKey` modifiers and virtual key of an accelerator; `None`
-/// for a modifier or key Windows has no hotkey for.
 pub fn to_windows_hotkey(accelerator: &str) -> Option<WindowsHotkey> {
     let acc = parse_accelerator(accelerator)?;
     let mut modifiers = 0;
@@ -238,10 +221,6 @@ fn virtual_key(key: &str) -> Option<u32> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Hyprland bind inspection (`hyprctl binds -j`)
-
-/// One entry of `hyprctl binds -j`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct HyprlandBind {
     #[serde(default)]
@@ -253,20 +232,16 @@ pub struct HyprlandBind {
 }
 
 impl HyprlandBind {
-    /// Same key and modifiers (key compared case-insensitively).
     pub fn is_same_trigger(&self, binding: &HyprlandBinding) -> bool {
         self.key.as_deref().map(str::to_uppercase).as_deref() == Some(binding.key.to_uppercase().as_str())
             && self.modmask == Some(binding.modmask)
     }
 
-    /// One of ours (left behind by a crashed session) with this trigger, described as
-    /// `description`.
     pub fn is_ours_as(&self, binding: &HyprlandBinding, description: &str) -> bool {
         self.description.as_deref() == Some(description) && self.is_same_trigger(binding)
     }
 
-    /// The string `hl.unbind` takes for this bind; `None` for one with
-    /// modifiers Heronite never binds (so not one of its own).
+    /// Formats the bind for `hl.unbind`, or `None` if it uses modifiers Heronite never binds.
     pub fn keys(&self) -> Option<String> {
         let key = self.key.as_deref().filter(|k| !k.is_empty())?;
         let modmask = self.modmask.unwrap_or(0);
@@ -283,11 +258,7 @@ impl HyprlandBind {
     }
 }
 
-/// The shell command a Hyprland bind runs to send the process `pid`, named
-/// `comm` (its `/proc/<pid>/comm`), the signal `signal`. The bind outlives a
-/// Heronite that crashed and process ids are reused: the signal, whose
-/// default action ends the process that gets it, only goes to one still
-/// called `comm`.
+/// Signals `pid` only if `/proc/<pid>/comm` still matches `comm`, guarding against PID reuse if a bind outlives a crash.
 pub fn hyprland_signal_command(signal: &str, pid: u32, comm: &str) -> String {
     if comm.is_empty() {
         return format!("kill -{signal} {pid}");
@@ -296,8 +267,7 @@ pub fn hyprland_signal_command(signal: &str, pid: u32, comm: &str) -> String {
     format!("grep -qxF -- {quoted} /proc/{pid}/comm 2>/dev/null && kill -{signal} {pid}")
 }
 
-/// A temporary bind that runs `command`. `consume`: the focused window (the
-/// game) does not get the keys.
+/// Builds a Hyprland Lua bind expression; `consume` prevents the focused game from also receiving the keypress.
 pub fn hyprland_bind_expression_as(binding: &HyprlandBinding, command: &str, description: &str, consume: bool) -> String {
     let q = |s: &str| serde_json::to_string(s).expect("string");
     format!(
@@ -309,7 +279,6 @@ pub fn hyprland_bind_expression_as(binding: &HyprlandBinding, command: &str, des
     )
 }
 
-/// The Lua expression that removes a bind.
 pub fn hyprland_unbind_expression(keys: &str) -> String {
     format!("hl.unbind({})", serde_json::to_string(keys).expect("string"))
 }

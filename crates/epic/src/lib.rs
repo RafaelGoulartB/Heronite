@@ -1,4 +1,4 @@
-//! Epic Games Store through the `legendary` CLI (port of Heroic's `backend/storeManagers/legendary/**` and the download queue).
+//! Epic Games Store integration via `legendary` and the download queue.
 
 pub mod autoupdate;
 pub mod cache_store;

@@ -14,11 +14,12 @@ use heronite_themes::lists::{ListLocation, Origin};
 use heronite_themes::store::InstallAction;
 use heronite_themes::ThemeError;
 
-use super::home::{pick, pill, Status, PIC_R};
+use super::home::{offer_card, offer_info, offer_name, pick, pill, Status, PIC_R};
 use super::{column_width, SettingsPage, View};
 use crate::console::theme_rows::{self, Arg, Command, PACKAGE};
 use crate::dialogs::themes::words;
 use crate::icons::Icon;
+use crate::pages::settings::files;
 use crate::services::addon_updates::{checkout_index, console_catalog};
 use crate::theme;
 use crate::ui::controls::{button_sm, card_box, icon_button_sm, ButtonKind};
@@ -50,7 +51,6 @@ pub(in crate::pages::settings) struct Online {
     pub error: Option<(String, String)>,
 }
 
-/// Where the list's entries come from.
 fn list_origin(list: &str) -> Origin {
     if heronite_themes::lists::is_local(list) {
         Origin::Local(list.to_owned())
@@ -61,13 +61,10 @@ fn list_origin(list: &str) -> Origin {
     }
 }
 
-/// A list on this computer that is this repository's own mirror.
 fn is_checkout(list: &str) -> bool {
     checkout_index().is_some_and(|p| ListLocation::File(p).key() == list)
 }
 
-/// What went wrong with a console theme package, in a sentence (the
-/// desktop's words, but for what only a console theme can get wrong).
 fn error_words(e: &ThemeError) -> String {
     match e {
         ThemeError::NotAPackage(_) => {
@@ -78,7 +75,6 @@ fn error_words(e: &ThemeError) -> String {
     }
 }
 
-/// The words of `e` with the engine's own under them, for the author.
 fn error_text(e: &ThemeError) -> String {
     match words::detail(e) {
         Some(detail) => format!("{}\n{detail}", error_words(e)),
@@ -86,12 +82,10 @@ fn error_text(e: &ThemeError) -> String {
     }
 }
 
-/// The key of an entry's preview: a new version has a new picture.
 fn preview_key(e: &ConsoleIndexEntry) -> String {
     e.preview.sha256.clone()
 }
 
-/// Writes the preview of a package read to the cache, to show it.
 fn cache_preview(app: &AppPaths, pkg: &console::ConsolePackage) -> Option<PathBuf> {
     let bytes = pkg.preview()?;
     let dir = app.cache.join("console-theme-install");
@@ -103,26 +97,19 @@ fn cache_preview(app: &AppPaths, pkg: &console::ConsolePackage) -> Option<PathBu
     Some(path)
 }
 
-// ---- a file ----------------------------------------------------------------
-
-/// Whether `path` (dropped on the themes) is a console theme package rather
-/// than a theme file.
 pub(super) fn is_package(path: &Path) -> bool {
     path.to_string_lossy().ends_with(console::SUFFIX) || console::is_console_package(path)
 }
 
-/// Asks for a package: its file, or its folder.
 pub(super) fn choose(cx: &mut Context<SettingsPage>) {
-    let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: false, prompt: Some(tr!("Select").into()) });
+    let picked = files::pick(true, cx);
     cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(paths))) = rx.await else { return };
-        let Some(path) = paths.into_iter().next() else { return };
+        let Some(path) = picked.await else { return };
         this.update(cx, |d, cx| read(d, path, cx)).ok();
     })
     .detach();
 }
 
-/// Reads the package at `path` off the UI thread and shows it.
 pub(super) fn read(d: &mut SettingsPage, path: PathBuf, cx: &mut Context<SettingsPage>) {
     let (app, data) = (d.ctx.app.clone(), d.ctx.data_paths.clone());
     cx.spawn(async move |this, cx| {
@@ -153,9 +140,6 @@ pub(super) fn read(d: &mut SettingsPage, path: PathBuf, cx: &mut Context<Setting
     .detach();
 }
 
-// ---- installing ------------------------------------------------------------
-
-/// Installs the package shown and, when `use_it`, puts it in use.
 fn install(d: &mut SettingsPage, use_it: bool, cx: &mut Context<SettingsPage>) {
     let Some(s) = d.console_mode.as_mut() else { return };
     let Some(inst) = s.installing.as_mut() else { return };
@@ -230,7 +214,6 @@ fn cancel(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     cx.notify();
 }
 
-/// Uninstalls the installed theme `id`.
 pub(super) fn uninstall(d: &mut SettingsPage, id: &str, cx: &mut Context<SettingsPage>) {
     let key = format!("{PACKAGE}{id}");
     if d.console_mode.as_ref().is_some_and(|s| s.theme.prefs.based_on == key) {
@@ -261,7 +244,6 @@ pub(super) fn uninstall(d: &mut SettingsPage, id: &str, cx: &mut Context<Setting
     .detach();
 }
 
-/// The labels of the two install buttons, worded for what installing does.
 fn install_labels(action: InstallAction) -> (&'static str, &'static str) {
     match action {
         InstallAction::Upgrade => (tr!("Update only"), tr!("Update and apply")),
@@ -271,7 +253,6 @@ fn install_labels(action: InstallAction) -> (&'static str, &'static str) {
     }
 }
 
-/// What replacing the installed version does, for anything but a new install.
 fn replacing(info: &ConsoleThemeInfo) -> Option<String> {
     let installed = info.installed.clone().unwrap_or_default();
     Some(match info.action {
@@ -282,7 +263,6 @@ fn replacing(info: &ConsoleThemeInfo) -> Option<String> {
     })
 }
 
-/// The preview picture of a package (`path`, a file), `w` px wide (16:9).
 pub(super) fn picture(d: &mut SettingsPage, path: Option<&Path>, w: f32, window: &Window) -> Div {
     let h = (w * 9. / 16.).round();
     let scale = window.scale_factor();
@@ -303,8 +283,6 @@ pub(super) fn picture(d: &mut SettingsPage, path: Option<&Path>, w: f32, window:
         })
 }
 
-/// The card of the package read, above the themes (Home) or the list's
-/// entries (Get more themes).
 pub(super) fn render_installing(
     d: &mut SettingsPage,
     st: &Status,
@@ -384,28 +362,8 @@ pub(super) fn render_installing(
                 }))
                 .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_muted()).child(words::guarantee(&origin))),
         );
-    let info_col = div()
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .flex_1()
-        .min_w_0()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(icon(Icon::Download, px(16.), theme::accent()))
-                .child(meta_text(tr!("A console theme to install"))),
-        )
-        .child(
-            div()
-                .font_family(theme::font_heading())
-                .font_weight(theme::W_BOLD)
-                .text_size(px(19.))
-                .text_color(theme::text_primary())
-                .child(title),
-        )
+    let info_col = offer_info(tr!("A console theme to install"))
+        .child(offer_name(title))
         .child(meta_text(meta))
         .when(!info.description.trim().is_empty(), |d| {
             d.child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(info.description.clone()))
@@ -416,18 +374,9 @@ pub(super) fn render_installing(
         .children(error.map(|e| div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::danger_text()).child(e)))
         .child(div().pt(px(4.)).child(buttons));
     let pic = div().flex_none().child(pic);
-    let body = if wide {
-        div().flex().items_start().gap(px(20.)).child(pic).child(info_col)
-    } else {
-        div().flex().flex_col().gap(px(14.)).child(pic).child(info_col)
-    };
-    Some(card_box().mb(px(14.)).p(px(16.)).border_color(theme::accent_alpha(0.6)).child(body))
+    Some(offer_card(wide, pic, info_col))
 }
 
-// ---- Get more themes -------------------------------------------------------
-
-/// Opens Get more themes: the copy kept shows at once, then the list is read
-/// from the network.
 pub(super) fn open_online(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let Some(s) = d.console_mode.as_mut() else { return };
     s.view = View::Online;
@@ -440,7 +389,6 @@ pub(super) fn open_online(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) 
     cx.notify();
 }
 
-/// Fetches the preview of `entry` unless it is fetched, being fetched, or failed.
 fn want_preview(d: &mut SettingsPage, entry: &ConsoleIndexEntry, cx: &mut Context<SettingsPage>) {
     let Some(s) = d.console_mode.as_mut() else { return };
     let key = preview_key(entry);
@@ -473,7 +421,6 @@ fn want_preview(d: &mut SettingsPage, entry: &ConsoleIndexEntry, cx: &mut Contex
     .detach();
 }
 
-/// Downloads and checks the package of `entry`, then shows it to install.
 fn prepare(d: &mut SettingsPage, entry: ConsoleIndexEntry, cx: &mut Context<SettingsPage>) {
     let Some(s) = d.console_mode.as_mut() else { return };
     if s.online.preparing.is_some() {
@@ -537,8 +484,6 @@ fn offer_of(entry: &ConsoleIndexEntry, installed: &[theme_rows::InstalledLook], 
     }
 }
 
-/// Get more themes: the list's console themes as cards, each with its
-/// picture, who made it, where its code is, and Install / Update / Use.
 pub(super) fn render_online(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let Some(st) = Status::of(d) else { return div() };
     let col_w = column_width(window);

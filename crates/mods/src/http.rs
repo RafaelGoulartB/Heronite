@@ -27,7 +27,6 @@ pub fn agent() -> ureq::Agent {
         .clone()
 }
 
-/// A failed request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpError {
     status: Option<u16>,
@@ -90,19 +89,6 @@ impl From<HttpError> for String {
     }
 }
 
-/// An answer already checked for success, with its headers.
-pub struct Reply<T> {
-    pub value: T,
-    headers: ureq::http::HeaderMap,
-}
-
-impl<T> Reply<T> {
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(name).and_then(|v| v.to_str().ok())
-    }
-}
-
-/// The host of `url` (`www.nexusmods.com`), for messages.
 pub fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -152,21 +138,13 @@ fn check(url: &str, resp: ureq::http::Response<ureq::Body>) -> Result<ureq::http
     Ok(resp)
 }
 
-fn read_json<T: DeserializeOwned>(url: &str, resp: ureq::http::Response<ureq::Body>) -> Result<Reply<T>, HttpError> {
+fn read_json<T: DeserializeOwned>(url: &str, resp: ureq::http::Response<ureq::Body>) -> Result<T, HttpError> {
     let mut resp = check(url, resp)?;
-    let headers = resp.headers().clone();
     let body = resp.body_mut().with_config().limit(JSON_LIMIT).read_to_string().map_err(|e| HttpError::network(url, e))?;
-    let value = serde_json::from_str(&body).map_err(|e| HttpError::unexpected(url, e))?;
-    Ok(Reply { value, headers })
+    serde_json::from_str(&body).map_err(|e| HttpError::unexpected(url, e))
 }
 
-/// GET `url` and parse the JSON answer.
 pub fn get_json<T: DeserializeOwned>(url: &str, headers: &[(&str, &str)]) -> Result<T, HttpError> {
-    get_json_reply(url, headers).map(|r| r.value)
-}
-
-/// [`get_json`] keeping the answer's headers (rate limits).
-pub fn get_json_reply<T: DeserializeOwned>(url: &str, headers: &[(&str, &str)]) -> Result<Reply<T>, HttpError> {
     let mut req = agent().get(url);
     for (k, v) in headers {
         req = req.header(*k, *v);
@@ -182,7 +160,6 @@ pub fn get_json_reply<T: DeserializeOwned>(url: &str, headers: &[(&str, &str)]) 
     read_json(url, resp)
 }
 
-/// POST `body` as JSON to `url` and parse the JSON answer.
 pub fn post_json<B: Serialize, T: DeserializeOwned>(url: &str, headers: &[(&str, &str)], body: &B) -> Result<T, HttpError> {
     let text = serde_json::to_string(body).map_err(|e| HttpError::unexpected(url, e))?;
     let mut req = agent().post(url).header("Content-Type", "application/json").header("Accept", "application/json");
@@ -196,7 +173,7 @@ pub fn post_json<B: Serialize, T: DeserializeOwned>(url: &str, headers: &[(&str,
         .build()
         .send(text.as_str())
         .map_err(|e| HttpError::network(url, e))?;
-    read_json(url, resp).map(|r| r.value)
+    read_json(url, resp)
 }
 
 /// Deserializes `null` as the type's default (the APIs send `null` for

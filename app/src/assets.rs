@@ -12,7 +12,6 @@ use rust_embed::RustEmbed;
 #[include = "fonts/*.ttf"]
 pub struct Assets;
 
-/// The prefix of a desktop theme's icons among the assets.
 const THEME_PREFIX: &str = "theme/";
 
 /// The icons of the desktop themes drawn so far, by asset path (`theme/<sha>/icons/<name>.svg`).
@@ -40,11 +39,6 @@ pub fn ensure_theme_icon(path: &str, bytes: &Arc<[u8]>) {
     if !known {
         THEME_ICONS.write().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(path.to_owned(), bytes.clone());
     }
-}
-
-#[allow(dead_code, reason = "for the themes dialog")]
-pub fn clear_theme_icons() {
-    *THEME_ICONS.write().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 fn theme_icon(path: &str) -> Option<Arc<[u8]>> {

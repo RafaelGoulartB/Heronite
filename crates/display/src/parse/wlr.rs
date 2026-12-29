@@ -48,7 +48,6 @@ pub(crate) fn virtual_connector(name: &str) -> bool {
     ["HEADLESS", "VIRTUAL", "WL-", "X11-"].iter().any(|p| name.starts_with(p))
 }
 
-/// The heads in `json`.
 pub fn parse(json: &str) -> Result<Vec<Monitor>, serde_json::Error> {
     let heads: Vec<Head> = serde_json::from_str(json)?;
     Ok(heads.into_iter().map(monitor).collect())

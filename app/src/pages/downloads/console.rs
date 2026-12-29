@@ -8,8 +8,9 @@ use super::{can_delete, date_text, failure_reason, meta_line, progress_text, sta
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row};
 use crate::console::sheet::{Sheet, SheetEvent};
-use crate::console::{hint, Btn, Hint, Pad, PadTarget};
+use crate::console::{Hint, Pad, PadTarget};
 use crate::icons::Icon;
+use crate::pages::console_page;
 use crate::services::widgets::progress_bar;
 use crate::theme;
 
@@ -210,31 +211,10 @@ impl DownloadsPage {
         } else {
             self.console_list.render("console-downloads", &rows, !self.layer.is_open()).flex_1().min_h_0().into_any_element()
         };
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
+        console_page::screen(tr!("DOWNLOADS"), None)
             .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .child(kit::wordmark(tr!("DOWNLOADS")))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
+                console_page::body()
                     .gap(u(18.))
-                    .px(u(46.))
-                    .pb(u(16.))
                     .children(now)
                     .child(div().w(u(860.)).max_w_full().flex().flex_col().flex_1().min_h_0().child(body)),
             )
@@ -264,9 +244,6 @@ impl PadTarget for DownloadsPage {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        if let Some(h) = self.layer.hints(cx) {
-            return h;
-        }
-        vec![hint(Btn::A, tr!("Select"))]
+        console_page::hints(&self.layer, None, cx)
     }
 }

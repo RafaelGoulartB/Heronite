@@ -22,13 +22,11 @@ pub(super) struct ActionsState {
     /// The game's own way to start: its name, its place in the menus and the
     /// action the Play button starts instead (`game_actions::PlaySetup`).
     pub(super) play: PlaySetup,
-    /// The name typed for the game's own way.
     pub(super) own_name: Entity<InputState>,
     /// The editor of the game's own way is open, for a game whose start is not
     /// edited here (a local game's is `LaunchState::open`).
     pub(super) own_open: bool,
     pub(super) editor: Option<Editor>,
-    /// Action asking "Delete?" in its row.
     pub(super) deleting: Option<String>,
     pub(super) saving: bool,
     /// Play asks how to play (`game_actions::set_ask_on_play`).

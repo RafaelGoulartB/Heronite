@@ -1,10 +1,9 @@
 use anyhow::Result;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::json_store;
 use crate::paths::AppPaths;
 
-/// A graphics card by its PCI ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InterfaceGpu {
     pub vendor_id: u16,
@@ -23,7 +22,6 @@ impl InterfaceGpu {
     }
 }
 
-/// The saved choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Saved {
     pub gpu: InterfaceGpu,
@@ -57,10 +55,7 @@ pub fn confirm(paths: &AppPaths, saved: Saved) -> Result<()> {
 /// the file.
 pub fn write(paths: &AppPaths, saved: Option<Saved>) -> Result<()> {
     json_store::update_value(&paths.interface_gpu(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let obj = doc.as_object_mut().expect("object");
+        let obj = json_store::object_mut(doc);
         for key in ["device", "confirmed", "tried"] {
             obj.remove(key);
         }

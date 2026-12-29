@@ -13,4 +13,4 @@ pub use list::{list_all_screenshots, list_screenshots, GameQuery, Screenshot, Sc
 pub use matching::{pick_screenshot_folder, score_screenshot_folder, FolderMatch};
 pub use posters::{is_video, Poster};
 pub use thumbnails::{CacheInfo, ThumbnailCache, THUMB_HEIGHT, THUMB_WIDTH};
-pub use trashing::{trash_screenshot, trash_screenshot_in, TrashError};
+pub use trashing::{trash_screenshot_in, TrashError};

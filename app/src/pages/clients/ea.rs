@@ -12,7 +12,6 @@ use crate::ui::controls::{action_button, caption, card, icon_button_sm, ButtonKi
 use crate::ui::icon;
 
 impl<K: ClientKind> ClientPage<K> {
-    /// The EA account reads or signs in (the EA page only).
     pub(super) fn ea_busy(&self, cx: &App) -> bool {
         K::CLIENT == heronite_data::clients::Client::Ea && self.svc.read(cx).ea.busy()
     }

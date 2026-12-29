@@ -38,30 +38,24 @@ const MIN_GAP: Duration = Duration::from_secs(60);
 /// How long a session that ended is kept for the refreshes after it (the one `AFTER_EXIT` later, or one asked sooner).
 const ENDED_FOR: Duration = Duration::from_secs(60);
 
-/// What the service knows about one game (`runner_appName`).
 #[derive(Clone, Default)]
 pub struct GameEntry {
     pub game: Arc<GameAchievements>,
     /// The order of its sources (the set shown is the first with achievements).
     pub order: Vec<Source>,
-    /// Why a source gave nothing at the last refresh.
     pub problems: Vec<(Source, Problem)>,
     pub loaded: bool,
-    /// A refresh runs (shown: "Updating…").
     pub refreshing: bool,
     pub local: LocalStatus,
     /// A live check reads it (not shown: it comes every few seconds while the game runs).
     live_reading: bool,
     refreshed_at: Option<Instant>,
-    /// A source became available while the game was already in the cache.
     new_source: bool,
     /// The refresh after the game ended came while it was being read: it runs once that read is done.
     refresh_after: bool,
-    /// The session that ended, for that refresh.
     after_session: Option<AfterSession>,
 }
 
-/// A game's session that just ended, for the refresh after it.
 #[derive(Clone)]
 struct AfterSession {
     since: DateTime<Utc>,
@@ -112,7 +106,6 @@ impl GameEntry {
         true
     }
 
-    /// One read at a time: a refresh or a live check.
     fn busy(&self) -> bool {
         self.refreshing || self.live_reading
     }
@@ -190,7 +183,6 @@ struct Live {
     _task: Task<()>,
 }
 
-/// "Update now" of Settings: how far it got.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Bulk {
     pub done: usize,
@@ -210,7 +202,6 @@ pub struct Achievements {
     by_app: HashMap<String, String>,
     queue: VecDeque<String>,
     pub bulk: Bulk,
-    /// What each emulator's RetroAchievements login looks like, at the last write or check.
     emulators: Vec<heronite_achievements::emulators::Status>,
     /// One client for the reads, so they reuse its connections (a running Epic game is asked every 30 s).
     http: Http,
@@ -218,7 +209,6 @@ pub struct Achievements {
     emulator_sign_out: Option<String>,
     /// The user's home (where the emulators keep their settings).
     home: std::path::PathBuf,
-    /// The games that run, and which of them are checked live.
     sessions: live::Sessions,
     /// Cancel pending lookups on exit or a change of capture preferences.
     starting: HashMap<String, Task<()>>,
@@ -1236,7 +1226,6 @@ fn over_game(game: &GameAchievements, title: &str, unlocks: Vec<(Source, Achieve
         .collect()
 }
 
-/// A game of the Collection by its app name, with its sources.
 fn find_game(paths: &DataPaths, app_name: &str, prefs: &Prefs) -> Option<Known> {
     let lib = heronite_data::Library::load(paths).ok()?;
     let game = lib.games.iter().find(|g| g.app_name == app_name)?;

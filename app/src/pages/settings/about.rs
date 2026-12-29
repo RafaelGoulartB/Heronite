@@ -65,7 +65,6 @@ impl State {
         self.proton_count = Some(proton);
     }
 
-    /// The report copied to the clipboard.
     fn report(&self, ctx: &PageCtx) -> String {
         let s = &self.system;
         let mut out = vec![
@@ -159,7 +158,6 @@ impl Link {
     }
 }
 
-/// Key / value row: label left, the value (selectable-looking, wraps) right.
 fn info_row(label: &str, value: impl Into<SharedString>) -> AnyElement {
     row(label.to_string(), None, div().max_w(px(520.)).text_size(px(14.)).text_color(theme::text_muted()).text_right().child(value.into()))
         .into_any_element()
@@ -283,7 +281,6 @@ fn empty_line(text: &str) -> AnyElement {
     div().py(px(14.)).text_size(px(13.)).text_color(theme::text_dim()).child(text.to_string()).into_any_element()
 }
 
-/// Console mode rows: the same facts, read-only, and the copy action.
 pub(super) fn console_rows(p: &SettingsPage, cx: &App) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     let a = &p.about;

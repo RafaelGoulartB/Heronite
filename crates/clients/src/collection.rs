@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::Result;
 use heronite_data::clients::{ClientPrefs, LastSync, LAUNCH_KIND};
-use heronite_data::models::{GameInfo, InstallInfo, LocalGameMeta, LocalMetaFile};
+use heronite_data::models::{GameInfo, LocalGameMeta, LocalMetaFile};
+use heronite_data::store_entries::{self, windows_entry};
 use heronite_data::{json_store, DataPaths};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::{Client, ClientGame};
 
-/// What a sync changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Report {
     pub added: usize,
@@ -20,25 +20,8 @@ pub fn app_name(client: Client, id: &str) -> String {
     format!("{}_{id}", client.id())
 }
 
-/// The sideload entry of a game the client has.
 fn entry(app: &str, game: &ClientGame) -> GameInfo {
-    let mut info = GameInfo {
-        runner: "sideload".into(),
-        app_name: app.to_string(),
-        title: game.title.clone(),
-        is_installed: true,
-        is_linux_native: Some(false),
-        install: InstallInfo {
-            executable: Some(String::new()),
-            platform: Some("windows".into()),
-            install_path: game.folder.as_ref().map(|f| f.to_string_lossy().into_owned()),
-            is_dlc: Some(false),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    info.rest.insert("canRunOffline".into(), Value::Bool(true));
-    info
+    windows_entry(app, &game.title, true, game.folder.as_deref())
 }
 
 fn meta(client: Client, app: &str, game: &ClientGame, status: &str) -> LocalGameMeta {
@@ -53,24 +36,6 @@ fn meta(client: Client, app: &str, game: &ClientGame, status: &str) -> LocalGame
         completion_status_id: Some(status.to_string()),
         ..Default::default()
     }
-}
-
-/// Sets on an existing sideload entry what the client may have changed.
-fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) {
-    entry.insert("title".into(), json!(fresh.title));
-    entry.insert("is_installed".into(), json!(true));
-    entry.insert("is_linux_native".into(), json!(false));
-    let install = entry.entry("install").or_insert_with(|| json!({}));
-    if !install.is_object() {
-        *install = json!({});
-    }
-    // A folder the client no longer names (a drive that is not mounted) is
-    // kept, for the games that start from it.
-    if let Some(path) = &fresh.install.install_path {
-        install["install_path"] = json!(path);
-    }
-    install["platform"] = json!("windows");
-    install["executable"] = json!("");
 }
 
 fn own_names(client: Client, games: &[ClientGame]) -> HashSet<String> {
@@ -138,8 +103,6 @@ pub fn sync(paths: &DataPaths, client: Client, games: &[ClientGame]) -> Result<R
         BTreeSet::new()
     };
     let fresh: Vec<(GameInfo, &ClientGame)> = names.iter().filter(|(a, _)| !removed.contains(a)).map(|(a, g)| (entry(a, g), *g)).collect();
-    let wanted: HashSet<&str> = fresh.iter().map(|(i, _)| i.app_name.as_str()).collect();
-
     let ours: HashSet<String> = metas.games.values().filter(|m| m.source == client.id()).map(|m| m.app_name.clone()).collect();
     let statuses = heronite_data::status::load_statuses(paths).unwrap_or_else(|_| heronite_data::status::default_statuses());
     let mut changed: BTreeSet<String> = BTreeSet::new();
@@ -161,49 +124,8 @@ pub fn sync(paths: &DataPaths, client: Client, games: &[ClientGame]) -> Result<R
         Ok(())
     })?;
 
-    let mut report = Report::default();
-    // A client without games has nothing to put in the file (or to take out).
-    let nothing = fresh.is_empty() && ours.is_empty();
-    json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
-        if nothing {
-            return Ok(());
-        }
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| json!([]));
-        if !games.is_array() {
-            *games = json!([]);
-        }
-        let list = games.as_array_mut().expect("array");
-        let mut seen = HashSet::new();
-        for item in list.iter_mut() {
-            let Some(obj) = item.as_object_mut() else { continue };
-            let Some(app) = obj.get("app_name").and_then(Value::as_str).map(str::to_owned) else { continue };
-            if let Some((info, _)) = fresh.iter().find(|(i, _)| i.app_name == app) {
-                seen.insert(app.clone());
-                let before = obj.clone();
-                refresh(obj, info);
-                if *obj != before {
-                    changed.insert(app);
-                }
-            } else if ours.contains(&app)
-                && !wanted.contains(app.as_str())
-                && !removed.contains(&app)
-                && obj.get("is_installed") != Some(&json!(false))
-            {
-                obj.insert("is_installed".into(), json!(false));
-                changed.insert(app);
-            }
-        }
-        for (info, _) in fresh.iter().filter(|(i, _)| !seen.contains(&i.app_name)) {
-            list.push(serde_json::to_value(info)?);
-            report.added += 1;
-            changed.remove(&info.app_name);
-        }
-        Ok(())
-    })?;
-    report.updated = changed.len();
+    let added = store_entries::sync(paths, &fresh, &ours, |app| !removed.contains(app), &mut changed)?;
+    let report = Report { added, updated: changed.len() };
 
     // The user's list loses what the client no longer has; the date moves
     // when the Collection did or the client has another number of games.
@@ -302,27 +224,7 @@ pub fn counts(paths: &DataPaths) -> BTreeMap<Client, usize> {
 /// Takes every entry of `client` out of the Collection (their play time,
 /// sessions and journal stay in their own files). How many were removed.
 pub fn remove(paths: &DataPaths, client: Client) -> Result<usize> {
-    let mut gone = HashSet::new();
-    json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
-        file.games.retain(|app, m| {
-            let ours = m.source == client.id();
-            if ours {
-                gone.insert(app.clone());
-            }
-            !ours
-        });
-        Ok(())
-    })?;
-    if gone.is_empty() {
-        return Ok(0);
-    }
-    json_store::update_value(&paths.sideload_library(), |doc| {
-        if let Some(list) = doc.get_mut("games").and_then(Value::as_array_mut) {
-            list.retain(|g| !g.get("app_name").and_then(Value::as_str).is_some_and(|a| gone.contains(a)));
-        }
-        Ok(())
-    })?;
-    Ok(gone.len())
+    store_entries::remove_source(paths, client.id())
 }
 
 pub fn mark_removed(paths: &DataPaths, client: Client, app_name: &str, installed: &[ClientGame]) -> Result<()> {

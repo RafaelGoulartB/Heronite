@@ -1,7 +1,3 @@
-//! The scripts of the game settings run before the game starts and after it exits (port of
-//! `runBeforeLaunchScript`, `runAfterLaunchScript` and `runScriptForGame` in Heroic's
-//! `backend/launcher.ts`).
-
 use heronite_data::models::GameInfo;
 
 use crate::env::Env;

@@ -57,7 +57,6 @@ pub(in crate::pages::settings) fn squarify(values: &[f64], w: f32, h: f32) -> Ve
     out
 }
 
-/// The worst aspect ratio of a row of `areas` laid along `side`.
 fn worst(areas: &[f64], side: f64) -> f64 {
     let sum: f64 = areas.iter().sum();
     let max = areas.iter().cloned().fold(f64::MIN, f64::max);

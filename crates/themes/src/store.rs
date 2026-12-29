@@ -11,13 +11,11 @@ use crate::manifest::BaseScheme;
 use crate::package::{self, ThemePackage, RECORD};
 use crate::ThemeError;
 
-/// `install.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeInstallRecord {
     /// ISO 8601, UTC.
     pub installed_at: String,
-    /// The file, folder or address it was installed from.
     pub from: String,
     /// [`ThemePackage::sha256`] of what was installed.
     pub sha256: String,
@@ -43,18 +41,13 @@ pub struct ThemeInfo {
     pub tags: Vec<String>,
     pub base: BaseScheme,
     pub schemes: Vec<BaseScheme>,
-    /// `(id, name)`.
     pub variants: Vec<(String, String)>,
-    /// `(id, label)`.
     pub options: Vec<(String, String)>,
     pub layouts: Vec<LayoutTarget>,
-    /// The families it brings.
     pub fonts: Vec<String>,
-    /// It brings pictures (a background, images in layouts).
     pub has_images: bool,
     pub sha256: String,
     pub warnings: Vec<String>,
-    /// The version installed now, if any.
     pub installed: Option<String>,
     pub action: InstallAction,
 }
@@ -75,17 +68,14 @@ impl InstallAction {
     }
 }
 
-/// What an install did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallOutcome {
     pub id: String,
     pub version: String,
     pub dir: PathBuf,
-    /// The version it replaced.
     pub replaced: Option<String>,
 }
 
-/// A theme installed, as found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledTheme {
     pub id: String,
@@ -99,7 +89,6 @@ pub struct InstalledTheme {
 }
 
 impl InstalledTheme {
-    /// The list it came from.
     pub fn list(&self) -> Option<&str> {
         self.record.as_ref()?.list.as_deref()
     }
@@ -268,7 +257,6 @@ pub fn list_installed(paths: &DataPaths) -> Vec<InstalledTheme> {
         .collect()
 }
 
-/// Reads the installed theme `id`, checked as any package is.
 pub fn load_installed(paths: &DataPaths, id: &str) -> Result<ThemePackage, ThemeError> {
     if !valid_id(id) {
         return Err(ThemeError::NotInstalled(id.to_owned()));
@@ -303,7 +291,6 @@ pub fn mark_activating(app_paths: &AppPaths, id: &str) -> Result<(), ThemeError>
     Ok(())
 }
 
-/// The theme was applied: forgets the note.
 pub fn clear_activating(app_paths: &AppPaths) {
     let _ = std::fs::remove_file(app_paths.theme_activating());
 }

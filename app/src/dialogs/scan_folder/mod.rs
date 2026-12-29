@@ -26,7 +26,6 @@ pub struct ScanFolderDialog {
     generation: u64,
     /// Set to end the scan running (a newer one, or the dialog closed).
     stop: Arc<AtomicBool>,
-    /// The games hidden from searches show in the list.
     show_hidden: bool,
     importing: bool,
     error: String,

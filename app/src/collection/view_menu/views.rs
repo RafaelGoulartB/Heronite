@@ -10,7 +10,6 @@ use heronite_i18n::tr;
 use super::super::CollectionView;
 use crate::theme;
 
-/// Longest view name (one pill of the menu).
 const NAME_MAX: usize = 32;
 
 pub(in crate::collection) struct ViewCard {
@@ -19,7 +18,6 @@ pub(in crate::collection) struct ViewCard {
     pub filters: ViewFilters,
 }
 
-/// The views that come with the app, for the statuses of this library.
 fn default_views(statuses: &[CompletionStatus]) -> Vec<SavedView> {
     let ids = |slugs: &[&str]| -> BTreeSet<String> {
         slugs.iter().filter_map(|slug| statuses.iter().find(|s| s.slug == *slug)).map(|s| s.id.clone()).collect()
@@ -87,13 +85,11 @@ impl CollectionView {
         self.save_ui();
     }
 
-    /// The built-in views that are missing (deleted or renamed).
     pub(super) fn missing_default_views(&self) -> Vec<SavedView> {
         let statuses = self.lib.as_deref().map(|l| l.statuses.as_slice()).unwrap_or(&[]);
         default_views(statuses).into_iter().filter(|d| !self.ui.saved_views.iter().any(|v| v.name.eq_ignore_ascii_case(&d.name))).collect()
     }
 
-    /// Puts the missing built-in views back at the end.
     pub(super) fn restore_default_views(&mut self, cx: &mut Context<Self>) {
         let mut missing = self.missing_default_views();
         self.ui.saved_views.append(&mut missing);
@@ -115,7 +111,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// A focused name box whose Enter runs `on_enter`.
     fn name_input(
         &mut self,
         value: &str,
@@ -144,7 +139,6 @@ impl CollectionView {
         (input, sub)
     }
 
-    /// "Save view": opens the name box.
     pub(super) fn start_naming_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.view_menu.renaming = None;
         self.view_menu.replacing = false;
@@ -159,7 +153,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Saves the current state under the typed name.
     pub(super) fn save_named_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((input, _)) = self.view_menu.naming.as_ref() else { return };
         let name: String = input.read(cx).value().trim().chars().take(NAME_MAX).collect();
@@ -208,7 +201,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Stores the current state in the view, keeping its name.
     pub(super) fn update_view(&mut self, index: usize, cx: &mut Context<Self>) {
         let filters = self.ui.view_filters();
         let Some(view) = self.ui.saved_views.get_mut(index) else { return };

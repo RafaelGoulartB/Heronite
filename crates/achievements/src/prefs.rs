@@ -1,5 +1,3 @@
-//! Settings → Achievements options, in the app state (`achievements.json`).
-
 use anyhow::Result;
 use heronite_data::{json_store, paths::AppPaths};
 use serde::{Deserialize, Serialize};
@@ -41,7 +39,6 @@ pub struct Prefs {
     pub live_epic: bool,
     pub moments: MomentMode,
     pub rare_moments_only: bool,
-    /// The achievements of each day on the Timeline.
     pub timeline: bool,
     /// Secret achievements keep their name and description hidden until
     /// they are unlocked.
@@ -62,7 +59,6 @@ pub struct Prefs {
     /// The trophies RPCS3 and shadPS4 and the achievements Xenia keep of
     /// the console games they play (only read).
     pub emulator_trophies: bool,
-    /// What the notices over the game show besides the name.
     pub notice: NoticeFields,
 }
 
@@ -71,7 +67,6 @@ pub struct Prefs {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NoticeFields {
-    /// The description, on one line.
     pub description: bool,
     /// The share of players that have it (and its tier's colour).
     pub rarity: bool,
@@ -82,7 +77,6 @@ pub struct NoticeFields {
     pub group: bool,
     /// RetroAchievements' type (Progression, Win condition, Missable).
     pub kind: bool,
-    /// A RetroAchievements unlock in hardcore mode.
     pub hardcore: bool,
 }
 

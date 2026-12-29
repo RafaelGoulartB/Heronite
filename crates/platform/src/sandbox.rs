@@ -13,7 +13,6 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 
-/// Specification for launching an isolated helper binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostSandboxSpec {
     pub binary: PathBuf,

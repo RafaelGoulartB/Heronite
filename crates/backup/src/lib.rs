@@ -11,7 +11,6 @@ pub use snapshot::Info;
 
 use heronite_i18n::tr;
 
-/// Failures the settings page explains in words of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     InsideData,
@@ -50,7 +49,6 @@ impl Error {
     }
 }
 
-/// The text to show for an error of this crate.
 pub fn describe(e: &anyhow::Error) -> String {
     match e.downcast_ref::<Error>() {
         Some(own) => own.localized(),

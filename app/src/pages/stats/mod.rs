@@ -53,7 +53,6 @@ const WEEKDAYS_ON: [&str; 7] = [
 ];
 const DAY_PARTS: [&str; 4] = [n_!("Night"), n_!("Morning"), n_!("Afternoon"), n_!("Evening")];
 
-/// Short labels for the six-hour ticks on the activity charts.
 fn hour_tick(quarter: usize) -> &'static str {
     if heronite_i18n::clock_24h() {
         ["00", "06", "12", "18"][quarter]
@@ -66,27 +65,22 @@ fn usual_start(hour: u32) -> String {
     tr!("around {time}", time = heronite_data::sessions::time_text(hour, 0))
 }
 
-/// "Mon" (Monday = 0).
 fn weekday(d: usize) -> &'static str {
     heronite_i18n::weekday_short(d as u32)
 }
 
-/// "Monday" (Monday = 0).
 fn weekday_long(d: usize) -> &'static str {
     heronite_i18n::weekday_name(d as u32)
 }
 
-/// "Mondays" (Monday = 0).
 fn weekday_plural(d: usize) -> &'static str {
     heronite_i18n::tr(WEEKDAYS_PLURAL[d % 7])
 }
 
-/// "on Mondays" (Monday = 0).
 fn weekday_on(d: usize) -> &'static str {
     heronite_i18n::tr(WEEKDAYS_ON[d % 7])
 }
 
-/// Name and hours of part of the day (0 = night).
 fn day_part(i: usize) -> (&'static str, &'static str) {
     let ranges = if heronite_i18n::clock_24h() {
         ["0–6h", "6–12h", "12–18h", "18–24h"]
@@ -96,8 +90,7 @@ fn day_part(i: usize) -> (&'static str, &'static str) {
     (heronite_i18n::tr(DAY_PARTS[i]), ranges[i])
 }
 
-/// A name in the middle of a sentence (Portuguese and Spanish write weekdays
-/// and months in lower case, German keeps the capital).
+/// Lowercases weekdays and months mid-sentence for locales that require it.
 fn in_text(name: &str) -> String {
     if heronite_i18n::current().lowercase_names() {
         name.to_lowercase()
@@ -106,7 +99,6 @@ fn in_text(name: &str) -> String {
     }
 }
 
-/// "October 2026".
 fn month_year(d: NaiveDate) -> String {
     tr!("{month} {year}", month = stats::month_name(d.month()), year = d.year())
 }
@@ -319,7 +311,6 @@ impl StatsPage {
         self.lib.as_ref().and_then(|l| l.games.get(game)).map_or_else(String::new, |g| g.title.clone())
     }
 
-    /// Cover of `game` at `w`x`h` logical px.
     fn cover(&mut self, game: usize, w: f32, h: f32, window: &Window) -> Option<ImageSource> {
         let key = self.game_key(game)?;
         let chain = self.art.cover(&key);
@@ -329,7 +320,6 @@ impl StatsPage {
         self.covers.get_chain(&key, &chain, w, h, window.scale_factor())
     }
 
-    /// Wide art of `game` cropped to `w`x`h`; the cover when the game has none.
     fn art(&mut self, game: usize, w: f32, h: f32, window: &Window) -> Option<ImageSource> {
         let key = self.game_key(game)?;
         let scale = window.scale_factor();
@@ -345,7 +335,6 @@ impl StatsPage {
         }
     }
 
-    /// Blurred wide art of `game` for a background of `w`x`h` logical px.
     fn blurred(&mut self, game: usize, w: f32, h: f32) -> Option<ImageSource> {
         let key = self.game_key(game)?;
         let stage = self.art.stage(&key);
@@ -380,7 +369,6 @@ impl StatsPage {
         crate::trim_heap_later();
     }
 
-    /// Shows the Year in review of `year` (once the history is read).
     pub fn open_review(&mut self, year: i32, cx: &mut Context<Self>) {
         let (Some(h), Some(lib)) = (&self.history, &self.lib) else {
             self.review_wanted = Some(year);
@@ -396,7 +384,6 @@ impl StatsPage {
         cx.notify();
     }
 
-    /// Saves [`StatsPrefs`] off the UI thread.
     fn save_prefs(&self, cx: &mut Context<Self>) {
         let (prefs, app) = (self.prefs.clone(), self.app.clone());
         cx.background_spawn(async move {
@@ -407,7 +394,6 @@ impl StatsPage {
         .detach();
     }
 
-    /// Debug hooks that need a laid-out page (scroll positions).
     fn apply_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.debug.applied || self.stats.is_none() {
             return;
@@ -465,8 +451,6 @@ impl StatsPage {
     }
 }
 
-// ---------------------------------------------------------------- texts
-
 fn day_label(d: NaiveDate) -> String {
     let wd = weekday(d.weekday().num_days_from_monday() as usize);
     if d.year() == today().year() {
@@ -476,17 +460,14 @@ fn day_label(d: NaiveDate) -> String {
     }
 }
 
-/// "Mar 14".
 fn short_date(d: NaiveDate) -> String {
     tr!("{month} {day}", month = month_short(d.month()), day = d.day())
 }
 
-/// "Mar 14, 2025".
 fn full_date(d: NaiveDate) -> String {
     tr!("{month} {day}, {year}", month = month_short(d.month()), day = d.day(), year = d.year())
 }
 
-/// "today", "yesterday", "3 days ago", "Oct 2", "Oct 2, 2025".
 fn when_label(at: NaiveDateTime) -> String {
     let (d, today) = (at.date(), today());
     match (today - d).num_days() {
@@ -511,8 +492,6 @@ fn capitalised(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
-/// The change against the previous period once this one is over, its total
-/// while this one is still running.
 fn compare_line(st: &Stats) -> (String, Option<Rgba>) {
     let Some(prev) = st.prev_secs else {
         let recorded: f64 = st.heat.iter().flatten().sum();
@@ -536,14 +515,11 @@ fn compare_line(st: &Stats) -> (String, Option<Rgba>) {
     }
 }
 
-/// Change against the previous period as a signed percentage (`None` for
-/// all time or when nothing was played before).
 fn change_pct(st: &Stats) -> Option<f64> {
     let prev = st.prev_secs.filter(|p| *p > 0.)?;
     Some((st.total_secs / prev - 1.) * 100.)
 }
 
-/// Axis step and top (hours) for a chart whose tallest bar is `max_h`.
 fn nice_axis(max_h: f64) -> (f64, f64) {
     const STEPS: [f64; 13] = [0.25, 0.5, 1., 2., 3., 5., 10., 20., 25., 50., 100., 200., 500.];
     let step = STEPS.into_iter().find(|s| (max_h / s).ceil() <= 4.).unwrap_or(1000.);
@@ -562,7 +538,7 @@ fn axis_label(h: f64) -> String {
     }
 }
 
-/// Colour of chart slot `slot` (see `Stats::series`); `None` = "Other".
+/// Colour of chart slot `slot` (`None` = "Other").
 fn series_color(slot: Option<usize>) -> Hsla {
     match slot {
         Some(i) if i < TOP_N => theme::chart_series(i).into(),
@@ -570,7 +546,6 @@ fn series_color(slot: Option<usize>) -> Hsla {
     }
 }
 
-/// Hours with the minutes only below 100 h ("711h", "62h 11m").
 fn hours_text(secs: f64) -> String {
     if secs >= 100. * 3600. {
         tr!("{h}h", h = (secs / 3600.).floor() as u64)

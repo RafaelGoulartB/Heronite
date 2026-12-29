@@ -130,7 +130,6 @@ impl CoversDialog {
             let total: usize = counts.iter().map(|(_, n)| n).sum();
             let pictures = |n: usize| trn!(n, "{n} picture", "{n} pictures");
             rows.push(Row::header(tr!("Show pictures from")));
-            // A check marks the one listed.
             let mark = |row: Row, on: bool| if on { row.icon(Icon::Check) } else { row };
             rows.push(mark(Row::action("src-all", tr!("All sources")).desc(pictures(total)), shown.is_none()));
             for (id, n) in counts {

@@ -6,7 +6,6 @@ use anyhow::Result;
 use heronite_data::models::{CollectionSettingsFile, LudusaviSettings};
 use heronite_data::{json_store, settings, DataPaths};
 
-/// `Partial<LudusaviSettings>` of the settings dialog.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LudusaviSettingsPatch {
@@ -118,7 +117,6 @@ pub fn set_auto_backup(paths: &DataPaths, runner: &str, app_name: &str, on: bool
     set_auto_backup_override(paths, runner, app_name, choice)
 }
 
-/// Outcome of a Ludusavi save backup to record.
 #[derive(Debug, Clone, Default)]
 pub struct LudusaviRecord {
     pub at: Option<String>,

@@ -31,7 +31,6 @@ pub struct CustomField {
     pub extra: Extra,
 }
 
-/// The fields in their order, and what each game has in them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CustomFields {
     pub fields: Vec<CustomField>,
@@ -127,13 +126,11 @@ impl CustomFields {
         self.values.get(game).and_then(|v| v.get(id)).map_or("", String::as_str)
     }
 
-    /// The fields the game has something in, in order.
     pub fn of_game<'a>(&'a self, game: &str) -> impl Iterator<Item = (&'a CustomField, &'a str)> + 'a {
         let values = self.values.get(game);
         self.fields.iter().filter_map(move |f| Some((f, values?.get(&f.id)?.as_str())))
     }
 
-    /// The game's values as [`filter_value`] writes them.
     pub(crate) fn filters_of(&self, game: &str) -> Vec<String> {
         self.of_game(game).filter_map(|(f, v)| filter_value(&f.id, v)).collect()
     }
@@ -161,7 +158,6 @@ impl CustomFields {
         out
     }
 
-    /// How many games have something in field `id`.
     pub fn games_with(&self, id: &str) -> usize {
         self.values.values().filter(|v| v.contains_key(id)).count()
     }
@@ -242,7 +238,6 @@ pub fn reorder(paths: &DataPaths, ids: &[String]) -> Result<CustomFields> {
     })
 }
 
-/// Removes a field and what every game had in it.
 pub fn remove(paths: &DataPaths, id: &str) -> Result<CustomFields> {
     edit(paths, |fields, file| {
         let before = fields.len();

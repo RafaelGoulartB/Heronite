@@ -30,13 +30,11 @@ pub struct HandOn {
     pub gone_since: Option<Instant>,
     /// The program or folder the user chose: that alone is the game, on Linux too.
     pub chosen: Option<PathBuf>,
-    /// The processes of the other games that run, where the user chose what is this one's.
     pub others: Others,
     /// The user's choice too: the first program Steam started, and nothing after it.
     pub only_first: bool,
 }
 
-/// Tells the processes of the other games that run.
 #[derive(Clone, Default)]
 pub struct Others(Option<Arc<IsAnothers>>);
 
@@ -95,13 +93,11 @@ impl HandOn {
     }
 }
 
-/// What a poll of a game that was seen running found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SteamTick {
     /// Since when none of the game's processes runs while its tracking waits for another one (its
     /// own launcher may be open): not play time.
     pub gone_since: Option<Instant>,
-    /// What the tracking follows from now on, for the game's log.
     pub note: Option<String>,
     /// Other processes than at the last poll are followed, in a game that may be handed on.
     pub changed: bool,

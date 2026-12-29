@@ -13,7 +13,6 @@ use crate::dialogs::metadata_update::hub::{hub, HubGlobal, ReviewRequest};
 const FAKE_THUMBS: usize = 6;
 
 impl CollectionView {
-    /// A game of the review, with its cover and where it comes from.
     fn review_game(&self, item: BulkItem, queued: &dyn Fn(&str) -> bool) -> ReviewGame {
         let runner = if item.runner == "zoom" { "sideload" } else { item.runner.as_str() };
         let key = metadata_key(runner, &item.app_name);
@@ -43,7 +42,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// "Review matches" on `request`.
     pub(super) fn open_review(&mut self, request: ReviewRequest, window: &mut Window, cx: &mut Context<Self>) {
         self.open_review_with(request, None, window, cx);
     }
@@ -91,7 +89,6 @@ impl CollectionView {
         self.open_review(ReviewRequest { games: Some(first), start: 0 }, window, cx);
     }
 
-    /// The games `p` sent to review, as a job takes them.
     pub(super) fn review_items_of(&self, p: &BulkProgress) -> Vec<BulkItem> {
         p.results
             .iter()

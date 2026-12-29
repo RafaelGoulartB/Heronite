@@ -94,7 +94,6 @@ pub fn find_in(tool: Tool, path_var: Option<OsString>, data_bin_dir: &Path) -> O
     dirs.into_iter().map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
-/// Whether both ffmpeg and ffprobe are there.
 pub fn available() -> bool {
     Tool::ALL.iter().all(|t| find(*t).is_some())
 }

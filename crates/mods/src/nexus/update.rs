@@ -4,7 +4,6 @@ use super::{NexusFile, NexusFiles};
 use crate::http::now_iso;
 use crate::{ModEntry, ModSource, UpdateInfo};
 
-/// The newer file of `entry`'s mod page, if any.
 pub fn check_update(files: &NexusFiles, entry: &ModEntry) -> Option<UpdateInfo> {
     let ModSource::Nexus { file_id: installed, .. } = &entry.source else { return None };
     let target = follow_chain(files, *installed).or_else(|| single_newer_main(files, *installed))?;

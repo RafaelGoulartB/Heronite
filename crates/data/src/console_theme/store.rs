@@ -78,7 +78,6 @@ pub fn delete(paths: &AppPaths, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// A built-in or saved theme.
 pub fn find(paths: &AppPaths, id: &str) -> Option<ConsoleTheme> {
     presets::by_id(id).or_else(|| list(paths).into_iter().find(|t| t.id == id))
 }
@@ -120,11 +119,9 @@ pub fn read(from: &Path) -> Result<ConsoleTheme> {
     ConsoleTheme::from_json(&text)
 }
 
-/// How a theme about to be imported stands with the saved ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Match {
     New,
-    /// The saved theme with this id is the same theme.
     Same(String),
     /// A saved theme has its id but differs (another version of it).
     SameId(String),

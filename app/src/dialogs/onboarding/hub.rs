@@ -314,7 +314,6 @@ impl OnboardingDialog {
             .map(|(_, row)| row)
             .collect(),
         )
-        // The overlay's note, where the system has one.
         .when(Step::Overlay.available(), |card| {
             card.child(
                 div()

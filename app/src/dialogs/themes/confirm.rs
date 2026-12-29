@@ -6,6 +6,7 @@ use heronite_themes::store::InstallAction;
 use heronite_themes::ThemeInfo;
 
 use super::{words, Confirm, Extras, Face, Package, ThemesDialog};
+use crate::dialogs::addon_parts as parts;
 use crate::icons::Icon;
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
@@ -13,7 +14,6 @@ use crate::ui::controls::{action_button, button, error_box_with, ButtonKind};
 use crate::ui::fields::{field_label, meta_text};
 use crate::ui::icon;
 
-/// The title for a package read.
 pub(super) fn title_of(info: &ThemeInfo) -> String {
     let name = info.name.clone();
     match (info.action, info.installed.clone()) {
@@ -59,27 +59,6 @@ fn origin_of(c: &Confirm, checkout: bool) -> (String, String, bool) {
     }
 }
 
-fn trust((origin, guarantee, cautious): (String, String, bool)) -> Div {
-    let c = if cautious { theme::readable(theme::warning()) } else { theme::text_muted().into() };
-    div()
-        .flex()
-        .items_start()
-        .gap(px(10.))
-        .p(px(12.))
-        .rounded(px(12.))
-        .bg(if cautious { Hsla { a: 0.08, ..theme::warning().into() } } else { theme::ink_a(0.04) })
-        .child(div().pt(px(1.)).child(icon(if cautious { Icon::Warning } else { Icon::Check }, px(16.), c)))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .min_w_0()
-                .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(origin))
-                .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_muted()).child(guarantee)),
-        )
-}
-
 fn error_block(e: &heronite_themes::ThemeError) -> Div {
     error_box_with(words::error(e), words::detail(e))
 }
@@ -96,7 +75,6 @@ fn change(ic: Icon, title: String, detail: Option<String>) -> Div {
     )
 }
 
-/// What installing the theme changes, line by line.
 pub(super) fn changes(info: &ThemeInfo, extras: &Extras) -> Vec<Div> {
     let mut out = Vec::new();
     let colours = match info.schemes.as_slice() {
@@ -161,25 +139,7 @@ fn package(c: &Confirm, info: &ThemeInfo) -> Div {
         .flex_col()
         .gap(px(14.))
         .children(preview)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(18.))
-                        .font_weight(theme::W_BOLD)
-                        .text_color(theme::text_primary())
-                        .truncate()
-                        .child(info.name.clone()),
-                )
-                .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(tr!(
-                    "{author} \u{b7} version {version}",
-                    author = info.author.clone(),
-                    version = info.version.clone()
-                ))),
-        )
+        .child(parts::package_title(&info.name, parts::author_line(&info.author, &info.version)))
         .children(
             replacing(info).map(|t| div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::readable(theme::accent())).child(t)),
         )
@@ -232,8 +192,9 @@ impl ThemesDialog {
                         .child(div().pt(px(1.)).child(icon(Icon::InfoOutlined, px(14.), theme::text_dim())))
                         .child(div().flex_1().min_w_0().child(meta_text(n)))
                 }));
+                let (origin, guarantee, cautious) = origin_of(c, checkout);
                 col = col
-                    .child(trust(origin_of(c, checkout)))
+                    .child(parts::trust_box(origin, guarantee, cautious))
                     .child(div().text_size(px(11.)).text_color(theme::text_dim()).child(tr!("SHA-256 {sha}", sha = info.sha256.clone())));
             }
         }

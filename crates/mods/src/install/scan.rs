@@ -57,7 +57,6 @@ pub const PROXY_DLLS: &[&str] = &[
     "xinput9_1_0",
 ];
 
-/// A file that is a proxy DLL by its name (`winhttp.dll`, any case).
 pub fn is_proxy_dll(file_name: &str) -> bool {
     file_name.to_lowercase().strip_suffix(".dll").is_some_and(|stem| PROXY_DLLS.contains(&stem))
 }

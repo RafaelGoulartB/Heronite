@@ -32,13 +32,11 @@ pub fn desktop_colours() -> DesktopColours {
     *DESKTOP.read().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Replaces the desktop's colours. True when they changed.
 pub fn set_desktop_colours(c: DesktopColours) -> bool {
     let mut cur = DESKTOP.write().unwrap_or_else(|e| e.into_inner());
     std::mem::replace(&mut *cur, c) != c
 }
 
-/// The desktop's window colour on the current theme's side, if it has one.
 pub fn desktop_panel() -> Option<Rgb> {
     let d = desktop_colours();
     if is_light() {
@@ -102,7 +100,6 @@ pub fn bump_custom_background() {
     CUSTOM_BACKGROUND_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Sets the colour [`Accent::Game`] uses. True when it changed.
 pub fn set_game_accent(rgb: Option<(u8, u8, u8)>) -> bool {
     let mut cur = GAME_ACCENT.write().unwrap_or_else(|e| e.into_inner());
     let changed = cur.map(|(c, _)| c) != rgb;
@@ -141,7 +138,6 @@ pub fn look_accent(look: &Appearance) -> Option<Rgb> {
     }
 }
 
-/// The accent colour (Settings → Appearance → Accent colour), in the shade of the current theme.
 pub fn accent_rgb() -> (u8, u8, u8) {
     if let Some(c) = with_scheme(|_, s| s.accent.to_rgb()) {
         return c;
@@ -166,7 +162,6 @@ pub fn accent_rgb() -> (u8, u8, u8) {
     }
 }
 
-/// Stronger secondary text and borders (Settings → Appearance).
 pub fn high_contrast() -> bool {
     appearance().high_contrast
 }
@@ -192,7 +187,6 @@ fn panel_opacity() -> f32 {
 /// Panel opacity above which the art under the glass darkens towards fully hidden at 100% (below it the dim stays at 50%).
 const DIM_KNEE: f32 = 0.84;
 
-/// Do the glass surfaces show blurred art at all?
 pub fn glass_shows_art() -> bool {
     panel_opacity() < 0.995
 }
@@ -350,7 +344,6 @@ pub fn glass_shadow() -> Vec<gpui_kit::BoxShadow> {
         inset: false,
     }]
 }
-/// Smaller shadow of the compact menus (context menu, dropdown, select list).
 pub fn glass_shadow_sm() -> Vec<gpui_kit::BoxShadow> {
     vec![gpui_kit::BoxShadow {
         color: shadow_a((0.42 * shadow_scale()).clamp(0., 1.)),

@@ -13,7 +13,6 @@ use super::facts;
 use super::jobs::{Answer, JobEnv, Msg, Outcome};
 use super::{FomodRequest, JobStage, ModsEvent, ModsService};
 
-/// How a mod is going to be built, for one archive.
 struct Build {
     /// The mod as known so far; `id` empty = made from the name.
     entry: ModEntry,
@@ -311,7 +310,6 @@ impl ModsService {
         self.start_job(game_key, tr!("Nexus Mods mod {id}", id = mod_id), cx, move |env| install_nexus(env, req));
     }
 
-    /// A Nexus download link (the key and expiry let a free account through).
     pub(super) fn start_nexus_link(&mut self, game_key: &str, link: NxmLink, cx: &mut Context<Self>) {
         let req = NexusRequest {
             domain: link.domain.clone(),

@@ -103,7 +103,6 @@ pub fn mark(own: &Settings) -> Option<String> {
     Some(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
 }
 
-/// What the settings panel of a client's game shows.
 pub struct Shown {
     pub settings: Settings,
     /// The same without the game's own values: the client's settings, and the defaults for

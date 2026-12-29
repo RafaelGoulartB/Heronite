@@ -3,10 +3,8 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_launch::lsfg::{self, Install};
 
-use crate::icons::Icon;
-use crate::theme;
-use crate::ui::controls::{action_button, card_box, help_text, ButtonKind};
-use crate::ui::{icon, open_external};
+use crate::ui::controls::{action_button, missing_program_card, ButtonKind};
+use crate::ui::open_external;
 
 /// Why frame generation cannot run, `None` when it can.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +79,6 @@ pub fn open_site() {
     open_external(lsfg::WEBSITE);
 }
 
-/// Lossless Scaling's store page, in the Steam client when it is installed.
 pub fn open_store() {
     let steam = heronite_launch::Probe::which(&heronite_launch::SystemProbe, "steam").is_some();
     match steam {
@@ -90,7 +87,6 @@ pub fn open_store() {
     }
 }
 
-/// `lsfg-vk-ui`, lsfg-vk's profile editor, when installed.
 pub fn ui_program() -> Option<String> {
     heronite_launch::Probe::which(&heronite_launch::SystemProbe, "lsfg-vk-ui")
 }
@@ -108,10 +104,6 @@ pub fn open_ui(program: &str) {
 
 /// The desktop card. `id` keeps the buttons apart when shown twice.
 pub fn missing_card(id: &str, missing: Missing, look_again: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-    let mut steps_col = div().flex().flex_col().gap(px(4.));
-    for s in missing.steps() {
-        steps_col = steps_col.child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_primary()).child(s));
-    }
     let mut buttons = div().flex().flex_wrap().items_center().gap(px(8.)).mt(px(2.));
     let layer = matches!(missing, Missing::Layer | Missing::OldLayer);
     if layer {
@@ -140,18 +132,5 @@ pub fn missing_card(id: &str, missing: Missing, look_again: impl Fn(&ClickEvent,
         true,
         look_again,
     ));
-    card_box()
-        .py(px(14.))
-        .gap(px(10.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(icon(Icon::Warning, px(18.), theme::accent()))
-                .child(div().text_size(px(15.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(missing.title())),
-        )
-        .child(help_text(missing.why()))
-        .child(steps_col)
-        .child(buttons)
+    missing_program_card(missing.title(), missing.why(), missing.steps(), buttons)
 }

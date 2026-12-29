@@ -154,7 +154,6 @@ impl CollectionView {
         }));
     }
 
-    /// What the theme shows, in order.
     fn status_items(&self) -> Vec<Item> {
         if !look::theme().interface.status_icons {
             return Vec::new();

@@ -29,7 +29,6 @@ impl SettingsPage {
         panel
     }
 
-    /// Shows category `section` of the defaults.
     pub(super) fn show_defaults(&mut self, section: Category, window: &mut Window, cx: &mut Context<Self>) {
         self.defaults_section = section;
         let panel = self.defaults_panel(window, cx);
@@ -38,12 +37,10 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// Whether the section list shows the categories under Game defaults.
     pub(super) fn defaults_listed(&self) -> bool {
         self.section == Section::GameDefaults && self.defaults_open && (!self.compact || self.nav_open)
     }
 
-    /// The item of the section list that is on screen now.
     pub(super) fn shown_pick(&self) -> Pick {
         if self.defaults_listed() {
             Pick::Defaults(self.defaults_section)

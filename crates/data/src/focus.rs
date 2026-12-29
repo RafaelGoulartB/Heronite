@@ -9,8 +9,6 @@ use crate::paths::DataPaths;
 use crate::rich_text;
 use crate::text::{format_timestamp, split_names, to_plain_paragraphs, DateLocale};
 
-/// `local_library/steam-details/{appId}.{lang}.json` (the `CollectionSteamDetails`
-/// of the TS plus `fetchedAt`, ignored here).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamDetails {
@@ -40,7 +38,7 @@ pub struct SteamDetails {
     pub store_url: String,
 }
 
-/// `steamLanguage` of `steam-details.ts`: Heroic language to Steam language name.
+/// Maps a Heroic language code (e.g. `pt-BR`) to Steam's language name.
 pub fn steam_language(language: &str) -> &'static str {
     fn lookup(key: &str) -> Option<&'static str> {
         Some(match key {
@@ -78,18 +76,15 @@ pub fn steam_language(language: &str) -> &'static str {
     dashed.split('-').next().and_then(lookup).unwrap_or("english")
 }
 
-/// Reads a cached Steam details file regardless of its age (Heronite refetches
-/// after 30 days, this crate never goes to the network).
+/// Reads a cached Steam details file regardless of age (no network access).
 pub fn load_steam_details(paths: &DataPaths, steam_app_id: &str, language: &str) -> Option<SteamDetails> {
     let lang = steam_language(language);
     let bytes = std::fs::read(paths.steam_details(steam_app_id, lang)).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Everything the Focus panel's header, overview and details list display.
 #[derive(Debug, Clone, Default)]
 pub struct Details {
-    /// As stored (`2024-09-19`, `19 Sep, 2022`...); see [`Details::meta_line`].
     pub release_date: Option<String>,
     pub platform: String,
     pub platforms: Vec<String>,
@@ -99,13 +94,11 @@ pub struct Details {
     pub features: Vec<String>,
     pub themes: Vec<String>,
     pub game_modes: Vec<String>,
-    /// itch.io user collections containing this game, when known.
     pub itch_collections: Vec<String>,
     pub series: Option<String>,
     pub critic_score: Option<f64>,
     pub description: String,
     pub description_html: Option<String>,
-    /// The description the user wrote, when it has formatting ([`rich_text`]).
     pub description_rich: Option<Vec<rich_text::Block>>,
     pub notes: Option<String>,
     pub install_path: Option<String>,
@@ -277,15 +270,11 @@ impl Details {
         }
     }
 
-    /// Release date, platform and up to 4 genres, joined with ` · `
-    /// (`collectionFocus__meta`).
     pub fn meta_line(&self, locale: DateLocale) -> String {
         focus_meta_line(self.release_date.as_deref(), &self.platform, &self.genres, locale)
     }
 }
 
-/// `[formatTimestamp(releaseDate), platform, ...genres.slice(0, 4)]
-/// .filter(Boolean).join(' · ')`.
 pub fn focus_meta_line(release_date: Option<&str>, platform: &str, genres: &[String], locale: DateLocale) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(6);
     parts.push(format_timestamp(release_date.unwrap_or(""), locale));
@@ -295,9 +284,7 @@ pub fn focus_meta_line(release_date: Option<&str>, platform: &str, genres: &[Str
     parts.join(" · ")
 }
 
-/// Details of `game` for the Focus panel. Reads the Steam details cache only
-/// when the TS would fetch it: the game has no Collection metadata entry at
-/// all and has a Steam app id.
+/// Reads cached Steam details only when the game has no Collection metadata entry.
 pub fn focus_details(paths: &DataPaths, game: &CollectionGame, language: &str, wiki: Option<&WikiEntry>) -> Details {
     let steam = match (&game.metadata, &game.steam_app_id) {
         (None, Some(id)) => load_steam_details(paths, id, language).or_else(|| load_steam_details(paths, id, "en")),
@@ -306,21 +293,16 @@ pub fn focus_details(paths: &DataPaths, game: &CollectionGame, language: &str, w
     Details::compute(&game.game, game.meta.as_deref(), game.metadata.as_deref(), steam.as_ref(), wiki)
 }
 
-/// Everything the Focus panel of one game shows, in one call.
 #[derive(Debug, Clone)]
 pub struct FocusData {
     pub details: Details,
-    /// Release date, platform and up to 4 genres (` · ` separated).
     pub meta_line: String,
     pub last_played: Option<String>,
     pub playtime: String,
-    /// The HowLongToBeat card (only when it has times).
     pub hltb: Option<HltbEntry>,
     pub hltb_checked: bool,
 }
 
-/// Merges Steam details (read from the cache, only when Heronite would show
-/// them) and the wiki cache into the Focus values of `game`.
 pub fn focus_data(library: &Library, game: &CollectionGame, wiki: &WikiCache) -> FocusData {
     let entry = wiki.lookup(&game.title, &game.game.title);
     let details = focus_details(&library.paths, game, &library.settings.language, entry.as_ref());
@@ -336,8 +318,6 @@ pub fn focus_data(library: &Library, game: &CollectionGame, wiki: &WikiCache) ->
 }
 
 impl Library {
-    /// Focus panel data of `game` (one small file read for Steam details when
-    /// they apply).
     pub fn focus(&self, game: &CollectionGame, wiki: &WikiCache) -> FocusData {
         focus_data(self, game, wiki)
     }

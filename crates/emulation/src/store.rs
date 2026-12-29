@@ -1,6 +1,3 @@
-//! User emulators (`local_library/emulators.json`) and ROM scanners
-//! (`local_library/rom-scanners.json`): port of `emulation/store.ts`.
-
 use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::DataPaths;
@@ -8,7 +5,7 @@ use heronite_i18n::tr;
 use heronite_launch::emulators::{EmulatorsFile, UserEmulator, UserEmulatorProfile};
 use uuid::Uuid;
 
-use crate::catalog::{definition_profile, emulator_definition};
+use crate::catalog::{definition_profile, emulator_definition, EmulatorDefinitionProfile};
 use crate::types::{RomScanner, RomScannersFile, UpsertRomScannerArgs, UpsertUserEmulatorArgs};
 
 pub fn new_id() -> String {
@@ -24,8 +21,7 @@ pub fn get_user_emulator(paths: &DataPaths, id: &str) -> Result<Option<UserEmula
     Ok(list_user_emulators(paths)?.into_iter().find(|e| e.id == id))
 }
 
-/// `defaultProfiles`: the given profiles, or one per catalog profile with
-/// fresh ids (a single "Custom" profile for unknown definitions).
+/// Returns `incoming` if non-empty, otherwise fresh catalog profiles (or a single `"Custom"` profile).
 pub fn default_profiles(definition_id: &str, incoming: Option<Vec<UserEmulatorProfile>>) -> Vec<UserEmulatorProfile> {
     if let Some(p) = incoming.filter(|p| !p.is_empty()) {
         return p;
@@ -42,30 +38,15 @@ pub fn default_profiles(definition_id: &str, incoming: Option<Vec<UserEmulatorPr
             ..Default::default()
         }];
     };
-    def.profiles
-        .iter()
-        .map(|p| UserEmulatorProfile {
-            id: new_id(),
-            definition_profile_id: Some(p.id.clone()),
-            name: p.name.clone(),
-            platform_id: Some(p.platform_id.clone()),
-            platform_name: Some(p.platform_name.clone()),
-            arguments: p.arguments.clone(),
-            extensions: p.extensions.clone(),
-            core_path: None,
-            folder_indicator: p.folder_indicator.clone(),
-            rom_glob: p.rom_glob.clone(),
-            playlist_extensions: p.playlist_extensions.clone(),
-            working_dir: p.working_dir.clone(),
-            extra: Default::default(),
-        })
-        .collect()
+    def.profiles.iter().map(catalog_copy).collect()
 }
 
-/// One catalog profile as a fresh user profile (new id).
 pub fn catalog_profile(definition_id: &str, profile_id: &str) -> Option<UserEmulatorProfile> {
-    let p = definition_profile(definition_id, profile_id)?;
-    Some(UserEmulatorProfile {
+    definition_profile(definition_id, profile_id).map(catalog_copy)
+}
+
+fn catalog_copy(p: &EmulatorDefinitionProfile) -> UserEmulatorProfile {
+    UserEmulatorProfile {
         id: new_id(),
         definition_profile_id: Some(p.id.clone()),
         name: p.name.clone(),
@@ -79,14 +60,13 @@ pub fn catalog_profile(definition_id: &str, profile_id: &str) -> Option<UserEmul
         playlist_extensions: p.playlist_extensions.clone(),
         working_dir: p.working_dir.clone(),
         extra: Default::default(),
-    })
+    }
 }
 
 fn non_empty(s: Option<&str>) -> Option<String> {
     s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// `upsertUserEmulator` on an in-memory list.
 pub fn upsert_emulator_in(emulators: &mut Vec<UserEmulator>, args: UpsertUserEmulatorArgs) -> UserEmulator {
     let existing: Option<UserEmulator> = if let Some(id) = &args.id {
         emulators.iter().find(|e| &e.id == id).cloned()
@@ -122,12 +102,11 @@ pub fn upsert_emulator_in(emulators: &mut Vec<UserEmulator>, args: UpsertUserEmu
     next
 }
 
-/// `upsertUserEmulator` (`UpsertUserEmulatorArgs` of the UI).
 pub fn upsert_user_emulator(paths: &DataPaths, args: UpsertUserEmulatorArgs) -> Result<UserEmulator> {
     json_store::update::<EmulatorsFile, _>(&paths.emulators(), |f| Ok(upsert_emulator_in(&mut f.emulators, args)))
 }
 
-/// `removeUserEmulator`: also drops the scanners that used it.
+/// Removes the emulator and any ROM scanners referencing it.
 pub fn remove_user_emulator(paths: &DataPaths, id: &str) -> Result<Vec<UserEmulator>> {
     let remaining = json_store::update::<EmulatorsFile, _>(&paths.emulators(), |f| {
         f.emulators.retain(|e| e.id != id);
@@ -140,6 +119,18 @@ pub fn remove_user_emulator(paths: &DataPaths, id: &str) -> Result<Vec<UserEmula
     Ok(remaining)
 }
 
+/// Trims what was typed, and gives an emulator without a name or profiles the catalog's.
+fn tidy(next: &mut UserEmulator) {
+    next.name = next.name.trim().to_owned();
+    next.executable = next.executable.trim().to_owned();
+    if next.name.is_empty() {
+        next.name = emulator_definition_name(&next.definition_id);
+    }
+    if next.profiles.is_empty() {
+        next.profiles = default_profiles(&next.definition_id, None);
+    }
+}
+
 /// Adds `emulator` as a new entry (never merges with an existing one, so
 /// several emulators of the same kind can coexist).
 pub fn insert_user_emulator(paths: &DataPaths, emulator: UserEmulator) -> Result<UserEmulator> {
@@ -148,14 +139,7 @@ pub fn insert_user_emulator(paths: &DataPaths, emulator: UserEmulator) -> Result
         if next.id.is_empty() || f.emulators.iter().any(|e| e.id == next.id) {
             next.id = new_id();
         }
-        next.name = next.name.trim().to_owned();
-        next.executable = next.executable.trim().to_owned();
-        if next.name.is_empty() {
-            next.name = emulator_definition_name(&next.definition_id);
-        }
-        if next.profiles.is_empty() {
-            next.profiles = default_profiles(&next.definition_id, None);
-        }
+        tidy(&mut next);
         f.emulators.push(next.clone());
         Ok(next)
     })
@@ -169,14 +153,7 @@ pub fn replace_user_emulator(paths: &DataPaths, emulator: UserEmulator) -> Resul
             anyhow::bail!(tr!("Emulator not found."));
         };
         let mut next = emulator;
-        next.name = next.name.trim().to_owned();
-        next.executable = next.executable.trim().to_owned();
-        if next.name.is_empty() {
-            next.name = emulator_definition_name(&next.definition_id);
-        }
-        if next.profiles.is_empty() {
-            next.profiles = default_profiles(&next.definition_id, None);
-        }
+        tidy(&mut next);
         f.emulators[i] = next.clone();
         Ok(next)
     })
@@ -198,8 +175,6 @@ fn emulator_definition_name(definition_id: &str) -> String {
     crate::catalog::emulator_definition(definition_id).map(|d| d.name.clone()).unwrap_or_else(|| definition_id.to_owned())
 }
 
-/// What `resolveProfileTemplate` yields (everything scanning and launching
-/// need), falling back to the catalog for empty fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedTemplate {
     pub arguments: String,
@@ -241,7 +216,6 @@ pub fn list_rom_scanners(paths: &DataPaths) -> Result<Vec<RomScanner>> {
     Ok(f.scanners)
 }
 
-/// `upsertRomScanner`.
 pub fn upsert_rom_scanner(paths: &DataPaths, args: UpsertRomScannerArgs) -> Result<RomScanner> {
     let emulator = get_user_emulator(paths, &args.emulator_id)?;
     json_store::update::<RomScannersFile, _>(&paths.rom_scanners(), |f| {
@@ -291,7 +265,6 @@ pub fn upsert_rom_scanner(paths: &DataPaths, args: UpsertRomScannerArgs) -> Resu
     })
 }
 
-/// `removeRomScanner`; returns the remaining scanners.
 pub fn remove_rom_scanner(paths: &DataPaths, id: &str) -> Result<Vec<RomScanner>> {
     json_store::update::<RomScannersFile, _>(&paths.rom_scanners(), |f| {
         f.scanners.retain(|s| s.id != id);

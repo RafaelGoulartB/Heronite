@@ -16,7 +16,6 @@ use crate::theme;
 use crate::ui::controls::{seg_item, seg_track};
 use crate::ui::icon;
 
-/// Which row's "More" list is open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::collection) enum More {
     Group,
@@ -327,7 +326,6 @@ impl CollectionView {
         menu_line(d, Icon::Sort, tr!("Sort"), Some(direction.into()), control)
     }
 
-    /// "More ▾", or the extra field picked with its icon.
     fn more_segment(
         &self,
         id: &'static str,
@@ -385,7 +383,6 @@ struct MoreOption {
     id: usize,
     label: SharedString,
     icon: Icon,
-    /// The section's title: a group of fields, or an extension's name.
     section: SharedString,
     on: bool,
 }

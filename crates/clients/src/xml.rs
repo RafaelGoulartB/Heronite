@@ -1,16 +1,13 @@
 //! Tag scanning for the XML the EA app writes (`installerdata.xml`).
 
-/// An element found by [`elements`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Element<'a> {
     /// The start tag after the name (` locale="en_US"`), trimmed.
     pub attrs: &'a str,
-    /// What is between the tags, as written.
     pub inner: &'a str,
 }
 
 impl Element<'_> {
-    /// The value of attribute `name`.
     pub fn attr(&self, name: &str) -> Option<String> {
         let lower = self.attrs.to_ascii_lowercase();
         let name = name.to_ascii_lowercase();

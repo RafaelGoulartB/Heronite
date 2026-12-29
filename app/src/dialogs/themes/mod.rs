@@ -18,21 +18,19 @@ use heronite_themes::lists::Origin;
 use heronite_themes::repo::{clear_repo_copy, RepoAddress, RepoError};
 use heronite_themes::{PreparedTheme, ThemeError, ThemeInfo};
 
-use super::DialogEvent;
+use super::{addon_parts as parts, DialogEvent};
 use crate::icons::Icon;
 use crate::services::themes::ThemeService;
 use crate::ui::controls::icon_tabs;
-use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
+use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::new_input;
 
-/// Which top-level tab of the Themes modal is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tab {
     Installed,
     Community,
 }
 
-/// The filters above the gallery's entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Filter {
     All,
@@ -124,13 +122,7 @@ impl ThemesDialog {
             cx.notify();
         })
         .detach();
-        let query = new_input(window, cx, "", tr!("Search themes"));
-        cx.subscribe_in(&query, window, |_, _, ev: &InputEvent, _, cx| {
-            if matches!(ev, InputEvent::Change) {
-                cx.notify();
-            }
-        })
-        .detach();
+        let (query, list_input) = parts::inputs(tr!("Search themes"), window, cx, Self::add_list);
         // The previews are GPU textures: dropping the last handle does not free
         // them, so a dialog opened again and again would keep every set.
         cx.on_release_in(window, |d: &mut Self, window, cx| {
@@ -140,13 +132,6 @@ impl ThemesDialog {
             // A theme taken from a repository and not installed.
             let data = d.service.read(cx).data_paths().clone();
             cx.background_executor().spawn(async move { clear_repo_copy(&data) }).detach();
-        })
-        .detach();
-        let list_input = new_input(window, cx, "", "https://");
-        cx.subscribe_in(&list_input, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. }) {
-                this.add_list(window, cx);
-            }
         })
         .detach();
         let repo_input = new_input(window, cx, "", "https://github.com/\u{2026}");
@@ -310,7 +295,6 @@ pub(crate) fn decode_preview(bytes: &[u8]) -> Option<image::RgbaImage> {
     Some(rgba)
 }
 
-/// [`decode_preview`]'s picture, ready to draw.
 pub(crate) fn render_image(bgra: image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(bgra)]))
 }
@@ -385,21 +369,8 @@ impl Render for ThemesDialog {
             }
             Face::Repo => {
                 let props = DialogProps::new("theme-repo", Icon::CloudDownload, tr!("Install from a repository"), 640f32.min(vw * 0.96));
-                let entity = cx.entity().downgrade();
-                dialog_scrolled_with_back(
-                    props,
-                    &self.scroll,
-                    self.render_repo().into_any_element(),
-                    Some(self.render_repo_footer(cx).into_any_element()),
-                    move |_, cx| {
-                        entity
-                            .update(cx, |d, cx| {
-                                d.on_escape(cx);
-                            })
-                            .ok();
-                    },
-                    on_close,
-                )
+                let (body, footer) = (self.render_repo(), self.render_repo_footer(cx));
+                parts::step(props, &self.scroll, body, Some(footer), Some(Self::on_escape), cx)
             }
             Face::Confirm(c) => {
                 let back = c.return_to.is_some();
@@ -407,31 +378,7 @@ impl Render for ThemesDialog {
                 let body = self.render_confirm(cx);
                 let footer = self.render_confirm_footer(cx);
                 let props = DialogProps::new("theme-install", Icon::Palette, title, 640f32.min(vw * 0.96));
-                if back {
-                    let entity = cx.entity().downgrade();
-                    dialog_scrolled_with_back(
-                        props,
-                        &self.scroll,
-                        body.into_any_element(),
-                        Some(footer.into_any_element()),
-                        move |_, cx| {
-                            entity
-                                .update(cx, |d, cx| {
-                                    d.on_escape(cx);
-                                })
-                                .ok();
-                        },
-                        on_close,
-                    )
-                } else {
-                    crate::ui::dialog::dialog_scrolled(
-                        props,
-                        &self.scroll,
-                        body.into_any_element(),
-                        Some(footer.into_any_element()),
-                        on_close,
-                    )
-                }
+                parts::step(props, &self.scroll, body, Some(footer), if back { Some(Self::on_escape) } else { None }, cx)
             }
         }
     }

@@ -6,6 +6,7 @@ use heronite_metadata_ext::{InstallAction, PackageInfo};
 
 use super::permissions::{self, Asks};
 use super::{words, Confirm, ExtensionsDialog, Face, Package};
+use crate::dialogs::addon_parts as parts;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::pages::{status_pill, tag_pill};
@@ -14,7 +15,6 @@ use crate::ui::controls::{action_button, button, error_box_with, toggle_row, But
 use crate::ui::fields::{field_label, meta_text};
 use crate::ui::icon;
 
-/// The title for a package read.
 pub(super) fn title_of(info: &PackageInfo) -> String {
     let name = info.name.clone();
     match (info.action, info.installed.clone()) {
@@ -59,27 +59,6 @@ fn origin_of(c: &Confirm) -> Origin {
         Package::File(_) => Origin::File,
         Package::List { origin, .. } => origin.clone(),
     }
-}
-
-fn trust(origin: &Origin) -> Div {
-    let c = if words::cautious(origin) { theme::readable(theme::warning()) } else { theme::text_muted().into() };
-    div()
-        .flex()
-        .items_start()
-        .gap(px(10.))
-        .p(px(12.))
-        .rounded(px(12.))
-        .bg(if words::cautious(origin) { Hsla { a: 0.08, ..theme::warning().into() } } else { theme::ink_a(0.04) })
-        .child(div().pt(px(1.)).child(icon(if words::cautious(origin) { Icon::Warning } else { Icon::Check }, px(16.), c)))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .min_w_0()
-                .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(words::origin(origin)))
-                .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_muted()).child(words::guarantee(origin))),
-        )
 }
 
 fn error_block(e: &heronite_metadata_ext::ExtensionError) -> Div {
@@ -133,25 +112,12 @@ fn package(info: &PackageInfo) -> Div {
         .flex_col()
         .gap(px(14.))
         .child(
-            div().flex().items_center().gap(px(12.)).child(labels::mark(&info.id, &info.name, 48.)).child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_size(px(18.))
-                            .font_weight(theme::W_BOLD)
-                            .text_color(theme::text_primary())
-                            .truncate()
-                            .child(info.name.clone()),
-                    )
-                    .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(tr!(
-                        "{author} \u{b7} version {version}",
-                        author = info.author.clone(),
-                        version = info.version.clone()
-                    ))),
-            ),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(labels::mark(&info.id, &info.name, 48.))
+                .child(parts::package_title(&info.name, parts::author_line(&info.author, &info.version))),
         )
         .children(
             replacing(info).map(|t| div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::readable(theme::accent())).child(t)),
@@ -211,7 +177,8 @@ impl ExtensionsDialog {
                 if info.asks_about_settings() {
                     col = col.child(self.keep_settings_choice(c, cx));
                 }
-                col = col.child(trust(&origin_of(c)));
+                let origin = origin_of(c);
+                col = col.child(parts::trust_box(words::origin(&origin), words::guarantee(&origin), words::cautious(&origin)));
                 if !info.warnings.is_empty() {
                     col = col.child(meta_text(tr!("Its source.toml has keys this Heronite does not know; they are left out.")));
                 }

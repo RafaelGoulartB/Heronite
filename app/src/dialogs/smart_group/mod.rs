@@ -14,8 +14,8 @@ use heronite_data::smart_groups::{self, Cond, Facts, Field, Op, Rule, Simple, Sm
 use heronite_i18n::tr;
 
 use super::{DialogCtx, DialogEvent};
+use crate::ui::fields::new_input;
 
-/// What the rules read besides the games, copied from the Collection.
 pub struct GroupCtx {
     pub categories: Categories,
     pub extras: Arc<GameExtras>,
@@ -74,16 +74,6 @@ pub struct SmartGroupDialog {
 impl EventEmitter<DialogEvent> for SmartGroupDialog {}
 impl EventEmitter<GroupSaved> for SmartGroupDialog {}
 
-fn text_input(window: &mut Window, cx: &mut App, value: &str, placeholder: &str) -> Entity<InputState> {
-    let (value, placeholder) = (value.to_string(), placeholder.to_string());
-    cx.new(|cx| {
-        let mut s = InputState::new(window, cx);
-        s.set_placeholder(placeholder, window, cx);
-        s.set_value(value, window, cx);
-        s
-    })
-}
-
 fn parse_number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite())
 }
@@ -135,8 +125,8 @@ fn op_number(op: &Op) -> Option<f64> {
 
 impl SmartGroupDialog {
     pub fn new(ctx: DialogCtx, facts: GroupCtx, group: SmartGroup, is_new: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name = text_input(window, cx, &group.name, tr!("Name of the category"));
-        let filter = text_input(window, cx, "", tr!("Search"));
+        let name = new_input(window, cx, &group.name, tr!("Name of the category"));
+        let filter = new_input(window, cx, "", tr!("Search"));
         cx.subscribe(&filter, |_, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
@@ -185,7 +175,7 @@ impl SmartGroupDialog {
         let per = per_unit(cond.field);
         let number = op_number(&cond.op).map(|n| {
             // Two decimals: 4.35 stars are 87 points, not 86.99999.
-            let input = text_input(window, cx, &number_text((n * per * 100.).round() / 100.), "0");
+            let input = new_input(window, cx, &number_text((n * per * 100.).round() / 100.), "0");
             cx.subscribe(&input, move |this, input, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let value = parse_number(&input.read(cx).value()).map(|n| n / per);

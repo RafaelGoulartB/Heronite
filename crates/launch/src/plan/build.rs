@@ -15,7 +15,6 @@ use crate::settings::{load_game_settings, GameSettings};
 use crate::steam;
 use heronite_platform::Feature;
 
-/// Builds the plan for a game, reading its `GamesConfig` from disk.
 pub fn build_plan(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, meta: Option<&LocalGameMeta>, opts: &LaunchOptions) -> LaunchPlan {
     let settings = load_game_settings(&ctx.paths, &game.app_name, &ctx.global, probe);
     build_plan_with_settings(ctx, probe, game, meta, &settings, opts)
@@ -192,7 +191,6 @@ fn sideload_steam_app<'a>(game: &'a GameInfo, meta: Option<&'a LocalGameMeta>) -
     None
 }
 
-/// The Steam app id of a `steam://rungameid/<id>` address.
 fn steam_run_id(url: &str) -> Option<&str> {
     let id = url.strip_prefix("steam://rungameid/")?.trim_end_matches('/');
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
