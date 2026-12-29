@@ -66,23 +66,28 @@ impl UreqListFetcher {
     }
 }
 
-fn shared_agent() -> &'static Agent {
+fn new_agent() -> Agent {
+    public_agent(
+        Agent::config_builder().http_status_as_error(false).max_redirects(0).max_redirects_will_error(false).user_agent("heronite-ext/1"),
+    )
+}
+
+/// Heronite's own list and package downloads: never on a connection an
+/// extension opened ([`guest_agent`]).
+fn list_agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        public_agent(
-            Agent::config_builder()
-                .http_status_as_error(false)
-                .max_redirects(0)
-                .max_redirects_will_error(false)
-                .user_agent("heronite-ext/1"),
-        )
-    })
+    AGENT.get_or_init(new_agent)
+}
+
+fn guest_agent() -> &'static Agent {
+    static AGENT: OnceLock<Agent> = OnceLock::new();
+    AGENT.get_or_init(new_agent)
 }
 
 impl ListFetcher for UreqListFetcher {
     fn fetch(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
         let mut current = Url::parse(url).map_err(|_| "not an address".to_owned())?;
-        let agent = shared_agent();
+        let agent = list_agent();
         for _ in 0..=MAX_REDIRECTS {
             current.set_fragment(None);
             if !https_url(current.as_str()) {
@@ -685,7 +690,7 @@ impl PublicHttpBroker {
     fn agent(&self) -> &Agent {
         match &self.test_agent {
             Some(agent) => agent,
-            None => shared_agent(),
+            None => guest_agent(),
         }
     }
 

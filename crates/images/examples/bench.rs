@@ -196,6 +196,9 @@ fn main() {
                 println!("  window {ww}x{wh} -> raster {}x{} ({:.2} MB)", dims.0, dims.1, (dims.0 * dims.1 * 4) as f64 / 1048576.0);
                 stats("stage cold", cold);
                 stats("stage warm", warm);
+                let t = Instant::now();
+                let g = load(&hchains[0], ww, wh, Variant::Glass { blur_px: 20.0, saturation: 1.2 }, &o).unwrap();
+                println!("  glass cold ({}x{}): {:.2} ms", g.width, g.height, t.elapsed().as_secs_f64() * 1e3);
             });
         }
     }
