@@ -96,6 +96,23 @@ fn the_shelf_target_follows_reorders_and_survives_renaming_or_saving() {
 }
 
 #[test]
+fn shelf_preview_follows_the_target_even_when_a_tab_moves() {
+    let mut p = classic();
+    let mut d = data();
+    let preview = |p: &ConsolePrefs, d: &Data| super::shelves::shelf_preview_tab(&Ctx { prefs: p, data: d });
+    let mut custom = TabSpec::new("Co-op", Layout::Shelves, "all");
+    custom.shelves = Some(vec![]);
+    p.theme.tabs = vec![custom, TabSpec::new("Grid", Layout::Grid, "all"), TabSpec::new("Shared", Layout::Cinema, "all")];
+    assert_eq!(preview(&p, &d), Some(2), "shared rows preview on a tab that inherits them");
+    d.shelf_tab = Some(0);
+    assert_eq!(preview(&p, &d), Some(0));
+    assert!(run(&mut p, &Command::new("tab.1.up", Arg::Press), &d));
+    d.shelf_tab = super::tabs::shelf_target(d.shelf_tab, "tab.1.up");
+    assert_eq!(preview(&p, &d), Some(1));
+    assert_eq!(p.theme.tabs[1].name, "Co-op");
+}
+
+#[test]
 fn both_controller_editors_collapse_tabs_and_focus_follows_a_move() {
     use crate::console::list::ListNav;
     let mut p = classic();

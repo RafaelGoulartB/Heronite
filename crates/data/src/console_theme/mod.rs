@@ -341,7 +341,11 @@ pub struct TabSpec {
 fn tab_shelves<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Vec<ShelfSpec>>, D::Error> {
     let Value::Array(items) = Value::deserialize(de)? else { return Ok(None) };
     let empty = items.is_empty();
-    let rows: Vec<_> = items.into_iter().filter_map(|item| serde_json::from_value(item).ok()).collect();
+    let rows: Vec<_> = items
+        .into_iter()
+        .filter_map(|item| serde_json::from_value::<ShelfSpec>(item).ok())
+        .filter(|row| !row.kind.trim().is_empty())
+        .collect();
     Ok((empty || !rows.is_empty()).then_some(rows))
 }
 

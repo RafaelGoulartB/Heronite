@@ -55,6 +55,13 @@ pub trait Host: Sized + 'static {
     fn data(&self) -> DataPaths;
     /// `None` when the view is not showing the options any more (a job of the theme store may finish after it closed).
     fn theme_state(&mut self) -> Option<&mut ThemeState>;
+    /// Keep the screen behind the editor on the tab whose shelves are changing.
+    fn preview_tab(&mut self, tab: usize);
+    fn preview_shelves(&mut self) {
+        if let Some(i) = self.theme_state().and_then(|st| super::shelves::shelf_preview_tab(&st.ctx())) {
+            self.preview_tab(i);
+        }
+    }
     fn open_osk(
         &mut self,
         title: &str,
@@ -111,6 +118,7 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
     if let ("shelf.target", Arg::Value(Value::Choice { index, .. })) = (cmd.id.as_str(), &cmd.arg) {
         st.data.shelf_tab = index.checked_sub(1).and_then(|n| super::shelves::targets(&st.prefs.theme).nth(n));
         st.end_step();
+        h.preview_shelves();
         cx.notify();
         return true;
     }
@@ -148,10 +156,14 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
             })
         }
     };
-    st.data.shelf_tab = super::tabs::shelf_target(st.data.shelf_tab, &cmd.id);
+    let target = st.data.shelf_tab;
+    st.data.shelf_tab = super::tabs::shelf_target(target, &cmd.id);
     st.notice = None;
     preview_sound(&app, &cmd.id, &st.prefs.theme);
     let after = st.prefs.theme.clone();
+    if target != st.data.shelf_tab || cmd.id.starts_with("shelf.") {
+        h.preview_shelves();
+    }
     covers_notice(&before, &after, cx);
     cx.notify();
     true
@@ -248,10 +260,14 @@ pub fn undo<H: Host>(h: &mut H, back: bool, cx: &mut Context<H>) {
     // The id says which saved theme Save writes: it stays the current one.
     theme.id = st.prefs.theme.id.clone();
     to.push((st.prefs.theme.clone(), st.data.shelf_tab));
+    let follow = st.data.shelf_tab != target || st.prefs.theme.tabs != theme.tabs;
     st.data.shelf_tab = target;
     st.last_change = None;
     st.prefs = themes::update(&app, |p| p.theme = theme);
     st.notice = None;
+    if follow {
+        h.preview_shelves();
+    }
     cx.notify();
 }
 

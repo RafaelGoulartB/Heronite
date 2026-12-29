@@ -816,15 +816,14 @@ pub fn render_row_in(
     chevron_pads: Vec<Pad>,
 ) -> Div {
     if place.child {
-        let row = render_row_full(r, focused, route, None, place.why.clone().filter(|_| focused), place.off);
+        let row = render_row_full(r, focused, route, None, &place);
         return div()
             .relative()
             .pl(u(34.))
             .child(div().absolute().top_0().left(u(20.)).w(px(2.)).bottom(if place.last { u(10.) } else { px(0.) }).bg(kit::ink(0.16)))
             .child(row);
     }
-    let note = summary.map(|s| (s, place.warn));
-    let row = render_row_full(r, focused, route, note, None, false);
+    let row = render_row_full(r, focused, route, summary, &place);
     match place.group {
         Some(open) => row.child(chevron(&r.id, open, focused, chevron_pads)),
         None => row,
@@ -833,19 +832,12 @@ pub fn render_row_in(
 
 /// [`render_row`] for a row the focus gets to with `route`: the ‹ › of its value take clicks (the route, then ◀ or ▶).
 pub fn render_row_at(r: &Row, focused: bool, route: Option<&[Pad]>) -> Div {
-    render_row_full(r, focused, route, None, None, false)
+    render_row_full(r, focused, route, None, &Place::default())
 }
 
-/// [`render_row_at`] with a group's `summary` (red when it warns) under the label, `why` in place of the description, its text and value faded when `dim` (the focus pill keeps its strength).
-fn render_row_full(
-    r: &Row,
-    focused: bool,
-    route: Option<&[Pad]>,
-    summary: Option<(SharedString, bool)>,
-    why: Option<SharedString>,
-    dim: bool,
-) -> Div {
-    let usable = r.enabled && !dim;
+/// [`render_row_at`] with a group's summary or the reason a sub-setting is off.
+fn render_row_full(r: &Row, focused: bool, route: Option<&[Pad]>, summary: Option<SharedString>, place: &Place) -> Div {
+    let usable = r.enabled && !place.off;
     let arrow = |pad: Pad| -> Vec<Pad> {
         match route {
             Some(route) if usable => route.iter().copied().chain([pad]).collect(),
@@ -864,6 +856,7 @@ fn render_row_full(
     };
     let min_w = if r.compact { 84. } else { 150. };
     let value: AnyElement = match &r.value {
+        Value::Action if place.group.is_some() && r.verb.is_none() => div().into_any_element(),
         Value::Action => icon(Icon::ChevronRight, u(18.), if focused { label_color } else { theme::text_dim().into() }).into_any_element(),
         Value::Toggle(on) => kit::toggle_pill(*on, focused).into_any_element(),
         Value::Choice { options, index } => {
@@ -897,7 +890,7 @@ fn render_row_full(
         None => value,
     };
     // Under a switch that is off the text and value fade; the pill does not.
-    let fade = if dim { 0.45 } else { 1. };
+    let fade = if place.off { 0.45 } else { 1. };
     kit::row_base(focused)
         .when(!r.enabled, |d| d.opacity(0.4))
         .children(r.icon.map(|ic| icon(ic, u(22.), label_color)))
@@ -917,7 +910,7 @@ fn render_row_full(
                         .child(div().text_size(u(18.)).text_color(label_color).truncate().child(r.label.clone()))
                         .when(r.changed, |d| d.child(div().flex_none().size(u(7.)).rounded_full().bg(theme::accent()))),
                 )
-                .children(why.or_else(|| r.desc.clone()).filter(|_| focused).map(|d| {
+                .children(place.why.clone().or_else(|| r.desc.clone()).filter(|_| focused).map(|d| {
                     div()
                         .text_size(u(13.))
                         .line_height(u(18.))
@@ -926,8 +919,8 @@ fn render_row_full(
                         .text_color(Hsla { a: 0.7, ..label_color })
                         .child(d)
                 }))
-                .children(summary.map(|(s, warn)| {
-                    let c: Hsla = if warn { theme::danger_text().into() } else { Hsla { a: 0.7, ..label_color } };
+                .children(summary.map(|s| {
+                    let c: Hsla = if place.warn { theme::danger_text().into() } else { Hsla { a: 0.7, ..label_color } };
                     div().text_size(u(13.)).line_height(u(18.)).truncate().text_color(c).child(s)
                 })),
         )

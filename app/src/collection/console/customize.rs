@@ -41,6 +41,13 @@ impl Host for CollectionView {
         self.console.customize.as_mut().map(|c| &mut c.state)
     }
 
+    fn preview_tab(&mut self, tab: usize) {
+        if self.console.tab != tab {
+            self.console.close_results();
+            self.console.tab = tab;
+        }
+    }
+
     fn open_osk(
         &mut self,
         title: &str,
@@ -252,27 +259,20 @@ impl CollectionView {
             }
             Extra::Pass => {}
         }
-        if matches!(pad, Pad::B | Pad::Start) {
+        if pad == Pad::Start {
             return false;
         }
-        if let outcome @ (Outcome::Changed(..) | Outcome::Activate(_)) = nav.list.on_pad(pad, &rows) {
+        let outcome = nav.list.on_pad(pad, &rows);
+        if pad == Pad::B {
+            return matches!(outcome, Outcome::Moved);
+        }
+        if matches!(outcome, Outcome::Changed(..) | Outcome::Activate(_)) {
             let moved = theme_rows::tab_move(&outcome);
-            let target = matches!(&outcome, Outcome::Changed(id, _) if id.as_ref() == "shelf.target");
             let before = nav.state.prefs.theme.tabs.len();
             theme_rows::on_outcome(self, outcome, window, cx);
-            if let Some(nav) = self.console.customize.as_mut() {
-                if let Some(m) = moved {
-                    let rows = theme_rows::group_rows(nav.group, &nav.state.ctx());
-                    theme_rows::follow_tab(&mut nav.list, &rows, m, before, nav.state.prefs.theme.tabs.len());
-                }
-                if target {
-                    if let Some(i) = theme_rows::shelf_preview_tab(&nav.state.ctx()) {
-                        if self.console.tab != i {
-                            self.console.close_results();
-                            self.console.tab = i;
-                        }
-                    }
-                }
+            if let (Some(nav), Some(m)) = (self.console.customize.as_mut(), moved) {
+                let rows = theme_rows::group_rows(nav.group, &nav.state.ctx());
+                theme_rows::follow_tab(&mut nav.list, &rows, m, before, nav.state.prefs.theme.tabs.len());
             }
         }
         true
@@ -289,10 +289,12 @@ impl CollectionView {
         if nav.state.moving {
             return extra;
         }
-        let mut h = vec![hint(Btn::LeftRight, tr!("Change")), hint(Btn::Bumpers, tr!("Group"))];
+        let place = nav.list.place(&rows, nav.list.focus);
+        let mut h = nav.list.hints(&rows);
+        h.push(hint(Btn::Bumpers, tr!("Group")));
         h.extend(extra);
         h.push(hint(Btn::Y, tr!("See the screen")));
-        h.push(hint(Btn::B, tr!("Close")));
+        h.push(hint(Btn::B, if place.child || place.group == Some(true) { tr!("Collapse") } else { tr!("Close") }));
         h
     }
 }

@@ -610,6 +610,8 @@ impl CollectionView {
             match pad {
                 Pad::LB => self.switch_tab(-1),
                 Pad::RB => self.switch_tab(1),
+                // An empty tab can return before the layout handles search.
+                Pad::Y => self.open_console_filters(window, cx),
                 Pad::B if self.console.results.is_some() => self.console.close_results(),
                 Pad::B => self.open_sidebar(cx),
                 _ => {}

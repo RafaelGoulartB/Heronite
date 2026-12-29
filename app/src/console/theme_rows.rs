@@ -12,7 +12,7 @@ pub use commands::*;
 pub use host::*;
 use options::*;
 use shelves::{editable_shelves, shelf_rows};
-pub use shelves::{shelf_editor, shelf_id, shelf_preview_tab, ShelfEditor};
+pub use shelves::{shelf_editor, shelf_id, ShelfEditor};
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

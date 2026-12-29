@@ -233,6 +233,12 @@ impl Host for SettingsPage {
         self.console_mode.as_mut().map(|s| &mut s.theme)
     }
 
+    fn preview_tab(&mut self, tab: usize) {
+        if let Some(s) = self.console_mode.as_mut() {
+            s.screen = Shown::Tab(tab);
+        }
+    }
+
     fn open_osk(
         &mut self,
         title: &str,
@@ -284,17 +290,9 @@ pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, 
     if let (Outcome::Changed(id, _) | Outcome::Activate(id), Some(s)) = (&outcome, d.console_mode.as_mut()) {
         follow(s, id);
     }
-    let editing_shelves = matches!(&outcome, Outcome::Changed(id, _) if id.as_ref() == "shelf.target");
     let moved = theme_rows::tab_move(&outcome);
     let tabs_before = d.console_mode.as_ref().map_or(0, |s| s.theme.prefs.theme.tabs.len());
     theme_rows::on_outcome(d, outcome, window, cx);
-    if editing_shelves {
-        if let Some(s) = d.console_mode.as_mut() {
-            if let Some(i) = theme_rows::shelf_preview_tab(&s.theme.ctx()) {
-                s.screen = Shown::Tab(i);
-            }
-        }
-    }
     if let Some(m) = moved {
         let tabs_after = d.console_mode.as_ref().map_or(0, |s| s.theme.prefs.theme.tabs.len());
         let rows = console_rows(d);
@@ -306,7 +304,11 @@ pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, 
 
 /// Turns the editor's picture to the screen the option `id` changes.
 pub(super) fn follow(s: &mut State, id: &str) {
-    let tab = id.strip_prefix("tab.").and_then(|r| r.split('.').next()).and_then(|n| n.parse::<usize>().ok());
+    let tab = id
+        .strip_prefix("tab.")
+        .and_then(|r| r.split('.').next())
+        .or_else(|| id.strip_prefix("shelf.")?.split_once('.').map(|(n, _)| n))
+        .and_then(|n| n.parse().ok());
     s.screen = match (tab, id) {
         (Some(i), _) => Shown::Tab(i),
         (_, "game_page") => Shown::GamePage,

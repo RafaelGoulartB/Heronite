@@ -57,13 +57,15 @@ fn a_broken_shelf_in_a_theme_does_not_lose_the_tabs() {
     let saved = json!({ "format": 1, "tabs": [
         {"name": "First", "shelves": ["recent"]},
         {"name": "Second", "shelves": [false, {"kind":"added"}]},
-        {"name": "Third", "shelves": []}
+        {"name": "Third", "shelves": []},
+        {"name": "Fourth", "shelves": [{"Kind": "recent"}, {"kind": "  "}]}
     ]});
     let t = ConsoleTheme::from_json(&saved.to_string()).unwrap();
-    assert_eq!(t.tabs.len(), 3);
+    assert_eq!(t.tabs.len(), 4);
     assert_eq!(t.tabs[0].shelves, None);
     assert_eq!(t.shelves_for(1), [ShelfSpec::new("added", true)]);
     assert_eq!(t.tabs[2].shelves, Some(Vec::new()));
+    assert_eq!(t.tabs[3].shelves, None);
 }
 
 #[test]
