@@ -13,9 +13,13 @@ pub(super) fn targets(t: &ConsoleTheme) -> impl Iterator<Item = usize> + '_ {
     t.tabs.iter().enumerate().filter(|(_, tab)| SHELF_LAYOUTS.contains(&tab.layout)).map(|(i, _)| i)
 }
 
-pub fn shelf_preview_tab(cx: &Ctx) -> Option<usize> {
+/// Shared shelves can already be visible on several tabs. Don't switch
+/// away from the one the user opened the editor on if it still qualifies.
+pub fn shelf_preview_tab(cx: &Ctx, current: Option<usize>) -> Option<usize> {
     let t = &cx.prefs.theme;
-    selected(cx).or_else(|| targets(t).find(|&i| t.tabs[i].shelves.is_none()))
+    selected(cx)
+        .or_else(|| current.filter(|&i| t.tabs.get(i).is_some_and(|tab| SHELF_LAYOUTS.contains(&tab.layout) && tab.shelves.is_none())))
+        .or_else(|| targets(t).find(|&i| t.tabs[i].shelves.is_none()))
 }
 
 fn selected(cx: &Ctx) -> Option<usize> {

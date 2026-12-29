@@ -41,7 +41,9 @@ impl Host for CollectionView {
         self.console.customize.as_mut().map(|c| &mut c.state)
     }
 
-    fn preview_tab(&mut self, tab: usize) {
+    fn preview_shelves(&mut self) {
+        let Some(nav) = &self.console.customize else { return };
+        let Some(tab) = theme_rows::shelf_preview_tab(&nav.state.ctx(), Some(self.console.tab)) else { return };
         if self.console.tab != tab {
             self.console.close_results();
             self.console.tab = tab;

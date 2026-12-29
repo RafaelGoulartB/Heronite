@@ -99,16 +99,20 @@ fn the_shelf_target_follows_reorders_and_survives_renaming_or_saving() {
 fn shelf_preview_follows_the_target_even_when_a_tab_moves() {
     let mut p = classic();
     let mut d = data();
-    let preview = |p: &ConsolePrefs, d: &Data| super::shelves::shelf_preview_tab(&Ctx { prefs: p, data: d });
+    let preview = |p: &ConsolePrefs, d: &Data, current| shelf_preview_tab(&Ctx { prefs: p, data: d }, current);
     let mut custom = TabSpec::new("Co-op", Layout::Shelves, "all");
     custom.shelves = Some(vec![]);
     p.theme.tabs = vec![custom, TabSpec::new("Grid", Layout::Grid, "all"), TabSpec::new("Shared", Layout::Cinema, "all")];
-    assert_eq!(preview(&p, &d), Some(2), "shared rows preview on a tab that inherits them");
+    p.theme.tabs.push(TabSpec::new("Favourites", Layout::Cinema, "favourites"));
+    assert_eq!(preview(&p, &d, None), Some(2), "shared rows preview on a tab that inherits them");
+    assert_eq!(preview(&p, &d, Some(0)), Some(2));
+    assert_eq!(preview(&p, &d, Some(1)), Some(2));
+    assert_eq!(preview(&p, &d, Some(3)), Some(3), "editing shared shelves keeps the current inheriting tab");
     d.shelf_tab = Some(0);
-    assert_eq!(preview(&p, &d), Some(0));
+    assert_eq!(preview(&p, &d, Some(3)), Some(0));
     assert!(run(&mut p, &Command::new("tab.1.up", Arg::Press), &d));
     d.shelf_tab = super::tabs::shelf_target(d.shelf_tab, "tab.1.up");
-    assert_eq!(preview(&p, &d), Some(1));
+    assert_eq!(preview(&p, &d, Some(0)), Some(1));
     assert_eq!(p.theme.tabs[1].name, "Co-op");
 }
 

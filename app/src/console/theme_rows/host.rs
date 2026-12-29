@@ -56,12 +56,7 @@ pub trait Host: Sized + 'static {
     /// `None` when the view is not showing the options any more (a job of the theme store may finish after it closed).
     fn theme_state(&mut self) -> Option<&mut ThemeState>;
     /// Keep the screen behind the editor on the tab whose shelves are changing.
-    fn preview_tab(&mut self, tab: usize);
-    fn preview_shelves(&mut self) {
-        if let Some(i) = self.theme_state().and_then(|st| super::shelves::shelf_preview_tab(&st.ctx())) {
-            self.preview_tab(i);
-        }
-    }
+    fn preview_shelves(&mut self);
     fn open_osk(
         &mut self,
         title: &str,
@@ -260,7 +255,8 @@ pub fn undo<H: Host>(h: &mut H, back: bool, cx: &mut Context<H>) {
     // The id says which saved theme Save writes: it stays the current one.
     theme.id = st.prefs.theme.id.clone();
     to.push((st.prefs.theme.clone(), st.data.shelf_tab));
-    let follow = st.data.shelf_tab != target || st.prefs.theme.tabs != theme.tabs;
+    let follow =
+        st.data.shelf_tab != target || st.prefs.theme.shelves != theme.shelves || (target.is_some() && st.prefs.theme.tabs != theme.tabs);
     st.data.shelf_tab = target;
     st.last_change = None;
     st.prefs = themes::update(&app, |p| p.theme = theme);

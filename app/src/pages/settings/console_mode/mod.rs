@@ -233,8 +233,13 @@ impl Host for SettingsPage {
         self.console_mode.as_mut().map(|s| &mut s.theme)
     }
 
-    fn preview_tab(&mut self, tab: usize) {
-        if let Some(s) = self.console_mode.as_mut() {
+    fn preview_shelves(&mut self) {
+        let Some(s) = self.console_mode.as_mut() else { return };
+        let current = match s.screen {
+            Shown::Tab(i) => Some(i),
+            _ => None,
+        };
+        if let Some(tab) = theme_rows::shelf_preview_tab(&s.theme.ctx(), current) {
             s.screen = Shown::Tab(tab);
         }
     }
