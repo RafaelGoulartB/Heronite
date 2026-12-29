@@ -296,7 +296,7 @@ impl CollectionView {
         h.push(hint(Btn::Bumpers, tr!("Group")));
         h.extend(extra);
         h.push(hint(Btn::Y, tr!("See the screen")));
-        h.push(hint(Btn::B, if place.child || place.group == Some(true) { tr!("Collapse") } else { tr!("Close") }));
+        h.push(hint(Btn::B, if place.child || place.group == Some(true) { tr!("Back") } else { tr!("Close") }));
         h
     }
 }

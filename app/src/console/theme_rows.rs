@@ -384,7 +384,17 @@ pub fn source_options(facts: &Facts, current: &str) -> Vec<(String, String)> {
     v.extend(facts.platforms.iter().map(|s| (format!("platform:{s}"), tr!("System: {name}", name = s))));
     v.extend(facts.genres.iter().map(|g| (format!("genre:{g}"), tr!("Genre: {name}", name = g))));
     if !v.iter().any(|(k, _)| k == current) {
-        v.push((current.to_string(), current.to_string()));
+        // An imported theme can name a system or genre that is not in
+        // this library yet. Keep its choice readable in the tab summary.
+        let label = match current.split_once(':') {
+            Some(("platform", name)) => tr!("System: {name}", name = name),
+            Some(("genre", name)) => tr!("Genre: {name}", name = name),
+            Some(("store", name)) => tr!("Store: {name}", name = name),
+            Some(("category", name)) => tr!("Category: {name}", name = name),
+            Some(("status", name)) => tr!("Status: {name}", name = name),
+            _ => current.to_owned(),
+        };
+        v.push((current.to_owned(), label));
     }
     v
 }

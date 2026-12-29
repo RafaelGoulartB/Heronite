@@ -384,6 +384,8 @@ fn a_tab_and_a_shelf_can_show_a_system_or_a_genre() {
     for value in ["platform:Super Nintendo", "genre:Fighting"] {
         assert!(sources.iter().any(|s| s == value), "tab {value}");
         assert!(kinds.iter().any(|k| k == value), "shelf {value}");
+        let known = source_options(&data.facts, value).into_iter().find(|(k, _)| k == value);
+        assert_eq!(source_options(&Facts::default(), value).pop(), known, "imported tabs retain the same label without library data");
     }
     assert!(kinds.iter().any(|k| k == "systems"));
 }
