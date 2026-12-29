@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::launchers::Launcher;
 use heronite_data::removed_games::{self, Origin, RemovedGame};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
@@ -119,7 +120,15 @@ impl RestoreRemovedDialog {
                             list.retain(|g| g.app_name != game.app_name);
                         }
                         bring_back(&game, cx);
-                        this.notice = Some((tr!("Restored {title}.", title = name).into(), false));
+                        let message = if game.origin == Origin::Launcher(Launcher::Playnite)
+                            && (!Launcher::Playnite.can_sync()
+                                || !crate::services::launcher_imports(cx).read(cx).prefs.enabled.contains(&Launcher::Playnite))
+                        {
+                            tr!("Import your Playnite ZIP again to restore {title}.", title = name)
+                        } else {
+                            tr!("Restored {title}.", title = name)
+                        };
+                        this.notice = Some((message.into(), false));
                         cx.emit(DialogEvent::Changed);
                     }
                     Err(e) => {

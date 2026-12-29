@@ -156,8 +156,10 @@ pub fn list(paths: &DataPaths) -> Vec<RemovedGame> {
         }
         match origin {
             Origin::Steam(id) => !steam_entries.contains(id.as_str()),
-            // Only while its import is on: turning it on brings every game back.
-            Origin::Launcher(l) => imports.enabled.contains(l) && imports.removed.get(l).is_some_and(|s| s.contains(app)),
+            // A Playnite ZIP respects removals even on PCs without a sync switch.
+            Origin::Launcher(l) => {
+                (*l == Launcher::Playnite || imports.enabled.contains(l)) && imports.removed.get(l).is_some_and(|s| s.contains(app))
+            }
             Origin::Client(c) => [clients.removed.get(c), clients.removed_owned.get(c)].into_iter().flatten().any(|s| s.contains(app)),
             Origin::Xbox => xbox.removed.contains(app) || xbox.removed_titles.contains(app),
         }
@@ -231,6 +233,20 @@ mod tests {
         let names: Vec<(&str, Option<&str>)> = listed.iter().map(|g| (g.app_name.as_str(), g.title.as_deref())).collect();
         assert_eq!(names, [("ea_7", Some("alpha")), ("steam_620", Some("Portal 2")), ("lutris_1", Some("Zeta")), ("lutris_9", None)]);
         assert_eq!(listed[1].origin, Origin::Steam("620".into()));
+    }
+
+    #[test]
+    fn playnite_removals_can_be_released_without_sync() {
+        let (_dir, paths) = paths();
+        let mut prefs = ImportPrefs::default();
+        prefs.removed.entry(Launcher::Playnite).or_default().insert("playnite_1".into());
+        prefs.save(&paths).unwrap();
+        let removed = game("playnite_1", "Test", Origin::Launcher(Launcher::Playnite));
+        record(&paths, std::slice::from_ref(&removed)).unwrap();
+        assert_eq!(list(&paths), [removed]);
+        prefs.removed.clear();
+        prefs.save(&paths).unwrap();
+        assert!(list(&paths).is_empty());
     }
 
     #[test]

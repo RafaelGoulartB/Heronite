@@ -622,6 +622,7 @@
   "None: games of a store or launcher you remove from the Collection show here": "Нет (здесь появляются удалённые из коллекции игры магазинов)",
   "Removed games": "Удалённые игры",
   "Removed games…": "Удалённые игры…",
+  "Import your Playnite ZIP again to restore {title}.": "Чтобы восстановить «{title}», повторно импортируйте ZIP-архив Playnite.",
   "Restored {title}.": "Игра «{title}» восстановлена.",
   "Restoring…": "Восстановление…",
   "{n} game of a store or launcher to bring back": "Доступна для восстановления {n} игра из магазина/лаунчера",

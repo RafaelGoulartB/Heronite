@@ -622,6 +622,7 @@
   "None: games of a store or launcher you remove from the Collection show here": "Keine: Spiele eines Stores oder Launchers, die du aus der Sammlung entfernst, erscheinen hier",
   "Removed games": "Entfernte Spiele",
   "Removed games…": "Entfernte Spiele…",
+  "Import your Playnite ZIP again to restore {title}.": "Importiere dein Playnite-ZIP-Archiv erneut, um {title} wiederherzustellen.",
   "Restored {title}.": "{title} wiederhergestellt.",
   "Restoring…": "Wird wiederhergestellt…",
   "{n} game of a store or launcher to bring back": "{n} Spiel eines Stores oder Launchers zum Zurückholen",

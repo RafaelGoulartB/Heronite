@@ -191,7 +191,14 @@ impl MetadataService {
                 let recorded = existing.and_then(|e| e.extra.get(*key)).and_then(Value::as_str);
                 match (recorded, sig) {
                     (Some(r), Some(s)) if r == s => files.same.push(field),
-                    (Some(_), Some(_)) => files.changed.push(field),
+                    // A ZIP digest and a live file stamp aren't comparable.
+                    // Switching sources alone must not replace another provider's art.
+                    (Some(r), Some(s))
+                        if r.starts_with("zip|") == s.starts_with("zip|")
+                            || existing.and_then(|e| e.field_sources.get(*field)).is_some_and(|source| source == PLAYNITE) =>
+                    {
+                        files.changed.push(field);
+                    }
                     _ => {}
                 }
             }
@@ -420,6 +427,26 @@ mod tests {
     fn age(path: &Path) {
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
         std::fs::File::options().write(true).open(path).unwrap().set_modified(old).unwrap();
+    }
+
+    #[test]
+    fn switching_between_live_and_backup_preserves_another_providers_art() {
+        let (dir, svc) = service();
+        let library = dir.path().join("pn");
+        let mut game = playnite_game(&library);
+        svc.seed_playnite_games(&[("a", "sideload", &game, &library)]).unwrap();
+        let mut chosen = stored(&svc);
+        chosen.cover_url = Some("https://example.com/chosen.jpg".into());
+        chosen.field_sources.insert("cover".into(), "igdb".into());
+        write(&svc, chosen.clone());
+        for backup in [true, false] {
+            game.backup_images = backup;
+            svc.seed_playnite_games(&[("a", "sideload", &game, &library)]).unwrap();
+            let md = stored(&svc);
+            assert_eq!(md.extra[COVER_SIG].as_str().unwrap().starts_with("zip|"), backup);
+            assert_eq!(md.cover_url, chosen.cover_url);
+            assert_eq!(md.field_sources["cover"], "igdb");
+        }
     }
 
     #[test]

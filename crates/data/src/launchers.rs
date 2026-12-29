@@ -101,6 +101,9 @@ pub const PREFIX_KEY: &str = "heroniteLauncherPrefix";
 pub const RUNS_FROM_KEY: &str = "heroniteLauncherRunsFrom";
 /// The game's own executable, when known even though the launcher still starts it.
 pub const PROGRAM_KEY: &str = "heroniteLauncherProgram";
+/// A ZIP only supplies metadata. Any install chosen here belongs to the
+/// user until a live Playnite import supplies the launch settings.
+pub const BACKUP_ONLY_KEY: &str = "heronitePlayniteBackupOnly";
 
 /// When a launcher's games were last brought in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +162,9 @@ pub fn managed_paths(paths: &DataPaths, home: &str) -> Vec<Managed> {
                 LAUNCH_KIND => Launcher::from_source(&m.source)?.name(),
                 clients::LAUNCH_KIND => Client::from_id(&m.source)?.name(),
                 xbox::LAUNCH_KIND => xbox::NAME,
+                "executable" if m.source == Launcher::Playnite.id() && m.extra.get(BACKUP_ONLY_KEY) == Some(&Value::Bool(true)) => {
+                    return None;
+                }
                 // Brought over: its folder (for Playnite often one of many
                 // ROMs) and prefix are still the launcher's.
                 _ if brought_over(m) => Launcher::from_source(&m.source)?.name(),

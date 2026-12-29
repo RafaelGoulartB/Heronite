@@ -121,6 +121,64 @@ fn backup_carries_library_and_history_without_the_original_machine() {
 }
 
 #[test]
+fn a_backup_fills_older_sessions_without_moving_the_live_sync_cutoff_back() {
+    let pn = playnite();
+    let mut found = playnite::read(&pn.install).unwrap();
+    let paths = DataPaths::at(pn.dir.path().join("data"));
+    let full = backup(&pn, false);
+    let s1 = found.games.iter_mut().find(|g| g.title == S1).unwrap();
+    let app = app(s1);
+    let mut expected = s1.sessions.clone();
+    let recent = heronite_data::sessions::session_from("2026-01-01T00:00:00Z".parse().unwrap(), 1800, "playnite");
+    s1.sessions = vec![recent.clone()];
+    expected.push(recent.clone());
+    sync(&pn, &paths, &found, ALL);
+
+    for repeat in [false, true] {
+        let report = Backup::open(&full).unwrap().import(&paths, &BTreeSet::new(), ALL).unwrap();
+        assert_eq!(report.updated == 0, repeat);
+        let sessions = read_json(&paths.sessions());
+        let list = sessions["sessions"][&app].as_array().unwrap();
+        assert_eq!(list.len(), expected.len());
+        assert!(expected.iter().all(|s| list.contains(&json!(s))));
+        assert_eq!(read_json(&paths.local_meta())["games"][&app]["heroniteLauncherSessionsUntil"], recent.started_at);
+    }
+}
+
+#[test]
+fn a_local_command_for_a_backup_game_does_not_belong_to_playnite() {
+    use heronite_data::launchers::managed_paths;
+    use heronite_data::sideload::{save_game, SideloadPlatform, SideloadSpec};
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("backup.zip");
+    let paths = DataPaths::at(dir.path().join("data"));
+    archive(&file, [("library/games.db".into(), litedb::write::file(&[doc("sample")]))]);
+    Backup::open(&file).unwrap().import(&paths, &BTreeSet::new(), ALL).unwrap();
+    let spec = SideloadSpec {
+        app_name: "playnite_sample".into(),
+        title: "Test".into(),
+        executable: String::new(),
+        platform: SideloadPlatform::Linux,
+        art_cover: String::new(),
+        art_square: String::new(),
+        browser_url: String::new(),
+        custom_user_agent: String::new(),
+        launch_full_screen: false,
+        run_as: None,
+        install: false,
+        install_folder: dir.path().join("game").to_string_lossy().into_owned(),
+        command: "./start".into(),
+    };
+    save_game(&paths, &spec).unwrap();
+    let lib = Library::load_with(&paths, true).unwrap();
+    let game = lib.get("sideload_playnite_sample").unwrap();
+    assert_eq!(game.meta.as_ref().unwrap().launch_kind, "executable");
+    assert_eq!(game.game.install.install_path.as_ref(), Some(&spec.install_folder));
+    assert!(managed_paths(&paths, "").iter().all(|m| m.app_name != spec.app_name));
+}
+
+#[test]
 fn backup_can_fill_in_pictures_later_and_does_not_undo_live_installs() {
     let pn = playnite();
     let found = playnite::read(&pn.install).unwrap();
@@ -154,6 +212,7 @@ fn backup_can_fill_in_pictures_later_and_does_not_undo_live_installs() {
         let e = live.get(k).unwrap();
         assert!(e.installed, "{k} did not take the live installation");
         assert_ne!(e.meta.as_ref().unwrap().launch_kind, "unavailable");
+        assert!(!e.meta.as_ref().unwrap().extra.contains_key(heronite_data::launchers::BACKUP_ONLY_KEY));
     }
     let include = Include::default();
     assert!(found.count(include) < installs.len());

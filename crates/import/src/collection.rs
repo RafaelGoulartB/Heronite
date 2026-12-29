@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
-use heronite_data::launchers::{brought_over, Launcher, LAUNCH_KIND, PREFIX_KEY, PROGRAM_KEY, RUNS_FROM_KEY};
+use heronite_data::launchers::{brought_over, Launcher, BACKUP_ONLY_KEY, LAUNCH_KIND, PREFIX_KEY, PROGRAM_KEY, RUNS_FROM_KEY};
 use heronite_data::models::{
     GameInfo, InstallInfo, LocalGameMeta, LocalGameSession, LocalMetaFile, SessionsFile, TimestampFile, MAX_SESSIONS_PER_GAME,
 };
@@ -259,7 +259,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
         log::warn!("Bringing Playnite's games over: details: {e:#}");
     }
     let rated = copy_ratings(paths, &metas, &fresh);
-    let sessions_until = copy_sessions(paths, launcher, &metas, games);
+    let sessions = copy_sessions(paths, launcher, &metas, games, backup);
 
     json_store::update_if_changed::<LocalMetaFile, _>(&paths.local_meta(), |file| {
         for (info, game) in &fresh {
@@ -269,6 +269,9 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
             match (file.games.get_mut(&info.app_name), here(game, start_here)) {
                 (Some(m), Some(own)) => set_own_meta(m, game, own),
                 (Some(m), None) => {
+                    // A ZIP never refreshes an existing Playnite launch setup.
+                    // This branch takes the settings from the local launcher.
+                    m.extra.remove(BACKUP_ONLY_KEY);
                     let settle = transfer::needs_settle(Some(m));
                     if game.transfer.as_ref().is_none_or(|t| t.start.is_none()) {
                         // Also one that started here before the launcher was picked again.
@@ -290,6 +293,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
                     if backup {
                         m.launch_kind = "unavailable".into();
                         m.launcher_args = None;
+                        m.extra.insert(BACKUP_ONLY_KEY.into(), Value::Bool(true));
                     }
                     if let Some(t) = &game.transfer {
                         if let Some(start) = &t.start {
@@ -319,9 +323,12 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
             }
         }
         // Also the games brought over before: their sessions keep coming.
-        for (app, until) in &sessions_until {
+        for (app, copied) in &sessions {
             if let Some(m) = file.games.get_mut(app) {
-                m.extra.insert(SESSIONS_KEY.into(), Value::String(until.clone()));
+                if m.extra.get(SESSIONS_KEY).and_then(Value::as_str).is_some_and(|old| old >= copied.until.as_str()) {
+                    continue;
+                }
+                m.extra.insert(SESSIONS_KEY.into(), Value::String(copied.until.clone()));
             }
         }
         Ok(())
@@ -377,7 +384,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
     })?;
 
     report.updated += rated.iter().filter(|app| ours.contains(*app)).count();
-    report.updated += sessions_until.keys().filter(|app| ours.contains(*app)).count();
+    report.updated += sessions.iter().filter(|(app, copied)| copied.added > 0 && ours.contains(*app)).count();
     let played: Vec<_> = games
         .iter()
         .map(|g| {
@@ -463,22 +470,41 @@ fn copy_ratings(paths: &DataPaths, metas: &LocalMetaFile, fresh: &[(GameInfo, &G
     }
 }
 
-fn copy_sessions(paths: &DataPaths, launcher: Launcher, metas: &LocalMetaFile, games: &[&Game]) -> BTreeMap<String, String> {
+struct CopiedSessions {
+    until: String,
+    added: usize,
+}
+
+fn copy_sessions(
+    paths: &DataPaths,
+    launcher: Launcher,
+    metas: &LocalMetaFile,
+    games: &[&Game],
+    backup: bool,
+) -> BTreeMap<String, CopiedSessions> {
     let mut new: BTreeMap<String, Vec<LocalGameSession>> = BTreeMap::new();
     for g in games {
         let app = app_name(launcher, &g.id);
         let until = metas.games.get(&app).and_then(|m| m.extra.get(SESSIONS_KEY)).and_then(Value::as_str).unwrap_or_default();
-        // RFC 3339 in UTC with milliseconds: compared as text.
-        let later: Vec<_> = g.sessions.iter().filter(|s| s.started_at.as_str() > until).cloned().collect();
-        if !later.is_empty() {
-            new.insert(app, later);
+        // A backup can fill gaps before the last live sync. add_sessions
+        // compares the actual journal entries, including overlapping plays.
+        let sessions: Vec<_> = g.sessions.iter().filter(|s| backup || s.started_at.as_str() > until).cloned().collect();
+        if !sessions.is_empty() {
+            new.insert(app, sessions);
         }
     }
     if new.is_empty() {
         return BTreeMap::new();
     }
     match add_sessions(paths, &new) {
-        Ok(_) => new.into_iter().filter_map(|(app, s)| Some((app, s.into_iter().map(|s| s.started_at).max()?))).collect(),
+        Ok(added) => new
+            .into_iter()
+            .filter_map(|(app, sessions)| {
+                let until = sessions.into_iter().map(|s| s.started_at).max()?;
+                let copied = CopiedSessions { until, added: added[&app] };
+                Some((app, copied))
+            })
+            .collect(),
         Err(e) => {
             log::warn!("Copying the launcher's play sessions: {e:#}");
             BTreeMap::new()
