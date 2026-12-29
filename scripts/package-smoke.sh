@@ -37,6 +37,21 @@ if [ "$2" = with-recommends ]; then
   missing=$(echo "$libs" | grep "not found" || true)
   [ -z "$missing" ] || { echo "heronite-epic-login: $missing"; exit 1; }
 fi
+if [ "$1" = arch ]; then
+  pacman -Qkk heronite
+  (cd /licenses && find . -type f -exec sha256sum {} +) |
+    (cd /usr/share/doc/heronite/licenses && sha256sum --check --quiet)
+  test -s /usr/share/icons/hicolor/index.theme
+  test -s /usr/share/icons/hicolor/256x256/apps/app.heronite.Heronite.png
+  info=$(bsdtar -xOf /dist/heronite-*-x86_64.pkg.tar.zst .PKGINFO)
+  for dep in libgcc hicolor-icon-theme; do
+    echo "$info" | grep -Fxq "depend = $dep" || { echo "Missing dependency: $dep"; exit 1; }
+  done
+  if echo "$info" | grep -Fx "depend = gcc-libs"; then exit 1; fi
+  for dep in webkit2gtk-4.1 vulkan-driver xdg-utils polkit bubblewrap; do
+    echo "$info" | grep -Fq "optdepend = $dep:" || { echo "Missing optional dependency: $dep"; exit 1; }
+  done
+fi
 help=$(heronite-rs --help)
 echo "$help" | head -1
 heronite-ext-host </dev/null
@@ -78,8 +93,9 @@ start() {
 
 run() {
   local image=$1 format=$2 recommends=$3 install=$4
+  shift 4
   start "$image ($format)" \
-    docker run --rm -v "$DIST:/dist:ro" "$image" sh -c "$install && sh -c '$CHECK' check $format $recommends"
+    docker run --rm -v "$DIST:/dist:ro" "$@" "$image" sh -c "$install && sh -c '$CHECK' check $format $recommends"
 }
 
 for format in "${formats[@]}"; do
@@ -94,7 +110,12 @@ for format in "${formats[@]}"; do
       run fedora:41 rpm with-recommends 'dnf install -y -q /dist/heronite-*.x86_64.rpm >/dev/null'
       ;;
     arch)
-      run archlinux:latest arch no-recommends 'pacman -Syu --noconfirm --needed >/dev/null && pacman -U --noconfirm /dist/heronite-*-x86_64.pkg.tar.zst >/dev/null'
+      # The Arch image skips documentation. Include our licenses in the integrity check.
+      run archlinux:latest arch no-recommends '
+        pacman -Syu --noconfirm --needed >/dev/null &&
+        printf "\n[options]\nNoExtract = !usr/share/doc/heronite/*\n" >> /etc/pacman.conf &&
+        pacman -U --noconfirm /dist/heronite-*-x86_64.pkg.tar.zst >/dev/null' \
+        -v "$ROOT/licenses:/licenses:ro"
       ;;
     appimage)
       for spec in 'ubuntu:22.04|apt-get update -qq && apt-get install -y -qq libxcb1 >/dev/null' \
