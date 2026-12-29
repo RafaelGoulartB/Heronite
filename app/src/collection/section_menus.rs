@@ -63,7 +63,7 @@ impl CollectionView {
         let Some(vm) = self.focus.clone() else { return };
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(&vm.key)).cloned() else { return };
         // What was fetched or written, else what the page shows of the store's own.
-        let own = game.metadata.as_ref().and_then(|m| m.description.clone()).filter(|d| !d.trim().is_empty());
+        let own = game.metadata.as_ref().and_then(|m| m.editable_description()).filter(|d| !d.trim().is_empty());
         let shown = || match &vm.overview_html {
             Some(blocks) => heronite_data::rich_text::to_text(blocks),
             None => vm.overview.clone().unwrap_or_default().to_string(),

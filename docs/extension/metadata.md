@@ -284,8 +284,9 @@ Every key is optional; what the manifest does not provide is left out.
 | `websites` | Addresses |
 | `images` | `{ kind, url }`, kind `cover`, `background` or `logo`; a cover may add `shape: "square"` or `"wide"`; `adult: true` hides one unless the user allows adult pictures |
 
-For a full formatted description, return both `description` (a short plain
-text fallback for older hosts) and `descriptionHtml` (an HTML fragment).
+For a full formatted description (new in the release after 2.5.0), return
+both `description` (a short plain text fallback for older hosts) and
+`descriptionHtml` (an HTML fragment).
 Both belong to the same `description` field in `[provides]` and obey the
 usual field selection, source priority and manual-edit rules. No other
 permission is needed.
@@ -307,6 +308,15 @@ scripts, styles and other tags are not accepted; keep link text in the
 description and put game links in `websites`. Invalid or oversized fragments
 fall back to `description` rather than storing partial or unsafe markup.
 Older hosts ignore `descriptionHtml` and use the original plain-text field.
+
+Both kinds of list use bullets. Keep one item per `li`. Paragraphs and
+line breaks inside an item become spaces. Prefer Unicode text or numeric
+entities for punctuation. The named entities are `amp`, `lt`, `gt`, `quot`,
+`apos`, `nbsp`, `mdash`, `ndash`, `hellip`, `trade`, `reg` and `copy`.
+Unknown names stay as written. Use tabs, carriage returns and newlines
+only for whitespace. Other control characters, bidirectional overrides,
+embeddings and isolates cause fallback, even when encoded as entities.
+Ordinary joining and direction marks are supported.
 
 Pictures must be `https` addresses (or `http` where the manifest allows
 it) on the manifest's `hosts` or `images`; others are left out. The first

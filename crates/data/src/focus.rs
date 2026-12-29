@@ -189,13 +189,11 @@ impl Details {
         let written = metadata
             .filter(|m| m.field_sources.get("description").map(String::as_str) == Some("manual"))
             .and_then(|m| non_empty(m.description.as_deref()));
-        let (description_html, description_rich) = match written {
-            Some(text) if rich_text::is_html(text) => (Some(text.to_owned()), None),
-            Some(text) => (None, rich_text::parse(text)),
-            None if metadata.is_some_and(|m| m.description_is_html) && !metadata_description.is_empty() => {
-                (None, Some(rich_text::html::parse_text(metadata_description)))
-            }
-            None => (description_html, None),
+        let (description_html, description_rich) = match (written, metadata.and_then(CollectionGameMetadata::extension_html)) {
+            (Some(text), _) if rich_text::is_html(text) => (Some(text.to_owned()), None),
+            (Some(text), _) => (None, rich_text::parse(text)),
+            (None, Some(html)) => (None, Some(rich_text::html::parse_text(html))),
+            (None, None) => (description_html, None),
         };
         let description = match &description_rich {
             Some(blocks) => rich_text::plain(blocks),
@@ -384,6 +382,21 @@ mod tests {
         let formatted = of(&md);
         assert!(formatted.description_html.is_none());
         assert!(matches!(formatted.description_rich.as_deref(), Some([rich_text::Block::Para(spans)]) if spans[0].bold));
+    }
+
+    #[test]
+    fn extension_editor_preserves_styles_and_keeps_escaped_tags_inert() {
+        let mut md = CollectionGameMetadata {
+            description: Some("<div><h2>Story</h2><p>A <b>bold</b> idea &amp; more.</p></div>".into()),
+            description_is_html: true,
+            ..Default::default()
+        };
+        assert_eq!(md.editable_description().as_deref(), Some("# Story\n\nA **bold** idea & more."));
+        md.description = Some("<div>&lt;img src=&quot;https://example.org/x&quot;&gt;</div>".into());
+        assert_eq!(md.editable_description(), md.description);
+        md.description = Some("New plain text\nfrom an older version".into());
+        assert!(md.extension_html().is_none());
+        assert_eq!(md.editable_description(), md.description);
     }
 
     #[test]

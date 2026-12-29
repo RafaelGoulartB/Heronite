@@ -142,6 +142,8 @@ fn formatted_descriptions_keep_the_full_article_and_respect_field_selection() {
 #[test]
 fn formatted_descriptions_accept_only_bounded_text_markup() {
     let valid = "<p>A &amp; B<br />C</p><ul><li><b>One</b></li><li><i>Two</i></li></ul>";
+    let prose = "<p>👩‍💻 می\u{200c}روم \u{200f}שלום\u{200e} co\u{ad}op &#x200D;</p>";
+    assert_eq!(description_html(Some(&json!(prose))), Some(format!("<div>{prose}</div>")));
     assert_eq!(description_html(Some(&json!(valid))), Some(format!("<div>{valid}</div>")));
     for invalid in [
         "<p></p>",
@@ -154,6 +156,8 @@ fn formatted_descriptions_accept_only_bounded_text_markup() {
         "<style>p { color: red }</style>",
         "<a href=\"file:///etc/passwd\">text</a>",
         "<p>&#x202e;text</p>",
+        "<p>&#x2066;text</p>",
+        "<p>\u{200b}\u{200d}</p>",
         "<p>&#x+202E;text</p>",
         "<p>&#+8238;text</p>",
         "<p>&#x+0;text</p>",

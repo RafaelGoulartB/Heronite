@@ -50,12 +50,11 @@ impl Choice {
 
 // Keep the original markup for comparing choices. The two-line preview only needs the words.
 fn preview_value(md: Option<&CollectionGameMetadata>, field: &str) -> String {
-    match field {
-        "description" if md.is_some_and(|m| m.description_is_html) => {
-            let blocks = rich_text::html::parse_text(md.and_then(|m| m.description.as_deref()).unwrap_or_default());
-            rich_text::plain(&blocks).split_whitespace().collect::<Vec<_>>().join(" ")
+    match (field, md.and_then(CollectionGameMetadata::extension_html)) {
+        ("description", Some(html)) => {
+            rich_text::plain(&rich_text::html::parse_text(html)).split_whitespace().collect::<Vec<_>>().join(" ")
         }
-        "releaseDate" => heronite_data::text::format_timestamp(&format_value(md, field), heronite_data::text::DateLocale::current()),
+        ("releaseDate", _) => heronite_data::text::format_timestamp(&format_value(md, field), heronite_data::text::DateLocale::current()),
         _ => format_value(md, field),
     }
 }
@@ -79,7 +78,7 @@ impl MetadataDialog {
         let mut groups: Vec<((String, bool), Vec<String>)> = Vec::new();
         for id in ids {
             let md = self.metadata_of(&id);
-            let value = (format_value(md, field), field == "description" && md.is_some_and(|m| m.description_is_html));
+            let value = (format_value(md, field), field == "description" && md.and_then(CollectionGameMetadata::extension_html).is_some());
             match groups.iter_mut().find(|(v, _)| *v == value) {
                 Some((_, members)) => members.push(id),
                 None => groups.push((value, vec![id])),

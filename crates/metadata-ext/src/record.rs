@@ -28,7 +28,10 @@ const MAX_DESCRIPTION_TAGS: usize = 2048;
 const MAX_DESCRIPTION_DEPTH: usize = 32;
 
 fn forbidden_description_char(c: char) -> bool {
-    (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_format_char(c)
+    // Articles use discretionary breaks, joining characters and direction
+    // marks in ordinary prose. Direction overrides and isolates stay forbidden.
+    (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        || (is_format_char(c) && !matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'))
 }
 
 /// Accept only balanced, attribute-free tags from the renderer's text vocabulary.
@@ -36,20 +39,23 @@ fn forbidden_description_char(c: char) -> bool {
 /// Keep the legacy plain description as a fallback for invalid or oversized fragments.
 fn description_html(value: Option<&Value>) -> Option<String> {
     let raw = value?.as_str()?;
-    let html = raw.trim();
-    if raw.len() > MAX_DESCRIPTION_HTML_BYTES || html.is_empty() || raw.chars().any(forbidden_description_char) {
+    if raw.len() > MAX_DESCRIPTION_HTML_BYTES || raw.chars().any(forbidden_description_char) {
         return None;
     }
+    let html = raw.trim().trim_start_matches('\u{feff}').trim_start();
     let mut stack = Vec::new();
     let mut rest = html;
     let mut tags = 0;
     let mut has_text = false;
-    while let Some((text, markup)) = rest.split_once('<') {
+    let mut check_text = |text: &str| {
         let decoded = decode_entities(text);
-        if decoded.chars().any(forbidden_description_char) {
+        has_text |= decoded.chars().any(|c| !c.is_whitespace() && !is_format_char(c));
+        !decoded.chars().any(forbidden_description_char)
+    };
+    while let Some((text, markup)) = rest.split_once('<') {
+        if !check_text(text) {
             return None;
         }
-        has_text |= !decoded.trim().is_empty();
         let (tag, tail) = markup.split_once('>')?;
         rest = tail;
         tags += 1;
@@ -77,8 +83,7 @@ fn description_html(value: Option<&Value>) -> Option<String> {
             stack.push(name);
         }
     }
-    let decoded = decode_entities(rest);
-    if decoded.chars().any(forbidden_description_char) || !stack.is_empty() || (!has_text && decoded.trim().is_empty()) {
+    if !stack.is_empty() || !check_text(rest) || !has_text {
         return None;
     }
     // The editor recognizes HTML by its block tags, even for inline-only fragments.
@@ -272,6 +277,9 @@ pub fn record(
         md.description = Some(html);
         md.description_is_html = true;
     } else {
+        if r.contains_key("descriptionHtml") {
+            log::debug!("Ignoring invalid, empty or oversized descriptionHtml from a metadata source");
+        }
         md.description = r.get("description").and_then(Value::as_str).and_then(|d| clip(Some(&strip_html(Some(d)))));
     }
     md.release_date = r.get("releaseDate").and_then(Value::as_str).and_then(parse_date);

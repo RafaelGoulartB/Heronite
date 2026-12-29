@@ -58,7 +58,7 @@ pub(super) fn form_from(
     Form {
         title: md.and_then(|m| m.title.as_deref()).map(str::trim).filter(|t| !t.is_empty()).unwrap_or(title).to_string(),
         sort_name: md.map(|m| md_str(&m.sort_name)).unwrap_or_default(),
-        description: md.map(|m| md_str(&m.description)).unwrap_or_default(),
+        description: md.and_then(CollectionGameMetadata::editable_description).unwrap_or_default(),
         release_date: md.map(|m| md_str(&m.release_date)).unwrap_or_default(),
         series: md.map(|m| md_str(&m.series)).unwrap_or_default(),
         developers: md.map(|m| m.developers.clone()).unwrap_or_default(),

@@ -94,7 +94,7 @@ pub fn read_field(metadata: Option<&CollectionGameMetadata>, field: &str) -> Opt
         return Some(FieldValue::AgeRatings(md.age_ratings.clone()));
     }
     if let Some(text) = text_of(md, field) {
-        if field == "description" && md.description_is_html {
+        if field == "description" && md.extension_html().is_some() {
             return text.clone().map(FieldValue::HtmlDescription);
         }
         return text.clone().map(FieldValue::Text);
