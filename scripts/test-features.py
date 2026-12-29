@@ -144,8 +144,20 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="only list the differences")
     args = parser.parse_args()
 
-    apps = {system: features(unit_graph("build", "-p", "heronite", *target)) for system, target in TARGETS.items()}
-    if args.check:
+    before = {path: path.read_text() for path in (MANIFEST, ROOT / "Cargo.lock")}
+    try:
+        return run(args.check, before[MANIFEST].partition(MARK)[0])
+    except BaseException:
+        for path, text in before.items():
+            path.write_text(text)
+        raise
+
+
+def run(check: bool, head: str) -> int:
+    # A check only reads, so a stale Cargo.lock is an error there.
+    locked = ("--locked",) if check else ()
+    apps = {s: features(unit_graph("build", "-p", "heronite", *target, *locked)) for s, target in TARGETS.items()}
+    if check:
         clean = True
         for system, target in TARGETS.items():
             for host, different in enumerate(differences(apps[system], target)):
@@ -154,13 +166,7 @@ def main() -> int:
                     print(system, "build tool" if host else "library", name, version, *names)
         return 0 if clean else 1
 
-    before = {path: path.read_text() for path in (MANIFEST, ROOT / "Cargo.lock")}
-    try:
-        generate(apps, before[MANIFEST].partition(MARK)[0])
-    except BaseException:
-        for path, text in before.items():
-            path.write_text(text)
-        raise
+    generate(apps, head)
     return 0
 
 
