@@ -163,7 +163,9 @@ With the game panel on the right, Worlds shows the focused game’s genre,
 critic rating, release year and developer when available. The overview
 uses the theme’s usual `hero.overview` option.
 
-This tab starts with genres and shows the focused game beside its grid.
+In the [desktop theme editor](../../assets/screenshots/console-worlds-settings.webp),
+search for **World** to choose the starting group and artwork. The example
+below opens the gallery of genres and shows the focused game beside its grid.
 
 ```json
 {
