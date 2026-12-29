@@ -6,7 +6,7 @@
 # dnf install ./file.rpm, pacman -U file), and the app updates them later
 # through the same package manager.
 #   usage: scripts/packages.sh [version]
-#   env:   NFPM=path to nfpm (default: on PATH)
+#   env:   NFPM=path to nfpm (2.48+ for Arch optdepends, default: on PATH)
 #          BIN=folder of the binaries (default: target/release)
 set -euo pipefail
 
@@ -32,9 +32,11 @@ sed -e "s|\${VERSION}|$VERSION|g" -e "s|\${BIN}|$BIN|g" -e "s|\${MARKERS}|$MARKE
 
 mkdir -p dist
 rm -f dist/heronite_*.deb dist/heronite-*.rpm dist/heronite-*.pkg.tar.zst
-for packager in deb archlinux; do
-  "$NFPM" package --config "$WORK/nfpm.yaml" --packager "$packager" --target dist/
-done
+"$NFPM" package --config "$WORK/nfpm.yaml" --packager deb --target dist/
+# tar rounds fractional seconds while nFPM truncates them in .MTREE.
+# Use whole seconds for both so pacman -Qkk can verify the installed files.
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(date +%s)}" \
+  "$NFPM" package --config "$WORK/nfpm.yaml" --packager archlinux --target dist/
 
 # nfpm's pure-Go xz/zstd writers produce a noticeably larger .rpm payload than
 # native liblzma (`w9.xzdio`). Prefer `rpmbuild` when installed (CI has `rpm`)
