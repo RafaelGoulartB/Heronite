@@ -185,6 +185,8 @@ pub struct PlayniteGame {
     /// picture the user picked) or a web address.
     pub cover_image: Option<String>,
     pub background_image: Option<String>,
+    /// Local pictures staged from a ZIP are named by content in a temporary folder.
+    pub backup_images: bool,
     /// Its age ratings' names (`PEGI 12`, `ESRB Teen`...), read with
     /// [`heronite_data::age_rating::parse_texts`].
     pub age_ratings: Vec<String>,

@@ -409,6 +409,7 @@
   "Reset widths": "Przywróć domyślne szerokości",
   "Restart into Heronite {version}": "Uruchom ponownie Heronite w wersji {version}",
   "Restart to use it now, or it starts the next time you open Heronite.": "Aby od razu skorzystać z nowej wersji, uruchom aplikację ponownie. W przeciwnym razie nowa wersja włączy się przy następnym otwarciu Heronite.",
+  "Import your Playnite ZIP again to restore {title}.": "Aby przywrócić {title}, ponownie zaimportuj archiwum ZIP z Playnite.",
   "Restored {title}.": "Przywrócono {title}.",
   "Restoring…": "Przywracanie…",
   "Review {n}": "Przejrzyj pozycje ({n})",

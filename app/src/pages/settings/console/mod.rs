@@ -241,7 +241,7 @@ impl SettingsPage {
             CSec::Rows(Section::Extensions) => extensions::console_apply(outcome, cx),
             CSec::Rows(Section::Hooks) => hooks::console_apply(self, outcome, window, cx),
             CSec::Rows(Section::Library) => library::console_apply(self, outcome, cx),
-            CSec::Rows(Section::Launchers) => launchers::console_apply(self, outcome, cx),
+            CSec::Rows(Section::Launchers) => launchers::console_apply(self, outcome, window, cx),
             CSec::Rows(Section::Storage) => storage::console_apply(self, outcome, cx),
             CSec::Rows(Section::Mods) => mods::console_apply(self, outcome, window, cx),
             #[cfg(target_os = "linux")]

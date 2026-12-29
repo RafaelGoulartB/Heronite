@@ -612,6 +612,7 @@
   "None: games of a store or launcher you remove from the Collection show here": "なし: コレクションから削除したストアまたはランチャーのゲームがここに表示されます",
   "Removed games": "ライブラリから削除したゲーム",
   "Removed games…": "削除したゲーム…",
+  "Import your Playnite ZIP again to restore {title}.": "{title} を復元するには、Playnite の ZIP ファイルをもう一度インポートしてください。",
   "Restored {title}.": "{title} を復元しました。",
   "Restoring…": "復元中…",
   "{n} game of a store or launcher to bring back": "復元するストアまたはランチャーのゲーム {n} 本",

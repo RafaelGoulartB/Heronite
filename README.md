@@ -91,7 +91,11 @@ In **Stores and apps**, select a store and click the gear in the upper-right cor
 - **Steam:** your library comes in by itself, no login needed.
 - **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
 - **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.
-- **Other launchers:** import and sync games from Heroic, Lutris, Bottles, and Faugus on Linux, and from Heroic and Playnite on Windows (Settings → Other launchers).
+- **Other launchers** can keep games in sync with Heroic, Lutris, Bottles, and Faugus on Linux, and with Heroic and Playnite on Windows. Open **Settings → Connected apps → Other launchers**.
+  - **Playnite on Windows** can import directly. When Heronite detects Playnite, turn on the Playnite switch to import and sync your games. The ZIP backup is optional.
+  - **Playnite ZIP backups** work on both Linux and Windows, even without Playnite installed. Click **Choose ZIP…**, [review the game count and filters](assets/screenshots/playnite-backup.webp), then click **Import**. Use a Playnite 10 backup containing the game library (`library/games.db`). A ZIP containing only app settings has no games to import.
+  - Games keep their details, notes, categories, ratings, completion status and play time. Include library files and extension data in the backup to bring artwork and Game Activity sessions too. New games appear as uninstalled. Use **Edit game** to choose a local executable. The import skips scripts, launch commands and global Playnite settings.
+  - If a damaged picture or session file stops an import, keep the original backup and make a separate ZIP containing just the `library` folder with its `.db` files. You can import a complete backup later to fill in missing images and sessions.
 - **Games you already have:** add one by hand, or a whole folder at once.
 - **Software:** keep OBS, a mod manager, or a controller mapper one click away in the ☰ menu. Pick them from the programs Heronite finds on your PC (Start menu and Microsoft Store apps on Windows; `.desktop` entries, Flatpak and Snap included, on Linux) or add any other, and list them in the library too if you want.
 

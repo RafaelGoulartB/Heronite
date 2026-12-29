@@ -147,7 +147,7 @@ pub fn icon_badge(ic: Icon) -> Div {
 /// Least width of a [`row`]'s label before its control goes under it.
 pub const ROW_LABEL_MIN_W: f32 = 200.;
 
-fn row_with(label: SharedString, description: Option<&str>, after_label: Option<AnyElement>, control: impl IntoElement) -> Div {
+pub(crate) fn row_with(label: SharedString, description: Option<&str>, after_label: Option<AnyElement>, control: impl IntoElement) -> Div {
     div()
         .relative()
         .children(super::find::flash(&label, 8.))

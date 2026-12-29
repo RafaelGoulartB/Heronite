@@ -39,6 +39,11 @@ pub fn remove_metadata_art_of(paths: &DataPaths, runner: &str, app_name: &str, k
     }
 }
 
+pub(crate) fn has_metadata_art_of(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind) -> bool {
+    let dir = paths.metadata_art_dir().join(folder_name(runner, app_name));
+    ALLOWED_EXT.iter().any(|ext| dir.join(format!("{}.{ext}", kind.file_stem())).metadata().is_ok_and(|m| m.is_file() && m.len() > 0))
+}
+
 fn dest_file(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind, ext: &str) -> std::io::Result<PathBuf> {
     let dir = paths.metadata_art_dir().join(folder_name(runner, app_name));
     fs::create_dir_all(&dir)?;

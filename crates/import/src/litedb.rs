@@ -352,8 +352,7 @@ fn index_nodes(p: &[u8]) -> Result<HashMap<u16, Node>> {
 /// A BSON document, all of `bytes`.
 pub fn document(bytes: &[u8]) -> Result<Document> {
     let mut r = Reader { b: bytes, at: 0 };
-    let doc = r.document()?;
-    Ok(doc)
+    Ok(Document(r.fields(0)?))
 }
 
 struct Reader<'a> {
@@ -410,7 +409,9 @@ impl Reader<'_> {
         Ok(s)
     }
 
-    fn fields(&mut self) -> Result<Vec<(String, Bson)>> {
+    fn fields(&mut self, depth: usize) -> Result<Vec<(String, Bson)>> {
+        // A malformed backup can nest a document or array at every few bytes.
+        ensure!(depth < 64, "BSON nesting limit exceeded");
         let start = self.at;
         let len = self.len()?;
         ensure!(len >= 5 && start + len <= self.b.len(), "BSON document of a wrong length");
@@ -419,17 +420,13 @@ impl Reader<'_> {
         while self.at < end {
             let kind = self.byte()?;
             let name = self.cstring()?;
-            out.push((name, self.value(kind)?));
+            out.push((name, self.value(kind, depth)?));
         }
         ensure!(self.at == end && self.byte()? == 0, "BSON document does not end where it says");
         Ok(out)
     }
 
-    fn document(&mut self) -> Result<Document> {
-        Ok(Document(self.fields()?))
-    }
-
-    fn value(&mut self, kind: u8) -> Result<Bson> {
+    fn value(&mut self, kind: u8, depth: usize) -> Result<Bson> {
         Ok(match kind {
             0x01 => Bson::Double(f64::from_le_bytes(self.take(8)?.try_into()?)),
             0x02 => {
@@ -438,8 +435,8 @@ impl Reader<'_> {
                 let bytes = self.take(len)?;
                 Bson::String(String::from_utf8_lossy(&bytes[..len - 1]).into_owned())
             }
-            0x03 => Bson::Document(self.document()?),
-            0x04 => Bson::Array(self.fields()?.into_iter().map(|(_, v)| v).collect()),
+            0x03 => Bson::Document(Document(self.fields(depth + 1)?)),
+            0x04 => Bson::Array(self.fields(depth + 1)?.into_iter().map(|(_, v)| v).collect()),
             0x05 => {
                 let len = self.len()?;
                 let subtype = self.byte()?;
@@ -635,6 +632,16 @@ mod tests {
 
     fn doc(fields: &[(&str, Bson)]) -> Document {
         Document(fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect())
+    }
+
+    #[test]
+    fn deeply_nested_data_cannot_exhaust_the_stack() {
+        let mut value = Bson::Null;
+        for _ in 0..70 {
+            value = Bson::Array(vec![value]);
+        }
+        let bytes = write::document(&doc(&[("deep", value)]));
+        assert!(document(&bytes).is_err());
     }
 
     #[test]

@@ -351,6 +351,7 @@ impl SettingsPage {
             ("gpu-menu", _) => self.advanced.debug_open_gpu_menu(),
             ("gpu-pick", id) => self.set_interface_gpu(heronite_data::interface_gpu::InterfaceGpu::parse(id), cx),
             ("bring-in", id) => self.launchers.debug_bring_in(id, cx),
+            ("playnite-zip", path) => launchers::debug_zip(self, path, cx),
             ("ask", which) => {
                 if !library::debug_ask(self, which) {
                     self.launchers.debug_ask(which);
@@ -404,6 +405,7 @@ impl SettingsPage {
     /// needs (`refresh` brings it back when the page is shown).
     pub fn hidden(&mut self, window: &mut Window) {
         controls::hidden(self);
+        self.launchers.dismiss();
         self.library.page_hidden();
         self.storage.page_hidden(window);
         console_mode::hidden(self, window);

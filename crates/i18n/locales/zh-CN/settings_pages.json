@@ -622,6 +622,7 @@
   "None: games of a store or launcher you remove from the Collection show here": "无：你从合集中移除的商店或 launcher 游戏会显示在这里",
   "Removed games": "已移除的游戏",
   "Removed games…": "已移除的游戏…",
+  "Import your Playnite ZIP again to restore {title}.": "再次导入 Playnite ZIP 备份以恢复 {title}。",
   "Restored {title}.": "已还原 {title}。",
   "Restoring…": "正在还原…",
   "{n} game of a store or launcher to bring back": "{n} 个可找回的商店或 launcher 游戏",

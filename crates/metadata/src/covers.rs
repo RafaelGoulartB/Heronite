@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use heronite_data::json_store;
+use heronite_data::launchers::Launcher;
 use heronite_data::models::{GameInfo, LocalGameMeta, LocalMetaFile, StoreConfigFile};
 use heronite_data::paths::DataPaths;
 use parking_lot::Mutex;
@@ -985,6 +986,11 @@ pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<us
         .filter(|g| g.art_cover.as_deref().unwrap_or("").is_empty() && g.art_square.as_deref().unwrap_or("").is_empty())
         .filter_map(|g| overlay.games.get(&g.app_name).map(|m| (g, m)))
         .filter(|(_, m)| !store_cover_pending(m))
+        // A Playnite ZIP leaves no source path on the sideload entry. Its
+        // cover lives in metadata-art, and needs no online lookup.
+        .filter(|(g, m)| {
+            m.source != Launcher::Playnite.id() || !crate::images::has_metadata_art_of(paths, "sideload", &g.app_name, ArtKind::Cover)
+        })
         .collect();
     let api_key = steamgrid_key_if_on(paths);
     let retry_file = paths.store_cache(COVER_RETRIES);
