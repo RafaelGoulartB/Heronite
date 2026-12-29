@@ -370,6 +370,7 @@ pub(super) fn registry(shared: Shared) -> SourceRegistry {
             GAMEDB => Entry::Lookup(Arc::new(GameDbSource::new(d, shared.gamedb.clone()))),
             STORE => Entry::Lookup(Arc::new(StoreSource { d, stores: shared.stores.clone() })),
             LUTRIS => Entry::Lookup(Arc::new(LutrisSource { d })),
+            PLAYNITE => Entry::Lookup(Arc::new(PlayniteSource { d })),
             LAUNCHBOX => Entry::Lookup(Arc::new(LaunchBoxSource { d, db: shared.launchbox.clone() })),
             STEAMGRIDDB => Entry::Lookup(Arc::new(SteamGridSource { d })),
             LIBRETRO => Entry::Lookup(Arc::new(LibretroSource { d, client: libretro::Libretro::new() })),
@@ -582,6 +583,22 @@ impl LutrisSource {
     fn candidate(&self, matched_by: MatchedBy, md: CollectionGameMetadata) -> MetadataCandidate {
         let id = md.lutris_slug.clone();
         candidate(self.d, matched_by)(md).with_id(id)
+    }
+}
+
+/// Finds nothing itself: the Playnite import writes its values. It stays a
+/// lookup so those values keep their place in the order of each field.
+struct PlayniteSource {
+    d: &'static SourceDescriptor,
+}
+
+impl MetadataSource for PlayniteSource {
+    fn descriptor(&self) -> &SourceDescriptor {
+        self.d
+    }
+
+    fn lookup(&self, _ctx: &SourceContext<'_>, _game: &SourceGame) -> Lookup<MetadataCandidate> {
+        Lookup::NotFound
     }
 }
 
