@@ -23,6 +23,19 @@ fn visible(n: usize, i: usize, slots: usize) -> std::ops::Range<usize> {
     start..start + len
 }
 
+const STRIP_GAP: f32 = 5.;
+
+/// Neighbours overlap by the transparent fifth of each strip, less a
+/// small gap. Give the row a definite width so the arrows flank the art
+/// even before the first image has loaded.
+fn gallery_widths(room: f32, count: usize) -> (f32, f32) {
+    let neighbours = count.saturating_sub(1) as f32;
+    let gaps = neighbours * STRIP_GAP;
+    let units = 1. + neighbours * 0.8;
+    let strip = ((room - gaps) / units).clamp(80., 346.);
+    (strip, strip * units + gaps)
+}
+
 /// The diagonal strips overlap. A click in the transparent corner belongs
 /// to the visible neighbour. Beneath the artwork the label is centred.
 fn strip_hit(x: f32, y: f32) -> bool {
@@ -205,7 +218,7 @@ impl CollectionView {
     /// cover chain as the library, with the diagonal mask applied off-thread.
     fn gallery(&mut self, groups: &[Group], i: usize, room: f32, height: f32, window: &Window) -> Div {
         let range = visible(groups.len(), i, ((room / 162.) as usize).clamp(1, 7));
-        let w = (room / (range.len() as f32 * 0.8 + 0.2)).clamp(80., 346.);
+        let (w, row_width) = gallery_widths(room, range.len());
         let h = (height - 270.).clamp(110., w * 1.75);
         let scale = kit::scale() * window.scale_factor();
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
@@ -215,6 +228,8 @@ impl CollectionView {
         let art_h = u(h);
         div()
             .flex()
+            .flex_none()
+            .w(u(row_width))
             .items_center()
             .on_children_prepainted(move |rects, _, _| *measured.borrow_mut() = rects)
             .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
@@ -255,7 +270,7 @@ impl CollectionView {
                     .gap(u(10.))
                     .w(u(w))
                     .flex_none()
-                    .when(j != first, |d| d.ml(u(-w * 0.2 + 5.)))
+                    .when(j != first, |d| d.ml(u(-w * 0.2 + STRIP_GAP)))
                     .child(
                         div().flex().size_full().h(u(h)).items_center().justify_center().opacity(if on { 1. } else { 0.55 }).child(image),
                     )
@@ -268,6 +283,19 @@ impl CollectionView {
 #[cfg(test)]
 mod tests {
     use super::visible;
+
+    #[test]
+    fn gallery_reserves_the_painted_width_between_the_arrows() {
+        for room in [90., 507., 1260., 3200.] {
+            let slots = ((room / 162.) as usize).clamp(1, 7);
+            for count in 1..=slots {
+                let (strip, row) = super::gallery_widths(room, count);
+                let end = strip + (count - 1) as f32 * (strip * 0.8 + super::STRIP_GAP);
+                assert!((row - end).abs() < 0.001);
+                assert!(row <= room + 0.001);
+            }
+        }
+    }
 
     #[test]
     fn gallery_hits_the_visible_side_of_a_diagonal() {
