@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::support::{endpoints, example, folder, manifest, pc_extras, Req, Resp, Server, PC_EXTRAS_HOST};
+use super::support::{endpoints, example, folder, manifest, pc_extras, Req, Resp, Server, PC_EXTRAS_HOST};
 use heronite_data::json_store;
 use heronite_data::paths::DataPaths;
 use heronite_metadata::record;

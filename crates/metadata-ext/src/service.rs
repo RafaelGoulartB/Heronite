@@ -142,6 +142,15 @@ pub struct InstalledExtension {
     pub state: ExtensionState,
 }
 
+/// What an installed extension may use. Tests wait for a stuck one.
+pub(crate) fn limits() -> Limits {
+    let whole = Limits::default();
+    if cfg!(test) {
+        return Limits { time: std::time::Duration::from_secs(3), ..whole };
+    }
+    whole
+}
+
 fn version_order(installed: &str, offered: &semver::Version) -> InstallAction {
     match semver::Version::parse(installed) {
         Ok(v) if *offered > v => InstallAction::Update,
@@ -268,7 +277,7 @@ fn load(id: &str, dir: &Path) -> Result<ScriptSource, Box<(Option<SourceDescript
     if let Some(why) = record.failing.as_deref().and_then(|f| f.strip_prefix(STUCK_LOADING)) {
         return Err(Box::new((Some(descriptor), ExtensionError::Script(why.to_owned()))));
     }
-    ScriptSource::new(pkg.manifest, &pkg.script, Limits::default(), Some(dir.to_owned())).map_err(|e| {
+    ScriptSource::new(pkg.manifest, &pkg.script, limits(), Some(dir.to_owned())).map_err(|e| {
         if let ExtensionError::Script(m) = &e {
             if crate::source::is_stuck(m) {
                 store::set_failing(dir, &record.sha256, Some(&format!("{STUCK_LOADING}{m}")));
@@ -306,7 +315,7 @@ impl ExtensionsExt for MetadataService {
 
     fn inspect_extension(&self, path: &Path) -> Result<PackageInfo, ExtensionError> {
         let pkg = package::read(path)?;
-        ScriptSource::new(pkg.manifest.clone(), &pkg.script, Limits::default(), None)?;
+        ScriptSource::new(pkg.manifest.clone(), &pkg.script, limits(), None)?;
         Ok(info(self, &pkg))
     }
 
@@ -365,7 +374,7 @@ pub(crate) fn install(
         return Err(ExtensionError::Changed);
     }
     // The script must load before anything is written.
-    let source = ScriptSource::new(pkg.manifest.clone(), &pkg.script, Limits::default(), None)?;
+    let source = ScriptSource::new(pkg.manifest.clone(), &pkg.script, limits(), None)?;
     let id = pkg.manifest.id.clone();
     let before = installed_manifest(service, &id).map(|m| m.version);
     if let Some(installed) = &before {

@@ -3,7 +3,12 @@ name = "heronite-media"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Collection screenshots backend for Heronite: folder matching, listing, thumbnails, trash and capture"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -68,6 +73,7 @@ notify-rust = { workspace = true }
 manual-tests = []
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
 serde_json = { workspace = true }
 

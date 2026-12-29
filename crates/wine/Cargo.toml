@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Wine/Proton manager (download, install, remove) and compatibility layer detection compatible with Heronite's data files"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
@@ -20,6 +23,7 @@ sha2.workspace = true
 trash.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [features]

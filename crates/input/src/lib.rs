@@ -116,3 +116,11 @@ pub fn rename(app: &AppPaths, id: &str, alias: &str) -> Result<()> {
     settings.devices.entry(id.into()).or_default().alias = alias.trim().chars().take(64).collect();
     settings.save(app)
 }
+
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_input;
+#[cfg(test)]
+#[path = "../tests/session.rs"]
+mod session;

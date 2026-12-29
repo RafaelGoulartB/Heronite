@@ -73,3 +73,11 @@ pub use supervisor::{
     next_invocation, ActivityStats, ExtStatus, ExtensionSupervisor, FailureKind, FailureNote, HostBroker, InvokeOptions, LaunchSpec,
     SupervisorConfig,
 };
+
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_ext;
+#[cfg(test)]
+#[path = "../tests/game_fields.rs"]
+mod game_fields;

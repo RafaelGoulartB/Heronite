@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Store clients (Battle.net, EA app, Ubisoft Connect, Rockstar Games Launcher), under Wine on Linux and as they are on Windows: setup, their games, sign-in"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -25,6 +28,7 @@ ring.workspace = true
 des.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

@@ -21,3 +21,11 @@ pub use package::ThemePackage;
 pub use resolve::{resolve, ResolvedScheme, ResolvedTheme};
 pub use store::{InstallOutcome, InstalledTheme, ThemeInfo, ThemeInstallRecord};
 pub use tokens::{Rgba8, TokenId};
+
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_themes;
+#[cfg(test)]
+#[path = "../tests/showcase.rs"]
+mod showcase;

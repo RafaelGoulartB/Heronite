@@ -3,7 +3,12 @@ name = "heronite-launch"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Game launching, playtime tracking and session recording compatible with Heronite's data files"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -29,7 +34,7 @@ serde-saphyr = { workspace = true }
 libc = { workspace = true }
 
 [dev-dependencies]
-heronite-data = { path = "../data", features = ["testing"] }
+heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
 
 [features]

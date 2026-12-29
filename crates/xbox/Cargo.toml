@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "The Microsoft Store and PC Game Pass games the Xbox app installs on Windows: finding them and keeping them in the Collection"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -23,6 +26,7 @@ base64.workspace = true
 getrandom.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

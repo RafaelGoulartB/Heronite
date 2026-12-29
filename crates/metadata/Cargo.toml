@@ -3,7 +3,12 @@ name = "heronite-metadata"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Collection metadata and artwork backend (IGDB, Steam, Lutris, LaunchBox, merge, art, web image search, HowLongToBeat) compatible with Heronite's data files"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -35,6 +40,7 @@ flate2 = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
 
 [features]

@@ -57,6 +57,8 @@ python3 scripts/check-changed.py clippy
 
 `fmt` checks changed Rust files without following child modules. Changes to Cargo manifests or rustfmt configuration trigger a full formatting check. Tests and Clippy use [the pull request scope](scripts/ci-affected.py). Tests cover directly changed crates and translation coverage for Rust source edits. Clippy also checks dependent crates. Global or unmapped edits fall back to the workspace. Use the full commands above for workspace verification.
 
+To repeat one crate's tests while editing it, use `cargo test -p heronite-launch` with an optional name filter. Stay on the default profile: `--profile quick` optimises every crate again and takes several times longer.
+
 ### Prerequisites
 
 The three release binaries require Rust 1.95.0 or newer. CI checks the [workspace minimum](Cargo.toml) on Linux with `cargo check --locked -p heronite -p heronite-epic-login -p heronite-ext-host`.

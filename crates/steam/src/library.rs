@@ -518,8 +518,8 @@ mod tests {
         assert_eq!(import_owned(&paths, games, Some("/usr/bin/steam")).unwrap(), ImportReport { owned: 4, ..Default::default() });
     }
 
-    fn client(loaded: bool) -> (heronite_shortcuts::steam_client::testing::FakeSteam, SteamClient) {
-        let fake = heronite_shortcuts::steam_client::testing::start(Box::new(move |expr: &str| {
+    fn client(loaded: bool) -> (heronite_testing::fake_steam::FakeSteam, SteamClient) {
+        let fake = heronite_testing::fake_steam::start(Box::new(move |expr: &str| {
             if expr == LOADED {
                 json!(loaded)
             } else if !loaded {

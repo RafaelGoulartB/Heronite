@@ -3,6 +3,11 @@ name = "heronite-i18n"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
+
+[lib]
+doctest = false
 
 [dependencies]
 serde_json.workspace = true

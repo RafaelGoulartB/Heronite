@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::common::{fixture, Req, Resp, Server};
+use super::common::{fixture, Req, Resp, Server};
 use heronite_data::paths::DataPaths;
 use heronite_data::steam_tags::{SteamTags, SteamTagsFile};
 use heronite_metadata::steam_tags::{refresh, BATCH};

@@ -269,7 +269,7 @@ pub(crate) mod tests {
 
     pub(crate) fn fake_bin(ok: bool) -> Vec<u8> {
         if ok {
-            std::fs::read(heronite_data::testing::fake_tool_program()).unwrap()
+            std::fs::read(heronite_testing::fake_tool_program()).unwrap()
         } else {
             b"not a program\n".to_vec()
         }

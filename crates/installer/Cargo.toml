@@ -3,7 +3,12 @@ name = "heronite-installer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Installs games from YAML install scripts into the Collection as local games"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -21,6 +26,7 @@ sha1_smol = "1"
 sha2 = { workspace = true }
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
 
 [lints]

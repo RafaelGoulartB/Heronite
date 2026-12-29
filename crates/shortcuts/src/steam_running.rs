@@ -211,7 +211,7 @@ pub fn add_with_url_handler(h: &UrlHandler, steam: &Path, game: &GameId, spec: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::steam_client::testing::start;
+    use heronite_testing::fake_steam::start;
     use serde_json::json;
 
     fn game() -> GameId {

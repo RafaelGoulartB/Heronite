@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Settings of Steam games (launch options, Proton) through the Steam client or its files"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -23,7 +26,7 @@ ureq.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
-heronite-shortcuts = { path = "../shortcuts", features = ["test-support"] }
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

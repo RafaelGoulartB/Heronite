@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::common::{fallback, fixture, Req, Resp, Server};
+use super::common::{fallback, fixture, Req, Resp, Server};
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, MetadataFile};
 use heronite_data::paths::DataPaths;

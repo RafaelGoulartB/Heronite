@@ -10,9 +10,6 @@ pub mod num;
 pub mod paths;
 pub mod proc;
 pub mod temps;
-/// Helpers for other crates' tests (fake command-line tools).
-#[cfg(any(test, feature = "testing"))]
-pub mod testing;
 pub mod text;
 
 pub mod added;
@@ -95,3 +92,11 @@ pub use library::{CollectionGame, Library, LibraryStamp};
 pub use num::JsNum;
 pub use organize::GroupBy;
 pub use paths::{AppPaths, DataPaths};
+
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_data;
+#[cfg(test)]
+#[path = "../tests/status_labels.rs"]
+mod status_labels;

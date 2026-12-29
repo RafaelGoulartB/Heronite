@@ -59,6 +59,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-backup` | Incremental local snapshots of data/state folders with retention and restore. |
 | `heronite-sync` | Multi-PC library, backup, save, and screenshot sync via a shared folder or `rclone` cloud account. |
 | `heronite-shortcuts` | `.desktop` entries, Windows `.lnk`/icon extraction, and Steam `shortcuts.vdf` management. |
+| `heronite-testing` | Only for tests: helpers they share, and the pinned dependency features ([Tests](#tests)). |
 | `heronite-software` | Finds the programs installed on the computer (Start menu and Microsoft Store apps on Windows, `.desktop` entries on Linux, the host's from inside the Flatpak) for the Software page, and draws their icons and covers. The tools the user added are `heronite_data::software`; `heronite_launch::software` opens them. |
 | `heronite-sunshine` | Syncs Heronite games into Sunshine's application list for Moonlight streaming. |
 | `heronite-update` | Release checks, minisign-verified `SHA256SUMS` downloads, and AppImage/system-package/installer updates. |
@@ -121,4 +122,6 @@ New optional features, extra metadata sources, and visual overhauls usually fit 
 ## Tests
 
 - Unit tests live alongside the code; integration tests live in `crates/*/tests/` (some optional fixture tests use `HERONITE_FIXTURE`).
+- A library's integration tests are modules of its own test program (`#[path]` at the end of `src/lib.rs`), so run them by name: `cargo test -p heronite-launch integration::`. A file of its own in `tests/` compiles the library a second time and links again; keep that for `manual-tests` and for tests that need a built program (`heronite-ext-host`).
+- `heronite-testing` holds the helpers tests share (fake command-line tools, a fake Steam, `alone` for a test that needs its own process). It also pins dependency features to the app's, so testing one crate reuses what the app or another crate built. Add it to the `[dev-dependencies]` of a new crate, and run `python3 scripts/test-features.py` after changing dependencies.
 - See [CONTRIBUTING.md](../CONTRIBUTING.md#build-and-test) for the required workspace checks and [UI-CONVENTIONS.md](UI-CONVENTIONS.md#verifying-visually) for visual verification.

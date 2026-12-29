@@ -2,9 +2,9 @@
 
 use super::*;
 use heronite_data::game_actions;
-use heronite_data::testing::{FakeTool, Reply};
 use heronite_launch::outside::{ProgramWatch, KEY_OUTSIDE_PROGRAMS};
 use heronite_launch::KEY_OUTSIDE_GAMES;
+use heronite_testing::{FakeTool, Reply};
 use serde_json::json;
 
 struct Game(std::process::Child);

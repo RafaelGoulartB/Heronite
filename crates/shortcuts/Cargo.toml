@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Desktop / application-menu shortcuts and Steam non-Steam shortcuts (shortcuts.vdf) compatible with Heroic"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
@@ -14,11 +17,8 @@ log.workspace = true
 dirs.workspace = true
 serde_json.workspace = true
 
-[features]
-# `steam_client::testing`: a fake Steam debugger for other crates' tests.
-test-support = []
-
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

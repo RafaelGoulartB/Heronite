@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Amazon Games through the nile CLI (login, library, install, update, verify, move)"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -19,7 +22,7 @@ regex.workspace = true
 rusqlite.workspace = true
 
 [dev-dependencies]
-heronite-data = { path = "../data", features = ["testing"] }
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]
