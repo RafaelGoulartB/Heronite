@@ -185,7 +185,7 @@ impl Pic<'_, '_> {
     }
 
     pub fn bottom_bar(&self) -> Option<Div> {
-        (self.t.interface.tab_bar == TabBar::Bottom && self.t.tabs.len() > 1).then(|| {
+        self.has_bottom_tabs().then(|| {
             let mut bar = div().flex().items_center().justify_center().gap(self.u(20.));
             let names = self.tab_names();
             for n in self.visible_tabs(&names) {
@@ -235,7 +235,7 @@ impl Pic<'_, '_> {
         };
         let keys = crate::console::look::glyphs() == Glyphs::Keyboard;
         let (a, b) = if crate::console::look::confirm_east() && !keys { (east, south) } else { (south, east) };
-        let bottom = if self.t.interface.tab_bar == TabBar::Bottom { 38. } else { 8. };
+        let bottom = if self.has_bottom_tabs() { 38. } else { 8. };
         let hint =
             |g: Div, text: &str| div().flex().items_center().gap(self.u(3.5)).child(g).child(self.label(text.to_string(), 6.5, self.text));
         let menu =
