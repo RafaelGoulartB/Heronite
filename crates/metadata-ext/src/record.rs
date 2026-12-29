@@ -1,13 +1,14 @@
 //! What a script returns, checked and clamped the way the built-in sources map their answers: plain
-//! text, capped lists and lengths, dates as `YYYY[-MM[-DD]]`.
+//! text or opt-in formatted descriptions, capped lists and lengths, dates as `YYYY[-MM[-DD]]`.
 
 use chrono::{Datelike, NaiveDate};
 use heronite_data::age_rating::{AgeRating, RatingSystem};
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
 use heronite_metadata::merge::clear_field;
-use heronite_metadata::util::{blank_metadata, clip, clip_text, strip_html, unique_names12};
+use heronite_metadata::util::{blank_metadata, clip, clip_text, decode_entities, strip_html, unique_names12};
 use heronite_metadata::{ArtKind, MatchedBy};
+use heronite_package::id::is_format_char;
 use serde_json::{Map, Value};
 
 use crate::net::{self, HostRule};
@@ -17,6 +18,89 @@ const SURE_CONFIDENCE: f64 = 0.75;
 
 fn text(v: Option<&Value>, max: usize) -> Option<String> {
     v.and_then(Value::as_str).and_then(|s| clip_text(Some(&strip_html(Some(s))), max))
+}
+
+// A bounded, text-only fragment for the native description renderer. In particular,
+// do not let an extension bypass its image host rules through an HTML <img>.
+const MAX_DESCRIPTION_HTML_BYTES: usize = 64 * 1024;
+const MAX_DESCRIPTION_TAGS: usize = 2048;
+const MAX_DESCRIPTION_DEPTH: usize = 32;
+
+fn forbidden_description_char(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_format_char(c)
+}
+
+fn valid_description_text(text: &str) -> bool {
+    if text.chars().any(forbidden_description_char) {
+        return false;
+    }
+    // The renderer also accepts numeric entities with leading zeroes. Check
+    // them before storing the fragment, including NUL.
+    static NUMERIC: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"&#(?:[xX]([0-9a-fA-F]{1,10})|([0-9]{1,10}));").unwrap());
+    !NUMERIC.captures_iter(text).any(|cap| {
+        let n = if let Some(hex) = cap.get(1) { u32::from_str_radix(hex.as_str(), 16).ok() } else { cap[2].parse::<u32>().ok() };
+        n.and_then(char::from_u32).is_some_and(forbidden_description_char)
+    })
+}
+
+/// Accept only balanced, attribute-free tags from the renderer's text vocabulary.
+/// Reject malformed markup rather than cutting a tag or attempting to repair HTML.
+/// Keep the legacy plain description as a fallback for invalid or oversized fragments.
+fn description_html(value: Option<&Value>) -> Option<String> {
+    let raw = value?.as_str()?;
+    let html = raw.trim();
+    if raw.len() > MAX_DESCRIPTION_HTML_BYTES || html.is_empty() || !valid_description_text(html) {
+        return None;
+    }
+    let mut stack = Vec::new();
+    let mut rest = html;
+    let mut tags = 0;
+    let mut has_text = false;
+    while let Some((text, markup)) = rest.split_once('<') {
+        let decoded = decode_entities(text);
+        if !valid_description_text(&decoded) {
+            return None;
+        }
+        has_text |= !decoded.trim().is_empty();
+        let (tag, tail) = markup.split_once('>')?;
+        rest = tail;
+        tags += 1;
+        if tags > MAX_DESCRIPTION_TAGS {
+            return None;
+        }
+        if matches!(tag, "br" | "br/" | "br /") {
+            continue;
+        }
+        let (closing, name) = tag.strip_prefix('/').map_or((false, tag), |name| (true, name));
+        if !matches!(
+            name,
+            "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "li" | "b" | "strong" | "i" | "em" | "u" | "s" | "del"
+        ) {
+            return None;
+        }
+        if closing {
+            if stack.pop() != Some(name) {
+                return None;
+            }
+        } else {
+            if stack.len() >= MAX_DESCRIPTION_DEPTH {
+                return None;
+            }
+            stack.push(name);
+        }
+    }
+    let decoded = decode_entities(rest);
+    if !valid_description_text(&decoded) || !stack.is_empty() || (!has_text && decoded.trim().is_empty()) {
+        return None;
+    }
+    // A block wrapper also selects the HTML renderer for fragments with only inline tags.
+    Some(format!("<div>{html}</div>"))
+}
+
+fn description(record: &Map<String, Value>) -> Option<String> {
+    description_html(record.get("descriptionHtml"))
+        .or_else(|| record.get("description").and_then(Value::as_str).and_then(|d| clip(Some(&strip_html(Some(d))))))
 }
 
 fn names(v: Option<&Value>) -> Vec<String> {
@@ -202,7 +286,7 @@ pub fn record(
     let r = value.as_object()?;
     let mut md = blank_metadata(app_name, runner);
     md.title = text(r.get("title"), 200);
-    md.description = r.get("description").and_then(Value::as_str).and_then(|d| clip(Some(&strip_html(Some(d)))));
+    md.description = description(r);
     md.release_date = r.get("releaseDate").and_then(Value::as_str).and_then(parse_date);
     md.developers = names(r.get("developers"));
     md.publishers = names(r.get("publishers"));
