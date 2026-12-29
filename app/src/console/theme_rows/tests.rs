@@ -134,6 +134,23 @@ fn undo_only_follows_the_shelves_being_edited() {
 }
 
 #[test]
+fn undo_follows_shared_shelves_until_the_selected_tab_has_rows_again() {
+    use super::shelves::rows_changed;
+    let mut cinema = classic().theme;
+    cinema.tabs[1].layout = Layout::Cinema;
+    cinema.tabs[1].shelves = Some(cinema.shelves.clone());
+    let mut grid = cinema.clone();
+    grid.tabs[1].layout = Layout::Grid;
+    let mut edited = grid.clone();
+    edited.shelves[0].on = !edited.shelves[0].on;
+    let target = Some(1);
+    assert!(rows_changed(&edited, &grid, target), "undo the shared change while the tab has no shelves");
+    assert!(rows_changed(&grid, &cinema, target), "undo the layout change and return to the custom shelves");
+    assert!(rows_changed(&cinema, &grid, target), "redo must also follow the change of target");
+    assert!(!rows_changed(&cinema, &grid, Some(0)));
+}
+
+#[test]
 fn both_controller_editors_collapse_tabs_and_focus_follows_a_move() {
     use crate::console::list::ListNav;
     let mut p = classic();

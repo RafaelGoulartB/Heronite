@@ -22,17 +22,23 @@ pub fn shelf_preview_tab(cx: &Ctx, current: Option<usize>) -> Option<usize> {
         .or_else(|| targets(t).find(|&i| t.tabs[i].shelves.is_none()))
 }
 
+// Keep the choice while a tab uses a layout without shelves. In the
+// meantime the editor (including Undo and Redo) acts on the shared list.
+fn active_target(theme: &ConsoleTheme, tab: Option<usize>) -> Option<usize> {
+    tab.filter(|&i| theme.tabs.get(i).is_some_and(|t| SHELF_LAYOUTS.contains(&t.layout)))
+}
+
 /// Undoing an edit on another tab should leave the preview there.
 pub(super) fn rows_changed(before: &ConsoleTheme, after: &ConsoleTheme, tab: Option<usize>) -> bool {
-    match tab {
-        None => before.shelves != after.shelves,
-        Some(i) => before.tabs.get(i).map(|t| &t.shelves) != after.tabs.get(i).map(|t| &t.shelves),
+    match (active_target(before, tab), active_target(after, tab)) {
+        (None, None) => before.shelves != after.shelves,
+        (Some(a), Some(b)) => before.tabs[a].shelves != after.tabs[b].shelves,
+        _ => true,
     }
 }
 
 fn selected(cx: &Ctx) -> Option<usize> {
-    let t = &cx.prefs.theme;
-    cx.data.shelf_tab.filter(|&i| t.tabs.get(i).is_some_and(|tab| SHELF_LAYOUTS.contains(&tab.layout)))
+    active_target(&cx.prefs.theme, cx.data.shelf_tab)
 }
 
 pub(super) fn editable_shelves<'a>(cx: &Ctx<'a>) -> Option<&'a [ShelfSpec]> {
