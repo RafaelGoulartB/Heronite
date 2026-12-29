@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::Extra;
+use super::{Extra, SupportedLanguages};
 use crate::age_rating::AgeRating;
 use crate::num::JsNum;
 
@@ -230,6 +230,9 @@ pub struct CollectionGameMetadata {
     pub critic_score: Option<JsNum>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub age_ratings: Vec<AgeRating>,
+    /// Steam's reported game languages. A missing list is unknown; a partial list records its known members.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_languages: Option<SupportedLanguages>,
     #[serde(default)]
     pub websites: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

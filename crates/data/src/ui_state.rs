@@ -1864,6 +1864,33 @@ mod tests {
     }
 
     #[test]
+    fn supported_language_ids_round_trip_in_current_and_saved_views() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        std::fs::create_dir_all(&paths.config).unwrap();
+        let old = json!({
+            "facetFilters": { "genre": ["RPG"], "custom": ["mode:favourite"] },
+            "savedViews": [{ "name": "Before languages", "facetFilters": { "genre": ["RPG"] } }],
+        });
+        std::fs::write(paths.ui_state(), serde_json::to_string(&old).unwrap()).unwrap();
+        let mut state = UiState::load(&paths);
+        assert!(state.facet_filters.language.is_empty());
+        assert!(state.saved_views[0].filters.facet_filters.language.is_empty());
+        assert_eq!(state.facet_filters.custom, ["mode:favourite"]);
+        state.toggle_facet(FacetKind::Language, "japanese");
+        state.toggle_facet(FacetKind::Language, "tchinese");
+        state.saved_views.push(SavedView::new("With languages", state.view_filters()));
+        state.save(&paths).unwrap();
+        let loaded = UiState::load(&paths);
+        assert_eq!(loaded.facet_filters.language, ["japanese", "tchinese"]);
+        assert_eq!(loaded.facet_filters.custom, ["mode:favourite"]);
+        assert!(loaded.saved_views[0].filters.facet_filters.language.is_empty());
+        assert_eq!(loaded.saved_views[1].filters.facet_filters.language, ["japanese", "tchinese"]);
+        assert_eq!(json_store::read_value(&paths.ui_state()).unwrap()["facetFilters"]["language"], json!(["japanese", "tchinese"]));
+        assert_eq!(loaded, state);
+    }
+
+    #[test]
     fn the_last_pinned_tab_stays_unpinned() {
         let dir = tempfile::tempdir().unwrap();
         let paths = app_paths(dir.path());

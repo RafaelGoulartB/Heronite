@@ -17,10 +17,12 @@ use serde_json::{Map, Value};
 use super::MetadataService;
 use crate::job::UndoReport;
 use crate::review::ReviewEntry;
+use crate::sources::extra_fields::SUPPORTED_LANGUAGES;
 use crate::types::ArtKind;
 use crate::util::{blank_metadata, folder_name, local_art_url};
 
 const FIELD_SOURCES: &str = "fieldSources";
+const STEAM_APP_ID: &str = "steamAppId";
 
 pub(super) struct Pictures {
     folder: String,
@@ -247,22 +249,27 @@ fn parts(maps: [&Map<String, Value>; 3]) -> Vec<Part> {
 
 /// `now` with every part the job changed and that still holds the job's
 /// value put back as in `before`. Returns it and how many changed parts
-/// were left because they changed after the job.
+/// were left because they changed after the job. The languages are those of
+/// the record's Steam game: they go back, or stay, with its id.
 fn revert(
     before: &CollectionGameMetadata,
     after: &CollectionGameMetadata,
     now: &CollectionGameMetadata,
 ) -> Result<(CollectionGameMetadata, usize)> {
     let (b, a, mut n) = (to_map(before)?, to_map(after)?, to_map(now)?);
+    let steam_ids = [&b, &a, &n].map(|m| m.get(STEAM_APP_ID).cloned());
+    let (linked_by_job, linked_since) = (steam_ids[0] != steam_ids[1], steam_ids[1] != steam_ids[2]);
     let mut kept = 0;
     for part in parts([&b, &a, &n]) {
         let (was, wrote) = (part.get(&b), part.get(&a));
-        if was == wrote {
+        let with_id = (linked_by_job || linked_since) && matches!(&part, Part::Key(k) if k == SUPPORTED_LANGUAGES);
+        if was == wrote && !with_id {
             continue;
         }
-        if part.get(&n) == wrote {
+        let untouched = if with_id { !linked_since } else { part.get(&n) == wrote };
+        if untouched {
             part.set(&mut n, was);
-        } else {
+        } else if was != wrote {
             kept += 1;
         }
     }
@@ -409,6 +416,34 @@ mod tests {
         assert_eq!(out.fetched_at.as_deref(), Some("then"));
         assert!(out.igdb_id.is_none());
         assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn languages_stay_with_the_steam_game_they_are_of() {
+        use heronite_data::models::{SupportedLanguage, SupportedLanguages};
+
+        let record = |id: Option<&str>, language: Option<&str>| {
+            md(|m| {
+                m.steam_app_id = id.map(Into::into);
+                m.supported_languages = language
+                    .map(|l| SupportedLanguages { known: vec![SupportedLanguage { id: l.into(), full_audio: false }], incomplete: false });
+            })
+        };
+        let none = record(None, None);
+        let (en_620, ja_620) = (record(Some("620"), Some("english")), record(Some("620"), Some("japanese")));
+        let (en_400, ja_400, blank_400) =
+            (record(Some("400"), Some("english")), record(Some("400"), Some("japanese")), record(Some("400"), None));
+        let blank_7 = record(Some("7"), None);
+        for (case, before, after, now, expected) in [
+            ("linked since to a game with the same languages", &none, &en_620, &en_400, &en_400),
+            ("linked since to a game of unknown languages", &en_620, &blank_400, &blank_7, &blank_7),
+            ("linked since, after a refresh", &record(Some("620"), None), &en_620, &en_400, &en_400),
+            ("languages read again since the job linked the game", &en_620, &en_400, &ja_400, &en_620),
+            ("languages read again since a refresh", &record(Some("620"), None), &en_620, &ja_620, &ja_620),
+            ("nothing since a refresh", &en_620, &ja_620, &ja_620, &en_620),
+        ] {
+            assert_eq!(to_map(&revert(before, after, now).unwrap().0).unwrap(), to_map(expected).unwrap(), "{case}");
+        }
     }
 
     #[test]

@@ -1,4 +1,6 @@
 {
+  "Supported language": "支持的语言",
+  "Language support incomplete or unknown": "语言支持信息不完整或未知",
   "Cancel launch": "取消启动",
   "Cancelling...": "正在取消...",
   "Preparing": "正在准备",

@@ -11,7 +11,7 @@ use anyhow::Result;
 use heronite_data::age_rating::{self, AgeRating, RatingSystem};
 use heronite_data::art::{steam_header_image, steam_hero_download_urls, steam_library_cover, steam_library_hero};
 use heronite_data::focus::steam_language;
-use heronite_data::models::CollectionGameMetadata;
+use heronite_data::models::{supported_language_id, CollectionGameMetadata, SupportedLanguage, SupportedLanguages};
 use heronite_data::num::JsNum;
 use heronite_data::paths::DataPaths;
 use parking_lot::Mutex;
@@ -66,6 +66,13 @@ pub struct SteamAppDetails {
     /// were read, which is then fetched again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub age_ratings: Option<Vec<AgeRating>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_languages: Option<SupportedLanguages>,
+    /// `false` in a file written before the languages were read, which is then
+    /// fetched again. Separate from the list, which stays `None` for a game
+    /// whose languages Steam does not say.
+    #[serde(default)]
+    pub languages_read: bool,
     /// `metacritic.score` (0..=100); `None` when the store shows none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metacritic: Option<u32>,
@@ -145,9 +152,44 @@ pub fn map_details(steam_app_id: &str, language: &str, data: &Value) -> Option<S
         store_url: format!("https://store.steampowered.com/app/{steam_app_id}"),
         header_image: non_empty(js_str(data, "header_image")),
         age_ratings: Some(age_ratings(data)),
+        supported_languages: data.get("supported_languages").and_then(Value::as_str).and_then(parse_supported_languages),
+        languages_read: true,
         metacritic: data.pointer("/metacritic/score").and_then(Value::as_u64).filter(|s| (1..=100).contains(s)).map(|s| s as u32),
         fetched_at: None,
     })
+}
+
+/// Steam separates translated names with commas, marks full audio with an
+/// asterisk and includes an explanatory footnote after <br>. Unrecognized names
+/// make the set incomplete, but do not erase positively identified languages.
+/// Empty or malformed lists and those with no known names remain unknown.
+fn parse_supported_languages(value: &str) -> Option<SupportedLanguages> {
+    let text = crate::util::html_to_text(Some(value));
+    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
+    let list = lines.next()?;
+    if lines.any(|line| !line.starts_with('*')) {
+        return None;
+    }
+    let mut known: Vec<SupportedLanguage> = Vec::new();
+    let mut incomplete = false;
+    for label in list.split(',') {
+        let label = label.trim();
+        let (name, full_audio) = label.strip_suffix('*').map_or((label, false), |name| (name.trim(), true));
+        if name.is_empty() || name.contains('*') {
+            return None;
+        }
+        let Some(id) = supported_language_id(name) else {
+            incomplete = true;
+            continue;
+        };
+        if let Some(existing) = known.iter_mut().find(|language| language.id == id) {
+            existing.full_audio |= full_audio;
+        } else {
+            known.push(SupportedLanguage { id: id.to_owned(), full_audio });
+        }
+    }
+    known.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+    (!known.is_empty()).then_some(SupportedLanguages { known, incomplete })
 }
 
 fn age_ratings(data: &Value) -> Vec<AgeRating> {
@@ -246,7 +288,7 @@ pub(crate) fn lookup_steam_app_details(
     let language = steam_language(language.unwrap_or(heronite_i18n::current().code()));
     let key = format!("{steam_app_id}:{language}");
     let file = paths.steam_details(steam_app_id, language);
-    let fresh = |c: &SteamAppDetails| c.age_ratings.is_some() && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS);
+    let fresh = |c: &SteamAppDetails| c.age_ratings.is_some() && c.languages_read && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS);
     let stale_or = |cached: Option<SteamAppDetails>, miss: Lookup<SteamAppDetails>| match cached {
         Some(c) => Lookup::Found(strip_fetched(c)),
         None => miss,
@@ -322,6 +364,7 @@ pub fn metadata_from_details(app_name: &str, runner: &str, steam_app_id: &str, d
     md.hero_url = steam_cdn_hero(Some(steam_app_id));
     md.cover_wide_url = d.header_image.clone().or_else(|| Some(heronite_data::art::steam_header_image(steam_app_id)));
     md.age_ratings = d.age_ratings.clone().unwrap_or_default();
+    md.supported_languages.clone_from(&d.supported_languages);
     // The Metacritic score the store page shows: the "steam" source of the
     // critic score. No score stays empty (never 0).
     md.critic_score = d.metacritic.map(|s| JsNum(f64::from(s)));
@@ -530,6 +573,14 @@ mod tests {
         let d = map_details("400", "english", &body["400"]["data"]).unwrap();
         assert_eq!(d.name, "Portal");
         assert_eq!(d.metacritic, Some(90));
+        let languages = d.supported_languages.as_ref().unwrap();
+        assert!(!languages.incomplete);
+        let languages = &languages.known;
+        assert_eq!(languages.len(), 27);
+        assert_eq!(languages.iter().filter(|l| l.full_audio).count(), 6);
+        assert!(languages.iter().any(|l| l.id == "japanese" && !l.full_audio));
+        assert!(languages.iter().any(|l| l.id == "tchinese" && l.full_audio));
+        assert!(languages.iter().any(|l| l.id == "schinese" && !l.full_audio));
         let md = metadata_from_details("400", "sideload", "400", &d);
         assert_eq!(md.critic_score, Some(JsNum(90.0)), "the store's Metacritic score is the steam critic score");
         assert_eq!(d.store_url, "https://store.steampowered.com/app/400");
@@ -541,6 +592,7 @@ mod tests {
         assert!(d.release_date.is_some());
         let md = metadata_from_details("steam_400", "sideload", "400", &d);
         assert_eq!(md.steam_app_id.as_deref(), Some("400"));
+        assert_eq!(md.supported_languages, d.supported_languages);
         assert_eq!(md.cover_url.as_deref(), Some("https://cdn.cloudflare.steamstatic.com/steam/apps/400/library_600x900_2x.jpg"));
         assert_eq!(md.hero_url.as_deref(), Some("https://cdn.cloudflare.steamstatic.com/steam/apps/400/library_hero_2x.jpg"));
         assert!(md.websites.contains(&"https://store.steampowered.com/app/400".to_string()));
@@ -552,6 +604,72 @@ mod tests {
         assert_eq!(ratings, [("classind".to_string(), "10".to_string()), ("usk".to_string(), "12".to_string())]);
         assert_eq!(md.age_ratings.iter().find(|r| r.system == "classind").unwrap().descriptors, ["Violência"]);
         assert!(map_details("1", "english", &serde_json::json!({"name": "x"})).is_none());
+    }
+
+    #[test]
+    fn supported_languages_ignore_store_locale_and_preserve_variants() {
+        let lists = [
+            "English<strong>*</strong>, Japanese, Simplified Chinese, Traditional Chinese, Portuguese - Portugal, Portuguese - Brazil, Spanish - Spain, Spanish - Latin America<br><strong>*</strong>languages with full audio support",
+            "英語<strong>*</strong>, 日本語, 中国語（簡体字）, 中国語（繁体字）, ポルトガル語－ポルトガル, ポルトガル語－ブラジル, スペイン語 - スペイン, スペイン語－ラテンアメリカ<br><strong>*</strong>フル音声対応言語",
+            "Englisch<strong>*</strong>, Japanisch, Chinesisch (vereinfacht), Chinesisch (traditionell), Portugiesisch – Portugal, Brasilianisches Portugiesisch, Spanisch – Spanien, Spanisch – Lateinamerika<br><strong>*</strong>Sprachen mit vollständiger Audiounterstützung",
+            "Inglês<strong>*</strong>, Japonês, Chinês simplificado, Chinês tradicional, Português (Portugal), Português (Brasil), Espanhol (Espanha), Espanhol (América Latina)",
+        ];
+        let expected = parse_supported_languages(lists[0]).unwrap();
+        assert_eq!(
+            expected.known.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["brazilian", "english", "japanese", "latam", "portuguese", "schinese", "spanish", "tchinese"]
+        );
+        assert!(expected.known.iter().find(|l| l.id == "english").unwrap().full_audio);
+        assert_eq!(expected.known.iter().filter(|l| l.full_audio).count(), 1);
+        for list in lists {
+            assert_eq!(parse_supported_languages(list), Some(expected.clone()));
+        }
+        let game_only = parse_supported_languages("Punjabi (Gurmukhi), Punjabi (Shahmukhi)").unwrap();
+        assert_eq!(game_only.known.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["gurmukhi", "shahmukhi"]);
+        let duplicate = parse_supported_languages(" Japanese, Japanese<strong>*</strong>, English ").unwrap();
+        assert_eq!(duplicate.known.len(), 2);
+        assert!(duplicate.known.iter().find(|l| l.id == "japanese").unwrap().full_audio);
+    }
+
+    #[test]
+    fn partial_supported_languages_preserve_positive_matches() {
+        let partial = parse_supported_languages("English, fictional, Japanese<strong>*</strong>, English<strong>*</strong>").unwrap();
+        assert!(partial.incomplete);
+        assert_eq!(partial.known.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["english", "japanese"]);
+        assert!(partial.known.iter().all(|l| l.full_audio));
+        let complete = parse_supported_languages("Japanese<strong>*</strong>, English<strong>*</strong>").unwrap();
+        assert!(!complete.incomplete);
+        assert_eq!(complete.known, partial.known);
+        let encoded = serde_json::to_value(&complete).unwrap();
+        assert!(encoded.get("incomplete").is_none());
+        assert_eq!(serde_json::from_value::<SupportedLanguages>(encoded).unwrap(), complete);
+        let encoded = serde_json::to_value(&partial).unwrap();
+        assert_eq!(encoded["incomplete"], true);
+        assert_eq!(serde_json::from_value::<SupportedLanguages>(encoded).unwrap(), partial);
+    }
+
+    #[test]
+    fn unknown_supported_languages_remain_unknown_in_legacy_and_invalid_data() {
+        for value in
+            ["", " ", "<br>", "English<br>Japanese", "fictional", "fictional, imaginary", "English,", "English,,Japanese", "English**"]
+        {
+            assert_eq!(parse_supported_languages(value), None, "{value}");
+        }
+        let old: SteamAppDetails = serde_json::from_value(serde_json::json!({"steamAppId": "42", "language": "japanese"})).unwrap();
+        assert!(old.supported_languages.is_none());
+        let metadata: CollectionGameMetadata = serde_json::from_value(serde_json::json!({"appName": "a", "runner": "sideload"})).unwrap();
+        assert!(metadata.supported_languages.is_none());
+        assert!(serde_json::to_value(metadata).unwrap().get("supportedLanguages").is_none());
+        for raw in [serde_json::Value::Null, serde_json::json!(42), serde_json::json!([]), serde_json::json!("")] {
+            let d = map_details(
+                "42",
+                "english",
+                &serde_json::json!({"name": "fixture", "short_description": "fixture", "supported_languages": raw}),
+            )
+            .unwrap();
+            assert!(d.supported_languages.is_none());
+            assert!(metadata_from_details("a", "sideload", "42", &d).supported_languages.is_none());
+        }
     }
 
     #[test]
