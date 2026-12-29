@@ -485,6 +485,12 @@ fn record_matches(
         let m = SourceMatch { id, title: c.match_name.clone(), year: c.match_year, matched_by, pinned };
         record::set_source_match(proposed, &c.source, m, Some(&c.metadata));
     }
+    // Filling what is missing keeps the languages there are, unless they are of another game.
+    if args.overwrite_existing == Some(false) {
+        if let Some(md) = current.filter(|md| md.supported_languages.is_some() && md.steam_app_id == proposed.steam_app_id) {
+            proposed.supported_languages.clone_from(&md.supported_languages);
+        }
+    }
     for (source, pin) in args.pins.iter().flatten() {
         if pin.is_none() {
             record::unpin(proposed, source);
