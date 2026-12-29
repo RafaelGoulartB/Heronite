@@ -25,13 +25,24 @@ pub struct DialogProps {
     bar: Option<AnyElement>,
     width: f32,
     height: Option<f32>,
+    side: Option<(AnyElement, f32)>,
     priority: usize,
 }
 
 impl DialogProps {
     /// `width`: of the card, in px.
     pub fn new(id: impl Into<SharedString>, icon: Icon, title: impl Into<SharedString>, width: f32) -> Self {
-        Self { id: id.into(), icon, title: title.into(), lead: SharedString::default(), bar: None, width, height: None, priority: 30 }
+        Self {
+            id: id.into(),
+            icon,
+            title: title.into(),
+            lead: SharedString::default(),
+            bar: None,
+            width,
+            height: None,
+            side: None,
+            priority: 30,
+        }
     }
 
     /// What the dialog is for, in a sentence or two; not what is asked or
@@ -50,6 +61,12 @@ impl DialogProps {
     /// The height of the body, for a dialog that keeps its size.
     pub fn height(mut self, height: impl Into<Option<f32>>) -> Self {
         self.height = height.into();
+        self
+    }
+
+    /// A column on the left, from the top of the dialog to its bottom, for one that lists what it can show. The whole dialog is `height` tall. Its background rounds its own left corners ([`theme::r_sheet`]).
+    pub fn side(mut self, column: impl IntoElement, height: f32) -> Self {
+        self.side = Some((column.into_any_element(), height));
         self
     }
 
@@ -144,34 +161,36 @@ fn build(
         )
         .children(props.bar);
     let content = DialogBody { id: props.id.clone(), body, height: props.height, scroll: scroll.cloned() };
-    let mut card = glass::glass_panel(theme::R_SHEET)
+    let card = glass::glass_panel(theme::R_SHEET)
         .id(props.id.clone())
         .occlude()
         .flex()
-        .flex_col()
         .w(px(props.width))
         .max_w(relative(0.96))
         .max_h(relative(0.95))
         .text_color(theme::text_primary())
         .font_family(theme::font_body())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(header)
-        .child(content);
-    if let Some(footer) = footer {
-        card = card.child(
-            div()
-                .flex()
-                .flex_none()
-                .justify_end()
-                .items_center()
-                .gap(px(10.))
-                .px(px(PAD))
-                .py(px(14.))
-                .border_t_1()
-                .border_color(theme::row_separator())
-                .child(footer),
-        );
-    }
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    let footer = footer.map(|footer| {
+        div()
+            .flex()
+            .flex_none()
+            .justify_end()
+            .items_center()
+            .gap(px(10.))
+            .px(px(PAD))
+            .py(px(14.))
+            .border_t_1()
+            .border_color(theme::row_separator())
+            .child(footer)
+    });
+    let card = match props.side {
+        Some((side, height)) => card
+            .h(px(height))
+            .child(side)
+            .child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(header).child(content).children(footer)),
+        None => card.flex_col().child(header).child(content).children(footer),
+    };
     let backdrop_close = on_close.clone();
     deferred(
         div()

@@ -882,7 +882,7 @@ impl CollectionView {
         self.desktop_script(window, cx);
         self.images.drop_evicted(window);
         self.open_pending_debug_dialog(window, cx);
-        self.open_whats_new(cx);
+        self.open_whats_new(window, cx);
         self.start_debug_keys(window, cx);
         self.drive_epic(window, cx);
         self.sync_extras(window, cx);

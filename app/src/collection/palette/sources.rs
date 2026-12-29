@@ -40,6 +40,8 @@ pub(crate) enum Act {
     YearReview,
     Onboarding,
     Shortcuts,
+    /// "What's new", on the version running.
+    ReleaseNotes,
     ManageStatuses,
     /// The library fields manager (genres, companies...).
     ManageFields,
@@ -468,6 +470,14 @@ pub(super) fn static_entries() -> Vec<Entry> {
         tr!("Every shortcut, and where it works (?)"),
         Icon::Terminal,
         "keyboard shortcuts keys hotkeys help atalhos teclado teclas ajuda",
+    ));
+    v.push(action(
+        Act::ReleaseNotes,
+        "release-notes",
+        tr!("Release notes"),
+        tr!("What changed in each version of Heronite"),
+        Icon::AutoAwesome,
+        "whats new changelog changes version update history star github novidades notas da versao mudancas atualizacao historico novedades",
     ));
     v.push(action(
         Act::ManageStatuses,
@@ -1178,6 +1188,7 @@ mod tests {
         assert!(ids.contains(&"go:Downloads".to_string()));
         assert!(ids.contains(&"section:Appearance".to_string()));
         assert!(ids.contains(&"act:quit".to_string()));
+        assert!(ids.contains(&"act:release-notes".to_string()));
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), v.len());

@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
+use heronite_update::ReleaseNotes;
 
 use super::downloads_pill::{pill_base, ring};
 use super::header::Menu;
@@ -48,13 +49,32 @@ fn highlights(markdown: &str) -> (Vec<String>, usize) {
 }
 
 impl CollectionView {
-    pub(super) fn open_whats_new(&mut self, cx: &mut Context<Self>) {
-        if self.dialog.is_some() || crate::console::active() {
+    /// "What's new" on the first start of a new version.
+    pub(super) fn open_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let busy = self.modal_open(cx) || self.palette_open() || !self.playing.is_empty();
+        if busy || crate::console::active() {
             return;
         }
         let Some(updater) = update::get(cx).filter(|u| u.read(cx).has_whats_new()) else { return };
-        let Some(release) = updater.update(cx, |u, _| u.take_whats_new()) else { return };
-        let view = cx.new(|_| crate::dialogs::whats_new::WhatsNewDialog::new(release));
+        let Some(notes) = updater.update(cx, |u, cx| u.take_whats_new(cx)) else { return };
+        self.show_release_notes(Some(notes), None, window, cx);
+    }
+
+    /// "What's new" at any time, on `version` or else the one running.
+    pub(super) fn open_release_notes(&mut self, version: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_release_notes(None, version, window, cx);
+    }
+
+    fn show_release_notes(&mut self, known: Option<ReleaseNotes>, version: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dialogs::whats_new::{BrowseExtensions, WhatsNewDialog};
+        let (data_paths, app) = (self.data_paths.clone(), self.app_paths.clone());
+        // A copy started only to launch a game has no updater yet, and may still open its window.
+        let updater = update::init(cx, app.clone());
+        let view = cx.new(|cx| WhatsNewDialog::new(updater, known, version, &data_paths, &app, cx));
+        cx.subscribe_in(&view, window, |this, _, _: &BrowseExtensions, window, cx| {
+            this.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Browse, window, cx);
+        })
+        .detach();
         self.open_dialog(view, cx);
     }
 

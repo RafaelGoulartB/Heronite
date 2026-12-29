@@ -4,7 +4,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::DataPaths;
+use heronite_data::{AppPaths, DataPaths};
 use heronite_images::{ImageRef, Variant};
 use heronite_metadata::picture_size::resolution_label;
 use heronite_metadata::{MetadataService, WebImage};
@@ -19,7 +19,12 @@ pub struct DialogImages {
 
 impl DialogImages {
     pub fn new(ctx: &DialogCtx, cx: &mut Context<Self>) -> Self {
-        let (store, mut rx) = ImageStore::new(ctx.data_paths.images_cache_dir(), &ctx.app);
+        Self::for_paths(&ctx.data_paths, &ctx.app, cx)
+    }
+
+    /// [`DialogImages::new`] for a dialog that opens without a library.
+    pub fn for_paths(data_paths: &DataPaths, app: &AppPaths, cx: &mut Context<Self>) -> Self {
+        let (store, mut rx) = ImageStore::new(data_paths.images_cache_dir(), app);
         cx.spawn(async move |this, cx| {
             while let Some(first) = rx.next().await {
                 let mut batch = vec![first];
@@ -79,9 +84,18 @@ impl DialogImages {
         self.request(id, chain, w, h, Variant::Fit { ink: None })
     }
 
-    fn request(&mut self, id: &str, chain: Vec<ImageRef>, w: f32, h: f32, variant: Variant) -> Option<ImageSource> {
+    /// The texture `id` of that size could not be loaded.
+    pub fn failed(&self, id: &str, w: f32, h: f32) -> bool {
+        self.store.is_failed(&self.key(id, w, h).0)
+    }
+
+    fn key(&self, id: &str, w: f32, h: f32) -> (SharedString, u32, u32) {
         let (pw, ph) = ((w * self.scale).round().max(1.) as u32, (h * self.scale).round().max(1.) as u32);
-        let key: SharedString = format!("{id}:{pw}x{ph}").into();
+        (format!("{id}:{pw}x{ph}").into(), pw, ph)
+    }
+
+    fn request(&mut self, id: &str, chain: Vec<ImageRef>, w: f32, h: f32, variant: Variant) -> Option<ImageSource> {
+        let (key, pw, ph) = self.key(id, w, h);
         self.store.get_or_request(&key, || chain, pw, ph, variant, 100).map(ImageSource::Render)
     }
 }

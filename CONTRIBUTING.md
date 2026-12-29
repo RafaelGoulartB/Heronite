@@ -99,6 +99,36 @@ Merging a pull request with one of these labels publishes a new version:
 
 The [release workflow](.github/workflows/release.yml) bumps the version (`scripts/bump-version.py`), tags `vX.Y.Z`, builds and signs the Linux and Windows packages, publishes the GitHub release, and triggers the Nix binary cache and winget PR. The Flatpak bundle is also built on every release, but stays a workflow artifact rather than a GitHub release download until Heronite is on Flathub. Pull requests without a release label merge without releasing; maintainers can also run a release manually from **Actions → Release → Run workflow**.
 
+### Release notes
+
+"What's new" in the app shows the text of the GitHub release, sorted by its headings. Edit the release on GitHub to change it, also for older versions:
+
+```markdown
+## ✨ Highlights
+
+<!-- main -->
+- **Animated covers:** bring your library to life…
+
+  ![Animated covers](https://github.com/user-attachments/assets/…)
+
+<!-- icon: palette -->
+- **A fresh look:** redesigned Settings, Downloads…
+
+## 🧩 New official extensions
+
+- **Viewer Mode:** your library without Play…
+
+## 🧩 New community extensions
+
+- **[Custom Importer](https://github.com/…) by @author:** import a game in three steps…
+```
+
+- **Main highlight (optional):** `<!-- main -->` on the line above it. It opens the notes, large, with its picture or else its icon. Without the comment, the first highlight with a picture does; with neither, all look the same.
+- **Picture (optional):** drag it into the release under its highlight. 2:1 fits best. Only the main highlight shows it.
+- **Icon (optional):** `<!-- icon: name -->` on the line above the highlight, with a name from [`kind.rs`](app/src/dialogs/whats_new/kind.rs). Without it, the title picks one.
+- **Small releases** need no `Highlights`: `Improvements` and `Fixes` then show open.
+- **Headings:** `Highlights`, `New official extensions`, `New community extensions`, `Improvements`, `Fixes` and `Thanks` have their own place, `Download` is left out, and any other heading goes under "More".
+
 Packaging guides live alongside their definitions:
 
 - **Flatpak:** [`packaging/flatpak/README.md`](packaging/flatpak/README.md)

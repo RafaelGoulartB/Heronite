@@ -5,13 +5,10 @@ use crate::services::update::notes;
 use crate::theme;
 
 /// The notes, one element per line.
-pub fn list(markdown: &str, paragraphs: bool) -> Div {
+pub fn list(markdown: &str) -> Div {
     let mut col = div().flex().flex_col().gap(px(4.)).py(px(12.));
     let mut after_list = false;
     for note in notes::parse(markdown) {
-        if !paragraphs && matches!(note, notes::Note::Text(_)) {
-            continue;
-        }
         let bullet = matches!(note, notes::Note::Bullet(_));
         col = col.child(match note {
             notes::Note::Heading(t) => {

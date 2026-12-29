@@ -1,0 +1,22 @@
+{
+  "A star helps more people find it.": "スターをつけると、より多くの人に見つけてもらえます。",
+  "Connect to the internet to see older versions.": "以前のバージョンを見るには、インターネットに接続してください。",
+  "Earlier": "以前のバージョン",
+  "Fixes": "修正",
+  "Improvements": "改善",
+  "Installed version": "インストール済みのバージョン",
+  "Issues": "Issues",
+  "New community extensions": "新しいコミュニティ拡張機能",
+  "New official extensions": "新しい公式拡張機能",
+  "New since {version}": "{version} 以降の新着",
+  "Newer versions": "より新しいバージョン",
+  "Opened in your browser": "ブラウザーで開きました",
+  "Problem or suggestion?": "問題や提案がありますか？",
+  "Released {date}": "{date} リリース",
+  "Thank you!": "ありがとうございます！",
+  "The release notes could not be loaded. Check your connection and try again.": "リリースノートを読み込めませんでした。接続を確認して、もう一度お試しください。",
+  "Updated from {version}": "{version} から更新",
+  "Version {n}": "バージョン {n}",
+  "What changed in each version of Heronite": "Heronite の各バージョンの変更点",
+  "What was new in {version}": "{version} の新機能"
+}

@@ -1,17 +1,20 @@
+pub mod changelog;
 mod debug;
 pub mod notes;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures::channel::mpsc::unbounded;
 use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::AppPaths;
 use heronite_i18n::{n_, tr};
-use heronite_update::{Asset, Fetched, InstallError, Package, Prefs, Progress, Release, Target, Unsupported, Version};
+use heronite_update::{
+    Asset, Fetched, History, InstallError, Package, Prefs, Progress, Release, ReleaseNotes, Target, Unsupported, Version,
+};
 #[cfg(windows)]
 use heronite_update::{Installer, Portable, WindowsAsset};
 
@@ -19,6 +22,8 @@ const FIRST_CHECK: Duration = Duration::from_secs(3);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// A start this soon after the last check waits for the next period instead.
 const RECHECK_AFTER: Duration = Duration::from_secs(30 * 60);
+/// Notes that take longer than this after the start do not open by themselves.
+const ARRIVAL_WAIT: Duration = Duration::from_secs(10);
 /// What an AUR copy shows for a new version, instead of the Update button.
 pub const AUR_UPDATE: &str = n_!("Update with your AUR helper, for example yay -Syu");
 /// What Scoop's copy shows for a new version, instead of the Update button.
@@ -147,8 +152,14 @@ pub struct Updater {
     job: Option<Task<()>>,
     timer: Option<Task<()>>,
     api_url: String,
-    /// The release this start is the first run of, for its "What's new".
-    whats_new: Option<Release>,
+    /// The version that ran here before this one.
+    from: Option<Version>,
+    /// The notes of this version, on its first start.
+    whats_new: Option<ReleaseNotes>,
+    /// This is its first start and its notes were not seen yet.
+    arriving: bool,
+    /// How many times the switches were saved, and the last one written.
+    saves: (u64, Arc<Mutex<u64>>),
     /// `HERONITE_DEBUG_UPDATE`: made-up states, no requests or writes.
     debug: bool,
     /// `HERONITE_DEBUG_UPDATE=simulate`: Update and Restart are faked.
@@ -271,7 +282,10 @@ impl Updater {
             job: None,
             timer: None,
             api_url: crate::env::value("HERONITE_UPDATE_API").unwrap_or_else(|| heronite_update::LATEST_API.to_string()),
+            from: None,
             whats_new: None,
+            arriving: false,
+            saves: Default::default(),
             debug: false,
             simulate: false,
         };
@@ -279,10 +293,9 @@ impl Updater {
             this.debug_state(&state, cx);
             return this;
         }
-        if let Some(arrived) = arrival(&mut this.prefs, &this.current) {
-            this.whats_new = arrived;
-            this.save_prefs(cx);
-        }
+        // Written by earlier starts only: not there yet when Heronite is new here.
+        let used_before = [this.app.update_state(), this.app.onboarding()].iter().any(|p| p.exists());
+        this.arrive(used_before, cx);
         this.schedule(cx);
         this
     }
@@ -292,9 +305,75 @@ impl Updater {
         self.whats_new.is_some()
     }
 
-    /// The release whose "What's new" opens now (once).
-    pub fn take_whats_new(&mut self) -> Option<Release> {
-        self.whats_new.take()
+    /// The notes "What's new" opens with now (once).
+    pub fn take_whats_new(&mut self, cx: &mut Context<Self>) -> Option<ReleaseNotes> {
+        let notes = self.whats_new.take()?;
+        self.settle(cx);
+        Some(notes)
+    }
+
+    /// The notes of this version are on screen: they need not open by themselves any more.
+    pub fn whats_new_seen(&mut self, cx: &mut Context<Self>) {
+        if self.arriving {
+            self.settle(cx);
+        }
+    }
+
+    /// Heronite may look for versions and their notes without being asked to.
+    pub fn may_ask(&self) -> bool {
+        self.prefs.auto_check && !crate::env::flag("HERONITE_NO_UPDATE_CHECK")
+    }
+
+    /// Finds out whether this is the first start of a new version, whatever updated it: this app, a package manager or the user.
+    fn arrive(&mut self, used_before: bool, cx: &mut Context<Self>) {
+        match arrival(&self.prefs, &self.current, used_before) {
+            Arrival::Same => self.from = self.prefs.updated_from.as_deref().and_then(Version::parse),
+            Arrival::Quiet => self.settle(cx),
+            Arrival::New(from) => {
+                self.from = from;
+                self.arriving = true;
+                let running = self.current.to_string();
+                self.whats_new = self.prefs.latest.as_ref().filter(|r| r.version == running).map(Into::into);
+                if self.whats_new.is_some() {
+                    return;
+                }
+                if !self.may_ask() {
+                    self.settle(cx);
+                    return;
+                }
+                let (asked, job) = (Instant::now(), self.history(true, cx));
+                cx.spawn(async move |this, cx| {
+                    let result = job.await;
+                    let answered = result.is_ok();
+                    let (Ok(history) | Err(history)) = result;
+                    let notes = history.releases.into_iter().find(|r| r.version == running);
+                    this.update(cx, |u, cx| match notes {
+                        // Opened by hand in the meantime.
+                        _ if !u.arriving => {}
+                        // Later, it would get in the way of what is being done: the next start has them at once.
+                        Some(_) if asked.elapsed() > ARRIVAL_WAIT => {}
+                        Some(notes) => {
+                            u.whats_new = Some(notes);
+                            cx.notify();
+                        }
+                        // A build with a version of its own has no notes; without an answer, the next start asks again.
+                        None if answered => u.settle(cx),
+                        None => {}
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
+    }
+
+    /// This version's notes were seen, or there are none: they do not open by themselves again.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        self.arriving = false;
+        self.whats_new = None;
+        self.prefs.last_run = Some(self.current.to_string());
+        self.prefs.updated_from = self.from.as_ref().map(Version::to_string);
+        self.save_prefs(cx);
     }
 
     pub fn phase(&self) -> &Phase {
@@ -307,6 +386,48 @@ impl Updater {
 
     pub fn current(&self) -> &Version {
         &self.current
+    }
+
+    /// The version that ran here before this one, when it is known.
+    pub fn updated_from(&self) -> Option<Version> {
+        self.from.clone().filter(|v| v < &self.current)
+    }
+
+    /// The notes of every release: the stored ones when they are recent, else GitHub's (`Err`: the stored ones, whatever their age). `ask`: GitHub may be asked.
+    pub fn history(&self, ask: bool, cx: &App) -> Task<Result<History, History>> {
+        if self.debug {
+            return Task::ready(Ok(debug::history(&self.current)));
+        }
+        let (path, current) = (self.app.release_notes(), self.current.clone());
+        let (latest, checked) = (self.prefs.latest.as_ref().map(ReleaseNotes::from), self.prefs.last_check.unwrap_or(0));
+        cx.background_spawn(async move {
+            let mut stored = History::load(&path);
+            // What the update check read may be older than the list, whose notes were edited since.
+            if let Some(r) = latest.filter(|r| checked > stored.fetched_at || !stored.releases.iter().any(|s| s.version == r.version)) {
+                stored.merge([r]);
+            }
+            if stored.is_fresh(now_secs(), &current) {
+                return Ok(stored);
+            }
+            if !ask {
+                return Err(stored);
+            }
+            // `HERONITE_RELEASES_API=<url>`: another list (tests with a local server).
+            let api = crate::env::value("HERONITE_RELEASES_API").unwrap_or_else(|| heronite_update::RELEASES_API.to_string());
+            match heronite_update::history::fetch(&api) {
+                Ok(releases) => {
+                    let history = History { fetched_at: now_secs(), releases };
+                    if let Err(e) = history.save(&path) {
+                        log::warn!("could not keep the release notes: {e:#}");
+                    }
+                    Ok(history)
+                }
+                Err(e) => {
+                    log::warn!("could not read the release notes: {e:#}");
+                    Err(stored)
+                }
+            }
+        })
     }
 
     pub fn prefs(&self) -> &Prefs {
@@ -633,8 +754,6 @@ impl Updater {
         self.phase = match result {
             Ok(()) if self.installs_on_quit() => {
                 log::info!("the setup of Heronite {version} is downloaded; it runs when the app quits");
-                self.prefs.updated_to = Some(version.clone());
-                self.save_prefs(cx);
                 self.setup_on_quit();
                 if !crate::system::has_window(cx) {
                     crate::system::notify::send(
@@ -646,8 +765,6 @@ impl Updater {
             }
             Ok(()) => {
                 log::info!("Heronite {version} is installed; it runs from the next start");
-                self.prefs.updated_to = Some(version.clone());
-                self.save_prefs(cx);
                 if !crate::system::has_window(cx) {
                     crate::system::notify::send(
                         tr!("Heronite {version} is installed", version),
@@ -749,13 +866,15 @@ impl Updater {
         cx.defer(move |cx| crate::system::restart_into(exe, cx));
     }
 
-    fn save_prefs(&self, cx: &mut Context<Self>) {
+    fn save_prefs(&mut self, cx: &mut Context<Self>) {
         if self.debug {
             return;
         }
+        self.saves.0 += 1;
+        let (number, written) = (self.saves.0, self.saves.1.clone());
         let (prefs, path) = (self.prefs.clone(), self.app.update_state());
         cx.background_spawn(async move {
-            if let Err(e) = prefs.save(&path) {
+            if let Err(e) = write_in_order(&written, number, || prefs.save(&path)) {
                 log::warn!("could not save the update settings: {e:#}");
             }
         })
@@ -763,21 +882,41 @@ impl Updater {
     }
 }
 
-/// What a start finds of the update this app installed: `None` when nothing changed, `Some(release)` when this start is the first of the version it installed (with its notes when the last check described it).
-fn arrival(prefs: &mut Prefs, current: &Version) -> Option<Option<Release>> {
-    let to = Version::parse(prefs.updated_to.as_deref()?);
-    if to.as_ref().is_some_and(|v| v > current) {
-        // Not running yet (a restart is still due).
-        return None;
+/// Runs `write`, the save `number`, unless a later one is written already: saves run on several threads, and an old one that ends last would bring back what it held.
+fn write_in_order(written: &Mutex<u64>, number: u64, write: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<()> {
+    let mut last = written.lock().unwrap_or_else(|e| e.into_inner());
+    if number < *last {
+        return Ok(());
     }
-    prefs.updated_to = None;
-    let notes = prefs.latest.clone().filter(|r| to.as_ref() == Some(current) && Version::parse(&r.version).as_ref() == Some(current));
-    Some(notes)
+    write()?;
+    *last = number;
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Arrival {
+    /// The version that ran last time.
+    Same,
+    /// Another one with nothing to say: Heronite is new here, or went back to an older version.
+    Quiet,
+    /// The first start of a newer version, after this one when that is known.
+    New(Option<Version>),
+}
+
+/// What this start is. `used_before`: Heronite ran here already, maybe in a version that did not write [`Prefs::last_run`].
+fn arrival(prefs: &Prefs, current: &Version, used_before: bool) -> Arrival {
+    match prefs.last_run.as_deref().and_then(Version::parse) {
+        Some(last) if last == *current => Arrival::Same,
+        Some(last) if last > *current => Arrival::Quiet,
+        Some(last) => Arrival::New(Some(last)),
+        None if used_before => Arrival::New(None),
+        None => Arrival::Quiet,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{arrival, Method};
+    use super::{arrival, write_in_order, Arrival, Method};
     use heronite_update::{Asset, Checksums, Package, Prefs, Release, Version};
 
     fn release(version: &str) -> Release {
@@ -809,6 +948,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_older_save_that_ends_last_is_left_out() {
+        let (written, mut file) = (std::sync::Mutex::new(0), Vec::new());
+        for number in [1, 3, 2, 4] {
+            write_in_order(&written, number, || {
+                file.push(number);
+                Ok(())
+            })
+            .unwrap();
+        }
+        assert_eq!(file, [1, 3, 4]);
+    }
+
     fn package(kind: Package) -> Method {
         Method::Package { kind, exe: "/usr/bin/heronite-rs".into() }
     }
@@ -830,22 +982,15 @@ mod tests {
     }
 
     #[test]
-    fn the_first_start_of_an_installed_version_shows_its_notes_once() {
-        let current = Version::parse("0.17.1").unwrap();
-        let mut prefs = Prefs { updated_to: Some("0.17.1".into()), latest: Some(release("0.17.1")), ..Default::default() };
-        assert_eq!(arrival(&mut prefs, &current), Some(Some(release("0.17.1"))));
-        assert_eq!(prefs.updated_to, None);
-        assert_eq!(arrival(&mut prefs, &current), None, "only once");
-
-        let mut waiting = Prefs { updated_to: Some("0.17.2".into()), ..Default::default() };
-        assert_eq!(arrival(&mut waiting, &current), None);
-        assert_eq!(waiting.updated_to.as_deref(), Some("0.17.2"));
-
-        let mut old = Prefs { updated_to: Some("0.16.0".into()), latest: Some(release("0.17.1")), ..Default::default() };
-        assert_eq!(arrival(&mut old, &current), Some(None));
-        assert_eq!(old.updated_to, None);
-
-        let mut other = Prefs { updated_to: Some("0.17.1".into()), latest: Some(release("0.18.0")), ..Default::default() };
-        assert_eq!(arrival(&mut other, &current), Some(None));
+    fn the_first_start_of_a_newer_version_shows_its_notes_whatever_installed_it() {
+        let v = |s| Version::parse(s).unwrap();
+        let of = |last: Option<&str>, current, used| {
+            arrival(&Prefs { last_run: last.map(str::to_owned), ..Default::default() }, &v(current), used)
+        };
+        assert_eq!(of(Some("2.5.0"), "2.6.0", true), Arrival::New(Some(v("2.5.0"))));
+        assert_eq!(of(Some("2.6.0"), "2.6.0", true), Arrival::Same, "only once");
+        assert_eq!(of(Some("2.6.0"), "2.5.0", true), Arrival::Quiet, "back to an older version");
+        assert_eq!(of(None, "2.6.0", true), Arrival::New(None), "from a version that did not say it");
+        assert_eq!(of(None, "2.6.0", false), Arrival::Quiet, "Heronite is new here");
     }
 }

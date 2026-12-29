@@ -22,14 +22,25 @@ pub struct Prefs {
     pub etag: Option<String>,
     /// The latest release the last answer described.
     pub latest: Option<Release>,
-    /// The version this app installed, until it first starts (then its
-    /// "What's new" opens once).
-    pub updated_to: Option<String>,
+    /// The version whose "What's new" was last seen here (or that had none
+    /// to see): a newer one that runs opens its own once.
+    pub last_run: Option<String>,
+    /// The version that ran here before [`last_run`](Self::last_run).
+    pub updated_from: Option<String>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { auto_check: true, auto_install: false, skipped_version: None, last_check: None, etag: None, latest: None, updated_to: None }
+        Self {
+            auto_check: true,
+            auto_install: false,
+            skipped_version: None,
+            last_check: None,
+            etag: None,
+            latest: None,
+            last_run: None,
+            updated_from: None,
+        }
     }
 }
 

@@ -160,20 +160,20 @@ impl Release {
 }
 
 #[derive(Deserialize)]
-struct GhRelease {
-    tag_name: String,
+pub(crate) struct GhRelease {
+    pub(crate) tag_name: String,
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
-    body: Option<String>,
+    pub(crate) body: Option<String>,
     #[serde(default)]
     html_url: String,
     #[serde(default)]
-    published_at: Option<String>,
+    pub(crate) published_at: Option<String>,
     #[serde(default)]
-    draft: bool,
+    pub(crate) draft: bool,
     #[serde(default)]
-    prerelease: bool,
+    pub(crate) prerelease: bool,
     #[serde(default)]
     assets: Vec<GhAsset>,
 }

@@ -577,6 +577,10 @@ impl AppPaths {
     pub fn update_state(&self) -> PathBuf {
         self.config.join("update.json")
     }
+    /// The notes of every release (see `heronite_update::history`).
+    pub fn release_notes(&self) -> PathBuf {
+        self.cache.join("release-notes.json")
+    }
     /// Journal of an Epic install move in progress (see `heronite_epic::moves`).
     pub fn epic_move_journal(&self) -> PathBuf {
         self.config.join("epic-move.json")

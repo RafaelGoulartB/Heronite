@@ -265,7 +265,7 @@ impl SettingsPage {
             let notes = if r.notes.trim().is_empty() {
                 div().py(px(12.)).text_size(px(13.)).text_color(theme::text_dim()).child(tr!("This release has no notes."))
             } else {
-                crate::ui::release_notes::list(&r.notes, true)
+                crate::ui::release_notes::list(&r.notes)
             };
             col = col.child(caption(tr!("What's new in {version}", version = r.version))).child(card_box().child(notes).child(buttons));
         }

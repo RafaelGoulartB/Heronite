@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::*;
-use heronite_update::{Asset, Checksums, Package, Progress, Release, WindowsAsset};
+use heronite_update::{Asset, Checksums, History, Package, Progress, Release, ReleaseNotes, WindowsAsset};
 
 use super::{Method, Phase, Updater};
 
@@ -10,9 +10,19 @@ const NOTES: &str = "**Download:** `Heronite-x86_64.AppImage` runs on any distri
 
 ## ✨ Highlights
 
+<!-- main -->
 - **New stores:** Battle.net, EA app, Ubisoft Connect and Rockstar Games Launcher, running under Wine
 - **Console theme studio:** a full theme editor with undo and ready-made colour sets
 - **Focus list rows:** switch the Focus list between covers and one game per row
+
+## 🧩 New official extensions
+
+- **Viewer Mode:** your library without Play, Install or Uninstall
+- Install them from **☰ → Add-ons**
+
+## 🧩 New community extensions
+
+- **[Custom Importer](https://x) by @someone:** import a downloaded game in three steps
 
 ## 🛠 Improvements
 
@@ -22,6 +32,14 @@ const NOTES: &str = "**Download:** `Heronite-x86_64.AppImage` runs on any distri
 ## 🐛 Fixes
 
 - Proton's Xalia is no longer mistaken for the game ([5d6e7f8](https://x))
+
+## ⚡ Performance
+
+- Faster startup, with the library loading while the window opens
+
+## 💜 Thanks
+
+Thanks to @someone for their contributions!
 
 **Enjoying Heronite?** [Star it on GitHub](https://x) and share your feedback and ideas in [Discussions](https://x).";
 
@@ -36,6 +54,17 @@ pub(super) fn public_key() -> String {
         return key;
     }
     heronite_update::PUBLIC_KEY.to_string()
+}
+
+/// Made-up releases up to `current`, all with [`NOTES`].
+pub(super) fn history(current: &super::Version) -> History {
+    let releases = (0..=current.patch.min(9))
+        .rev()
+        .map(|patch| super::Version { patch, ..current.clone() })
+        .chain((0..current.minor.min(9)).rev().map(|minor| super::Version { minor, patch: 0, ..current.clone() }))
+        .map(|v| ReleaseNotes { version: v.to_string(), published_at: "2026-10-11T12:00:00Z".into(), notes: NOTES.into() })
+        .collect();
+    History { fetched_at: 0, releases }
 }
 
 /// The made-up copy without `HERONITE_DEBUG_UPDATE_PACKAGE`: an AppImage, on Windows the setup's (`portable` for a portable copy).
@@ -103,9 +132,8 @@ impl Updater {
         };
         self.prefs.last_check = Some(super::now_secs().saturating_sub(7200));
         if state == "whatsnew" {
-            self.phase = Phase::UpToDate;
-            self.whats_new = Some(release);
-            cx.notify();
+            self.release = Some(release);
+            self.debug_restart(cx);
             return;
         }
         self.phase = match state {
@@ -155,7 +183,10 @@ impl Updater {
 
     /// `simulate`: "Restart now" acts as the new version's first start.
     pub(super) fn debug_restart(&mut self, cx: &mut Context<Self>) {
-        self.whats_new = self.release.take();
+        if let Some(new) = self.release.as_ref().and_then(Release::parsed_version) {
+            self.from = Some(std::mem::replace(&mut self.current, new));
+        }
+        self.whats_new = self.release.take().as_ref().map(Into::into);
         self.phase = Phase::UpToDate;
         cx.notify();
     }
