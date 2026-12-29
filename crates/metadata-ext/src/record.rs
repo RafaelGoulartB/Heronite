@@ -1,13 +1,15 @@
 //! What a script returns, checked and clamped the way the built-in sources map their answers: plain
-//! text, capped lists and lengths, dates as `YYYY[-MM[-DD]]`.
+//! text or opt-in formatted descriptions, capped lists and lengths, dates as `YYYY[-MM[-DD]]`.
 
 use chrono::{Datelike, NaiveDate};
 use heronite_data::age_rating::{AgeRating, RatingSystem};
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
+use heronite_data::rich_text::html::decode_entities;
 use heronite_metadata::merge::clear_field;
 use heronite_metadata::util::{blank_metadata, clip, clip_text, strip_html, unique_names12};
 use heronite_metadata::{ArtKind, MatchedBy};
+use heronite_package::id::is_format_char;
 use serde_json::{Map, Value};
 
 use crate::net::{self, HostRule};
@@ -17,6 +19,75 @@ const SURE_CONFIDENCE: f64 = 0.75;
 
 fn text(v: Option<&Value>, max: usize) -> Option<String> {
     v.and_then(Value::as_str).and_then(|s| clip_text(Some(&strip_html(Some(s))), max))
+}
+
+// A bounded, text-only fragment for the native description renderer. In particular,
+// do not let an extension bypass its image host rules through an HTML <img>.
+const MAX_DESCRIPTION_HTML_BYTES: usize = 64 * 1024;
+const MAX_DESCRIPTION_TAGS: usize = 2048;
+const MAX_DESCRIPTION_DEPTH: usize = 32;
+
+fn forbidden_description_char(c: char) -> bool {
+    // Articles use discretionary breaks, joining characters and direction
+    // marks in ordinary prose. Direction overrides and isolates stay forbidden.
+    (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        || (is_format_char(c) && !matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'))
+}
+
+/// Accept only balanced, attribute-free tags from the renderer's text vocabulary.
+/// Reject malformed markup rather than cutting a tag or attempting to repair HTML.
+/// Keep the legacy plain description as a fallback for invalid or oversized fragments.
+fn description_html(value: Option<&Value>) -> Option<String> {
+    let raw = value?.as_str()?;
+    if raw.len() > MAX_DESCRIPTION_HTML_BYTES || raw.chars().any(forbidden_description_char) {
+        return None;
+    }
+    let html = raw.trim().trim_start_matches('\u{feff}').trim_start();
+    let mut stack = Vec::new();
+    let mut rest = html;
+    let mut tags = 0;
+    let mut has_text = false;
+    let mut check_text = |text: &str| {
+        let decoded = decode_entities(text);
+        has_text |= decoded.chars().any(|c| !c.is_whitespace() && !is_format_char(c));
+        !decoded.chars().any(forbidden_description_char)
+    };
+    while let Some((text, markup)) = rest.split_once('<') {
+        if !check_text(text) {
+            return None;
+        }
+        let (tag, tail) = markup.split_once('>')?;
+        rest = tail;
+        tags += 1;
+        if tags > MAX_DESCRIPTION_TAGS {
+            return None;
+        }
+        if matches!(tag, "br" | "br/" | "br /") {
+            continue;
+        }
+        let (closing, name) = tag.strip_prefix('/').map_or((false, tag), |name| (true, name));
+        if !matches!(
+            name,
+            "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "li" | "b" | "strong" | "i" | "em" | "u" | "s" | "del"
+        ) {
+            return None;
+        }
+        if closing {
+            if stack.pop() != Some(name) {
+                return None;
+            }
+        } else {
+            if stack.len() >= MAX_DESCRIPTION_DEPTH {
+                return None;
+            }
+            stack.push(name);
+        }
+    }
+    if !stack.is_empty() || !check_text(rest) || !has_text {
+        return None;
+    }
+    // The editor recognizes HTML by its block tags, even for inline-only fragments.
+    Some(format!("<div>{html}</div>"))
 }
 
 fn names(v: Option<&Value>) -> Vec<String> {
@@ -202,7 +273,15 @@ pub fn record(
     let r = value.as_object()?;
     let mut md = blank_metadata(app_name, runner);
     md.title = text(r.get("title"), 200);
-    md.description = r.get("description").and_then(Value::as_str).and_then(|d| clip(Some(&strip_html(Some(d)))));
+    if let Some(html) = description_html(r.get("descriptionHtml")) {
+        md.description = Some(html);
+        md.description_is_html = true;
+    } else {
+        if r.contains_key("descriptionHtml") {
+            log::debug!("Ignoring invalid, empty or oversized descriptionHtml from a metadata source");
+        }
+        md.description = r.get("description").and_then(Value::as_str).and_then(|d| clip(Some(&strip_html(Some(d)))));
+    }
     md.release_date = r.get("releaseDate").and_then(Value::as_str).and_then(parse_date);
     md.developers = names(r.get("developers"));
     md.publishers = names(r.get("publishers"));

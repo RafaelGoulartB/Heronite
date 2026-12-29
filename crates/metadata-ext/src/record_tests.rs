@@ -122,3 +122,63 @@ fn a_record_is_clamped_like_the_built_in_mappings() {
     assert!(record(&Value::Null, "a", "sideload", &all_fields(), None, &rules(), false).is_none());
     assert!(record(&json!({"score": 400}), "a", "sideload", &all_fields(), None, &rules(), false).unwrap().metadata.critic_score.is_none());
 }
+
+#[test]
+fn formatted_descriptions_keep_the_full_article_and_respect_field_selection() {
+    let body = "Zażółć gęślą jaźń. ".repeat(250);
+    let html = format!("<h2>Fabuła</h2><p><strong>Wstęp</strong>, <em>opis</em>.</p><p>{body}</p><h2>Rozgrywka</h2><p>Koniec.</p>");
+    let value = json!({ "description": "Short fallback", "descriptionHtml": html });
+    let r = record(&value, "a", "sideload", &all_fields(), None, &rules(), false).unwrap();
+    assert!(r.metadata.description_is_html);
+    let expected = format!("<div>{html}</div>");
+    assert_eq!(r.metadata.description.as_deref(), Some(expected.as_str()));
+    assert!(r.metadata.description.unwrap().chars().count() > 2000);
+    let r = record(&value, "a", "sideload", &all_fields(), Some(&["cover".into()]), &rules(), false).unwrap();
+    assert!(r.metadata.description.is_none() && !r.metadata.description_is_html);
+    let r = record(&value, "a", "sideload", &["cover".into()], None, &rules(), false).unwrap();
+    assert!(r.metadata.description.is_none() && !r.metadata.description_is_html);
+}
+
+#[test]
+fn formatted_descriptions_accept_only_bounded_text_markup() {
+    let valid = "<p>A &amp; B<br />C</p><ul><li><b>One</b></li><li><i>Two</i></li></ul>";
+    let prose = "<p>👩‍💻 می\u{200c}روم \u{200f}שלום\u{200e} co\u{ad}op &#x200D;</p>";
+    assert_eq!(description_html(Some(&json!(prose))), Some(format!("<div>{prose}</div>")));
+    assert_eq!(description_html(Some(&json!(valid))), Some(format!("<div>{valid}</div>")));
+    for invalid in [
+        "<p></p>",
+        "<p>&nbsp;</p>",
+        "<p>text",
+        "<p><b>text</p></b>",
+        "<p onclick=\"alert(1)\">text</p>",
+        "<p><img src=\"https://elsewhere.org/image.png\">text</p>",
+        "<script>alert(1)</script>",
+        "<style>p { color: red }</style>",
+        "<a href=\"file:///etc/passwd\">text</a>",
+        "<p>&#x202e;text</p>",
+        "<p>&#x2066;text</p>",
+        "<p>\u{200b}\u{200d}</p>",
+        "<p>&#x+202E;text</p>",
+        "<p>&#+8238;text</p>",
+        "<p>&#x+0;text</p>",
+        "\u{2028}<p>text</p>",
+        "<p>&#00000000;text</p>",
+        "<p>&#x0000000;text</p>",
+        "<p>\u{0007}text</p>",
+        "<p><br></p>",
+    ] {
+        let value = json!({ "description": "Safe fallback", "descriptionHtml": invalid });
+        let r = record(&value, "a", "sideload", &all_fields(), None, &rules(), false).unwrap();
+        assert_eq!(r.metadata.description.as_deref(), Some("Safe fallback"), "{invalid:?}");
+        assert!(!r.metadata.description_is_html);
+    }
+    for too_big in [
+        format!("<p>{}</p>", "ą".repeat(MAX_DESCRIPTION_HTML_BYTES)),
+        format!("{}text{}", "<b>".repeat(MAX_DESCRIPTION_DEPTH + 1), "</b>".repeat(MAX_DESCRIPTION_DEPTH + 1)),
+        format!("<p>{}text</p>", "<br>".repeat(MAX_DESCRIPTION_TAGS)),
+    ] {
+        assert!(description_html(Some(&json!(too_big))).is_none());
+    }
+    assert!(description_html(Some(&json!(42))).is_none());
+    assert_eq!(description_html(Some(&json!("<p>&lt;img src=x&gt;</p>"))), Some("<div><p>&lt;img src=x&gt;</p></div>".to_owned()));
+}

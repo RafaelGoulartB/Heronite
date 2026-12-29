@@ -208,6 +208,9 @@ pub struct CollectionGameMetadata {
     pub sort_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Only set for a validated descriptionHtml from a metadata extension.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub description_is_html: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
     #[serde(default)]
@@ -255,6 +258,35 @@ pub struct CollectionGameMetadata {
     pub fetch_error: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+impl CollectionGameMetadata {
+    pub fn extension_html(&self) -> Option<&str> {
+        // An older app can keep the unknown flag when replacing the description.
+        if !self.description_is_html || self.field_sources.get("description").is_some_and(|s| s == "manual") {
+            return None;
+        }
+        self.description.as_deref().filter(|s| s.starts_with("<div>") && s.ends_with("</div>"))
+    }
+
+    /// Seed both the editable value and its initial snapshot with the same text.
+    pub fn editable_description(&self) -> Option<String> {
+        use crate::rich_text;
+        let Some(html) = self.extension_html() else { return self.description.clone() };
+        let blocks = rich_text::html::parse_text(html);
+        let text = rich_text::to_text(&blocks);
+        // Keep the original if conversion could turn escaped text into active
+        // HTML (in particular an image) or lose formatting on the first edit.
+        let equivalent = match rich_text::parse(&text) {
+            Some(parsed) => parsed == blocks,
+            None => blocks.iter().all(|b| matches!(b, rich_text::Block::Para(spans) if spans.iter().all(|s| s.is_plain()))),
+        };
+        if equivalent && !rich_text::is_html(&text) && !rich_text::plain(&blocks).contains('<') {
+            Some(text)
+        } else {
+            Some(html.to_owned())
+        }
+    }
 }
 
 // local_library/art.json

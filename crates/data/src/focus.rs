@@ -105,7 +105,7 @@ pub struct Details {
     pub critic_score: Option<f64>,
     pub description: String,
     pub description_html: Option<String>,
-    /// The description the user wrote, when it has formatting ([`rich_text`]).
+    /// Formatted text from the editor or a metadata extension.
     pub description_rich: Option<Vec<rich_text::Block>>,
     pub notes: Option<String>,
     pub install_path: Option<String>,
@@ -189,10 +189,11 @@ impl Details {
         let written = metadata
             .filter(|m| m.field_sources.get("description").map(String::as_str) == Some("manual"))
             .and_then(|m| non_empty(m.description.as_deref()));
-        let (description_html, description_rich) = match written {
-            Some(text) if rich_text::is_html(text) => (Some(text.to_owned()), None),
-            Some(text) => (None, rich_text::parse(text)),
-            None => (description_html, None),
+        let (description_html, description_rich) = match (written, metadata.and_then(CollectionGameMetadata::extension_html)) {
+            (Some(text), _) if rich_text::is_html(text) => (Some(text.to_owned()), None),
+            (Some(text), _) => (None, rich_text::parse(text)),
+            (None, Some(html)) => (None, Some(rich_text::html::parse_text(html))),
+            (None, None) => (description_html, None),
         };
         let description = match &description_rich {
             Some(blocks) => rich_text::plain(blocks),
@@ -348,7 +349,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_description_of_the_users_has_formatting() {
+    fn only_manual_descriptions_infer_formatting_from_the_text() {
         let of = |text: &str, source: &str| {
             let md = CollectionGameMetadata {
                 description: Some(text.into()),
@@ -365,6 +366,37 @@ mod tests {
         assert_eq!((pasted.description.as_str(), pasted.description_html.is_some()), ("A bold idea", true));
         let fetched = of("A **bold** idea", "igdb");
         assert_eq!((fetched.description.as_str(), fetched.description_rich), ("A **bold** idea", None));
+    }
+
+    #[test]
+    fn only_opted_in_extension_descriptions_render_and_never_add_images() {
+        let mut md = CollectionGameMetadata {
+            description: Some(r#"<div><b>Story</b><img src="https://example.org/x"></div>"#.into()),
+            field_sources: [("description".to_owned(), "exampledb".to_owned())].into_iter().collect(),
+            ..Default::default()
+        };
+        let of = |md: &CollectionGameMetadata| Details::compute(&GameInfo::default(), None, Some(md), None, None);
+        let legacy = of(&md);
+        assert!(legacy.description_html.is_none() && legacy.description_rich.is_none());
+        md.description_is_html = true;
+        let formatted = of(&md);
+        assert!(formatted.description_html.is_none());
+        assert!(matches!(formatted.description_rich.as_deref(), Some([rich_text::Block::Para(spans)]) if spans[0].bold));
+    }
+
+    #[test]
+    fn extension_editor_preserves_styles_and_keeps_escaped_tags_inert() {
+        let mut md = CollectionGameMetadata {
+            description: Some("<div><h2>Story</h2><p>A <b>bold</b> idea &amp; more.</p></div>".into()),
+            description_is_html: true,
+            ..Default::default()
+        };
+        assert_eq!(md.editable_description().as_deref(), Some("# Story\n\nA **bold** idea & more."));
+        md.description = Some("<div>&lt;img src=&quot;https://example.org/x&quot;&gt;</div>".into());
+        assert_eq!(md.editable_description(), md.description);
+        md.description = Some("New plain text\nfrom an older version".into());
+        assert!(md.extension_html().is_none());
+        assert_eq!(md.editable_description(), md.description);
     }
 
     #[test]

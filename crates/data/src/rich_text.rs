@@ -7,6 +7,8 @@
 
 use std::ops::Range;
 
+pub mod html;
+
 /// Text in one style.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Span {

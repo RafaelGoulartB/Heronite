@@ -1,6 +1,7 @@
-pub use heronite_data::rich_text::{Block, Span};
+//! Native description markup. Metadata extensions validate with the same entity decoder.
+pub use super::{Block, Span};
 
-fn decode_entities(s: &str) -> String {
+pub fn decode_entities(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
@@ -76,7 +77,23 @@ enum Ctx {
     Item,
 }
 
+#[derive(PartialEq)]
+enum Mode {
+    Full,
+    Extension,
+}
+
+/// Steam and pasted descriptions may contain images.
 pub fn parse(html: &str) -> Vec<Block> {
+    parse_blocks(html, Mode::Full)
+}
+
+/// An extension's description must never request images, even when read back from disk.
+pub fn parse_text(html: &str) -> Vec<Block> {
+    parse_blocks(html, Mode::Extension)
+}
+
+fn parse_blocks(html: &str, mode: Mode) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut spans: Vec<Span> = Vec::new();
     let mut ctx = Ctx::Para;
@@ -154,6 +171,12 @@ pub fn parse(html: &str) -> Vec<Block> {
                     flush(&mut blocks, &mut spans, &ctx);
                     ctx = Ctx::Para;
                 }
+                // Each list item is one bullet. Keep its paragraphs and line breaks apart.
+                ("p" | "div" | "br", _) if mode == Mode::Extension && matches!(ctx, Ctx::Item) => {
+                    if let Some(last) = spans.last_mut() {
+                        last.text.push(' ');
+                    }
+                }
                 ("p" | "div", _) => {
                     if !matches!(ctx, Ctx::Item) {
                         flush(&mut blocks, &mut spans, &ctx);
@@ -170,7 +193,7 @@ pub fn parse(html: &str) -> Vec<Block> {
                 ("u" | "ins", true) => underline = underline.saturating_sub(1),
                 ("s" | "del" | "strike", false) => strike += 1,
                 ("s" | "del" | "strike", true) => strike = strike.saturating_sub(1),
-                ("img", false) => {
+                ("img", false) if mode == Mode::Full => {
                     if let Some(src) = attr(tag, "src") {
                         let url = if let Some(r) = src.strip_prefix("//") { format!("https://{r}") } else { src };
                         if url.starts_with("http") {
@@ -196,6 +219,12 @@ pub fn parse(html: &str) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extension_list_items_keep_word_boundaries() {
+        let blocks = parse_text("<ol><li><p>One</p><p>two<br>three</p></li><li>Four</li></ol>");
+        assert_eq!(crate::rich_text::plain(&blocks), "• One two three\n• Four");
+    }
 
     #[test]
     fn parses_steam_markup() {

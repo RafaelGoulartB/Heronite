@@ -274,7 +274,8 @@ Every key is optional; what the manifest does not provide is left out.
 | Key | Value |
 | --- | --- |
 | `title` | Its name |
-| `description` | Plain text (HTML tags are removed), 2000 characters at most |
+| `description` | Plain text (HTML tags are removed), 2000 characters at most; also the fallback for older hosts |
+| `descriptionHtml` | Optional formatted description, preferred over `description` on hosts that support it; see below |
 | `releaseDate` | `"YYYY-MM-DD"`, `"YYYY-MM"` or `"YYYY"` (`ctx.date.parse` helps) |
 | `developers`, `publishers`, `genres`, `themes`, `gameModes`, `platforms`, `features` | Lists of names, 12 at most, 100 characters each |
 | `series` | A name |
@@ -282,6 +283,40 @@ Every key is optional; what the manifest does not provide is left out.
 | `ageRatings` | `[{ system: "esrb", rating: "E10+", descriptors: ["Fantasy Violence"] }]` |
 | `websites` | Addresses |
 | `images` | `{ kind, url }`, kind `cover`, `background` or `logo`; a cover may add `shape: "square"` or `"wide"`; `adult: true` hides one unless the user allows adult pictures |
+
+For a full formatted description (new in the release after 2.5.0), return
+both `description` (a short plain text fallback for older hosts) and
+`descriptionHtml` (an HTML fragment).
+Both belong to the same `description` field in `[provides]` and obey the
+usual field selection, source priority and manual-edit rules. No other
+permission is needed.
+
+```js
+return {
+  title: "Example game",
+  description: "An adventure in a distant world.",
+  descriptionHtml: "<p>An adventure in a <strong>distant world</strong>.</p><h2>Gameplay</h2><p>Explore at your own pace.</p>"
+};
+```
+
+The formatted fragment may contain up to 64 KiB of UTF-8, 2,048 tags and
+32 nested tags. Use balanced, lower-case, attribute-free tags:
+`p`, `div`, `h1`–`h6`, `ul`, `ol`, `li`, `b`, `strong`, `i`,
+`em`, `u`, `s`, `del`, and `br` (also `br/` or `br /`).
+Escape literal less-than signs as `&lt;`. Images, links with attributes,
+scripts, styles and other tags are not accepted; keep link text in the
+description and put game links in `websites`. Invalid or oversized fragments
+fall back to `description` rather than storing partial or unsafe markup.
+Older hosts ignore `descriptionHtml` and use the original plain-text field.
+
+Both kinds of list use bullets. Keep one item per `li`. Paragraphs and
+line breaks inside an item become spaces. Prefer Unicode text or numeric
+entities for punctuation. The named entities are `amp`, `lt`, `gt`, `quot`,
+`apos`, `nbsp`, `mdash`, `ndash`, `hellip`, `trade`, `reg` and `copy`.
+Unknown names stay as written. Use tabs, carriage returns and newlines
+only for whitespace. Other control characters, bidirectional overrides,
+embeddings and isolates cause fallback, even when encoded as entities.
+Ordinary joining and direction marks are supported.
 
 Pictures must be `https` addresses (or `http` where the manifest allows
 it) on the manifest's `hosts` or `images`; others are left out. The first
