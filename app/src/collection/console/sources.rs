@@ -153,7 +153,7 @@ pub(super) struct SourceCache {
     /// The library as the console's lists see it ([`console_view`]).
     view: Option<Arc<Vec<Arc<CollectionGame>>>>,
     games: HashMap<String, Arc<Vec<Arc<CollectionGame>>>>,
-    shelves: HashMap<String, Arc<Vec<Shelf>>>,
+    shelves: HashMap<(Option<usize>, String), Arc<Vec<Shelf>>>,
     values: HashMap<String, Arc<Vec<String>>>,
     /// Only the currently open computed shelf needs a copy lookup.
     copies: Option<ShelfCopies>,
@@ -291,10 +291,16 @@ impl CollectionView {
 
     /// Computed shelves (the daily pick, recent games, extension lists) have
     /// their own order and limits. Refetch from the cache after library changes.
-    pub(super) fn grid_copies(&self, source: &str, filters: &super::layouts::Filters, expand: bool) -> Vec<Arc<CollectionGame>> {
+    pub(super) fn grid_copies(
+        &self,
+        tab: usize,
+        source: &str,
+        filters: &super::layouts::Filters,
+        expand: bool,
+    ) -> Vec<Arc<CollectionGame>> {
         let Some((kind, _)) = &filters.shelf else { return self.console_copies(source) };
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
-        let shelves = self.cached_shelves(source);
+        let shelves = self.cached_shelves(tab, source);
         let Some(shelf) = shelves.iter().find(|s| s.kind == *kind) else { return Vec::new() };
         if !self.ui.group_copies || lib.copies.is_empty() {
             return shelf.all.iter().filter_map(|key| lib.get(key).cloned()).collect();
@@ -381,26 +387,31 @@ impl CollectionView {
     }
 
     /// The theme's shelves over `source`, empty ones left out.
-    pub(super) fn console_shelves(&self, source: &str) -> Vec<Shelf> {
-        self.cached_shelves(source).to_vec()
+    pub(super) fn console_shelves(&self, tab: usize, source: &str) -> Vec<Shelf> {
+        self.cached_shelves(tab, source).to_vec()
     }
 
-    fn cached_shelves(&self, source: &str) -> Arc<Vec<Shelf>> {
+    fn cached_shelves(&self, tab: usize, source: &str) -> Arc<Vec<Shelf>> {
         let Some(lib) = self.lib.as_ref() else { return Arc::default() };
+        let theme = crate::console::look::theme();
+        // Two tabs can show the same games in different rows. Only tabs
+        // inheriting the shared rows can reuse the same cache entry.
+        let custom = theme.tabs.get(tab).and_then(|t| t.shelves.as_ref()).map(|_| tab);
+        let key = (custom, source.to_owned());
         let cached = {
             let mut cache = self.console.sources.borrow_mut();
             cache.check(self, lib);
-            cache.shelves.get(source).cloned()
+            cache.shelves.get(&key).cloned()
         };
         if let Some(shelves) = cached {
             return shelves;
         }
-        let shelves = Arc::new(self.build_shelves(lib, source));
-        self.console.sources.borrow_mut().shelves.insert(source.to_string(), shelves.clone());
+        let shelves = Arc::new(self.build_shelves(lib, source, theme.shelves_for(tab)));
+        self.console.sources.borrow_mut().shelves.insert(key, shelves.clone());
         shelves
     }
 
-    fn build_shelves(&self, lib: &Arc<Library>, source: &str) -> Vec<Shelf> {
+    fn build_shelves(&self, lib: &Arc<Library>, source: &str, rows: &[ShelfSpec]) -> Vec<Shelf> {
         let theme = crate::console::look::theme();
         let games = self.source_copies(lib, source);
         let games: Vec<&CollectionGame> = games.iter().map(|g| g.as_ref()).collect();
@@ -408,15 +419,14 @@ impl CollectionView {
         let org = self.organize();
         // `statuses` stands for one shelf per status of the library, in its order;
         // `systems` for one per emulated system of the games shown, by name.
-        let specs: Vec<ShelfSpec> = theme
-            .shelves
+        let specs: Vec<ShelfSpec> = rows
             .iter()
             .filter(|s| s.on && !self.ext_shelf_hidden(&s.kind))
             .flat_map(|s| {
                 if s.kind == "statuses" {
                     lib.statuses.iter().map(|st| ShelfSpec::new(&format!("status:{}", st.id), true)).collect()
                 } else if s.kind == "systems" {
-                    system_shelves(org.systems_of(&games), &theme.shelves)
+                    system_shelves(org.systems_of(&games), rows)
                 } else {
                     vec![s.clone()]
                 }

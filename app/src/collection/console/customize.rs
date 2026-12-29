@@ -114,6 +114,8 @@ impl CollectionView {
     pub(super) fn open_console_customize(&mut self) {
         let mut state = ThemeState::new(&self.app_paths);
         state.data.saved = store::list(&self.app_paths);
+        let tab = self.console.tab;
+        state.data.shelf_tab = state.prefs.theme.tabs.get(tab).filter(|t| t.shelves.is_some()).map(|_| tab);
         state.data.installed = heronite_themes::console::installed_looks(&self.data_paths);
         if let Some(lib) = self.lib.as_ref() {
             let org = self.organize();
@@ -235,6 +237,10 @@ impl CollectionView {
         let rows = theme_rows::group_rows(nav.group, &nav.state.ctx());
         let focused = nav.list.focused(&rows).map(|r| r.id.to_string());
         match theme_rows::extra_pad(&mut nav.state, pad, focused.as_deref()) {
+            Extra::Rename(id) => {
+                theme_rows::on_outcome(self, Outcome::Activate(id.into()), window, cx);
+                return true;
+            }
             Extra::Handled => return true,
             Extra::Run(cmd, delta) => {
                 if theme_rows::change(self, &cmd, cx) && delta != 0 {
@@ -250,7 +256,24 @@ impl CollectionView {
             return false;
         }
         if let outcome @ (Outcome::Changed(..) | Outcome::Activate(_)) = nav.list.on_pad(pad, &rows) {
+            let moved = theme_rows::tab_move(&outcome);
+            let target = matches!(&outcome, Outcome::Changed(id, _) if id.as_ref() == "shelf.target");
+            let before = nav.state.prefs.theme.tabs.len();
             theme_rows::on_outcome(self, outcome, window, cx);
+            if let Some(nav) = self.console.customize.as_mut() {
+                if let Some(m) = moved {
+                    let rows = theme_rows::group_rows(nav.group, &nav.state.ctx());
+                    theme_rows::follow_tab(&mut nav.list, &rows, m, before, nav.state.prefs.theme.tabs.len());
+                }
+                if target {
+                    if let Some(i) = theme_rows::shelf_preview_tab(&nav.state.ctx()) {
+                        if self.console.tab != i {
+                            self.console.close_results();
+                            self.console.tab = i;
+                        }
+                    }
+                }
+            }
         }
         true
     }

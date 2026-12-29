@@ -105,7 +105,7 @@ impl CollectionView {
         }
         let theme = look::theme();
         let recent: Vec<SharedString> = top_recent(&games, RECENT).into_iter().map(|g| SharedString::from(g.key.clone())).collect();
-        let shelves = if theme.layouts.xbox_groups { self.console_shelves(&spec.source) } else { Vec::new() };
+        let shelves = if theme.layouts.xbox_groups { self.console_shelves(tab, &spec.source) } else { Vec::new() };
         let m = self.xbox_metrics(window);
 
         let nav = &mut self.tab_nav(tab).xbox;
@@ -269,7 +269,7 @@ impl CollectionView {
             return false;
         }
         let recent: Vec<SharedString> = top_recent(&games, RECENT).into_iter().map(|g| SharedString::from(g.key.clone())).collect();
-        let shelves = if look::theme().layouts.xbox_groups { self.console_shelves(&spec.source) } else { Vec::new() };
+        let shelves = if look::theme().layouts.xbox_groups { self.console_shelves(tab, &spec.source) } else { Vec::new() };
         let m = self.xbox_metrics(window);
         let wrap = look::theme().nav.wrap;
         let nav = &mut self.tab_nav(tab).xbox;

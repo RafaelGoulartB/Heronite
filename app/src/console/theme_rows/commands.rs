@@ -123,13 +123,22 @@ pub fn activate(id: &str, cx: &Ctx) -> Step {
         "theme.export" => return Step::Store(StoreOp::Export),
         "theme.import" => return Step::Store(StoreOp::Import),
         "theme.reset" | "tab.add" => return press(),
-        "shelf.add" => {
+        _ if matches!(shelves::parse(id), Some((_, "add"))) => {
             return Step::Pick { id: id.into(), title: tr!("Add a shelf").into(), rows: pick_rows(cx) };
         }
         "interface.accent_hex" => {
             return Step::Text { id: id.into(), title: tr!("Custom focus colour").into(), initial: p.theme.interface.accent.clone() };
         }
         _ => {}
+    }
+    if let Some((tab, item)) = shelves::parse(id) {
+        let rows = match tab {
+            Some(i) => p.theme.tabs.get(i).and_then(|t| t.shelves.as_deref()).unwrap_or_default(),
+            None => &p.theme.shelves,
+        };
+        if let Some(row) = item.parse::<usize>().ok().and_then(|i| rows.get(i)) {
+            return Step::Text { id: id.into(), title: tr!("Title").into(), initial: row.title.clone() };
+        }
     }
     if let Some(i) = tab_index(id, ".name") {
         return Step::Text {
@@ -156,11 +165,11 @@ pub fn activate(id: &str, cx: &Ctx) -> Step {
 
 /// Whether the row can be moved with X and ↑ ↓.
 pub fn movable(id: &str) -> bool {
-    flat_index(id, "shelf.").is_some() || flat_index(id, "menu.").is_some()
+    removable(id) || flat_index(id, "menu.").is_some()
 }
 
 pub fn removable(id: &str) -> bool {
-    flat_index(id, "shelf.").is_some()
+    shelves::parse(id).is_some_and(|(_, item)| item.parse::<usize>().is_ok())
 }
 
 /// Moves `v[i]` one place; gives its new index.
@@ -212,10 +221,16 @@ fn apply(prefs: &mut ConsolePrefs, cmd: &Command, data: &Data) {
             prefs.based_on = presets::DEFAULT.into();
         }
         ("tab.add", Arg::Press) => {
-            if t.tabs.len() < MAX_TABS {
-                let layout = first_unused_layout(&t.tabs);
-                t.tabs.push(TabSpec { name: tr(layout_name(layout)).to_string(), layout, source: "all".into() });
+            let layout = first_unused_layout(&t.tabs);
+            let label = tr(layout_name(layout));
+            let mut name = label.to_owned();
+            let mut n = 2;
+            let used: BTreeSet<_> = t.tabs.iter().map(|tab| tr(&tab.name)).collect();
+            while used.contains(name.as_str()) {
+                name = format!("{label} {n}");
+                n += 1;
             }
+            t.tabs.push(TabSpec::new(&name, layout, "all"));
         }
         ("interface.accent", Arg::Value(Value::Choice { index, .. })) => {
             t.interface.accent = match ACCENTS.get(*index) {
@@ -238,11 +253,6 @@ fn apply(prefs: &mut ConsolePrefs, cmd: &Command, data: &Data) {
             }
         }
         ("colors.readable", Arg::Press) => make_readable(t),
-        ("shelf.add", Arg::Pick(kind)) => {
-            if !t.shelves.iter().any(|s| s.kind == *kind) {
-                t.shelves.push(ShelfSpec::new(kind, true));
-            }
-        }
         _ => apply_indexed(prefs, cmd, data),
     }
 }
@@ -276,26 +286,8 @@ fn apply_indexed(prefs: &mut ConsolePrefs, cmd: &Command, data: &Data) {
         if t.tabs.len() > 1 && i < t.tabs.len() {
             t.tabs.remove(i);
         }
-    } else if let Some(i) = flat_index(id, "shelf.") {
-        match &cmd.arg {
-            Arg::Value(Value::Toggle(on)) => {
-                if let Some(s) = t.shelves.get_mut(i) {
-                    s.on = *on;
-                }
-            }
-            Arg::Text(title) => {
-                if let Some(s) = t.shelves.get_mut(i) {
-                    s.title = title.trim().chars().take(32).collect();
-                }
-            }
-            Arg::Move(dir) => {
-                shift(&mut t.shelves, i, *dir);
-            }
-            Arg::Remove if i < t.shelves.len() => {
-                t.shelves.remove(i);
-            }
-            _ => {}
-        }
+    } else if let Some((tab, item)) = shelves::parse(id) {
+        shelves::apply(t, tab, item, &cmd.arg);
     } else if let Some(i) = flat_index(id, "menu.") {
         match &cmd.arg {
             Arg::Value(Value::Toggle(on)) => {

@@ -160,16 +160,15 @@ impl CollectionView {
     }
 
     pub(super) fn layout_tabs(&self, names: &[SharedString], active: usize) -> Div {
-        match self.spotlight_lift() {
-            Some(lift) => spotlight::spotlight_tabs(names, active, lift),
-            // Cinema: the same centred pill (in its gold), the tabs around the
-            // current one when they would come near the status icons.
-            None if look::theme().tabs.iter().any(|t| t.layout == Layout::Cinema) => {
-                let (first, last) = cinema_tab_window(names, active, kit::vw(), self.console_status_width());
-                spotlight::spotlight_tabs_in(&names[first..last], active - first, 0., kit::ink(0.72), (first, names.len() - last))
-            }
-            None => kit::tabs(names, active),
+        let lift = self.spotlight_lift();
+        if lift.is_none() && !look::theme().uses(Layout::Cinema) {
+            return kit::tabs(names, active);
         }
+        // The same centred pill for Spotlight and Cinema, keeping the
+        // current tab visible even with a system or genre per tab.
+        let (first, last) = cinema_tab_window(names, active, kit::vw(), self.console_status_width());
+        let idle = if lift.is_some() { crate::theme::text_muted().into() } else { kit::ink(0.72) };
+        spotlight::spotlight_tabs_in(&names[first..last], active - first, lift.unwrap_or(0.), idle, (first, names.len() - last))
     }
 
     pub(super) fn layout_hint_side(&self, window: &Window) -> Option<f32> {
@@ -364,7 +363,11 @@ impl CollectionView {
         cx: &mut Context<Self>,
         nav: fn(&mut TabNav) -> &mut ShelfNav,
     ) -> bool {
-        let shelves = self.console_shelves(&spec.source);
+        if pad == Pad::Y {
+            self.open_console_filters(window, cx);
+            return true;
+        }
+        let shelves = self.console_shelves(tab, &spec.source);
         if shelves.is_empty() {
             return false;
         }
@@ -394,10 +397,6 @@ impl CollectionView {
                     Some(key) => self.console_activate(key, pad, window, cx),
                     None => self.console_open_shelf(&shelves[si], window, cx),
                 }
-                return true;
-            }
-            Pad::Y => {
-                self.open_console_filters(window, cx);
                 return true;
             }
             _ => return false,
@@ -514,6 +513,18 @@ mod tests {
             f.clear_shelf();
             assert!(f.shelf.is_none());
             assert!(f.sort < super::SORT.len());
+        }
+    }
+
+    #[test]
+    fn long_tab_bars_keep_the_active_tab_inside_the_window() {
+        let names: Vec<_> = (0..42).map(|i| gpui_kit::SharedString::from(format!("PlayStation {i}"))).collect();
+        for active in 0..names.len() {
+            for w in [640., 900., 1280., 1920.] {
+                let (first, end) = super::cinema_tab_window(&names, active, w, 82.);
+                assert!((first..end).contains(&active));
+                assert!(end <= names.len() && end - first < names.len());
+            }
         }
     }
 

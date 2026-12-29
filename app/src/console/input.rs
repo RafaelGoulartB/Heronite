@@ -427,7 +427,7 @@ pub fn text_entry_focused(contexts: &[KeyContext], dialog: bool) -> bool {
     has(TEXT_ENTRY) && (!dialog || has(DIALOG))
 }
 
-/// Keyboard equivalents in console mode: arrows, Enter/Space (A), Escape / Backspace (B), X, Y, Q / E (LB / RB), Page Up / Down (scroll), M or F1 (Start, the menu), Tab (Select).
+/// Keyboard equivalents in console mode: arrows, Enter/Space (A), Escape / Backspace (B), X, Y, Q / E (LB / RB), Page Up / Down (scroll, with Shift for LT / RT), M or F1 (Start, the menu), Tab (Select).
 pub fn pad_from_key(ks: &Keystroke) -> Option<Pad> {
     let m = &ks.modifiers;
     if m.control || m.alt || m.platform {
@@ -444,6 +444,8 @@ pub fn pad_from_key(ks: &Keystroke) -> Option<Pad> {
         "y" => Pad::Y,
         "q" => Pad::LB,
         "e" => Pad::RB,
+        "pageup" if m.shift => Pad::LT,
+        "pagedown" if m.shift => Pad::RT,
         "pageup" => Pad::ScrollUp,
         "pagedown" => Pad::ScrollDown,
         "m" | "f1" => Pad::Start,

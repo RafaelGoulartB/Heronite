@@ -14,6 +14,7 @@ use crate::ui::fields::{input_box, new_input, on_commit, select_field};
 pub(in crate::pages::settings) struct Field {
     input: Entity<InputState>,
     shown: String,
+    placeholder: String,
 }
 
 /// More choices than this, or longer names than [`SEG_CHARS`] together,
@@ -39,10 +40,16 @@ pub(super) fn text_input(
         let id_ = id.to_string();
         on_commit(&input, window, cx, move |d, text, window, cx| commit(d, &key_, &id_, text, window, cx));
         if let Some(s) = d.console_mode.as_mut() {
-            s.fields.insert(key.to_string(), Field { input, shown: current.to_string() });
+            s.fields.insert(key.to_string(), Field { input, shown: current.to_string(), placeholder: placeholder.to_string() });
         }
     }
     let Some(f) = d.console_mode.as_mut().and_then(|s| s.fields.get_mut(key)) else { return div() };
+    // A shelf at the same index can have a different default title after
+    // moving a row or a whole tab. Keep the input and its focus.
+    if f.placeholder != placeholder {
+        f.placeholder = placeholder.to_string();
+        f.input.update(cx, |s, cx| s.set_placeholder(placeholder.to_string(), window, cx));
+    }
     if f.shown != current && !f.input.focus_handle(cx).is_focused(window) {
         f.shown = current.to_string();
         let text = current.to_string();

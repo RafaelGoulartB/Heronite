@@ -295,6 +295,11 @@ pub(crate) fn mark(style: Glyphs, btn: Btn, swap_ab: bool) -> Mark {
         Btn::RB => Mark::Cap(rb),
         Btn::Bumpers => Mark::Pair(lb, rb),
         Btn::LT => Mark::Cap(lt),
+        Btn::RT => Mark::Cap(match style {
+            Glyphs::PlayStation | Glyphs::Deck => "R2",
+            Glyphs::Nintendo => "ZR",
+            _ => "RT",
+        }),
         Btn::Start => match style {
             Glyphs::PlayStation => Mark::Cap("Options"),
             Glyphs::Nintendo => Mark::Cap("+"),
@@ -448,8 +453,9 @@ pub fn key_glyph(btn: Btn) -> Div {
         Btn::RB => key_cap("E"),
         Btn::Bumpers => draw(Mark::Pair("Q", "E")),
         Btn::Start => key_cap("M"),
-        // No key for these: the pad's own look.
-        Btn::LT | Btn::LeftRight | Btn::Left | Btn::Right => draw(mark(Glyphs::Xbox, btn, false)),
+        Btn::LT => key_cap("Shift+PgUp"),
+        Btn::RT => key_cap("Shift+PgDn"),
+        Btn::LeftRight | Btn::Left | Btn::Right => draw(mark(Glyphs::Xbox, btn, false)),
     }
 }
 
@@ -483,6 +489,7 @@ pub fn btn_pad(btn: Btn) -> Pad {
         Btn::LB => Pad::LB,
         Btn::RB | Btn::Bumpers => Pad::RB,
         Btn::LT => Pad::LT,
+        Btn::RT => Pad::RT,
         Btn::Start => Pad::Start,
         Btn::LeftRight | Btn::Right => Pad::Right,
         Btn::Left => Pad::Left,
@@ -536,7 +543,7 @@ pub fn hint_bar(hints: &[Hint]) -> Div {
 
 /// Whether a hint is a system one (the left of the bar): the menu and the tabs.
 fn system_hint(btn: Btn) -> bool {
-    matches!(btn, Btn::Start | Btn::Bumpers | Btn::LB | Btn::RB | Btn::LT)
+    matches!(btn, Btn::Start | Btn::Bumpers | Btn::LB | Btn::RB | Btn::LT | Btn::RT)
 }
 
 /// The order of the actions on the right: ◀ ▶, Y, X, B, then A at the end.
@@ -945,7 +952,7 @@ pub fn tabs_within(items: &[SharedString], active: usize, room: f32) -> Div {
         .children(items.iter().enumerate().skip(first).take(last - first).map(|(i, t)| {
             let on = i == active;
             let label = t.clone();
-            let id = SharedString::from(format!("tab-{label}"));
+            let id = SharedString::from(format!("tab-{i}-{label}"));
             let tab = div().flex().flex_col().items_center().gap(u(4.)).on_pads(tab_route(active, i));
             motion::spring(id, tab, motion::SOFT, on, move |d, k| {
                 let k = k.clamp(0., 1.);
@@ -963,10 +970,12 @@ fn tab_route(from: usize, to: usize) -> Vec<Pad> {
 
 /// The tabs as names alone, larger, without LB / RB (`tab_bar: names`).
 pub fn tab_names(items: &[SharedString], active: usize) -> Div {
-    div().flex().items_center().gap(u(34.)).children(items.iter().enumerate().map(|(i, t)| {
+    let widths: Vec<_> = items.iter().map(|t| text_w(t.chars().count(), 22.)).collect();
+    let (first, last) = fit_row(&widths, 34., active, vw() - 420.);
+    div().flex().items_center().gap(u(34.)).children(items.iter().enumerate().skip(first).take(last - first).map(|(i, t)| {
         let on = i == active;
         let label = t.clone();
-        let id = SharedString::from(format!("tab-name-{label}"));
+        let id = SharedString::from(format!("tab-name-{i}-{label}"));
         motion::spring(id, div().on_pads(tab_route(active, i)), motion::SOFT, on, move |d, k| d.child(tab_label_at(label, 22., k, on)))
     }))
 }
@@ -1012,6 +1021,8 @@ pub fn heading_text(text: &str) -> String {
 
 /// The tabs as a bar along the bottom: an icon and a name each, the current one bright, the others dim, LB / RB at the ends.
 pub fn tabs_bottom(items: &[(SharedString, Icon)], active: usize) -> Div {
+    let widths: Vec<_> = items.iter().map(|(t, _)| text_w(t.chars().count(), 17.) + 29.).collect();
+    let (first, last) = fit_row(&widths, 40., active, vw() - 240.);
     div()
         .flex()
         .flex_none()
@@ -1023,10 +1034,10 @@ pub fn tabs_bottom(items: &[(SharedString, Icon)], active: usize) -> Div {
         .border_t_1()
         .border_color(ink(0.08))
         .child(glyph(Btn::LB).on_pads([Pad::LB]))
-        .children(items.iter().enumerate().map(|(i, (name, ic))| {
+        .children(items.iter().enumerate().skip(first).take(last - first).map(|(i, (name, ic))| {
             let on = i == active;
             let (name, ic) = (name.clone(), *ic);
-            let id = SharedString::from(format!("tab-bottom-{name}"));
+            let id = SharedString::from(format!("tab-bottom-{i}-{name}"));
             let tab = div().flex().items_center().gap(u(9.)).on_pads(tab_route(active, i));
             motion::spring(id, tab, motion::SOFT, on, move |d, k| {
                 let k = k.clamp(0., 1.);

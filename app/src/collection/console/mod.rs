@@ -885,7 +885,7 @@ impl CollectionView {
         let theme = look::theme();
         if self.console.theme_epoch != look::epoch() {
             // The tab underneath this temporary grid may have moved or gone.
-            if self.console.shelf_origin_changed(&theme.tabs, &theme.shelves) {
+            if self.console.shelf_origin_changed(&theme.tabs, theme.shelves_for(self.console.tab)) {
                 self.console.close_results();
             }
             self.console.theme_epoch = look::epoch();

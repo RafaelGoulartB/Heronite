@@ -1,6 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{Layout, MAX_TABS};
+use heronite_data::console_theme::Layout;
 use heronite_i18n::tr;
 
 use super::form::{choice_select, option_row, text_input};
@@ -93,46 +93,42 @@ pub(super) fn tabs(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<S
                 .child(layouts),
         );
     }
-    if tabs.len() < MAX_TABS {
-        col = col.child(
-            div().flex().child(
-                button_sm("cm-tab-add", ButtonKind::Glass, tr!("Add a tab"))
-                    .on_click(cx.listener(|d, _, _, cx| theme_rows::run_press(d, "tab.add", cx))),
-            ),
-        );
-    }
-    col
+    col.child(
+        div().flex().child(
+            button_sm("cm-tab-add", ButtonKind::Glass, tr!("Add a tab"))
+                .on_click(cx.listener(|d, _, _, cx| theme_rows::run_press(d, "tab.add", cx))),
+        ),
+    )
 }
 
 pub(super) fn shelves(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let Some(s) = d.console_mode.as_ref() else { return div() };
-    let theme = s.theme.prefs.theme.clone();
     let facts = s.theme.data.facts.clone();
-    let uses = theme_rows::uses_shelves(&theme);
-    let n = theme.shelves.len();
+    let theme_rows::ShelfEditor { controls, tab, rows } = theme_rows::shelf_editor(&s.theme.ctx());
+    let shelves = rows.map(<[_]>::to_vec);
     let mut col = card_box().py(px(12.)).gap(px(6.));
-    col = col.child(meta_text(if uses {
-        tr!("The rows of covers. Leave a title empty to use the shelf's own name.")
-    } else {
-        tr!("No tab uses a layout with shelves.")
-    }));
-    for (i, sh) in theme.shelves.iter().enumerate() {
-        let default = theme_rows::kind_label(&sh.kind, |k| facts.status_name(k));
-        let title = text_input(d, &format!("title:shelf.{i}"), &format!("shelf.{i}"), &sh.title, &default, window, cx);
-        let on = sh.on;
-        col =
-            col.child(
+    for r in controls {
+        col = col.child(option_row(d, &r, window, cx));
+    }
+    if let Some(shelves) = shelves {
+        col = col.child(meta_text(tr!("The rows of covers. Leave a title empty to use the shelf's own name.")));
+        let n = shelves.len();
+        for (i, sh) in shelves.iter().enumerate() {
+            let default = theme_rows::kind_label(&sh.kind, |k| facts.status_name(k));
+            let id = theme_rows::shelf_id(tab, i);
+            let title = text_input(d, &format!("title:{id}"), &id, &sh.title, &default, window, cx);
+            let on = sh.on;
+            col = col.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .py(px(4.))
-                    .when(!uses, |d| d.opacity(0.45))
                     .child(tool(format!("cm-shelf-{i}-up").into(), Icon::ArrowUpward, i > 0).when(i > 0, |b| {
-                        b.on_click(cx.listener(move |d, _, _, cx| theme_rows::run_move(d, &format!("shelf.{i}"), -1, cx)))
+                        b.on_click(cx.listener(move |d, _, _, cx| theme_rows::run_move(d, &theme_rows::shelf_id(tab, i), -1, cx)))
                     }))
                     .child(tool(format!("cm-shelf-{i}-down").into(), Icon::ArrowDownward, i + 1 < n).when(i + 1 < n, |b| {
-                        b.on_click(cx.listener(move |d, _, _, cx| theme_rows::run_move(d, &format!("shelf.{i}"), 1, cx)))
+                        b.on_click(cx.listener(move |d, _, _, cx| theme_rows::run_move(d, &theme_rows::shelf_id(tab, i), 1, cx)))
                     }))
                     .child(div().w(px(230.)).child(title))
                     .child(
@@ -146,48 +142,49 @@ pub(super) fn shelves(d: &mut SettingsPage, window: &mut Window, cx: &mut Contex
                     )
                     .child(toggle(SharedString::from(format!("cm-shelf-{i}-on")), on, false).on_click(cx.listener(
                         move |d, _, window, cx| {
-                            send(d, Outcome::Changed(format!("shelf.{i}").into(), Value::Toggle(!on)), window, cx);
+                            send(d, Outcome::Changed(theme_rows::shelf_id(tab, i).into(), Value::Toggle(!on)), window, cx);
                         },
                     )))
                     .child(tool(format!("cm-shelf-{i}-remove").into(), Icon::Close, true).on_click(cx.listener(move |d, _, _, cx| {
-                        theme_rows::change(d, &Command::new(format!("shelf.{i}"), Arg::Remove), cx);
+                        theme_rows::change(d, &Command::new(theme_rows::shelf_id(tab, i), Arg::Remove), cx);
                     }))),
             );
+        }
+        let kinds = {
+            let s = d.console_mode.as_ref().expect("checked above");
+            theme_rows::addable_kinds(&s.theme.ctx())
+        };
+        let options: Vec<SelectOption> = kinds
+            .iter()
+            .map(|(g, _, name)| SelectOption { label: name.clone().into(), group: Some((*g).into()), ..Default::default() })
+            .collect();
+        let open = d.console_mode.as_ref().is_some_and(|s| s.open.as_deref() == Some("shelf.add"));
+        let add = select_menu_field(
+            "cm-shelf-add",
+            None,
+            tr!("Add a shelf…"),
+            false,
+            open,
+            options,
+            None,
+            cx,
+            |d: &mut SettingsPage, _, cx| {
+                if let Some(s) = d.console_mode.as_mut() {
+                    s.open = if s.open.as_deref() == Some("shelf.add") { None } else { Some("shelf.add".into()) };
+                }
+                cx.notify();
+            },
+            move |d: &mut SettingsPage, i, _, cx| {
+                if let Some(s) = d.console_mode.as_mut() {
+                    s.open = None;
+                }
+                if let Some((_, kind, _)) = kinds.get(i) {
+                    theme_rows::change(d, &Command::new(theme_rows::shelf_id(tab, "add"), Arg::Pick(kind.clone())), cx);
+                }
+            },
+        );
+        col = col.child(div().w(px(300.)).pt(px(6.)).child(add));
     }
-    let kinds = {
-        let s = d.console_mode.as_ref().expect("checked above");
-        theme_rows::addable_kinds(&s.theme.ctx())
-    };
-    let options: Vec<SelectOption> = kinds
-        .iter()
-        .map(|(g, _, name)| SelectOption { label: name.clone().into(), group: Some((*g).into()), ..Default::default() })
-        .collect();
-    let open = d.console_mode.as_ref().is_some_and(|s| s.open.as_deref() == Some("shelf.add"));
-    let add = select_menu_field(
-        "cm-shelf-add",
-        None,
-        tr!("Add a shelf…"),
-        false,
-        open,
-        options,
-        None,
-        cx,
-        |d: &mut SettingsPage, _, cx| {
-            if let Some(s) = d.console_mode.as_mut() {
-                s.open = if s.open.as_deref() == Some("shelf.add") { None } else { Some("shelf.add".into()) };
-            }
-            cx.notify();
-        },
-        move |d: &mut SettingsPage, i, _, cx| {
-            if let Some(s) = d.console_mode.as_mut() {
-                s.open = None;
-            }
-            if let Some((_, kind, _)) = kinds.get(i) {
-                theme_rows::change(d, &Command::new("shelf.add", Arg::Pick(kind.clone())), cx);
-            }
-        },
-    );
-    col = col.child(div().w(px(300.)).pt(px(6.)).child(add));
     let rows = card_rows(d, Card::Shelves);
     for r in rows {
         col = col.child(div().child(option_row(d, &r, window, cx)));

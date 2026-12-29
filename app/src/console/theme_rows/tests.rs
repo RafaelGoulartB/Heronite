@@ -1,4 +1,4 @@
-use heronite_data::console_theme::{presets, ConsolePrefs, Layout, MAX_TABS};
+use heronite_data::console_theme::{presets, ConsolePrefs, Layout};
 
 use super::*;
 use crate::console::Pad;
@@ -13,6 +13,7 @@ fn data() -> Data {
             stores: vec!["Steam".into()],
             genres: vec!["Adventure".into()],
         },
+        shelf_tab: None,
         saved: Vec::new(),
         installed: Vec::new(),
     }
@@ -64,22 +65,86 @@ fn cover_fit_can_be_changed_and_reset_independently_of_shape() {
 }
 
 #[test]
-fn tabs_stay_between_one_and_four() {
-    let mut p = ConsolePrefs::default();
+fn tabs_have_no_fixed_cap_and_keep_a_last_tab() {
+    let mut p = classic();
     let add = Command::new("tab.add", Arg::Press);
-    for _ in 0..10 {
-        run(&mut p, &add, &data());
+    for _ in 0..20 {
+        assert!(run(&mut p, &add, &data()));
     }
-    assert_eq!(p.theme.tabs.len(), MAX_TABS);
-    let layouts: Vec<Layout> = p.theme.tabs.iter().map(|t| t.layout).collect();
-    let mut unique = layouts.clone();
-    unique.dedup();
-    assert_eq!(unique.len(), layouts.len(), "new tabs take layouts not used yet");
-    for _ in 0..10 {
+    assert_eq!(p.theme.tabs.len(), 22);
+    assert!(Layout::ALL.iter().all(|layout| p.theme.uses(*layout)));
+    assert!(rows_of(&p, Card::Tabs).iter().any(|r| r.id.as_ref() == "tab.add"));
+    for _ in 0..22 {
         run(&mut p, &Command::new("tab.0.remove", Arg::Press), &data());
     }
     assert_eq!(p.theme.tabs.len(), 1);
     assert!(rows_of(&p, Card::Tabs).iter().all(|r| !r.id.ends_with(".remove")), "the last tab cannot be removed");
+}
+
+#[test]
+fn the_shelf_target_follows_reorders_and_survives_renaming_or_saving() {
+    use super::tabs::shelf_target;
+    for id in ["tab.2.name", "tab.2.source", "tab.2.layout", "tab.add", "theme.save", "theme.rename"] {
+        assert_eq!(shelf_target(Some(2), id), Some(2));
+    }
+    assert_eq!(shelf_target(Some(2), "tab.2.up"), Some(1));
+    assert_eq!(shelf_target(Some(1), "tab.2.up"), Some(2));
+    assert_eq!(shelf_target(Some(2), "tab.1.remove"), Some(1));
+    assert_eq!(shelf_target(Some(2), "tab.2.remove"), None);
+    assert_eq!(shelf_target(None, "tab.2.up"), None);
+    assert_eq!(shelf_target(Some(2), "theme.use"), None);
+}
+
+#[test]
+fn both_controller_editors_collapse_tabs_and_focus_follows_a_move() {
+    use crate::console::list::ListNav;
+    let mut p = classic();
+    p.theme.tabs.push(TabSpec::new("Third", Layout::Cinema, "all"));
+    let d = data();
+    let rows = group_rows(0, &Ctx { prefs: &p, data: &d });
+    let mut nav = ListNav::default();
+    assert!(nav.focus_id(&rows, "tab.2.up"));
+    assert!(run(&mut p, &Command::new("tab.2.up", Arg::Press), &d));
+    let rows = group_rows(0, &Ctx { prefs: &p, data: &d });
+    follow_tab(&mut nav, &rows, tabs::TabMove::Up(2), 3, 3);
+    let current = nav.focused(&rows).unwrap();
+    assert_eq!(current.id.as_ref(), "tab.1.up");
+    assert_eq!(current.parent.as_deref(), Some("tab.1"));
+    assert!(nav.open_groups().contains(&SharedString::from("tab.1")));
+}
+
+#[test]
+fn custom_shelves_follow_the_tab_and_never_change_shared_or_other_tabs() {
+    let mut p = classic();
+    p.theme.tabs.push(TabSpec::new("Second", Layout::Cinema, "all"));
+    let shared = p.theme.shelves.clone();
+    let mut d = data();
+    d.shelf_tab = Some(2);
+    let list = |p: &ConsolePrefs| rows(Card::Shelves, &Ctx { prefs: p, data: &d });
+    assert!(list(&p).iter().any(|r| r.id.as_ref() == "shelf.2.custom"));
+    assert!(!list(&p).iter().any(|r| r.id.as_ref() == "shelf.2.add"));
+    assert!(!change(&mut p, "shelf.2.0", Value::Toggle(false)));
+    assert!(change(&mut p, "shelf.2.custom", Value::Toggle(true)));
+    assert!(list(&p).iter().any(|r| r.id.as_ref() == "shelf.2.add"));
+    assert!(movable("shelf.2.0") && removable("shelf.2.0"));
+    assert!(!movable("shelf.2.custom") && !removable("shelf.target"));
+    assert!(change(&mut p, "shelf.2.0", Value::Toggle(!shared[0].on)));
+    assert!(run(&mut p, &Command::new("shelf.2.0", Arg::Text("Mine".into())), &d));
+    assert!(matches!(activate("shelf.2.0", &Ctx { prefs: &p, data: &d }),
+        Step::Text { id, initial, .. } if id == "shelf.2.0" && initial == "Mine"));
+    assert!(run(&mut p, &Command::new("shelf.2.0", Arg::Move(1)), &d));
+    assert!(run(&mut p, &Command::new("shelf.2.0", Arg::Remove), &d));
+    let add = Command::new("shelf.2.add", Arg::Pick("genre:Adventure".into()));
+    assert!(run(&mut p, &add, &d));
+    assert!(!run(&mut p, &add, &d));
+    assert!(!addable_kinds(&Ctx { prefs: &p, data: &d }).iter().any(|(_, kind, _)| kind == "genre:Adventure"));
+    assert!(run(&mut p, &Command::new("tab.2.up", Arg::Press), &d));
+    assert_eq!(p.theme.shelves_for(1)[0].title, "Mine");
+    assert_eq!(p.theme.shelves_for(0), shared);
+    assert_eq!(p.theme.shelves, shared);
+    assert!(change(&mut p, "shelf.1.custom", Value::Toggle(false)));
+    assert!(p.theme.tabs[1].shelves.is_none());
+    assert_eq!(p.theme.shelves_for(1), shared);
 }
 
 #[test]
@@ -177,6 +242,11 @@ fn extra_pads_move_and_remove() {
     assert!(!st.moving);
     assert!(matches!(extra_pad(&mut st, Pad::LT, Some("shelf.3")), Extra::Run(c, 0) if c.arg == Arg::Remove));
     assert!(matches!(extra_pad(&mut st, Pad::LT, Some("menu.3")), Extra::Pass));
+    assert!(matches!(extra_pad(&mut st, Pad::RT, Some("shelf.1.2")), Extra::Rename(id) if id == "shelf.1.2"));
+    assert!(matches!(extra_pad(&mut st, Pad::RT, Some("shelf.1.custom")), Extra::Pass));
+    st.data.shelf_tab = Some(4);
+    st.forget_steps();
+    assert_eq!(st.data.shelf_tab, Some(4), "saving keeps the editor on its tab");
 }
 
 #[test]

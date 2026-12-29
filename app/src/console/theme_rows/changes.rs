@@ -39,6 +39,11 @@ pub fn reset_command(id: &str, prefs: &ConsolePrefs, base: &ConsoleTheme) -> Opt
     })
 }
 
+pub(super) fn same_tabs(t: &ConsoleTheme, base: &ConsoleTheme) -> bool {
+    t.tabs.len() == base.tabs.len()
+        && t.tabs.iter().zip(&base.tabs).all(|(a, b)| a.name == b.name && a.layout == b.layout && a.source == b.source)
+}
+
 /// How many options of `cards` differ from `base` (a changed list of tabs, shelves or menu items counts as one).
 pub fn changed_in(cards: &[Card], prefs: &ConsolePrefs, base: &ConsoleTheme) -> usize {
     let t = &prefs.theme;
@@ -46,8 +51,10 @@ pub fn changed_in(cards: &[Card], prefs: &ConsolePrefs, base: &ConsoleTheme) -> 
         .iter()
         .map(|c| {
             let lists = match c {
-                Card::Tabs => usize::from(t.tabs != base.tabs),
-                Card::Shelves => usize::from(t.shelves != base.shelves),
+                Card::Tabs => usize::from(!same_tabs(t, base)),
+                Card::Shelves => {
+                    usize::from(t.shelves != base.shelves || t.tabs.iter().zip(&base.tabs).any(|(a, b)| a.shelves != b.shelves))
+                }
                 Card::Menu => usize::from(t.menu.items != base.menu.items),
                 Card::Interface => usize::from(differs("interface.accent", prefs, base)),
                 _ => 0,

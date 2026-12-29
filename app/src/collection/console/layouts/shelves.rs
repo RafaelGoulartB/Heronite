@@ -92,9 +92,15 @@ fn shelf_summary(shelf: &Shelf, si: usize, how: HeroMotion) -> AnyElement {
 
 impl CollectionView {
     pub(super) fn render_shelves(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let shelves = self.console_shelves(&spec.source);
+        let shelves = self.console_shelves(tab, &spec.source);
         if shelves.is_empty() {
-            return super::no_games();
+            self.console_focus_game(None, cx);
+            return if self.console_games(&spec.source).is_empty() {
+                super::no_games()
+            } else {
+                kit::empty(Icon::ViewList, tr!("No shelves to show"), tr!("Add a shelf or change which games this tab shows in Customize."))
+                    .into_any_element()
+            };
         }
         let theme = look::theme();
         let (tw, th) = self.console_tile_size();
@@ -188,7 +194,12 @@ impl CollectionView {
 
     /// A / X on a cover, or "View all" on a shelf's last tile; Y, the tabs.
     pub(super) fn shelves_hints(&self, tab: usize, spec: &TabSpec) -> Vec<Hint> {
-        let shelves = self.console_shelves(&spec.source);
+        let shelves = self.console_shelves(tab, &spec.source);
+        if shelves.is_empty() {
+            let mut h = vec![hint(Btn::Y, tr!("Search"))];
+            h.extend(self.console_tab_hints());
+            return h;
+        }
         let on_more = self.console.tab_navs.get(tab).is_some_and(|n| {
             let nav = &n.shelves;
             let si = nav.shelf.min(shelves.len().saturating_sub(1));

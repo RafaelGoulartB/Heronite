@@ -593,8 +593,9 @@ fn entry_of(v: &Value) -> Result<ConsoleIndexEntry, IndexError> {
         }
     };
     let tags = words("tags", MAX_TAGS)?;
-    // Layouts this build does not know are left out.
-    let layouts = words("layouts", console_theme::MAX_TABS)?.into_iter().filter(|l| console_theme::Layout::parse(l).is_some()).collect();
+    // Bound the metadata independently of how many tabs a theme can show.
+    // A newer layout in the catalogue shouldn't invalidate a whole list.
+    let layouts = words("layouts", 32)?.into_iter().filter(|l| console_theme::Layout::parse(l).is_some()).collect();
     let preview = file_of(e, &at, "preview", MAX_PREVIEW_BYTES)?;
     let package = file_of(e, &at, "package", MAX_ARCHIVE)?;
     Ok(ConsoleIndexEntry { id, name, version, format, author, license, homepage, repo, description, tags, layouts, preview, package })
@@ -878,6 +879,8 @@ mod tests {
         let mut first: Value = serde_json::from_str(&manifest("")).unwrap();
         first["preview"] = serde_json::json!({"url":"https://example.org/p.webp","sha256":"a".repeat(64),"size":50});
         first["package"] = serde_json::json!({"url":"https://example.org/t.zip","sha256":"b".repeat(64),"size":500});
+        first["layouts"] =
+            serde_json::json!(["grid", "shelves", "cinema", "wheel", "spotlight", "dashboard", "xbox", "carousel", "future"]);
         let mut next = first.clone();
         next["version"] = serde_json::json!("1.1.0");
         let value = serde_json::json!({
@@ -886,6 +889,7 @@ mod tests {
         });
         let index = parse_index(&serde_json::to_vec(&value).unwrap()).unwrap();
         assert_eq!(index.entries, [entry_of(&next).unwrap()]);
+        assert_eq!(index.entries[0].layouts.len(), 8);
     }
 
     #[test]

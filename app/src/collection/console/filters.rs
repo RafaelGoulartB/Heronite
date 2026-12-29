@@ -67,7 +67,7 @@ impl ConsoleUi {
     pub(super) fn shelf_origin_changed(&self, tabs: &[TabSpec], rows: &[heronite_data::console_theme::ShelfSpec]) -> bool {
         let Some(Results::Shelf { origin, .. }) = &self.results else { return false };
         let computed = self.tab_navs.get(self.tab).and_then(|nav| nav.grid.filters.shelf.as_ref());
-        tabs.get(self.tab) != Some(origin)
+        tabs.get(self.tab).is_none_or(|tab| tab.name != origin.name || tab.layout != origin.layout || tab.source != origin.source)
             || computed.is_some_and(|(kind, _)| {
                 !rows.iter().any(|s| s.on && (s.kind == kind.as_ref() || (s.kind == "statuses" && kind.starts_with("status:"))))
             })
@@ -240,7 +240,7 @@ impl CollectionView {
         let (target, spec) = self.filters_target();
         // What each "Show" choice lists: a game with copies once, by a copy it keeps.
         let f = self.tab_nav(target).grid.filters.clone();
-        let games = self.grid_copies(&spec.source, &f, true);
+        let games = self.grid_copies(target, &spec.source, &f, true);
         let count = |f: &dyn Fn(&CollectionGame) -> bool| {
             self.collapse_copies(&lib, games.iter().map(|g| g.as_ref()).filter(|g| f(g)).collect::<Vec<&CollectionGame>>()).len()
         };
@@ -469,6 +469,9 @@ mod tests {
         assert!(console.shelf_origin_changed(std::slice::from_ref(&origin), &[]));
         let enabled = [heronite_data::console_theme::ShelfSpec::new("recent", true)];
         assert!(!console.shelf_origin_changed(std::slice::from_ref(&origin), &enabled));
+        let mut customized = origin.clone();
+        customized.shelves = Some(enabled.to_vec());
+        assert!(!console.shelf_origin_changed(&[customized], &enabled));
         console.tab_navs[0].grid.filters.shelf = Some(("status:played".into(), "Played".into()));
         let statuses = [heronite_data::console_theme::ShelfSpec::new("statuses", true)];
         assert!(!console.shelf_origin_changed(&[origin], &statuses));

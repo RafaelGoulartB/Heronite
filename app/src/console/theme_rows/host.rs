@@ -7,7 +7,7 @@ use heronite_i18n::tr;
 
 use super::{activate, export_name, movable, removable, run, Arg, Command, Ctx, Data, Step, StoreOp};
 use crate::console::browser::PickKind;
-use crate::console::list::{Outcome, Row};
+use crate::console::list::{Outcome, Row, Value};
 use crate::console::{hint, sound, themes, Btn, Hint, Pad};
 
 /// What a view that shows the theme rows keeps.
@@ -19,8 +19,8 @@ pub struct ThemeState {
     /// ↑ ↓ move the focused row (after X).
     pub moving: bool,
     /// The theme before each change, for Undo (the latest last), and the ones undone, for Redo.
-    pub undo: Vec<ConsoleTheme>,
-    pub redo: Vec<ConsoleTheme>,
+    pub undo: Vec<(ConsoleTheme, Option<usize>)>,
+    pub redo: Vec<(ConsoleTheme, Option<usize>)>,
     /// The option changed last: more changes of the same number or colour (a drag) make one step of Undo.
     pub(super) last_change: Option<String>,
 }
@@ -108,6 +108,12 @@ pub fn load_saved<H: Host>(h: &mut H, cx: &mut Context<H>) {
 pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
     let app = h.app();
     let Some(st) = h.theme_state() else { return false };
+    if let ("shelf.target", Arg::Value(Value::Choice { index, .. })) = (cmd.id.as_str(), &cmd.arg) {
+        st.data.shelf_tab = index.checked_sub(1).and_then(|n| super::shelves::targets(&st.prefs.theme).nth(n));
+        st.end_step();
+        cx.notify();
+        return true;
+    }
     let mut probe = st.prefs.clone();
     if !run(&mut probe, cmd, &st.data) {
         return false;
@@ -142,6 +148,7 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
             })
         }
     };
+    st.data.shelf_tab = super::tabs::shelf_target(st.data.shelf_tab, &cmd.id);
     st.notice = None;
     preview_sound(&app, &cmd.id, &st.prefs.theme);
     let after = st.prefs.theme.clone();
@@ -224,7 +231,7 @@ impl ThemeState {
         if same {
             return;
         }
-        self.undo.push(self.prefs.theme.clone());
+        self.undo.push((self.prefs.theme.clone(), self.data.shelf_tab));
         if self.undo.len() > UNDO_MAX {
             self.undo.remove(0);
         }
@@ -237,10 +244,11 @@ pub fn undo<H: Host>(h: &mut H, back: bool, cx: &mut Context<H>) {
     let app = h.app();
     let Some(st) = h.theme_state() else { return };
     let (from, to) = if back { (&mut st.undo, &mut st.redo) } else { (&mut st.redo, &mut st.undo) };
-    let Some(mut theme) = from.pop() else { return };
+    let Some((mut theme, target)) = from.pop() else { return };
     // The id says which saved theme Save writes: it stays the current one.
     theme.id = st.prefs.theme.id.clone();
-    to.push(st.prefs.theme.clone());
+    to.push((st.prefs.theme.clone(), st.data.shelf_tab));
+    st.data.shelf_tab = target;
     st.last_change = None;
     st.prefs = themes::update(&app, |p| p.theme = theme);
     st.notice = None;
@@ -348,6 +356,9 @@ fn adopt<H: Host>(h: &mut H, theme: ConsoleTheme, list: Vec<ConsoleTheme>, note:
     let id = theme.id.clone();
     let next = themes::apply(&app, theme, Some(&id));
     if let Some(st) = h.theme_state() {
+        if st.prefs.theme.tabs != next.theme.tabs {
+            st.data.shelf_tab = None;
+        }
         st.prefs = next;
         st.data.saved = list;
         st.notice = Some((note, false));
@@ -566,6 +577,7 @@ pub enum Extra {
     Handled,
     /// Apply this; when it changed something, move the focus by the number of rows.
     Run(Command, i32),
+    Rename(String),
 }
 
 /// X starts moving a shelf or menu item (↑ ↓ move it, A / B / X end), LT removes a shelf.
@@ -590,6 +602,7 @@ pub fn extra_pad(st: &mut ThemeState, pad: Pad, focused: Option<&str>) -> Extra 
             st.moving = true;
             Extra::Handled
         }
+        (Pad::RT, Some(id)) if removable(id) => Extra::Rename(id.to_string()),
         (Pad::LT, Some(id)) if removable(id) => Extra::Run(Command::new(id, Arg::Remove), 0),
         _ => Extra::Pass,
     }
@@ -606,6 +619,7 @@ pub fn extra_hints(st: &ThemeState, focused: Option<&str>) -> Vec<Hint> {
         }
         if removable(id) {
             h.push(hint(Btn::LT, tr!("Remove")));
+            h.push(hint(Btn::RT, tr!("Rename")));
         }
     }
     h
