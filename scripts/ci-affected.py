@@ -20,7 +20,8 @@ On pull requests touching a subset of crates, clippy and tests get separate
 When any Rust source file under `app/src/` or `crates/*/src/` changes, the
 test arguments also include `heronite-i18n` so `crates/i18n/tests/coverage.rs`
 still verifies `tr!` keys on every pull request. A change in `heronite-ext` also
-tests `heronite-ext-host`, whose tests run its manager against the real program.
+tests `heronite-ext-host`, whose tests run its manager against the real program,
+and one in `heronite-testing` tests the crates that use its helpers.
 
 `msrv` is the minimum Rust version for pushes to main, manual runs and
 pull requests that change dependencies. An empty value skips the extra
@@ -263,6 +264,12 @@ def classify_files(
     # The tests of its manager and supervisor need the real host program.
     if "heronite-ext" in direct:
         test_pkgs.add("heronite-ext-host")
+    # Its helpers are tested by the tests that use them.
+    if "heronite-testing" in direct:
+        test_pkgs.update(
+            pkg for pkg in rev_deps["heronite-testing"]
+            if any("heronite_testing::" in f.read_text(encoding="utf-8") for f in (ROOT / pkg_dirs[pkg]).rglob("*.rs"))
+        )
     test_pkgs_sorted = sorted(test_pkgs)
 
     clippy_reason = f"{len(direct)} changed -> {len(clippy_pkgs)} affected crate(s)"

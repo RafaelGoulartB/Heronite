@@ -110,7 +110,7 @@ fn a_script_never_blocks_its_caller_past_the_time_limit() {
     let svc = heronite_metadata::MetadataService::new(paths.clone());
     let code = slippery(PAYLOADS[0]);
     let top = support::folder(dir.path(), "top", &manifest("top", "1.0.0", "details", &["description"], ""), &script(Place::Top, &code));
-    // Each waits its whole time limit: the three at once.
+    // Each waits its whole time limit: two at once.
     std::thread::scope(|s| {
         s.spawn(|| {
             let started = Instant::now();
@@ -124,13 +124,9 @@ fn a_script_never_blocks_its_caller_past_the_time_limit() {
             assert!(waited < bound(), "fetch: waited {waited:?}");
             assert!(error.contains("could not be stopped"), "{error}");
         });
-        s.spawn(|| {
-            let started = Instant::now();
-            assert!(matches!(hangs.lookup(&ctx, &game), Lookup::NotFound));
-            assert!(started.elapsed() < bound(), "find: waited {:?}", started.elapsed());
-        });
     });
-    assert_eq!(engine::stuck("top"), 1);
+    assert_eq!((engine::stuck("top"), engine::stuck("fetch")), (1, 1));
+    assert!(matches!(innocent.lookup(&ctx, &game), Lookup::NotFound), "two stuck scripts leave room for another");
     let installed = paths.metadata_extensions_dir().join("top");
     std::fs::create_dir_all(&installed).unwrap();
     for f in ["source.toml", "source.js"] {
@@ -147,6 +143,9 @@ fn a_script_never_blocks_its_caller_past_the_time_limit() {
     let record = heronite_metadata_ext::store::read_record(&installed).unwrap();
     assert!(record.failing.is_some_and(|f| f.starts_with("loading: ")));
     assert_eq!(engine::stuck("top"), 1);
+    let started = Instant::now();
+    assert!(matches!(hangs.lookup(&ctx, &game), Lookup::NotFound));
+    assert!(started.elapsed() < bound(), "find: waited {:?}", started.elapsed());
     let SourceHealth::Failing(why) = hangs.health() else { panic!("{:?}", hangs.health()) };
     assert!(why.contains("could not be stopped") && why.contains("processor"), "{why}");
     assert!(heronite_metadata_ext::source::is_stuck(&why) && !heronite_metadata_ext::source::is_stuck("Error: Stuck on a page"));

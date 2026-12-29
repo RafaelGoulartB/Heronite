@@ -35,7 +35,7 @@ never enables sync. The automated tests build their own archives from the
 same fixture and run without Python or Playnite.
 
 ```sh
-cargo test -p heronite-import --test playnite_migration
+cargo test -p heronite-import playnite_migration::
 ```
 
 ## Regenerating the LiteDB fixture
