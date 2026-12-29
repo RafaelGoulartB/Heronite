@@ -189,15 +189,31 @@ pub fn sync(
     removed: &BTreeSet<String>,
     start_here: bool,
 ) -> Result<Report> {
-    let mut report = Report::default();
-    let start_here = start_here && launcher.can_start_here();
     let games: Vec<&Game> = games.iter().filter(|g| !removed.contains(&app_name(launcher, &g.id))).collect();
+    merge(paths, launcher, &games, Source::Launcher { home, start_here })
+}
+
+/// A snapshot can add games and carry their history, but says nothing about
+/// what is currently installed or how to launch it.
+pub(crate) fn import_playnite_backup(paths: &DataPaths, games: &[Game]) -> Result<Report> {
+    merge(paths, Launcher::Playnite, &games.iter().collect::<Vec<_>>(), Source::Backup)
+}
+
+enum Source<'a> {
+    Launcher { home: &'a Path, start_here: bool },
+    Backup,
+}
+
+fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source) -> Result<Report> {
+    let mut report = Report::default();
+    let backup = matches!(source, Source::Backup);
+    let start_here = matches!(source, Source::Launcher { start_here: true, .. }) && launcher.can_start_here();
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
     let ours: HashSet<String> = metas.games.values().filter(|m| m.source == launcher.id()).map(|m| m.app_name.clone()).collect();
     let own: HashSet<String> = metas
         .games
         .values()
-        .filter(|m| m.source == launcher.id() && brought_over(m) && (start_here || !launcher.can_start_here()))
+        .filter(|m| m.source == launcher.id() && (backup || (brought_over(m) && (start_here || !launcher.can_start_here()))))
         .map(|m| m.app_name.clone())
         .collect();
     let fresh: Vec<(GameInfo, &Game)> =
@@ -210,8 +226,20 @@ pub fn sync(
         games.iter().filter_map(|g| Some((app_name(launcher, &g.id), *g, g.transfer.as_deref()?))).collect();
     let copying: Vec<(String, &Game, &Transfer)> =
         carrying.iter().filter(|(app, _, t)| t.start.is_some() && wanted.contains(app.as_str())).cloned().collect();
-    let settling: Vec<(String, &Game, &Transfer)> =
-        carrying.iter().filter(|(app, _, _)| transfer::needs_settle(metas.games.get(app))).cloned().collect();
+    let mut settling = Vec::new();
+    let mut actions = Vec::new();
+    for (app, game, t) in &carrying {
+        let current = metas.games.get(app);
+        let first = transfer::needs_settle(current);
+        if first {
+            settling.push((app.clone(), *game, *t));
+        }
+        // A ZIP already supplied user data, but only a local installation
+        // can supply play actions. Never reapply flags the user changed.
+        if !backup && !t.actions.is_empty() && (first || current.is_some_and(|m| m.launch_kind == "unavailable")) {
+            actions.push((app.as_str(), *t));
+        }
+    }
     let bringing: Vec<(String, &Game, &Own)> =
         fresh.iter().filter_map(|(i, g)| Some((i.app_name.clone(), *g, here(g, start_here)?))).collect();
     let statuses = playnite_statuses(paths, &carrying);
@@ -219,12 +247,19 @@ pub fn sync(
     // What they carry goes first: a game is brought over (or settled) once
     // its entry is written, and never again (writing it twice changes
     // nothing). Settled only when all of it was written.
-    let settled = transfer::settle(paths, &settling);
-    transfer::settle_starts(paths, home, &copying);
-    transfer::seed(paths, &carrying);
-    settle_own(paths, home, &bringing);
+    let settled = transfer::settle(paths, &settling, &actions);
+    if let Source::Launcher { home, .. } = source {
+        transfer::settle_starts(paths, home, &copying);
+        settle_own(paths, home, &bringing);
+    }
+    if let Err(e) = transfer::seed(paths, &carrying) {
+        if backup {
+            return Err(e);
+        }
+        log::warn!("Bringing Playnite's games over: details: {e:#}");
+    }
     let rated = copy_ratings(paths, &metas, &fresh);
-    let sessions_until = copy_sessions(paths, launcher, &metas, &games);
+    let sessions_until = copy_sessions(paths, launcher, &metas, games);
 
     json_store::update_if_changed::<LocalMetaFile, _>(&paths.local_meta(), |file| {
         for (info, game) in &fresh {
@@ -252,6 +287,10 @@ pub fn sync(
                 (None, own) => {
                     let status = heronite_data::status::inferred_status_id(game.minutes as f64, &statuses.now);
                     let mut m = meta(launcher, game, &status);
+                    if backup {
+                        m.launch_kind = "unavailable".into();
+                        m.launcher_args = None;
+                    }
                     if let Some(t) = &game.transfer {
                         if let Some(start) = &t.start {
                             transfer::set_start(&mut m, start);
@@ -320,7 +359,8 @@ pub fn sync(
                         report.updated += 1;
                     }
                 }
-            } else if ours.contains(&app)
+            } else if !backup
+                && ours.contains(&app)
                 && !own.contains(&app)
                 && !wanted.contains(app.as_str())
                 && obj.get("is_installed") != Some(&json!(false))

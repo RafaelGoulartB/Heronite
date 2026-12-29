@@ -65,8 +65,12 @@ fn pictures(game: &PlayniteGame) -> [(&'static str, &'static str, Option<&str>);
     [("cover", COVER_SIG, game.cover_image.as_deref()), ("hero", HERO_SIG, game.background_image.as_deref())]
 }
 
-fn picture_sig(library: &Path, value: Option<&str>) -> Option<String> {
+fn picture_sig(library: &Path, value: Option<&str>, backup: bool) -> Option<String> {
     let path = usable_playnite_file(library, value, PLAYNITE_IMAGE_MAX_BYTES)?;
+    if backup {
+        // The staging folder is different every time and goes away after the import.
+        return Some(format!("zip|{}", path.file_name()?.to_str()?));
+    }
     let meta = std::fs::metadata(&path).ok()?;
     let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     Some(format!("{}|{}|{mtime}", path.to_string_lossy().replace('\\', "/"), meta.len()))
@@ -181,7 +185,7 @@ impl MetadataService {
             );
             let usable = Self::usable(&settings, std::slice::from_ref(&from_playnite));
             let Some((_, from_playnite)) = usable.first() else { continue };
-            let sigs = pictures(game).map(|(field, key, value)| (field, key, picture_sig(library_path, value)));
+            let sigs = pictures(game).map(|(field, key, value)| (field, key, picture_sig(library_path, value, game.backup_images)));
             let mut files = PictureFiles::default();
             for (field, key, sig) in &sigs {
                 let recorded = existing.and_then(|e| e.extra.get(*key)).and_then(Value::as_str);

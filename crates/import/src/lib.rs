@@ -1,5 +1,6 @@
 //! Games of the other launchers brought into the Collection: Linux's
 //! (Heroic, Lutris, Bottles, Faugus) and, on Windows, Heroic and Playnite.
+//! A Playnite backup can be imported on either platform.
 
 pub mod bottles;
 pub mod collection;
@@ -139,6 +140,9 @@ pub struct Report {
 pub fn detect(home: &Path, data: &DataPaths) -> Vec<Found> {
     let mut out = Vec::new();
     for &launcher in Launcher::here() {
+        if !launcher.can_sync() {
+            continue;
+        }
         let found = match launcher {
             Launcher::Heroic => heroic::detect(home, data),
             Launcher::Lutris => lutris::detect(home),

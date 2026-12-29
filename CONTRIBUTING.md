@@ -71,6 +71,7 @@ The three release binaries require Rust 1.95.0 or newer. CI checks the [workspac
 - Set `HERONITE_DATA_DIR` to a copy of a data folder: UI state and cache automatically go to a sibling `<folder>.heronite/` directory, so your real library and config are never touched.
 - Run [`scripts/fresh-start.sh`](scripts/fresh-start.sh) to build and launch Heronite with a clean home in `/tmp` (pass `--steam` to expose your Steam libraries read-only, or pass a binary/AppImage path).
 - Use `HERONITE_DEBUG_*` variables to open a specific page, dialog, or menu on startup (handy for screenshots).
+- To try Playnite imports on Linux or Windows, run `python3 scripts/playnite-backups.py target/playnite-backups` and follow the [ZIP fixture guide](crates/import/tests/fixtures/playnite10/generator/README.md#try-the-zip-importer).
 
 ## Code guidelines
 

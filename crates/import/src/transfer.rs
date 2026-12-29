@@ -231,9 +231,10 @@ pub(crate) fn settle_starts(paths: &DataPaths, home: &Path, games: &[(String, &G
 
 /// Writes the user's data the games carry, for the ones whose was not
 /// copied yet ([`needs_settle`]): the days they were added to Playnite,
-/// favourite and hidden flags, categories and extra actions.
-pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) -> bool {
-    if games.is_empty() {
+/// favourite and hidden flags and categories. A game's extra actions can
+/// arrive later, when the first import was from a backup.
+pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)], with_actions: &[(&str, &Transfer)]) -> bool {
+    if games.is_empty() && with_actions.is_empty() {
         return true;
     }
     let mut failed = Failures(Vec::new());
@@ -256,11 +257,8 @@ pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) ->
     failed.note("categories", heronite_data::categories::set_many_in_categories(paths, &categories));
 
     // Playnite asks which play action to start: so does Play here.
-    let actions: Vec<(String, Vec<Action>, bool)> = games
-        .iter()
-        .filter(|(_, _, t)| !t.actions.is_empty())
-        .map(|(app, _, t)| (key(app), t.actions.clone(), t.actions.iter().any(Action::plays)))
-        .collect();
+    let actions: Vec<(String, Vec<Action>, bool)> =
+        with_actions.iter().map(|(app, t)| (key(app), t.actions.clone(), t.actions.iter().any(Action::plays))).collect();
     failed.note("actions", heronite_data::game_actions::add_missing(paths, &actions));
     failed.0.is_empty()
 }
@@ -268,13 +266,13 @@ pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) ->
 /// Puts Playnite's details of `games` into their metadata records, at every
 /// import: a record the user edited keeps their edits, one with nothing new
 /// is not written (`MetadataService::seed_playnite_games`).
-pub(crate) fn seed(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) {
+pub(crate) fn seed(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) -> Result<()> {
     if games.is_empty() {
-        return;
+        return Ok(());
     }
     let service = heronite_metadata::MetadataService::new(paths.clone());
     let details: Vec<_> = games.iter().map(|(app, _, t)| (app.as_str(), "sideload", &t.details, t.library.as_path())).collect();
-    Failures(Vec::new()).note("details", service.seed_playnite_games(&details));
+    service.seed_playnite_games(&details)
 }
 
 /// Playnite's 0–100 score, as it is (`None` when it has none).

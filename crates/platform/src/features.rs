@@ -14,7 +14,7 @@ pub enum Feature {
     /// Launcher (under Wine on Linux, as they are on Windows).
     StoreClients,
     /// Games of the other launchers: Heroic, Lutris, Bottles and Faugus on
-    /// Linux, Heroic and Playnite on Windows.
+    /// Linux, Heroic and Playnite on Windows, Playnite backups on both.
     LauncherImports,
     /// Copying an existing Heroic setup in at the first start
     /// (`heronite_data::migrate`): `~/.config/heroic` on Linux,

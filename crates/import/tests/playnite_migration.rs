@@ -6,6 +6,9 @@ use heronite_import::litedb::{self, Bson, Document};
 use heronite_import::playnite::{self, Install};
 use serde_json::{json, Value};
 
+#[path = "playnite_migration/backup.rs"]
+mod backup;
+
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("playnite10")
 }

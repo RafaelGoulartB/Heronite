@@ -3,13 +3,11 @@
 //! added).
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use heronite_metadata::providers::PlayniteGame;
 
-use super::Install;
 use crate::litedb::{self, Bson, Document};
-use crate::transfer::{Start, Transfer};
+use crate::transfer::Transfer;
 
 const KINDS: [&str; 8] = ["genres", "companies", "tags", "features", "categories", "platforms", "series", "ageratings"];
 
@@ -34,17 +32,6 @@ struct Statuses {
 }
 
 impl Statuses {
-    fn read(library: &Path) -> Self {
-        let file = library.join("completionstatuses.db");
-        match std::fs::read(&file).map_err(anyhow::Error::from).and_then(|b| Self::of(&b)) {
-            Ok(statuses) => statuses,
-            Err(e) => {
-                log::debug!("Reading {}: {e:#}", file.display());
-                Self::default()
-            }
-        }
-    }
-
     fn of(bytes: &[u8]) -> anyhow::Result<Self> {
         let mut docs = litedb::collection_documents(bytes, "CompletionStatus").unwrap_or_default();
         if docs.is_empty() {
@@ -76,17 +63,20 @@ fn id(d: &Document, field: &str) -> Option<String> {
 }
 
 impl Names {
-    pub(super) fn read(library: &Path) -> Self {
-        let read = |kind: &str| -> HashMap<String, String> {
-            let file = library.join(format!("{kind}.db"));
-            let docs = std::fs::read(&file).map_err(anyhow::Error::from).and_then(|b| litedb::documents(&b));
-            let docs = docs.unwrap_or_else(|e| {
-                log::debug!("Reading {}: {e:#}", file.display());
+    pub(super) fn from_files(mut read: impl FnMut(&str) -> anyhow::Result<Option<Vec<u8>>>) -> anyhow::Result<Self> {
+        let mut kinds = HashMap::new();
+        for kind in KINDS {
+            let Some(bytes) = read(&format!("{kind}.db"))? else { continue };
+            let docs = litedb::documents(&bytes).unwrap_or_else(|e| {
+                log::debug!("Reading {kind}.db: {e:#}");
                 Vec::new()
             });
-            docs.iter().filter_map(|d| Some((d.guid("_id")?, d.str("Name")?.trim().to_string()))).filter(|(_, n)| !n.is_empty()).collect()
-        };
-        Names { kinds: KINDS.into_iter().map(|k| (k, read(k))).collect(), statuses: Statuses::read(library) }
+            let items =
+                docs.iter().filter_map(|d| Some((d.guid("_id")?, d.str("Name")?.trim().to_string()))).filter(|(_, n)| !n.is_empty());
+            kinds.insert(kind, items.collect());
+        }
+        let statuses = read("completionstatuses.db")?.and_then(|b| Statuses::of(&b).ok()).unwrap_or_default();
+        Ok(Names { kinds, statuses })
     }
 
     fn of(&self, kind: &str, d: &Document, field: &str) -> Vec<String> {
@@ -139,13 +129,7 @@ pub(super) fn release_date(d: &Document) -> Option<String> {
     }
 }
 
-pub(super) fn transfer(
-    d: &Document,
-    install: &Install,
-    names: &Names,
-    start: Option<Start>,
-    actions: Vec<heronite_data::game_actions::Action>,
-) -> Transfer {
+pub(super) fn transfer(d: &Document, names: &Names) -> Transfer {
     let text = |k: &str| d.str(k).map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
     let links = match d.get("Links") {
         Some(Bson::Array(items)) => items
@@ -156,15 +140,6 @@ pub(super) fn transfer(
             })
             .collect(),
         _ => Vec::new(),
-    };
-    // A picture in Playnite's folder (`{PlayniteDir}`): its file, when there,
-    // so it is found wherever the library is (an installed Playnite keeps
-    // it in AppData, away from its program's folder).
-    let picture = |k: &str| {
-        text(k).map(|v| match v.get(..13).is_some_and(|p| p.eq_ignore_ascii_case("{PlayniteDir}")) {
-            true => super::media(&v, install).unwrap_or(v),
-            false => v,
-        })
     };
     let name = text("Name").unwrap_or_default();
     let details = PlayniteGame {
@@ -180,30 +155,29 @@ pub(super) fn transfer(
         features: names.of("features", d, "FeatureIds"),
         critic_score: d.int("CriticScore"),
         links,
-        cover_image: picture("CoverImage"),
-        background_image: picture("BackgroundImage"),
+        cover_image: text("CoverImage"),
+        background_image: text("BackgroundImage"),
         age_ratings: names.of("ageratings", d, "AgeRatingIds"),
         // Only when it orders the game otherwise than its name.
         sort_name: text("SortingName").filter(|s| *s != name),
         name,
+        ..Default::default()
     };
     let steam_app_id = (d.guid("PluginId").as_deref() == Some(STEAM_PLUGIN))
         .then(|| text("GameId"))
         .flatten()
         .filter(|id| id.bytes().all(|b| b.is_ascii_digit()) && id != "0");
     Transfer {
-        start,
         details,
-        library: install.library.clone(),
         favourite: d.bool("Favorite").unwrap_or(false),
         hidden: d.bool("Hidden").unwrap_or(false),
         status: names.statuses.of_game(d, d.int("Playtime").unwrap_or(0)),
         notes: text("Notes"),
         added: d.date("Added").and_then(added),
         categories: names.of("categories", d, "CategoryIds"),
-        actions,
         install_size: d.int("InstallSize").filter(|b| *b > 0).map(|b| b as u64),
         steam_app_id,
+        ..Default::default()
     }
 }
 

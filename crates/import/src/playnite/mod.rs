@@ -1,12 +1,16 @@
-//! Playnite (Windows): its library is `games.db` in its library folder, a
+//! Playnite installs on Windows and ZIP backups on both platforms.
+//! The library is `games.db` in its library folder, a
 //! LiteDB 4 file ([`crate::litedb`]), its emulators `emulators.db` beside it,
 //! and the games' covers and backgrounds are under `files`.
 
 mod activity;
+mod backup;
 mod library;
 mod start;
 #[cfg(test)]
 mod transfer_tests;
+
+pub use backup::Backup;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -146,7 +150,7 @@ pub fn read(install: &Install) -> Result<Found> {
     };
     let docs = litedb::documents(&bytes).with_context(|| format!("reading {}", file.display()))?;
     let resolver = Resolver::new(install, emulators(install));
-    let names = library::Names::read(&install.library);
+    let names = library::Names::from_files(|file| Ok(std::fs::read(install.library.join(file)).ok()))?;
     let activity = activity::Activity::of(&install.config);
     found.games = docs.iter().filter_map(|d| game(d, install, &resolver, &names, &activity)).collect();
     found.games.sort_by_cached_key(|g| g.title.to_lowercase());
@@ -212,28 +216,60 @@ fn runs_from(d: &Document, folder: Option<&Path>, install: &Install, emulators: 
     Some(dir.to_string_lossy().into_owned())
 }
 
-/// One game of the library, unless it has no name.
-fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names, activity: &activity::Activity) -> Option<Game> {
+/// Only data from the database. Reading a backup must never resolve paths or
+/// actions from the original machine on this one.
+fn library_game(d: &Document, names: &library::Names) -> Option<Game> {
     let id = d.guid("_id")?;
     let title = d.str("Name").map(str::trim).filter(|t| !t.is_empty())?.to_string();
-    let installed = d.bool("IsInstalled").unwrap_or(false);
-    let plugin = d.guid("PluginId").unwrap_or_default();
-    let store = left_to_stores(&plugin);
-    let folder = d.str("InstallDirectory").filter(|_| installed).and_then(|f| absolute(&expand(f, &install.program, None)));
-    let vars = Vars::of(d, install, folder.as_deref(), names.platform(d).as_deref());
-    let (play, start) = match resolver.start(d, &vars).filter(|_| installed) {
-        Some((play, start)) => (Some(play), Some(start)),
-        None => (start::play_index(d), None),
-    };
-    let actions = start::other_actions(d, play, &vars);
-    let transfer = Some(Box::new(library::transfer(d, install, names, start, actions)));
     let seconds = d.int("Playtime").unwrap_or(0).max(0);
     let last_played = d
         .date("LastActivity")
         .filter(|ms| *ms > 0)
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-    let media = |key: &str| d.str(key).and_then(|v| media(v, install));
+    Some(Game {
+        id,
+        title,
+        windows: true,
+        minutes: (seconds as f64 / 60.0).round() as u64,
+        last_played,
+        transfer: Some(Box::new(library::transfer(d, names))),
+        not_installed: !d.bool("IsInstalled").unwrap_or(false),
+        store: left_to_stores(&d.guid("PluginId").unwrap_or_default()),
+        rating: d.int("UserScore").and_then(crate::transfer::rating),
+        ..Default::default()
+    })
+}
+
+fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names, activity: &activity::Activity) -> Option<Game> {
+    let mut game = library_game(d, names)?;
+    let id = &game.id;
+    let installed = !game.not_installed;
+    let plugin = d.guid("PluginId").unwrap_or_default();
+    let folder = d.str("InstallDirectory").filter(|_| installed).and_then(|f| absolute(&expand(f, &install.program, None)));
+    let vars = Vars::of(d, install, folder.as_deref(), names.platform(d).as_deref());
+    let (play, start) = match resolver.start(d, &vars).filter(|_| installed) {
+        Some((play, start)) => (Some(play), Some(start)),
+        None => (start::play_index(d), None),
+    };
+    let transfer = game.transfer.as_mut()?;
+    transfer.actions = start::other_actions(d, play, &vars);
+    transfer.start = start;
+    transfer.library = install.library.clone();
+    // A picture in Playnite's program folder may be outside its library.
+    let picture = |raw: &mut Option<String>| {
+        let value = raw.as_deref()?;
+        let path = media(value, install)?;
+        if value.get(..13).is_some_and(|p| p.eq_ignore_ascii_case("{PlayniteDir}")) {
+            *raw = Some(path.clone());
+        }
+        Some(path)
+    };
+    game.cover = picture(&mut transfer.details.cover_image);
+    game.banner = picture(&mut transfer.details.background_image);
+    game.sessions = activity.sessions(id);
+    game.runs_from = if installed { runs_from(d, folder.as_deref(), install, &resolver.emulators) } else { None };
+    game.folder = folder.map(|f| f.to_string_lossy().into_owned());
     // Without Playnite where something else can start it: the store's link
     // first, as Playnite offers its plugin's action first, unless the user
     // turned that off for the game.
@@ -243,32 +279,14 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
     } else {
         store_link().or_else(|| start::link(d, &vars))
     };
-    let command = match link {
+    game.command = match link {
         // The shell opens it as Playnite does; explorer.exe would split it
         // at an `=` or `,` (Epic's and EA's links have them). The launch
         // splits the line as shell words: its backslashes are kept.
         Some(link) => format!("rundll32.exe url.dll,FileProtocolHandler {}", start::shlex_literal(&link)),
         None => format!("explorer.exe playnite://playnite/start/{id}"),
     };
-    Some(Game {
-        command,
-        runs_from: if installed { runs_from(d, folder.as_deref(), install, &resolver.emulators) } else { None },
-        folder: folder.map(|f| f.to_string_lossy().into_owned()),
-        title,
-        windows: true,
-        minutes: (seconds as f64 / 60.0).round() as u64,
-        last_played,
-        cover: media("CoverImage"),
-        banner: media("BackgroundImage"),
-        prefix: None,
-        transfer,
-        own: None,
-        not_installed: !installed,
-        store,
-        rating: d.int("UserScore").and_then(crate::transfer::rating),
-        sessions: activity.sessions(&id),
-        id,
-    })
+    Some(game)
 }
 
 // Playnite and its paths are Windows' (the Linux launchers' tests are Unix ones).

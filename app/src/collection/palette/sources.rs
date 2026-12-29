@@ -250,7 +250,7 @@ fn section_help(s: Section) -> &'static str {
         Section::Downloads => tr!("Store downloads and updates"),
         Section::Library => tr!("Hidden games, ratings, favourites, recent games"),
         Section::Launchers if cfg!(windows) => tr!("Bring in games from Heroic and Playnite"),
-        Section::Launchers => tr!("Bring in games from Heroic, Lutris, Bottles and Faugus"),
+        Section::Launchers => tr!("Bring in games from Heroic, Playnite, Lutris, Bottles and Faugus"),
         Section::Integrations => tr!("Sunshine or Apollo, so Moonlight can start your games"),
         Section::Storage if !heronite_platform::supported(heronite_platform::Feature::Wine) => {
             tr!("Disk space of games, store tools, caches")
