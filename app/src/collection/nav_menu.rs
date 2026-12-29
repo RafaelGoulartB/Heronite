@@ -277,11 +277,12 @@ impl Look {
 /// The end of a row: `trailing`, the row's button (it takes the place of a
 /// quiet `trailing`), and the arrow of a row with a flyout.
 fn row_end(trailing: Trailing, button: Option<AnyElement>, arrow: bool) -> Div {
+    let fixed = matches!(trailing, Trailing::Logos(_) | Trailing::Key(_));
     let said = if button.is_some() && !trailing.stays() { None } else { trailing.element() };
     div()
         .flex()
-        .flex_1()
-        .min_w_0()
+        // Logos and keycaps need their full width. A text hint can truncate instead.
+        .when_else(fixed, |d| d.flex_none().ml_auto(), |d| d.flex_1().min_w_0())
         .items_center()
         .justify_end()
         .gap(px(6.))
@@ -320,7 +321,7 @@ fn nav_row(id: impl Into<SharedString>, ic: Icon, title: &str, look: Look, end: 
         )
         .child(
             div()
-                .flex_none()
+                .min_w_0()
                 .max_w(relative(0.75))
                 .truncate()
                 .text_size(px(15.))
