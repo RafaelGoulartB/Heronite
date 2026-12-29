@@ -348,7 +348,7 @@ impl MetadataDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{format_value, preview_value, CollectionGameMetadata};
 
     #[test]
     fn description_preview_hides_markup_without_changing_the_choice() {
