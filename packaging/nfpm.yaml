@@ -105,7 +105,7 @@ overrides:
   archlinux:
     depends:
       - glibc
-      - gcc-libs
+      - libgcc
       - systemd-libs
       - libxcb
       - libxkbcommon
