@@ -3,6 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::SettingsPage;
+use crate::ui::fields::{hotkey_press, needs_modifier_text, HotkeyPress};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shortcut {
@@ -12,7 +13,6 @@ pub(super) enum Shortcut {
     QuickLaunch,
 }
 
-/// The shortcuts that are on, each with its accelerator.
 fn in_use(d: &SettingsPage, cx: &App) -> Vec<(Shortcut, String)> {
     let o = &d.overlay.prefs;
     let mut on = Vec::new();
@@ -72,6 +72,42 @@ pub(super) fn taken_by(d: &SettingsPage, own: Shortcut, pressed: &str, cx: &App)
         Shortcut::Replay => tr!("{key} already saves the replay.", key),
         Shortcut::QuickLaunch => tr!("{key} already opens the quick launcher.", key),
     })
+}
+
+/// What a key press gives the field of `own`: its new accelerator, empty to
+/// remove it. A press it cannot take leaves why in `refused`.
+pub(super) fn typed(
+    d: &mut SettingsPage,
+    own: Shortcut,
+    refused: fn(&mut SettingsPage) -> &mut Option<String>,
+    ev: &KeyDownEvent,
+    window: &mut Window,
+    cx: &mut Context<SettingsPage>,
+) -> Option<String> {
+    cx.stop_propagation();
+    let why = match hotkey_press(&ev.keystroke, matches!(own, Shortcut::Replay | Shortcut::QuickLaunch)) {
+        HotkeyPress::Set(a) => match taken_by(d, own, &a, cx) {
+            Some(why) => why,
+            None => {
+                *refused(d) = None;
+                return Some(a);
+            }
+        },
+        HotkeyPress::Clear => {
+            *refused(d) = None;
+            return Some(String::new());
+        }
+        HotkeyPress::Leave => {
+            *refused(d) = None;
+            d.leave_hotkey_field(window, cx);
+            return None;
+        }
+        HotkeyPress::NeedsModifier(a) => needs_modifier_text(&a.replace("CommandOrControl", "Ctrl")),
+        HotkeyPress::Ignore => return None,
+    };
+    *refused(d) = Some(why);
+    cx.notify();
+    None
 }
 
 impl SettingsPage {

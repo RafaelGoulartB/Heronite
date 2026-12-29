@@ -13,30 +13,22 @@ use heronite_package::store as folders;
 use serde_json::{Map, Value};
 
 use crate::index::{IndexError, MAX_ENTRIES, MAX_INDEX_BYTES};
-use crate::lists::{download, file_name_of, inside, list_root, read_checked, send, ListError};
+use crate::lists::{download, file_name_of, inside, kept_preview, list_root, read_checked, send, ListError};
 use crate::manifest::{asset_path, IMAGE_EXTENSIONS};
 use crate::package::{read_folder_as, LICENSES, MAX_ARCHIVE, MAX_TEXT, README, RECORD};
-use crate::store::{InstallAction, InstallOutcome, ThemeInstallRecord};
+use crate::store::{read_record, InstallAction, InstallOutcome, ThemeInstallRecord};
 use crate::validate::{validate_image, validate_preview, MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES};
 use crate::ThemeError;
 
-/// The app's own list of console themes: `themes/console/index.json` of
-/// heronite-addons, Heronite's list of add-ons.
 pub const HERONITE_CONSOLE_THEMES_LIST: &str =
     "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/themes/console/index.json";
-/// The `"type"` of a list of console themes.
 pub const INDEX_TYPE: &str = "console-themes";
-/// The extension of a package.
 pub const SUFFIX: &str = ".heronite-console-theme";
-/// The theme itself.
 pub const MANIFEST: &str = "console-theme.json";
 pub const PREVIEW: &str = "preview.webp";
-/// The largest `console-theme.json`.
 pub const MAX_MANIFEST: u64 = 256 * 1024;
-/// The most files a package may have, and together how much.
 pub const MAX_FILES: usize = 32;
 pub const MAX_TOTAL: u64 = 24 * 1024 * 1024;
-/// The longest name, author and description.
 pub const MAX_NAME: usize = 40;
 pub const MAX_AUTHOR: usize = 64;
 pub const MAX_DESCRIPTION: usize = 300;
@@ -46,8 +38,7 @@ const FOLDERS: [&str; 1] = ["images"];
 const ZIP_LIMITS: ZipLimits =
     ZipLimits { max_archive_bytes: MAX_ARCHIVE, max_uncompressed_bytes: MAX_TOTAL, max_entries: MAX_FILES, max_compression_ratio: 200 };
 
-/// The largest a file at `rel` may be; `None` for a file a console theme
-/// may not have.
+/// Max byte size for an allowed package-relative path, or `None` if disallowed.
 pub fn cap(rel: &str) -> Option<u64> {
     Some(match rel {
         MANIFEST => MAX_MANIFEST,
@@ -59,18 +50,16 @@ pub fn cap(rel: &str) -> Option<u64> {
     })
 }
 
-/// A console theme's package, read and checked.
 #[derive(Clone, Debug)]
 pub struct ConsolePackage {
-    /// The theme as written (`background.image` relative: `images/<file>`).
+    /// Theme with relative `background.image` (`images/<file>`).
     pub theme: ConsoleTheme,
     pub version: semver::Version,
     pub license: Option<String>,
     pub homepage: Option<String>,
     pub tags: Vec<String>,
-    /// Every file, by path.
     pub files: Vec<(String, Vec<u8>)>,
-    /// The zip's SHA-256, or a digest of the folder's files.
+    /// Zip SHA-256, or content digest for an unpacked folder.
     pub sha256: String,
 }
 
@@ -87,7 +76,6 @@ impl ConsolePackage {
         self.file(PREVIEW)
     }
 
-    /// The layouts its tabs use, in order, each once.
     pub fn layouts(&self) -> Vec<String> {
         layouts_of(&self.theme)
     }
@@ -98,8 +86,6 @@ fn layouts_of(theme: &ConsoleTheme) -> Vec<String> {
     theme.tabs.iter().map(|t| t.layout.as_str().to_owned()).filter(|l| seen.insert(l.clone())).collect()
 }
 
-/// Whether `path` (a folder, its `console-theme.json`, or a zip) holds a
-/// console theme rather than a desktop one.
 pub fn is_console_package(path: &Path) -> bool {
     if path.file_name().is_some_and(|n| n == MANIFEST) {
         return true;
@@ -113,7 +99,6 @@ pub fn is_console_package(path: &Path) -> bool {
         .any(|i| zip.by_index_raw(i).ok().and_then(|f| f.name().ok().map(|n| n.rsplit('/').next() == Some(MANIFEST))).unwrap_or(false))
 }
 
-/// Reads the package at `path`: a folder, its `console-theme.json`, or a zip.
 pub fn read(path: &Path) -> Result<ConsolePackage, ThemeError> {
     let path = if path.file_name().is_some_and(|n| n == MANIFEST) {
         path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."))
@@ -133,7 +118,6 @@ pub fn read(path: &Path) -> Result<ConsolePackage, ThemeError> {
     read_zip(&bytes)
 }
 
-/// Reads a package from the bytes of its zip.
 pub fn read_zip(bytes: &[u8]) -> Result<ConsolePackage, ThemeError> {
     if bytes.len() as u64 > MAX_ARCHIVE {
         return Err(ThemeError::TooLarge(format!("the package is larger than {MAX_ARCHIVE} bytes")));
@@ -143,8 +127,7 @@ pub fn read_zip(bytes: &[u8]) -> Result<ConsolePackage, ThemeError> {
     assemble(files, digest)
 }
 
-/// Whether `id` is a built-in theme's (or one console mode once had and
-/// still upgrades by id): a package may not take it.
+/// Reserved built-in (and legacy-migrated) theme IDs that packages cannot claim.
 pub fn is_built_in(id: &str) -> bool {
     id == "classic" || console_theme::presets::all().iter().any(|t| t.id == id)
 }
@@ -234,14 +217,10 @@ fn assemble(files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<ConsolePack
     Ok(ConsolePackage { theme, version, license, homepage, tags, files, sha256 })
 }
 
-// ---- installed ------------------------------------------------------------
-
-/// `<data>/extensions/console-themes/`.
 pub fn root(paths: &DataPaths) -> PathBuf {
     paths.console_theme_extensions_dir()
 }
 
-/// An installed console theme.
 #[derive(Clone, Debug)]
 pub struct InstalledConsoleTheme {
     pub id: String,
@@ -249,27 +228,20 @@ pub struct InstalledConsoleTheme {
     pub name: String,
     pub version: String,
     pub record: Option<ThemeInstallRecord>,
-    /// Why it no longer reads.
     pub error: Option<String>,
 }
 
 impl InstalledConsoleTheme {
-    /// The list it came from.
     pub fn list(&self) -> Option<&str> {
         self.record.as_ref()?.list.as_deref()
     }
 }
 
-fn read_record(dir: &Path) -> Option<ThemeInstallRecord> {
-    serde_json::from_str(&std::fs::read_to_string(dir.join(RECORD)).ok()?).ok()
-}
-
-/// Puts back what an interrupted install left. Call it before listing.
+/// Completes or rolls back any interrupted install; call before listing.
 pub fn recover(paths: &DataPaths) {
     folders::recover(&root(paths));
 }
 
-/// The installed console themes, by id.
 pub fn list_installed(paths: &DataPaths) -> Vec<InstalledConsoleTheme> {
     folders::folders(&root(paths))
         .into_iter()
@@ -292,21 +264,16 @@ pub fn list_installed(paths: &DataPaths) -> Vec<InstalledConsoleTheme> {
         .collect()
 }
 
-/// An installed theme as the pickers show it: the theme ready to apply
-/// ([`resolved`]), its folder and preview.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InstalledLook {
     pub theme: ConsoleTheme,
     pub version: String,
     pub dir: PathBuf,
     pub preview: PathBuf,
-    /// The list it came from, if any.
     pub list: Option<String>,
 }
 
-/// The installed themes for the pickers, by name: only their
-/// `console-theme.json` is read (the package was checked when it was
-/// installed), so it is cheap; one that does not read is left out.
+/// Lightweight picker listing that reads only `console-theme.json` (skipping unreadable entries).
 pub fn installed_looks(paths: &DataPaths) -> Vec<InstalledLook> {
     let mut out: Vec<InstalledLook> = folders::folders(&root(paths))
         .into_iter()
@@ -327,7 +294,6 @@ pub fn installed_looks(paths: &DataPaths) -> Vec<InstalledLook> {
     out
 }
 
-/// Reads the installed theme `id`.
 pub fn load_installed(paths: &DataPaths, id: &str) -> Result<ConsolePackage, ThemeError> {
     if !valid_id(id) {
         return Err(ThemeError::NotInstalled(id.to_owned()));
@@ -343,8 +309,7 @@ pub fn load_installed(paths: &DataPaths, id: &str) -> Result<ConsolePackage, The
     Ok(pkg)
 }
 
-/// `theme` as console mode applies it from `dir`, the folder of its
-/// package: its picture named by its full path.
+/// Resolves relative `images/...` `background.image` paths against `dir`.
 pub fn resolved(mut theme: ConsoleTheme, dir: &Path) -> ConsoleTheme {
     let image = theme.background.image.trim().to_owned();
     if !image.is_empty() && asset_path(&image, "images/", IMAGE_EXTENSIONS) {
@@ -353,13 +318,11 @@ pub fn resolved(mut theme: ConsoleTheme, dir: &Path) -> ConsoleTheme {
     theme
 }
 
-/// The installed theme `id`, ready to apply ([`resolved`]).
 pub fn theme_of(paths: &DataPaths, id: &str) -> Result<ConsoleTheme, ThemeError> {
     let pkg = load_installed(paths, id)?;
     Ok(resolved(pkg.theme, &root(paths).join(id)))
 }
 
-/// What a package is, as the installer shows it before installing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConsoleThemeInfo {
     pub id: String,
@@ -370,13 +333,10 @@ pub struct ConsoleThemeInfo {
     pub license: Option<String>,
     pub homepage: Option<String>,
     pub tags: Vec<String>,
-    /// The layouts of its tabs.
     pub layouts: Vec<String>,
     pub tabs: usize,
-    /// It brings a picture of its own.
     pub has_images: bool,
     pub sha256: String,
-    /// The version installed now, if any.
     pub installed: Option<String>,
     pub action: InstallAction,
 }
@@ -393,7 +353,6 @@ fn installed_version(paths: &DataPaths, id: &str) -> Option<String> {
     Some(from_manifest.or_else(|| read_record(&dir).map(|r| r.version)).unwrap_or_default())
 }
 
-/// What installing `pkg` would do.
 pub fn inspect_package(paths: &DataPaths, pkg: &ConsolePackage) -> ConsoleThemeInfo {
     let installed = installed_version(paths, pkg.id());
     let action = match installed.as_deref().map(semver::Version::parse) {
@@ -422,8 +381,6 @@ pub fn inspect_package(paths: &DataPaths, pkg: &ConsolePackage) -> ConsoleThemeI
     }
 }
 
-/// Installs `pkg` (read from `from`, the list `list` if any); the same or
-/// an older version than the installed one needs `confirmed`.
 pub fn install_package(
     paths: &DataPaths,
     pkg: &ConsolePackage,
@@ -451,8 +408,6 @@ pub fn install_package(
     Ok(InstallOutcome { id: pkg.id().to_owned(), version: pkg.version.to_string(), dir, replaced: info.installed })
 }
 
-/// Installs the package at `path` the user approved after it showed
-/// `sha256`, recording `from` as where it came from.
 pub fn install_approved_as(paths: &DataPaths, path: &Path, sha256: &str, from: &str) -> Result<InstallOutcome, ThemeError> {
     let pkg = read(path)?;
     if pkg.sha256 != sha256 {
@@ -461,13 +416,11 @@ pub fn install_approved_as(paths: &DataPaths, path: &Path, sha256: &str, from: &
     install_package(paths, &pkg, from, None, true)
 }
 
-/// Deletes the installed theme `id`; `false` when there was none.
 pub fn remove(paths: &DataPaths, id: &str) -> Result<bool, ThemeError> {
     Ok(folders::delete(&root(paths), id)?)
 }
 
-/// Writes `pkg`'s folder `dir` as a zip that is the same bytes every time
-/// (sorted paths, a fixed date), and returns its SHA-256.
+/// Packs `dir` into a deterministic zip (sorted paths, fixed mtime) and returns its SHA-256.
 pub fn pack_folder(dir: &Path, out_zip: &Path) -> Result<String, ThemeError> {
     let pkg = read(dir)?;
     let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -487,37 +440,29 @@ pub fn pack_folder(dir: &Path, out_zip: &Path) -> Result<String, ThemeError> {
     Ok(sha256_hex(&bytes))
 }
 
-// ---- lists ----------------------------------------------------------------
-
-/// One console theme of a list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConsoleIndexEntry {
     pub id: String,
     pub name: String,
     pub version: semver::Version,
-    /// The theme format it is written in ([`console_theme::FORMAT`]).
     pub format: u32,
     pub author: String,
     pub license: Option<String>,
     pub homepage: Option<String>,
-    /// Where its code is (`https`).
     pub repo: Option<String>,
     pub description: String,
     pub tags: Vec<String>,
-    /// The layouts of its tabs.
     pub layouts: Vec<String>,
     pub preview: IndexFile,
     pub package: IndexFile,
 }
 
 impl ConsoleIndexEntry {
-    /// Whether this build reads its format.
     pub fn supported(&self) -> bool {
         self.format <= console_theme::FORMAT
     }
 }
 
-/// A list of console themes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConsoleIndex {
     pub name: Option<String>,
@@ -600,7 +545,6 @@ fn entry_of(v: &Value) -> Result<ConsoleIndexEntry, IndexError> {
     Ok(ConsoleIndexEntry { id, name, version, format, author, license, homepage, repo, description, tags, layouts, preview, package })
 }
 
-/// Reads a list of console themes strictly: one wrong entry refuses it.
 pub fn parse_index(bytes: &[u8]) -> Result<ConsoleIndex, IndexError> {
     if bytes.len() as u64 > MAX_INDEX_BYTES {
         return Err(IndexError::Invalid(format!("larger than {MAX_INDEX_BYTES} bytes")));
@@ -630,29 +574,22 @@ pub fn parse_index(bytes: &[u8]) -> Result<ConsoleIndex, IndexError> {
     Ok(ConsoleIndex { name, entries })
 }
 
-/// The app's list of console themes as last read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConsoleListCopy {
-    /// Its address, or its path ([`ListLocation::key`]).
     pub url: String,
     pub index: Option<ConsoleIndex>,
     pub read_at: Option<SystemTime>,
-    /// Why it could not be read now (`index`, if any, is the copy kept).
     pub error: Option<ListError>,
 }
 
-/// A list's console theme downloaded and checked, waiting for the user to
-/// confirm what [`Self::info`] shows.
 #[derive(Clone, Debug)]
 pub struct PreparedConsoleTheme {
     pub info: ConsoleThemeInfo,
     pub list: String,
-    /// Where the package came from, recorded when it is installed.
     pub from: String,
     pub package: ConsolePackage,
 }
 
-/// An installed console theme its list offers in a newer version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleThemeUpdate {
     pub id: String,
@@ -660,8 +597,6 @@ pub struct ConsoleThemeUpdate {
     pub offered: semver::Version,
 }
 
-/// The app's list of console themes ([`HERONITE_CONSOLE_THEMES_LIST`], or
-/// an address or a path read in its place), fetched with `http`.
 #[derive(Clone)]
 pub struct ConsoleLists {
     pub list: String,
@@ -699,8 +634,6 @@ impl ConsoleLists {
         }
     }
 
-    /// The list as last read, without the network (a list on this computer
-    /// is read now).
     pub fn cached(&self, data: &DataPaths) -> ConsoleListCopy {
         if let ListLocation::File(path) = ListLocation::of(&self.list) {
             return self.local(&path);
@@ -717,8 +650,6 @@ impl ConsoleLists {
         copy
     }
 
-    /// Reads the list from the network and keeps it; when that fails, the
-    /// copy kept with why.
     pub fn refresh(&self, data: &DataPaths) -> ConsoleListCopy {
         if let ListLocation::File(path) = ListLocation::of(&self.list) {
             return self.local(&path);
@@ -750,9 +681,6 @@ impl ConsoleLists {
         }
     }
 
-    /// Downloads (or reads beside a list on this computer) and checks the
-    /// package of `entry`: its SHA-256 and size, read as any package is,
-    /// and that it is the theme the list says.
     pub fn prepare(&self, data: &DataPaths, entry: &ConsoleIndexEntry) -> Result<PreparedConsoleTheme, ThemeError> {
         if !entry.supported() {
             return Err(ThemeError::NewerApi(entry.format));
@@ -791,7 +719,6 @@ impl ConsoleLists {
         Ok(PreparedConsoleTheme { info, list: self.list.clone(), from, package })
     }
 
-    /// Installs what [`Self::prepare`] checked.
     pub fn install_prepared(
         &self,
         data: &DataPaths,
@@ -801,9 +728,6 @@ impl ConsoleLists {
         install_package(data, &prepared.package, &prepared.from, Some(&prepared.list), confirmed)
     }
 
-    /// The preview of `entry` as a file: beside a list on this computer, or
-    /// downloaded (checked against the list, and as a picture) and kept in
-    /// `store_cache/extensions/console-themes/previews/<sha256>.webp`.
     pub fn load_preview(&self, data: &DataPaths, entry: &ConsoleIndexEntry) -> Result<PathBuf, ThemeError> {
         let file = &entry.preview;
         if let ListLocation::File(index) = ListLocation::of(&self.list) {
@@ -814,24 +738,10 @@ impl ConsoleLists {
             read_checked(&real, file, PREVIEW)?;
             return Ok(real);
         }
-        let dir = data.console_theme_lists_cache_dir().join("previews");
-        let path = dir.join(format!("{}.webp", file.sha256));
-        if let Ok(bytes) = std::fs::read(&path) {
-            if file.matches(&bytes) {
-                return Ok(path);
-            }
-            let _ = std::fs::remove_file(&path);
-        }
-        let bytes = download(&self.http, file, PREVIEW)?;
-        validate_preview(&bytes, PREVIEW)?;
-        std::fs::create_dir_all(&dir)?;
-        heronite_data::temps::write_atomic(&path, &bytes, None)?;
-        Ok(path)
+        kept_preview(&self.http, &data.console_theme_lists_cache_dir(), file, PREVIEW)
     }
 }
 
-/// The installed themes the list offers in a newer version (those
-/// installed from it).
 pub fn updates(copy: &ConsoleListCopy, installed: &[InstalledConsoleTheme]) -> Vec<ConsoleThemeUpdate> {
     let Some(index) = &copy.index else { return Vec::new() };
     installed

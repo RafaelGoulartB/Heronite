@@ -5,7 +5,6 @@
 use crate::model::GameLinks;
 use crate::support::{Block, Fit, Step};
 
-/// How a game loads mods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// Bethesda's engines: mods go into `Data`, plugins are listed in
@@ -51,7 +50,6 @@ pub struct KnownGame {
     /// Loose files by extension (without the dot) and the folder they go to,
     /// relative to the game folder (Cyberpunk's `archive` -> `archive/pc/mod`).
     pub loose: &'static [(&'static str, &'static str)],
-    /// What to expect of the game's mods here ([`crate::support`]).
     pub fit: Fit,
 }
 
@@ -333,10 +331,6 @@ pub fn by_nexus_domain(domain: &str) -> Option<&'static KnownGame> {
     KNOWN.iter().find(|g| g.nexus_domain.is_some_and(|d| d.eq_ignore_ascii_case(domain)))
 }
 
-pub fn by_thunderstore(community: &str) -> Option<&'static KnownGame> {
-    KNOWN.iter().find(|g| g.thunderstore.is_some_and(|c| c.eq_ignore_ascii_case(community)))
-}
-
 /// How the mods of one Collection game are laid out: the known game's
 /// table entry with the user's choices of the manager on top.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -347,7 +341,6 @@ pub struct Profile {
     pub plugins: Option<PluginsSpec>,
     /// [`KnownGame::markers`], empty for a game that is not in the table.
     pub markers: &'static [&'static str],
-    /// [`KnownGame::loose`].
     pub loose: &'static [(&'static str, &'static str)],
 }
 
@@ -403,7 +396,6 @@ mod tests {
         assert_eq!(Profile::of(&GameLinks::default(), find(Some("374320"), "")).mod_root, "Game");
         let hades = find(Some("1145350"), "");
         assert_eq!(Profile::of(&GameLinks::default(), hades).kind, Kind::Generic);
-        assert_eq!(by_thunderstore("hades-ii").map(|g| g.name), Some("Hades II"));
         assert!(Profile::of(&GameLinks::default(), find(Some("1091500"), "")).loose.contains(&("archive", "archive/pc/mod")));
     }
 }

@@ -1,5 +1,3 @@
-//! HowLongToBeat lookup and cache write.
-
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -19,7 +17,6 @@ const TOKEN_TTL: Duration = Duration::from_secs(10 * 60);
 const CACHE_LIFESPAN_MINUTES: f64 = 60.0 * 24.0 * 30.0;
 const NOT_FOUND_RETRY_MINUTES: f64 = 60.0 * 24.0 * 7.0;
 
-/// How the cached entry was matched to the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MatchKind {
@@ -29,7 +26,6 @@ pub enum MatchKind {
     Manual,
 }
 
-/// `HeroicHowLongToBeatEntry` (hours).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HowLongToBeat {
@@ -44,7 +40,6 @@ pub struct HowLongToBeat {
     pub game_image_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_web_link: Option<String>,
-    /// Missing in entries written before matches were told apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub match_kind: Option<MatchKind>,
 }
@@ -59,7 +54,6 @@ fn de_year<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option
     Ok(n.filter(|y| (1950..=2200).contains(y)).map(|y| y as i32))
 }
 
-/// One search result of the HLTB API.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SearchHit {
     #[serde(default)]
@@ -79,7 +73,7 @@ pub struct SearchHit {
     /// Release year.
     #[serde(default, deserialize_with = "de_year")]
     pub release_world: Option<i32>,
-    /// Other names, comma separated.
+    /// Comma-separated alternate titles.
     #[serde(default)]
     pub game_alias: Option<String>,
 }
@@ -92,7 +86,6 @@ impl SearchHit {
             .filter(|n| !n.is_empty())
     }
 
-    /// A game, not a DLC or mod.
     pub fn is_game(&self) -> bool {
         self.game_type.as_deref().is_none_or(|t| t.is_empty() || t == "game")
     }
@@ -105,7 +98,6 @@ struct SearchToken {
     fetched_at: Instant,
 }
 
-/// Token cache plus the "already tried to refresh this title" set.
 #[derive(Default)]
 pub struct HltbClient {
     token: Mutex<Option<SearchToken>>,
@@ -119,26 +111,16 @@ pub fn seconds_to_hours(seconds: Option<f64>) -> f64 {
     }
 }
 
-/// `normalizeHowLongToBeatTitle`.
 pub fn normalize_hltb_title(value: &str) -> String {
     title_key(value).replace(' ', "")
 }
 
-/// `howLongToBeatSearchTerms`.
 pub fn search_terms(title: &str) -> Vec<String> {
     title.split(|c: char| !is_word_char(c)).map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect()
 }
 
-/// `pickHowLongToBeatSearchMatch`, without its "else the first result": a
-/// title HLTB has no close name for is not matched to something else.
-pub fn pick_search_match<'a>(title: &str, results: &'a [SearchHit]) -> Option<&'a SearchHit> {
-    pick_match(title, None, results).map(|(hit, _)| hit)
-}
-
-/// The best search result for `title`, and how close it is. Games come
-/// before DLCs and mods; among equally good names, the one released within a
-/// year of `year` wins, and a close (not exact) name released years apart is
-/// not taken at all.
+/// Picks the best HLTB hit for `title` (preferring base games over DLC/mods,
+/// and breaking ties or gating close matches with `year` within ±1).
 pub fn pick_match<'a>(title: &str, year: Option<i32>, results: &'a [SearchHit]) -> Option<(&'a SearchHit, MatchKind)> {
     let games: Vec<&SearchHit> = results.iter().filter(|i| i.is_game()).collect();
     let pool: Vec<&SearchHit> = if games.is_empty() { results.iter().collect() } else { games };
@@ -174,7 +156,7 @@ fn entry_from_hit(base: &str, hit: &SearchHit) -> HowLongToBeat {
     }
 }
 
-/// `getGameDataById`'s parser: the `__NEXT_DATA__` JSON of a game page.
+/// Parses the `__NEXT_DATA__` JSON embedded in an HLTB game page.
 pub fn parse_game_page(base: &str, html: &str) -> Option<HowLongToBeat> {
     let caps = re!(r#"<script id="__NEXT_DATA__" type="application/json">([\s\S]*?)</script>"#).captures(html)?;
     let data: Value = serde_json::from_str(&caps[1]).ok()?;
@@ -287,8 +269,6 @@ impl HltbClient {
         Ok(hits)
     }
 
-    /// Search results for the "Change match" list: games first, then DLCs
-    /// and the rest, each in HLTB's order.
     pub fn search(&self, http: &Http, title: &str) -> Result<Vec<SearchHit>> {
         let Some(mut hits) = self.search_hits(http, title)? else {
             anyhow::bail!("HowLongToBeat did not answer the search");
@@ -305,7 +285,6 @@ impl HltbClient {
             .map(|(m, kind)| HowLongToBeat { match_kind: Some(kind), ..entry_from_hit(Self::base(http), m) }))
     }
 
-    /// `getGameDataById`: scrapes the game page (`/game/{id}`).
     pub fn by_id(&self, http: &Http, game_id: &str) -> Option<HowLongToBeat> {
         self.by_id_checked(http, game_id).unwrap_or_else(|e| {
             log::error!("Error fetching HLTB game data for ID {game_id}: {e}");
@@ -334,8 +313,6 @@ impl HltbClient {
         }
     }
 
-    /// `getHowLongToBeat` (without the GOG store-page scrape): by HLTB id when
-    /// known, else by title.
     pub fn lookup(&self, http: &Http, title: &str, hltb_id: Option<&str>) -> Option<HowLongToBeat> {
         self.lookup_checked(http, title, None, hltb_id).unwrap_or_else(|e| {
             log::error!("Error searching HLTB for {title}: {e}");
@@ -343,8 +320,7 @@ impl HltbClient {
         })
     }
 
-    /// [`lookup`](Self::lookup) with the release year; `Err` when HLTB could
-    /// not be asked, so that nothing is cached as "not found".
+    /// Returns `Err` on transport/HTTP errors so callers do not cache a transient failure as "not found".
     pub fn lookup_checked(&self, http: &Http, title: &str, year: Option<i32>, hltb_id: Option<&str>) -> Result<Option<HowLongToBeat>> {
         if let Some(id) = hltb_id.filter(|i| !i.is_empty()) {
             if let Some(found) = self.by_id_checked(http, id)? {
@@ -384,10 +360,7 @@ fn dot_set(doc: &mut Value, key: &str, value: Value) {
     let path = dot_path(key);
     let mut cur = doc;
     for (i, part) in path.iter().enumerate() {
-        if !cur.is_object() {
-            *cur = Value::Object(Map::new());
-        }
-        let map = cur.as_object_mut().expect("object");
+        let map = json_store::object_mut(cur);
         if i + 1 == path.len() {
             map.insert(part.clone(), value);
             return;
@@ -431,22 +404,16 @@ fn cache_get<'a>(doc: &'a Value, key: &str) -> Option<&'a Value> {
     }
 }
 
-/// Outcome of [`get_or_fetch_hltb`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct HltbLookup {
     pub entry: Option<HowLongToBeat>,
-    /// Served from `wikigameinfo.json` without a request.
     pub from_cache: bool,
 }
 
-/// What [`get_or_fetch_hltb_for`] looks a game up by.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct HltbQuery {
-    /// The Collection title (`collectionGameTitle`), the cache key.
     pub title: String,
-    /// The store's own title, the second cache key.
     pub store_title: Option<String>,
-    /// Release year, to tell apart games of the same name (remakes).
     pub year: Option<i32>,
 }
 
@@ -460,19 +427,16 @@ impl HltbQuery {
     }
 }
 
-/// The user's choice for one title in `local_library/hltb_overrides.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HltbOverride {
-    /// The HowLongToBeat game to use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_id: Option<u64>,
-    /// "Not on HowLongToBeat": never searched again.
+    /// Marks the title as absent from HLTB so it is not searched again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub none: bool,
 }
 
-/// The override saved for `title`, if any.
 pub fn override_for(paths: &DataPaths, title: &str) -> Option<HltbOverride> {
     let key = remove_special_characters(title.trim());
     let doc = json_store::read_value(&paths.hltb_overrides()).ok()?;
@@ -481,10 +445,7 @@ pub fn override_for(paths: &DataPaths, title: &str) -> Option<HltbOverride> {
 
 fn save_override(paths: &DataPaths, key: &str, choice: Option<HltbOverride>) -> Result<()> {
     json_store::update_value(&paths.hltb_overrides(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Map::new());
-        }
-        let map = doc.as_object_mut().expect("object");
+        let map = json_store::object_mut(doc);
         match choice {
             Some(c) => {
                 map.insert(key.to_owned(), serde_json::to_value(c)?);
@@ -523,7 +484,6 @@ fn store_entry(paths: &DataPaths, key: &str, existing: Option<Value>, found: Opt
     })
 }
 
-/// The HLTB half of `getWikiGameInfo(game, preferredTitle)`.
 pub fn get_or_fetch_hltb(
     paths: &DataPaths,
     http: &Http,
@@ -535,14 +495,11 @@ pub fn get_or_fetch_hltb(
     get_or_fetch_hltb_for(paths, http, client, &query)
 }
 
-/// [`get_or_fetch_hltb`] with the release year.
 pub fn get_or_fetch_hltb_for(paths: &DataPaths, http: &Http, client: &HltbClient, query: &HltbQuery) -> Result<HltbLookup> {
     fetch(paths, http, client, query, false)
 }
 
-/// Asks HowLongToBeat again for `query` now, whatever the cache holds (a
-/// picked match by its id). `Err` when it could not be reached; the cached
-/// entry is then kept.
+/// Forces a live HLTB lookup, leaving the cached entry intact on error.
 pub fn refresh_hltb(paths: &DataPaths, http: &Http, client: &HltbClient, query: &HltbQuery) -> Result<HltbLookup> {
     client.refresh_tried.lock().remove(&query.key());
     fetch(paths, http, client, query, true)
@@ -612,10 +569,7 @@ fn fetch(paths: &DataPaths, http: &Http, client: &HltbClient, query: &HltbQuery,
     Ok(HltbLookup { entry: found, from_cache: false })
 }
 
-/// "Change match": `Some(hit)` uses that HowLongToBeat game for `title`
-/// from now on (its times are stored right away, from the search result);
-/// `None` marks the title as not on HowLongToBeat. Both stay until
-/// [`clear_hltb_match`].
+/// Persists a manual HLTB match (`None` marks the title as absent from HLTB).
 pub fn set_hltb_match(paths: &DataPaths, http: &Http, title: &str, hit: Option<&SearchHit>) -> Result<Option<HowLongToBeat>> {
     let key = remove_special_characters(title.trim());
     anyhow::ensure!(!key.is_empty(), "no title");
@@ -632,15 +586,12 @@ pub fn set_hltb_match(paths: &DataPaths, http: &Http, title: &str, hit: Option<&
     Ok(entry)
 }
 
-/// Back to the automatic match for `title`: the choice and the cached entry
-/// are dropped, the next lookup searches again.
 pub fn clear_hltb_match(paths: &DataPaths, title: &str) -> Result<()> {
     let key = remove_special_characters(title.trim());
     save_override(paths, &key, None)?;
     forget_cached_title(paths, title)
 }
 
-/// `wikiGameInfoStore.delete(key)`: drops a cached title (forces a refetch).
 pub fn forget_cached_title(paths: &DataPaths, title: &str) -> Result<()> {
     let key = remove_special_characters(title.trim());
     json_store::update_value(&paths.wiki_game_info(), |doc| {
@@ -667,7 +618,7 @@ mod tests {
     #[test]
     fn entry_from_recorded_search() {
         let hits = hits();
-        let e = entry_from_hit("https://howlongtobeat.com", pick_search_match("Portal 2", &hits).unwrap());
+        let e = entry_from_hit("https://howlongtobeat.com", pick_match("Portal 2", None, &hits).unwrap().0);
         assert!((e.main_story - 30885.0 / 3600.0).abs() < 1e-9);
         assert!((e.completionist - 82549.0 / 3600.0).abs() < 1e-9);
         assert_eq!(e.game_id, Some(7231));

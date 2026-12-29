@@ -1,22 +1,17 @@
-//! File helpers for save states (port of `emulation/save-state-files.ts`):
-//! XDG/Flatpak folders (Documents and AppData on Windows), INI files, ZIP
-//! entries and embedded PNGs.
-
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use crate::disc_id::read_at;
 use crate::pathutil::{is_absolute, join, resolve_from};
 
-/// Where an emulator's per-user folders live.
 #[derive(Debug, Clone)]
 pub struct HostEnv {
     pub home: PathBuf,
     /// `$XDG_CONFIG_HOME` exactly as set (DuckStation checks the variable).
     pub xdg_config_home_var: Option<PathBuf>,
     pub xdg_data_home_var: Option<PathBuf>,
-    /// `$DOLPHIN_EMU_USERPATH`.
     pub dolphin_userpath: Option<PathBuf>,
     /// Windows: the user folder Dolphin keeps in the registry
     /// (`UserConfigPath`), whether or not it still exists.
@@ -75,17 +70,14 @@ impl HostEnv {
         }
     }
 
-    /// `xdgConfigHome()`.
     pub fn xdg_config_home(&self) -> PathBuf {
         self.xdg_config_home_var.clone().unwrap_or_else(|| self.home.join(".config"))
     }
 
-    /// `xdgDataHome()`.
     pub fn xdg_data_home(&self) -> PathBuf {
         self.xdg_data_home_var.clone().unwrap_or_else(|| self.home.join(".local/share"))
     }
 
-    /// `flatpakDir`.
     pub fn flatpak_dir(&self, flatpak_id: &str, kind: &str, rest: &[&str]) -> PathBuf {
         let mut p = self.home.join(".var/app").join(flatpak_id).join(kind);
         for r in rest {
@@ -143,20 +135,18 @@ impl Ini {
         ini
     }
 
-    /// `readIni`.
     pub fn read(path: &Path) -> Option<Self> {
         let bytes = std::fs::read(path).ok()?;
         Some(Self::parse(&String::from_utf8_lossy(&bytes)))
     }
 
-    /// `iniValue`: `None` for missing or empty values.
+    /// Returns `None` for missing or empty values.
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
         self.sections.get(section).and_then(|s| s.get(key)).map(String::as_str).filter(|v| !v.is_empty())
     }
 }
 
-/// `resolveConfiguredDir`: `default`/empty -> `None`, `~` expanded, relative
-/// paths resolved against `base`.
+/// Maps `"default"` or empty to `None`, expands `~`, and resolves relative paths against `base`.
 pub fn resolve_configured_dir(value: Option<&str>, base: &str, home: &Path) -> Option<String> {
     let value = value.filter(|v| !v.is_empty() && *v != "default")?;
     let expanded = if value == "~" {
@@ -169,22 +159,6 @@ pub fn resolve_configured_dir(value: Option<&str>, base: &str, home: &Path) -> O
     Some(if is_absolute(&expanded) { expanded } else { resolve_from(base, &expanded) })
 }
 
-fn read_at(file: &mut File, position: u64, length: usize) -> Vec<u8> {
-    let mut buf = vec![0u8; length];
-    if file.seek(SeekFrom::Start(position)).is_err() {
-        return vec![];
-    }
-    let mut read = 0;
-    while read < length {
-        match file.read(&mut buf[read..]) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => read += n,
-        }
-    }
-    buf.truncate(read);
-    buf
-}
-
 fn le32(d: &[u8], at: usize) -> Option<u32> {
     d.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
@@ -193,8 +167,7 @@ fn le16(d: &[u8], at: usize) -> Option<u16> {
     d.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]))
 }
 
-/// `readZipEntry`: one stored or deflated entry from a ZIP archive (PCSX2
-/// `.p2s` keeps its `Screenshot.png` stored next to zstd-compressed memory).
+/// Reads a stored or deflated entry from a ZIP archive (e.g. `Screenshot.png` in PCSX2 `.p2s`).
 pub fn read_zip_entry(path: &Path, entry_name: &str) -> Option<Vec<u8>> {
     let mut file = File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
@@ -237,8 +210,7 @@ pub fn read_zip_entry(path: &Path, entry_name: &str) -> Option<Vec<u8>> {
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/// `findEmbeddedPng`: a PNG inside the first 4 MiB of a state file (DuckStation
-/// and mGBA states embed their screenshot).
+/// Extracts a PNG embedded within the first 4 MiB of a state file (DuckStation, mGBA).
 pub fn find_embedded_png(path: &Path) -> Option<Vec<u8>> {
     let mut file = File::open(path).ok()?;
     let data = read_at(&mut file, 0, 4 * 1024 * 1024);

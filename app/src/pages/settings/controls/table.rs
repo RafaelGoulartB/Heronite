@@ -35,7 +35,6 @@ pub(super) enum Edit {
     ConsoleX,
     Glyphs,
     Confirm(&'static str),
-    /// What a button sends, in the controller profiles.
     #[cfg(target_os = "linux")]
     Button(&'static str),
 }
@@ -69,9 +68,14 @@ impl Line {
     fn new(action: &'static str, part: Option<Part>) -> Self {
         Self { part, also: None, action, note: None, extra: None, pad: dash(), key: dash() }
     }
+
+    /// A line whose buttons do not change here.
+    fn fixed(action: &'static str, part: Part, pad: Div, key: Option<Div>) -> Self {
+        let key = key.map(|k| k.into_any_element()).unwrap_or_else(dash);
+        Self { also: pair(part), pad: pad.into_any_element(), key, ..Self::new(action, Some(part)) }
+    }
 }
 
-/// "–": nothing in this column.
 fn dash() -> AnyElement {
     div().text_size(px(13.)).text_color(theme::text_dim()).child("–").into_any_element()
 }
@@ -80,7 +84,6 @@ fn plus() -> Div {
     div().text_size(px(11.)).text_color(theme::text_dim()).child("+")
 }
 
-/// Buttons pressed together, with a "+" between them.
 fn chord(keys: &[&str]) -> Div {
     let mut row = div().flex().flex_none().items_center().gap(px(4.));
     for (i, k) in keys.iter().enumerate() {
@@ -92,24 +95,20 @@ fn chord(keys: &[&str]) -> Div {
     row
 }
 
-/// Buttons side by side (each does its own thing).
 fn glyphs(keys: &[&str]) -> Div {
     div().flex().flex_none().items_center().gap(px(4.)).children(keys.iter().map(|k| glyph(k)))
 }
 
-/// The Guide chord with `button`.
 fn guide_with(button: &str) -> Div {
     let keys: Vec<&str> = held_keys().iter().copied().chain([button]).collect();
     chord(&keys)
 }
 
-/// How the overlay opens: a tap (two with Guide twice) of its button.
 fn open_gesture() -> Div {
     let twice = crate::overlay::pad_open() == heronite_data::overlay_prefs::PadOpen::GuideTwice;
     gesture(if twice { tr!("Tap twice") } else { tr!("Tap") }, chord(&held_keys()))
 }
 
-/// The line of the overlay's controller button, `action` for what it does.
 fn open_line(action: &'static str) -> Line {
     let (part, also) = open_parts();
     let mut line = Line::new(action, Some(part));
@@ -122,12 +121,10 @@ fn gesture(word: &'static str, keys: Div) -> Div {
     div().flex().items_center().gap(px(6.)).child(div().text_size(px(12.)).text_color(theme::text_muted()).child(word)).child(keys)
 }
 
-/// A key cap, as the keyboard writes it.
 fn key_cap(text: impl Into<SharedString>) -> Div {
     crate::ui::controls::kbd(text)
 }
 
-/// An accelerator ("Super+Shift+R") as key caps with "+" between them.
 fn key_caps(accelerator: &str) -> Div {
     let shown = accelerator.replace("CommandOrControl", "Ctrl");
     let mut row = div().flex().flex_none().items_center().gap(px(3.));
@@ -140,7 +137,6 @@ fn key_caps(accelerator: &str) -> Div {
     row
 }
 
-/// Keys that each do the same (arrows, "Q / E").
 fn keys_or(keys: &[&str]) -> Div {
     let mut row = div().flex().flex_none().items_center().gap(px(4.));
     for (i, k) in keys.iter().enumerate() {
@@ -159,8 +155,6 @@ pub(super) struct ChipState {
     pub waits: bool,
 }
 
-/// A shortcut that can change: its buttons or keys, a chevron, and a click
-/// that opens `edit`'s popover (or closes it).
 pub(super) fn chip(id: &'static str, content: Div, st: ChipState, edit: Edit, cx: &mut Context<SettingsPage>) -> Stateful<Div> {
     let base = div()
         .id(id)
@@ -190,7 +184,6 @@ pub(super) fn chip(id: &'static str, content: Div, st: ChipState, edit: Edit, cx
     base.when(st.waits && !st.open, |c| c.opacity(0.55))
 }
 
-/// Opens `edit`'s popover, or closes it when it is the one open.
 pub(super) fn open_edit(d: &mut SettingsPage, edit: Edit, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let c = &mut d.controls;
     c.key_error = None;
@@ -255,7 +248,6 @@ pub(super) fn popover_layer(d: &SettingsPage, popover: Div, cx: &mut Context<Set
     div().absolute().top(px(36.)).left_0().child(catcher).child(panel)
 }
 
-/// A popover's frame: the title, what it says, its body and a footer.
 pub(super) fn popover(title: &str, lead: Option<String>) -> Div {
     crate::ui::dropdown::menu_panel(POP_W)
         .w(px(POP_W))
@@ -272,7 +264,6 @@ pub(super) fn popover(title: &str, lead: Option<String>) -> Div {
         .children(lead.map(|l| div().mt(px(2.)).text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_muted()).child(l)))
 }
 
-/// A popover's footer: an action on the left, the on switch on the right.
 fn footer(
     left: Option<AnyElement>,
     on: Option<(bool, &'static str, fn(&mut SettingsPage, bool, &mut Context<SettingsPage>))>,
@@ -388,7 +379,6 @@ fn key_taken(d: &SettingsPage, key: Key, pressed: &str, cx: &App) -> Option<Stri
     shortcuts::taken_by(d, own, pressed, cx)
 }
 
-/// Saves the key recorded for `key`.
 fn set_key(d: &mut SettingsPage, key: Key, accelerator: String, cx: &mut Context<SettingsPage>) {
     match key {
         Key::Overlay => overlay::update(d, cx, |p| {
@@ -620,8 +610,6 @@ fn shot_popover(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         ))
 }
 
-/// The menu of the button held to enter console mode.
-/// The choices of the overlay's controller button.
 fn pad_open_menu(cx: &mut Context<SettingsPage>) -> Div {
     let current = crate::overlay::pad_open();
     let mut menu = crate::ui::dropdown::menu_panel(260.);
@@ -661,38 +649,23 @@ fn console_menu(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     menu
 }
 
-/// The overlay's switch-on banner while it is off.
 fn overlay_off_banner(cx: &mut Context<SettingsPage>) -> AnyElement {
-    let warn: Hsla = theme::warning().into();
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(10.))
-        .px(px(16.))
-        .py(px(10.))
-        .border_t_1()
-        .border_color(theme::row_separator())
-        .bg(warn.opacity(0.07))
-        .child(icon(Icon::Warning, px(14.), theme::warning()))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(220.))
-                .text_size(px(12.5))
-                .line_height(px(17.))
-                .text_color(theme::text_primary())
-                .child(tr!("The overlay is off: its controller shortcuts and its key wait for it.")),
-        )
-        .child(
-            button_sm("controls-overlay-on", ButtonKind::Primary, tr!("Turn on the overlay"))
-                .on_click(cx.listener(|d, _, _, cx| overlay::turn_on(d, cx))),
-        )
-        .into_any_element()
+    off_banner(
+        tr!("The overlay is off: its controller shortcuts and its key wait for it."),
+        button_sm("controls-overlay-on", ButtonKind::Primary, tr!("Turn on the overlay"))
+            .on_click(cx.listener(|d, _, _, cx| overlay::turn_on(d, cx))),
+    )
 }
 
-/// "Use the controller on the desktop" is off: the tab's buttons wait for it.
 fn desktop_off_banner(cx: &mut Context<SettingsPage>) -> AnyElement {
+    off_banner(
+        tr!("The controller is off on the desktop: these buttons wait for it."),
+        button_sm("controls-desktop-on", ButtonKind::Primary, tr!("Turn it on"))
+            .on_click(cx.listener(|d, _, _, cx| super::change_controller(d, cx, |p| p.desktop = true))),
+    )
+}
+
+fn off_banner(text: &'static str, turn_on: impl IntoElement) -> AnyElement {
     let warn: Hsla = theme::warning().into();
     div()
         .flex()
@@ -705,53 +678,34 @@ fn desktop_off_banner(cx: &mut Context<SettingsPage>) -> AnyElement {
         .border_color(theme::row_separator())
         .bg(warn.opacity(0.07))
         .child(icon(Icon::Warning, px(14.), theme::warning()))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(220.))
-                .text_size(px(12.5))
-                .line_height(px(17.))
-                .text_color(theme::text_primary())
-                .child(tr!("The controller is off on the desktop: these buttons wait for it.")),
-        )
-        .child(
-            button_sm("controls-desktop-on", ButtonKind::Primary, tr!("Turn it on"))
-                .on_click(cx.listener(|d, _, _, cx| super::change_controller(d, cx, |p| p.desktop = true))),
-        )
+        .child(div().flex_1().min_w(px(220.)).text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_primary()).child(text))
+        .child(turn_on)
         .into_any_element()
 }
 
 /// On the desktop: fixed, the keys they stand for beside them
 /// (`collection/desktop_pad.rs`).
 fn desktop(d: &SettingsPage) -> Vec<Line> {
-    let read = |action: &'static str, part: Part, pad: Div, key: Option<Div>| {
-        let mut l = Line::new(action, Some(part));
-        l.also = pair(part);
-        l.pad = pad.into_any_element();
-        l.key = key.map(|k| k.into_any_element()).unwrap_or_else(dash);
-        l
-    };
     let (confirm, back) = confirm_parts();
     vec![
-        read(tr!("Move"), Part::DPad, glyph(tr!("D-pad")), Some(key_cap(tr!("Arrows")))),
-        read(tr!("Confirm · play"), confirm, glyph(confirm.cap()), Some(key_cap("Enter"))),
-        read(tr!("Back · close"), back, glyph(back.cap()), Some(key_cap("Esc"))),
-        read(tr!("Search everything"), Part::Y, glyph("Y"), Some(key_caps("Ctrl+K"))),
-        read(tr!("The game's actions"), Part::X, glyph("X"), None),
+        Line::fixed(tr!("Move"), Part::DPad, glyph(tr!("D-pad")), Some(key_cap(tr!("Arrows")))),
+        Line::fixed(tr!("Confirm · play"), confirm, glyph(confirm.cap()), Some(key_cap("Enter"))),
+        Line::fixed(tr!("Back · close"), back, glyph(back.cap()), Some(key_cap("Esc"))),
+        Line::fixed(tr!("Search everything"), Part::Y, glyph("Y"), Some(key_caps("Ctrl+K"))),
+        Line::fixed(tr!("The game's actions"), Part::X, glyph("X"), None),
         {
-            let mut pages = read(tr!("Page before / after"), Part::RB, glyphs(&["LB", "RB"]), None);
+            let mut pages = Line::fixed(tr!("Page before / after"), Part::RB, glyphs(&["LB", "RB"]), None);
             if console_button(d) == ConsoleButton::Bumpers {
                 pages.note = Some(tr!("Not while LB + RB enter console mode").to_string());
             }
             pages
         },
-        read(tr!("Move the pointer"), Part::RStick, glyph(tr!("R stick")), None),
-        read(tr!("Click · right-click"), Part::RT, glyphs(&["RT", "LT"]), None),
-        read(tr!("Scroll"), Part::LStick, glyph(tr!("L stick")), None),
+        Line::fixed(tr!("Move the pointer"), Part::RStick, glyph(tr!("R stick")), None),
+        Line::fixed(tr!("Click · right-click"), Part::RT, glyphs(&["RT", "LT"]), None),
+        Line::fixed(tr!("Scroll"), Part::LStick, glyph(tr!("L stick")), None),
     ]
 }
 
-/// During a game: the overlay's Guide chords and the keys beside them.
 fn in_game(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
     let p = d.overlay.prefs.clone();
     let waits = !p.enabled;
@@ -914,13 +868,6 @@ fn pair(part: Part) -> Option<Part> {
 
 /// While the overlay is open: fixed but for which button confirms.
 fn overlay_open(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
-    let read = |action: &'static str, part: Part, pad: Div, key: Option<Div>| {
-        let mut l = Line::new(action, Some(part));
-        l.also = pair(part);
-        l.pad = pad.into_any_element();
-        l.key = key.map(|k| k.into_any_element()).unwrap_or_else(dash);
-        l
-    };
     let p = &d.overlay.prefs;
     let close_key = p.keyboard_shortcut.then(|| key_caps(&p.keyboard_accelerator));
     let (confirm, back) = confirm_parts();
@@ -934,11 +881,11 @@ fn overlay_open(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
     close_overlay.pad = chord(&held_keys()).into_any_element();
     close_overlay.key = close_key.map(|k| k.into_any_element()).unwrap_or_else(dash);
     vec![
-        read(tr!("Move"), Part::LStick, glyphs(&[tr!("L stick"), tr!("D-pad")]), Some(key_cap(tr!("Arrows")))),
+        Line::fixed(tr!("Move"), Part::LStick, glyphs(&[tr!("L stick"), tr!("D-pad")]), Some(key_cap(tr!("Arrows")))),
         select,
         close,
-        read(tr!("Previous / next tab"), Part::RB, glyphs(&["LB", "RB"]), Some(keys_or(&["Q", "E"]))),
-        read(tr!("Mark a moment in Notes"), Part::Y, glyph("Y"), None),
+        Line::fixed(tr!("Previous / next tab"), Part::RB, glyphs(&["LB", "RB"]), Some(keys_or(&["Q", "E"]))),
+        Line::fixed(tr!("Mark a moment in Notes"), Part::Y, glyph("Y"), None),
         close_overlay,
     ]
 }
@@ -969,13 +916,6 @@ fn console(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
     let theme = super::console_theme(d);
     let details = theme.nav.a_button == AButton::Details;
     let open = d.controls.edit;
-    let read = |action: &'static str, part: Part, pad: Div, key: Option<Div>| {
-        let mut l = Line::new(action, Some(part));
-        l.also = pair(part);
-        l.pad = pad.into_any_element();
-        l.key = key.map(|k| k.into_any_element()).unwrap_or_else(dash);
-        l
-    };
     let theme_chip = |id: &'static str, glyph_name: &str, edit: Edit, cx: &mut Context<SettingsPage>| {
         let st = ChipState { open: open == Some(edit), ..Default::default() };
         let c = chip(id, glyph(glyph_name), st, edit, cx);
@@ -997,15 +937,14 @@ fn console(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
         first,
         x,
         back_line,
-        read(tr!("Search and filters"), Part::Y, glyph("Y"), Some(key_cap("Y"))),
-        read(tr!("Previous / next tab"), Part::RB, glyphs(&["LB", "RB"]), Some(keys_or(&["Q", "E"]))),
-        read(tr!("Jump by letter"), Part::RT, glyphs(&["LT", "RT"]), Some(keys_or(&["Page Up", "Page Down"]))),
-        read(tr!("Open the menu"), Part::Menu, glyph("Menu"), Some(key_cap("M"))),
-        read(tr!("Move"), Part::LStick, glyphs(&[tr!("L stick"), tr!("D-pad")]), Some(key_cap(tr!("Arrows")))),
+        Line::fixed(tr!("Search and filters"), Part::Y, glyph("Y"), Some(key_cap("Y"))),
+        Line::fixed(tr!("Previous / next tab"), Part::RB, glyphs(&["LB", "RB"]), Some(keys_or(&["Q", "E"]))),
+        Line::fixed(tr!("Jump by letter"), Part::RT, glyphs(&["LT", "RT"]), Some(keys_or(&["Page Up", "Page Down"]))),
+        Line::fixed(tr!("Open the menu"), Part::Menu, glyph("Menu"), Some(key_cap("M"))),
+        Line::fixed(tr!("Move"), Part::LStick, glyphs(&[tr!("L stick"), tr!("D-pad")]), Some(key_cap(tr!("Arrows")))),
     ]
 }
 
-/// What A does on a cover in console mode (X does the other).
 fn a_popover(details: bool, cx: &mut Context<SettingsPage>) -> Div {
     use crate::console::theme_rows::a_button_name;
     let mut list = div().mt(px(10.)).flex().flex_col().gap(px(2.));
@@ -1048,7 +987,6 @@ pub(super) fn tab_of(label: &str) -> Option<Show> {
     TABS.iter().find(|(_, labels)| labels.iter().any(|l| translate(l) == label)).map(|(s, _)| *s)
 }
 
-/// The table of the tab shown.
 pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     d.controls.recording = d.controls.key_focus.is_focused(window);
     let show = d.controls.show;

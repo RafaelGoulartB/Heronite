@@ -1,13 +1,3 @@
-//! `games.setAchievements`: the achievements an extension brings for games
-//! no source of Heronite's knows them for (a program the user moves from, a
-//! tracker site), checked before anything is written. Every text is checked
-//! as a HUI text is; anything malformed refuses the whole call, naming the
-//! achievement (`achievement "<id>": <why>`). Keys an entry has that are not
-//! described here are ignored, as `store.sync` ignores them.
-//!
-//! `games.updateAchievements`: unlocks and progress of the achievements it
-//! imported, while a game is played, checked by the same rules.
-
 use std::collections::HashSet;
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -16,23 +6,16 @@ use serde_json::{json, Map, Value};
 use crate::library_host::{AchievementImport, AchievementUpdate, ImportCount, ImportedAchievement};
 use crate::manifest::shown;
 
-/// The most achievements one game may be given.
 pub const MAX_ACHIEVEMENTS: usize = 2_000;
-/// The most games one call may name (`{ games: [...] }`).
 pub const MAX_GAMES: usize = 200;
-/// The most achievements one `games.updateAchievements` call may change.
 pub const MAX_UPDATES: usize = 200;
 const MAX_ID: usize = 128;
 const MAX_NAME: usize = 120;
 const MAX_DESCRIPTION: usize = 500;
 const MAX_LABEL: usize = 120;
-/// A day of leeway for a clock that runs ahead, as `store.sync`'s `lastPlayed` has.
 const MAX_FUTURE_SECS: i64 = 24 * 60 * 60;
-/// What the user sees in the extension's undo history when the call names nothing.
 pub const DEFAULT_LABEL: &str = "Imported achievements";
 
-/// What a call asks: the games with their achievements, and whether it named
-/// them as a list (`{ games }`), which its answer follows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub games: Vec<AchievementImport>,
@@ -40,7 +23,6 @@ pub struct Request {
     pub label: String,
 }
 
-/// Reads `{ key, achievements, label? }` or `{ games: [{ key, achievements }], label? }`.
 pub fn request_of(args: &Value) -> Result<Request, String> {
     let shape = "games.setAchievements takes { key, achievements } or { games: [{ key, achievements }, ...] }";
     let args = args.as_object().ok_or(shape)?;
@@ -72,7 +54,6 @@ pub fn request_of(args: &Value) -> Result<Request, String> {
     Ok(Request { games, bulk, label })
 }
 
-/// One game's `{ key, achievements }`; in a list, an error names the game too.
 fn game_of(game: &Map<String, Value>, named: bool) -> Result<AchievementImport, String> {
     let key = match game.get("key") {
         Some(Value::String(k)) if !k.trim().is_empty() => k.clone(),
@@ -98,15 +79,21 @@ fn game_of(game: &Map<String, Value>, named: bool) -> Result<AchievementImport, 
     Ok(AchievementImport { key, achievements })
 }
 
-fn achievement_of(i: usize, entry: &Value) -> Result<ImportedAchievement, String> {
+/// The object and the id of the entry `i` of a list.
+fn identified(i: usize, entry: &Value) -> Result<(&Map<String, Value>, &String), String> {
     let entry = entry.as_object().ok_or_else(|| format!("achievement #{} is not an object", i + 1))?;
     let id = match entry.get("id") {
         Some(Value::String(id)) => id,
         None | Some(Value::Null) => return Err(format!("achievement #{}: id is missing", i + 1)),
         Some(_) => return Err(format!("achievement #{}: id is not a string", i + 1)),
     };
+    heronite_package::id::check_text("id", id, MAX_ID, false).map_err(|why| format!("achievement \"{}\": {why}", shown(id)))?;
+    Ok((entry, id))
+}
+
+fn achievement_of(i: usize, entry: &Value) -> Result<ImportedAchievement, String> {
+    let (entry, id) = identified(i, entry)?;
     let fail = |why: String| format!("achievement \"{}\": {why}", shown(id));
-    heronite_package::id::check_text("id", id, MAX_ID, false).map_err(fail)?;
     let name = match entry.get("name") {
         Some(Value::String(name)) => {
             heronite_package::id::check_text("name", name, MAX_NAME, false).map(|()| name.clone()).map_err(fail)?
@@ -128,16 +115,8 @@ fn achievement_of(i: usize, entry: &Value) -> Result<ImportedAchievement, String
         Some(_) => Err(fail(format!("{key} is true or false"))),
     };
     let (unlocked, hidden) = (flag("unlocked")?, flag("hidden")?);
-    let unlocked_at = match entry.get("unlockedAt") {
-        None | Some(Value::Null) => None,
-        Some(_) if !unlocked => return Err(fail("unlockedAt is given but it is not unlocked".into())),
-        Some(Value::String(at)) => Some(unlock_time(at).map_err(fail)?),
-        Some(_) => return Err(fail("unlockedAt is not a date and time such as 2024-03-02T20:15:00Z".into())),
-    };
-    let progress = match entry.get("progress") {
-        None | Some(Value::Null) => None,
-        Some(p) => Some(progress_of(p).map_err(fail)?),
-    };
+    let unlocked_at = unlocked_at_of(entry, unlocked).map_err(fail)?;
+    let progress = entry.get("progress").filter(|p| !p.is_null()).map(progress_of).transpose().map_err(fail)?;
     let rarity = match entry.get("rarity") {
         None | Some(Value::Null) => None,
         Some(r) => match r.as_f64().filter(|r| r.is_finite() && (0.0..=100.0).contains(r)) {
@@ -150,15 +129,12 @@ fn achievement_of(i: usize, entry: &Value) -> Result<ImportedAchievement, String
     Ok(ImportedAchievement { id: id.clone(), name, description, unlocked, unlocked_at, hidden, progress, rarity, grade, kind })
 }
 
-/// What a `games.updateAchievements` call asks: the changes to the
-/// achievements imported for game `key`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UpdateRequest {
     pub key: String,
     pub achievements: Vec<AchievementUpdate>,
 }
 
-/// Reads `{ key, achievements: [{ id, unlocked?, unlockedAt?, progress? }] }`.
 pub fn update_request_of(args: &Value) -> Result<UpdateRequest, String> {
     let shape = "games.updateAchievements takes { key, achievements: [{ id, unlocked?, unlockedAt?, progress? }] }";
     let args = args.as_object().ok_or(shape)?;
@@ -183,36 +159,30 @@ pub fn update_request_of(args: &Value) -> Result<UpdateRequest, String> {
 }
 
 fn update_of(i: usize, entry: &Value) -> Result<AchievementUpdate, String> {
-    let entry = entry.as_object().ok_or_else(|| format!("achievement #{} is not an object", i + 1))?;
-    let id = match entry.get("id") {
-        Some(Value::String(id)) => id,
-        None | Some(Value::Null) => return Err(format!("achievement #{}: id is missing", i + 1)),
-        Some(_) => return Err(format!("achievement #{}: id is not a string", i + 1)),
-    };
+    let (entry, id) = identified(i, entry)?;
     let fail = |why: String| format!("achievement \"{}\": {why}", shown(id));
-    heronite_package::id::check_text("id", id, MAX_ID, false).map_err(fail)?;
     let unlocked = match entry.get("unlocked") {
         None | Some(Value::Null) => None,
         Some(Value::Bool(b)) => Some(*b),
         Some(_) => return Err(fail("unlocked is true or false".into())),
     };
-    let unlocked_at = match entry.get("unlockedAt") {
-        None | Some(Value::Null) => None,
-        Some(_) if unlocked != Some(true) => return Err(fail("unlockedAt is given but it is not unlocked".into())),
-        Some(Value::String(at)) => Some(unlock_time(at).map_err(fail)?),
-        Some(_) => return Err(fail("unlockedAt is not a date and time such as 2024-03-02T20:15:00Z".into())),
-    };
-    let progress = match entry.get("progress") {
-        None | Some(Value::Null) => None,
-        Some(p) => Some(progress_of(p).map_err(fail)?),
-    };
+    let unlocked_at = unlocked_at_of(entry, unlocked == Some(true)).map_err(fail)?;
+    let progress = entry.get("progress").filter(|p| !p.is_null()).map(progress_of).transpose().map_err(fail)?;
     if unlocked.is_none() && progress.is_none() {
         return Err(fail("gives neither unlocked nor progress".into()));
     }
     Ok(AchievementUpdate { id: id.clone(), unlocked, unlocked_at, progress })
 }
 
-/// An unlock's time in UTC, as the library writes times; refused in the future.
+fn unlocked_at_of(entry: &Map<String, Value>, unlocked: bool) -> Result<Option<String>, String> {
+    match entry.get("unlockedAt") {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) if !unlocked => Err("unlockedAt is given but it is not unlocked".into()),
+        Some(Value::String(at)) => unlock_time(at).map(Some),
+        Some(_) => Err("unlockedAt is not a date and time such as 2024-03-02T20:15:00Z".into()),
+    }
+}
+
 fn unlock_time(text: &str) -> Result<String, String> {
     let at = DateTime::parse_from_rfc3339(text.trim())
         .map_err(|_| format!("unlockedAt \"{}\" is not a date and time such as 2024-03-02T20:15:00Z", shown(text)))?
@@ -244,7 +214,6 @@ fn one_of(entry: &Map<String, Value>, key: &str, allowed: &[&str]) -> Result<Opt
     }
 }
 
-/// The call's answer: `{ total, unlocked }` for one game, `{ games: [{ key, total, unlocked }] }` for a list.
 pub fn answer(counts: &[ImportCount], bulk: bool) -> Value {
     match (bulk, counts) {
         (false, [one]) => json!({ "total": one.total, "unlocked": one.unlocked }),

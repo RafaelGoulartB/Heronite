@@ -6,12 +6,9 @@ use heronite_ext::lists::ListCopy;
 use heronite_i18n::{tr, trn};
 
 use super::ExtensionsManagerDialog;
+use crate::dialogs::addon_parts as parts;
 use crate::dialogs::extensions::words::read_ago;
-use crate::icons::Icon;
-use crate::theme;
 use crate::ui::controls::{action_button, button, card, error_box, ButtonKind};
-use crate::ui::fields::{field_label, input_box, meta_text};
-use crate::ui::icon;
 
 fn copy_state(copy: &ListCopy) -> String {
     let entries = copy.index.as_ref().map(|i| i.entries.len());
@@ -59,52 +56,22 @@ impl ExtensionsManagerDialog {
                 )
             });
 
-            rows.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .py(px(10.))
-                    .child(icon(if builtin { Icon::Check } else { Icon::Link }, px(16.), theme::text_muted()))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(title))
-                            .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(key))
-                            .child(div().text_size(px(12.)).text_color(theme::text_muted()).child(status)),
-                    )
-                    .children(remove)
-                    .into_any_element(),
-            );
+            rows.push(parts::list_row(title, key, status, builtin, remove).into_any_element());
         }
 
-        let add_row = div()
-            .flex()
-            .items_end()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(field_label(tr!("Add an extension list (https:// URL or local index.json path)")))
-                    .child(input_box(&self.list_input, self.list_busy)),
-            )
-            .child(
-                action_button(
-                    "ext-list-add-btn",
-                    ButtonKind::Glass,
-                    tr!("Add"),
-                    !self.list_busy,
-                    cx.listener(|this, _, window, cx| this.add_list(window, cx)),
-                )
-                .mb(px(2.)),
-            );
+        let add = action_button(
+            "ext-list-add-btn",
+            ButtonKind::Glass,
+            tr!("Add"),
+            !self.list_busy,
+            cx.listener(|this, _, window, cx| this.add_list(window, cx)),
+        );
+        let add_row = parts::add_list_row(
+            tr!("Add an extension list (https:// URL or local index.json path)"),
+            &self.list_input,
+            self.list_busy,
+            add,
+        );
 
         div()
             .flex()
@@ -114,16 +81,9 @@ impl ExtensionsManagerDialog {
             .child(card(rows))
             .child(add_row)
             .children(self.list_error.clone().map(error_box))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .child(div().pt(px(1.)).child(icon(Icon::Warning, px(14.), theme::readable(theme::warning()))))
-                    .child(div().flex_1().min_w_0().child(meta_text(tr!(
-                        "Anyone can publish an extension list. Only add lists from people you trust. Removing a list keeps extensions already installed from it."
-                    )))),
-            )
+            .child(parts::warning_note(tr!(
+                "Anyone can publish an extension list. Only add lists from people you trust. Removing a list keeps extensions already installed from it."
+            )))
     }
 
     pub(super) fn render_lists_footer(&self, cx: &mut Context<Self>) -> Div {

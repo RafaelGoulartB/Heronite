@@ -11,7 +11,6 @@
 //! When two extensions name the same key, the first in the order of the
 //! `keybindings` slot has it (the installed extensions' order, by id, unless
 //! the slot holds one); one the user switched off leaves it to the next.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -21,51 +20,36 @@ use heronite_data::ui_state::ExtSlotPrefs;
 use heronite_ext::keybinding::{self, Chord};
 use heronite_ext::manifest::Manifest;
 use heronite_ext::ExtSnapshot;
-use heronite_themes::ExtThemeData;
 
 use super::CollectionView;
-use crate::ui::hui::{self, contribution_slot, Contribution, ExtWhenGame};
+use crate::ui::hui::{self, contribution_slot, holds_in, Contribution};
 
-/// A shortcut that fires now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Binding {
     pub ext_id: String,
     pub ext_name: String,
     pub command: String,
-    /// The command's label (`[[contributes.commands]]`).
     pub label: String,
-    /// As manifests keep it: `ctrl+shift+e`.
     pub key: String,
 }
 
 impl Binding {
-    /// The key as the interface shows it: `Ctrl Shift E`.
     pub fn key_label(&self) -> String {
         keybinding::label(&self.key)
     }
 }
 
-/// The shortcuts that fire now, each key once: the running extensions' in
-/// the user's order (`keybindings` slot), less those switched off, those
-/// whose `when` does not hold and Heronite's own. Only running extensions are
-/// in `manifests`; a `when` reads the extension's own global data.
+/// Active extension shortcuts in `keybindings` slot order; first owner wins per chord and reserved keys are excluded.
 pub(super) fn active(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs: &BTreeMap<String, ExtSlotPrefs>) -> Vec<Binding> {
-    let mut data: Option<ExtThemeData> = None;
+    let holds = holds_in(snapshot);
     let mut items = Vec::new();
     for m in manifests {
         for b in &m.contributes.keybindings {
             if keybinding::reserved(&b.key).is_some() {
                 continue;
             }
-            if let Some(expr) = &b.when {
-                let data = data.get_or_insert_with(|| ExtThemeData {
-                    installed: std::sync::Arc::new(snapshot.installed_ids.clone()),
-                    global: snapshot.global.clone(),
-                    ..ExtThemeData::default()
-                });
-                if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {
-                    continue;
-                }
+            if !holds(m, b.when.as_deref()) {
+                continue;
             }
             let Some(cmd) = m.contributes.commands.iter().find(|c| c.id == b.command) else { continue };
             let binding = Binding {
@@ -88,13 +72,11 @@ pub(super) fn active(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs:
     out
 }
 
-/// The shortcuts that fire now.
 pub(super) fn current() -> Vec<Binding> {
     active(&hui::cached_manifests(), &hui::cached_snapshot(), &hui::slots::prefs())
 }
 
-/// A key pressed, written as manifests keep shortcuts; `None` for a key no
-/// shortcut can be (Super, a key that is not a letter, a digit or F1-F12).
+/// Formats a keystroke as a manifest chord (`None` for Super or unsupported keys).
 pub(super) fn chord_of(ks: &Keystroke) -> Option<String> {
     let m = &ks.modifiers;
     if m.platform || m.function {
@@ -104,15 +86,12 @@ pub(super) fn chord_of(ks: &Keystroke) -> Option<String> {
     keybinding::is_key(&key).then(|| Chord { ctrl: m.control, alt: m.alt, shift: m.shift, key }.text())
 }
 
-/// The shortcut of `bindings` that `ks` is, if any.
 pub(super) fn find<'a>(bindings: &'a [Binding], ks: &Keystroke) -> Option<&'a Binding> {
     let key = chord_of(ks)?;
     bindings.iter().find(|b| b.key == key)
 }
 
 impl CollectionView {
-    /// Runs the command of the extension shortcut `ev` is, when one fires
-    /// here and now (after Heronite's own keys, `on_key_down`).
     pub(super) fn ext_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let m = &ev.keystroke.modifiers;
         if ev.is_held || !(m.control || m.alt) {
@@ -204,7 +183,6 @@ mod tests {
 
     #[test]
     fn a_shortcut_fires_only_while_its_when_holds_and_only_for_a_running_extension() {
-        // Turned off, removed, stopped or in safe mode: not among the manifests.
         assert!(active(&[], &ExtSnapshot::default(), &BTreeMap::new()).is_empty());
         let m = [manifest("aa", &binding("ctrl+e", "when = \"data.ready\""))];
         assert!(active(&m, &ExtSnapshot::default(), &BTreeMap::new()).is_empty());
@@ -216,7 +194,6 @@ mod tests {
 
     #[test]
     fn heronites_own_shortcuts_never_reach_an_extension() {
-        // The manifest check refuses it; a manifest that holds one all the same.
         let mut m = (*manifest("aa", &binding("ctrl+e", ""))).clone();
         m.contributes.keybindings[0].key = "ctrl+k".into();
         assert!(active(&[Arc::new(m)], &ExtSnapshot::default(), &BTreeMap::new()).is_empty());

@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_launch::antimicrox::{parse, to_value, KEY};
 
 use super::companions::file_name;
-use super::parts::{help, rows, Rows};
+use super::parts::{help, round_button, rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -25,7 +25,6 @@ impl SettingsPanel {
         self.set(KEY, to_value(list), cx);
     }
 
-    /// Gives the next player `path`.
     pub(super) fn add_antimicrox_profile(&mut self, path: String, cx: &mut Context<Self>) {
         let mut list = self.antimicrox_profiles();
         list.push(path);
@@ -51,19 +50,7 @@ impl SettingsPanel {
     }
 
     pub(super) fn antimicrox_rows(&mut self, cx: &mut Context<Self>) -> (Rows, AnyElement) {
-        let round = |id: String, ic: Icon| {
-            div()
-                .id(SharedString::from(id))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(28.))
-                .rounded_full()
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::ink_a(0.10)))
-                .child(icon(ic, px(16.), theme::text_muted()))
-        };
+        let round = |id: String, ic: Icon| round_button(id, ic).flex_none();
         let mut list = rows();
         for (i, path) in self.antimicrox_profiles().iter().enumerate() {
             list = list.child(

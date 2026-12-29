@@ -17,21 +17,25 @@ fn err(text: impl Into<String>) -> EditError {
     EditError(text.into())
 }
 
-/// One `"key" value` entry with byte offsets into the text.
 #[derive(Debug)]
 struct Entry {
     key: String,
-    /// Start of the key token.
     start: usize,
     value: Value,
 }
 
 #[derive(Debug)]
 enum Value {
-    /// The quoted (or bare) value token, `start..end`.
-    Str { start: usize, end: usize, text: String },
+    Str {
+        start: usize,
+        end: usize,
+        text: String,
+    },
     /// `close` is the offset of the closing `}`.
-    Obj { close: usize, entries: Vec<Entry> },
+    Obj {
+        close: usize,
+        entries: Vec<Entry>,
+    },
 }
 
 impl Entry {
@@ -48,7 +52,6 @@ fn find<'a>(entries: &'a [Entry], key: &str) -> Option<&'a Entry> {
     entries.iter().find(|e| e.key.eq_ignore_ascii_case(key))
 }
 
-/// The string at `path` (the last element is the key), if any.
 pub fn get(text: &str, path: &[&str]) -> Result<Option<String>, EditError> {
     let doc = parse(text)?;
     let Some((key, parents)) = path.split_last() else { return Ok(None) };
@@ -212,7 +215,6 @@ fn insertion(text: &str, close: usize) -> (usize, &'static str) {
     (at, if at == close { "\n" } else { "" })
 }
 
-/// Nested objects `names` holding `key` = `value`, starting at `depth`.
 fn block(names: &[&str], key: &str, value: &str, depth: usize) -> String {
     let Some((first, rest)) = names.split_first() else {
         return format!("{}{}\t\t{}\n", tabs(depth), quoted(key), quoted(value));
@@ -260,27 +262,8 @@ enum Tok {
 }
 
 impl Parser<'_> {
-    fn skip_ws(&mut self) {
-        loop {
-            while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() {
-                self.i += 1;
-            }
-            if self.s[self.i..].starts_with(&[0xEF, 0xBB, 0xBF]) {
-                self.i += 3;
-                continue;
-            }
-            if self.s[self.i..].starts_with(b"//") {
-                while self.i < self.s.len() && self.s[self.i] != b'\n' {
-                    self.i += 1;
-                }
-                continue;
-            }
-            break;
-        }
-    }
-
     fn token(&mut self) -> Result<Option<Tok>, EditError> {
-        self.skip_ws();
+        self.i = heronite_launch::vdf::skip_ws(self.s, self.i);
         let start = self.i;
         let Some(&c) = self.s.get(self.i) else { return Ok(None) };
         self.i += 1;

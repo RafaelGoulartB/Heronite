@@ -28,7 +28,6 @@ pub struct WineVersionInfo {
     /// `GE-Proton`, `Proton-CachyOS`, `Proton`, `Wine-Lutris`, ...
     #[serde(rename = "type", default)]
     pub kind: String,
-    /// `YYYY-MM-DD`.
     #[serde(default)]
     pub date: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -123,7 +122,6 @@ impl WineConfig {
         Self::set_flag(data_paths, "downloadProtonToSteam", value)
     }
 
-    /// Writes `autoUpdateLatestProton`, like [`Self::set_download_proton_to_steam`].
     pub fn set_auto_update_latest(data_paths: &DataPaths, value: bool) -> anyhow::Result<()> {
         Self::set_flag(data_paths, "autoUpdateLatestProton", value)
     }
@@ -132,9 +130,7 @@ impl WineConfig {
         // Heroic's config.json is `JSON.stringify(config, null, 2)`; the store
         // helper adds the path lock, a unique temp file and the fsync.
         json_store::update_value_indented(&data_paths.global_config(), json_store::INDENT_2, |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Map::new());
-            }
+            json_store::object_mut(doc);
             let settings = doc.as_object_mut().unwrap().entry("defaultSettings").or_insert_with(|| Value::Object(Map::new()));
             if let Some(m) = settings.as_object_mut() {
                 m.insert(key.into(), Value::Bool(value));

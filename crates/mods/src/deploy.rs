@@ -13,6 +13,7 @@ use heronite_data::temps::write_atomic;
 use heronite_i18n::tr;
 
 use crate::fsutil::remove_any;
+use crate::journal_deploy::checked_game_dir;
 use crate::paths::{GameDirs, ModsRoot};
 use crate::tool;
 
@@ -21,7 +22,6 @@ const BUSY_RETRY: Duration = Duration::from_millis(250);
 const BUSY_FOR: Duration = Duration::from_secs(5);
 const FSTYPE_PREFIX: &str = "fuse.fuse-overlayfs";
 
-/// A live overlay over a game folder.
 #[derive(Debug)]
 pub struct Mount {
     game_dir: PathBuf,
@@ -74,12 +74,7 @@ pub fn mount(overlay_bin: &Path, dirs: &GameDirs, game_dir: &Path, layers: &[Pat
         }
         record_remove(&mods_root, game_dir);
     }
-    let game = game_dir.canonicalize().map_err(|_| tr!("Cannot use {path}: it is not a folder", path = game_dir.display()))?;
-    if !game.is_dir() {
-        return Err(tr!("Cannot use {path}: it is not a folder", path = game_dir.display()));
-    }
-    fs::create_dir_all(dirs.root()).map_err(|e| format!("{}: {e}", dirs.root().display()))?;
-    check_places(&game, &dirs.root().canonicalize().map_err(|e| e.to_string())?)?;
+    let game = checked_game_dir(dirs, game_dir)?;
 
     let layer_dir = prepare_layers(dirs, &game, layers)?;
     let log_file = dirs.root().join(".mount.log");
@@ -132,18 +127,6 @@ fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf]) -> Result<Pa
     link(&dirs.overwrite(), "upper")?;
     link(&dirs.work(), "work")?;
     Ok(dir)
-}
-
-/// Refuses folders the overlay must never cover.
-fn check_places(game: &Path, mods_dir: &Path) -> Result<(), String> {
-    let home = std::env::var_os("HOME").and_then(|h| PathBuf::from(h).canonicalize().ok());
-    if game == Path::new("/") || home.as_deref() == Some(game) {
-        return Err(tr!("Mods cannot be applied over {path}", path = game.display()));
-    }
-    if mods_dir.starts_with(game) || game.starts_with(mods_dir) {
-        return Err(tr!("The mods folder and the game folder cannot be inside each other").to_string());
-    }
-    Ok(())
 }
 
 fn first_lines(text: &str, code: Option<i32>) -> String {
@@ -243,7 +226,6 @@ fn mounts() -> Vec<MountInfo> {
     fs::read_to_string("/proc/self/mountinfo").map(|t| parse_mountinfo(&t)).unwrap_or_default()
 }
 
-/// Whether something is mounted at `dir` (any file system).
 pub fn is_mounted(dir: &Path) -> bool {
     let canonical = dir.canonicalize().ok();
     mounts().iter().any(|m| m.point == dir || canonical.as_deref() == Some(m.point.as_path()))
@@ -280,8 +262,8 @@ pub fn unmount_ours(root: &ModsRoot, dir: &Path) -> bool {
     gone
 }
 
-/// Every `fuse-overlayfs` mount point of the session.
-pub fn overlay_mounts() -> Vec<PathBuf> {
+#[cfg(test)]
+fn overlay_mounts() -> Vec<PathBuf> {
     mounts().into_iter().filter(|m| m.fstype.starts_with(FSTYPE_PREFIX)).map(|m| m.point).collect()
 }
 
@@ -344,6 +326,7 @@ pub fn cleanup_stale(root: &ModsRoot, keep: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::journal_deploy::check_places;
     use crate::paths::ModsRoot;
 
     #[test]

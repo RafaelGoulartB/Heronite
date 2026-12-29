@@ -8,7 +8,7 @@ use crate::icons::Icon;
 use crate::overlay::HotkeyState;
 use crate::theme;
 use crate::ui::controls::{button, button_sm, caption, card, row, toggle_row, ButtonKind};
-use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modifier_text, HotkeyPress};
+use crate::ui::fields::{hotkey_box, labeled, meta_text};
 use crate::ui::icon;
 
 pub struct State {
@@ -50,7 +50,6 @@ pub(super) fn shown(cx: &App) -> Option<String> {
     (!a.is_empty()).then(|| shown_accelerator(&a))
 }
 
-/// One step of "How it works": a key or an icon, then what happens.
 fn step(lead: AnyElement, text: &'static str) -> Div {
     div()
         .flex()
@@ -76,26 +75,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let field = hotkey_box(
         div().id("quick-launch-hotkey").track_focus(&d.quick_launch.hotkey).cursor_pointer().on_key_down(cx.listener(
             |d, ev: &KeyDownEvent, window, cx| {
-                cx.stop_propagation();
-                let accelerator = match hotkey_press(&ev.keystroke, true) {
-                    HotkeyPress::Set(a) => a,
-                    HotkeyPress::Clear => String::new(),
-                    HotkeyPress::Leave => {
-                        d.quick_launch.taken = None;
-                        return d.leave_hotkey_field(window, cx);
-                    }
-                    HotkeyPress::NeedsModifier(a) => {
-                        d.quick_launch.taken = Some(needs_modifier_text(&shown_accelerator(&a)));
-                        return cx.notify();
-                    }
-                    HotkeyPress::Ignore => return,
-                };
-                d.quick_launch.taken =
-                    (!accelerator.is_empty()).then(|| shortcuts::taken_by(d, Shortcut::QuickLaunch, &accelerator, cx)).flatten();
-                if d.quick_launch.taken.is_none() {
-                    set_accelerator(accelerator, cx);
+                if let Some(a) = shortcuts::typed(d, Shortcut::QuickLaunch, |d| &mut d.quick_launch.taken, ev, window, cx) {
+                    set_accelerator(a, cx);
+                    cx.notify();
                 }
-                cx.notify();
             },
         )),
         text,
@@ -210,7 +193,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .into_any_element()
 }
 
-/// The keys of a shortcut ("Ctrl+Alt+Space") as one key cap each.
 fn keys_owned(accelerator: String) -> AnyElement {
     div()
         .flex()

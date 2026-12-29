@@ -21,7 +21,6 @@ use super::{disabled_error, lifecycle, ExtensionsEvent, ExtensionsService, HERON
 
 const LISTS_FILE: &str = ".lists.json";
 
-/// The lists in use and what they offer, as last read.
 #[derive(Clone, Debug)]
 pub struct ListsState {
     own: ListLocation,
@@ -29,9 +28,7 @@ pub struct ListsState {
     extra: Vec<String>,
     /// Every list in use, the app's own first (after [`ExtensionsService::fetch_lists`]).
     pub copies: Vec<ListCopy>,
-    /// Newer versions the lists offer of installed extensions.
     pub available: Vec<Available>,
-    /// The lists are being read from the network.
     pub reading: bool,
     pub read_at: Option<SystemTime>,
 }
@@ -97,11 +94,6 @@ impl ListsState {
         self.own.key()
     }
 
-    pub fn extra(&self) -> &[String] {
-        &self.extra
-    }
-
-    /// The list known by `key` and its entry `id`, as last read.
     fn entry(&self, key: &str, id: &str, revoked: &[RevokedEntry]) -> Option<(ListLocation, IndexEntry)> {
         let copy = self.copies.iter().find(|c| c.key == key)?;
         let index = copy.index.as_ref()?;
@@ -134,7 +126,6 @@ impl ListsState {
     }
 }
 
-/// A package checked and described, waiting for the user's approval.
 #[derive(Clone, Debug)]
 pub struct Inspected {
     pub package: Arc<ExtPackage>,
@@ -177,12 +168,7 @@ pub(super) fn versions_of(
                 InstallOrigin::Heronite => Some(own_key.to_owned()),
                 InstallOrigin::File => None,
             };
-            Some(InstalledVersion {
-                id: id.clone(),
-                version: semver::Version::parse(&rec.version).ok()?,
-                list,
-                permissions_digest: rec.permissions_digest.clone(),
-            })
+            Some(InstalledVersion { id: id.clone(), version: semver::Version::parse(&rec.version).ok()?, list })
         })
         .collect()
 }
@@ -207,7 +193,6 @@ impl ExtensionsService {
         &self.revoked
     }
 
-    /// Newer versions the lists offer, as last read.
     pub fn updates(&self) -> &[Available] {
         &self.lists.available
     }
@@ -313,7 +298,6 @@ impl ExtensionsService {
         })
     }
 
-    /// Checks the package (a `.heronite-ext` zip or a folder) at `path` and describes it for the install prompt.
     pub fn inspect_file(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Task<Result<Inspected, String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         cx.background_spawn(async move {
@@ -412,7 +396,6 @@ impl ExtensionsService {
         }
     }
 
-    /// Removes `id`.
     pub fn remove(&mut self, id: &str, keep_settings: bool, cx: &mut Context<Self>) -> Task<Result<bool, String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         let id = id.to_owned();

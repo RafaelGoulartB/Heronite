@@ -13,16 +13,10 @@ use crate::package::RECORD;
 use crate::storage::SETTINGS_FILE;
 use crate::store::{InstallRecord, DATA_DIR, PACKAGES_DIR};
 
-/// An extension with a moment due now, and the surface the host opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DueMoment {
     pub ext_id: String,
     pub surface: String,
-}
-
-/// The `boot` moments for `mode` (see [`due_moments`]).
-pub fn boot_moments(root: &Path, dev: &[PathBuf], mode: MomentMode) -> Vec<DueMoment> {
-    due_moments(root, dev, MomentKind::Boot, mode)
 }
 
 /// The moments `kind` for `mode` of the extensions installed under the data
@@ -145,11 +139,14 @@ when_setting = "desktopVideo"
     fn a_moment_is_due_by_mode_and_setting() {
         let t = tempfile::tempdir().unwrap();
         install(t.path(), true);
-        assert_eq!(boot_moments(t.path(), &[], MomentMode::Console).len(), 1);
-        assert!(boot_moments(t.path(), &[], MomentMode::Desktop).is_empty());
+        assert_eq!(due_moments(t.path(), &[], MomentKind::Boot, MomentMode::Console).len(), 1);
+        assert!(due_moments(t.path(), &[], MomentKind::Boot, MomentMode::Desktop).is_empty());
         settings(t.path(), r#"{"desktopVideo":"h1","console":false}"#);
-        assert!(boot_moments(t.path(), &[], MomentMode::Console).is_empty());
-        assert_eq!(boot_moments(t.path(), &[], MomentMode::Desktop), vec![DueMoment { ext_id: "intro".into(), surface: "intro".into() }]);
+        assert!(due_moments(t.path(), &[], MomentKind::Boot, MomentMode::Console).is_empty());
+        assert_eq!(
+            due_moments(t.path(), &[], MomentKind::Boot, MomentMode::Desktop),
+            vec![DueMoment { ext_id: "intro".into(), surface: "intro".into() }]
+        );
     }
 
     #[test]

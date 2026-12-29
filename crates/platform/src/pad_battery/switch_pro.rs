@@ -5,7 +5,7 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use super::{Driver, Reading};
+use super::{first_reading, Driver, Reading};
 use crate::hid::{Collection, Device};
 
 const VENDOR: u16 = 0x057E;
@@ -26,21 +26,7 @@ fn read(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Opt
     let gamepads = collections.iter().filter(|c| {
         c.vendor == vendor && c.product == product && c.usage_page == 0x01 && matches!(c.usage, 0x04 | 0x05) && c.input_len >= 13
     });
-    let (mut failed, mut listened) = (None, false);
-    for collection in gamepads {
-        match listen(collection, deadline) {
-            Ok(Some(reading)) => return Ok(Some(reading)),
-            Ok(None) => listened = true,
-            Err(e) => {
-                failed.get_or_insert(e);
-            }
-        }
-    }
-    // An error only when no controller could be listened to.
-    match failed {
-        Some(e) if !listened => Err(e),
-        _ => Ok(None),
-    }
+    first_reading(gamepads, |collection| listen(collection, deadline))
 }
 
 fn listen(collection: &Collection, deadline: Instant) -> io::Result<Option<Reading>> {

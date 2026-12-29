@@ -11,6 +11,7 @@ use super::scheme::colour_dot as dot;
 use super::{apply_interface, set_scale, set_sliders, slider_of, Field, SettingsPage};
 use crate::collection::category_badges::{self as badges, CategoryBadge};
 use crate::icons::Icon;
+use crate::pages::settings::files;
 use crate::pages::PageEvent;
 use crate::system::ui_scale;
 use crate::theme;
@@ -18,14 +19,12 @@ use crate::ui::colour_picker::{ColourPicker, PickerEvent};
 use crate::ui::controls::{button, card, icon_button, row, tabs, toggle_row, with_sub_rows, ButtonKind};
 use crate::ui::fields::select_field;
 
-/// Changes the look, applies it and saves it.
 pub(in crate::pages::settings) fn set_look(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, edit: impl FnOnce(&mut Appearance)) {
     edit(&mut d.appearance.ui);
     apply_interface(d, true, cx);
     cx.emit(PageEvent::AppearanceChanged);
 }
 
-/// Segmented choice of one appearance value.
 fn choice<T: Copy + PartialEq + 'static>(
     id: &str,
     items: &[(T, &'static str)],
@@ -68,7 +67,6 @@ pub(super) fn fit_items() -> [(CoverFit, &'static str); 2] {
     [(CoverFit::Crop, tr!("Crop")), (CoverFit::Whole, tr!("Whole cover"))]
 }
 
-/// "Cover fit", under the Cover aspect it applies to.
 pub(super) fn fit_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     row(
         tr!("Cover fit"),
@@ -145,19 +143,19 @@ fn theme_picture_note(home: bool) -> Option<AnyElement> {
     } else {
         tr!("The desktop theme in use brings no picture, so the game's artwork shows.")
     };
-    Some(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .py(px(8.))
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(theme::text_dim())
-            .child(crate::ui::icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
-            .child(text)
-            .into_any_element(),
-    )
+    Some(info_line(text).py(px(8.)).into_any_element())
+}
+
+pub(super) fn info_line(text: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(theme::text_dim())
+        .child(crate::ui::icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
+        .child(text)
 }
 
 pub(super) fn colour_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
@@ -243,7 +241,6 @@ fn accent_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     .into_any_element()
 }
 
-/// The accent's colour picker, while it is open.
 fn accent_picker_rows(d: &SettingsPage) -> Vec<AnyElement> {
     let a = &d.appearance;
     if !a.accent_picker_open {
@@ -271,7 +268,6 @@ pub(super) fn new_accent_picker(window: &mut Window, cx: &mut Context<SettingsPa
     picker
 }
 
-/// The interface's size, font, density and animations.
 pub(super) fn reading_group(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let a = d.appearance.ui;
     card([
@@ -408,7 +404,6 @@ pub(super) fn cover_rows(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Ve
     ]
 }
 
-/// The styles of the categories on the covers, in the picker's order.
 pub(crate) fn category_style_items() -> [(CategoryStyle, &'static str); 6] {
     [
         (CategoryStyle::Corner, tr!("Folded corner")),
@@ -423,8 +418,6 @@ pub(crate) fn category_style_items() -> [(CategoryStyle, &'static str); 6] {
 const SAMPLE_W: f32 = 104.;
 const SAMPLE_H: f32 = 156.;
 
-/// The "Categories on covers" card: the switch and, while it is on, every
-/// style drawn on a sample cover.
 pub(super) fn categories_group(d: &SettingsPage, scale: f32, cx: &mut Context<SettingsPage>) -> Div {
     let a = d.appearance.ui;
     let on = a.cover_categories;
@@ -531,8 +524,6 @@ pub(super) fn categories_group(d: &SettingsPage, scale: f32, cx: &mut Context<Se
     card([with_sub_rows(switch.into_any_element(), rows)])
 }
 
-/// The Collection background card's picture row, with the slideshow or the
-/// button that picks your own under it.
 pub(super) fn picture_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let a = d.appearance.ui;
     let items = picture_items();
@@ -641,21 +632,7 @@ pub(super) fn animated_covers_row(d: &SettingsPage, cx: &mut Context<SettingsPag
 
 /// Why what should move stays still, a line each.
 fn still_notes(why: Vec<&'static str>) -> Vec<AnyElement> {
-    why.into_iter()
-        .map(|text| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .py(px(8.))
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .text_color(theme::text_dim())
-                .child(crate::ui::icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
-                .child(text)
-                .into_any_element()
-        })
-        .collect()
+    why.into_iter().map(|text| info_line(text).py(px(8.)).into_any_element()).collect()
 }
 
 /// The Collection background picture row's "With no game selected" choice,
@@ -716,7 +693,6 @@ enum PictureFor {
     Home,
 }
 
-/// Asks for a picture, copies it into the settings and shows it.
 fn pick_picture(target: PictureFor, cx: &mut Context<SettingsPage>) {
     let app = &cx.entity().read(cx).ctx.app;
     let dest = match target {
@@ -745,11 +721,9 @@ pub(crate) fn pick_picture_into<V: 'static>(
     cx: &mut Context<V>,
     done: impl FnOnce(&mut V, std::io::Result<()>, &mut Context<V>) + 'static,
 ) {
-    let rx =
-        cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
+    let picked = files::pick(false, cx);
     cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(paths))) = rx.await else { return };
-        let Some(src) = paths.into_iter().next() else { return };
+        let Some(src) = picked.await else { return };
         let copied = cx
             .background_spawn(async move {
                 if let Some(dir) = dest.parent() {

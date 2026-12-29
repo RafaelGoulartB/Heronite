@@ -13,7 +13,6 @@ struct Slot {
     loaded: bool,
 }
 
-/// A game's list as the service and the job threads share it.
 pub(super) struct GameShared {
     slot: Mutex<Slot>,
     /// Held while `mods.json` or a mod folder is being written.
@@ -65,7 +64,6 @@ impl GameShared {
         (result, slot.list.clone())
     }
 
-    /// Puts a mod a job built into the list (see [`merge_installed`]).
     pub fn merge(&self, entry: ModEntry, replace: Option<&str>) {
         merge_installed(&mut locked(&self.slot).list, entry, replace);
     }
@@ -127,7 +125,6 @@ impl ModsService {
         .detach();
     }
 
-    /// Applies `change` to the loaded game's list at once.
     fn edit_list(&mut self, game_key: &str, check: bool, change: impl FnOnce(&mut ModList) -> bool, cx: &mut Context<Self>) -> bool {
         let (Some(shared), Some(game)) = (self.shared.get(game_key).cloned(), self.games.get_mut(game_key)) else {
             log::warn!("mods: a change to {game_key}, whose list is not loaded");
@@ -326,30 +323,39 @@ impl ModsService {
     }
 
     pub(super) fn empty_overwrite(&mut self, game_key: &str, cx: &mut Context<Self>) {
-        let Some(shared) = self.shared.get(game_key).cloned() else { return };
-        let (dirs, game_dir, key) =
-            (self.root.game(game_key), self.games.get(game_key).and_then(|g| g.info.game_dir.clone()), game_key.to_string());
-        let root = self.root.clone();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    refuse_while_mounted(&root, game_dir.as_deref())?;
-                    let _io = shared.lock_io();
-                    overwrite::clear(&dirs).map_err(|e| tr!("Could not empty the overwrite folder: {error}", error = e))
-                })
-                .await;
-            this.update(cx, |s, cx| {
-                if let Err(message) = result {
-                    cx.emit(ModsEvent::Notice { game_key: key.clone(), message, error: true });
-                }
-                s.recheck(&key, cx);
-            })
-            .ok();
-        })
-        .detach();
+        self.change_overwrite(game_key, cx, Self::recheck, |shared, dirs| {
+            let _io = shared.lock_io();
+            overwrite::clear(dirs).map_err(|e| tr!("Could not empty the overwrite folder: {error}", error = e))
+        });
     }
 
     pub(super) fn turn_overwrite_into_mod(&mut self, game_key: &str, name: String, cx: &mut Context<Self>) {
+        self.change_overwrite(game_key, cx, Self::refresh_from_shared, move |shared, dirs| {
+            let _turn = loop {
+                if let Some(g) = shared.try_install() {
+                    break g;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            };
+            let mut scratch = shared.list();
+            let id = {
+                let _io = shared.lock_io();
+                overwrite::into_mod(dirs, &mut scratch, name.trim())?
+            };
+            let entry = scratch.get(&id).cloned().ok_or_else(|| tr!("The mod was not created").to_string())?;
+            shared.merge(entry, None);
+            shared.save(dirs).map_err(|e| tr!("Could not save the list of mods: {error}", error = e))
+        });
+    }
+
+    /// Runs `work` in the background unless the game runs with its mods, tells what failed, then `after`.
+    fn change_overwrite(
+        &mut self,
+        game_key: &str,
+        cx: &mut Context<Self>,
+        after: fn(&mut Self, &str, &mut Context<Self>),
+        work: impl FnOnce(&GameShared, &GameDirs) -> Result<(), String> + Send + 'static,
+    ) {
         let Some(shared) = self.shared.get(game_key).cloned() else { return };
         let (dirs, game_dir, key) =
             (self.root.game(game_key), self.games.get(game_key).and_then(|g| g.info.game_dir.clone()), game_key.to_string());
@@ -358,27 +364,14 @@ impl ModsService {
             let result = cx
                 .background_spawn(async move {
                     refuse_while_mounted(&root, game_dir.as_deref())?;
-                    let _turn = loop {
-                        if let Some(g) = shared.try_install() {
-                            break g;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                    };
-                    let mut scratch = shared.list();
-                    let id = {
-                        let _io = shared.lock_io();
-                        overwrite::into_mod(&dirs, &mut scratch, name.trim())?
-                    };
-                    let entry = scratch.get(&id).cloned().ok_or_else(|| tr!("The mod was not created").to_string())?;
-                    shared.merge(entry, None);
-                    shared.save(&dirs).map_err(|e| tr!("Could not save the list of mods: {error}", error = e))
+                    work(&shared, &dirs)
                 })
                 .await;
             this.update(cx, |s, cx| {
                 if let Err(message) = result {
                     cx.emit(ModsEvent::Notice { game_key: key.clone(), message, error: true });
                 }
-                s.refresh_from_shared(&key, cx);
+                after(s, &key, cx);
             })
             .ok();
         })

@@ -1,6 +1,3 @@
-//! Environment variables Heroic sets for games (Linux only): ports of `setupEnvVars`,
-//! `setupWrapperEnvVars`, `setupWineEnvVars` and `setupWrappers` from `backend/launcher.ts`.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -130,7 +127,6 @@ fn deprecated_ge_regex() -> &'static Regex {
 /// `WINEDEBUG` of a Proton game whose settings do not turn `verboseLogs` on.
 pub const QUIET_WINEDEBUG: &str = "-all,err+module";
 
-/// `setupWineEnvVars`.
 pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, probe: &dyn Probe) -> Env {
     let w = &s.wine_version;
     let kind = w.kind.as_str();
@@ -308,8 +304,8 @@ pub struct WrapperPlan {
     pub notes: Vec<String>,
 }
 
-/// Port of the Linux half of `prepareLaunch` + `setupWrappers`.
-pub fn build_wrappers(s: &GameSettings, probe: &dyn Probe, steam_runtime: Option<&str>) -> WrapperPlan {
+#[cfg(test)]
+pub(crate) fn build_wrappers(s: &GameSettings, probe: &dyn Probe, steam_runtime: Option<&str>) -> WrapperPlan {
     build_wrappers_in(s, probe, steam_runtime, None, None)
 }
 

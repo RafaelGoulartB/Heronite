@@ -1,9 +1,8 @@
-//! Cloud saves of GOG games through `gogdl save-sync`.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use heronite_data::{game_config, json_store, DataPaths};
+pub use heronite_epic::saves::SyncMode;
 use heronite_i18n::tr;
 use heronite_launch::host::{run_mode, Os, RunMode};
 use heronite_launch::{PlanContext, Probe, SystemProbe};
@@ -28,24 +27,6 @@ pub struct SaveLocation {
     pub name: String,
     /// Linux path inside the game's Wine prefix; a folder of this PC on Windows.
     pub location: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncMode {
-    /// Upload and download as needed.
-    Both,
-    ForceDownload,
-    ForceUpload,
-}
-
-impl SyncMode {
-    fn flag(self) -> Option<&'static str> {
-        match self {
-            SyncMode::Both => None,
-            SyncMode::ForceDownload => Some("--force-download"),
-            SyncMode::ForceUpload => Some("--force-upload"),
-        }
-    }
 }
 
 /// The game's id for GOG's client services: gogdl's manifest, else the `goggame-<id>.info` file in the install folder.
@@ -157,7 +138,6 @@ fn known_folder(_name: &str) -> Option<String> {
     None
 }
 
-/// The path separator of the locations.
 const SEP: char = if cfg!(windows) { '\\' } else { '/' };
 
 fn resolve_template(template: &str, folders: &Folders) -> Option<String> {
@@ -266,7 +246,6 @@ fn fetch_remote(url: &str) -> Result<String> {
     Ok(resp.body)
 }
 
-/// The save folders of the game.
 pub fn locations(paths: &DataPaths, app_name: &str) -> Result<Vec<SaveLocation>> {
     locations_with(paths, app_name, false, &fetch_remote)
 }
@@ -316,9 +295,7 @@ fn store_timestamp(paths: &DataPaths, app_name: &str, name: &str, ts: &str) -> R
     json_store::update_value(&timestamps_file(paths), |doc| {
         let obj = doc.as_object_mut().ok_or_else(|| anyhow!("saveTimestamps.json is not an object"))?;
         let game = obj.entry(app_name).or_insert_with(|| json!({}));
-        if !game.is_object() {
-            *game = json!({});
-        }
+        json_store::object_mut(game);
         game[name] = json!(ts);
         Ok(())
     })
@@ -339,7 +316,6 @@ fn sync_args(location: &SaveLocation, app_name: &str, ts: &str, flag: Option<&st
     args
 }
 
-/// Syncs every save folder of the game.
 pub fn sync(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, mode: SyncMode) -> Result<String> {
     run_sync(paths, gogdl, app_name, mode.flag(), &fetch_remote)
 }

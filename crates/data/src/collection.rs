@@ -14,7 +14,6 @@ use crate::text::{facet_key, locale_cmp, split_names, unique_names};
 
 pub type Game = Arc<CollectionGame>;
 
-/// `InstallFilter` (stored as `all` / `installed` / `uninstalled`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InstallFilter {
@@ -43,8 +42,6 @@ impl InstallFilter {
     }
 }
 
-/// `CollectionSort` (stored as `title` / `lastPlayed` / `playtime`), and the
-/// sorts this app adds (see [`crate::organize`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SortMode {
     #[default]
@@ -68,7 +65,7 @@ pub enum SortMode {
     CriticScore,
     #[serde(rename = "protonDb")]
     ProtonDb,
-    /// The latest of the last play and the day the game was added.
+    /// Latest of `last_played` and date added.
     #[serde(rename = "recentActivity")]
     RecentActivity,
 }
@@ -123,14 +120,12 @@ pub enum FacetKind {
     #[serde(rename = "gameMode")]
     GameMode,
     Tag,
-    /// The user's own fields, as `<field id>:<value>` ([`crate::custom_fields::filter_value`]).
+    /// User custom fields, encoded as `<field id>:<value>`.
     Custom,
 }
 
-/// How many kinds there are.
 pub(crate) const FACET_COUNT: usize = 11;
 
-/// `FACET_KINDS`, in the order the filter menu lists them.
 pub const FACET_KINDS: [FacetKind; FACET_COUNT] = [
     FacetKind::Store,
     FacetKind::Series,
@@ -171,8 +166,7 @@ impl FacetKind {
     }
 }
 
-/// `CollectionFacetFilters`, with several values per kind: a game matches a
-/// kind when it has any of its values (Heronite kept one per kind).
+/// Selected facet values per kind; a game matches a kind if it has any selected value.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FacetFilters {
@@ -227,7 +221,6 @@ impl FacetFilters {
         FACET_KINDS.iter().any(|k| !self.get(*k).is_empty())
     }
 
-    /// Selected values, all kinds together.
     pub fn len(&self) -> usize {
         FACET_KINDS.iter().map(|k| self.get(*k).len()).sum()
     }
@@ -236,20 +229,16 @@ impl FacetFilters {
         !self.is_active()
     }
 
-    /// Whether `value` is selected (same [`facet_key`]).
     pub fn contains(&self, kind: FacetKind, value: &str) -> bool {
         contains_name(self.get(kind), value)
     }
 
-    /// `toggleFacetFilter`: adds the value, or removes it when selected.
     pub fn toggled(&self, kind: FacetKind, value: &str) -> Self {
         let mut next = self.clone();
         toggle_name(next.slot(kind), value);
         next
     }
 
-    /// Renames the selected values of `kind` named like `from` (by
-    /// [`facet_key`]) to `to`, or drops them (`None`). True when it changed.
     pub fn rename_values(&mut self, kind: FacetKind, from: &[String], to: Option<&str>) -> bool {
         let keys: HashSet<String> = from.iter().map(|v| facet_key(v)).collect();
         let slot = self.slot(kind);
@@ -267,7 +256,6 @@ impl FacetFilters {
         true
     }
 
-    /// Drops the selected values of `kind` that `gone` accepts. True when one was.
     pub fn forget_values(&mut self, kind: FacetKind, gone: &dyn Fn(&str) -> bool) -> bool {
         let slot = self.slot(kind);
         let before = slot.len();
@@ -275,14 +263,11 @@ impl FacetFilters {
         slot.len() != before
     }
 
-    /// The same values per kind, in any order or spelling.
     pub fn same_as(&self, other: &Self) -> bool {
         FACET_KINDS.iter().all(|k| same_names(self.get(*k), other.get(*k)))
     }
 }
 
-/// Adds `value` to a filter's selected names, or removes it when one with
-/// the same [`facet_key`] is selected ([`FacetFilters::toggled`]).
 pub fn toggle_name(names: &mut Vec<String>, value: &str) {
     let key = facet_key(value);
     let before = names.len();
@@ -292,21 +277,16 @@ pub fn toggle_name(names: &mut Vec<String>, value: &str) {
     }
 }
 
-/// Whether `value` is one of a filter's selected names (same [`facet_key`]).
 pub fn contains_name(names: &[String], value: &str) -> bool {
     let key = facet_key(value);
     names.iter().any(|v| facet_key(v) == key)
 }
 
-/// The same selected names, in any order or spelling.
 pub fn same_names(a: &[String], b: &[String]) -> bool {
     let keys = |names: &[String]| names.iter().map(|v| facet_key(v)).collect::<HashSet<_>>();
     keys(a) == keys(b)
 }
 
-/// Whether `value` passes a filter's selected names: any of them (by
-/// [`facet_key`]), or every value while none is selected. A game without a
-/// value passes no selection.
 pub fn matches_name(selected: &[String], value: Option<&str>) -> bool {
     if selected.is_empty() {
         return true;
@@ -403,9 +383,9 @@ impl std::ops::Index<usize> for GameFacets {
     }
 }
 
-/// `gameFacets`: the Collection metadata wins, the store's own info fills the
-/// gaps (developer, genres).
-pub fn game_facets(game: &GameInfo, metadata: Option<&CollectionGameMetadata>) -> GameFacets {
+/// Collection metadata takes precedence; store fields fill missing developer/genres.
+#[cfg(test)]
+pub(crate) fn game_facets(game: &GameInfo, metadata: Option<&CollectionGameMetadata>) -> GameFacets {
     let mut interner = FacetInterner::default();
     GameFacets::from_lists(game_facet_lists(game, metadata, &mut interner))
 }
@@ -438,7 +418,7 @@ pub(crate) fn game_facet_lists(
     let listed =
         |list: fn(&CollectionGameMetadata) -> &[String]| unique_names(metadata.map(list).unwrap_or(&[]).iter().map(String::as_str));
     let platforms = listed(|m| &m.platforms);
-    // The stores are known from the overlay (`store_facet`).
+    // The stores are known from the overlay (`store_facet_interned`).
     [
         interner.items(series),
         interner.items(developers),
@@ -454,14 +434,6 @@ pub(crate) fn game_facet_lists(
         // Filled from `custom_fields` at load.
         Vec::new(),
     ]
-}
-
-/// Values of the Store facet: the game's source (a Steam entry, `steam-uri`,
-/// is a Steam game whatever imported it), plus Steam for a game also owned
-/// there. Brand names stay in English.
-pub fn store_facet(source: Option<&str>, runner: &str, steam_entry: bool, also_on_steam: bool) -> Vec<FacetItem> {
-    let mut interner = FacetInterner::default();
-    store_facet_interned(source, runner, steam_entry, also_on_steam, &mut interner)
 }
 
 pub(crate) fn store_facet_interned(
@@ -502,8 +474,6 @@ pub(crate) fn store_facet_interned(
     out
 }
 
-/// `matchesFacets`: every active kind must match one of the game's values
-/// (any of the selected ones).
 pub fn matches_facets(game: &CollectionGame, filters: &FacetFilters) -> bool {
     if !filters.is_active() {
         return true;
@@ -524,7 +494,6 @@ pub struct FacetOption {
     pub count: usize,
 }
 
-/// Value lists with counts for the filter menu, per kind.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FacetOptions {
     pub series: Vec<FacetOption>,
@@ -558,10 +527,9 @@ impl FacetOptions {
     }
 }
 
-/// `collectFacetOptions`: first spelling wins, sorted with `localeCompare`.
+/// First-seen spelling wins per facet key; sorted with `locale_cmp`.
 pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
     let mut buckets: [HashMap<&str, (usize, &str)>; FACET_COUNT] = Default::default();
-    // Preserve first-seen order only for the spelling; the output is sorted.
     for game in games {
         for kind in FACET_KINDS {
             let bucket = &mut buckets[kind.index()];
@@ -592,8 +560,6 @@ pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
     }
 }
 
-/// The names `names` gives the games (by key), with their games, like
-/// [`collect_facet_options`]: first spelling wins, sorted with `localeCompare`.
 pub fn collect_name_options(games: &[Game], names: &HashMap<String, String>) -> Vec<FacetOption> {
     let mut bucket: HashMap<String, (usize, &str)> = HashMap::new();
     for name in games.iter().filter_map(|g| names.get(&g.key)).map(|n| n.trim()).filter(|n| !n.is_empty()) {
@@ -604,11 +570,8 @@ pub fn collect_name_options(games: &[Game], names: &HashMap<String, String>) -> 
     out
 }
 
-/// Tag kinds of `collectionTags.ts`.
 pub const TAG_KINDS: [&str; 8] = ["series", "developers", "publishers", "genres", "themes", "gameModes", "platforms", "features"];
 
-/// `collectTagOptions`: every known value per tag kind (for the tag editors),
-/// sorted; in [`TAG_KINDS`] order.
 pub fn collect_tag_options(games: &[Game]) -> Vec<(&'static str, Vec<String>)> {
     let mut buckets: Vec<HashMap<String, String>> = vec![HashMap::new(); TAG_KINDS.len()];
     for game in games {
@@ -640,14 +603,12 @@ pub fn collect_tag_options(games: &[Game]) -> Vec<(&'static str, Vec<String>)> {
         .collect()
 }
 
-/// The toolbar state that decides which games the list shows.
 #[derive(Debug, Clone, Default)]
 pub struct ViewQuery {
     pub search: String,
     pub install: InstallFilter,
     pub facets: FacetFilters,
     pub sort: SortMode,
-    /// The sort's order turned around (Z-A, least played, played longest ago).
     pub descending: bool,
     pub favourites_only: bool,
     pub offline_only: bool,
@@ -657,10 +618,7 @@ pub struct ViewQuery {
     pub protondb: Vec<String>,
 }
 
-/// Whether the game plays without a connection: the library's
-/// `canRunOffline` (set per game for Epic, always on for GOG, Amazon and
-/// local programs, off for browser games). Emulated games, which have no
-/// such flag, run offline.
+/// Emulated games lack `canRunOffline` and default to offline-capable.
 pub fn runs_offline(game: &CollectionGame) -> bool {
     match game.game.rest.get("canRunOffline").and_then(serde_json::Value::as_bool) {
         Some(flag) => flag,
@@ -668,10 +626,7 @@ pub fn runs_offline(game: &CollectionGame) -> bool {
     }
 }
 
-/// Search of the Collection screen: every word of the query must match the
-/// title or the store's own title, ignoring case and accents, with the
-/// palette's tiers (exact, prefix, word start, inside a word, letters in
-/// order). `None` when it does not match; higher is better.
+/// Fuzzy-matches every query token against title and store title; `None` on mismatch, higher is better.
 pub fn search_score(game: &CollectionGame, tokens: &[&str]) -> Option<i32> {
     let title = crate::fuzzy::fold(&game.title);
     let store_title = crate::fuzzy::fold(&game.game.title);
@@ -679,26 +634,15 @@ pub fn search_score(game: &CollectionGame, tokens: &[&str]) -> Option<i32> {
     crate::fuzzy::score_entry(tokens, &crate::fuzzy::Haystack { title: &title, alt, keywords: "" })
 }
 
-/// Install filter + search + facets + the "only" switches, then sort
-/// (stable).
 pub fn filter_games(games: &[Game], query: &ViewQuery) -> Vec<Game> {
-    filter_games_where(games, query, &|_| true)
-}
-
-/// [`filter_games`] with one more condition from the app (categories, games
-/// with an update). While searching, the best matches come first and the
-/// sort orders the ties.
-pub fn filter_games_where(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&CollectionGame) -> bool) -> Vec<Game> {
-    filter_games_organized(games, query, keep, &Organize::default())
+    filter_games_organized(games, query, &|_| true, &Organize::default())
 }
 
 pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&CollectionGame) -> bool, organize: &Organize) -> Vec<Game> {
     filter_games_in_order::<usize>(games, query, keep, organize, None)
 }
 
-/// A column's sort key or an extension's rank, lower first, read
-/// once per game listed; a game without one goes last in both directions,
-/// and equal ranks go by title.
+/// Custom rank comparator: `None` ranks sort last in both directions; ties break by title.
 pub struct RankedOrder<'a, K = usize> {
     pub rank: &'a dyn Fn(&CollectionGame) -> Option<K>,
     pub descending: bool,
@@ -718,8 +662,8 @@ impl<K: Ord> RankedOrder<'_, K> {
     }
 }
 
-/// [`filter_games_organized`] with `order` in the place of the query's sort
-/// when it is given. While searching, the best matches still come first.
+/// Filters and sorts games, using `order` instead of `query.sort` when provided.
+/// Active search scores always take precedence over sort order.
 pub fn filter_games_in_order<K: Ord>(
     games: &[Game],
     query: &ViewQuery,
@@ -762,13 +706,12 @@ pub fn filter_games_in_order<K: Ord>(
     }
 }
 
-/// A section of the grouped list.
 #[derive(Debug, Clone)]
 pub struct StatusGroup {
-    /// Status id, or [`UNKNOWN_GROUP_ID`] for the extra "Other" group.
+    /// Status ID, or [`UNKNOWN_GROUP_ID`] for the fallback "Other" group.
     pub id: String,
     pub name: String,
-    /// Status slug; `None` for "Other" (it has no color dot).
+    /// `None` for the "Other" group.
     pub slug: Option<String>,
     pub color: Option<String>,
     pub games: Vec<Game>,
@@ -780,13 +723,11 @@ impl StatusGroup {
     }
 }
 
-/// `grouped` + the render loop of `index.tsx`: one group per status in
-/// `statuses` order (empty ones omitted), then "Other" for games whose status
-/// id matches no status. Games keep the order of `filtered`. `statuses` must
-/// already be in display order ([`crate::status::load_statuses`]).
+/// Groups `filtered` by status in `statuses` display order (omitting empty groups),
+/// with unmatched games appended under "Other".
 pub fn group_by_status(filtered: &[Game], statuses: &[CompletionStatus]) -> Vec<StatusGroup> {
     let mut buckets: Vec<Vec<Game>> = vec![Vec::new(); statuses.len()];
-    // Same as `new Map(status.id -> [])`: a repeated id shares the last bucket.
+    // Duplicate status IDs collapse into the last bucket.
     let mut by_id: HashMap<&str, usize> = HashMap::new();
     for (i, s) in statuses.iter().enumerate() {
         by_id.insert(s.id.as_str(), i);
@@ -818,18 +759,16 @@ pub fn group_by_status(filtered: &[Game], statuses: &[CompletionStatus]) -> Vec<
     groups
 }
 
-/// Items per group.
 pub const RELATED_MAX_ITEMS: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelatedKind {
     Series,
     Developer,
-    /// Shares genres or themes (and neither series nor developer).
+    /// Shares at least [`SIMILAR_MIN_SHARED`] genres/themes (and neither series nor developer).
     Similar,
 }
 
-/// Genres and themes a game must share with the current one to be similar.
 pub const SIMILAR_MIN_SHARED: usize = 2;
 
 #[derive(Debug, Clone)]
@@ -842,8 +781,6 @@ fn has_overlap(current_keys: &HashSet<String>, candidates: &[FacetItem]) -> bool
     !current_keys.is_empty() && candidates.iter().any(|c| current_keys.contains(c.key.as_ref()))
 }
 
-/// `collectRelatedGames` with explicit series/developers of the current game
-/// (the Focus passes developers that may come from Steam details).
 pub fn related_games(current: &CollectionGame, series: &[String], developers: &[String], games: &[Game]) -> Vec<RelatedGroup> {
     let keys =
         |values: &[String]| -> HashSet<String> { values.iter().map(|v| v.trim()).filter(|v| !v.is_empty()).map(facet_key).collect() };
@@ -897,14 +834,13 @@ pub fn related_games(current: &CollectionGame, series: &[String], developers: &[
     groups
 }
 
-/// [`related_games`] using the game's own metadata (no Steam fallback).
 pub fn related_games_for(current: &CollectionGame, games: &[Game]) -> Vec<RelatedGroup> {
     let series: Vec<String> = current.series().map(str::to_owned).into_iter().collect();
     let developers: Vec<String> = current.developers().into_iter().map(std::borrow::Cow::into_owned).collect();
     related_games(current, &series, &developers, games)
 }
 
-/// `formatPlaytimeMinutes`: `0m`, `45m`, `2h`, `2h 5m`.
+/// Formats minutes as `0m`, `45m`, `2h`, or `2h 5m`.
 pub fn format_playtime_minutes(minutes: u64) -> String {
     if minutes == 0 {
         return tr!("0m").into();
@@ -917,7 +853,6 @@ pub fn format_playtime_minutes(minutes: u64) -> String {
     }
 }
 
-/// Label under a card: the formatted playtime, or "Not Played".
 pub fn playtime_label(minutes: u64) -> String {
     if minutes > 0 {
         format_playtime_minutes(minutes)

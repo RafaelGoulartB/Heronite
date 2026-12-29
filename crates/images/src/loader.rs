@@ -9,7 +9,6 @@ use std::sync::{Arc, Condvar, Mutex};
 /// (zero-copy when you are the only holder, which is the common case).
 pub type LoadResult = Result<Arc<crate::Decoded>, ImageError>;
 
-/// Identity of a request: same chain + size + variant => same key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RequestKey(pub u64);
 
@@ -124,21 +123,11 @@ impl Loader {
         key
     }
 
-    /// Convenience: deliver the result (tagged with the key) over a std channel.
     pub fn submit_channel(&self, req: Request, tx: std::sync::mpsc::Sender<(RequestKey, LoadResult)>) -> RequestKey {
         let key = req.key();
         self.submit(req, move |r| {
             let _ = tx.send((key, r));
         })
-    }
-
-    /// Change the priority of a queued request (no effect once running).
-    pub fn set_priority(&self, key: RequestKey, priority: i32) {
-        if let Some(e) = self.lock().entries.get_mut(&key) {
-            if !e.running {
-                e.req.priority = priority;
-            }
-        }
     }
 
     /// Drop a request that has not started (e.g. its tile scrolled far away);
@@ -155,7 +144,6 @@ impl Loader {
         }
     }
 
-    /// Number of requests queued or running.
     pub fn pending(&self) -> usize {
         self.lock().entries.len()
     }

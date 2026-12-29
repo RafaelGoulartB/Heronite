@@ -1,25 +1,23 @@
 mod console;
 mod render;
 
-use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_amazon::cmd::Nile;
 use heronite_data::game_config;
 use heronite_data::DataPaths;
-use heronite_epic::disk::{self, DiskSpace};
-use heronite_epic::util::{file_size, remove_special_characters};
+use heronite_epic::util::file_size;
 use heronite_gog::cmd::Gogdl;
-use heronite_gog::info::{Build, Dlc, InstallInfo as GogInfo};
+use heronite_gog::info::{Build, InstallInfo as GogInfo};
 use heronite_i18n::{tr, Lang};
 use heronite_itch::files::{GameFile, System};
-use heronite_wine::WineInstallation;
 use serde_json::Value;
 
+use super::install_form::{DlcPick, InstallForm, InstallView};
 use super::{text_of, DialogEvent};
+use crate::console::list;
 use crate::services;
 use crate::services::downloads::{InstallRequest, Store};
-use crate::ui::fields::{new_input, on_commit};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StoreInstallMode {
@@ -34,44 +32,22 @@ enum Loaded {
 }
 
 pub struct StoreInstallDialog {
-    data_paths: DataPaths,
+    form: InstallForm,
     store: Store,
     game: Value,
-    app_name: String,
-    title: String,
-    mode: StoreInstallMode,
     platform: String,
     platforms: Vec<String>,
     platform_open: bool,
     info: Option<Loaded>,
-    info_error: Option<String>,
     load_token: u64,
     language: String,
     language_open: bool,
     builds: Vec<Build>,
     build: Option<String>,
     build_open: bool,
-    dlcs: Vec<(Dlc, bool)>,
-    /// itch.io: the game's files that can be installed, and the chosen one.
     files: Vec<GameFile>,
     file: Option<i64>,
     file_open: bool,
-    path: Entity<InputState>,
-    space: Option<DiskSpace>,
-    reserved: u64,
-    wine_list: Vec<WineInstallation>,
-    wine_loaded: bool,
-    wine_pick: usize,
-    wine_open: bool,
-    wine_details: bool,
-    shared_prefix: bool,
-    prefix: Entity<InputState>,
-    suggested_prefix: String,
-    shared_prefix_path: String,
-    default_wine: Option<Value>,
-    import_path: Entity<InputState>,
-    console_list: crate::console::list::ListNav,
-    layer: crate::console::Layer,
 }
 
 impl EventEmitter<DialogEvent> for StoreInstallDialog {}
@@ -164,75 +140,32 @@ impl StoreInstallDialog {
     ) -> Self {
         // butler cannot import a copy already on disk.
         let mode = if store == Store::Itch { StoreInstallMode::Install } else { mode };
-        let app_name = game.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
-        let title = game.get("title").and_then(Value::as_str).unwrap_or(&app_name).to_string();
-        // Windows has no `HOME` of its own: the user's folder.
-        let home = if cfg!(windows) {
-            heronite_platform::dirs::home().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
-        } else {
-            std::env::var("HOME").unwrap_or_default()
-        };
-        let global = game_config::load_global(&data_paths, &home);
-        // The store's own folder, else the default one.
-        let default_install = heronite_data::store_folders::install_dir(&global, store.folder_key(), &home);
-        let prefix_dir = global
-            .get("defaultWinePrefixDir")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| game_config::default_wine_prefix_dir(&home));
+        let importing = mode == StoreInstallMode::Import;
         // Another file of an installed itch.io game: the game's own prefix and Wine stay.
-        let own = if store == Store::Itch { game_config::game_overrides(&data_paths, &app_name) } else { Default::default() };
-        let own_prefix =
-            own.get("winePrefix").and_then(Value::as_str).filter(|p| !p.is_empty()).map(|p| game_config::expand_tilde(p, &home));
-        let suggested_prefix = own_prefix.unwrap_or_else(|| format!("{prefix_dir}/{}", remove_special_characters(&title)));
-        let shared_prefix_path =
-            global.get("winePrefix").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| game_config::shared_wine_prefix(&home));
-        let default_wine = own.get("wineVersion").or_else(|| global.get("wineVersion")).filter(|v| v.get("bin").is_some()).cloned();
-
-        let path = new_input(window, cx, &default_install, &default_install);
-        on_commit(&path, window, cx, |this: &mut Self, _, _, cx| this.check_space(cx));
-        let prefix = new_input(window, cx, &suggested_prefix, "");
-        let import_path = new_input(window, cx, "", "");
+        let own = if store == Store::Itch {
+            game_config::game_overrides(&data_paths, game.get("app_name").and_then(Value::as_str).unwrap_or_default())
+        } else {
+            Default::default()
+        };
+        let form = InstallForm::new(data_paths, &game, store.folder_key(), &own, importing, window, cx);
         let platform = if store == Store::Gog { "windows" } else { "Windows" };
         let mut this = Self {
-            data_paths,
+            form,
             store,
             game,
-            app_name,
-            title,
-            mode,
             platform: platform.into(),
             platforms: vec![platform.into()],
             platform_open: false,
             info: None,
-            info_error: None,
             load_token: 0,
             language: String::new(),
             language_open: false,
             builds: Vec::new(),
             build: None,
             build_open: false,
-            dlcs: Vec::new(),
             files: Vec::new(),
             file,
             file_open: crate::env::value("HERONITE_DEBUG_OPEN_SELECT").as_deref() == Some("store-file"),
-            path,
-            space: None,
-            reserved: 0,
-            wine_list: Vec::new(),
-            wine_loaded: false,
-            wine_pick: 0,
-            wine_open: false,
-            wine_details: true,
-            shared_prefix: false,
-            prefix,
-            suggested_prefix,
-            shared_prefix_path,
-            default_wine,
-            import_path,
-            console_list: Default::default(),
-            layer: Default::default(),
         };
         if store == Store::Gog {
             this.load_platforms(cx);
@@ -241,31 +174,16 @@ impl StoreInstallDialog {
             this.build = crate::env::value("HERONITE_DEBUG_INSTALL_BUILD");
             this.build_open = crate::env::value("HERONITE_DEBUG_OPEN_SELECT").as_deref() == Some("store-build");
         }
-        if mode == StoreInstallMode::Install {
+        if !importing {
             this.load_info(cx);
         }
         this.load_wine(cx);
-        let path = text_of(&this.path, cx);
-        let queued = services::downloads_started(cx).map(|s| s.read(cx).queued_needs(&this.app_name)).unwrap_or_default();
-        this.space = disk::check(&path);
-        this.reserved = disk::reserved_on(&path, &queued);
+        this.form.check_space_now(cx);
         this
     }
 
-    fn importing(&self) -> bool {
-        self.mode == StoreInstallMode::Import
-    }
-
-    fn can_import(&self) -> bool {
-        self.store != Store::Itch
-    }
-
-    fn wine_applies(&self) -> bool {
-        cfg!(target_os = "linux") && (self.importing() || self.platform.eq_ignore_ascii_case("windows"))
-    }
-
     fn load_platforms(&mut self, cx: &mut Context<Self>) {
-        let (data_paths, app) = (self.data_paths.clone(), self.app_name.clone());
+        let (data_paths, app) = (self.form.data_paths.clone(), self.form.app_name.clone());
         cx.spawn(async move |this, cx| {
             let list = cx.background_spawn(async move { heronite_gog::info::platforms(&data_paths, &app) }).await;
             this.update(cx, |this, cx| {
@@ -281,11 +199,12 @@ impl StoreInstallDialog {
 
     fn load_info(&mut self, cx: &mut Context<Self>) {
         self.info = None;
-        self.info_error = None;
-        self.dlcs.clear();
+        self.form.info_error = None;
+        self.form.dlcs.clear();
         self.load_token += 1;
         let token = self.load_token;
-        let (data_paths, app, store, platform) = (self.data_paths.clone(), self.app_name.clone(), self.store, self.platform.clone());
+        let (data_paths, app, store, platform) =
+            (self.form.data_paths.clone(), self.form.app_name.clone(), self.store, self.platform.clone());
         let (build, file) = (self.build.clone(), self.file);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -309,7 +228,7 @@ impl StoreInstallDialog {
                 }
                 match res {
                     Ok(i) => this.apply_info(i),
-                    Err(err) => this.info_error = Some(format!("{err:#}")),
+                    Err(err) => this.form.info_error = Some(format!("{err:#}")),
                 }
                 this.check_space(cx);
                 cx.notify();
@@ -321,8 +240,8 @@ impl StoreInstallDialog {
 
     fn apply_info(&mut self, loaded: Loaded) {
         if let Loaded::Gog(i) = &loaded {
-            log::info!("install info of {}: {} languages, {} DLCs", self.app_name, i.languages.len(), i.dlcs.len());
-            self.dlcs = i.dlcs.iter().cloned().map(|d| (d, true)).collect();
+            log::info!("install info of {}: {} languages, {} DLCs", self.form.app_name, i.languages.len(), i.dlcs.len());
+            self.form.dlcs = i.dlcs.iter().map(|d| DlcPick { id: d.id.clone(), title: d.title.clone(), on: true }).collect();
             if !i.builds.is_empty() {
                 self.builds = i.builds.clone();
             }
@@ -337,49 +256,12 @@ impl StoreInstallDialog {
             self.files = i.files.clone();
             self.file = Some(i.file);
             if i.problem.is_some() {
-                self.info_error = i.problem.clone();
+                self.form.info_error = i.problem.clone();
                 return;
             }
         }
         self.info = Some(loaded);
-        self.info_error = None;
-    }
-
-    fn load_wine(&mut self, cx: &mut Context<Self>) {
-        if !cfg!(target_os = "linux") {
-            return;
-        }
-        let data_paths = self.data_paths.clone();
-        cx.spawn(async move |this, cx| {
-            let list = cx.background_spawn(async move { heronite_wine::list_installations(&data_paths) }).await;
-            this.update(cx, |this, cx| {
-                let default_name = this.default_wine.as_ref().and_then(|w| w.get("name")).and_then(Value::as_str).map(str::to_string);
-                this.wine_pick = default_name.and_then(|n| list.iter().position(|w| w.name == n)).unwrap_or(0);
-                if list.is_empty() {
-                    crate::dialogs::auto_proton(cx, Self::load_wine);
-                }
-                this.wine_list = list;
-                this.wine_loaded = true;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn check_space(&mut self, cx: &mut Context<Self>) {
-        let path = text_of(&self.path, cx);
-        let queued = services::downloads_started(cx).map(|s| s.read(cx).queued_needs(&self.app_name)).unwrap_or_default();
-        cx.spawn(async move |this, cx| {
-            let (space, reserved) = cx.background_spawn(async move { (disk::check(&path), disk::reserved_on(&path, &queued)) }).await;
-            this.update(cx, |this, cx| {
-                this.space = space;
-                this.reserved = reserved;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        self.form.info_error = None;
     }
 
     fn set_platform(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -413,7 +295,6 @@ impl StoreInstallDialog {
         self.files.iter().position(|f| Some(f.id) == self.file).unwrap_or(0)
     }
 
-    /// The chosen itch.io file is for another processor.
     fn file_is_foreign(&self) -> bool {
         self.files.get(self.file_index()).is_some_and(|f| f.foreign)
     }
@@ -422,14 +303,33 @@ impl StoreInstallDialog {
         self.build.as_ref().and_then(|id| self.builds.iter().position(|b| b.id == *id)).unwrap_or(0)
     }
 
-    fn selected_dlcs(&self) -> Vec<String> {
-        self.dlcs.iter().filter(|(_, on)| *on).map(|(d, _)| d.id.clone()).collect()
+    fn languages(&self) -> &[String] {
+        match &self.info {
+            Some(Loaded::Gog(i)) => &i.languages,
+            _ => &[],
+        }
+    }
+}
+
+impl InstallView for StoreInstallDialog {
+    const ID: &'static str = "store";
+
+    fn form(&self) -> &InstallForm {
+        &self.form
+    }
+
+    fn form_mut(&mut self) -> &mut InstallForm {
+        &mut self.form
+    }
+
+    fn store_name(&self) -> String {
+        self.store.name().to_uppercase()
     }
 
     fn sizes(&self) -> Option<(f64, f64)> {
         Some(match self.info.as_ref()? {
             Loaded::Gog(i) => {
-                let (download, disk) = i.size_for(&self.language, &self.selected_dlcs());
+                let (download, disk) = i.size_for(&self.language, &self.form.selected_dlcs());
                 (download as f64, disk as f64)
             }
             Loaded::Amazon(i) => (i.download_size as f64, i.disk_size as f64),
@@ -437,39 +337,16 @@ impl StoreInstallDialog {
         })
     }
 
-    fn download_bytes(&self) -> f64 {
-        self.sizes().map_or(0., |s| s.0)
+    fn wine_applies(&self) -> bool {
+        cfg!(target_os = "linux") && (self.form.importing || self.platform.eq_ignore_ascii_case("windows"))
     }
 
-    fn disk_bytes(&self) -> f64 {
-        self.sizes().map_or(0., |s| s.1)
-    }
-
-    fn free_after_queue(&self) -> Option<f64> {
-        self.space.as_ref().map(|s| s.free.saturating_sub(self.reserved) as f64)
-    }
-
-    fn languages(&self) -> &[String] {
-        match &self.info {
-            Some(Loaded::Gog(i)) => &i.languages,
-            _ => &[],
-        }
-    }
-
-    fn wine_selection(&self, cx: &App) -> (Option<String>, Option<Value>) {
-        if !self.wine_applies() {
-            return (None, None);
-        }
-        if self.shared_prefix {
-            return (Some(self.shared_prefix_path.clone()), self.default_wine.clone());
-        }
-        let version = self.wine_list.get(self.wine_pick).and_then(|w| serde_json::to_value(w).ok());
-        let prefix = text_of(&self.prefix, cx);
-        ((!prefix.is_empty()).then_some(prefix), version.or_else(|| self.default_wine.clone()))
+    fn can_import(&self) -> bool {
+        self.store != Store::Itch
     }
 
     fn can_install(&self, cx: &App) -> bool {
-        self.info.is_some() && !text_of(&self.path, cx).is_empty()
+        self.info.is_some() && !text_of(&self.form.path, cx).is_empty()
     }
 
     fn install(&mut self, cx: &mut Context<Self>) {
@@ -480,17 +357,17 @@ impl StoreInstallDialog {
         if let Some(Loaded::Gog(i)) = &self.info {
             // A game never installed has none: the queue needs the folder gogdl
             // will create to delete a cancelled download.
-            game_info["folder_name"] = Value::String(i.install_folder(&self.app_name).to_string());
+            game_info["folder_name"] = Value::String(i.install_folder(&self.form.app_name).to_string());
         }
         let (wine_prefix, wine_version) = self.wine_selection(cx);
         let req = InstallRequest {
             game_info,
-            path: text_of(&self.path, cx),
+            path: text_of(&self.form.path, cx),
             platform: self.platform.clone(),
             sdl_tags: Vec::new(),
-            dlcs: self.selected_dlcs(),
+            dlcs: self.form.selected_dlcs(),
             language: self.language.clone(),
-            size: Some(file_size(self.download_bytes())),
+            size: Some(file_size(self.sizes().map_or(0., |s| s.0))),
             wine_prefix,
             wine_version,
             ignore_free_space: false,
@@ -502,21 +379,29 @@ impl StoreInstallDialog {
     }
 
     fn import(&mut self, cx: &mut Context<Self>) {
-        let folder = text_of(&self.import_path, cx);
+        let folder = text_of(&self.form.import_path, cx);
         if folder.is_empty() {
             return;
         }
         let (wine_prefix, wine_version) = self.wine_selection(cx);
-        let (store, app) = (self.store, (self.store == Store::Amazon).then(|| self.app_name.clone()));
+        let (store, app) = (self.store, (self.store == Store::Amazon).then(|| self.form.app_name.clone()));
         services::downloads(cx).update(cx, |s, cx| s.store_import(store, app, &folder, wine_prefix, wine_version, cx));
         cx.emit(DialogEvent::Close);
     }
 
     fn toggle_mode(&mut self, cx: &mut Context<Self>) {
-        self.mode = if self.importing() { StoreInstallMode::Install } else { StoreInstallMode::Import };
-        if self.mode == StoreInstallMode::Install && self.info.is_none() && self.info_error.is_none() && self.load_token == 0 {
+        self.form.importing = !self.form.importing;
+        if !self.form.importing && self.info.is_none() && self.form.info_error.is_none() && self.load_token == 0 {
             self.load_info(cx);
         }
         cx.notify();
+    }
+
+    fn install_rows(&self, rows: &mut Vec<list::Row>, cx: &App) {
+        self.console_install_rows(rows, cx);
+    }
+
+    fn row_changed(&mut self, id: &str, value: list::Value, cx: &mut Context<Self>) {
+        self.console_row_changed(id, value, cx);
     }
 }

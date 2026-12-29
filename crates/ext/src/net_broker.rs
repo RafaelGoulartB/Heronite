@@ -7,7 +7,6 @@
 //!   `pin-first-use` TLS: a certificate the usual roots accept for the name, else the pinned one.
 //! - [`CookieJarStore`]: sealed per-session cookies, attached only to the session's
 //!   domain and subdomains, never exposed to guest JS.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -39,29 +38,17 @@ use crate::manifest::{Manifest, TlsPolicy};
 use crate::permissions::{origin_of, GrantStore};
 use crate::ExtError;
 
-/// Maximum bytes accepted in a single HTTP response (2 MiB).
 pub const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-/// Maximum cumulative response bytes accepted across one host invocation (6 MiB).
 pub const MAX_CALL_BYTES: usize = 6 * 1024 * 1024;
-/// Default maximum HTTP requests allowed within one invocation budget.
 pub const DEFAULT_MAX_REQUESTS_PER_CALL: u32 = 32;
-/// Maximum HTTP redirects followed per request.
 pub const MAX_REDIRECTS: u32 = 5;
-/// Maximum request body size sent by an extension (2 MiB).
 pub const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
-/// Default request timeout.
 pub const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(20);
-/// Maximum wait allowed for a rate-limit slot before rejecting the call.
 pub const MAX_RATE_WAIT: Duration = Duration::from_secs(15);
-/// The error of a request that found no rate-limit slot in [`MAX_RATE_WAIT`].
 pub const RATE_LIMITED: &str = "rate limit exceeded for this extension";
 
-/// Secret-store service name for sealed extension cookie jars.
 pub const COOKIE_SECRET_SERVICE: &str = "heronite-ext-cookies";
 
-/// Concrete [`ListFetcher`] backed by [`heronite_images::public::agent`],
-/// enforcing HTTPS-only URLs, public IPs only (no proxies, no private ranges),
-/// redirect re-checks, and strict byte caps.
 #[derive(Debug, Clone)]
 pub struct UreqListFetcher {
     timeout: Duration,
@@ -77,25 +64,25 @@ impl UreqListFetcher {
     pub fn new(timeout: Duration) -> Self {
         Self { timeout }
     }
+}
 
-    fn shared_agent() -> &'static Agent {
-        static AGENT: OnceLock<Agent> = OnceLock::new();
-        AGENT.get_or_init(|| {
-            public_agent(
-                Agent::config_builder()
-                    .http_status_as_error(false)
-                    .max_redirects(0)
-                    .max_redirects_will_error(false)
-                    .user_agent("heronite-ext/1"),
-            )
-        })
-    }
+fn shared_agent() -> &'static Agent {
+    static AGENT: OnceLock<Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        public_agent(
+            Agent::config_builder()
+                .http_status_as_error(false)
+                .max_redirects(0)
+                .max_redirects_will_error(false)
+                .user_agent("heronite-ext/1"),
+        )
+    })
 }
 
 impl ListFetcher for UreqListFetcher {
     fn fetch(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
         let mut current = Url::parse(url).map_err(|_| "not an address".to_owned())?;
-        let agent = Self::shared_agent();
+        let agent = shared_agent();
         for _ in 0..=MAX_REDIRECTS {
             current.set_fragment(None);
             if !https_url(current.as_str()) {
@@ -174,15 +161,11 @@ impl HttpMethod {
     }
 }
 
-/// What a request does with a redirect answer (`redirect` of the http host
-/// calls and the `http` effect).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RedirectMode {
-    /// Follows up to [`MAX_REDIRECTS`], each target checked like the first address.
     #[default]
     Follow,
-    /// Answers the first response as it is, a 3xx with its `location` included;
-    /// nothing is sent to the target.
+    /// Returns the first 3xx response (including `location`) without following it.
     Manual,
 }
 
@@ -225,7 +208,7 @@ impl HttpRequest {
     }
 }
 
-/// Safe HTTP response returned to guest JS (never contains `Cookie` or `Set-Cookie`).
+/// HTTP response returned to guest JS (`Cookie` and `Set-Cookie` are stripped).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpResponse {
@@ -241,7 +224,6 @@ impl HttpResponse {
     }
 }
 
-/// Tracks cumulative bytes and request count across a single invocation/job.
 #[derive(Debug)]
 pub struct CallBudget {
     max_requests: u32,
@@ -296,13 +278,10 @@ impl CallBudget {
     }
 }
 
-/// A response whose body the caller reads as it comes, with no size cap (a
-/// download Heronite runs for an extension, never one its script reads).
+/// Streaming response without a size cap, for host-managed downloads (never exposed to guest JS).
 pub struct HttpStream {
     pub status: u16,
-    /// `Content-Length`, when the server sent one.
     pub length: Option<u64>,
-    /// The address that answered, without its query ([`shown`]).
     pub url: String,
     pub body: Box<dyn Read + Send>,
 }
@@ -313,20 +292,16 @@ impl fmt::Debug for HttpStream {
     }
 }
 
-/// A header sent only to the origin (scheme, host and port) of the address
-/// first asked for, never to a redirect's other origin: a download's token.
+/// Header sent only to the initial request's origin, never forwarded across cross-origin redirects.
 #[derive(Clone, Copy)]
 pub struct OriginHeader<'a> {
     pub name: &'a str,
     pub value: &'a str,
 }
 
-/// How long a request may take.
 #[derive(Debug, Clone, Copy)]
 enum Timing {
-    /// The whole exchange, body included (`send`).
     Whole(Duration),
-    /// The connection and the response's head; the body as long as it keeps coming (a download).
     Stream,
 }
 
@@ -336,7 +311,6 @@ impl Timing {
     }
 }
 
-/// Time for a download's server to answer once the request is sent.
 const STREAM_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn content_length(resp: &ureq::http::Response<ureq::Body>) -> Option<u64> {
@@ -365,14 +339,12 @@ fn is_hidden_response_header(name: &str) -> bool {
     matches!(name.to_ascii_lowercase().as_str(), "set-cookie" | "set-cookie2" | "cookie")
 }
 
-/// Keyed secret persistence backend (OS keyring in production, in-memory/file in tests).
 pub trait SecretBackend: Send + Sync {
     fn store(&self, service: &str, key: &str, value: &[u8]) -> io::Result<()>;
     fn load(&self, service: &str, key: &str) -> io::Result<Option<Vec<u8>>>;
     fn delete(&self, service: &str, key: &str) -> io::Result<()>;
 }
 
-/// Default backend delegating to [`heronite_platform::secret`].
 #[derive(Debug, Default)]
 pub struct OsSecretBackend;
 
@@ -390,7 +362,6 @@ impl SecretBackend for OsSecretBackend {
     }
 }
 
-/// In-memory secret backend for tests and headless environments without a system keyring.
 #[derive(Debug, Default)]
 pub struct MemorySecretBackend {
     entries: Mutex<HashMap<(String, String), Vec<u8>>>,
@@ -427,7 +398,6 @@ impl SecretBackend for MemorySecretBackend {
     }
 }
 
-/// One cookie kept sealed inside [`CookieJarStore`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredCookie {
@@ -471,7 +441,7 @@ fn now_unix_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Sealed per-`(ext_id, session_id)` cookie store.
+/// Sealed per-`(ext_id, session_id)` cookie store; cookies are never exposed to guest JS.
 pub struct CookieJarStore {
     backend: Arc<dyn SecretBackend>,
     lock: Mutex<()>,
@@ -486,7 +456,6 @@ impl CookieJarStore {
         format!("{ext_id}:{session_id}")
     }
 
-    /// Replaces the sealed cookie jar for `(ext_id, session_id)` bound to `session_for`.
     pub fn save_session(&self, ext_id: &str, session_id: &str, session_for: &str, cookies: Vec<StoredCookie>) -> Result<(), ExtError> {
         let _g = self.lock.lock();
         let jar = SealedCookieJar { session_for: session_for.to_ascii_lowercase(), cookies };
@@ -495,7 +464,6 @@ impl CookieJarStore {
         Ok(())
     }
 
-    /// Removes the sealed cookie jar for `(ext_id, session_id)`.
     pub fn clear_session(&self, ext_id: &str, session_id: &str) -> Result<(), ExtError> {
         let _g = self.lock.lock();
         self.backend.delete(COOKIE_SECRET_SERVICE, &Self::key(ext_id, session_id))?;
@@ -507,8 +475,7 @@ impl CookieJarStore {
         serde_json::from_slice(&bytes).ok()
     }
 
-    /// Builds the `Cookie` request header for `target_url`, ONLY if `target_url`'s
-    /// host matches `session_for` (exact or subdomain).
+    /// Returns the `Cookie` header only if `target_url`'s host matches the jar's `session_for` domain.
     pub fn cookie_header_for(&self, ext_id: &str, session_id: &str, target_url: &Url) -> Option<String> {
         let _g = self.lock.lock();
         let jar = self.load_jar(ext_id, session_id)?;
@@ -544,8 +511,6 @@ impl CookieJarStore {
         }
     }
 
-    /// Parses and merges `Set-Cookie` headers received from `target_url` into the
-    /// sealed jar when `target_url` is within `session_for`.
     pub fn capture_set_cookies(&self, ext_id: &str, session_id: &str, session_for: &str, target_url: &Url, set_cookies: &[String]) {
         let Some(host) = target_url.host_str() else { return };
         if !host_matches_domain(host, session_for) || set_cookies.is_empty() {
@@ -616,20 +581,17 @@ fn parse_set_cookie(raw: &str, request_host: &str, session_for: &str, now: u64) 
     Some(StoredCookie { name: name.to_owned(), value: value.to_owned(), domain, path, secure, http_only, expires_at })
 }
 
-/// Public-internet HTTP broker for one extension.
+/// Public-internet HTTP broker enforcing manifest/granted hosts, public-only IPs, redirect re-checks, budgets, and sealed cookies.
 pub struct PublicHttpBroker {
     ext_id: String,
     host_rules: Vec<HostRule>,
     web_login_domains: HashMap<String, String>,
     allow_cookies: bool,
-    /// `[permissions] optional`: hosts and cookies in it are used only once
-    /// the user approved them ([`GrantStore::approve_optional`]).
     optional: Vec<String>,
     rate: RateLimiter,
     grants: Arc<GrantStore>,
     cookies: Arc<CookieJarStore>,
     on_request: Option<Arc<dyn Fn(&str) + Send + Sync>>,
-    /// Set by tests only ([`Self::with_test_agent`]).
     test_agent: Option<Agent>,
 }
 
@@ -662,9 +624,7 @@ impl PublicHttpBroker {
         (covered && !self.grants.is_optional_approved(&key) && !self.grants.is_optional_approved("network.hosts")).then_some(key)
     }
 
-    /// The permission key to ask the user for before sending to `url`: the
-    /// first optional host of the manifest that would allow it and is not
-    /// approved yet (`None` when `url` is allowed already, or by no host).
+    /// Returns the first unapproved optional host key covering `url`, if any.
     pub fn optional_key_for(&self, url: &str) -> Option<String> {
         if check_host_rules(url, &self.effective_rules()).is_ok() {
             return None;
@@ -675,8 +635,6 @@ impl PublicHttpBroker {
             .and_then(|r| self.unapproved_key(r))
     }
 
-    /// Whether the manifest keeps cookies but makes it optional and the user
-    /// has not approved it: requests go without a jar until they do.
     pub fn cookies_pending(&self) -> bool {
         self.allow_cookies && self.optional.iter().any(|o| o == "network.cookies") && !self.grants.is_optional_approved("network.cookies")
     }
@@ -697,23 +655,9 @@ impl PublicHttpBroker {
         rules
     }
 
-    /// Validates `url` against manifest + granted host rules without issuing a request.
     pub fn check_url(&self, url: &str) -> Result<Url, String> {
         let rules = self.effective_rules();
         check_host_rules(url, &rules).map_err(|d| scrub(&d.to_string()))
-    }
-
-    fn shared_agent() -> &'static Agent {
-        static AGENT: OnceLock<Agent> = OnceLock::new();
-        AGENT.get_or_init(|| {
-            public_agent(
-                Agent::config_builder()
-                    .http_status_as_error(false)
-                    .max_redirects(0)
-                    .max_redirects_will_error(false)
-                    .user_agent("heronite-ext/1"),
-            )
-        })
     }
 
     fn session_domain(&self, req: &HttpRequest, url: &Url) -> Option<(String, String)> {
@@ -734,8 +678,6 @@ impl PublicHttpBroker {
         None
     }
 
-    /// Executes a public HTTP request with host checks, rate limiting, public-IP
-    /// enforcement, redirect re-checks, byte/count budgets, and sealed cookies.
     pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
         self.send_with(self.agent(), req, budget)
     }
@@ -743,31 +685,23 @@ impl PublicHttpBroker {
     fn agent(&self) -> &Agent {
         match &self.test_agent {
             Some(agent) => agent,
-            None => Self::shared_agent(),
+            None => shared_agent(),
         }
     }
 
-    /// A test's agent, whose resolver may lead to this computer.
     #[cfg(test)]
     pub(crate) fn with_test_agent(mut self, agent: Agent) -> Self {
         self.test_agent = Some(agent);
         self
     }
 
-    /// GETs `url` with every rule of [`Self::send`] (allowed hosts, public
-    /// addresses only, each redirect checked, the rate, sealed cookies) but no
-    /// byte or request budget, and answers the response with its body still to
-    /// read: a download Heronite runs for the extension. `auth` goes only to the
-    /// origin of `url`, never to another a redirect leads to. A 3xx without a
-    /// `Location` is the answer. `whole`: the most the request and its body
-    /// may take (a small file); none for a download that may take long.
+    /// Streams a GET response without a byte/request budget (for host downloads). `auth` is sent only to `url`'s initial origin.
     pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, String> {
         let req = HttpRequest::get(url);
         let (resp, current, _) = self.open(self.agent(), &req, None, Timing::of(whole), auth)?;
         Ok(into_stream(resp, &current))
     }
 
-    /// [`Self::send`] through `agent` (a test's, whose resolver may lead to this computer).
     fn send_with(&self, agent: &Agent, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
         let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
         let (mut resp, current, method) = self.open(agent, req, Some(budget), Timing::Whole(timeout), None)?;
@@ -779,9 +713,6 @@ impl PublicHttpBroker {
         Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) })
     }
 
-    /// Sends `req` and follows its redirects (each target checked): the last
-    /// response, its body unread, the address that gave it and the method it
-    /// was asked with. `budget` counts each request when there is one.
     fn open(
         &self,
         agent: &Agent,
@@ -902,7 +833,7 @@ const BLOCKED_LOCAL_PORTS: &[u16] = &[
     27017, // MongoDB
 ];
 
-/// Strict **inverse** IP check for [`LocalHttpBroker`].
+/// Inverse IP check for [`LocalHttpBroker`]: loopback, RFC 1918, Tailscale CGNAT (`100.64.0.0/10`), and IPv6 ULA.
 pub fn is_allowed_local_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => is_allowed_local_v4(a),
@@ -931,12 +862,10 @@ fn is_allowed_local_v6(a: Ipv6Addr) -> bool {
     (s0 & 0xfe00) == 0xfc00
 }
 
-/// Whether `port` is on the local-network blocklist.
 pub fn is_blocked_local_port(port: u16) -> bool {
     port == 0 || BLOCKED_LOCAL_PORTS.contains(&port)
 }
 
-/// Structured error returned by [`LocalHttpBroker`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalHttpError {
     NotPermitted(String),
@@ -998,10 +927,7 @@ impl Resolver for LocalResolver {
     }
 }
 
-/// The check of a local origin's certificate under `pin-first-use`: one that
-/// `trusted` accepts for the name (the roots the public broker trusts, so a
-/// Let's Encrypt certificate of `nas.example.ts.net`) is accepted as it is;
-/// the pin is only asked of another one (self-signed, another name).
+/// Under `pin-first-use`, certificates valid under standard WebPKI roots pass without pinning; others must match `expected_sha256`.
 #[derive(Debug)]
 struct PinningCertVerifier {
     trusted: Arc<dyn ServerCertVerifier>,
@@ -1009,7 +935,6 @@ struct PinningCertVerifier {
     observed_sha256: Arc<Mutex<Option<String>>>,
 }
 
-/// The usual check: Mozilla's roots, as bundled for ureq's own TLS.
 fn web_roots_verifier() -> Result<Arc<dyn ServerCertVerifier>, LocalHttpError> {
     static VERIFIER: OnceLock<Result<Arc<WebPkiServerVerifier>, String>> = OnceLock::new();
     let made = VERIFIER.get_or_init(|| {
@@ -1150,7 +1075,7 @@ impl<In: Transport> Connector<In> for PinningTlsConnector {
     }
 }
 
-/// Local-network HTTP broker for one extension (`[permissions.network] local`).
+/// Local-network HTTP broker enforcing granted origins, local-only IPs, port blocklist, same-origin redirects, and optional TLS pinning.
 pub struct LocalHttpBroker {
     ext_id: String,
     tls_policy: Option<TlsPolicy>,
@@ -1181,19 +1106,10 @@ impl LocalHttpBroker {
         }
     }
 
-    /// Whether the manifest keeps cookies but makes it optional and the
-    /// user has not approved it: requests go without a jar until they do.
-    pub fn cookies_pending(&self) -> bool {
-        self.allow_cookies && !self.cookies_on()
-    }
-
     fn cookies_on(&self) -> bool {
         self.allow_cookies && (!self.cookies_optional || self.grants.is_optional_approved("network.cookies"))
     }
 
-    /// Validates `url` against local-network permissions, granted origins, port
-    /// blocklist, and literal IP checks (DNS-resolved IPs are also checked by
-    /// `LocalResolver` at connect time).
     pub fn validate_url(&self, raw_url: &str) -> Result<(Url, String), LocalHttpError> {
         if self.tls_policy.is_none() {
             return Err(LocalHttpError::NotPermitted("manifest does not declare [permissions.network] local".into()));
@@ -1230,8 +1146,6 @@ impl LocalHttpBroker {
         Ok((url, origin))
     }
 
-    /// Checks a presented certificate SHA-256 fingerprint for `origin` under
-    /// `pin-first-use`.
     pub fn check_tls_pin(&self, origin: &str, presented_sha256: &str) -> Result<(), LocalHttpError> {
         let origin = origin_of(origin).map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?;
         let grant = self.grants.local_origin(&origin).ok_or_else(|| LocalHttpError::OriginNotGranted(origin.clone()))?;
@@ -1242,8 +1156,6 @@ impl LocalHttpBroker {
         }
     }
 
-    /// Executes a local-network HTTP request with origin grant verification, inverse
-    /// IP enforcement, same-origin redirects, and `pin-first-use` TLS verification.
     pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, LocalHttpError> {
         let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
         let (mut resp, current, method) = self.open(req, Some(budget), Timing::Whole(timeout), None)?;
@@ -1259,22 +1171,13 @@ impl LocalHttpBroker {
         Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) })
     }
 
-    /// GETs `url` with every rule of [`Self::send`] (a granted origin, local
-    /// addresses only, no blocked port, redirects on the same origin, the pinned
-    /// certificate, the rate, sealed cookies) but no byte or request budget, and
-    /// answers the response with its body still to read: a download Heronite
-    /// runs for the extension. `auth` goes with each request; a redirect to
-    /// another origin is an error, as for `send`. `whole` as for
-    /// [`PublicHttpBroker::open_stream`].
+    /// Streams a GET response without a byte/request budget (for host downloads).
     pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, LocalHttpError> {
         let req = HttpRequest::get(url);
         let (resp, current, _) = self.open(&req, None, Timing::of(whole), auth)?;
         Ok(into_stream(resp, &current))
     }
 
-    /// Sends `req` and follows its redirects on the granted origin: the last
-    /// response, its body unread, the address that gave it and the method it
-    /// was asked with. `budget` counts each request when there is one.
     fn open(
         &self,
         req: &HttpRequest,

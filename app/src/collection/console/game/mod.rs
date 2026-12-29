@@ -79,12 +79,11 @@ fn rating_step(now: u8, to: i64) -> u8 {
     next.clamp(0, ratings::MAX.into()) as u8
 }
 
-/// A row an extension added to the game's page.
 fn is_ext_row(id: &str) -> bool {
     id.starts_with("ext:") || id.starts_with("wgt:")
 }
 
-fn detail_text(v: &DetailValue) -> String {
+pub(in crate::collection::console) fn detail_text(v: &DetailValue) -> String {
     match v {
         DetailValue::Text(t) | DetailValue::Custom { value: t, .. } => t.to_string(),
         DetailValue::Extension(row) => row.text.to_string(),
@@ -351,7 +350,6 @@ impl CollectionView {
         Some(self.lib.as_ref().and_then(|l| l.get(key)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play")))
     }
 
-    /// The game page in the theme's style.
     pub(super) fn render_console_game(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let key = &self.acting_key(key);
         match look::theme().game_page {
@@ -603,7 +601,7 @@ impl CollectionView {
                     self.open_edit_game(key, window, cx);
                 }
                 "x:as-pc" => self.open_play_as_pc(key, window, cx),
-                "settings" => self.console_game_settings(key, window, cx),
+                "settings" => self.open_settings_of(key, window, cx),
                 "achievements" => self.open_console_achievements(key.clone(), cx),
                 "playtime" => self.console_edit_playtime(key, window, cx),
                 "recent" => {

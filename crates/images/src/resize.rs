@@ -4,19 +4,17 @@ use crate::geometry::{cover_crop, fit_size};
 use fast_image_resize::images::Image;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 
-/// Resampling filter used for the cover resize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Filter {
-    Lanczos3,
-    CatmullRom,
-    Bilinear,
+    Lanczos3 = 0,
+    /// Part of the cache keys: 1 was another filter, so it stays unused.
+    Bilinear = 2,
 }
 
 impl Filter {
     fn alg(self) -> ResizeAlg {
         ResizeAlg::Convolution(match self {
             Filter::Lanczos3 => FilterType::Lanczos3,
-            Filter::CatmullRom => FilterType::CatmullRom,
             Filter::Bilinear => FilterType::Bilinear,
         })
     }

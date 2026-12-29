@@ -34,7 +34,6 @@ pub struct Library {
     pub installs: Vec<Installs>,
 }
 
-/// One store's install records.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Installs {
     pub kind: Store,
@@ -65,7 +64,6 @@ impl Store {
         }
     }
 
-    /// The Collection runner name of this store.
     pub fn runner(self) -> &'static str {
         self.library().runner()
     }
@@ -238,14 +236,7 @@ pub fn sync(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Res
             Ok(())
         })?;
         json_store::update_value(&paths.sideload_library(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
-            let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| json!([]));
-            if !games.is_array() {
-                *games = json!([]);
-            }
-            games.as_array_mut().expect("array").extend(new.iter().map(|g| (*g).clone()));
+            json_store::list_mut(doc, "games").extend(new.iter().map(|g| (*g).clone()));
             Ok(())
         })?;
         report.added += new.len();
@@ -296,23 +287,13 @@ fn merge_installs(paths: &DataPaths, installs: &Installs) -> Result<HashSet<Stri
     json_store::update_value(&target, |doc| {
         match installs.kind {
             Store::Epic => {
-                if !doc.is_object() {
-                    *doc = json!({});
-                }
-                let map = doc.as_object_mut().expect("object");
+                let map = json_store::object_mut(doc);
                 for (id, e) in &missing {
                     map.insert(id.clone(), e.clone());
                 }
             }
             Store::Gog => {
-                if !doc.is_object() {
-                    *doc = json!({});
-                }
-                let list = doc.as_object_mut().expect("object").entry("installed").or_insert_with(|| json!([]));
-                if !list.is_array() {
-                    *list = json!([]);
-                }
-                list.as_array_mut().expect("array").extend(missing.iter().map(|(_, e)| e.clone()));
+                json_store::list_mut(doc, "installed").extend(missing.iter().map(|(_, e)| e.clone()));
             }
             Store::Amazon => {
                 if !doc.is_array() {

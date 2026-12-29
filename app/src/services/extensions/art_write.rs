@@ -1,7 +1,5 @@
 //! `games.setArt`: the pictures an extension gives games, read from a file of a folder the user granted it (the broker checked the path), checked as a picture Heronite shows and copied into Heronite's own art store as the user's pictures are (`heronite_metadata::ext_art`): before what Heronite finds on its own, which no refresh changes, and never over a picture the user chose. Each call is one entry of the extension's undo history.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use heronite_data::json_store;
 use heronite_data::library::CollectionGame;
 use heronite_data::models::ArtFile;
@@ -13,6 +11,7 @@ use heronite_metadata::ArtKind;
 use serde_json::Value;
 
 use super::library_host::AppLibraryHost;
+use super::library_write::undo_entry;
 
 /// The start of the field of an undo entry's change that holds a game's picture of a kind (`art.cover`): `before` is the address it showed (`null`: what Heronite found), `after` the one the call gave (`null`: taken back).
 pub(super) const ART_FIELD_PREFIX: &str = "art.";
@@ -44,7 +43,6 @@ impl AppLibraryHost {
         let planned = games.into_iter().map(|gift| Ok((self.game(&gift.key)?, gift))).collect::<Result<Vec<_>, String>>()?;
         let art: ArtFile = json_store::read(&self.paths.art()).map_err(err)?;
         let mut outcomes: Vec<ArtOutcome> = Vec::with_capacity(planned.len());
-        // The change of each picture to put in place, with its game and kind.
         let mut changes: Vec<Change> = Vec::new();
         let mut slots: Vec<(usize, &str)> = Vec::new();
         let written = |changes: &[Change]| changes.iter().filter_map(|c| c.file.clone()).collect::<Vec<_>>();
@@ -124,16 +122,7 @@ impl AppLibraryHost {
                 Outcome::NothingToTakeBack => skip(out, kind, "this extension gave the game no such picture to take back"),
             }
         }
-        let created_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-        let entry = UndoEntry {
-            id: format!("{created_at:x}{nanos:08x}"),
-            ext_id: ext_id.to_owned(),
-            label: label.to_owned(),
-            created_at,
-            changes: deltas,
-        };
-        Ok((entry, outcomes))
+        Ok((undo_entry(ext_id, label, deltas), outcomes))
     }
 
     /// Undoes the pictures among `changes` (each game gets back the picture it showed before), where the picture is still the one the call gave. Gives whether any was put back.

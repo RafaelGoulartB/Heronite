@@ -8,7 +8,7 @@ use heronite_launch::reshade::detect::Api;
 use heronite_launch::reshade::Overview;
 
 use super::actions::file_name;
-use super::render::{api_label, warn_line};
+use super::render::{api_label, reveal_probe, warn_line};
 use super::{Confirm, SettingsPanel};
 use crate::dialogs::settings_panel::parts::help;
 use crate::icons::Icon;
@@ -71,7 +71,6 @@ fn label(text: &str, note: Option<&str>) -> Div {
         .children(note.map(|n| div().text_size(px(12.)).text_color(theme::text_dim()).child(format!("({n})"))))
 }
 
-/// A clickable text in the accent colour.
 pub(super) fn link(id: impl Into<ElementId>, text: &str) -> Stateful<Div> {
     div()
         .id(id)
@@ -95,7 +94,6 @@ fn chip(text: String) -> Div {
         .child(text)
 }
 
-/// A bar of `done` out of `total` steps.
 pub(super) fn progress(done: usize, total: usize) -> Div {
     let frac = if total == 0 { 0. } else { (done as f32 / total as f32).clamp(0.05, 1.) };
     div().h(px(6.)).w_full().rounded_full().bg(theme::ink_a(0.1)).child(div().h_full().w(relative(frac)).rounded_full().bg(theme::accent()))
@@ -122,22 +120,8 @@ impl SettingsPanel {
         card
     }
 
-    /// The switch, on: what the install needs and its button, or its progress.
     pub(super) fn reshade_setup(&mut self, o: &Arc<Overview>, cx: &mut Context<Self>) -> Div {
-        let reveal = self.reshade.reveal.clone();
-        // Measures the card once laid out, to scroll the drawer to it.
-        let probe = canvas(
-            move |bounds, window, _| {
-                if reveal.replace(false) {
-                    crate::ui::dialog::reveal_in_drawer(bounds, false);
-                    // A refresh asked while drawing is dropped: draw again next frame.
-                    window.on_next_frame(|window, _| window.refresh());
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0();
+        let probe = reveal_probe(&self.reshade.reveal, false);
         let card = card_box().relative();
         if let Some(b) = &self.reshade.busy {
             let line = if b.line.is_empty() { tr!("Working…").to_string() } else { b.line.clone() };

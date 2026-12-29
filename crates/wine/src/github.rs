@@ -1,28 +1,11 @@
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
+pub(crate) use heronite_launch::net::agent as http_agent;
 use sha2::{Digest, Sha256};
 
 use crate::repos::Source;
 
-fn agent() -> &'static ureq::Agent {
-    use std::sync::OnceLock;
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .max_redirects(8)
-            .user_agent("heronite-rs")
-            .build()
-            .into()
-    })
-}
-
-pub(crate) fn http_agent() -> &'static ureq::Agent {
-    agent()
-}
-
-/// What GitHub said about the API budget of this address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budget {
     pub remaining: u32,
@@ -49,7 +32,7 @@ struct Reply {
 }
 
 fn get(url: &str, accept: &str, max: u64) -> Result<Reply> {
-    let mut resp = agent()
+    let mut resp = http_agent()
         .get(url)
         .header("Accept", accept)
         .config()
@@ -92,7 +75,6 @@ fn api_outcome(status: u16, header: &dyn Fn(&str) -> Option<String>, body: Resul
     ApiReply { result, budget }
 }
 
-/// The newest `count` releases of `source` (one API call).
 pub fn api_releases(source: &Source, count: usize, now: u64) -> ApiReply {
     let url = format!("{}?per_page={count}", source.api_url());
     match get(&url, "application/vnd.github+json", 4 * 1024 * 1024) {
@@ -101,7 +83,6 @@ pub fn api_releases(source: &Source, count: usize, now: u64) -> ApiReply {
     }
 }
 
-/// The release feed of `source`.
 pub fn feed(source: &Source) -> Result<String> {
     let r = get(&source.feed_url(), "application/atom+xml", 2 * 1024 * 1024)?;
     match r.status {

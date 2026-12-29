@@ -11,7 +11,7 @@ pub mod rockstar;
 pub mod run;
 pub mod setup;
 pub mod ubisoft;
-pub mod ubisoft_library;
+pub(crate) mod ubisoft_library;
 pub use heronite_platform::winpath;
 
 mod files;
@@ -27,7 +27,6 @@ use heronite_data::DataPaths;
 use heronite_launch::host::{run_mode, Os, RunMode};
 pub use place::Place;
 
-/// Whether the client is signed in, as far as its files tell.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Account {
     /// Its files say nothing either way (never opened, or unreadable).
@@ -38,7 +37,6 @@ pub enum Account {
     SignedIn(Option<String>),
 }
 
-/// A game the client has installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientGame {
     /// The client's id for the game (Battle.net's product uid, Ubisoft's install id, EA's first content id, Rockstar's title id).
@@ -50,7 +48,6 @@ pub struct ClientGame {
     pub launch: String,
 }
 
-/// What Heronite knows about a client on this PC (a few file reads).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Status {
     /// The prefix the client is set up in; `None` while it never was, and on Windows, where it has none.
@@ -58,7 +55,6 @@ pub struct Status {
     /// The client's program, when it is installed (in the prefix, or on this PC).
     pub exe: Option<PathBuf>,
     pub account: Account,
-    /// The games it has installed, by title.
     pub games: Vec<ClientGame>,
 }
 
@@ -95,11 +91,6 @@ fn status_for(paths: &DataPaths, client: Client, home: &str, native: bool) -> St
     place_for(paths, client, home, native).map(|place| inspect(client, &place, read_games)).unwrap_or_default()
 }
 
-/// The client and its installed games.
-pub fn status_in(client: Client, place: &Place) -> Status {
-    inspect(client, place, true)
-}
-
 /// With reading off the client can still be opened and managed, without
 /// enumerating its game folders, databases or registry entries.
 pub fn inspect(client: Client, place: &Place, read_games: bool) -> Status {
@@ -122,7 +113,6 @@ pub fn find_exe(client: Client, place: &Place) -> Option<PathBuf> {
         .or_else(|| place.prefix().is_none().then(|| registered_exe(client, place)).flatten())
 }
 
-/// The client's program in the folder its installer wrote down.
 fn registered_exe(client: Client, place: &Place) -> Option<PathBuf> {
     client.install_keys().iter().find_map(|(key, value)| {
         let keys = place.machine_keys(&[key]);
@@ -131,7 +121,6 @@ fn registered_exe(client: Client, place: &Place) -> Option<PathBuf> {
     })
 }
 
-/// The games `client` has installed in `place`.
 pub fn games(client: Client, place: &Place) -> Vec<ClientGame> {
     match client {
         Client::BattleNet => battlenet::games(place),
@@ -161,7 +150,6 @@ pub fn owned_games(client: Client, place: &Place) -> Option<Vec<owned::OwnedGame
     }
 }
 
-/// Whether `client` is signed in, from its files in `place`.
 pub fn account(client: Client, place: &Place) -> Account {
     match client {
         Client::BattleNet => battlenet::account(place),

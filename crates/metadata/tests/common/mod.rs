@@ -119,7 +119,6 @@ impl Server {
             duckduckgo: format!("{b}/ddg"),
             bing: format!("{b}/bing"),
             google: format!("{b}/google"),
-            steam_hero_urls: Some(vec![format!("{b}/cdn/missing_hero.jpg"), format!("{b}/cdn/hero.jpg")]),
             origins: vec![("https://cdn.cloudflare.steamstatic.com".into(), format!("{b}/steamcdn"))],
         }
     }

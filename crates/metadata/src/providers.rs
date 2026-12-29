@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use heronite_data::json_store;
-use heronite_data::models::{CollectionGameMetadata, GameInfo, LocalMetaFile};
+use heronite_data::models::{CollectionGameMetadata, GameInfo};
 use heronite_data::num::JsNum;
 use heronite_data::paths::DataPaths;
 use heronite_data::text::platform_names;
@@ -162,7 +162,6 @@ impl StoreLibraries {
     }
 }
 
-/// The fields of a Playnite game the metadata uses (`PlayniteGame`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PlayniteGame {
     pub id: String,
@@ -178,7 +177,6 @@ pub struct PlayniteGame {
     pub features: Vec<String>,
     /// `0..=100`.
     pub critic_score: Option<i64>,
-    /// Its links' addresses.
     pub links: Vec<String>,
     /// As Playnite keeps them: a path inside the Playnite library
     /// (`{gameId}\{file}`, under `files`), a path of the computer (a
@@ -203,12 +201,6 @@ pub const PLAYNITE_LIST_MAX: usize = 50;
 
 /// The longest description of a Playnite game kept, in characters.
 pub const PLAYNITE_DESCRIPTION_MAX: usize = 20_000;
-
-/// Access to the Playnite library dump (`getCachedPlayniteDump`). Implemented
-/// by whoever reads `games.db`; the metadata crate only needs a lookup.
-pub trait PlayniteSource: Send + Sync {
-    fn game(&self, playnite_id: &str) -> Option<(PlayniteGame, PathBuf)>;
-}
 
 fn is_web_address(value: &str) -> bool {
     let lower = value.get(..8).unwrap_or(value).to_ascii_lowercase();
@@ -322,24 +314,6 @@ pub fn metadata_from_playnite_game(app_name: &str, runner: &str, game: &Playnite
     md.cover_url = playnite_image(library_path, game.cover_image.as_deref(), PLAYNITE_IMAGE_MAX_BYTES);
     md.hero_url = playnite_image(library_path, game.background_image.as_deref(), PLAYNITE_IMAGE_MAX_BYTES);
     md
-}
-
-/// `fetchPlayniteMetadata`: the game's `playniteId` comes from the overlay
-/// (`local_library/library.json`), the data from the Playnite dump.
-pub fn fetch_playnite_metadata(
-    paths: &DataPaths,
-    source: Option<&dyn PlayniteSource>,
-    app_name: &str,
-    runner: &str,
-) -> Option<CollectionGameMetadata> {
-    let source = source?;
-    let file: LocalMetaFile = json_store::read(&paths.local_meta()).ok()?;
-    let id = file.games.get(app_name)?.playnite_id.clone();
-    if id.is_empty() {
-        return None;
-    }
-    let (game, library_path) = source.game(&id)?;
-    Some(metadata_from_playnite_game(app_name, runner, &game, &library_path))
 }
 
 #[cfg(test)]

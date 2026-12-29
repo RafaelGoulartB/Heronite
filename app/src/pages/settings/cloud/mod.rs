@@ -113,7 +113,6 @@ impl State {
             })
             .detach();
         }
-        // Backups, Saves and Screenshots say whether they go to the cloud.
         let app = ctx.app.clone();
         cx.spawn(async move |this, cx| {
             let loaded = cx.background_spawn(async move { prefs::load(&app) }).await;
@@ -193,7 +192,6 @@ fn took(d: &mut SettingsPage, loaded: anyhow::Result<SyncPrefs>, cx: &mut Contex
     cx.notify();
 }
 
-/// The fields take the saved values.
 fn fill_inputs(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(p) = d.cloud.prefs.clone() else { return };
     let s = &d.cloud;
@@ -209,7 +207,6 @@ fn fill_inputs(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Setti
     }
 }
 
-/// Changes `sync.json`.
 fn persist(d: &mut SettingsPage, f: impl FnOnce(&mut SyncPrefs), cx: &mut Context<SettingsPage>) {
     match prefs::update(&d.ctx.app, f) {
         Ok(p) => {
@@ -265,7 +262,6 @@ fn summary_lines(s: &LastSummary) -> Vec<String> {
     lines
 }
 
-/// How the last library sync went.
 fn render_sync_result(p: &SyncPrefs) -> Div {
     // The library sync waits while the extensions are off for this run (see `services::sync`).
     let off = p.library.is_on() && crate::services::extensions::off_for_this_run().is_some();
@@ -305,44 +301,33 @@ fn separator() -> Div {
     div().h(px(1.)).w_full().bg(theme::row_separator())
 }
 
-/// A square with the icon of a line or a part of the page.
 fn tile(ic: Icon, fill: impl Into<Hsla>, color: impl Into<Hsla>) -> Div {
     div().flex_none().size(px(34.)).rounded(px(10.)).flex().items_center().justify_center().bg(fill.into()).child(icon(ic, px(18.), color))
+}
+
+/// The number of a step; `now` lights the one to do now.
+fn step_number(n: &str, size: f32, now: bool) -> Div {
+    let (fill, text): (Hsla, Hsla) =
+        if now { (theme::accent().into(), theme::on_accent().into()) } else { (theme::ink_a(0.08), theme::text_muted().into()) };
+    let badge = div().flex_none().size(px(size)).rounded_full().flex().items_center().justify_center();
+    badge.font_weight(theme::W_BOLD).bg(fill).text_color(text).child(n.to_owned())
 }
 
 /// One step before an account is connected: its number and heading, a line
 /// on what it is for, and its body.
 fn step(n: &str, heading: &str, about: &str, now: bool, body: impl IntoElement) -> Div {
-    let badge = div()
-        .flex_none()
-        .size(px(20.))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(11.))
-        .font_weight(theme::W_BOLD)
-        .map(|b| {
-            if now {
-                b.bg(theme::accent()).text_color(theme::on_accent())
-            } else {
-                b.bg(theme::ink_a(0.08)).text_color(theme::text_muted())
-            }
-        })
-        .child(n.to_owned());
     let title = div()
         .flex()
         .items_center()
         .gap(px(8.))
         .mx(px(6.))
         .mb(px(4.))
-        .child(badge)
+        .child(step_number(n, 20., now).text_size(px(11.)))
         .child(div().text_size(px(14.)).text_color(if now { theme::text_primary() } else { theme::text_muted() }).child(heading.to_owned()))
         .children((!now).then(|| icon(Icon::Lock, px(14.), theme::text_dim())));
     div().flex().flex_col().child(title).child(div().px(px(6.)).pb(px(8.)).child(meta_text(about.to_owned()))).child(body)
 }
 
-/// Where things go, with "Advanced options" folded under it.
 fn render_place(d: &mut SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) -> Div {
     let mut col = div().flex().flex_col().gap(px(12.)).child(account::render_where(d, p, cx));
     if let Some(advanced) = account::render_advanced(d, p) {
@@ -371,7 +356,6 @@ fn render_place(d: &mut SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPa
     col
 }
 
-/// This PC's name, the other PCs found, and how the last sync went.
 fn render_devices(d: &SettingsPage, p: &SyncPrefs) -> Div {
     let mut col = div().flex().flex_col().gap(px(4.)).child(text_field(tr!("This PC's name"), &d.cloud.device_name));
     if p.devices.is_empty() {
@@ -387,8 +371,6 @@ fn render_devices(d: &SettingsPage, p: &SyncPrefs) -> Div {
     col.child(render_sync_result(p))
 }
 
-/// A part of the page folded under one line (its icon, name and what it
-/// holds); `body` is drawn under it while unfolded.
 fn fold(
     id: &'static str,
     ic: Icon,
@@ -440,8 +422,6 @@ fn pcs_fold(d: &SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) -> 
     )
 }
 
-/// Connected: how things stand (the account folded in it), what goes to the
-/// cloud, then restoring and the PCs, folded.
 fn render_connected(d: &mut SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) -> Div {
     let mut top = overview::render(d, p, cx);
     if d.cloud.account_open {

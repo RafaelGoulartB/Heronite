@@ -43,7 +43,7 @@ fn read_cyclone(vendor: u16, product: u16, collections: &[Collection]) -> io::Re
     if !device.write(&[0x0F, 0x03], WRITE_WAIT)? {
         return Ok(None);
     }
-    first_reply(&device, parse_cyclone)
+    first_reply(&device, WAIT, parse_cyclone)
 }
 
 fn read_nova(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Option<Reading>> {
@@ -55,11 +55,11 @@ fn read_nova(vendor: u16, product: u16, collections: &[Collection]) -> io::Resul
     if !device.write(&[0x00, 0x01, 0x01], WRITE_WAIT)? {
         return Ok(None);
     }
-    first_reply(&device, parse_nova)
+    first_reply(&device, WAIT, parse_nova)
 }
 
-fn first_reply(device: &Device, parse: fn(&[u8]) -> Option<Reply>) -> io::Result<Option<Reading>> {
-    let deadline = Instant::now() + WAIT;
+pub(super) fn first_reply(device: &Device, wait: Duration, parse: fn(&[u8]) -> Option<Reply>) -> io::Result<Option<Reading>> {
+    let deadline = Instant::now() + wait;
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         let Some(report) = device.read(left)? else { break };
         match parse(&report) {
@@ -72,7 +72,7 @@ fn first_reply(device: &Device, parse: fn(&[u8]) -> Option<Reply>) -> io::Result
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Reply {
+pub(super) enum Reply {
     Battery(Reading),
     NoPercentage,
 }

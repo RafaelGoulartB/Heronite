@@ -8,17 +8,15 @@ use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use rusqlite::{Connection, OpenFlags};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::cmd::Nile;
 use crate::{installed, library, ops};
 
 const STORE: &str = "amazon_app";
 
-/// One game the app has installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppGame {
-    /// Product id (the `app_name` of the library).
     pub id: String,
     pub title: String,
     pub folder: String,
@@ -33,7 +31,6 @@ pub fn database() -> Option<PathBuf> {
     Some(database_in(Path::new(&local))).filter(|db| db.is_file())
 }
 
-/// The database under a `%LOCALAPPDATA%` folder.
 pub fn database_in(local_app_data: &Path) -> PathBuf {
     local_app_data.join("Amazon Games").join("Data").join("Games").join("Sql").join("GameInstallInfo.sqlite")
 }
@@ -99,10 +96,8 @@ impl Drop for Copy {
     }
 }
 
-/// What [`import_all`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
-    /// Titles of the games now installed with nile.
     pub imported: Vec<String>,
     /// Title and nile's reason, for the games it would not take.
     pub failed: Vec<(String, String)>,
@@ -141,7 +136,6 @@ pub fn importable(paths: &DataPaths, db: &Path) -> Result<(Vec<AppGame>, usize)>
     Ok((games, skipped))
 }
 
-/// Imports every game of [`importable`].
 pub fn import_all(paths: &DataPaths, nile: &Nile, db: &Path, cancel: &dyn Fn() -> bool) -> Result<Report> {
     let (games, skipped) = importable(paths, db)?;
     let mut report = Report { skipped, ..Default::default() };
@@ -172,11 +166,7 @@ fn remember(paths: &DataPaths, app_name: &str, folder: &str) -> Result<()> {
     let _ = heronite_data::install_origins::record(paths, "nile", app_name, heronite_data::install_origins::Origin::AmazonApp, folder);
     json_store::update_value(&paths.nile_store(STORE), |doc| {
         let obj = doc.as_object_mut().expect("object");
-        let imported = obj.entry("imported").or_insert_with(|| json!({}));
-        if !imported.is_object() {
-            *imported = json!({});
-        }
-        imported.as_object_mut().expect("object").insert(app_name.into(), Value::String(folder.into()));
+        json_store::object_in(obj, "imported").insert(app_name.into(), Value::String(folder.into()));
         Ok(())
     })
 }
@@ -214,7 +204,6 @@ pub(crate) fn forget(paths: &DataPaths, app_name: &str) {
     }
 }
 
-/// All `(app_name, folder)` entries remembered in `amazon_app.json`.
 fn remembered_all(paths: &DataPaths) -> Vec<(String, String)> {
     let file = paths.nile_store(STORE);
     let Ok(doc) = json_store::read_value(&file) else { return Vec::new() };
@@ -280,6 +269,7 @@ pub(crate) fn kept_files_note(folder: &str) -> String {
 mod tests {
     use super::*;
     use crate::cmd::testing::Env;
+    use serde_json::json;
 
     const LIBRARY: &str = r#"[
         {"id": "e1", "product": {"id": "amzn1.adg.product.AAA", "title": "Cool Game"}},

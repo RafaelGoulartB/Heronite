@@ -8,7 +8,7 @@ use heronite_i18n::{tr, trc};
 use heronite_images::{ImageRef, Variant};
 use heronite_overlay::media::{self, Action, Art, Playback, Player};
 
-use super::{OverlayPanel, Tab};
+use super::{round_button, row_text, OverlayPanel, Tab};
 use crate::console::kit::{self, u};
 use crate::console::list::Row;
 use crate::console::pointer::{self, Clickable};
@@ -32,7 +32,6 @@ enum Button {
 }
 
 const BUTTONS: [Button; 3] = [Button::Previous, Button::PlayPause, Button::Next];
-/// Play / pause: what ◀ ▶ start from.
 const MIDDLE: usize = 1;
 
 impl Button {
@@ -71,12 +70,10 @@ impl Button {
     }
 }
 
-/// The panel's players and what the media row has chosen.
 pub(super) struct Media {
     players: Vec<Player>,
     /// The player chosen (another page, a command), while it is there; else the first.
     chosen: Option<String>,
-    /// The button ◀ ▶ chose (in [`BUTTONS`]).
     button: usize,
     reading: bool,
     art_dir: PathBuf,
@@ -103,7 +100,6 @@ impl Media {
     }
 }
 
-/// The made-up tracks a made-up player goes through.
 const TRACKS: [(&str, &str); 3] =
     [("Neon Skyline", "The Pixel Cartographers"), ("Save Point", "Lena & the Respawns"), ("Final Boss (Lo-fi Mix)", "Cozy Tavern")];
 
@@ -172,7 +168,6 @@ impl OverlayPanel {
         self.media.chosen.as_ref().and_then(|id| players.iter().find(|p| &p.id == id)).or(players.first())
     }
 
-    /// The media row, while a player is there.
     pub(super) fn media_row(&self) -> Option<Row> {
         let p = self.media_player()?;
         let label = [&p.title, &p.app].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| tr!("Media player").to_string());
@@ -373,14 +368,12 @@ impl OverlayPanel {
         self.icons(cx).get_or_request(&id, || vec![chain], px, px, Variant::Cover, 30).map(ImageSource::Render)
     }
 
-    /// The focus goes to the media row (a click on it).
     fn media_focus(&mut self) {
         if let Some(i) = self.rows().iter().position(|r| r.id.as_ref() == MEDIA) {
             self.nav.focus = i;
         }
     }
 
-    /// A click on button `i`: the focus goes to the row and the button runs.
     fn media_click(&mut self, i: usize, cx: &mut Context<Self>) {
         self.media_focus();
         self.media.button = i;
@@ -415,7 +408,6 @@ impl OverlayPanel {
         })))
     }
 
-    /// The media row: the cover, the track and its line, then the buttons.
     pub(super) fn render_media(&self, r: &Row, focused: bool, route: Option<&[Pad]>, art: Option<ImageSource>) -> Div {
         let Some(p) = self.media_player() else { return div() };
         let at = self.media_button(p);
@@ -431,24 +423,11 @@ impl OverlayPanel {
                 .unwrap_or_default();
             // Run straight away, not as ▶ presses from the button chosen: a hover's presses may not be drawn yet, and ▶ past ⏭ turns the page.
             let click = route.filter(|_| enabled).map(|_| self.click(move |this, _, cx| this.media_click(i, cx)));
-            let (bg, ink): (Hsla, Hsla) = match (focused, i == at && enabled) {
-                (true, true) => (fg, theme::console_focus().into()),
-                (true, false) => (theme::black_a(0.08), fg),
-                (false, _) => (theme::white_a(0.1), fg),
-            };
-            div()
-                .flex_none()
-                .size(u(40.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(bg)
+            round_button(b.icon(p), focused, i == at && enabled, fg)
                 // Faded, and its clicks do not reach the row (which runs the chosen one).
                 .when(!enabled, |d| d.opacity(0.35).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
                 .on_hover_pads(to)
                 .when_some(click, |d, click| d.on_mouse_down(MouseButton::Left, click))
-                .child(icon(b.icon(p), u(20.), ink))
         });
         let tile = div().flex_none().size(u(ART)).rounded(u(10.)).overflow_hidden().flex().items_center().justify_center().bg(if focused {
             theme::black_a(0.1)
@@ -465,21 +444,7 @@ impl OverlayPanel {
             .items_center()
             .gap(u(12.))
             .child(tile)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .py(u(10.))
-                    .child(div().text_size(u(18.)).text_color(fg).truncate().child(r.label.clone()))
-                    .children(
-                        r.desc
-                            .clone()
-                            .filter(|d| !d.is_empty())
-                            .map(|d| div().text_size(u(13.)).line_height(u(18.)).truncate().text_color(sub).child(d)),
-                    ),
-            )
+            .child(row_text(r, fg, sub, r.desc.as_ref().is_some_and(|d| !d.is_empty())))
             .child(div().flex().flex_none().gap(u(8.)).children(buttons));
         let row = kit::row_base(focused)
             .flex_col()

@@ -1,8 +1,4 @@
-//! General extensions (`extension.toml`, `api = 1`): what they are, what
-//! they may do, where they are installed, where they come from, the processes
-//! they run in, and the brokers that answer every host call.
-
-pub mod achievement_import;
+pub(crate) mod achievement_import;
 pub mod art_import;
 pub mod broker;
 pub mod data_store;
@@ -18,7 +14,7 @@ pub mod hui;
 pub mod index;
 pub mod keybinding;
 pub mod library_host;
-pub mod library_structure;
+pub(crate) mod library_structure;
 pub mod library_views;
 pub mod lists;
 pub mod manager;
@@ -28,7 +24,7 @@ pub mod net_broker;
 pub mod ops;
 pub mod package;
 pub mod permissions;
-pub mod play_history;
+pub(crate) mod play_history;
 pub mod schema;
 pub mod search;
 pub mod storage;

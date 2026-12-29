@@ -4,9 +4,9 @@
 //! `gamesir_sapjoy_protocol.cpp`, `docs/gamesir_sapjoy.md`).
 
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use super::gamesir::VENDOR;
+use super::gamesir::{first_reply, Reply, VENDOR};
 use super::{Driver, Reading};
 use crate::hid::{Collection, Device};
 
@@ -42,22 +42,7 @@ fn read(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Opt
     if !device.write(&DEVICE_INFO, WRITE_WAIT)? {
         return Ok(None);
     }
-    let deadline = Instant::now() + WAIT;
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        let Some(report) = device.read(left)? else { break };
-        match parse_device_info(&report) {
-            Some(Reply::Battery(reading)) => return Ok(Some(reading)),
-            Some(Reply::NoPercentage) => return Ok(None),
-            None => {}
-        }
-    }
-    Ok(None)
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Reply {
-    Battery(Reading),
-    NoPercentage,
+    first_reply(&device, WAIT, parse_device_info)
 }
 
 fn parse_device_info(report: &[u8]) -> Option<Reply> {

@@ -28,12 +28,10 @@ pub enum Request {
         key: String,
         import: bool,
     },
-    /// The install dialog of an itch.io game, on one of its files.
     InstallFile {
         key: String,
         file: i64,
     },
-    /// The files of an installed itch.io game.
     Files(String),
     Uninstall(String),
     Move(String),
@@ -46,9 +44,7 @@ pub enum Request {
     OpenDownloads,
     Modify(String),
     EosInstall(String),
-    /// Enable / disable the EOS Overlay for the game's prefix.
     EosToggle(String),
-    /// Point the install at the folder the game was moved to.
     Relocate(String),
     /// Take the game off the installed games, keeping its files.
     Forget(String),
@@ -63,7 +59,6 @@ pub enum Request {
     OpenEpic,
 }
 
-/// The Epic items of a game's actions (context menu and palette).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EpicAction {
     ShowInDownloads,
@@ -71,7 +66,6 @@ pub(crate) enum EpicAction {
     Update,
     Verify,
     Move,
-    /// The files of an itch.io game.
     Files,
     Modify,
     Eos,
@@ -98,7 +92,6 @@ pub(super) enum HealthBadge {
     Incomplete,
 }
 
-/// What a card shows on top of its cover.
 pub(super) struct CardEpic {
     pub label: SharedString,
     pub percent: Option<f32>,
@@ -106,7 +99,6 @@ pub(super) struct CardEpic {
     pub health: Option<HealthBadge>,
 }
 
-/// Extra footer content of the focus panel.
 pub(super) struct FocusEpic {
     pub element: AnyElement,
     /// The Play/Install button is replaced by `element`.
@@ -134,7 +126,6 @@ pub(super) fn is_store_runner(runner: &str) -> bool {
     matches!(runner, "legendary" | "gog" | "nile" | "itch")
 }
 
-/// Top-right cover pill for an unhealthy or offline install.
 fn cover_health_pill(badge: HealthBadge) -> Div {
     let base = div()
         .absolute()
@@ -169,27 +160,25 @@ fn cover_health_pill(badge: HealthBadge) -> Div {
     }
 }
 
-/// Card overlay: bottom strip with label + bar, "Update" or health pill at top.
+/// What the store is doing and how far it is, over the foot of a cover with `radius` corners.
+pub(super) fn progress_strip(e: &CardEpic, radius: f32) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .px(px(6.))
+        .pt(px(14.))
+        .pb(px(6.))
+        .rounded_b(px(radius))
+        .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.78), 1.)))
+        .child(div().text_size(px(11.5)).font_weight(theme::W_BOLD).text_color(white()).child(e.label.clone()))
+        .child(progress_bar(e.percent, 3., theme::accent()))
+}
+
 pub(super) fn card_overlay(e: &CardEpic, radius: f32) -> Div {
     let mut layer = div().absolute().inset_0().rounded(px(radius)).overflow_hidden();
     if !e.label.is_empty() {
-        layer = layer.child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .px(px(6.))
-                .pt(px(14.))
-                .pb(px(6.))
-                .rounded_b(px(radius))
-                .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.78), 1.)))
-                .child(div().text_size(px(11.5)).font_weight(theme::W_BOLD).text_color(white()).child(e.label.clone()))
-                .child(progress_bar(e.percent, 3., theme::accent())),
-        );
+        layer = layer.child(progress_strip(e, radius).absolute().left_0().right_0().bottom_0());
     }
     if let Some(badge) = e.health {
         layer = layer.child(cover_health_pill(badge));
@@ -268,7 +257,6 @@ pub(super) fn has_cloud_saves(game: &CollectionGame) -> bool {
 }
 
 impl CollectionView {
-    /// Cloud saves sync of a store game (Epic or GOG), from a menu.
     pub(super) fn epic_sync_saves(&mut self, game: &CollectionGame, cx: &mut Context<Self>) {
         let (app, title) = (game.app_name.clone(), game.title.clone());
         let gog = game.runner == "gog";
@@ -369,7 +357,6 @@ impl CollectionView {
         !third_party
     }
 
-    /// Play/Install button of a store game.
     pub(super) fn epic_primary(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> bool {
         if !is_store_runner(&game.runner) {
             return false;

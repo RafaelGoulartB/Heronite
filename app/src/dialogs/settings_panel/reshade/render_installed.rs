@@ -8,7 +8,7 @@ use heronite_launch::reshade::manifest::{Manifest, ADOPTED};
 use heronite_launch::reshade::{Overview, SourceRow};
 
 use super::super::folds::RESHADE;
-use super::render::{api_label, buttons, warn_line};
+use super::render::{api_label, buttons, reveal_probe, warn_line};
 use super::render_setup::{about, link, title_row};
 use super::{Confirm, SettingsPanel};
 use crate::dialogs::settings_panel::parts::{help, hint, rows, Rows};
@@ -49,19 +49,7 @@ impl SettingsPanel {
     pub(super) fn reshade_installed(&mut self, o: &Arc<Overview>, cx: &mut Context<Self>) -> Div {
         let Some(m) = o.manifest.clone() else { return div() };
         let mut card = self.reshade_main_card(o, &m, cx).card();
-        let reveal = self.reshade.reveal.clone();
-        let probe = canvas(
-            move |bounds, window, _| {
-                if reveal.replace(false) {
-                    crate::ui::dialog::reveal_in_drawer(bounds, false);
-                    window.on_next_frame(|window, _| window.refresh());
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0();
-        card = card.relative().child(probe);
+        card = card.relative().child(reveal_probe(&self.reshade.reveal, false));
         card
     }
 
@@ -134,8 +122,7 @@ impl SettingsPanel {
             Some(p) => (p.clone(), tr!("Change")),
             None => (tr!("None: ReShade's default").to_string(), tr!("Choose…")),
         };
-        let import =
-            self.outline_button_dyn("reshade-import".into(), change, !busy, cx, |this, window, cx| this.pick_reshade_preset(window, cx));
+        let import = self.outline_button("reshade-import", change, !busy, cx, |this, window, cx| this.pick_reshade_preset(window, cx));
         card = card.child(row(tr!("Preset"), Some(&preset), import.h(px(30.)).text_size(px(12.))));
         if let Some(text) = missing {
             let folder = small("reshade-missing-folder", ButtonKind::Glass, tr!("Add folder…"), !busy, cx, |this, window, cx| {
@@ -172,7 +159,7 @@ impl SettingsPanel {
         let summary = if names.is_empty() { tr!("No shaders").to_string() } else { names.join(", ") };
         let manage = self.reshade.manage_shaders;
         let toggle_list =
-            self.outline_button_dyn("reshade-manage".into(), if manage { tr!("Done") } else { tr!("Manage") }, true, cx, |this, _, cx| {
+            self.outline_button("reshade-manage", if manage { tr!("Done") } else { tr!("Manage") }, true, cx, |this, _, cx| {
                 this.reshade.manage_shaders = !this.reshade.manage_shaders;
                 this.reshade.reveal.set(this.reshade.manage_shaders);
                 cx.notify();
@@ -318,7 +305,7 @@ impl SettingsPanel {
             about.push_str(&format!(" · {}", tr!("Always installed")));
         }
         let name = s.name.clone();
-        let remove = self.outline_button_dyn(
+        let remove = self.outline_button(
             SharedString::from(format!("reshade-src-{}", s.name)),
             tr!("Remove"),
             !busy && !s.required,
@@ -361,17 +348,6 @@ impl SettingsPanel {
             .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(title.to_string()))
             .child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_primary()).child(text.to_string()))
             .child(buttons().child(cancel).child(go))
-    }
-
-    fn outline_button_dyn(
-        &self,
-        id: SharedString,
-        label: &str,
-        enabled: bool,
-        cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> Stateful<Div> {
-        action_button(id, ButtonKind::Glass, label.to_string(), enabled, cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
     }
 }
 

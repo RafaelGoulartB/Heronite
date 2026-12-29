@@ -4,7 +4,6 @@ use serde_json::{json, Value};
 use crate::json_store;
 use crate::paths::AppPaths;
 
-/// Volume steps offered in Settings.
 pub const VOLUME_STEPS: [u8; 3] = [2, 5, 10];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -82,18 +81,14 @@ impl ChordButton {
     }
 }
 
-/// What on the controller opens the overlay (and is held for its shortcuts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PadOpen {
-    /// Guide (the Xbox / PS / Home button).
     Guide,
     /// Guide pressed twice in a row; held, it still makes the shortcuts.
     GuideTwice,
-    /// Back + Start pressed together.
     BackStart,
     /// Both sticks pressed in together (L3 + R3).
     Sticks,
-    /// The buttons of [`OverlayPrefs::pad_combo`] pressed together.
     Custom,
 }
 
@@ -238,7 +233,6 @@ impl PadCombo {
         self.0 == 0
     }
 
-    /// It can open the overlay ([`Self::KEYS`] buttons).
     pub fn is_valid(self) -> bool {
         Self::KEYS.contains(&self.len())
     }
@@ -302,7 +296,6 @@ impl PanelTabs {
         self.0.iter().copied()
     }
 
-    /// The ones that show, in order.
     pub fn shown(&self) -> impl Iterator<Item = PanelTab> + '_ {
         self.iter().filter(|(_, on)| *on).map(|(t, _)| t)
     }
@@ -449,9 +442,7 @@ impl OverlayPrefs {
     /// Writes the options atomically, keeping keys this struct does not model.
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         json_store::update_value(&paths.overlay_prefs(), |doc| {
-            if !doc.is_object() {
-                *doc = json!({});
-            }
+            json_store::object_mut(doc);
             doc["enabled"] = json!(self.enabled);
             doc["padOpen"] = json!(self.pad_open.as_str());
             doc["padCombo"] = json!(self.pad_combo.keys().map(PadKey::as_str).collect::<Vec<_>>());

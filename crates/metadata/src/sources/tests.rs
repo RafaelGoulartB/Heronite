@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use heronite_data::models::LocalGameMeta;
 use heronite_data::settings::STORE_MEDIA;
-use parking_lot::RwLock;
 
 use super::*;
 use crate::igdb::Igdb;
@@ -16,7 +15,6 @@ fn registry() -> SourceRegistry {
         igdb: Arc::new(Igdb::new()),
         steam: Arc::new(SteamState::default()),
         stores: Arc::new(StoreLibraries::default()),
-        playnite: Arc::new(RwLock::new(None)),
         launchbox: Arc::new(crate::launchbox::LaunchBox::new()),
         gamedb: Arc::new(crate::gamedb::GameDbState::default()),
     })
@@ -30,7 +28,7 @@ fn ids<'a>(list: impl Iterator<Item = &'a SourceDescriptor>) -> Vec<&'a str> {
 fn lookups_keep_the_provider_order() {
     let reg = registry();
     let lookups: Vec<&str> = reg.lookups().map(|s| s.descriptor().id.as_str()).collect();
-    assert_eq!(lookups, ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]);
+    assert_eq!(lookups, ["igdb", "steam", "store", "lutris", "launchbox", "steamgriddb", "libretro", "gamedb"]);
     let online: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.network).map(|d| d.id.as_str()).collect();
     assert_eq!(online, ["igdb", "steam", "lutris", "steamgriddb", "libretro", "gamedb"], "the sources that use the network");
     let searchable: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.searchable).map(|d| d.id.as_str()).collect();

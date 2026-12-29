@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Reads a JSON file. A missing or empty file yields `Value::Null`.
 pub fn read_value(path: &Path) -> Result<Value> {
@@ -61,7 +61,6 @@ pub fn write(path: &Path, value: &impl Serialize) -> Result<()> {
     write_indented(path, value, b"\t")
 }
 
-/// [`write`] with another indent string.
 pub fn write_indented(path: &Path, value: &impl Serialize, indent: &[u8]) -> Result<()> {
     let bytes = to_bytes_indented(value, indent)?;
     if let Some(dir) = path.parent() {
@@ -172,6 +171,33 @@ where
         write(path, &doc)?;
     }
     Ok(result)
+}
+
+/// `doc` as an object: anything else becomes an empty one first.
+pub fn object_mut(doc: &mut Value) -> &mut Map<String, Value> {
+    if !doc.is_object() {
+        *doc = Value::Object(Map::new());
+    }
+    doc.as_object_mut().expect("object")
+}
+
+/// The object at `key`, empty when it is missing or something else.
+pub fn object_in(map: &mut Map<String, Value>, key: impl Into<String>) -> &mut Map<String, Value> {
+    object_mut(map.entry(key).or_insert(Value::Null))
+}
+
+/// The list at `key`, empty when it is missing or something else.
+pub fn list_in(map: &mut Map<String, Value>, key: impl Into<String>) -> &mut Vec<Value> {
+    let list = map.entry(key).or_insert(Value::Null);
+    if !list.is_array() {
+        *list = Value::Array(Vec::new());
+    }
+    list.as_array_mut().expect("array")
+}
+
+/// [`list_in`] of a document, itself made an object when it is not one.
+pub fn list_mut(doc: &mut Value, key: impl Into<String>) -> &mut Vec<Value> {
+    list_in(object_mut(doc), key)
 }
 
 /// Modification time, used to notice external changes (Heronite writing).

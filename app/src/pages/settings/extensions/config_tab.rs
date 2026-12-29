@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::manifest::FileAccess;
@@ -151,7 +153,6 @@ impl ExtensionSettingsPanel {
             col = col.child(card(rows));
         }
 
-        // Sectioned fields grouped under each section's caption & card.
         for section in &schema.sections {
             let sec_fields: Vec<&SettingField> = schema
                 .fields
@@ -268,9 +269,7 @@ impl ExtensionSettingsPanel {
                     field.help.as_deref(),
                     toggle(SharedString::from(format!("ext-sw-{}", field.key)), on, disabled).when(!disabled, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.values.insert(key.clone(), Value::Bool(!on));
-                            this.errors.remove(&key);
-                            this.save_feedback = None;
+                            this.set_value(&key, Value::Bool(!on));
                             cx.notify();
                         }))
                     }),
@@ -278,78 +277,23 @@ impl ExtensionSettingsPanel {
             }
             FieldKind::Select { options, options_from } => {
                 let choices = resolve_choices(options, options_from.as_ref(), &self.catalog, &self.values);
-                let current = self.values.get(&field.key).and_then(Value::as_str).unwrap_or("");
-                let shown =
-                    choices.iter().find(|(v, _)| v == current).map(|(_, l)| l.clone()).unwrap_or_else(|| tr!("Choose\u{2026}").into());
-                let sel_key = format!("sel:{}", field.key);
-                let open = self.open_select.as_deref() == Some(sel_key.as_str());
-                let opts = choices.iter().map(|(v, l)| (SharedString::from(l.clone()), v == current)).collect();
-                let values: Vec<String> = choices.into_iter().map(|(v, _)| v).collect();
+                let (id, current) = (format!("sel:{}", field.key), self.values.get(&field.key));
                 let fkey = field.key.clone();
-                let toggle_k = sel_key.clone();
+                let select = self.choice_select(id, &label, choices, current, disabled, cx, move |this, v| this.set_value(&fkey, v));
                 div()
                     .flex()
                     .flex_col()
                     .py(px(10.))
-                    .child(select_field(
-                        &sel_key,
-                        Some(&label),
-                        shown,
-                        disabled,
-                        open,
-                        opts,
-                        cx,
-                        move |this: &mut Self, _, cx| {
-                            let is_open = this.open_select.as_deref() == Some(toggle_k.as_str());
-                            this.open_select = (!is_open).then(|| toggle_k.clone());
-                            cx.notify();
-                        },
-                        move |this: &mut Self, i, _, cx| {
-                            this.open_select = None;
-                            if let Some(v) = values.get(i) {
-                                this.values.insert(fkey.clone(), Value::String(v.clone()));
-                                this.errors.remove(&fkey);
-                                this.save_feedback = None;
-                            }
-                            cx.notify();
-                        },
-                    ))
+                    .child(select)
                     .when_some(field.help.as_ref(), |d, h| d.child(meta_text(h.clone()).mt(px(5.))))
             }
             FieldKind::Multiselect { options, options_from } => {
                 let choices = resolve_choices(options, options_from.as_ref(), &self.catalog, &self.values);
-                let selected: Vec<String> = self
-                    .values
-                    .get(&field.key)
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
-                    .unwrap_or_default();
-                let mut chips = div().flex().flex_wrap().gap(px(6.));
-                if choices.is_empty() {
-                    chips = chips.child(meta_text(tr!("No options available.")));
-                }
-                for (ci, (opt_val, opt_label)) in choices.into_iter().enumerate() {
-                    let on = selected.iter().any(|s| s == &opt_val);
-                    let (fkey, ov, sel_now) = (field.key.clone(), opt_val.clone(), selected.clone());
-                    chips = chips.child(multi_chip(
-                        SharedString::from(format!("ext-ms-{}-{ci}", field.key)),
-                        opt_label,
-                        on,
-                        disabled,
-                        cx.listener(move |this, _, _, cx| {
-                            let mut next = sel_now.clone();
-                            if let Some(p) = next.iter().position(|x| x == &ov) {
-                                next.remove(p);
-                            } else {
-                                next.push(ov.clone());
-                            }
-                            this.values.insert(fkey.clone(), Value::Array(next.into_iter().map(Value::String).collect()));
-                            this.errors.remove(&fkey);
-                            this.save_feedback = None;
-                            cx.notify();
-                        }),
-                    ));
-                }
+                let none = choices.is_empty();
+                let (id, current) = (format!("ext-ms-{}", field.key), self.values.get(&field.key));
+                let fkey = field.key.clone();
+                let chips = choice_chips(&id, choices, current, disabled, cx, move |this, v| this.set_value(&fkey, v))
+                    .when(none, |d| d.child(meta_text(tr!("No options available."))));
                 div()
                     .flex()
                     .flex_col()
@@ -462,6 +406,46 @@ impl ExtensionSettingsPanel {
             .flex_col()
             .child(body)
             .when_some(err, |d, e| d.child(div().pb(px(8.)).text_size(px(12.)).text_color(theme::danger_text()).child(e)))
+    }
+
+    /// The dropdown of a Select field over (value, label) `choices`; `set` takes the value picked.
+    pub(super) fn choice_select(
+        &self,
+        id: String,
+        label: &str,
+        choices: Vec<(String, String)>,
+        current: Option<&Value>,
+        disabled: bool,
+        cx: &mut Context<Self>,
+        set: impl Fn(&mut Self, Value) + 'static,
+    ) -> Div {
+        let current = current.and_then(Value::as_str).unwrap_or("");
+        let shown = choices.iter().find(|(v, _)| v == current).map(|(_, l)| l.clone()).unwrap_or_else(|| tr!("Choose\u{2026}").into());
+        let open = self.open_select.as_deref() == Some(id.as_str());
+        let opts = choices.iter().map(|(v, l)| (SharedString::from(l.clone()), v == current)).collect();
+        let values: Vec<String> = choices.into_iter().map(|(v, _)| v).collect();
+        let toggle_k = id.clone();
+        select_field(
+            &id,
+            Some(label),
+            shown,
+            disabled,
+            open,
+            opts,
+            cx,
+            move |this: &mut Self, _, cx| {
+                let is_open = this.open_select.as_deref() == Some(toggle_k.as_str());
+                this.open_select = (!is_open).then(|| toggle_k.clone());
+                cx.notify();
+            },
+            move |this: &mut Self, i, _, cx| {
+                this.open_select = None;
+                if let Some(v) = values.get(i) {
+                    set(this, Value::String(v.clone()));
+                }
+                cx.notify();
+            },
+        )
     }
 
     fn render_secret_field(&self, field: &SettingField, label: String, disabled: bool, cx: &mut Context<Self>) -> Div {
@@ -729,7 +713,42 @@ impl ExtensionSettingsPanel {
     }
 }
 
-pub(super) fn multi_chip(
+/// The chips of a Multiselect field over (value, label) `choices`; `set` takes the values left on.
+pub(super) fn choice_chips(
+    id: &str,
+    choices: Vec<(String, String)>,
+    current: Option<&Value>,
+    disabled: bool,
+    cx: &mut Context<ExtensionSettingsPanel>,
+    set: impl Fn(&mut ExtensionSettingsPanel, Value) + 'static,
+) -> Div {
+    let selected: Vec<String> =
+        current.and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let set = Rc::new(set);
+    div().flex().flex_wrap().gap(px(6.)).children(choices.into_iter().enumerate().map(|(ci, (value, label))| {
+        let on = selected.contains(&value);
+        let (set, sel_now) = (set.clone(), selected.clone());
+        let id = SharedString::from(format!("{id}-{ci}"));
+        multi_chip(
+            id,
+            label,
+            on,
+            disabled,
+            cx.listener(move |this, _, _, cx| {
+                let mut next = sel_now.clone();
+                if let Some(p) = next.iter().position(|x| x == &value) {
+                    next.remove(p);
+                } else {
+                    next.push(value.clone());
+                }
+                set(this, Value::Array(next.into_iter().map(Value::String).collect()));
+                cx.notify();
+            }),
+        )
+    }))
+}
+
+fn multi_chip(
     id: SharedString,
     label: String,
     selected: bool,
@@ -759,7 +778,6 @@ pub(super) fn multi_chip(
         .child(label)
 }
 
-/// A well-known folder's name on its one-click button.
 fn well_known_label(folder: WellKnownFolder) -> &'static str {
     match folder {
         WellKnownFolder::Downloads => tr!("Downloads"),

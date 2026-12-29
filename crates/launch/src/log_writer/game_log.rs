@@ -104,24 +104,13 @@ impl GameLog {
         if st.closed || st.failed {
             return Stdio::null();
         }
-        if st.file.is_none() && !st.started {
-            st.started = true;
-            match self.open_new() {
-                Ok(f) => st.file = Some(f),
-                Err(e) => {
-                    st.failed = true;
-                    log::warn!("cannot write the log {}: {e}", self.path.display());
-                    return Stdio::null();
-                }
-            }
-        }
+        self.ensure_open(&mut st);
         match st.file.as_ref().map(File::try_clone) {
             Some(Ok(f)) => Stdio::from(f),
             _ => Stdio::null(),
         }
     }
 
-    /// Raw output of the game (stdout / stderr chunks), stored as it comes.
     pub fn raw(&self, bytes: &[u8]) {
         if !bytes.is_empty() {
             self.write(bytes, false);
@@ -152,17 +141,7 @@ impl GameLog {
         if st.closed || st.failed {
             return;
         }
-        if st.file.is_none() && !st.started {
-            st.started = true;
-            match self.open_new() {
-                Ok(f) => st.file = Some(f),
-                Err(e) => {
-                    st.failed = true;
-                    log::warn!("cannot write the log {}: {e}", self.path.display());
-                    return;
-                }
-            }
-        }
+        self.ensure_open(&mut st);
         let st = &mut *st;
         let Some(file) = st.file.as_mut() else { return };
         if st.written + data.len() as u64 > MAX_LOG_BYTES {
@@ -181,6 +160,20 @@ impl GameLog {
             return;
         }
         st.written += data.len() as u64;
+    }
+
+    /// Makes the file on the first write; a log that cannot be written stays without one.
+    fn ensure_open(&self, st: &mut State) {
+        if st.file.is_none() && !st.started {
+            st.started = true;
+            match self.open_new() {
+                Ok(f) => st.file = Some(f),
+                Err(e) => {
+                    st.failed = true;
+                    log::warn!("cannot write the log {}: {e}", self.path.display());
+                }
+            }
+        }
     }
 
     fn open_new(&self) -> std::io::Result<File> {

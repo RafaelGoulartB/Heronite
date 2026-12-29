@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
+pub use heronite_data::console_theme::is_valid_ext_ident;
 use serde_json::Value as Json;
 
 use super::{LayoutNode, LayoutTarget, NodeStyle};
@@ -59,14 +60,6 @@ impl ExtThemeData {
     }
 }
 
-/// Whether `s` is a valid extension identifier segment: 1..=64 ASCII bytes,
-/// starting with `[a-z0-9]`, containing only `[a-z0-9_-]`.
-pub fn is_valid_ext_ident(s: &str) -> bool {
-    (1..=64).contains(&s.len())
-        && (s.as_bytes()[0].is_ascii_lowercase() || s.as_bytes()[0].is_ascii_digit())
-        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-}
-
 /// Parses `"ext:<ext-id>.<name>"` into `(<ext-id>, <name>)`, validating both
 /// segments strictly.
 pub fn parse_ext_widget_id(id: &str) -> Option<(&str, &str)> {
@@ -75,7 +68,6 @@ pub fn parse_ext_widget_id(id: &str) -> Option<(&str, &str)> {
     (is_valid_ext_ident(ext) && is_valid_ext_ident(name)).then_some((ext, name))
 }
 
-/// Whether `id` is a valid extension widget id (`"ext:<ext-id>.<name>"`).
 pub fn is_valid_ext_widget_id(id: &str) -> bool {
     parse_ext_widget_id(id).is_some()
 }
@@ -306,7 +298,6 @@ fn format_value(val: &Json, fmt: TemplateFmt, now: DateTime<Utc>) -> String {
 /// layout tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtWidgetPlacement {
-    /// Full widget id, e.g. `"ext:aniki.stats_card"`.
     pub id: String,
     /// Named region this widget targets, e.g. `"focus_panels"`,
     /// `"drawer_panels"`, `"header_actions"` (with or without `"ext.region."`).
@@ -499,27 +490,7 @@ fn insert_at_anchor(nodes: &mut Vec<LayoutNode>, anchor_id: &str, before: bool, 
         nodes.splice(idx..idx, to_insert.iter().cloned());
         return true;
     }
-    for node in nodes.iter_mut() {
-        let inserted = match node {
-            LayoutNode::Row { children, .. }
-            | LayoutNode::Col { children, .. }
-            | LayoutNode::Stack { children, .. }
-            | LayoutNode::Scroll { children, .. }
-            | LayoutNode::Glass { children, .. }
-            | LayoutNode::Panel { children, .. }
-            | LayoutNode::When { children, .. } => insert_at_anchor(children, anchor_id, before, to_insert),
-            LayoutNode::Tabs { tabs, .. } => tabs.iter_mut().any(|t| insert_at_anchor(&mut t.children, anchor_id, before, to_insert)),
-            LayoutNode::Split { first, second, .. } => {
-                insert_at_anchor_in_node(first, anchor_id, before, to_insert)
-                    || insert_at_anchor_in_node(second, anchor_id, before, to_insert)
-            }
-            _ => false,
-        };
-        if inserted {
-            return true;
-        }
-    }
-    false
+    nodes.iter_mut().any(|node| insert_at_anchor_in_node(node, anchor_id, before, to_insert))
 }
 
 fn insert_at_anchor_in_node(node: &mut LayoutNode, anchor_id: &str, before: bool, to_insert: &[LayoutNode]) -> bool {
@@ -628,7 +599,6 @@ mod tests {
         }
     }
 
-    /// The texts and widgets drawn, in order.
     fn drawn(node: &LayoutNode) -> Vec<String> {
         let mut out = Vec::new();
         node.visit(&mut |n| match n {

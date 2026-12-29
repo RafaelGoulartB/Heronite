@@ -100,7 +100,6 @@ fn watch_hub(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     d.metadata.hub_watch = Some(watch);
 }
 
-/// The section is on screen: its rows, and the count of the summary.
 pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     d.metadata.stale = true;
     watch_hub(d, cx);
@@ -118,7 +117,6 @@ pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<
     }
 }
 
-/// The Collection's library changed while the page is on screen.
 pub(super) fn library_changed(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     if d.section == super::Section::Metadata {
         summary::count(d, cx);
@@ -198,21 +196,7 @@ fn reveal_installed(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         d.metadata.debug_reveal = None;
     }
     d.metadata.open.insert(id);
-    flash_to(d, name, cx);
-}
-
-/// Scrolls the page to the row whose name is `text` and flashes it.
-fn flash_to(d: &mut SettingsPage, text: String, cx: &mut Context<SettingsPage>) {
-    crate::ui::find::set_target(text);
-    d.find_frames = super::FIND_FRAMES;
-    d.find_task = Some(cx.spawn(async move |this, cx| {
-        cx.background_executor().timer(crate::ui::find::FLASH).await;
-        this.update(cx, |_, cx| {
-            crate::ui::find::clear();
-            cx.notify();
-        })
-        .ok();
-    }));
+    d.flash_to(name, cx);
 }
 
 /// Records a write made through the service and builds the rows again.
@@ -223,8 +207,6 @@ fn apply(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, write: impl FnOnc
     d.metadata.stale = true;
 }
 
-/// Writes the metadata settings with `edit` applied (the switches that
-/// belong to no source).
 fn persist(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, edit: impl FnOnce(&mut MetadataSettings)) {
     let mut m = d.settings.metadata.clone();
     edit(&mut m);
@@ -369,7 +351,7 @@ fn debug_open(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         }
     }
     if let Some(text) = last {
-        flash_to(d, text, cx);
+        d.flash_to(text, cx);
     }
 }
 

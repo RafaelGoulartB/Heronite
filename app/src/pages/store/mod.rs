@@ -3,7 +3,7 @@ mod palette;
 mod render;
 
 use std::marker::PhantomData;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
@@ -94,10 +94,34 @@ pub(crate) fn login_helper() -> Option<std::path::PathBuf> {
 
 pub(crate) const LOGIN_NO_WEBVIEW: i32 = 5;
 
-/// What to tell the user then: install the runtime, or log in with the
-/// browser.
 pub(crate) fn no_webview_notice() -> SharedString {
     tr!("The login window needs the Microsoft Edge WebView2 Runtime, which is not installed. Install it from Microsoft's website, or use the browser method below.").into()
+}
+
+/// What the login window ended with: the code it printed, `None` when it was closed, or the notice to show
+/// and whether the browser is the way in left (the webview is missing or failed).
+pub(crate) fn login_result(out: std::io::Result<Output>) -> Result<Option<String>, (SharedString, bool)> {
+    let out = match out {
+        Ok(out) => out,
+        Err(err) => return Err((tr!("Could not open the login window: {err}", err).into(), true)),
+    };
+    if out.status.success() {
+        let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return if code.is_empty() { Err((tr!("The login window closed without a code.").into(), false)) } else { Ok(Some(code)) };
+    }
+    let notice: SharedString = match out.status.code() {
+        // 127: the loader could not start it (WebKitGTK 4.1 is missing).
+        Some(127) if !cfg!(windows) => {
+            tr!("The login window needs WebKitGTK 4.1, which is not installed. Use the browser method below.").into()
+        }
+        Some(LOGIN_NO_WEBVIEW) if cfg!(windows) => no_webview_notice(),
+        Some(4) => return Ok(None),
+        _ => {
+            log::warn!("the login window stopped ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim());
+            tr!("The login window stopped unexpectedly. Use the browser method below.").into()
+        }
+    };
+    Err((notice, true))
 }
 
 /// "1 installed" / "3 installed" (Portuguese inflects it).
@@ -256,7 +280,6 @@ impl<K: StoreKind> StorePage<K> {
         cx.notify();
     }
 
-    /// The page of this store.
     fn page(&self) -> crate::pages::Page {
         match K::STORE {
             Store::Gog => crate::pages::Page::Gog,
@@ -287,7 +310,6 @@ impl<K: StoreKind> StorePage<K> {
         cx.notify();
     }
 
-    /// Amazon: brings in the games the Amazon Games app installed.
     fn import_app_games(&mut self, cx: &mut Context<Self>) {
         self.svc.update(cx, |s, cx| s.amazon_import_app_games(false, cx));
     }
@@ -302,7 +324,6 @@ impl<K: StoreKind> StorePage<K> {
         self.open_dialog(picker, window, cx);
     }
 
-    /// The login window helper, or a notice that points to the browser method.
     fn helper_or_notice(&mut self, cx: &mut Context<Self>) -> Option<std::path::PathBuf> {
         let helper = login_helper();
         if helper.is_none() {
@@ -316,8 +337,6 @@ impl<K: StoreKind> StorePage<K> {
         helper
     }
 
-    /// Opens the login window (the store's own page, typing the password
-    /// needs a keyboard).
     fn start_window_login(&mut self, cx: &mut Context<Self>) {
         if self.store() == Store::Itch {
             if heronite_itch::user::oauth_available() {
@@ -338,7 +357,6 @@ impl<K: StoreKind> StorePage<K> {
         self.with_login_url(Then::Window, cx);
     }
 
-    /// Hands `then` the sign-in page address.
     fn with_login_url(&mut self, then: Then, cx: &mut Context<Self>) {
         let store = self.store();
         if store == Store::Gog {
@@ -415,35 +433,13 @@ impl<K: StoreKind> StorePage<K> {
                 .await;
             this.update(cx, |this, cx| {
                 this.window_open = false;
-                // A missing or failed webview leaves the browser as the way in.
-                if !matches!(&out, Ok(o) if o.status.success() || o.status.code() == Some(4)) {
-                    this.browser_login = true;
-                }
-                match out {
-                    Ok(o) if o.status.success() => {
-                        let code = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                        if code.is_empty() {
-                            this.notice = Some((tr!("The login window closed without a code.").into(), true));
-                        } else {
-                            this.svc.update(cx, |s, cx| s.store_login(store, code, cx));
-                        }
+                match login_result(out) {
+                    Ok(Some(code)) => this.svc.update(cx, |s, cx| s.store_login(store, code, cx)),
+                    Ok(None) => {}
+                    Err((text, use_browser)) => {
+                        this.browser_login |= use_browser;
+                        this.notice = Some((text, true));
                     }
-                    // 127: the loader could not start it (WebKitGTK 4.1 is missing).
-                    Ok(o) if !cfg!(windows) && o.status.code() == Some(127) => {
-                        this.notice = Some((
-                            tr!("The login window needs WebKitGTK 4.1, which is not installed. Use the browser method below.").into(),
-                            true,
-                        ))
-                    }
-                    Ok(o) if cfg!(windows) && o.status.code() == Some(LOGIN_NO_WEBVIEW) => {
-                        this.notice = Some((no_webview_notice(), true));
-                    }
-                    Ok(o) if o.status.code() == Some(4) => {}
-                    Ok(o) => {
-                        log::warn!("the login window stopped ({}): {}", o.status, String::from_utf8_lossy(&o.stderr).trim());
-                        this.notice = Some((tr!("The login window stopped unexpectedly. Use the browser method below.").into(), true));
-                    }
-                    Err(err) => this.notice = Some((tr!("Could not open the login window: {err}", err).into(), true)),
                 }
                 cx.notify();
             })

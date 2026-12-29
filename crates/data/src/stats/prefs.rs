@@ -51,10 +51,7 @@ impl StatsPrefs {
         let plans: serde_json::Map<String, Value> =
             self.plans.iter().filter(|(_, k)| !k.is_empty()).map(|(y, k)| (y.to_string(), json!(k))).collect();
         json_store::update_value(&paths.ui_state(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Default::default());
-            }
-            let obj = doc.as_object_mut().expect("object");
+            let obj = json_store::object_mut(doc);
             obj.insert("statsTab".into(), json!(self.tab));
             obj.insert("statsGoals".into(), Value::Object(goals));
             obj.insert("statsPlans".into(), Value::Object(plans));

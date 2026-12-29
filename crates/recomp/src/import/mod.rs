@@ -1,7 +1,4 @@
-//! Recomps that RecompLauncher and Quiver Launcher installed, brought into the Collection. What
-//! those launchers keep is only read. A recomp stays in the folder it is in, and with the
-//! launcher: Heronite follows the versions it gets there ([`follow`]) until the user updates it
-//! here, which hands the folder over ([`Theirs`]).
+//! Read-only import of recomps installed by RecompLauncher and Quiver Launcher.
 
 mod quiver;
 mod recomplauncher;
@@ -25,10 +22,9 @@ use crate::install::add_to_library;
 use crate::installed::{self, is_same, Brought, Installed};
 use crate::{program, Catalog, Os, Recomp, Ref, Source};
 
-/// A session of more seconds than this is a mistake in the launcher's file.
+// Sanity ceiling for bogus session lengths in external launcher files.
 const LONGEST_SESSION: u64 = 30 * 24 * 3600;
 
-/// The launcher whose catalogue `source` is, by the name it has.
 pub fn launcher_name(source: Source) -> &'static str {
     match source {
         Source::RecompLauncher => "RecompLauncher",
@@ -36,7 +32,6 @@ pub fn launcher_name(source: Source) -> &'static str {
     }
 }
 
-/// The data folders of the launchers on a computer.
 #[derive(Clone, Debug, Default)]
 pub struct Places(pub Vec<(Source, PathBuf)>);
 
@@ -63,41 +58,32 @@ impl Places {
     }
 }
 
-/// A recomp in a launcher's library.
 #[derive(Clone, Debug)]
 pub(crate) struct Entry {
-    /// The launcher's name for it.
     id: String,
-    /// What its catalogue calls it; `None` for one the player added by its project.
     reference: Option<Ref>,
-    /// As [`Recomp::repo`]; empty when not known.
     repo: String,
     name: String,
     game: String,
     version: String,
     os: Os,
     folder: PathBuf,
-    /// The program the launcher or the player picked.
     program: Option<PathBuf>,
-    /// The programs its catalogue names, when none is picked.
     programs: Vec<String>,
     asset: String,
     sha256: String,
-    /// The files the launcher put in the folder, relative to it with `/`; `None`: not known.
     files: Option<Vec<String>>,
-    /// When it did, in seconds since 1970.
+    // Unix seconds.
     at: i64,
-    /// The Wine prefix it runs in.
     prefix: Option<PathBuf>,
-    /// Seconds.
+    // Seconds.
     played: u64,
-    /// In seconds since 1970; 0: never.
+    // Unix seconds; 0 = never.
     last_played: i64,
     sessions: Vec<(i64, u64)>,
 }
 
 impl Entry {
-    /// The program that starts it, when it is there.
     fn find_program(&self, recomp: &Recomp) -> Option<PathBuf> {
         if let Some(picked) = &self.program {
             return Some(picked.clone()).filter(|p| is_clean(p) && p.is_file());
@@ -107,12 +93,10 @@ impl Entry {
     }
 }
 
-/// A full path that is what it says: the libraries are files anyone may edit.
 fn is_clean(path: &Path) -> bool {
     path.is_absolute() && !path.components().any(|c| c == Component::ParentDir)
 }
 
-/// The value in the JSON file at `path`; a missing or odd one counts as empty.
 fn json<T: DeserializeOwned + Default>(path: &Path) -> T {
     json_store::read(path).unwrap_or_else(|e| {
         log::warn!("recomps: {}: {e:#}", path.display());
@@ -120,7 +104,6 @@ fn json<T: DeserializeOwned + Default>(path: &Path) -> T {
     })
 }
 
-/// The second of the first pair whose first is a folder.
 fn first_dir<const N: usize>(pairs: [(PathBuf, PathBuf); N]) -> Option<PathBuf> {
     pairs.into_iter().find(|(there, _)| there.is_dir()).map(|(_, dir)| dir)
 }
@@ -134,13 +117,11 @@ fn read(launcher: Source, data: &Path) -> Vec<Entry> {
     entries
 }
 
-/// A recomp another launcher installed that the Collection does not have.
 #[derive(Clone, Debug)]
 pub struct Found {
     pub launcher: Source,
-    /// The catalogues' recomp, or what the launcher knows of one they do not list.
     pub recomp: Recomp,
-    /// The user was asked and left it.
+    /// Dismissed by the user via [`leave`].
     pub left: bool,
     program: PathBuf,
     data: PathBuf,
@@ -160,18 +141,15 @@ impl Found {
         &self.entry.folder
     }
 
-    /// `recomp` of the library is this one.
     pub fn is(&self, recomp: &Installed) -> bool {
         self.recomp.is(&recomp.from) || is_same(&recomp.folder, &self.entry.folder)
     }
 
-    /// Minutes played in the launcher.
     pub fn minutes(&self) -> u64 {
         self.entry.played / 60
     }
 }
 
-/// The recomps the launchers at `places` have and the Collection does not, by name.
 pub fn found(paths: &DataPaths, places: &Places, catalog: &Catalog) -> Vec<Found> {
     let ours = installed::list(paths);
     let library = json_store::read_value(&paths.sideload_library()).unwrap_or_default();
@@ -211,14 +189,11 @@ pub fn found(paths: &DataPaths, places: &Places, catalog: &Catalog) -> Vec<Found
     out
 }
 
-/// The newest of `records` on the launcher's `folder` when an update here took it over: Heronite
-/// knows more of it than the launcher. Told by the folder, as a catalogue may not list it any more.
 fn handed_over<'a>(records: &'a [Installed], folder: &Path) -> Option<&'a Installed> {
     let newest = records.iter().rfind(|r| r.kept_by().is_none() && is_same(&r.folder, folder));
     newest.filter(|_| has_build(folder))
 }
 
-/// What a launcher knows of a recomp no catalogue lists.
 fn unlisted(entry: &Entry) -> Option<Recomp> {
     let reference = entry.reference.clone().filter(|_| !entry.name.is_empty())?;
     Some(Recomp {
@@ -231,18 +206,15 @@ fn unlisted(entry: &Entry) -> Option<Recomp> {
     })
 }
 
-/// A game [`import`] made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Imported {
     pub app_name: String,
     pub name: String,
-    /// It is new in the library.
     pub added: bool,
-    /// A Windows program: on Linux it needs its Wine settings, with this prefix when there is one.
+    /// `Some(prefix)` when the imported build is a Windows executable needing Wine config on Linux.
     pub wine: Option<Option<PathBuf>>,
 }
 
-/// Brings `recomp` into the library with its play time. The files stay where they are.
 pub fn import(paths: &DataPaths, found: &Found) -> Result<Imported> {
     if installed::list(paths).iter().any(|i| found.is(i)) {
         anyhow::bail!(tr!("It is in your library already."));
@@ -314,8 +286,7 @@ fn bring_play_time(paths: &DataPaths, record: &Installed, found: &Found) -> Resu
     Ok(())
 }
 
-/// Takes in what the launchers did to the recomps that are still theirs: an update may have moved
-/// the program. `true` when a game changed.
+/// Syncs launcher-managed imports with updates made by their original launcher; returns `true` if any changed.
 pub fn follow(paths: &DataPaths, catalog: &Catalog) -> bool {
     let mut changed = false;
     // Quiver 3 keeps a version file in each game's folder. Read each library just once per check.
@@ -348,13 +319,11 @@ pub fn follow(paths: &DataPaths, catalog: &Catalog) -> bool {
     changed
 }
 
-/// Heronite can update `record` where the launcher that keeps it put it.
 pub(crate) fn can_take_over(record: &Installed) -> bool {
     let inside = |name: &Path| name.components().all(|c| matches!(c, Component::Normal(_)));
     record.kept_by().is_some() && is_clean(&record.folder) && record.program.strip_prefix(&record.folder).is_ok_and(inside)
 }
 
-/// What is known of the build of a launcher whose folder an update takes over.
 pub(crate) struct Theirs<'a> {
     record: &'a Installed,
     files: Option<Vec<String>>,
@@ -381,14 +350,12 @@ fn left(paths: &DataPaths) -> Vec<String> {
     doc["left"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect()
 }
 
-/// The user does not want these ([`Found::key`]) now: they are not offered by themselves again.
+/// Marks [`Found::key`]s as dismissed so they are no longer auto-offered.
 pub fn leave(paths: &DataPaths, keys: &[String]) -> Result<()> {
     let mut list = left(paths);
     list.extend(keys.iter().filter(|k| !left(paths).contains(k)).cloned());
     json_store::update_value(&paths.recomps(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
+        json_store::object_mut(doc);
         doc["left"] = json!(list);
         Ok(())
     })

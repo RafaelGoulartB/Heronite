@@ -48,7 +48,6 @@ pub fn whole_stars(rating: u8) -> u8 {
 /// How ratings are shown and given, everywhere in the app. The ratings themselves do not change.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Scale {
-    /// Five stars, by halves.
     #[default]
     Stars,
     /// A number out of 100.
@@ -67,7 +66,6 @@ impl Scale {
         }
     }
 
-    /// The choice in `appearance.json`.
     pub fn load(paths: &AppPaths) -> Self {
         let saved = json_store::read_value(&paths.appearance()).ok();
         let saved = saved.as_ref().and_then(|v| v.get(SCALE_KEY)).and_then(Value::as_str);
@@ -77,10 +75,7 @@ impl Scale {
     /// Writes the choice, keeping the other keys of the file.
     pub fn save(self, paths: &AppPaths) -> Result<()> {
         json_store::update_value(&paths.appearance(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Default::default());
-            }
-            doc.as_object_mut().expect("object").insert(SCALE_KEY.into(), Value::from(self.as_str()));
+            json_store::object_mut(doc).insert(SCALE_KEY.into(), Value::from(self.as_str()));
             Ok(())
         })
     }
@@ -126,7 +121,6 @@ impl Scale {
 
 static HUNDRED: AtomicBool = AtomicBool::new(false);
 
-/// The scale in use.
 pub fn scale() -> Scale {
     if HUNDRED.load(Ordering::Relaxed) {
         Scale::Hundred
@@ -152,7 +146,6 @@ fn read(value: &Value) -> Option<u8> {
     from_stars(value.as_f64()?)
 }
 
-/// `rating` as the file holds it.
 pub fn stored(rating: u8) -> Value {
     serde_json::to_value(JsNum(stars(rating))).unwrap_or(Value::Null)
 }

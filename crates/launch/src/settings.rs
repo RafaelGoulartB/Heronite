@@ -1,5 +1,4 @@
-//! Effective per-game settings: Heroic's global defaults (`config.json` -> `defaultSettings`)
-//! overlaid with `GamesConfig/<appName>.json[<appName>]`, like `GameConfigV0.getSettings()`.
+//! Effective per-game settings (`config.json` `defaultSettings` overlaid with `GamesConfig/<appName>.json`).
 
 use heronite_data::DataPaths;
 use serde_json::{Map, Value};
@@ -35,9 +34,8 @@ pub struct Gamescope {
     pub upscale_width: String,
     pub upscale_height: String,
     pub upscale_method: String,
-    /// `enableHdr`: HDR output (`--hdr-enabled`).
     pub enable_hdr: bool,
-    /// `sharpness`: FSR's or NIS's, `0` (sharpest) to `20`; empty: gamescope's.
+    /// `0` (sharpest) to `20`; empty uses gamescope's default.
     pub sharpness: String,
     pub additional_options: String,
 }
@@ -46,26 +44,19 @@ pub struct Gamescope {
 pub struct GameSettings {
     pub wine_version: WineVersion,
     pub wine_prefix: String,
-    /// `enviromentOptions` (sic), in order.
+    /// `enviromentOptions` (sic) in declaration order.
     pub env_options: Vec<(String, String)>,
-    /// `heroniteSharedFolders`: folders the Steam runtime container mounts.
     pub shared_folders: Vec<String>,
-    /// `heroniteCompanions`: programs run alongside the game (those turned on).
     pub companions: Vec<crate::companions::Companion>,
-    /// `heroniteAntimicrox`: AntiMicroX profiles, player 1 first.
     pub antimicrox: Vec<String>,
     pub wrapper_options: Vec<Wrapper>,
     pub launcher_args: String,
     pub target_exe: String,
-    /// `beforeLaunchScriptPath`: run to completion before the game starts.
     pub before_launch_script: String,
-    /// `afterLaunchScriptPath`: run to completion after the game exits.
     pub after_launch_script: String,
     pub use_game_mode: bool,
     pub show_fps: bool,
     pub show_mangohud: bool,
-    /// MangoHud starts hidden: its toggle key or the in-game overlay shows it
-    /// (`heroniteMangohudHidden`).
     pub mangohud_hidden: bool,
     pub enable_esync: bool,
     pub enable_fsync: bool,
@@ -75,14 +66,10 @@ pub struct GameSettings {
     pub enable_wow64: bool,
     pub enable_fsr: bool,
     pub max_sharpness: Option<i64>,
-    /// The FPS limit and its limiter (see [`crate::fps_limit`]).
     pub fps_limit: crate::fps_limit::FpsLimit,
-    /// `autoInstallDxvk`: copy DXVK into Wine prefixes before launching.
     pub auto_install_dxvk: bool,
     pub auto_install_dxvk_nvapi: bool,
-    /// `autoInstallVkd3d`.
     pub auto_install_vkd3d: bool,
-    /// `autoSyncSaves` + `savesPath`: cloud saves around a launch.
     pub auto_sync_saves: bool,
     pub saves_path: String,
     pub eac_runtime: bool,
@@ -91,36 +78,24 @@ pub struct GameSettings {
     pub verbose_logs: bool,
     pub offline_mode: bool,
     pub language: String,
-    /// `steamRuntime`: `false` or a runtime name/path.
     pub steam_runtime: Option<String>,
-    /// `disableUMU`: only `Some(true)` disables umu.
+    /// Only `Some(true)` disables umu.
     pub disable_umu: Option<bool>,
     pub gamescope: Gamescope,
-    /// `heroniteLsfg*`: Lossless Scaling frame generation.
     pub lsfg: crate::lsfg::Lsfg,
-    /// `heroniteMako*`: MAKO frame generation (one method at a time, see [`crate::frame_gen`]).
     pub mako: crate::mako::Mako,
-    /// `heroniteReshade*` (see [`crate::reshade`]).
     pub reshade: crate::reshade::ReShade,
-    /// `heroniteGpu*` and `nvidiaPrime`: the graphics card settings.
     pub gpu: crate::gpu::Gpu,
-    /// `heronitePreferSdl`: Proton reads controllers through SDL.
     pub prefer_sdl: bool,
-    /// `heroniteKeepAwake` (see [`crate::keep_awake`]).
     pub keep_awake: bool,
-    /// The Epic game's chosen way to start (`lastUsedLaunchOption`).
     pub launch_option: Option<crate::launch_option::LaunchOption>,
-    /// `heroniteUmuId`: the umu id the user set (see [`crate::umu_ids`]).
     pub umu_id: String,
-    /// `heroniteSandbox` (see [`crate::sandbox`]).
     pub sandbox: crate::sandbox::Sandbox,
-    /// Whether this game explicitly set the sandbox switch.
     pub sandbox_override: Option<bool>,
-    /// Logical filesystem permissions (`heroniteSandboxFilesystem`), resolved against each game at launch.
     pub filesystem: crate::sandbox::filesystem::FilesystemPolicy,
 }
 
-fn truthy(v: Option<&Value>) -> bool {
+pub(crate) fn truthy(v: Option<&Value>) -> bool {
     match v {
         Some(Value::Bool(b)) => *b,
         Some(Value::Number(n)) => n.as_f64().map(|x| x != 0.0).unwrap_or(false),

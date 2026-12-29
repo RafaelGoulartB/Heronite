@@ -45,10 +45,7 @@ pub fn get_playtime_minutes(paths: &DataPaths, app_name: &str) -> u64 {
 pub fn set_playtime_minutes(paths: &DataPaths, app_name: &str, minutes: f64) -> Result<()> {
     let total = if minutes.is_finite() { minutes.round().max(0.0) as i64 } else { 0 };
     json_store::update_value(&paths.timestamps(), |root| {
-        if !root.is_object() {
-            *root = Value::Object(Map::new());
-        }
-        let map = root.as_object_mut().expect("object");
+        let map = json_store::object_mut(root);
         let current = map.get(app_name).and_then(Value::as_object);
         let text = |key: &str| current.and_then(|c| c.get(key)).and_then(Value::as_str).unwrap_or("").to_string();
         let mut entry = Map::new();
@@ -70,7 +67,6 @@ pub fn set_playtime_minutes(paths: &DataPaths, app_name: &str, minutes: f64) -> 
     crate::xbox::note_playtime_edit(paths, app_name, total as u64)
 }
 
-/// The play time a store counted for one of its games.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorePlaytime {
     pub app_name: String,
@@ -115,9 +111,7 @@ pub fn import_store_playtime(paths: &DataPaths, items: &[StorePlaytime]) -> Resu
         return Ok(Vec::new());
     }
     json_store::update_value(&paths.timestamps(), |root| {
-        if !root.is_object() {
-            *root = Value::Object(Map::new());
-        }
+        json_store::object_mut(root);
         let mut filled = Vec::new();
         for item in &items {
             if !fillable(&item.app_name, root) {

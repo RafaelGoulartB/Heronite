@@ -5,27 +5,23 @@ use gpui_kit::*;
 use heronite_data::console_theme::{store, ConsoleTheme};
 use heronite_i18n::tr;
 
-use super::home::{pick, picture, tabs_line, Status, PIC_R};
+use super::home::{offer_card, offer_info, offer_name, pick, picture, tabs_line, Status, PIC_R};
 use super::{SettingsPage, View};
 use crate::console::theme_rows::{self, Arg, Command};
-use crate::icons::Icon;
+use crate::pages::settings::files;
 use crate::theme;
-use crate::ui::controls::{button_sm, card_box, ButtonKind};
+use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::fields::meta_text;
-use crate::ui::icon;
 
 pub(in crate::pages::settings) struct Import {
     pub theme: ConsoleTheme,
     pub matched: store::Match,
 }
 
-/// Asks for a theme file.
 pub(super) fn choose(cx: &mut Context<SettingsPage>) {
-    let rx =
-        cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
+    let picked = files::pick(false, cx);
     cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(paths))) = rx.await else { return };
-        let Some(path) = paths.into_iter().next() else { return };
+        let Some(path) = picked.await else { return };
         this.update(cx, |d, cx| read(d, path, cx)).ok();
     })
     .detach();
@@ -114,7 +110,6 @@ fn cancel(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     cx.notify();
 }
 
-/// The card of the theme read, above the themes.
 pub(super) fn render(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx: &mut Context<SettingsPage>) -> Option<Div> {
     let (t, matched) = d.console_mode.as_ref()?.importing.as_ref().map(|i| (i.theme.clone(), i.matched.clone()))?;
     let wide = col_w >= 700.;
@@ -159,29 +154,8 @@ pub(super) fn render(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut
     let meta = [by, version, Some(tabs_line(&t))].into_iter().flatten().collect::<Vec<_>>().join(" · ");
 
     let info =
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .flex_1()
-            .min_w_0()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(icon(Icon::Download, px(16.), theme::accent()))
-                    .child(meta_text(tr!("A theme to import"))),
-            )
-            .child(
-                div()
-                    .font_family(theme::font_heading())
-                    .font_weight(theme::W_BOLD)
-                    .text_size(px(19.))
-                    .text_color(theme::text_primary())
-                    .truncate()
-                    .child(t.name.clone()),
-            )
+        offer_info(tr!("A theme to import"))
+            .child(offer_name(t.name.clone()).truncate())
             .child(meta_text(meta))
             .when(!t.description.trim().is_empty(), |d| {
                 d.child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(t.description.clone()))
@@ -194,10 +168,5 @@ pub(super) fn render(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut
                 ),
             );
     let pic = div().flex_none().rounded(px(PIC_R)).child(pic);
-    let body = if wide {
-        div().flex().items_start().gap(px(20.)).child(pic).child(info)
-    } else {
-        div().flex().flex_col().gap(px(14.)).child(pic).child(info)
-    };
-    Some(card_box().mb(px(14.)).p(px(16.)).border_color(theme::accent_alpha(0.6)).child(body))
+    Some(offer_card(wide, pic, info))
 }

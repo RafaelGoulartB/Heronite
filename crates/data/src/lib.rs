@@ -3,6 +3,7 @@
 // `Appearance` saves its settings with one long `json!`.
 #![recursion_limit = "256"]
 
+pub mod digest;
 pub mod ffmpeg;
 pub mod json_store;
 pub mod models;
@@ -10,7 +11,6 @@ pub mod num;
 pub mod paths;
 pub mod proc;
 pub mod temps;
-/// Helpers for other crates' tests (fake command-line tools).
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod text;
@@ -37,7 +37,7 @@ pub mod fuzzy;
 pub mod game_actions;
 pub mod game_config;
 pub mod game_links;
-pub mod heronite_ui_import;
+pub(crate) mod heronite_ui_import;
 pub mod hidden_lock;
 pub mod hltb;
 pub mod hooks;
@@ -80,6 +80,7 @@ pub mod steam_dlc;
 pub mod steam_owned;
 pub mod steam_roots;
 pub mod steam_tags;
+pub mod store_entries;
 pub mod store_folders;
 pub mod store_libraries;
 pub mod table;

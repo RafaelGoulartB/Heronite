@@ -39,7 +39,7 @@ pub(super) fn kind_color(kind: Kind) -> Hsla {
 }
 
 /// Whether the kind goes to the cloud (not off).
-fn is_on(kind: Kind, p: &SyncPrefs) -> bool {
+pub(super) fn is_on(kind: Kind, p: &SyncPrefs) -> bool {
     match kind {
         Kind::Library => p.library.is_on(),
         Kind::Backups => p.backups.is_on(),
@@ -48,7 +48,6 @@ fn is_on(kind: Kind, p: &SyncPrefs) -> bool {
     }
 }
 
-/// Faded while the kind is off.
 fn color(kind: Kind, p: &SyncPrefs) -> Hsla {
     if is_on(kind, p) {
         kind_color(kind)
@@ -107,7 +106,6 @@ fn bar(u: &Usage, p: &SyncPrefs) -> Div {
     )
 }
 
-/// What the kinds that are on take in all, and how the screenshots grow.
 fn summary(u: &Usage, p: &SyncPrefs) -> String {
     let on: u64 = Kind::ALL.iter().filter(|k| is_on(**k, p)).map(|k| u.total(*k)).sum();
     let mut text = if on == 0 {
@@ -126,7 +124,6 @@ fn summary(u: &Usage, p: &SyncPrefs) -> String {
     text
 }
 
-/// The name of a share in the treemap.
 fn share_label(kind: Kind, name: &str) -> String {
     match (kind, name) {
         (Kind::Library, _) => tr!("Library").to_owned(),

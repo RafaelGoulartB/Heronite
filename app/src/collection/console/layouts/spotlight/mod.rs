@@ -21,7 +21,6 @@
 //! (`actions`, `media`, `viewer`, `about`, `sheet`, `achievements`, `links`,
 //! `cards`, `shots`, `related`, `hltb`), on the `n`th game of the row (or the
 //! first whose name holds `n`, on the first tab that has it), for screenshots.
-
 mod bar;
 mod page;
 mod parts;
@@ -41,8 +40,9 @@ pub(in crate::collection::console) use bar::{spotlight_clock, spotlight_tabs, sp
 use page::{HltbCard, Link, Mid, Move, Shape, Zone, GLASS_PAD, SIDE};
 
 use super::super::super::focus::{hltb_hours, hltb_marker, hltb_note_text, HLTB_COLOURS};
-use super::super::super::vm::{DetailField, DetailValue};
+use super::super::super::vm::DetailField;
 use super::super::super::CollectionView;
+use super::super::game::detail_text;
 use super::super::hero::{fitted_title, logo_element, HeroSize};
 use super::{cinema, top_recent};
 use crate::collection::focus_left::STAR;
@@ -54,18 +54,16 @@ use crate::icons::Icon;
 use crate::theme;
 use parts::{button, card, ring, section_title, BUTTON_H};
 
-/// Games in the row of icons (the most recently played first).
 const ROW_GAMES: usize = 40;
 /// Height of the shell's top bar, design px (the page rises into it).
 const TOP_BAR: f32 = 76.;
-/// How the row glides: a touch under critical damping, ~280 ms.
+/// Slightly underdamped (~280 ms).
 const GLIDE: SpringConfig = SpringConfig::new(260., 30., 1.);
-/// How the page rises and falls: slow and soft, without overshoot.
+/// Slow, critically damped rise without overshoot.
 const RISE: SpringConfig = SpringConfig::new(95., 19.5, 1.);
 const STORE_SHOTS: usize = 10;
 const RELATED: usize = 9;
 
-/// The debug section asked for, until it is shown once.
 static DEBUG_DONE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -77,7 +75,6 @@ pub(in crate::collection::console) enum Host {
 /// Room above the game page's head (no row, no top bar), design px.
 const GAME_TOP: f32 = 54.;
 
-/// A button of the actions row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum SpotAct {
     Play,
@@ -86,8 +83,6 @@ enum SpotAct {
     Options,
 }
 
-/// The buttons the theme gives the actions row, in order; without Play
-/// when the game's Play or Install is hidden (`action.play`, `action.install`).
 fn actions(hide_play: bool) -> &'static [SpotAct] {
     match (look::theme().layouts.spotlight_actions, hide_play) {
         (SpotActions::Full, false) => &[SpotAct::Play, SpotAct::Options, SpotAct::Status, SpotAct::Favourite],
@@ -97,7 +92,6 @@ fn actions(hide_play: bool) -> &'static [SpotAct] {
     }
 }
 
-/// Something of the page a click focuses (or uses, when it has the focus).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Spot {
     Action(usize),
@@ -111,7 +105,7 @@ enum Spot {
 
 pub(crate) struct Nav {
     zone: Zone,
-    /// Icon of the row; past the games it is the "All games" tile.
+    /// Row icon index; `index == games.len()` is the "All games" tile.
     index: usize,
     action: usize,
     media: usize,
@@ -121,24 +115,20 @@ pub(crate) struct Nav {
     shot: usize,
     related: usize,
     from: f32,
-    /// The row's position (the focused index, fractional while it glides).
     pos: Follow,
-    /// The focus ring on the row (1) or below it (0).
+    /// Focus ring weight: 1 on the row, 0 below it.
     ring: Follow,
     rise: Follow,
-    /// How far the media strip, the user's screenshots and More like this have slid, design px.
+    /// Strip scroll offsets (media, screenshots, related) in design px.
     strips: [Follow; 3],
     clock: FrameClock,
-    /// Shown once: the springs start where they are heading.
     shown: bool,
     shape: Shape,
     viewer: Option<usize>,
-    /// About this game's whole text is open (its scroll).
     sheet: Option<Glide>,
-    /// How far the page has risen last frame (0 on the row, 1 at the buttons and below).
+    /// Last frame's rise progress: 0 on the row, 1 at the buttons and below.
     lift: f32,
     about: Option<(SharedString, SharedString)>,
-    /// When the page's game last changed (for the debug log of what arrives when).
     since: Option<std::time::Instant>,
 }
 
@@ -172,17 +162,14 @@ impl Default for Nav {
 }
 
 impl Nav {
-    /// How far the page has risen (for the top bar).
     pub(super) fn lift(&self) -> f32 {
         self.lift
     }
 
-    /// The row has the focus (the wheel moves along it).
     pub(super) fn on_row(&self) -> bool {
         self.zone == Zone::Row && self.viewer.is_none() && self.sheet.is_none()
     }
 
-    /// The focus along `zone` (← →).
     fn along(&mut self, zone: Zone) -> Option<&mut usize> {
         match zone {
             Zone::Media => Some(&mut self.media),
@@ -193,7 +180,6 @@ impl Nav {
         }
     }
 
-    /// Keeps the focus on what the page has now.
     fn settle(&mut self) {
         let zones = self.shape.zones();
         if !zones.contains(&self.zone) {
@@ -215,9 +201,8 @@ impl Nav {
     }
 }
 
-/// This frame's sizes and animated values.
 pub(super) struct Look {
-    /// Size of an icon and of the focused one, design px.
+    /// Unfocused and focused icon sizes in design px.
     off: (f32, f32),
     on: (f32, f32),
     pos: f32,
@@ -247,17 +232,9 @@ fn about_text(f: &crate::collection::vm::FocusVm) -> Option<SharedString> {
     f.overview.clone().filter(|o| !o.trim().is_empty())
 }
 
-/// A detail's value as one line.
-fn detail_text(v: &DetailValue) -> String {
-    match v {
-        DetailValue::Text(t) | DetailValue::Custom { value: t, .. } => t.to_string(),
-        DetailValue::Extension(row) => row.text.to_string(),
-        DetailValue::Chips { values, .. } | DetailValue::Dlc(values) => values.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join(", "),
-        DetailValue::Folder { path, .. } => path.to_string(),
-    }
-}
-
-/// The section the debug hook asks for (`HERONITE_DEBUG_SPOTLIGHT`), and the game of the row.
+/// `HERONITE_DEBUG_SPOTLIGHT=<zone>[:<n>]` jumps to a section (`actions`,
+/// `media`, `viewer`, `about`, `sheet`, `achievements`, `links`, `cards`,
+/// `shots`, `related`, `hltb`) on game index or title match `n`, once.
 fn debug_target() -> Option<(String, Option<String>)> {
     if DEBUG_DONE.load(Ordering::Relaxed) {
         return None;
@@ -268,7 +245,6 @@ fn debug_target() -> Option<(String, Option<String>)> {
 }
 
 impl CollectionView {
-    /// The games of the row: the tab's, the most recently played first.
     fn spotlight_keys(&self, spec: &TabSpec) -> Vec<SharedString> {
         let games = self.console_games(&spec.source);
         top_recent(&games, ROW_GAMES).into_iter().map(|g| SharedString::from(g.key.clone())).collect()
@@ -280,7 +256,6 @@ impl CollectionView {
         (page || self.console_shown_tab().1.layout == Layout::Spotlight) && theme.layouts.spotlight_sections.media
     }
 
-    /// What the page of `g` has, laid out for a view `view` design px wide.
     #[allow(clippy::too_many_arguments)]
     fn spotlight_shape(&mut self, g: &CollectionGame, view: f32, body_h: f32, host: Host, logo: bool, cx: &mut Context<Self>) -> Shape {
         let theme = look::theme();
@@ -394,7 +369,6 @@ impl CollectionView {
         s
     }
 
-    /// How many of the user's screenshots `key` has (they are listed for the focused game).
     fn game_shot_count_of(&self, key: &SharedString) -> usize {
         if self.shots.game.as_ref() == Some(key) {
             self.shots.items.len()
@@ -403,7 +377,6 @@ impl CollectionView {
         }
     }
 
-    /// Developer, publisher, size, store, score and time to beat, as far as known.
     fn spotlight_details(&self, g: &CollectionGame) -> Vec<(Icon, SharedString, String)> {
         let Some(f) = self.focus.as_ref().filter(|f| f.key.as_ref() == g.key) else { return Vec::new() };
         let field =
@@ -441,7 +414,6 @@ impl CollectionView {
         links
     }
 
-    /// The game's achievements: unlocked, total, and whether all are.
     fn spotlight_ach_counts(&self, g: &CollectionGame, cx: &mut Context<Self>) -> Option<(usize, usize, bool)> {
         if !crate::services::achievements::enabled() {
             return None;
@@ -452,25 +424,22 @@ impl CollectionView {
         (set.total() > 0).then(|| (set.unlocked(), set.total(), set.is_complete()))
     }
 
-    /// Whether the game's achievements are still being read for the first time.
     fn spotlight_ach_pending(&self, g: &CollectionGame, cx: &mut Context<Self>) -> bool {
         if !crate::services::achievements::enabled() {
             return false;
         }
         let service = crate::services::achievements::get(cx);
         let service = service.read(cx);
-        // A game with no source of achievements has none to wait for.
         if heronite_achievements::targets_with(g, &service.prefs()).is_empty() {
             return false;
         }
         match service.entry(&crate::services::achievements::key_of(&g.runner, &g.app_name)) {
             None => true,
-            // Not one of its sources answered yet.
+            // No source has answered yet.
             Some(e) => e.primary().is_none() && e.problems.is_empty() && e.order.iter().all(|s| e.game.checked_at(*s).is_none()),
         }
     }
 
-    /// The icons of the latest unlocks (at most three), `size` design px.
     fn spotlight_ach_icons(&mut self, g: &CollectionGame, size: f32, cx: &mut Context<Self>) -> Vec<Option<ImageSource>> {
         let urls: Vec<String> = {
             let service = crate::services::achievements::get(cx);
@@ -484,7 +453,6 @@ impl CollectionView {
         urls.iter().map(|u| self.achievement_icon(u, size, scale)).collect()
     }
 
-    /// The buttons of the actions row for `g`.
     fn spotlight_actions(&self, g: &CollectionGame, focused: Option<usize>) -> Div {
         let (label, play_icon) = self.primary_state(g);
         let buttons = actions(self.primary_hidden(&g.key)).iter().enumerate().map(|(i, act)| {
@@ -508,7 +476,6 @@ impl CollectionView {
         div().flex().items_center().gap(u(12.)).h(u(BUTTON_H)).children(buttons)
     }
 
-    /// Moves the focus to `spot` (a click); `false` when it was there already.
     fn spotlight_focus(&mut self, spot: Spot) -> bool {
         let host = self.spot_host();
         let nav = &mut self.spot_nav(host);
@@ -525,16 +492,12 @@ impl CollectionView {
         before != (nav.zone, nav.action, nav.media, nav.mid, nav.link, nav.card, nav.shot, nav.related)
     }
 
-    /// The click of something of the page.
     fn spot_click(&self, spot: Spot) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
         self.cover_click(move |this| this.spotlight_focus(spot))
     }
 
-    /// Applies `HERONITE_DEBUG_SPOTLIGHT` once the page has the section.
     fn spotlight_debug(&mut self, host: Host, found: &[SharedString], cx: &mut Context<Self>) {
         let Some((zone, game)) = debug_target() else { return };
-        // The game: its place in the row, or a part of its name (waiting
-        // for a tab that has it, LB / RB).
         let at = game.map(|g| match g.parse::<usize>() {
             Ok(n) => (n < found.len()).then_some(n),
             Err(_) => {
@@ -577,7 +540,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Which page of sections the presses and clicks go to now.
     fn spot_host(&self) -> Host {
         match self.console.screen {
             super::super::Screen::Game(_) => Host::Game,
@@ -585,7 +547,6 @@ impl CollectionView {
         }
     }
 
-    /// The focus of the page of `host`.
     fn spot_nav(&mut self, host: Host) -> &mut Nav {
         match host {
             Host::Tab(tab) => &mut self.tab_nav(tab).spotlight,
@@ -608,7 +569,6 @@ impl CollectionView {
         self.render_spot_page(Host::Tab(tab), &found, window, cx)
     }
 
-    /// The page of `host` for the games `found` (the row's; the game page's one).
     pub(in crate::collection::console) fn render_spot_page(
         &mut self,
         host: Host,
@@ -673,7 +633,6 @@ impl CollectionView {
         }
         let zone = nav.zone;
 
-        // The springs, a frame towards the focus.
         let first = shape.rise(Zone::Actions, nav.mid, view_h, bar).max(1.);
         let rise_to = match game {
             Some(_) if game_page && zone == Zone::Actions => 0.,
@@ -714,7 +673,6 @@ impl CollectionView {
         }
         nav.clock.done(moving, window);
         let rise = nav.rise.value.max(0.);
-        // How far the page has risen: on the game page from its top.
         let (lift, deep) = if game_page {
             ((rise / 160.).clamp(0., 1.), ((rise - 160.) / 160.).clamp(0., 1.))
         } else {
@@ -740,7 +698,6 @@ impl CollectionView {
         let viewer = nav.viewer;
         let sheet = nav.sheet.clone();
 
-        // The presses that bring the focus back up to the row (for its clicks).
         let to_row = match zone {
             Zone::Row => Vec::new(),
             Zone::Actions => vec![Pad::B],
@@ -849,7 +806,6 @@ impl CollectionView {
         root.into_any_element()
     }
 
-    /// What the "All games" icon opens, in place of a game's head.
     fn spotlight_all_games(&self, from: f32) -> AnyElement {
         let total = self.lib.as_ref().map_or(0, |l| l.games.len());
         let (_, on) = row::icon_sizes(self.cover_aspect);
@@ -863,7 +819,6 @@ impl CollectionView {
         placed(row::row_height(on) + 40., motion::enter_from("spot-main-all", main.relative(), 300, 16. * from, 0., 0.25))
     }
 
-    /// The logo (or name), the buttons, the facts and genres, and the media strip.
     fn spotlight_head(&mut self, g: &CollectionGame, shape: &Shape, f: &Focus, strip_x: f32, window: &Window) -> Vec<AnyElement> {
         if f.rules {
             return self.cinema_page_head(g, shape, f, strip_x, window);
@@ -872,7 +827,6 @@ impl CollectionView {
         // The logo's own request (as `spot_has_logo` makes it), not the box's
         // height: without a logo that box holds only the name.
         let size = HeroSize { title: 54., logo: (600., page::logo_h(look::theme().hero.size)), max_w: 760., overview: 0 };
-        // The logo, else the name in type, smaller when long, on two lines at most.
         let logo = (look::theme().hero.title == HeroTitle::Logo)
             .then(|| self.console_logo(&SharedString::from(g.key.clone()), size.logo.0, size.logo.1, false, window))
             .flatten();
@@ -926,11 +880,9 @@ impl CollectionView {
         let actions = (f.zone == Zone::Actions).then_some(f.action);
         let buttons = div().relative().flex().child(self.spotlight_actions(g, actions));
         let buttons = reveal(SharedString::from(format!("cinema-page-buttons-{key}")), buttons, f.rest_hold, REST_FADE, None);
-        // A soft shade of its own behind it, as on the home.
         let shade_h = geo.logo_h + 150.;
         let shade =
             div().absolute().top(u(geo.logo)).left(u(SIDE)).w(u(geo.width)).h(u(shade_h)).child(cinema::block_shade(geo.width, shade_h));
-        // At the page's left edge, everything from it.
         let head = div()
             .absolute()
             .top(u(geo.logo))
@@ -966,7 +918,6 @@ impl CollectionView {
         }
     }
 
-    /// The media strip: the store's screenshots, else the user's.
     fn spotlight_media(&mut self, shape: &Shape, f: &Focus, strip_x: f32, window: &Window) -> AnyElement {
         let geo = shape.geo;
         let dpr = window.scale_factor();
@@ -1128,7 +1079,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// About this game on the left; Achievements and Details on the right.
     fn spotlight_mid(&mut self, g: &CollectionGame, shape: &Shape, f: &Focus, side_only: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let geo = shape.geo;
         let about_w = geo.left;
@@ -1265,9 +1215,7 @@ impl CollectionView {
         if shape.about && !side_only {
             out.push(div().absolute().top(u(geo.about)).left(u(SIDE)).child(glass_panel(left, f)).into_any_element());
         }
-        // The sidebar, beside the left column from its first section down (under it when stacked).
         if shape.has_side() {
-            // Beside the left column, or in its place when it has nothing.
             let x = if shape.first_left().is_some() && !geo.stacked { SIDE + geo.left + page::COLUMN_GAP } else { SIDE };
             out.push(div().absolute().top(u(geo.side)).left(u(x)).child(glass_panel(column, f)).into_any_element());
         }
@@ -1381,7 +1329,6 @@ impl CollectionView {
         div().on_mouse_down(MouseButton::Left, self.spot_click(Spot::Mid(Mid::Hltb, 0))).child(el).into_any_element()
     }
 
-    /// The Achievements card: a trophy, unlocked of total, a bar, the latest unlocks.
     fn spotlight_ach_card(&mut self, g: &CollectionGame, focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let bare = !look::theme().layouts.showcase_glass;
         let counts = self.spotlight_ach_counts(g, cx);
@@ -1482,7 +1429,6 @@ impl CollectionView {
         self.spot_page_pad(Host::Tab(tab), &found, pad, window, cx)
     }
 
-    /// A press on the page of `host` (`false`: the owner's to use, B leaving it).
     pub(in crate::collection::console) fn spot_page_pad(
         &mut self,
         host: Host,
@@ -1560,12 +1506,10 @@ impl CollectionView {
                 nav.zone = Zone::Actions;
                 nav.action = 0;
             }
-            // "All games".
             (Zone::Row, Pad::A) => self.console_open_library(window, cx),
             (Zone::Row, _) => return false,
             (Zone::Actions, Pad::Left) => nav.action = nav.action.saturating_sub(1),
             (Zone::Actions, Pad::Right) => nav.action = (nav.action + 1).min(actions(hide_play).len() - 1),
-            // The game page has nothing above its buttons: B leaves it.
             (Zone::Actions, Pad::Up) if game_page => {}
             (Zone::Actions, Pad::B) if game_page => return false,
             (Zone::Actions, Pad::Up | Pad::B) => nav.zone = Zone::Row,
@@ -1574,7 +1518,6 @@ impl CollectionView {
                 let row = actions(hide_play);
                 self.spotlight_act(host, &key, row[at.min(row.len() - 1)], window, cx);
             }
-            // ↓ from the buttons: the left column's first section, else the sidebar.
             (Zone::Actions, Pad::Down) => {
                 if let Some(z) = zones.get(2).copied() {
                     nav.zone = z;
@@ -1602,7 +1545,6 @@ impl CollectionView {
         true
     }
 
-    /// A on something of the page (`zone` has the focus).
     fn spotlight_open(
         &mut self,
         host: Host,
@@ -1642,7 +1584,6 @@ impl CollectionView {
             Zone::Cards => self.open_game_page(key.clone()),
             Zone::Related => {
                 let Some(other) = nav.shape.related.get(nav.related).cloned() else { return };
-                // In the row: the row goes to it; else its game page.
                 match found.iter().position(|k| *k == other) {
                     Some(i) => {
                         nav.from = if i > nav.index { 1. } else { -1. };
@@ -1656,7 +1597,6 @@ impl CollectionView {
         }
     }
 
-    /// A on a button of the actions row.
     fn spotlight_act(&mut self, host: Host, key: &SharedString, action: SpotAct, window: &mut Window, cx: &mut Context<Self>) {
         match action {
             SpotAct::Play => self.install_or_play(key, window, cx),
@@ -1686,7 +1626,6 @@ impl CollectionView {
         self.spot_page_hints(Host::Tab(tab), &self.spotlight_keys(spec))
     }
 
-    /// The hints of the page of `host`.
     pub(in crate::collection::console) fn spot_page_hints(&self, host: Host, found: &[SharedString]) -> Vec<Hint> {
         let Some(nav) = self.spot_nav_ref(host) else { return Vec::new() };
         if nav.viewer.is_some() {
@@ -1703,7 +1642,6 @@ impl CollectionView {
             Some(g) => self.primary_hint(&g.key),
             None => Some(tr!("Play")),
         };
-        // The row with A to play (`nav.aButton`): A plays, X opens the buttons.
         if nav.zone == Zone::Row && game.is_some() && play_first() {
             let mut h: Vec<Hint> = primary.map(|p| hint(Btn::A, p)).into_iter().collect();
             h.extend([hint(Btn::X, tr!("Actions")), hint(Btn::Y, tr!("Search"))]);
@@ -1732,7 +1670,6 @@ impl CollectionView {
     }
 }
 
-/// The focus, copied for a frame's drawing.
 struct Focus {
     zone: Zone,
     action: usize,
@@ -1742,10 +1679,9 @@ struct Focus {
     card: usize,
     shot: usize,
     related: usize,
-    /// The game page: sections on frosted glass.
     glass: bool,
     rules: bool,
-    /// The pause left before the parts under the logo fade in, ms.
+    /// Remaining delay before parts under the logo fade in, ms.
     rest_hold: u64,
 }
 
@@ -1759,7 +1695,6 @@ fn page_tile(id: (&'static str, usize), x: f32, w: f32, h: f32, radius: f32, foc
     div().absolute().left(u(x)).top_0().w(u(w)).h(u(h)).child(el)
 }
 
-/// The theme's A plays the game (`nav.aButton`), X opening its details.
 fn play_first() -> bool {
     look::theme().nav.a_button == AButton::Play
 }
@@ -1772,7 +1707,6 @@ fn row_pad(pad: Pad, play_first: bool) -> Pad {
     }
 }
 
-/// `el` at `top` on the page's left edge.
 fn placed(top: f32, el: AnyElement) -> AnyElement {
     div().absolute().top(u(top)).left(u(SIDE)).child(el).into_any_element()
 }
@@ -1842,7 +1776,6 @@ fn strip(top: f32, width: f32, h: f32, x: f32, tiles: Vec<Div>) -> Div {
         .child(div().absolute().top(u(room)).left(u(room - x)).h(u(h)).w(u(width + x + 400.)).children(tiles))
 }
 
-/// A section at `top` with its title over `body` (placed inside at the title's foot).
 fn titled(top: f32, width: f32, title: &str, body: Div) -> AnyElement {
     div()
         .absolute()

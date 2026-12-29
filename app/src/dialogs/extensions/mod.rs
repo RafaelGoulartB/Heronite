@@ -10,7 +10,7 @@ pub mod words;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::base::input::{InputEvent, InputState};
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -20,12 +20,10 @@ use heronite_metadata_ext::{ExtensionError, PackageInfo};
 pub use state::{ExtensionsState, Offer, OfferState, Snapshot, SourcesRequest};
 
 use super::metadata_wizard::{hub, MetadataHub};
-use super::DialogEvent;
+use super::{addon_parts as parts, DialogEvent};
 use crate::icons::Icon;
-use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
-use crate::ui::fields::new_input;
+use crate::ui::dialog::{dialog, DialogProps};
 
-/// The filters above the gallery's entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Filter {
     All,
@@ -72,20 +70,7 @@ impl ExtensionsDialog {
     fn build(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let hub = hub(cx);
         cx.observe(&hub, |_, _, cx| cx.notify()).detach();
-        let query = new_input(window, cx, "", tr!("Search sources"));
-        cx.subscribe_in(&query, window, |_, _, ev: &InputEvent, _, cx| {
-            if matches!(ev, InputEvent::Change) {
-                cx.notify();
-            }
-        })
-        .detach();
-        let list_input = new_input(window, cx, "", "https://");
-        cx.subscribe_in(&list_input, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. }) {
-                this.add_list(window, cx);
-            }
-        })
-        .detach();
+        let (query, list_input) = parts::inputs(tr!("Search sources"), window, cx, Self::add_list);
         Self {
             hub,
             face: Face::Gallery,
@@ -121,7 +106,6 @@ impl ExtensionsDialog {
         this
     }
 
-    /// The installer of the package at `path` (a zip, or a folder).
     pub fn file(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::build(window, cx);
         this.open_file(path, false, cx);
@@ -189,31 +173,7 @@ impl Render for ExtensionsDialog {
                 let body = self.render_confirm(cx);
                 let footer = self.render_confirm_footer(cx);
                 let props = DialogProps::new("extension-install", Icon::Extension, title, 640f32.min(vw * 0.96));
-                if back {
-                    let entity = cx.entity().downgrade();
-                    dialog_scrolled_with_back(
-                        props,
-                        &self.scroll,
-                        body.into_any_element(),
-                        Some(footer.into_any_element()),
-                        move |_, cx| {
-                            entity
-                                .update(cx, |d, cx| {
-                                    d.on_escape(cx);
-                                })
-                                .ok();
-                        },
-                        on_close,
-                    )
-                } else {
-                    crate::ui::dialog::dialog_scrolled(
-                        props,
-                        &self.scroll,
-                        body.into_any_element(),
-                        Some(footer.into_any_element()),
-                        on_close,
-                    )
-                }
+                parts::step(props, &self.scroll, body, Some(footer), if back { Some(Self::on_escape) } else { None }, cx)
             }
         }
     }

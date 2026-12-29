@@ -34,13 +34,6 @@ impl CollectionView {
         self.open_console_overlay(&sheet, sub, cx);
     }
 
-    pub(super) fn console_game_settings(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(ctx), Some(g)) = (self.dialog_ctx(), self.lib.as_ref().and_then(|l| l.get(key)).cloned()) else { return };
-        let tab = crate::dialogs::game_settings::Tab::settings_start(&g);
-        let view = cx.new(|cx| crate::dialogs::game_settings::GameSettingsDialog::new(ctx, g, tab, window, cx));
-        self.open_dialog(view, cx);
-    }
-
     pub(super) fn console_add_game(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_add_game(window, cx);
     }

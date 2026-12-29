@@ -4,7 +4,7 @@ use gpui_kit::*;
 use heronite_data::stats::{fmt_secs, month_name, month_short, Bucket, Span, Stats};
 use heronite_i18n::{tr, trn};
 
-use super::desktop::{hint, panel, panel_head};
+use super::desktop::{cover_thumb, hint, panel, panel_head};
 use super::marks::{marks, Mark};
 use super::{day_label, hours_text, in_text, series_color, short_date, today, Hover, StatsPage};
 use crate::console::motion::Goal;
@@ -37,7 +37,6 @@ fn bucket_short(b: &Bucket) -> String {
     }
 }
 
-/// Gradient layer between `from` and `to` (fractions of the parent height).
 fn band(from: f32, to: f32, a0: f32, a1: f32, color: Rgba) -> Div {
     let c: Hsla = color.into();
     div().absolute().left_0().right_0().top(relative(from)).h(relative(to - from)).bg(linear_gradient(
@@ -47,7 +46,6 @@ fn band(from: f32, to: f32, a0: f32, a1: f32, color: Rgba) -> Div {
     ))
 }
 
-/// Small dark pill over art.
 fn art_pill() -> Div {
     div().flex().items_center().gap(px(8.)).rounded_full().bg(rgba(0x0a0e14b3)).border_1().border_color(theme::white_a(0.08))
 }
@@ -101,7 +99,6 @@ impl StatsPage {
             .into_any_element()
     }
 
-    /// Card nearest to the strip's scroll position.
     fn active_card(&self, n: usize) -> usize {
         let h = self.strip.handle();
         let x = -f32::from(h.offset().x);
@@ -199,7 +196,6 @@ impl StatsPage {
             .child(div().w(px(56.)).text_center().text_size(px(12.)).text_color(theme::text_dim()).child(format!("{} / {n}", active + 1)))
     }
 
-    /// Highlight of bucket `i`: big text, title, detail.
     fn highlight(&self, st: &Stats, i: usize, b: &Bucket, best: Option<(NaiveDate, f64)>) -> (String, String, String) {
         let within = |d: NaiveDate| b.start <= d && d < b.end;
         let of = match st.period.span {
@@ -495,16 +491,7 @@ impl StatsPage {
                             .text_color(theme::text_dim())
                             .child((r + 1).to_string()),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(30.))
-                            .h(px(40.))
-                            .rounded(px(6.))
-                            .overflow_hidden()
-                            .bg(theme::white_a(0.06))
-                            .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-                    )
+                    .child(cover_thumb(cover, 30., 40., 6.).flex_none())
                     .child(
                         div()
                             .flex_1()
@@ -576,17 +563,11 @@ impl StatsPage {
                 .map(|g| {
                     let game = *g;
                     let src = self.cover(game, 22., 30., window);
-                    div()
+                    cover_thumb(src, 22., 30., 4.)
                         .id(SharedString::from(format!("month-{i}-beaten-{game}")))
                         .flex_none()
-                        .w(px(22.))
-                        .h(px(30.))
-                        .rounded(px(4.))
-                        .overflow_hidden()
-                        .bg(theme::white_a(0.06))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(game, window, cx)))
-                        .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
                         .into_any_element()
                 })
                 .collect();

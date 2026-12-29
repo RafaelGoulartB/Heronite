@@ -1,5 +1,3 @@
-//! Collection metadata and artwork backend.
-
 pub mod art;
 pub mod confidence;
 pub mod covers;
@@ -22,12 +20,12 @@ pub mod providers;
 pub mod record;
 pub mod remove;
 pub mod review;
-pub mod rom_names;
+pub(crate) mod rom_names;
 pub mod service;
 pub mod sources;
 pub mod steam;
 pub mod steam_capsules;
-pub mod steam_name;
+pub(crate) mod steam_name;
 pub mod steam_tags;
 pub mod store;
 pub mod store_media;
@@ -37,7 +35,7 @@ pub mod web_images;
 
 pub use http::{Endpoints, Http};
 pub use job::*;
-pub use providers::{PlayniteGame, PlayniteSource};
+pub use providers::PlayniteGame;
 pub use record::SourceMatch;
 pub use review::{MatchChoice, MatchPick, ReviewEntry, ReviewItem, ReviewReason};
 pub use service::MetadataService;

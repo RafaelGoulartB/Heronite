@@ -1,5 +1,3 @@
-//! This app's own UI state, kept in `AppPaths::ui_state()`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
@@ -32,7 +30,6 @@ impl CollectionMode {
         }
     }
 
-    /// Grid and List share the full-width library and the game's drawer.
     pub fn uses_drawer(self) -> bool {
         self != Self::Focus
     }
@@ -42,73 +39,57 @@ impl CollectionMode {
 pub struct UiState {
     pub install_filter: InstallFilter,
     pub facet_filters: FacetFilters,
-    /// Facet kinds of `facetFilters` this version does not know, kept as read.
+    /// Unknown `facetFilters` keys preserved across round-trips.
     pub unknown_facets: Map<String, Value>,
     pub sort: SortMode,
-    /// An order picked in a List column with no equivalent in the Sort menu.
+    /// List-column sort with no equivalent in [`SortMode`].
     pub column_sort: Option<Column>,
     pub sort_descending: bool,
     pub only: OnlyFilters,
     pub age: AgeFilter,
     pub categories: BTreeSet<String>,
-    /// Ids of the selected completion statuses. Empty: all games.
     pub statuses: BTreeSet<String>,
-    /// Ids of the picked smart groups, and of the extensions' collections
-    /// (`ext:<extension id>.<collection id>`).
+    /// Smart group IDs and extension collection IDs (`ext:<ext>.<collection>`).
     pub smart_groups: BTreeSet<String>,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
     pub protondb: Vec<String>,
-    /// The extensions' filters that are on (`[[contributes.filters]]`):
-    /// the value picked of each (`"true"` for a switch), by
-    /// `ext:<extension id>.<filter id>`.
+    /// Active extension filters by `ext:<ext>.<filter>` (`"true"` for switches).
     pub ext_filters: BTreeMap<String, String>,
-    /// An extension's sort order in place of [`Self::sort`]
-    /// (`ext:<extension id>.<sort id>`, or [`EXT_SORT_LISTED`]); `sort` is
-    /// the order again once it is gone.
+    /// Active extension sort (`ext:<ext>.<sort>` or [`EXT_SORT_LISTED`]), overriding [`Self::sort`].
     pub ext_sort: Option<String>,
-    /// The extension's sort order "As listed" took the place of, back once
-    /// it ends ([`Self::sort_as_listed`]); `None`: the built-in sort.
+    /// Extension sort saved before switching to [`EXT_SORT_LISTED`]; `None` means built-in sort.
     pub ext_sort_before_listed: Option<String>,
-    /// Colour and pin of each manual category, by name (`categoryLooks`).
     pub category_looks: BTreeMap<String, CategoryLook>,
     pub saved_views: Vec<SavedView>,
     pub views_seeded: bool,
     pub sidebar_hidden: bool,
-    /// Ids of the collapsed status groups (`ungrouped` for "Other").
+    /// Collapsed status group IDs (`"ungrouped"` for ungrouped).
     pub collapsed_groups: BTreeSet<String>,
     pub focused_game: Option<String>,
     pub group_by: GroupBy,
     pub show_hidden: bool,
     pub group_copies: bool,
-    /// The app was left in console mode (it reopens in it).
     pub console_mode: bool,
-    /// Ids of the command palette items run lately, most recent first.
     pub palette_recent: Vec<String>,
-    /// The ☰ menu's pages and actions the user pinned to the header's tabs,
-    /// in top bar order: page routes (`downloads`, `stats`,
-    /// `ext:<extension id>/<page id>`), `stores` for the store pages, and
-    /// the actions' (`add-game`, `add-folder`, `console`, `palette`).
+    /// Pinned header tab routes (`downloads`, `stats`, `stores`, `ext:<ext>/<page>`, or action IDs).
     pub pinned_tabs: Vec<String>,
     pub mode: CollectionMode,
     pub list_columns: ListColumns,
-    /// Smallest cover width of the grid, in logical px ([`GRID_COVER_W`]).
+    /// Minimum grid cover width in logical px ([`GRID_COVER_W`]).
     pub grid_cover_w: f32,
     pub grid_label: GridLabel,
     pub grid_open_on_select: bool,
     /// Fixed grid column count (`2..=16`), or `None` to fit by cover width.
     pub grid_columns: Option<u8>,
     pub grid_gap: GridGap,
-    /// Where a row of the grid that has room left puts its covers.
     pub grid_align: GridAlign,
     pub grid_art: GridArt,
-    /// None inherits the theme or extension. An explicit Push overrides both.
+    /// `None` inherits the theme or extension default.
     pub grid_drawer_mode: Option<DrawerMode>,
-    /// User ordering and visibility overrides for extension UI slots, by slot id.
     pub ext_slots: BTreeMap<String, ExtSlotPrefs>,
     pub focus_list: bool,
     pub focus_cover_size: FocusCoverSize,
-    /// The focus panel shows the Journal instead of the Timeline.
     pub journal_view: bool,
     pub detail_rows_hidden: BTreeSet<String>,
     pub list_column_w: Option<f32>,
@@ -121,16 +102,13 @@ pub struct UiState {
     pub controller: ControllerPrefs,
 }
 
-/// A view a desktop theme set when it was turned on: the user's value
-/// before, and the theme's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplacedView<T> {
     pub before: T,
     pub theme: T,
 }
 
-/// The views the desktop theme in use set with its `[start]`
-/// ([`UiState::view_before_theme`]); `None`: it left that one alone.
+/// User view settings overridden by the active desktop theme's `[start]` section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ViewBeforeTheme {
     pub mode: Option<ReplacedView<CollectionMode>>,
@@ -160,15 +138,14 @@ impl ViewBeforeTheme {
     }
 }
 
-/// Range and default of [`UiState::grid_cover_w`].
 pub const DETAIL_ROWS_HIDDEN_DEFAULT: &[&str] = &["ageRating"];
 
+/// `(min, max, default)` logical px for [`UiState::grid_cover_w`].
 pub const GRID_COVER_W: (f32, f32, f32) = (110., 240., 150.);
 
 /// Valid range of fixed grid column counts (`2..=16`).
 pub const GRID_COLUMNS: (u8, u8) = (2, 16);
 
-/// Spacing between cards in the Collection grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GridGap {
@@ -198,8 +175,6 @@ impl GridGap {
     }
 }
 
-/// Where a row of the grid puts its covers when they do not fill it (a
-/// short last row, or a library smaller than one row).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridAlign {
     #[default]
@@ -222,19 +197,13 @@ impl GridAlign {
     }
 }
 
-/// The shape of the picture at the top of the grid's game details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridArt {
-    /// A low banner, lower on a short window.
     #[default]
     Auto,
-    /// 21:9.
     Cinema,
-    /// 16:9.
     Wide,
-    /// 16:10.
     Screen,
-    /// Each picture in its own shape, never cropped.
     Whole,
 }
 
@@ -255,7 +224,7 @@ impl GridArt {
         Self::ALL.into_iter().find(|a| a.as_str() == value)
     }
 
-    /// Width / height; `None` for the ones that depend on the window or the picture.
+    /// Width / height; `None` when determined by the window or image.
     pub fn aspect(self) -> Option<f32> {
         match self {
             Self::Auto | Self::Whole => None,
@@ -266,14 +235,13 @@ impl GridArt {
     }
 }
 
-/// How the grid's game drawer shares space with the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DrawerMode {
     #[default]
     Reflow,
     Overlay,
-    /// A compact card under the grid with the game's actions and play history.
+    /// Compact bar under the grid with actions and play history.
     Bar,
 }
 
@@ -306,8 +274,6 @@ fn clamp_grid_columns_u64(n: u64) -> u8 {
     n.clamp(u64::from(GRID_COLUMNS.0), u64::from(GRID_COLUMNS.1)) as u8
 }
 
-/// Effective grid column, spacing and drawer policy (combining theme defaults
-/// and user overrides).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GridPolicy {
@@ -334,7 +300,6 @@ impl GridPolicy {
     }
 }
 
-/// User ordering and visibility overrides for extension widgets in one UI slot.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ExtSlotPrefs {
@@ -373,9 +338,6 @@ impl ExtSlotPrefs {
     }
 }
 
-/// What the grid shows under each cover: the title, the info line of
-/// Settings → Appearance → "Under the cover" (playtime, last played,
-/// status...), both or nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridLabel {
     Nothing,
@@ -410,8 +372,6 @@ impl GridLabel {
     }
 }
 
-/// Size of the Focus list's covers: Medium is the list's own width
-/// (`theme::CARD_W`); Small fits a cover more on each row, Large one less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FocusCoverSize {
     Small,
@@ -496,7 +456,6 @@ impl Default for UiState {
 }
 
 impl UiState {
-    /// Parses the stored document leniently.
     pub fn from_value(value: &Value) -> Self {
         let mut state = Self::default();
         state.apply_view(&ViewFilters::from_value(value));
@@ -658,8 +617,6 @@ impl UiState {
         doc
     }
 
-    /// Pins the page of `route` to the header's tabs (at the end), or takes
-    /// its pin away; whether it is pinned now.
     pub fn toggle_pinned_tab(&mut self, route: &str) -> bool {
         if let Some(i) = self.pinned_tabs.iter().position(|r| r == route) {
             self.pinned_tabs.remove(i);
@@ -670,7 +627,6 @@ impl UiState {
         }
     }
 
-    /// Moves a pin into the target's position, shifting the pins in between.
     pub fn move_pinned_tab(&mut self, route: &str, target: &str) -> bool {
         let index = |key: &str| self.pinned_tabs.iter().position(|r| r == key);
         let (Some(from), Some(to)) = (index(route), index(target)) else { return false };
@@ -682,7 +638,6 @@ impl UiState {
         true
     }
 
-    /// Grid layout policy derived from this state's grid preferences.
     pub fn grid_policy(&self) -> GridPolicy {
         GridPolicy::new(self.grid_columns, self.grid_gap, self.grid_drawer_mode.unwrap_or_default())
     }
@@ -703,7 +658,6 @@ impl UiState {
         };
     }
 
-    /// Loads the state; a missing or unreadable file gives the defaults.
     pub fn load(paths: &AppPaths) -> Self {
         match json_store::read_value(&paths.ui_state()) {
             Ok(value) if value.is_object() => Self::from_value(&value),
@@ -711,23 +665,17 @@ impl UiState {
         }
     }
 
-    /// Writes the state atomically (creating the folder if needed). Keys of
-    /// the file this struct does not model are kept.
+    /// Writes atomically while preserving keys not modeled by this struct.
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         let Value::Object(known) = self.to_value() else { unreachable!("to_value builds an object") };
         json_store::update_value(&paths.ui_state(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Default::default());
-            }
-            let obj = doc.as_object_mut().expect("object");
-            // Not written when no group is picked (see `ViewFilters::to_value`):
-            // the groups picked before would come back on the next start.
+            let obj = json_store::object_mut(doc);
+            // Omitted keys must be removed explicitly so cleared selections do not persist.
             for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, PROTONDB_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY, COLUMN_SORT_KEY] {
                 if !known.contains_key(key) {
                     obj.remove(key);
                 }
             }
-            // Likewise: optional keys return to absent when reset to default.
             for optional in [
                 CATEGORY_LOOKS,
                 GRID_COLUMNS_KEY,
@@ -750,7 +698,6 @@ impl UiState {
         })
     }
 
-    /// `toggleGroup`; returns whether the group is now collapsed.
     pub fn toggle_group(&mut self, id: &str) -> bool {
         if !self.collapsed_groups.remove(id) {
             self.collapsed_groups.insert(id.to_owned());
@@ -764,8 +711,6 @@ impl UiState {
         self.facet_filters = self.facet_filters.toggled(kind, value);
     }
 
-    /// Follows a rename, merge (`to`) or removal (`None`) of names in the
-    /// filters on screen and in the saved views. True when one changed.
     pub fn rename_facet_values(&mut self, kinds: &[FacetKind], from: &[String], to: Option<&str>) -> bool {
         let mut changed = false;
         for kind in kinds {
@@ -777,8 +722,6 @@ impl UiState {
         changed
     }
 
-    /// Drops the values `gone` accepts from the filters on screen and from the
-    /// saved views. True when one was there.
     pub fn forget_facet_values(&mut self, kind: FacetKind, gone: &dyn Fn(&str) -> bool) -> bool {
         let mut changed = self.facet_filters.forget_values(kind, gone);
         for view in &mut self.saved_views {
@@ -787,8 +730,6 @@ impl UiState {
         changed
     }
 
-    /// Drops the statuses `keep` rejects (removed ones) from the filter on
-    /// screen and from the saved views. True when one changed.
     pub fn prune_statuses(&mut self, keep: impl Fn(&str) -> bool) -> bool {
         let before = self.statuses.len();
         self.statuses.retain(|id| keep(id));
@@ -801,9 +742,8 @@ impl UiState {
         changed
     }
 
-    /// [`prune_statuses`](Self::prune_statuses) for categories. Their looks
-    /// stay (a category that is back, from a sync or an unreadable file,
-    /// keeps its colour); [`forget_category`](Self::forget_category) drops one.
+    /// Prunes filters only; category looks are kept so a synced or temporarily
+    /// absent category retains its colour. Use [`Self::forget_category`] on removal.
     pub fn prune_categories(&mut self, keep: impl Fn(&str) -> bool) -> bool {
         let before = self.categories.len();
         self.categories.retain(|name| keep(name));
@@ -816,8 +756,6 @@ impl UiState {
         changed
     }
 
-    /// Follows a category rename (or merge) in the filter on screen and in
-    /// the saved views. True when one changed.
     pub fn rename_category(&mut self, old: &str, new: &str) -> bool {
         let rename = |set: &mut BTreeSet<String>| {
             let had = set.remove(old);
@@ -830,8 +768,7 @@ impl UiState {
         for view in &mut self.saved_views {
             changed |= rename(&mut view.filters.categories);
         }
-        // A merge keeps the colour of the category merged into (the merged
-        // one's when it has none), and its pin when either was pinned.
+        // A merge keeps the target's colour (falling back to the source's) and unions pinned state.
         if let Some(look) = self.category_looks.remove(old) {
             match self.category_looks.get_mut(new) {
                 Some(into) => {
@@ -849,18 +786,14 @@ impl UiState {
         changed
     }
 
-    /// The user removed the category `name`: its look goes too.
     pub fn forget_category(&mut self, name: &str) -> bool {
         self.category_looks.remove(name).is_some()
     }
 
-    /// The look of the manual category `name` (plain when it has none).
     pub fn category_look(&self, name: &str) -> CategoryLook {
         self.category_looks.get(name).cloned().unwrap_or_default()
     }
 
-    /// Changes the look of `name`; a plain look is dropped (its unknown
-    /// keys are kept).
     pub fn set_category_look(&mut self, name: &str, f: impl FnOnce(&mut CategoryLook)) {
         let mut look = self.category_look(name);
         f(&mut look);
@@ -876,15 +809,12 @@ impl UiState {
         self.unknown_facets.clear();
     }
 
-    /// Selects or clears one category of the filter.
     pub fn toggle_category(&mut self, name: &str) {
         if !self.categories.remove(name) {
             self.categories.insert(name.to_owned());
         }
     }
 
-    /// Drops the smart groups `keep` rejects (removed ones) from the filter
-    /// on screen and from the saved views. True when one changed.
     pub fn prune_smart_groups(&mut self, keep: impl Fn(&str) -> bool) -> bool {
         let before = self.smart_groups.len();
         self.smart_groups.retain(|id| keep(id));
@@ -897,10 +827,6 @@ impl UiState {
         changed
     }
 
-    /// Drops the extensions' filters `keep` rejects (`(id, value)`: one of
-    /// an extension that is gone, or a value it no longer has) and the
-    /// extension's sort order `keep_sort` rejects, from the filters on
-    /// screen and from the saved views. True when one changed.
     pub fn prune_ext(&mut self, keep: impl Fn(&str, &str) -> bool, keep_sort: impl Fn(&str) -> bool) -> bool {
         let mut changed = false;
         if self.ext_sort_before_listed.as_deref().is_some_and(|id| !keep_sort(id)) {
@@ -921,20 +847,17 @@ impl UiState {
         changed
     }
 
-    /// A public sort id, if one exists. Custom fields and extension names
-    /// stay private when a theme or another extension reads the desktop view.
+    /// Public built-in sort; returns `None` for private column or extension sorts.
     pub fn builtin_sort(&self) -> Option<SortMode> {
         (self.ext_sort.is_none() && self.column_sort.is_none()).then_some(self.sort)
     }
 
-    /// Shared by the Sort menu, header, palette and desktop integrations.
     pub fn set_sort(&mut self, sort: SortMode) {
         self.set_ext_sort(None);
         self.column_sort = None;
         self.sort = sort;
     }
 
-    /// A header click starts a new order in its natural direction or reverses it.
     pub fn sort_by_column(&mut self, field: Column) {
         if !field.sortable() {
             return;
@@ -968,9 +891,6 @@ impl UiState {
         changed
     }
 
-    /// Sets the extension's sort order `id` (`None`: the built-in sort,
-    /// [`Self::sort`]). "As listed" keeps the one it takes the place of
-    /// ([`Self::sort_as_listed`]); another forgets it.
     pub fn set_ext_sort(&mut self, id: Option<&str>) {
         if id == Some(EXT_SORT_LISTED) {
             self.sort_as_listed();
@@ -983,22 +903,18 @@ impl UiState {
         }
     }
 
-    /// Sorts "As listed" ([`EXT_SORT_LISTED`]), keeping the extension's sort
-    /// order it takes the place of for [`Self::end_sort_as_listed`].
     pub fn sort_as_listed(&mut self) {
         if self.ext_sort.as_deref() != Some(EXT_SORT_LISTED) {
             self.ext_sort_before_listed = self.ext_sort.replace(EXT_SORT_LISTED.to_owned());
         }
     }
 
-    /// Ends "As listed": the sort it took the place of is back.
     pub fn end_sort_as_listed(&mut self) {
         if self.ext_sort.as_deref() == Some(EXT_SORT_LISTED) {
             self.ext_sort = self.ext_sort_before_listed.take();
         }
     }
 
-    /// Sets the value an extension's filter `id` picks (`None`: any).
     pub fn set_ext_filter(&mut self, id: &str, value: Option<&str>) {
         match value {
             Some(v) => self.ext_filters.insert(id.to_owned(), v.to_owned()),
@@ -1006,26 +922,22 @@ impl UiState {
         };
     }
 
-    /// Selects or clears one smart group of the filter.
     pub fn toggle_smart_group(&mut self, id: &str) {
         if !self.smart_groups.remove(id) {
             self.smart_groups.insert(id.to_owned());
         }
     }
 
-    /// Selects or clears one completion status of the filter.
     pub fn toggle_status(&mut self, id: &str) {
         if !self.statuses.remove(id) {
             self.statuses.insert(id.to_owned());
         }
     }
 
-    /// Selects or clears one system of the filter (any spelling of it).
     pub fn toggle_system(&mut self, name: &str) {
         toggle_name(&mut self.systems, name);
     }
 
-    /// Selects or clears one emulator of the filter (any spelling of it).
     pub fn toggle_emulator(&mut self, name: &str) {
         toggle_name(&mut self.emulators, name);
     }
@@ -1034,8 +946,6 @@ impl UiState {
         toggle_name(&mut self.protondb, value);
     }
 
-    /// Everything a view stores: the filters, the sort, the grouping and
-    /// "Show hidden games".
     pub fn view_filters(&self) -> ViewFilters {
         ViewFilters {
             install_filter: self.install_filter,
@@ -1059,8 +969,6 @@ impl UiState {
         }
     }
 
-    /// Sets what `view` stores (a view saved without the grouping or
-    /// "Show hidden games" leaves them as they are).
     pub fn apply_view(&mut self, view: &ViewFilters) {
         self.install_filter = view.install_filter;
         self.sort = view.sort;
@@ -1087,7 +995,6 @@ impl UiState {
         }
     }
 
-    /// Whether the Collection shows exactly `view` now.
     pub fn shows_view(&self, view: &ViewFilters) -> bool {
         self.install_filter == view.install_filter
             && self.sort == view.sort
@@ -1108,10 +1015,6 @@ impl UiState {
             && view.show_hidden.is_none_or(|on| on == self.show_hidden)
     }
 
-    /// Filters that hide games (install, "Only" switches, categories,
-    /// statuses, smart groups and the extensions' collections, systems,
-    /// emulators, ProtonDB ratings, facet values and the extensions' filters),
-    /// counted one per value.
     pub fn active_filters(&self) -> usize {
         usize::from(self.install_filter != InstallFilter::All)
             + usize::from(self.only.favourites)
@@ -1128,7 +1031,6 @@ impl UiState {
             + self.ext_filters.len()
     }
 
-    /// Clears every filter of [`active_filters`](Self::active_filters); the sort stays.
     pub fn clear_filters(&mut self) {
         self.install_filter = InstallFilter::All;
         self.only = OnlyFilters::default();
@@ -1145,12 +1047,10 @@ impl UiState {
     }
 }
 
-/// What a view of the View menu sets.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ViewFilters {
     pub install_filter: InstallFilter,
     pub sort: SortMode,
-    /// An order picked in a List column with no equivalent in the Sort menu.
     pub column_sort: Option<Column>,
     pub sort_descending: bool,
     pub only: OnlyFilters,
@@ -1165,15 +1065,13 @@ pub struct ViewFilters {
     pub protondb: Vec<String>,
     pub ext_filters: BTreeMap<String, String>,
     pub ext_sort: Option<String>,
-    /// `None`: the view leaves it as it is.
+    /// `None` leaves the current grouping unchanged.
     pub group_by: Option<GroupBy>,
-    /// `None`: the view leaves it as it is.
+    /// `None` leaves the current hidden-games toggle unchanged.
     pub show_hidden: Option<bool>,
 }
 
 impl ViewFilters {
-    /// Reads the keys [`UiState`] stores them under, leniently. A facet kind
-    /// may hold one value (as Heronite stored it) or a list.
     pub fn from_value(value: &Value) -> Self {
         let mut v = Self::default();
         if let Some(f) = value.get("installFilter").and_then(Value::as_str).and_then(InstallFilter::parse) {
@@ -1297,8 +1195,7 @@ const EXT_FILTERS_KEY: &str = "extFilters";
 const COLUMN_SORT_KEY: &str = "columnSort";
 const EXT_SORT_KEY: &str = "extSort";
 const EXT_SORT_BEFORE_LISTED_KEY: &str = "extSortBeforeListed";
-/// [`UiState::ext_sort`] of "As listed": the order of the list of the one
-/// extension's collection picked.
+/// [`UiState::ext_sort`] sentinel for an extension collection's own listing order.
 pub const EXT_SORT_LISTED: &str = "listed";
 const CATEGORY_LOOKS: &str = "categoryLooks";
 const GRID_COLUMNS_KEY: &str = "gridColumns";
@@ -1309,18 +1206,15 @@ const GRID_DRAWER_MODE_KEY: &str = "gridDrawerMode";
 const EXT_SLOTS_KEY: &str = "extSlots";
 const PINNED_TABS_KEY: &str = "pinnedTabs";
 
-/// How a manual category shows: its colour (`None`: the one its place in
-/// the list picks) and whether it is pinned to the Collection header.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CategoryLook {
     pub colour: Option<String>,
     pub pinned: bool,
-    /// Keys a newer version wrote, kept as read.
+    /// Unknown keys preserved across round-trips.
     pub extra: Map<String, Value>,
 }
 
 impl CategoryLook {
-    /// A look as `categoryLooks` keeps it; `None` for one that is not an object.
     pub fn from_value(v: &Value) -> Option<Self> {
         let obj = v.as_object()?;
         let colour = obj.get("colour").and_then(Value::as_str).filter(|c| crate::smart_groups::is_hex_colour(c)).map(str::to_owned);
@@ -1340,13 +1234,11 @@ impl CategoryLook {
         Value::Object(obj)
     }
 
-    /// Nothing to keep: no colour, not pinned, no unknown keys.
     pub fn is_plain(&self) -> bool {
         self.colour.is_none() && !self.pinned && self.extra.is_empty()
     }
 }
 
-/// A view the user saved from the View menu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedView {
     pub name: String,
@@ -1399,7 +1291,6 @@ impl SavedView {
     }
 }
 
-/// The View menu's "Only" switches.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OnlyFilters {
     pub favourites: bool,
@@ -1421,10 +1312,7 @@ const CONTROLLER: &str = "controller";
 
 fn set_mirror(paths: &AppPaths, key: &str, value: Option<Value>) -> Result<()> {
     json_store::update_value(&paths.ui_state(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
-        let obj = doc.as_object_mut().expect("object");
+        let obj = json_store::object_mut(doc);
         match value {
             Some(v) => obj.insert(key.to_owned(), v),
             None => obj.remove(key),
@@ -1433,24 +1321,18 @@ fn set_mirror(paths: &AppPaths, key: &str, value: Option<Value>) -> Result<()> {
     })
 }
 
-/// Mirrors console.json's `openIn` into the UI state (the file is only
-/// touched when the value differs from the default or is being reset).
 pub fn set_console_open_in(paths: &AppPaths, value: OpenIn) -> Result<()> {
     set_mirror(paths, CONSOLE_OPEN_IN, (value != OpenIn::default()).then(|| value.as_str().into()))
 }
 
-/// Mirrors console.json's `autoConsole` into the UI state.
 pub fn set_console_auto(paths: &AppPaths, value: AutoConsole) -> Result<()> {
     set_mirror(paths, CONSOLE_AUTO, (value != AutoConsole::default()).then(|| value.as_str().into()))
 }
 
-/// Mirrors console.json's `consoleButton` into the UI state.
 pub fn set_console_button(paths: &AppPaths, value: ConsoleButton) -> Result<()> {
     set_mirror(paths, CONSOLE_BUTTON, (value != ConsoleButton::default()).then(|| value.as_str().into()))
 }
 
-/// Mirrors console.json's `controller` into the UI state (stored only when
-/// not automatic).
 pub fn set_controller(paths: &AppPaths, value: ControllerPrefs) -> Result<()> {
     set_mirror(
         paths,
@@ -1460,17 +1342,13 @@ pub fn set_controller(paths: &AppPaths, value: ControllerPrefs) -> Result<()> {
     )
 }
 
-/// Mirrors console.json's `fullscreen` into the UI state (stored only when off).
 pub fn set_console_fullscreen(paths: &AppPaths, value: bool) -> Result<()> {
     set_mirror(paths, CONSOLE_FULLSCREEN, (!value).then_some(Value::Bool(false)))
 }
 
-/// Key of a notice the user dismissed with "Got it" ("Add game"'s store note).
 pub const DISMISSED_NOTES: &str = "dismissedNotes";
 
-/// The notice `id` was dismissed. Kept outside [`UiState`] so a copy of the
-/// state held elsewhere does not write it back ([`UiState::save`] keeps keys
-/// it does not model).
+/// Kept outside [`UiState`] so stale snapshots never overwrite dismissed notes.
 pub fn note_dismissed(paths: &AppPaths, id: &str) -> bool {
     json_store::read_value(&paths.ui_state())
         .ok()
@@ -1478,18 +1356,9 @@ pub fn note_dismissed(paths: &AppPaths, id: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Remembers that the notice `id` was dismissed.
 pub fn dismiss_note(paths: &AppPaths, id: &str) -> Result<()> {
     json_store::update_value(&paths.ui_state(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
-        let obj = doc.as_object_mut().expect("object");
-        let list = obj.entry(DISMISSED_NOTES).or_insert_with(|| json!([]));
-        if !list.is_array() {
-            *list = json!([]);
-        }
-        let list = list.as_array_mut().expect("array");
+        let list = json_store::list_mut(doc, DISMISSED_NOTES);
         if !list.iter().any(|v| v.as_str() == Some(id)) {
             list.push(Value::String(id.to_owned()));
         }
@@ -1497,11 +1366,9 @@ pub fn dismiss_note(paths: &AppPaths, id: &str) -> Result<()> {
     })
 }
 
-/// Key of the width the user dragged the game settings to.
 const GAME_SETTINGS_WIDTH: &str = "gameSettingsWidth";
 
-/// The width of the game settings, when not the default. Kept outside
-/// [`UiState`] like [`DISMISSED_NOTES`].
+/// Kept outside [`UiState`] so stale snapshots never overwrite it.
 pub fn game_settings_width(paths: &AppPaths) -> Option<f32> {
     let width = json_store::read_value(&paths.ui_state()).ok()?.get(GAME_SETTINGS_WIDTH)?.as_f64()? as f32;
     (width.is_finite() && width > 0.).then_some(width)
@@ -1511,13 +1378,10 @@ pub fn set_game_settings_width(paths: &AppPaths, width: Option<f32>) -> Result<(
     set_mirror(paths, GAME_SETTINGS_WIDTH, width.map(|w| w.round().into()))
 }
 
-/// Key of the main window's last placement ([`WindowPlacement`]).
 pub const WINDOW: &str = "window";
 
-/// Where the main window was and whether it was maximized, so it reopens the
-/// same way. In the system's px (the interface zoom left out), so changing
-/// the zoom does not resize the window it reopens. The position and size are
-/// the window's own while maximized (the ones restoring it goes back to).
+/// Saved main-window geometry in unzoomed system px so zoom changes do not
+/// resize the window on reopen. While maximized, stores the unmaximized bounds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowPlacement {
     pub x: f32,
@@ -1557,20 +1421,14 @@ impl WindowPlacement {
     }
 }
 
-/// The main window's last placement, if one was saved and is readable. Kept
-/// outside [`UiState`] like [`DISMISSED_NOTES`], so a copy of the state held
-/// elsewhere does not write an old one back.
+/// Kept outside [`UiState`] so stale snapshots never overwrite it.
 pub fn window_placement(paths: &AppPaths) -> Option<WindowPlacement> {
     WindowPlacement::from_value(json_store::read_value(&paths.ui_state()).ok()?.get(WINDOW)?)
 }
 
-/// Remembers the main window's placement.
 pub fn set_window_placement(paths: &AppPaths, placement: &WindowPlacement) -> Result<()> {
     json_store::update_value(&paths.ui_state(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
-        doc.as_object_mut().expect("object").insert(WINDOW.to_owned(), placement.to_value());
+        json_store::object_mut(doc).insert(WINDOW.to_owned(), placement.to_value());
         Ok(())
     })
 }

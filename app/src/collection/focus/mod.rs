@@ -44,7 +44,6 @@ pub(super) type CoverFor = Rc<dyn Fn(&str) -> Option<ImageSource>>;
 /// Width of a chip's text (`ui::chip`: 12px body font), in logical px.
 pub(super) type MeasureChip = Rc<dyn Fn(&str) -> f32>;
 
-/// What Details needs besides its rows.
 #[derive(Clone)]
 pub(super) struct DetailsUi {
     /// Labels of the chip rows showing every value (their "+N" was clicked).
@@ -108,7 +107,6 @@ pub(super) fn main_column_width(panel_w: f32) -> f32 {
 pub(super) struct FocusProps {
     pub vm: FocusVm,
     pub cover_for: CoverFor,
-    /// Description images by URL.
     pub html_images: CoverFor,
     /// Window width, for `clamp(1.55rem, 2.2vw, 2rem)`.
     pub viewport_w: f32,
@@ -121,7 +119,6 @@ pub(super) struct FocusProps {
     pub screenshots: Option<AnyElement>,
     /// Sessions and screenshots by day (after the overview).
     pub timeline: Option<AnyElement>,
-    /// The achievements panel.
     pub extras: FocusExtras,
     pub related_ui: RelatedUi,
     pub details_ui: DetailsUi,
@@ -130,13 +127,10 @@ pub(super) struct FocusProps {
 /// Panels built outside the focus panel (see `extras.rs`).
 #[derive(Default)]
 pub(super) struct FocusExtras {
-    /// The "Achievements" section.
     pub achievements: Option<AnyElement>,
-    /// "DLC" as a section of its own.
     pub dlc: Option<AnyElement>,
     /// "Store media": the store's trailers and screenshots.
     pub media: Option<AnyElement>,
-    /// "Links": the store pages and sites, as icons.
     pub links: Option<AnyElement>,
     pub ext_sections: Vec<(String, AnyElement)>,
     pub replacements: std::collections::HashMap<&'static str, AnyElement>,
@@ -144,24 +138,19 @@ pub(super) struct FocusExtras {
 }
 
 pub(super) struct FocusActions {
-    pub on_scroll: Box<dyn Fn(&mut Window, &mut App)>,
+    pub on_scroll: Rc<dyn Fn(&mut Window, &mut App)>,
     pub on_facet: Rc<dyn Fn(&'static str, SharedString, &mut Window, &mut App)>,
     pub on_select: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
     /// A folder row of Details (install, emulator, ROM): opens it in the file manager.
     pub on_open_folder: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
-    /// Shows every value of a chip row of Details (by its label).
     pub on_expand_detail: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
-    /// The DLC row of Details: opens the drawer with all of them.
     pub on_dlc: Rc<dyn Fn(&mut Window, &mut App)>,
-    /// Picks the group of "Related games".
     pub on_related: Rc<dyn Fn(RelatedUi, &mut Window, &mut App)>,
-    /// The items of "How Long To Beat"'s menu.
     pub on_hltb: OnHltb,
     /// The titles that are menus (pointed at, opened, "Edit rows…").
     pub on_title: OnTitle,
 }
 
-/// A button of the "How Long To Beat" section.
 #[derive(Clone)]
 pub(super) enum HltbAction {
     Open(SharedString),
@@ -248,7 +237,6 @@ fn shown_rows(
     shown
 }
 
-/// What "Related games" shows of the focused game.
 #[derive(Clone, Default)]
 pub(super) struct RelatedUi {
     pub tab: usize,
@@ -261,7 +249,6 @@ pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> An
     let title = if part.actions.is_empty() {
         heading
     } else {
-        // Its actions at the title's right, on its line.
         div()
             .flex()
             .items_center()
@@ -313,7 +300,6 @@ pub(super) fn small_tabs(
     bar
 }
 
-/// A section surface.
 pub fn panel(facts: bool) -> Div {
     if bare_panels() {
         return div().flex().flex_col().min_w_0();
@@ -347,7 +333,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         related_ui,
         details_ui,
     } = props;
-    let on_scroll: Rc<dyn Fn(&mut Window, &mut App)> = Rc::from(actions.on_scroll);
+    let on_scroll = actions.on_scroll.clone();
     let scrollbar = crate::ui::scrollbar_draggable(
         "focus-scrollbar",
         scroll.offset().y,
@@ -366,35 +352,19 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
     let title_size = (viewport_w * 0.022).clamp(24.8, 32.);
 
     let header = header(&vm, title_size);
-    let details_w = if lay.stacked { lay.main_w } else { lay.side_w };
-    let rows = details_ui.rows(&vm);
-    let details = details_panel(
-        &rows,
-        &active_facets,
-        details_w,
-        &details_ui,
-        actions.on_facet,
-        actions.on_open_folder,
-        actions.on_expand_detail,
-        actions.on_dlc,
-    );
-    let sections = Sections {
+    let content = StackedProps {
+        vm,
+        cover_for,
+        html_images,
+        width: lay.main_w,
+        active_facets,
         screenshots,
-        overview: overview(&vm, &html_images, main_column_width(panel_w), details_ui.titles, &actions.on_title),
         timeline,
-        related: (!vm.related.is_empty())
-            .then(|| related_panel(&vm.related, related_ui, &cover_for, actions.on_select, actions.on_related)),
-        achievements: extras.achievements,
-        dlc: extras.dlc,
-        media: extras.media,
-        links: extras.links,
-        ext_sections: extras.ext_sections,
-        replacements: extras.replacements,
-        arrangement: extras.arrangement,
-        details: details_section(details, details_ui.titles, &actions.on_title),
-        hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
+        extras,
+        related_ui,
+        details_ui,
     };
-    let body = body(&lay, sections);
+    let body = page_body(&lay, content, actions);
     // Wide: the title sits above a fixed left column and the scrolling
     // details, so the cover, "Screenshots" and "Details" start on one line.
     let (top, scrolled_header, left_col, left_row) =
@@ -469,7 +439,6 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         .into_any_element()
 }
 
-/// What [`stacked_details`] shows besides the view model.
 pub(super) struct StackedProps {
     pub vm: FocusVm,
     pub cover_for: CoverFor,
@@ -485,13 +454,19 @@ pub(super) struct StackedProps {
 }
 
 pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div {
-    let StackedProps { vm, cover_for, html_images, width, active_facets, screenshots, timeline, extras, related_ui, details_ui } = props;
+    let width = props.width;
     let lay = Layout { narrow: true, left_w: 0., stacked: true, main_w: width, side_w: width, offset: 0. };
+    page_body(&lay, props, actions)
+}
+
+/// The game's sections in the columns of `lay`, whose main one is `props.width` wide.
+fn page_body(lay: &Layout, props: StackedProps, actions: FocusActions) -> Div {
+    let StackedProps { vm, cover_for, html_images, width, active_facets, screenshots, timeline, extras, related_ui, details_ui } = props;
     let rows = details_ui.rows(&vm);
     let details = details_panel(
         &rows,
         &active_facets,
-        width,
+        lay.side_w,
         &details_ui,
         actions.on_facet,
         actions.on_open_folder,
@@ -499,7 +474,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
         actions.on_dlc,
     );
     body(
-        &lay,
+        lay,
         Sections {
             screenshots,
             overview: overview(&vm, &html_images, width, details_ui.titles, &actions.on_title),
@@ -519,7 +494,6 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
     )
 }
 
-/// What [`theme_parts`] builds the sections from.
 pub(super) struct PartsProps<'a> {
     pub vm: &'a FocusVm,
     pub cover_for: CoverFor,
@@ -533,7 +507,6 @@ pub(super) struct PartsProps<'a> {
     pub details_ui: DetailsUi,
 }
 
-/// The sections of the details a desktop theme's layout places one by one.
 #[derive(Default)]
 pub(super) struct ThemeParts {
     pub overview: Option<AnyElement>,
@@ -623,7 +596,6 @@ pub(super) fn theme_section_shown(id: &str) -> bool {
     look.shown(section)
 }
 
-/// Title and meta line.
 fn header(vm: &FocusVm, title_size: f32) -> Div {
     div()
         .flex()
@@ -643,7 +615,6 @@ fn header(vm: &FocusVm, title_size: f32) -> Div {
         .when(!vm.meta_line.is_empty(), |d| d.child(div().text_size(px(13.)).text_color(theme::ink_a(0.8)).child(vm.meta_line.clone())))
 }
 
-/// The blocks of the details, placed by [`body`].
 struct Sections {
     screenshots: Option<AnyElement>,
     overview: Div,
@@ -678,7 +649,6 @@ fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32, titles: TitleSt
     div().flex().flex_col().child(hover_section("focus-overview", TitleMenu::Overview, on_title).child(title).child(text))
 }
 
-/// The page's own sections of the side column.
 fn is_side(s: Section) -> bool {
     matches!(s, Section::Details | Section::Dlc | Section::Hltb | Section::Achievements | Section::Links)
 }

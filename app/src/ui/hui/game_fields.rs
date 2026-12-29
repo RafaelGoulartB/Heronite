@@ -16,7 +16,6 @@ use super::{badge_tone, contribution_slot, ext_icon, slots, tone_colors, Contrib
 use crate::services::extensions::ExtensionsService;
 use crate::{theme, ui};
 
-/// The identity of the rendered button, including the game it was drawn for.
 #[derive(Clone, PartialEq, Eq)]
 pub struct GameFieldAction {
     pub ext_id: String,
@@ -423,7 +422,6 @@ from = "note"
             risk_level: RiskLevel::Low,
             permissions_summary: Vec::new(),
             grants_count: 0,
-            has_settings: false,
         };
         let fields = |entry: &InstalledExtSummary| GameFields::new(&ui_manifests(std::slice::from_ref(entry)));
         let snapshot = store.snapshot();

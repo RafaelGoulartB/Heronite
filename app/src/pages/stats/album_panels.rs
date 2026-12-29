@@ -4,13 +4,12 @@ use heronite_data::stats::{fmt_secs, month_name, Span, Stats};
 use heronite_i18n::{tr, trn};
 
 use super::album::AlbumView;
-use super::desktop::{hint, panel, panel_head};
+use super::desktop::{cover_thumb, hint, panel, panel_head};
 use super::sections::sentence;
 use super::{short_date, StatsPage};
 use crate::theme;
 
 impl StatsPage {
-    /// Captures per hour played, per game.
     pub(super) fn album_rate(&mut self, a: &AlbumView, st: &Stats, window: &Window, cx: &mut Context<Self>) -> Div {
         let head = panel_head(tr!("Most photographed"), hint(tr!("captures per hour played")));
         let Some(first) = a.rate.first() else {
@@ -39,16 +38,7 @@ impl StatsPage {
                     .gap(px(12.))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(game, window, cx)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(26.))
-                            .h(px(34.))
-                            .rounded(px(4.))
-                            .overflow_hidden()
-                            .bg(theme::white_a(0.06))
-                            .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-                    )
+                    .child(cover_thumb(cover, 26., 34., 4.).flex_none())
                     .child(
                         div()
                             .w(px(190.))
@@ -218,7 +208,6 @@ impl StatsPage {
             .child(div().flex().flex_wrap().gap(px(12.)).children(tiles))
     }
 
-    /// Sessions by how many captures they left.
     pub(super) fn album_sessions(&self, a: &AlbumView) -> Div {
         let total = a.per_session.iter().sum::<usize>().max(1);
         let labels = [tr!("none"), "1", "2\u{2013}4", "5\u{2013}9", "10+"];

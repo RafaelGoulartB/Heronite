@@ -349,14 +349,7 @@ impl CollectionView {
     }
 
     pub(super) fn ext_slot_filter_and_order<T>(&self, slot_id: &str, items: Vec<(String, T)>) -> Vec<(String, T)> {
-        let Some(prefs) = self.ui.ext_slots.get(slot_id) else {
-            return items;
-        };
-        let mut kept: Vec<(String, T)> = items.into_iter().filter(|(k, _)| !prefs.hidden.iter().any(|h| h == k)).collect();
-        if !prefs.order.is_empty() {
-            kept.sort_by_key(|(k, _)| prefs.order.iter().position(|o| o == k).unwrap_or(usize::MAX));
-        }
-        kept
+        crate::ui::hui::slots::apply_prefs(self.ui.ext_slots.get(slot_id), items)
     }
 
     pub(super) fn ext_library_loaded(&mut self, cx: &mut Context<Self>) {

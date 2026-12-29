@@ -8,8 +8,6 @@
 //! where the filter and the saved views picked it, a smart category or a
 //! status it made stays when the user changed or used it.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use heronite_data::categories::{self, Categories};
 use heronite_data::json_store;
 use heronite_data::models::LocalMetaFile;
@@ -21,6 +19,7 @@ use heronite_ext::{FieldDelta, UndoEntry};
 use serde_json::{json, Value};
 
 use super::library_host::AppLibraryHost;
+use super::library_write::undo_entry;
 use super::view_follow::{category_refs, smart_group_refs, ViewFollow, ViewRefs};
 
 /// The start of the field of every change below: none names a game.
@@ -44,14 +43,7 @@ fn err(e: anyhow::Error) -> String {
 }
 
 fn entry(ext_id: &str, label: &str, field: &str, before: Value, after: Value) -> UndoEntry {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    UndoEntry {
-        id: format!("{:x}{:08x}", now.as_secs(), now.subsec_nanos()),
-        ext_id: ext_id.to_owned(),
-        label: label.to_owned(),
-        created_at: now.as_secs(),
-        changes: vec![FieldDelta { game_key: String::new(), field: field.to_owned(), before, after }],
-    }
+    undo_entry(ext_id, label, vec![FieldDelta { game_key: String::new(), field: field.to_owned(), before, after }])
 }
 
 /// The name of `names` that is `name` whatever its case, but `except`.
@@ -60,7 +52,6 @@ fn taken<'a>(names: impl IntoIterator<Item = &'a str>, name: &str, except: Optio
     names.into_iter().find(|n| Some(*n) != except && n.to_lowercase() == wanted)
 }
 
-/// The extension that made smart category `g`, if one did.
 fn made_by(g: &SmartGroup) -> Option<&str> {
     g.extra.get(MADE_BY_KEY).and_then(Value::as_str)
 }
@@ -74,7 +65,6 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 }
 
 impl AppLibraryHost {
-    /// `games.createCategory`: a new, empty category.
     pub(super) fn write_new_category(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, String), String> {
         let name = categories::checked_name(name).map_err(err)?;
         if let Some(other) = taken(Categories::load(&self.paths).names(), &name, None) {

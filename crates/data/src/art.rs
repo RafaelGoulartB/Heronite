@@ -4,7 +4,6 @@ use crate::cover_family::CoverFamily;
 use crate::library::CollectionGame;
 use crate::paths::{percent_decode, DataPaths};
 
-/// One candidate image.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ImageRef {
     File(PathBuf),
@@ -24,7 +23,7 @@ pub fn steam_header_image(steam_app_id: &str) -> String {
     format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{steam_app_id}/header.jpg")
 }
 
-/// URLs `cacheSteamHero` tries, in order, to fill `local_library/heroes/{id}.jpg`.
+/// Hero URLs tried in order to populate `local_library/heroes/{id}.jpg`.
 pub fn steam_hero_download_urls(steam_app_id: &str) -> [String; 5] {
     [
         format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{steam_app_id}/library_hero_2x.jpg"),
@@ -43,7 +42,6 @@ pub fn steam_logo_urls(steam_app_id: &str) -> [String; 2] {
     ]
 }
 
-/// What local files and the screenshots folder resolve against.
 #[derive(Debug, Clone, Copy)]
 pub struct ArtContext<'a> {
     pub paths: &'a DataPaths,
@@ -70,6 +68,11 @@ impl<'a> ArtContext<'a> {
             PathBuf::from(value)
         };
         path.exists().then_some(path)
+    }
+
+    /// Whether [`Self::resolve`] gives a picture for `value`.
+    fn shows(&self, value: &str) -> bool {
+        !Self::is_local(value) || self.local_file(value).is_some()
     }
 
     fn resolve(&self, value: &str) -> Option<ImageRef> {
@@ -126,11 +129,8 @@ fn store_cover(game: &CollectionGame) -> Option<&str> {
 /// ([`steam_library_cover`], [`steam_library_hero`]) are 404, or a grey
 /// placeholder.
 pub const STEAM_CAPSULE_KEY: &str = "steamCapsule";
-/// The metadata fields [`STEAM_CAPSULE_KEY`] has a picture for, and its key there.
 pub const STEAM_LISTED_FIELDS: [(&str, &str); 2] = [("cover", "url"), ("hero", "hero")];
 
-/// The picture `key` the Steam store lists for `game` ([`STEAM_CAPSULE_KEY`])
-/// and its app, while the game is still linked to that app.
 fn steam_listed<'a>(game: &'a CollectionGame, key: &str) -> Option<(&'a str, &'a str)> {
     let entry = game.metadata.as_deref()?.extra.get(STEAM_CAPSULE_KEY)?;
     let app = entry.get("appId")?.as_str()?;
@@ -140,12 +140,10 @@ fn steam_listed<'a>(game: &'a CollectionGame, key: &str) -> Option<(&'a str, &'a
     Some((app, entry.get(key)?.as_str().filter(|u| !u.is_empty())?))
 }
 
-/// The Steam store's portrait cover of `game` and the plain CDN path it stands in for.
 fn steam_capsule(game: &CollectionGame) -> Option<(String, &str)> {
     steam_listed(game, "url").map(|(app, url)| (steam_library_cover(app), url))
 }
 
-/// Whether the metadata's cover was chosen by hand (typed, or its field locked).
 fn cover_by_hand(game: &CollectionGame) -> bool {
     game.metadata.as_deref().is_some_and(|m| {
         m.field_sources.get("cover").is_some_and(|s| s == "manual")
@@ -194,12 +192,9 @@ fn visit_covers(game: &CollectionGame, mut visit: impl FnMut(&str)) {
     }
 }
 
-/// Card / Focus cover chain (`collectionCoverSources`), in order: the cover
-/// set by hand (`art.json`), the metadata's, the store's... A cover a store
-/// extension's server gave ([`EXT_COVER_KEY`]) goes before a fetched metadata
-/// cover, never before one chosen by hand. The Steam store's portrait
-/// ([`STEAM_CAPSULE_KEY`]) replaces the plain CDN path of its app, and goes
-/// before any wide picture.
+/// Ordered cover fallback chain: custom (`art.json`), store-extension cover
+/// ([`EXT_COVER_KEY`], unless metadata cover was chosen by hand), metadata,
+/// store defaults, and fallback. [`STEAM_CAPSULE_KEY`] replaces the plain CDN path.
 pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     let mut chain = Vec::new();
     visit_covers(game, |value| {
@@ -219,9 +214,6 @@ pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> 
     chain
 }
 
-/// Stage / hero chain (`collectionStageArt`, which in the TS picks the first
-/// hit and keeps only the Steam hero as fallback; here every step is kept), in
-/// order:
 pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     let info = &game.game;
     let mut chain = Vec::new();
@@ -266,10 +258,8 @@ pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
 pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
     let info = &game.game;
     let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), game.metadata.as_deref().and_then(|m| m.hero_url.as_deref())];
-    for value in managed.into_iter().flatten().filter(|v| !v.is_empty()) {
-        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
-            return true;
-        }
+    if managed.into_iter().flatten().any(|v| !v.is_empty() && ctx.shows(v)) {
+        return true;
     }
     if let Some(id) = game.steam_app_id.as_deref() {
         if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
@@ -286,39 +276,25 @@ pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
         present(info.art_cover.as_deref()),
         present(info.art_square.as_deref()),
     ];
-    for value in fallbacks.into_iter().flatten().filter(|v| !is_managed_art(v)) {
-        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
-            return true;
-        }
-    }
-    false
+    fallbacks.into_iter().flatten().any(|v| !is_managed_art(v) && ctx.shows(v))
 }
 
-/// Fast check equivalent to `!family_art(ctx, game, family).is_empty()`.
 pub fn has_family_art(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> bool {
-    let (custom, fetched) = match family {
-        CoverFamily::Tall => return false,
-        CoverFamily::Square => (
-            game.art.as_deref().and_then(|a| a.cover_square_url.as_deref()),
-            game.metadata.as_deref().and_then(|m| m.cover_square_url.as_deref()),
-        ),
-        CoverFamily::Wide => (
-            game.art.as_deref().and_then(|a| a.cover_wide_url.as_deref()),
-            game.metadata.as_deref().and_then(|m| m.cover_wide_url.as_deref()),
-        ),
-    };
-    for value in [custom, fetched].into_iter().flatten().filter(|v| !v.is_empty()) {
-        if value == "fallback" {
-            continue;
-        }
-        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
-            return true;
-        }
-    }
-    false
+    family_urls(game, family).any(|value| value != "fallback" && ctx.shows(value))
 }
 
-/// Where the picture a view draws for a cover family comes from.
+/// The game's own addresses of `family` (none for the tall one, which has its own chain): the
+/// one set by hand, then the fetched one.
+fn family_urls(game: &CollectionGame, family: CoverFamily) -> impl Iterator<Item = &str> {
+    let (art, metadata) = (game.art.as_deref(), game.metadata.as_deref());
+    let urls = match family {
+        CoverFamily::Tall => [None, None],
+        CoverFamily::Square => [art.and_then(|a| a.cover_square_url.as_deref()), metadata.and_then(|m| m.cover_square_url.as_deref())],
+        CoverFamily::Wide => [art.and_then(|a| a.cover_wide_url.as_deref()), metadata.and_then(|m| m.cover_wide_url.as_deref())],
+    };
+    urls.into_iter().flatten().filter(|v| !v.is_empty())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoverOrigin {
     Own,
@@ -336,19 +312,8 @@ impl CoverOrigin {
 /// The game's own pictures of `family`: the one set by hand (`art.json`),
 /// then the fetched one (`metadata.json`); missing local files left out.
 pub fn family_art(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> Vec<ImageRef> {
-    let (custom, fetched) = match family {
-        CoverFamily::Tall => return Vec::new(),
-        CoverFamily::Square => (
-            game.art.as_deref().and_then(|a| a.cover_square_url.as_deref()),
-            game.metadata.as_deref().and_then(|m| m.cover_square_url.as_deref()),
-        ),
-        CoverFamily::Wide => (
-            game.art.as_deref().and_then(|a| a.cover_wide_url.as_deref()),
-            game.metadata.as_deref().and_then(|m| m.cover_wide_url.as_deref()),
-        ),
-    };
     let mut chain = Vec::new();
-    for value in [custom, fetched].into_iter().flatten().filter(|v| !v.is_empty()) {
+    for value in family_urls(game, family) {
         let item = if ArtContext::is_local(value) { ctx.resolve(value) } else { Some(format_remote(value, &game.runner)) };
         if let Some(item) = item.filter(|i| *i != ImageRef::Fallback) {
             push_unique(&mut chain, item);
@@ -371,9 +336,6 @@ pub fn pick_family<T: Clone>(family: CoverFamily, own: &[T], stage: &[T], tall: 
     (chain, origin)
 }
 
-/// Where [`pick_family`] takes the picture from, without building the
-/// chain: `has_own` the game has art of the family, `has_stage` a
-/// background.
 pub fn family_origin(family: CoverFamily, has_own: bool, has_stage: bool) -> CoverOrigin {
     match family {
         CoverFamily::Tall => CoverOrigin::Own,
@@ -383,16 +345,12 @@ pub fn family_origin(family: CoverFamily, has_own: bool, has_stage: bool) -> Cov
     }
 }
 
-/// The picture a view of `family` draws for `game`, and where it comes
-/// from (see [`pick_family`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FamilyCover {
     pub chain: Vec<ImageRef>,
     pub origin: CoverOrigin,
 }
 
-/// [`pick_family`] for one game: every cover request goes through it (the
-/// app through the parts it keeps per game).
 pub fn family_cover(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> FamilyCover {
     let own = family_art(ctx, game, family);
     let stage = if family == CoverFamily::Wide { stage_art(ctx, game) } else { Vec::new() };

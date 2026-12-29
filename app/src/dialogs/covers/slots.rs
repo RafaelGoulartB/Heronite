@@ -8,12 +8,12 @@ use heronite_metadata::ArtKind;
 
 use super::{words, Busy, CoversDialog};
 use crate::dialogs::art_images::{logo_picture, picture, GameChains};
+use crate::dialogs::choice_tile;
 use crate::dialogs::metadata_update::words::source_name;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// A picture of the game the dialog changes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Slot {
     Cover(CoverFamily),
@@ -69,7 +69,6 @@ impl Slot {
     }
 }
 
-/// How a slot's picture stands.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Look {
     Own,
@@ -95,7 +94,6 @@ fn logo_uses_fetched(game: &heronite_data::CollectionGame) -> bool {
 }
 
 impl CoversDialog {
-    /// The slots as the pictures and families are now.
     pub(super) fn compute_slots(&mut self) {
         let chains = GameChains::of(&self.ctx, &self.game, &self.art);
         let md = self.game.metadata.clone();
@@ -175,7 +173,6 @@ impl CoversDialog {
         self.images.update(cx, |im, _| im.get_logo(&key, chain.to_vec(), w, h))
     }
 
-    /// A picture of `chain` in a `w`×`h` box, or a placeholder.
     pub(super) fn picture_box(&mut self, slot: Slot, id: &str, chain: &[ImageRef], w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         if chain.is_empty() {
             return div()
@@ -244,18 +241,12 @@ impl CoversDialog {
                     this.keep_family(family, cx);
                 }))
         });
-        div()
-            .id(SharedString::from(format!("cv-slot-{info_index}")))
+        choice_tile(format!("cv-slot-{info_index}"), on)
             .flex()
             .items_center()
             .gap(px(12.))
             .px(px(12.))
             .py(px(10.))
-            .rounded(px(theme::R_TILE))
-            .border_1()
-            .cursor_pointer()
-            .when(on, |d| d.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
-            .when(!on, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::ink_a(0.06))))
             .child(div().w(px(84.)).flex_none().flex().justify_center().child(thumb))
             .child(
                 div()

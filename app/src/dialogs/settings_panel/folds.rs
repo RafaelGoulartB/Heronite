@@ -28,6 +28,23 @@ fn of(setting: Setting) -> Option<&'static str> {
     }
 }
 
+pub(super) fn chevron(id: String, open: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .size(px(30.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .bg(theme::button_fill())
+        .border_1()
+        .border_color(theme::button_border())
+        .hover(|s| s.bg(theme::button_fill_hover()))
+        .child(icon(if open { Icon::FaChevronUp } else { Icon::FaChevronDown }, px(12.), theme::button_text()))
+}
+
 impl SettingsPanel {
     /// Whether what is under `id` shows: as the user left it, else closed, or
     /// open in "Changed" and the search, which may have found something in it.
@@ -39,7 +56,6 @@ impl SettingsPanel {
         self.folds.insert(id, open);
     }
 
-    /// Opens what is under `setting`.
     pub(super) fn unfold(&mut self, setting: Setting) {
         if setting == Setting::Sandbox {
             self.sandbox_advanced_open = true;
@@ -51,25 +67,11 @@ impl SettingsPanel {
 
     pub(super) fn fold_button(&self, id: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.is_open(id);
-        div()
-            .id(SharedString::from(format!("fold-{id}")))
-            .flex_none()
-            .size(px(30.))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .bg(theme::button_fill())
-            .border_1()
-            .border_color(theme::button_border())
-            .hover(|s| s.bg(theme::button_fill_hover()))
-            .child(icon(if open { Icon::FaChevronUp } else { Icon::FaChevronDown }, px(12.), theme::button_text()))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                // Not the row's click: the setting stays as it is.
-                cx.stop_propagation();
-                this.set_open(id, !open);
-                cx.notify();
-            }))
+        chevron(format!("fold-{id}"), open).on_click(cx.listener(move |this, _, _, cx| {
+            // Not the row's click: the setting stays as it is.
+            cx.stop_propagation();
+            this.set_open(id, !open);
+            cx.notify();
+        }))
     }
 }

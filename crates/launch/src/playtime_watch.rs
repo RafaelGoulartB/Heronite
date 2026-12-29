@@ -1,7 +1,4 @@
-//! Finding and following a Steam game's process (port of `playtime-watch.ts`): Steam logs `Game
-//! process added : AppID <id> ... ProcID <pid>` in `logs/console_log.txt`; we read those lines and
-//! then watch the pids in `/proc` until they are gone. A Flatpak Steam logs the pids its sandbox
-//! gives its processes, which are looked up here (see [`Procs::sandboxed_steam_pids`]).
+//! Tracks Steam game processes via Steam's console logs and `/proc` (mapping Flatpak sandbox PIDs to host PIDs).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -105,7 +102,6 @@ pub fn parse_steam_log_pids(chunk: &str, steam_app_id: &str) -> (Vec<u32>, Vec<u
     (added, removed)
 }
 
-/// The pids that `chunk` names last to say they ended.
 fn ended_in(chunk: &str, steam_app_id: &str) -> HashSet<u32> {
     let mut ended = HashSet::new();
     for line in chunk.lines() {
@@ -116,37 +112,27 @@ fn ended_in(chunk: &str, steam_app_id: &str) -> HashSet<u32> {
     ended
 }
 
-/// Pids tracked for one Steam game.
 #[derive(Debug, Clone)]
 pub struct SteamWatch {
     app_id: String,
     self_pid: u32,
     pids: BTreeSet<u32>,
-    /// The tracked pids a Flatpak Steam's log names, by the pid it names them by.
+    // Flatpak sandbox PID -> host PID.
     sandboxed: HashMap<u32, u32>,
-    /// When each process tracked since [`Self::take_born`] started ([`Procs::start_ticks`]).
     born: HashMap<u32, u64>,
-    /// When each tracked process started: its pid may go to another program.
+    // Start ticks guard against PID reuse.
     ticks: HashMap<u32, u64>,
-    /// Every process tracked so far.
     trail: Trail,
-    /// When the first of them started.
     first: Option<u64>,
-    /// Those of `pids` that are no game (a crash reporter Steam names as the game ends).
     bystanders: BTreeSet<u32>,
-    /// Another one than those was tracked.
     own: bool,
-    /// The bystanders that were left alone, with when each started and whether it is a store client, which
-    /// the game may still be to come from.
+    // Left-behind bystanders: pid -> (start_ticks, is_store_client).
     left: HashMap<u32, (u64, bool)>,
-    /// Processes Steam named that were gone before they were seen.
     missed: BTreeSet<u32>,
-    /// The game may be handed on (see [`HandOn`]), so more is asked of its processes.
     handed_on: bool,
     started: bool,
 }
 
-/// Whether `log` is a Flatpak Steam's, whose pids are those of its sandbox.
 fn sandboxed_log(log: &Path) -> bool {
     kind_of_root(log) == SteamKind::Flatpak
 }
@@ -155,7 +141,6 @@ fn is_steam_helper(comm: &str) -> bool {
     matches!(comm.to_lowercase().as_str(), "steam" | "steamwebhelper" | "steam-runtime")
 }
 
-/// The same among programs found another way than Steam's log, on Windows.
 fn is_steam_program(comm: &str) -> bool {
     let name = comm.to_lowercase();
     let name = name.strip_suffix(".exe").unwrap_or(&name);
@@ -183,8 +168,6 @@ impl SteamWatch {
         }
     }
 
-    /// A game already seen running with these pids, the first one since `first` (a session picked up
-    /// again).
     pub fn resume(app_id: &str, pids: BTreeSet<u32>, first: Option<u64>, procs: &dyn Procs) -> Self {
         let mut watch = Self { started: true, own: true, first: first.filter(|t| *t > 0), ..Self::new(app_id, first.is_some()) };
         for pid in pids {
@@ -193,7 +176,6 @@ impl SteamWatch {
         watch
     }
 
-    /// Tracks `pid`; false when it already was.
     fn track(&mut self, pid: u32, procs: &dyn Procs) -> bool {
         let new = self.pids.insert(pid);
         if new {
@@ -217,12 +199,10 @@ impl SteamWatch {
         new
     }
 
-    /// The processes tracked since the last call, also those that ended, with when each started.
     fn take_born(&mut self) -> HashMap<u32, u64> {
         std::mem::take(&mut self.born)
     }
 
-    /// The bystanders are no longer the game when only they are left of it.
     fn drop_bystanders(&mut self, procs: &dyn Procs) {
         if self.own && self.pids.is_subset(&self.bystanders) {
             let left = std::mem::take(&mut self.pids);
@@ -230,15 +210,12 @@ impl SteamWatch {
         }
     }
 
-    /// Whether a store client among those still runs, and whether another one does.
     fn left_open(&mut self, procs: &dyn Procs) -> (bool, bool) {
         self.left.retain(|pid, (ticks, _)| procs.is_alive(*pid) && procs.start_ticks(*pid) == Some(*ticks));
         let open = |of: bool| self.left.values().any(|(_, client)| *client == of);
         (open(true), open(false))
     }
 
-    /// Whether what runs now is another launch, not started by what was tracked before, which is then
-    /// forgotten.
     fn began_again(&mut self, procs: &dyn Procs) -> bool {
         let before = self.trail.without(&self.pids).started(procs);
         if !self.pids.is_disjoint(&before) {
@@ -255,7 +232,6 @@ impl SteamWatch {
         pid == self.self_pid || !procs.is_alive(pid) || procs.comm(pid).map(|c| of_steam(&c)).unwrap_or(false)
     }
 
-    /// Applies new text of the Steam log `log`.
     pub fn apply_chunk(&mut self, chunk: &str, log: &Path, procs: &dyn Procs) -> Vec<u32> {
         let (added, removed) = parse_steam_log_pids(chunk, &self.app_id);
         if added.is_empty() && removed.is_empty() {
@@ -288,15 +264,13 @@ impl SteamWatch {
         new
     }
 
-    /// Notes the processes that `chunk`, written since the launch, names and that are gone already:
-    /// a program that opens the game's launcher can end between two looks.
+    // A launcher stub can exit between polls; record missed PIDs for hand-on detection.
     fn note_missed(&mut self, chunk: &str, procs: &dyn Procs) {
         if self.handed_on {
             self.missed.extend(parse_steam_log_pids(chunk, &self.app_id).0.into_iter().filter(|pid| !procs.is_alive(*pid)));
         }
     }
 
-    /// Follows `pids` too (programs found another way than Steam's log); returns the new ones.
     pub fn adopt(&mut self, pids: &[u32], procs: &dyn Procs) -> Vec<u32> {
         pids.iter().copied().filter(|p| !self.ignorable(*p, procs) && self.track(*p, procs)).collect()
     }
@@ -313,7 +287,6 @@ impl SteamWatch {
         &self.pids
     }
 
-    /// A game process was seen at some point.
     pub fn started(&self) -> bool {
         self.started
     }
@@ -321,11 +294,7 @@ impl SteamWatch {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActionPhase {
-    /// `LaunchApp` is in `DownloadingDepots` (game, shader cache, Proton, or Steam Linux Runtime
-    /// update).
     DownloadingDepots,
-    /// `LaunchApp` is in another pre-launch task (install scripts, shader processing, cloud sync,
-    /// launch option / interstitial dialogs).
     Preparing,
 }
 
@@ -336,9 +305,7 @@ enum ContentUpdateState {
     Ended,
 }
 
-/// Tracks whether Steam is actively preparing a launch for one app (updates, shader pre-caching,
-/// runtime downloads, install scripts, cloud sync, or launch dialogs) from logs written after the
-/// launch URI was sent.
+/// Tracks whether Steam is actively preparing a launch (updates, shaders, dialogs) from post-launch logs.
 #[derive(Debug, Clone)]
 pub struct SteamLaunchProgress {
     app_id: String,
@@ -367,17 +334,14 @@ impl SteamLaunchProgress {
         }
     }
 
-    /// Whether any post-mark Steam log output has been observed since launch.
     pub fn saw_activity(&self) -> bool {
         self.saw_activity
     }
 
-    /// Whether the newest `LaunchApp` action for this app failed or was canceled.
     pub fn is_failed(&self) -> bool {
         self.failed_action.is_some()
     }
 
-    /// Whether the newest `LaunchApp` action has already ended or handed off.
     pub fn is_latest_ended(&self) -> bool {
         self.latest_ended
     }
@@ -399,8 +363,6 @@ impl SteamLaunchProgress {
         self.ended_actions.contains(&aid) || self.last_action_id.is_some_and(|cur| aid < cur)
     }
 
-    /// Parses newly written console log text (`console_log.txt`, `console-linux.txt`,
-    /// `console-windows.txt`).
     pub fn apply_console_chunk(&mut self, chunk: &str) -> bool {
         if !chunk.is_empty() {
             self.saw_activity = true;
@@ -508,7 +470,23 @@ impl SteamLaunchProgress {
         progressed
     }
 
-    /// Parses newly written `content_log.txt` text.
+    /// `app`'s update is `active`; one of another app counts only while `running`.
+    fn content_changed(&mut self, app: &str, active: bool, running: bool, progressed: &mut bool) {
+        if matches_steam_app_id(app, &self.app_id) {
+            self.content = if active { ContentUpdateState::Active } else { ContentUpdateState::Ended };
+            if !self.latest_ended {
+                *progressed = active;
+            }
+        } else if running {
+            self.active_dep_updates.insert(app.to_string());
+            if !self.latest_ended && matches!(self.action, Some((_, ActionPhase::DownloadingDepots))) {
+                *progressed = true;
+            }
+        } else {
+            self.active_dep_updates.remove(app);
+        }
+    }
+
     pub fn apply_content_chunk(&mut self, chunk: &str) -> bool {
         if !chunk.is_empty() {
             self.saw_activity = true;
@@ -526,39 +504,14 @@ impl SteamLaunchProgress {
                 let running_now = !stopped && (lower.contains("update running") || lower.contains("moving folder"));
                 let queued_now =
                     !stopped && !lower.contains('(') && (lower.contains("update queued") || lower.contains("prefetching info"));
-                if matches_steam_app_id(&c[1], &self.app_id) {
-                    let active = running_now || queued_now;
-                    self.content = if active { ContentUpdateState::Active } else { ContentUpdateState::Ended };
-                    if !self.latest_ended {
-                        progressed = active;
-                    }
-                } else if running_now {
-                    self.active_dep_updates.insert(c[1].to_string());
-                    if !self.latest_ended && matches!(self.action, Some((_, ActionPhase::DownloadingDepots))) {
-                        progressed = true;
-                    }
-                } else {
-                    self.active_dep_updates.remove(&c[1]);
-                }
+                self.content_changed(&c[1], running_now || queued_now, running_now, &mut progressed);
             } else if let Some(c) = re.content_update.captures(line) {
                 let lower = c[2].to_ascii_lowercase();
                 let active = lower.contains("running update")
                     && !lower.contains("stopping")
                     && !lower.contains("paused")
                     && !lower.contains("suspended");
-                if matches_steam_app_id(&c[1], &self.app_id) {
-                    self.content = if active { ContentUpdateState::Active } else { ContentUpdateState::Ended };
-                    if !self.latest_ended {
-                        progressed = active;
-                    }
-                } else if active {
-                    self.active_dep_updates.insert(c[1].to_string());
-                    if !self.latest_ended && matches!(self.action, Some((_, ActionPhase::DownloadingDepots))) {
-                        progressed = true;
-                    }
-                } else {
-                    self.active_dep_updates.remove(&c[1]);
-                }
+                self.content_changed(&c[1], active, active, &mut progressed);
             } else if let Some(c) = re.content_ended.captures(line) {
                 if matches_steam_app_id(&c[1], &self.app_id) {
                     self.content = ContentUpdateState::Ended;
@@ -571,14 +524,11 @@ impl SteamLaunchProgress {
         progressed
     }
 
-    /// Whether Steam's `content_log.txt` has already explicitly reported the app's update as
-    /// ended/paused/stopped (so a lazily rewritten manifest should not override it).
+    /// True once `content_log.txt` explicitly ended/paused the update (prevents a stale manifest from overriding it).
     pub fn content_ended(&self) -> bool {
         self.content == ContentUpdateState::Ended
     }
 
-    /// Whether Steam is actively preparing the game right now (so the idle start timeout must wait
-    /// instead of giving up).
     pub fn is_preparing(&self, manifest_updating: bool) -> bool {
         if self.latest_ended {
             return false;
@@ -596,7 +546,6 @@ impl SteamLaunchProgress {
     }
 }
 
-/// Reads whatever is appended to a file after it was opened.
 #[derive(Debug)]
 pub struct LogTail {
     path: PathBuf,
@@ -623,7 +572,7 @@ fn read_complete_lines(path: &Path, start: u64, len: u64) -> Option<(String, u64
     Some((String::from_utf8_lossy(&buf[..consumed]).into_owned(), consumed as u64))
 }
 
-/// Where Steam's logs end at one moment: what they gain afterwards is new.
+/// Log file byte offsets captured right before launching.
 #[derive(Debug, Default)]
 pub struct LogMarks(HashMap<PathBuf, u64>);
 
@@ -634,13 +583,11 @@ impl LogMarks {
         Self(files.iter().map(|f| (f.clone(), fs::metadata(f).map(|m| m.len()).unwrap_or(0))).collect())
     }
 
-    /// Byte offset captured for `file`, or `None` if it did not exist then.
     pub fn offset(&self, file: &Path) -> Option<u64> {
         self.0.get(file).copied()
     }
 
-    /// Whether Steam logged getting `uri` (`ExecuteSteamURL: "<uri>"`) in `files` since the
-    /// capture.
+    /// Whether Steam logged `ExecuteSteamURL: "<uri>"` in `files` after capture.
     pub fn steam_received(&self, files: &[PathBuf], uri: &str) -> bool {
         let quoted = format!("\"{uri}\"");
         files.iter().any(|f| {
@@ -654,8 +601,7 @@ impl LogMarks {
 }
 
 impl LogTail {
-    /// Starts following `path`; also returns its last 64 KiB (what happened just before we started
-    /// looking), like `readFileTail`.
+    /// Starts tailing `path` and returns its last [`LOG_TAIL_BYTES`].
     pub fn open(path: &Path) -> (Self, String) {
         let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let start = size.saturating_sub(LOG_TAIL_BYTES);
@@ -663,9 +609,7 @@ impl LogTail {
         (Self { path: path.to_path_buf(), offset: size }, initial)
     }
 
-    /// Starts following `path`, returning both its last 64 KiB (for live PID discovery) and only
-    /// the complete lines appended after `mark` (or from 0 if the file appeared later or was
-    /// rotated, capped at [`MARK_SCAN_BYTES`]).
+    /// Returns `(tail, last_64k_for_pids, complete_lines_since_mark)`.
     pub fn open_with_mark(path: &Path, mark: Option<u64>) -> (Self, String, String) {
         let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let pid_start = size.saturating_sub(LOG_TAIL_BYTES);
@@ -684,8 +628,7 @@ impl LogTail {
         (Self { path: path.to_path_buf(), offset }, pid_initial, since_mark)
     }
 
-    /// Starts following `path`, returning only complete lines written after `mark` (or from 0 if
-    /// the file appeared later or was rotated).
+    /// Starts tailing `path` from `mark` (or 0 if created/rotated, capped at [`MARK_SCAN_BYTES`]).
     pub fn open_from_mark(path: &Path, mark: Option<u64>) -> (Self, String) {
         let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let from = mark.filter(|m| *m <= size).unwrap_or(0).max(size.saturating_sub(MARK_SCAN_BYTES));
@@ -698,7 +641,6 @@ impl LogTail {
         (Self { path: path.to_path_buf(), offset }, initial)
     }
 
-    /// New complete lines since the last call.
     pub fn read_new(&mut self) -> Option<String> {
         let size = fs::metadata(&self.path).ok()?.len();
         if size < self.offset {
@@ -718,35 +660,28 @@ impl LogTail {
 
 #[derive(Debug, Clone)]
 pub struct SteamWaitConfig {
-    /// Give up if no game process shows up in this time (Heroic: 90 s).
+    /// Idle timeout before giving up on launch (Heroic: 90 s).
     pub start_timeout: Duration,
     pub poll_interval: Duration,
-    /// How often to look for log files that appeared later.
     pub resolve_interval: Duration,
-    /// How long after asking Steam to look whether it got the URI (else it is asked again,
-    /// directly).
+    /// Delay before checking whether Steam logged `ExecuteSteamURL` (and retrying directly if not).
     pub delivery_check: Duration,
-    /// Added to `start_timeout` when the launch opens Steam: it may update and sign in before it
-    /// starts the game.
+    /// Extra startup grace when the launch opened Steam itself.
     pub cold_start_grace: Duration,
-    /// Whether a game's own launcher may hand it on after the process Steam named is gone (see
-    /// [`HandOn`]): on Windows. Without it the game is over then.
+    /// Whether to follow a game handed off to its own launcher after Steam's logged PID exits (Windows).
     pub handed_on: bool,
-    /// Once every process of the game is gone, how long another one may still show up (a launcher
-    /// that hands the game on and ends) before the session ends.
+    /// Grace period after all PIDs exit for a hand-off process to appear.
     pub gone: Duration,
     /// The game's processes all gone within this long of the first one may have been the start of
     /// a launcher that runs outside the game's folder, which is then looked for among the programs
     /// they left running. Past it they were the game: a program it leaves open must not keep the
     /// session.
     pub pre_launcher: Duration,
-    /// The same for a program of the game's folder that a launcher started: one that ends sooner
-    /// set something up, and the launcher is still waited for.
+    /// Max runtime of a game-folder process spawned by a launcher before treating it as the game rather than a setup helper.
     pub helper: Duration,
-    /// How long the game may take to start while such a launcher is open. The user can take
-    /// minutes there, but it may also stay open for hours, or not be a launcher at all.
+    /// Max time to wait for a game to start while its launcher remains open.
     pub launcher_wait: Duration,
-    /// How long the program the user chose may take to show up once what Steam started is gone.
+    /// Max time to wait for a user-chosen executable after Steam's process exits.
     pub chosen: Duration,
 }
 
@@ -770,31 +705,21 @@ impl Default for SteamWaitConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SteamWaitOutcome {
-    /// The game ran and all its processes are gone.
     Finished,
-    /// What Steam started ran and is gone, and the program the user chose never ran.
+    /// Steam's process exited without the user-chosen program ever appearing.
     Unseen,
-    /// No game process appeared before the timeout.
     NotStarted,
-    /// Tracking was stopped (stop / force clear).
     Aborted,
 }
 
-/// Live Steam logs and state checked while waiting for a game to start.
 pub struct SteamWaitSources<'a> {
-    /// Console logs (`console_log.txt`, `console-linux.txt`, `console-windows.txt`).
     pub console_logs: &'a dyn Fn() -> Vec<PathBuf>,
-    /// Content logs (`content_log.txt`) reporting updates and queuing.
     pub content_logs: &'a dyn Fn() -> Vec<PathBuf>,
-    /// Console log offsets captured right before the launch URI was sent.
     pub console_marks: &'a LogMarks,
-    /// Content log offsets captured right before the launch URI was sent.
     pub content_marks: &'a LogMarks,
-    /// Whether `appmanifest_<id>.acf` currently reports an active update.
     pub manifest_updating: &'a dyn Fn() -> bool,
-    /// Whether the Steam client process is currently running.
     pub client_running: &'a dyn Fn() -> bool,
-    /// How the game is found once the processes Steam names are gone (`None`: it is over then).
+    /// `None` ends the session as soon as Steam's logged PIDs exit.
     pub hand_on: Option<&'a HandOn>,
 }
 

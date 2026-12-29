@@ -36,7 +36,6 @@ use gpui_kit::*;
 use heronite_data::DataPaths;
 
 pub use downloads::Downloads;
-#[allow(unused_imports, reason = "the themes dialog and Settings → Appearance reach the service through these")]
 pub use themes::{themes, themes_started};
 
 struct DownloadsGlobal(Entity<Downloads>);
@@ -47,7 +46,6 @@ pub fn downloads_started(cx: &App) -> Option<Entity<Downloads>> {
     cx.try_global::<DownloadsGlobal>().map(|g| g.0.clone())
 }
 
-/// The Epic service: download queue, account, library refresh and game operations (see [`Downloads`]).
 pub fn downloads(cx: &mut App) -> Entity<Downloads> {
     if let Some(g) = cx.try_global::<DownloadsGlobal>() {
         return g.0.clone();

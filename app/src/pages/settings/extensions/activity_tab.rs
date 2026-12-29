@@ -271,6 +271,29 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+fn trouble_banner(title: &'static str, detail: String) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(10.))
+        .p(px(14.))
+        .rounded(px(theme::r_card()))
+        .bg(Hsla { a: 0.1, ..theme::danger().into() })
+        .border_1()
+        .border_color(Hsla { a: 0.35, ..theme::danger().into() })
+        .child(div().pt(px(2.)).child(icon(Icon::Warning, px(18.), theme::danger_text())))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(3.))
+                .child(div().text_size(px(13.5)).font_weight(theme::W_500).text_color(theme::danger_text()).child(title))
+                .child(div().text_size(px(12.)).text_color(theme::text_primary()).child(detail)),
+        )
+}
+
 impl ExtensionSettingsPanel {
     /// Only competing replacements need priority controls. A switch for a
     /// single provider behaves just like any other contribution.
@@ -302,69 +325,16 @@ impl ExtensionSettingsPanel {
         let mut col = div().flex().flex_col().gap(px(14.));
 
         if let Some(reason) = ext.stopped() {
-            let banner = div()
-                .flex()
-                .items_start()
-                .gap(px(10.))
-                .p(px(14.))
-                .rounded(px(theme::r_card()))
-                .bg(Hsla { a: 0.1, ..theme::danger().into() })
-                .border_1()
-                .border_color(Hsla { a: 0.35, ..theme::danger().into() })
-                .child(div().pt(px(2.)).child(icon(Icon::Warning, px(18.), theme::danger_text())))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(3.))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(theme::W_500)
-                                .text_color(theme::danger_text())
-                                .child(tr!("Stopped automatically after repeated errors")),
-                        )
-                        .child(div().text_size(px(12.)).text_color(theme::text_primary()).child(reason.to_owned())),
-                )
-                .child(action_button(
-                    "ext-reenable",
-                    ButtonKind::Primary,
-                    if self.reenable_busy { tr!("Re-enabling\u{2026}") } else { tr!("Re-enable") },
-                    !self.reenable_busy,
-                    cx.listener(|this, _, window, cx| this.reenable_ext(window, cx)),
-                ));
-            col = col.child(banner);
+            let title = tr!("Stopped automatically after repeated errors");
+            col = col.child(trouble_banner(title, reason.to_owned()).child(action_button(
+                "ext-reenable",
+                ButtonKind::Primary,
+                if self.reenable_busy { tr!("Re-enabling\u{2026}") } else { tr!("Re-enable") },
+                !self.reenable_busy,
+                cx.listener(|this, _, window, cx| this.reenable_ext(window, cx)),
+            )));
         } else if let Some(err) = &ext.error {
-            col = col.child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(10.))
-                    .p(px(14.))
-                    .rounded(px(theme::r_card()))
-                    .bg(Hsla { a: 0.1, ..theme::danger().into() })
-                    .border_1()
-                    .border_color(Hsla { a: 0.35, ..theme::danger().into() })
-                    .child(div().pt(px(2.)).child(icon(Icon::Warning, px(18.), theme::danger_text())))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(theme::W_500)
-                                    .text_color(theme::danger_text())
-                                    .child(tr!("Could not be loaded")),
-                            )
-                            .child(div().text_size(px(12.)).text_color(theme::text_primary()).child(err.clone())),
-                    ),
-            );
+            col = col.child(trouble_banner(tr!("Could not be loaded"), err.clone()));
         }
 
         let contribs = ext.manifest.as_ref().map(|m| collect_contributions(&ext.id, &m.contributes)).unwrap_or_default();

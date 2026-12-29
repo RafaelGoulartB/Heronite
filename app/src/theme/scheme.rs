@@ -9,7 +9,6 @@ use heronite_themes::ResolvedTheme;
 static SYSTEM_LIGHT: AtomicBool = AtomicBool::new(false);
 static DARK_ONLY: AtomicBool = AtomicBool::new(false);
 
-/// What [`drawn_as`] or [`drawn_as_theme`] forces while `f` builds.
 struct Forced {
     scheme: Scheme,
     /// `None`: the active desktop theme; `Some(None)`: the app's own look (no desktop theme); `Some(Some(t))`: `t`.
@@ -53,16 +52,13 @@ fn forced_scheme() -> Option<Scheme> {
     FORCED.with(|s| s.borrow().last().map(|f| f.scheme))
 }
 
-/// The colours a window or a picture is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
     Dark,
     Light,
-    /// The user's own colours (Settings → Appearance → Theme → Custom).
     Custom,
 }
 
-/// The desktop's style, as the window reports it. True when it changed.
 pub fn set_system_appearance(a: WindowAppearance) -> bool {
     let light = matches!(a, WindowAppearance::Light | WindowAppearance::VibrantLight);
     SYSTEM_LIGHT.swap(light, Ordering::Relaxed) != light
@@ -79,7 +75,6 @@ pub fn drawn_as<R>(scheme: Scheme, f: impl FnOnce() -> R) -> R {
 }
 
 /// [`drawn_as`] in the desktop theme `theme` (`None`: the app's own look, whatever theme is active), even in a window that stays dark: a live preview of a theme.
-#[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
 pub fn drawn_as_theme<R>(theme: Option<Arc<ResolvedTheme>>, scheme: Scheme, f: impl FnOnce() -> R) -> R {
     forced(Forced { scheme, theme: Some(theme) }, f)
 }
@@ -100,7 +95,6 @@ pub(super) fn with_drawn_theme<R>(f: impl FnOnce(Option<&ResolvedTheme>) -> R) -
     }
 }
 
-/// Whether the window is dark-only (and nothing is forced).
 pub(super) fn is_dark_only() -> bool {
     DARK_ONLY.load(Ordering::Relaxed)
 }

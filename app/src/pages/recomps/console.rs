@@ -14,10 +14,10 @@ use super::{RecompsPage, Sort};
 use crate::console::kit::{self, u};
 use crate::console::layers::{open_osk, open_sheet, HasLayer};
 use crate::console::list::{Outcome, Row, Value};
-use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
+use crate::console::{Hint, Layer, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::pages::store_folder::StoreFolder;
-use crate::pages::{Page, PageEvent};
+use crate::pages::{console_page, Page, PageEvent};
 use crate::services::recomps::{wine, JobState};
 use crate::theme;
 
@@ -39,7 +39,6 @@ impl RecompsPage {
         std::iter::once(None).chain(ids.into_iter().map(Some)).collect()
     }
 
-    /// What a recomp's line says: its download, or its console and whether it is installed.
     fn console_line(&self, r: &Recomp, cx: &App) -> String {
         let svc = self.svc.read(cx);
         match svc.job_of(r) {
@@ -226,34 +225,8 @@ impl RecompsPage {
         let open = self.layer.is_open();
         let list = self.console_list.render_cards("console-recomps", &rows, !open);
         let lead = tr!("Console games rebuilt by fans to run natively on a PC. You bring your own copy of each game.");
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .child(kit::wordmark(&Page::Recomps.title().to_uppercase()))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .gap(u(10.))
-                    .px(u(46.))
-                    .pb(u(16.))
-                    .child(kit::body_text(lead).text_color(theme::text_muted()))
-                    .child(list),
-            )
+        console_page::screen(&Page::Recomps.title().to_uppercase(), None)
+            .child(console_page::body().gap(u(10.)).child(kit::body_text(lead).text_color(theme::text_muted())).child(list))
             .children(self.layer.view())
             .into_any_element()
     }
@@ -283,6 +256,6 @@ impl PadTarget for RecompsPage {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        self.layer.hints(cx).unwrap_or_else(|| vec![hint(Btn::A, tr!("Select"))])
+        console_page::hints(&self.layer, None, cx)
     }
 }

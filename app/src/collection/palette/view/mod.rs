@@ -13,21 +13,17 @@ use super::ext_search::{self, ExtSearch, SearchState};
 use super::rank::{actions_list, search, Filter, ItemRef, Results};
 use super::sources::{Act, Entry};
 
-/// Where the palette is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Mode {
     InApp,
     Launcher,
 }
 
-/// What a palette opens with.
 pub(crate) struct Setup {
     pub entries: Rc<Vec<Entry>>,
     /// Ids run lately, most recent first.
     pub recent: Rc<Vec<String>>,
-    /// Computes a game's cover chain on demand.
     pub art: crate::images::ArtChains,
-    /// Where the image cache is.
     pub data_paths: DataPaths,
     pub mode: Mode,
     /// The extensions' searches it offers (`ext_search.rs`).
@@ -36,11 +32,7 @@ pub(crate) struct Setup {
 
 #[derive(Clone, Debug)]
 pub(crate) enum PaletteEvent {
-    /// Run `act`; `id` goes to the history.
-    Run {
-        act: Act,
-        id: SharedString,
-    },
+    Run { act: Act, id: SharedString },
     OpenGame(String),
     Close,
 }
@@ -58,7 +50,6 @@ fn root_placeholder() -> &'static str {
     tr!("Type a command, page or game\u{2026}")
 }
 
-/// The second level: one game's actions.
 struct GameLevel {
     title: SharedString,
     entries: Rc<Vec<Entry>>,
@@ -80,7 +71,6 @@ pub(crate) struct PaletteView {
     scroll: ScrollHandle,
     covers: preview::Covers,
     searches: Rc<Vec<ExtSearch>>,
-    /// The search the field is in, and what it answered.
     search: SearchState,
     /// The pause before a query goes out, then the call (a newer query drops it).
     search_task: Option<Task<()>>,
@@ -286,7 +276,6 @@ impl PaletteView {
         cx.notify();
     }
 
-    /// Next / previous filter (the main list only).
     pub(super) fn cycle_filter(&mut self, back: bool, cx: &mut Context<Self>) {
         if self.game.is_some() {
             return;
@@ -302,7 +291,6 @@ impl PaletteView {
         }
     }
 
-    /// Runs the selected item.
     pub fn activate(&mut self, cx: &mut Context<Self>) {
         let Some(e) = self.selected_entry() else { return };
         if e.disabled.is_some() {
@@ -351,7 +339,6 @@ impl PaletteView {
         cx.notify();
     }
 
-    /// What the main list knows of the game under `key`.
     pub fn game_bits_of(&self, key: &str) -> Option<super::sources::GameBits> {
         self.entries.iter().find(|e| matches!(&e.act, Act::SelectGame(k) if k == key)).and_then(|e| e.game.clone())
     }
@@ -446,12 +433,6 @@ impl PaletteView {
 
     pub fn query_is_empty(&self) -> bool {
         self.query.is_empty()
-    }
-
-    /// Currently listed titles (tests and debugging).
-    #[allow(dead_code)]
-    pub fn listed(&self) -> Vec<String> {
-        self.results.items().map(|i| self.entry(i).title.to_string()).collect()
     }
 }
 

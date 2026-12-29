@@ -93,13 +93,11 @@ impl MenuItem {
     }
 }
 
-/// What a menu about to open needs to know.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuRequest {
     pub icon_size: u32,
 }
 
-/// Where a menu drawn by the caller ([`Options::custom_menu`]) opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuAnchor {
     pub x: i32,
@@ -129,14 +127,12 @@ pub struct Tray {
 }
 
 enum Cmd {
-    SetIcon(Vec<Icon>),
     /// The Windows menu at a point, in physical screen pixels.
     ShowNativeMenu(i32, i32),
     Remove,
 }
 
 impl Tray {
-    /// Adds the icon.
     pub fn spawn(options: Options) -> io::Result<Tray> {
         let (cmds, rx) = mpsc::channel();
         let (ready_tx, ready) = mpsc::sync_channel(1);
@@ -149,11 +145,6 @@ impl Tray {
             }
             Err(_) => Err(io::Error::other("the tray thread stopped")),
         }
-    }
-
-    /// Changes the picture (chosen among `icons` like [`Options::icons`]).
-    pub fn set_icon(&self, icons: Vec<Icon>) {
-        self.send(Cmd::SetIcon(icons));
     }
 
     /// Shows the Windows menu of [`Options::menu`] at `(x, y)` (physical
@@ -389,10 +380,6 @@ impl State {
         let mut menu = None;
         while let Ok(cmd) = self.cmds.try_recv() {
             match cmd {
-                Cmd::SetIcon(icons) => {
-                    self.icons = icons;
-                    self.remake_icon();
-                }
                 Cmd::ShowNativeMenu(x, y) => menu = Some((x, y)),
                 Cmd::Remove => {
                     self.hide();

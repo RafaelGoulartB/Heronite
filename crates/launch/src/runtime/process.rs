@@ -73,6 +73,26 @@ pub(super) fn run_to_completion(shared: &Shared, control: &Control, cmd: &Comman
     }
 }
 
+pub(super) fn log_notice(log: &GameLog, n: &Notice) {
+    if n.warning {
+        log.warning(&n.log);
+    } else {
+        log.info(&n.log);
+    }
+}
+
+/// Logs `n` and sends it to the app.
+pub(super) fn tell(shared: &Shared, log: &GameLog, req: &LaunchRequest, control: &Control, n: Notice) {
+    log_notice(log, &n);
+    // Until the game runs, progress is the step the launch is at.
+    let app_name = req.app_name.clone();
+    shared.send(if !n.warning && !control.playing.load(Ordering::SeqCst) {
+        LaunchEvent::Preparing { app_name, message: n.message, cancellable: !n.uncancellable }
+    } else {
+        LaunchEvent::Status { app_name, message: n.message, warning: n.warning }
+    })
+}
+
 pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchRequest, control: &Control, plan: &ProcessPlan) {
     for dir in &plan.create_dirs {
         if let Err(e) = shared.spawner.create_dir_all(dir) {
@@ -80,20 +100,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         }
     }
     let services = shared.services.lock().unwrap().clone();
-    let status = |n: Notice| {
-        if n.warning {
-            log.warning(&n.log);
-        } else {
-            log.info(&n.log);
-        }
-        // Until the game runs, progress is the step the launch is at.
-        let app_name = req.app_name.clone();
-        shared.send(if !n.warning && !control.playing.load(Ordering::SeqCst) {
-            LaunchEvent::Preparing { app_name, message: n.message, cancellable: !n.uncancellable }
-        } else {
-            LaunchEvent::Status { app_name, message: n.message, warning: n.warning }
-        })
-    };
+    let status = |n: Notice| tell(shared, log, req, control, n);
     let cancelled = || control.abort.load(Ordering::SeqCst) || control.kill.load(Ordering::SeqCst);
     let prep = Prep {
         paths: &shared.paths,
@@ -587,7 +594,6 @@ fn follow_the_prefix(
     false
 }
 
-/// Runs one of the game's scripts to completion.
 pub(super) fn run_script(
     shared: &Shared,
     control: &Control,

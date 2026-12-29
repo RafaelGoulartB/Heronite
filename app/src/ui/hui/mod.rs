@@ -33,7 +33,6 @@ pub use game_fields::{game_fields, GameFieldAction, GameFieldRow, OnGameField};
 pub use slots::{contribution_slot, widget_slots, Contribution};
 pub(crate) use walk::step_valid;
 
-/// Running background job reported by an extension (displayed in `shell.status.pills`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveExtJob {
     pub ext_id: String,
@@ -100,7 +99,6 @@ pub fn cached_manifests() -> Vec<Arc<Manifest>> {
     CACHE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| c.manifests.clone()).unwrap_or_default()
 }
 
-/// Returns the display name of an installed extension, falling back to `ext_id`.
 pub fn ext_display_name(ext_id: &str) -> String {
     CACHE
         .read()
@@ -118,7 +116,6 @@ pub fn register_active_job(job: ActiveExtJob) {
     cache.active_jobs.push(job);
 }
 
-/// Removes a completed extension job from `shell.status.pills`.
 pub fn finish_active_job(ext_id: &str, job_id: &str) {
     let mut guard = CACHE.write().unwrap_or_else(|e| e.into_inner());
     if let Some(cache) = guard.as_mut() {
@@ -126,7 +123,6 @@ pub fn finish_active_job(ext_id: &str, job_id: &str) {
     }
 }
 
-/// Returns currently running extension jobs for `shell.status.pills`.
 pub fn active_jobs() -> Vec<ActiveExtJob> {
     CACHE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| c.active_jobs.clone()).unwrap_or_default()
 }
@@ -156,6 +152,21 @@ pub fn eval_ext_when(expr: &str, ext_id: &str, ext_data: Option<&ExtThemeData>, 
     ctx.game_playing = game.playing;
     ctx.game_favourite = game.favourite;
     parsed.eval(&ctx)
+}
+
+/// Whether a manifest's `when` holds now, outside a game (`true` without one).
+pub fn holds_in(snapshot: &ExtSnapshot) -> impl Fn(&Manifest, Option<&str>) -> bool + '_ {
+    let data = std::cell::OnceCell::new();
+    move |m, when| {
+        when.is_none_or(|expr| {
+            let data = data.get_or_init(|| ExtThemeData {
+                installed: Arc::new(snapshot.installed_ids.clone()),
+                global: snapshot.global.clone(),
+                ..ExtThemeData::default()
+            });
+            eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default())
+        })
+    }
 }
 
 /// The expressions parsed so far, by extension and trimmed text (`None`: it
@@ -322,7 +333,6 @@ pub fn tone_colors(tone: Tone) -> (Hsla, Hsla, Hsla) {
     }
 }
 
-/// Converts a manifest card-badge [`BadgeTone`] into a HUI [`Tone`].
 pub fn badge_tone(t: BadgeTone) -> Tone {
     match t {
         BadgeTone::Accent | BadgeTone::Info => Tone::Accent,
@@ -371,7 +381,6 @@ pub fn host_badge(ext_name: &str) -> Div {
         .child(heronite_i18n::tr!("Extension \u{b7} {name}", name = ext_name))
 }
 
-/// Extracts a human title from any [`HuiSurface`], falling back to `fallback`.
 pub fn surface_title<'a>(surface: &'a HuiSurface, fallback: &'a str) -> &'a str {
     match surface {
         HuiSurface::Dialog { title, .. }

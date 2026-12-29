@@ -4,6 +4,7 @@ use heronite_i18n::{tr, trn};
 use heronite_metadata::MatchChoice;
 
 use super::MetadataReview;
+use crate::dialogs::choice_tile;
 use crate::dialogs::metadata_update::words;
 use crate::dialogs::pick_rom::radio;
 use crate::icons::Icon;
@@ -51,18 +52,12 @@ impl MetadataReview {
         let n = c.hits.len();
         let agree = trn!(n, "{n} source found it", "{n} sources agree");
         let sure = c.hits.iter().filter_map(|h| h.matched_by).find_map(words::sure_pill);
-        div()
-            .id(("rv-choice", i))
+        choice_tile(("rv-choice", i), on)
             .flex()
             .items_center()
             .gap(px(14.))
             .px(px(14.))
             .py(px(10.))
-            .rounded(px(theme::R_TILE))
-            .border_1()
-            .cursor_pointer()
-            .when(on, |d| d.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
-            .when(!on, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::ink_a(0.06))))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.picked = Some(i);
                 cx.notify();

@@ -32,12 +32,4 @@ impl PaletteCommands for RecompsPage {
             _ => {}
         }
     }
-
-    fn page_modal(&self) -> bool {
-        false
-    }
-
-    fn close_modal(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
-        false
-    }
 }

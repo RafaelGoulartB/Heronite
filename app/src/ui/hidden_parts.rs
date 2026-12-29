@@ -10,7 +10,6 @@
 //!
 //! Safe mode needs nothing of its own: no extension runs and no theme is
 //! active, so nothing is hidden.
-
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -21,23 +20,20 @@ use heronite_ext::manifest::Manifest;
 use heronite_ext::ExtSnapshot;
 use heronite_i18n::tr;
 use heronite_package::ui_parts::UiPart;
-use heronite_themes::ExtThemeData;
 
 use crate::pages::Page;
-use crate::ui::hui::{self, contribution_slot, Contribution, ExtWhenGame};
+use crate::ui::hui::{self, contribution_slot, holds_in, Contribution};
 
-/// What the theme hides, then what the extensions hide; [`BITS`] is both.
+// Theme and extension bitmasks combine into BITS; EPOCH bumps on change for render caches.
 static THEME_BITS: AtomicU64 = AtomicU64::new(0);
 static EXT_BITS: AtomicU64 = AtomicU64::new(0);
 static BITS: AtomicU64 = AtomicU64::new(0);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 
-/// The parts `manifests` hide while their `when` holds against their own
-/// global data in `snapshot`, less those the user switched off in `prefs`
-/// (the `ui.hide` slot). Only running extensions are in `manifests`.
+/// Bitmask of UI parts hidden by running manifests whose `when` holds and that the user has not re-shown.
 pub fn ext_bits(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs: &BTreeMap<String, ExtSlotPrefs>) -> u64 {
     let off = prefs.get(contribution_slot(Contribution::Hide, "", "").0);
-    let mut data: Option<ExtThemeData> = None;
+    let holds = holds_in(snapshot);
     let mut bits = 0;
     for m in manifests {
         for h in &m.contributes.hide {
@@ -46,15 +42,8 @@ pub fn ext_bits(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs: &BTr
             if off.is_some_and(|p| p.hidden.contains(&item)) {
                 continue;
             }
-            if let Some(expr) = &h.when {
-                let data = data.get_or_insert_with(|| ExtThemeData {
-                    installed: std::sync::Arc::new(snapshot.installed_ids.clone()),
-                    global: snapshot.global.clone(),
-                    ..ExtThemeData::default()
-                });
-                if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {
-                    continue;
-                }
+            if !holds(m, h.when.as_deref()) {
+                continue;
             }
             bits |= part.bit();
         }
@@ -73,26 +62,21 @@ fn publish() {
     }
 }
 
-/// Builds the extensions' share again from what the UI cache and the slot
-/// prefs hold now: after the extensions or their data changed, or a switch.
 pub fn rebuild_ext() {
     let bits = ext_bits(&hui::cached_manifests(), &hui::cached_snapshot(), &hui::slots::prefs());
     EXT_BITS.store(bits, Ordering::Release);
     publish();
 }
 
-/// Sets the theme's share: what the active theme hides (none for none).
 pub fn set_theme(parts: &[UiPart]) {
     THEME_BITS.store(Hidden::of(parts).0, Ordering::Release);
     publish();
 }
 
-/// Changes whenever the set does.
 pub fn epoch() -> u64 {
     EPOCH.load(Ordering::Acquire)
 }
 
-/// A set of hidden parts; the app's is [`now`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hidden(u64);
 
@@ -109,13 +93,10 @@ impl Hidden {
         self.0 & part.bit() != 0
     }
 
-    /// Whether a theme layout's widget `id` names a hidden part.
     pub fn widget(self, id: &str) -> bool {
         self.any() && UiPart::of_widget(id).is_some_and(|p| self.has(p))
     }
 
-    /// Whether a game's main button is hidden: Play when it is installed,
-    /// Install when it is not.
     pub fn primary(self, installed: bool) -> bool {
         self.has(if installed { UiPart::Play } else { UiPart::Install })
     }
@@ -124,7 +105,6 @@ impl Hidden {
         page_part(page).is_some_and(|p| self.has(p))
     }
 
-    /// `sections` with the hidden ones off.
     pub fn sections(self, mut sections: Sections) -> Sections {
         if !self.any() {
             return sections;
@@ -138,12 +118,10 @@ impl Hidden {
     }
 }
 
-/// What is hidden now: one atomic load.
 pub fn now() -> Hidden {
     Hidden(BITS.load(Ordering::Relaxed))
 }
 
-/// Whether anything at all is hidden: lets a long list skip its checks.
 pub fn any() -> bool {
     now().any()
 }
@@ -152,18 +130,15 @@ pub fn hidden(part: UiPart) -> bool {
     now().has(part)
 }
 
-/// Whether a theme layout's widget `id` names a hidden part.
 pub fn widget_hidden(id: &str) -> bool {
     now().widget(id)
 }
 
-/// Whether a game's main button is hidden: Play when it is installed,
-/// Install when it is not. Stop and the progress of what runs stay.
+/// True when the game's primary action (Play or Install) is hidden; Stop and progress stay visible.
 pub fn primary_hidden(installed: bool) -> bool {
     now().primary(installed)
 }
 
-/// The part that hides `page` from the ☰ menu, the palette and console mode.
 pub fn page_part(page: Page) -> Option<UiPart> {
     match page {
         Page::Downloads => Some(UiPart::NavDownloads),
@@ -181,7 +156,6 @@ pub fn page_hidden(page: Page) -> bool {
     now().page(page)
 }
 
-/// The part's name in the user's language (Settings → Extensions → UI & Activity).
 pub fn label(part: UiPart) -> &'static str {
     match part {
         UiPart::Play => tr!("Play"),
@@ -225,7 +199,6 @@ pub fn label(part: UiPart) -> &'static str {
     }
 }
 
-/// The part a game-page section is.
 fn section_part(s: Section) -> UiPart {
     match s {
         Section::Screenshots => UiPart::Screenshots,
@@ -241,7 +214,6 @@ fn section_part(s: Section) -> UiPart {
     }
 }
 
-/// `sections` with the hidden ones off, for the game page and the drawer.
 pub fn sections(sections: Sections) -> Sections {
     now().sections(sections)
 }
@@ -295,7 +267,6 @@ mod tests {
 
     #[test]
     fn an_extension_that_is_not_running_hides_nothing() {
-        // Turned off, removed, stopped or in safe mode: not among the manifests.
         assert_eq!(ext_bits(&[], &snapshot(&[("viewer.viewer", serde_json::json!(true))]), &BTreeMap::new()), 0);
     }
 

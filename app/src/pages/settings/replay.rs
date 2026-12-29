@@ -16,7 +16,7 @@ use crate::theme;
 use crate::ui::controls::{
     button, caption, card, card_box, icon_button_sm, info_tip, row, tabs, toggle_row, toggle_row_info, with_sub_rows, ButtonKind, CAPTION_H,
 };
-use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modifier_text, select_field, HotkeyPress};
+use crate::ui::fields::{hotkey_box, labeled, meta_text, select_field};
 use crate::ui::icon;
 
 const SIDE_W: f32 = 250.;
@@ -148,7 +148,6 @@ fn fps_label(f: u32) -> &'static str {
     }
 }
 
-/// What `--info` said, when it worked.
 fn info_of(st: &State) -> Option<&Info> {
     st.detected.as_ref().and_then(|d| d.info.as_ref().ok())
 }
@@ -211,7 +210,6 @@ fn missing_recorder(program: String) -> Div {
         }))
 }
 
-/// A card of the column beside the options: its title and `body`.
 fn side_card(title: &'static str, body: Div) -> Div {
     card_box()
         .py(px(14.))
@@ -304,8 +302,6 @@ fn cost_card(o: &Options, st: &State) -> Div {
     side_card(tr!("While a game runs"), body)
 }
 
-/// One line of the status card: a check (or a warning), what it is and how
-/// it is.
 fn status_item(ok: bool, title: &'static str, value: String, tip: Option<(&'static str, &'static str)>) -> Div {
     let mark = if ok { icon(Icon::Check, px(15.), theme::success()) } else { icon(Icon::Warning, px(15.), theme::warning()) };
     div().flex().items_start().gap(px(8.)).child(div().mt(px(1.)).child(mark)).child(
@@ -384,7 +380,6 @@ pub(super) fn status_text(st: &State, cx: &App) -> (String, bool) {
     }
 }
 
-/// Picks among `items` with tabs that save at once.
 fn choice_tabs<T: Copy + PartialEq + 'static>(
     id: &str,
     items: &[(T, &'static str)],
@@ -538,7 +533,6 @@ pub fn reveal(d: &mut SettingsPage, label: &str) {
     }
 }
 
-/// "Show advanced", and [`advanced_card`] under it once open.
 fn advanced_part(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPage>) -> Div {
     let open = d.replay.advanced;
     let toggle = div()
@@ -593,26 +587,10 @@ fn keyboard_row(d: &SettingsPage, p: &ReplayPrefs, window: &Window, cx: &mut Con
     let field = hotkey_box(
         div().id("replay-hotkey").track_focus(&d.replay.hotkey).cursor_pointer().on_key_down(cx.listener(
             |d, ev: &KeyDownEvent, window, cx| {
-                cx.stop_propagation();
-                let accelerator = match hotkey_press(&ev.keystroke, true) {
-                    HotkeyPress::Set(a) => a,
-                    HotkeyPress::Clear => String::new(),
-                    HotkeyPress::Leave => {
-                        d.replay.hotkey_taken = None;
-                        return d.leave_hotkey_field(window, cx);
-                    }
-                    HotkeyPress::NeedsModifier(a) => {
-                        d.replay.hotkey_taken = Some(needs_modifier_text(&shown_accelerator(&a)));
-                        return cx.notify();
-                    }
-                    HotkeyPress::Ignore => return,
-                };
-                d.replay.hotkey_taken =
-                    (!accelerator.is_empty()).then(|| shortcuts::taken_by(d, Shortcut::Replay, &accelerator, cx)).flatten();
-                if d.replay.hotkey_taken.is_none() {
-                    update(d, cx, |p| p.keyboard_accelerator = accelerator);
+                if let Some(a) = shortcuts::typed(d, Shortcut::Replay, |d| &mut d.replay.hotkey_taken, ev, window, cx) {
+                    update(d, cx, |p| p.keyboard_accelerator = a);
+                    cx.notify();
                 }
-                cx.notify();
             },
         )),
         text,
@@ -759,7 +737,6 @@ fn estimate_line(o: &Options, st: &State) -> String {
     tr!("About {ram} of RAM and {vram} of video memory while a game runs", ram = format_size(e.ram_bytes), vram = format_size(e.vram_bytes))
 }
 
-/// Console mode rows.
 pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     let p = prefs(d, cx);

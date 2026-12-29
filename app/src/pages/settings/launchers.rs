@@ -25,7 +25,6 @@ impl State {
         Self { svc, confirm: None }
     }
 
-    /// Drops the question about removing games; true when there was one.
     pub(super) fn dismiss(&mut self) -> bool {
         self.confirm.take().is_some()
     }
@@ -50,7 +49,6 @@ pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     d.launchers.svc.update(cx, |s, cx| s.look(cx));
 }
 
-/// What importing a launcher brings, in a line.
 pub fn what(launcher: Launcher, start_here: bool) -> &'static str {
     match launcher {
         Launcher::Lutris if start_here => tr!(
@@ -243,23 +241,17 @@ fn launcher_card(d: &SettingsPage, launcher: Launcher, cx: &mut Context<Settings
             .flex()
             .items_start()
             .gap(px(14.))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(42.))
-                    .rounded(px(12.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(theme::accent_alpha(0.14))
-                    .child(icon(launcher_icon(launcher), px(22.), theme::accent())),
-            )
+            .child(card_mark(launcher_icon(launcher)))
             .child(details)
             .child(div().flex_none().pt(px(2.)).child(switch)),
     )
 }
 
-/// A switch under a launcher's description: its label and what it does.
+fn card_mark(ic: Icon) -> Div {
+    let mark = div().flex_none().size(px(42.)).rounded(px(12.)).flex().items_center().justify_center();
+    mark.bg(theme::accent_alpha(0.14)).child(icon(ic, px(22.), theme::accent()))
+}
+
 fn option_row(id: String, on: bool, label: String, desc: String, click: impl Fn(&mut App) + 'static) -> Div {
     let switch = toggle(SharedString::from(id), on, false).cursor_pointer().on_click(move |_, _, cx| click(cx));
     div()
@@ -317,7 +309,6 @@ pub fn launcher_icon(launcher: Launcher) -> Icon {
     }
 }
 
-/// Why the two are taken for the same game.
 fn why_text(dup: &Duplicate) -> String {
     let launcher = dup.launcher.name();
     match dup.why {
@@ -327,7 +318,6 @@ fn why_text(dup: &Duplicate) -> String {
     }
 }
 
-/// One side of a pair: title, and where it is from with its play time.
 fn side(title: &str, from: String, minutes: u64, accent: bool) -> Div {
     div()
         .flex()
@@ -384,8 +374,6 @@ fn duplicate_row(svc: &Entity<LauncherImports>, dup: &Duplicate, busy: bool) -> 
         )
 }
 
-/// The games in the Collection twice, when there are any (or the outcome of
-/// the last one settled).
 fn duplicates_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Option<Div> {
     let s = d.launchers.svc.read(cx);
     if s.duplicates.is_empty() && s.resolved.is_none() {
@@ -403,15 +391,7 @@ fn duplicates_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Option<D
         .items_start()
         .gap(px(14.))
         .child(
-            div()
-                .flex_none()
-                .size(px(42.))
-                .rounded(px(12.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(theme::accent_alpha(0.14))
-                .child(icon(Icon::CallMerge, px(22.), theme::accent())),
+            card_mark(Icon::CallMerge),
         )
         .child(
             div()
@@ -452,7 +432,6 @@ pub fn render(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElemen
         .into_any_element()
 }
 
-/// Console mode rows: a switch per launcher found, and "Bring in now".
 pub fn console_rows(d: &SettingsPage, cx: &App) -> Vec<Row> {
     let s = d.launchers.svc.read(cx);
     let mut rows = Vec::new();

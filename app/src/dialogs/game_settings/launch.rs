@@ -33,7 +33,6 @@ pub(super) struct LaunchState {
     pub(super) initial_by_command: bool,
     pub(super) initial_folder: String,
     pub(super) initial_command: String,
-    /// Its editor is open in Start.
     pub(super) open: bool,
 }
 
@@ -42,7 +41,6 @@ impl LaunchState {
         input.read(cx).value().trim().to_string()
     }
 
-    /// Something differs from what is saved.
     pub(super) fn dirty(&self, cx: &App) -> bool {
         self.by_command != self.initial_by_command
             || if self.by_command {
@@ -220,33 +218,27 @@ impl GameSettingsDialog {
     }
 
     pub(super) fn browse_executable(&mut self, cx: &mut Context<Self>) {
-        let rx =
-            cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            this.update_in(cx, |this, window, cx| {
-                if let Some(l) = this.launch.as_ref() {
-                    let text = path.to_string_lossy().to_string();
-                    l.executable.update(cx, |s, cx| s.set_value(text, window, cx));
-                }
-            })
-            .ok();
-        })
-        .detach();
+        self.browse(false, |l| &l.executable, cx);
     }
 
-    /// Picks the game folder (command mode).
     pub(super) fn browse_folder(&mut self, cx: &mut Context<Self>) {
-        let rx =
-            cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Select").into()) });
+        self.browse(true, |l| &l.folder, cx);
+    }
+
+    fn browse(&mut self, directory: bool, input: fn(&LaunchState) -> &Entity<InputState>, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: !directory,
+            directories: directory,
+            multiple: false,
+            prompt: Some(tr!("Select").into()),
+        });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
             this.update_in(cx, |this, window, cx| {
                 if let Some(l) = this.launch.as_ref() {
                     let text = path.to_string_lossy().to_string();
-                    l.folder.update(cx, |s, cx| s.set_value(text, window, cx));
+                    input(l).update(cx, |s, cx| s.set_value(text, window, cx));
                 }
             })
             .ok();
@@ -315,7 +307,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// Opens Play's editor (an action's closes).
     pub(super) fn open_play(&mut self, cx: &mut Context<Self>) {
         if let Some(l) = self.launch.as_mut() {
             l.open = true;
@@ -325,7 +316,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// Closes Play's editor, back to what is saved.
     pub(super) fn close_play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(l) = self.launch.as_mut().filter(|l| l.open) else { return };
         l.open = false;
@@ -342,7 +332,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// Play's editor, under its row: an executable and "run as", or a command.
     pub(super) fn play_editor(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(l) = self.launch.as_ref() else { return div() };
         let dirty = l.dirty(cx);
@@ -433,7 +422,6 @@ impl GameSettingsDialog {
                     cx.notify();
                 },
             );
-            // What the file is and how it will run, under "Run as".
             let found = div()
                 .flex()
                 .flex_wrap()

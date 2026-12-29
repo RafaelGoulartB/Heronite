@@ -19,10 +19,7 @@ pub fn load(paths: &AppPaths) -> Preference {
 /// Writes the choice, keeping the other keys of the file.
 pub fn save(paths: &AppPaths, pref: Preference) -> Result<()> {
     json_store::update_value(&paths.appearance(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
-        doc.as_object_mut().expect("object").insert("language".into(), Value::from(pref.as_str()));
+        json_store::object_mut(doc).insert("language".into(), Value::from(pref.as_str()));
         Ok(())
     })
 }

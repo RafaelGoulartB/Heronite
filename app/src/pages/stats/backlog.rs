@@ -1,5 +1,3 @@
-//! The Backlog tab: what gets finished.
-
 use std::collections::HashMap;
 
 use chrono::{Datelike, Duration, NaiveDate};
@@ -10,7 +8,7 @@ use heronite_data::stats::{fmt_hours_short, fmt_secs, goal, median, month_ends, 
 use heronite_data::status_history::Change;
 use heronite_i18n::{tr, trc, trn};
 
-use super::desktop::{eyebrow, hint, panel, panel_head, GAP};
+use super::desktop::{big_count, cover_thumb, eyebrow, hint, panel, panel_head, GAP};
 use super::facts::BEATEN;
 use super::sections::sentence;
 use super::{full_date, short_date, today, StatsPage};
@@ -75,7 +73,6 @@ impl StatsPage {
         cx.notify();
     }
 
-    /// Hero of the tab: games beaten in the period, and the goal of the year.
     pub(super) fn render_backlog_total(&self, st: &Stats, cx: &mut Context<Self>) -> Div {
         let p = st.period;
         let beaten = self.facts.beaten_in(&p);
@@ -83,20 +80,7 @@ impl StatsPage {
         let all = p.span == Span::All;
         let period = if all { tr!("all time").to_string() } else { p.label() };
         let total = self.facts.owned;
-        let number = div()
-            .flex()
-            .items_baseline()
-            .gap(px(14.))
-            .mt(px(8.))
-            .mb(px(12.))
-            .font_family(theme::font_heading())
-            .font_weight(theme::W_BOLD)
-            .child(div().text_size(px(96.)).line_height(px(96.)).child(beaten.len().to_string()))
-            .child(div().text_size(px(44.)).text_color(theme::white_a(0.85)).child(if beaten.len() == 1 {
-                tr!("game beaten")
-            } else {
-                tr!("games beaten")
-            }));
+        let number = big_count(beaten.len().to_string(), if beaten.len() == 1 { tr!("game beaten") } else { tr!("games beaten") });
         let sep = || div().size(px(4.)).rounded_full().bg(theme::white_a(0.35));
         let fact = |n: String, rest: String| {
             div()
@@ -440,7 +424,6 @@ impl StatsPage {
             .into_any_element()
     }
 
-    /// A clickable cover (opens the game sheet), with an optional caption.
     fn cover_tile(
         &self,
         id: (&'static str, usize),
@@ -452,23 +435,16 @@ impl StatsPage {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let title = self.game_title(g);
-        div()
+        cover_thumb(src, w, h, 8.)
             .id(SharedString::from(format!("{}-{}", id.0, id.1)))
-            .w(px(w))
-            .h(px(h))
-            .rounded(px(8.))
-            .overflow_hidden()
-            .bg(theme::white_a(0.06))
             .border_1()
             .border_color(theme::white_a(0.1))
             .cursor_pointer()
             .hover(|s| s.border_color(Hsla { a: 0.6, ..Hsla::from(theme::accent()) }))
             .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(g, window, cx)))
-            .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
             .when(caption.is_none(), |d| d.child(div().p(px(4.)).text_size(px(9.)).text_color(theme::text_muted()).child(title)))
     }
 
-    /// Hours each beaten game took next to its How Long To Beat range.
     fn backlog_hltb(&mut self, p: &Period, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let beaten = self.facts.beaten_in(p);
         let rows: Vec<(usize, HltbEntry, f64)> = beaten
@@ -518,16 +494,7 @@ impl StatsPage {
                     .gap(px(12.))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(game, window, cx)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(22.))
-                            .h(px(30.))
-                            .rounded(px(4.))
-                            .overflow_hidden()
-                            .bg(theme::white_a(0.06))
-                            .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-                    )
+                    .child(cover_thumb(cover, 22., 30., 4.).flex_none())
                     .child(div().w(px(170.)).flex_none().truncate().text_size(px(13.)).child(self.game_title(g)))
                     .child(bar)
                     .child(div().w(px(120.)).flex_none().flex().justify_end().text_size(px(12.5)).text_color(theme::text_muted()).child(
@@ -565,7 +532,6 @@ impl StatsPage {
         Some(panel().child(head).child(list).child(legend))
     }
 
-    /// Every game by status, and how far games get.
     fn backlog_collection(&self) -> Div {
         let Some(lib) = self.lib.clone() else { return panel() };
         // The user's own games: the Steam Family's are only counted apart.
@@ -704,16 +670,7 @@ impl StatsPage {
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::white_a(0.03)))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(g, window, cx)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(30.))
-                            .h(px(40.))
-                            .rounded(px(5.))
-                            .overflow_hidden()
-                            .bg(theme::white_a(0.06))
-                            .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-                    )
+                    .child(cover_thumb(cover, 30., 40., 5.).flex_none())
                     .child(
                         div()
                             .flex_1()
@@ -803,16 +760,7 @@ impl StatsPage {
                     .py(px(8.))
                     .border_b_1()
                     .border_color(theme::white_a(0.05))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(30.))
-                            .h(px(40.))
-                            .rounded(px(5.))
-                            .overflow_hidden()
-                            .bg(theme::white_a(0.06))
-                            .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
-                    )
+                    .child(cover_thumb(cover, 30., 40., 5.).flex_none())
                     .child(
                         div()
                             .flex_1()
@@ -893,7 +841,6 @@ impl StatsPage {
     }
 }
 
-/// The goal ring: a track, the progress arc and a tick where today's pace is.
 fn paint_ring(bounds: Bounds<Pixels>, progress: f32, expected: f32, color: Hsla, window: &mut Window) {
     let c = bounds.center();
     let r = f32::from(bounds.size.width.min(bounds.size.height)) / 2. - 6.;

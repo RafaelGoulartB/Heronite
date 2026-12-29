@@ -4,13 +4,12 @@ use heronite_data::launch_presets::{self, Preset};
 use heronite_i18n::{tr, trn};
 
 use super::logic;
-use super::parts::{help, rows, Rows};
+use super::parts::{help, round_button, rows, Rows};
 use super::{Notice, SettingsPanel};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, ButtonKind};
 use crate::ui::fields::input_box;
-use crate::ui::icon;
 
 fn usable(mut p: Preset) -> Preset {
     if !logic::wrappers() {
@@ -19,7 +18,6 @@ fn usable(mut p: Preset) -> Preset {
     p
 }
 
-/// What applying a preset does, for its help.
 pub(super) fn apply_help() -> String {
     if logic::wrappers() {
         tr!("Adds its variables, wrappers and arguments to this game, without duplicates.").into()
@@ -66,7 +64,6 @@ impl SettingsPanel {
         .detach();
     }
 
-    /// Adds preset `i` to the game's settings.
     pub(super) fn apply_preset(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(mut p) = self.presets.get(i).cloned().map(usable) else { return };
         // Its client starts the game: there is no one to give arguments to.
@@ -84,7 +81,6 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// Saves the game's variables, wrappers and arguments under `name`.
     pub(super) fn save_preset(&mut self, name: &str, cx: &mut Context<Self>) {
         let name = name.trim();
         if name.is_empty() {
@@ -184,16 +180,7 @@ impl SettingsPanel {
                     )
                     .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(theme::text_muted()).child(summary(p)))
                     .child(
-                        div()
-                            .id(SharedString::from(format!("preset-del-{i}")))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(28.))
-                            .rounded_full()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme::ink_a(0.10)))
-                            .child(icon(Icon::DeleteOutline, px(16.), theme::text_muted()))
+                        round_button(format!("preset-del-{i}"), Icon::DeleteOutline)
                             .on_click(cx.listener(move |this, _, _, cx| this.delete_preset(name.clone(), cx))),
                     ),
             );

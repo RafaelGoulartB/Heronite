@@ -27,7 +27,6 @@ impl Tone {
     }
 }
 
-/// A tinted card with a leading icon; the caller adds the content.
 pub(super) fn tinted(tone: Tone, ic: Icon) -> Div {
     let c: Hsla = tone.color().into();
     div()
@@ -42,7 +41,7 @@ pub(super) fn tinted(tone: Tone, ic: Icon) -> Div {
         .child(div().flex_none().pt(px(1.)).child(icon(ic, px(18.), tone.color())))
 }
 
-fn words(title: Option<&'static str>, text: impl Into<SharedString>) -> Div {
+pub(super) fn words(title: Option<SharedString>, text: impl Into<SharedString>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -62,7 +61,7 @@ impl ModsDialog {
             out.push(
                 tinted(Tone::Warn, Icon::Warning)
                     .child(words(
-                        Some(tr!("Game folder not found")),
+                        Some(tr!("Game folder not found").into()),
                         tr!("Heronite cannot find where this game is installed, so it cannot tell where a mod's files go. Install or locate the game first."),
                     ))
                     .into_any_element(),
@@ -71,7 +70,7 @@ impl ModsDialog {
         if let Some(problem) = v.support_problem.clone() {
             out.push(
                 tinted(Tone::Warn, Icon::Warning)
-                    .child(words(Some(tr!("Mods cannot be applied yet")), problem))
+                    .child(words(Some(tr!("Mods cannot be applied yet").into()), problem))
                     .child(
                         button_sm("mods-open-settings", ButtonKind::Glass, tr!("Open Settings \u{2192} Mods"))
                             .self_center()
@@ -93,7 +92,7 @@ impl ModsDialog {
             out.push(
                 tinted(Tone::Warn, Icon::Build)
                     .child(words(
-                        Some(tr!("One setting for Steam")),
+                        Some(tr!("One setting for Steam").into()),
                         tr!(
                             "This game starts through Steam, so Heronite cannot set {value} itself. Add it to the game's launch options in Steam.",
                             value
@@ -128,7 +127,7 @@ impl ModsDialog {
             };
             return Some(
                 tinted(Tone::Info, Icon::Link)
-                    .child(words(Some(tr!("Install from the Nexus Mods site")), text))
+                    .child(words(Some(tr!("Install from the Nexus Mods site").into()), text))
                     .child(button_sm("mods-nxm", ButtonKind::Glass, tr!("Use Heronite")).self_center().on_click(cx.listener(
                         |this, _, _, cx| {
                             this.service.update(cx, |s, cx| s.register_handlers(cx));
@@ -140,7 +139,6 @@ impl ModsDialog {
         None
     }
 
-    /// Downloads and installs of this game: progress, cancel, dismiss.
     pub(super) fn jobs_card(&mut self, v: &View, cx: &mut Context<Self>) -> Option<Div> {
         if v.jobs.is_empty() {
             return None;

@@ -2,8 +2,6 @@
 //!
 //! `games.updateAchievements`: the extension unlocks achievements of the set it imported (and moves their progress) while the game is played. An unlock is announced as Heronite's own live unlocks are when the game runs and the imported set is what it shows; it is not an entry of the undo history (the user removes the set, or the extension replaces it).
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use heronite_achievements::imported::{self, Replaced, ReplacedAll, Updated};
 use heronite_achievements::{Achievement, AchievementSet, Grade, Kind, Progress};
 use heronite_data::library::CollectionGame;
@@ -12,6 +10,7 @@ use heronite_ext::{FieldDelta, UndoEntry};
 use serde_json::{json, Value};
 
 use super::library_host::AppLibraryHost;
+use super::library_write::undo_entry;
 
 /// The field of an undo entry's change that holds a game's imported achievements: `before` is the set it had (`null`: none), `after` its counts.
 pub(super) const ACHIEVEMENTS_FIELD: &str = "achievements";
@@ -25,7 +24,6 @@ fn owned_by(g: &CollectionGame, ext_id: &str) -> String {
     format!("\"{}\" already has achievements imported by {}", g.title, crate::ui::hui::ext_display_name(ext_id))
 }
 
-/// A grade by the name the broker checked.
 fn grade_of(name: &str) -> Option<Grade> {
     match name {
         "platinum" => Some(Grade::Platinum),
@@ -36,7 +34,6 @@ fn grade_of(name: &str) -> Option<Grade> {
     }
 }
 
-/// A kind by the name the broker checked.
 fn kind_of(name: &str) -> Option<Kind> {
     match name {
         "progression" => Some(Kind::Progression),
@@ -64,7 +61,6 @@ fn achievement_of(a: &ImportedAchievement) -> Result<Achievement, String> {
     })
 }
 
-/// An update as the broker checked it, as the achievements store applies it.
 fn update_of(u: &AchievementUpdate) -> Result<imported::Update, String> {
     let at = |t: &str| chrono::DateTime::parse_from_rfc3339(t).map(|t| t.with_timezone(&chrono::Utc));
     Ok(imported::Update {
@@ -139,7 +135,6 @@ impl AppLibraryHost {
         })
     }
 
-    /// The order the sets of `g` are shown in (its own sources, then what was imported).
     fn achievement_order(&self, g: &CollectionGame) -> Vec<heronite_achievements::Source> {
         order_with(g, &heronite_achievements::prefs::read(&self.app_paths))
     }
@@ -181,16 +176,7 @@ impl AppLibraryHost {
             deltas.push(FieldDelta { game_key: g.key.clone(), field: ACHIEVEMENTS_FIELD.into(), before, after });
             keys.push(crate::services::achievements::key_of(&g.runner, &g.app_name));
         }
-        let created_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-        let entry = UndoEntry {
-            id: format!("{created_at:x}{nanos:08x}"),
-            ext_id: ext_id.to_owned(),
-            label: label.to_owned(),
-            created_at,
-            changes: deltas,
-        };
-        Ok((entry, counts, keys))
+        Ok((undo_entry(ext_id, label, deltas), counts, keys))
     }
 
     /// Undoes the imports among `changes` (each game gets back what `ext_id` had imported for it before, or none), unless another extension's achievements are there now. Gives the achievements service's keys of the games written.

@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -9,36 +12,19 @@ use crate::theme;
 use crate::ui::window_controls;
 use heronite_i18n::tr;
 
-/// Lazily created page views.
 #[derive(Default)]
 pub struct Pages {
-    downloads: Option<AnyView>,
-    wine: Option<AnyView>,
-    epic: Option<AnyView>,
-    gog: Option<AnyView>,
-    amazon: Option<AnyView>,
-    itch: Option<AnyView>,
-    steam: Option<AnyView>,
-    xbox: Option<AnyView>,
-    battlenet: Option<AnyView>,
-    ea: Option<AnyView>,
-    ubisoft: Option<AnyView>,
-    rockstar: Option<AnyView>,
-    emulators: Option<AnyView>,
-    recomps: Option<AnyView>,
-    software: Option<AnyView>,
-    stats: Option<AnyView>,
-    settings: Option<AnyView>,
-    /// The extensions' pages (`nav_pages`), created when first shown.
-    ext: std::collections::HashMap<pages::ext_page::ExtPage, AnyView>,
+    /// The pages created so far, the extensions' (`nav_pages`) too: each when first shown.
+    views: HashMap<Page, AnyView>,
+    /// Heronite's own among them, for the calls that do not need their type.
+    calls: HashMap<Page, Rc<dyn PageCalls>>,
     subs: Vec<Subscription>,
     pub(super) meta: NavMeta,
     /// The store page "Stores" opens: the one shown last (Epic at first).
     last_store: Option<Page>,
     /// The page the lifecycle hooks last treated as shown (`sync_shown`).
     shown: Option<Page>,
-    /// Controller hooks of the pages (console mode).
-    hooks: std::collections::HashMap<Page, crate::console::PadHook>,
+    hooks: HashMap<Page, crate::console::PadHook>,
     pub(super) downloads_seen: u64,
     /// The ☰ menu's page row under the pointer: it shows its pin (and the
     /// Collection's, its refresh button).
@@ -49,7 +35,38 @@ pub struct Pages {
     pub(super) software_tab_press: bool,
 }
 
+/// What the palette and Esc ask of a page, whatever its type.
+trait PageCalls {
+    fn run(&self, id: &str, window: &mut Window, cx: &mut App);
+    fn modal(&self, cx: &App) -> bool;
+    fn close(&self, window: &mut Window, cx: &mut App) -> bool;
+}
+
+impl<P: PaletteCommands> PageCalls for Entity<P> {
+    fn run(&self, id: &str, window: &mut Window, cx: &mut App) {
+        self.update(cx, |p, cx| p.run_palette_command(id, window, cx));
+    }
+
+    fn modal(&self, cx: &App) -> bool {
+        self.read(cx).page_modal()
+    }
+
+    fn close(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.update(cx, |p, cx| p.close_modal(window, cx))
+    }
+}
+
 impl Pages {
+    fn view<P: 'static>(&self, page: Page) -> Option<Entity<P>> {
+        self.views.get(&page).cloned().and_then(|v| v.downcast().ok())
+    }
+
+    fn update<P: 'static>(&self, page: Page, cx: &mut App, f: impl FnOnce(&mut P, &mut Context<P>)) {
+        if let Some(v) = self.view::<P>(page) {
+            v.update(cx, f);
+        }
+    }
+
     /// Reads the ☰ menu facts again (their text is built in the language of the moment).
     pub(super) fn language_changed(&mut self) {
         self.meta.expire();
@@ -59,15 +76,8 @@ impl Pages {
         self.hooks.get(&page).cloned()
     }
 
-    /// The store page the "Stores" entry opens.
     pub(super) fn stores_page(&self) -> Page {
         self.last_store.or_else(|| pages::stores::shown().first().copied()).unwrap_or(Page::Steam)
-    }
-}
-
-fn set_client_shown<K: pages::clients::ClientKind>(view: &Option<AnyView>, shown: bool, cx: &mut App) {
-    if let Some(v) = view.clone().and_then(|v| v.downcast::<pages::clients::ClientPage<K>>().ok()) {
-        v.update(cx, |p, cx| p.set_shown(shown, cx));
     }
 }
 
@@ -129,7 +139,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Tells the pages which one is on screen.
     fn sync_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pages.shown == Some(self.page) {
             return;
@@ -144,40 +153,16 @@ impl CollectionView {
     fn page_hidden(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         let p = &self.pages;
         match page {
-            Page::Downloads => {
-                if let Some(v) = p.downloads.clone().and_then(|v| v.downcast::<pages::downloads::DownloadsPage>().ok()) {
-                    v.update(cx, |p, _| p.hidden());
-                }
-            }
-            Page::Statistics => {
-                if let Some(v) = p.stats.clone().and_then(|v| v.downcast::<pages::stats::StatsPage>().ok()) {
-                    v.update(cx, |p, _| p.hidden(window));
-                }
-            }
-            Page::Settings => {
-                if let Some(v) = p.settings.clone().and_then(|v| v.downcast::<pages::settings::SettingsPage>().ok()) {
-                    v.update(cx, |p, _| p.hidden(window));
-                }
-            }
-            Page::WineManager => {
-                if let Some(v) = p.wine.clone().and_then(|v| v.downcast::<pages::wine_manager::WineManagerPage>().ok()) {
-                    v.update(cx, |p, cx| p.set_shown(false, cx));
-                }
-            }
-            Page::Emulators => {
-                if let Some(v) = p.emulators.clone().and_then(|v| v.downcast::<pages::emulators::EmulatorsPage>().ok()) {
-                    v.update(cx, |p, cx| p.set_shown(false, cx));
-                }
-            }
-            Page::Recomps => {
-                if let Some(v) = p.recomps.clone().and_then(|v| v.downcast::<pages::recomps::RecompsPage>().ok()) {
-                    v.update(cx, |p, cx| p.hidden(window, cx));
-                }
-            }
-            Page::BattleNet => set_client_shown::<pages::clients::BattleNetKind>(&p.battlenet, false, cx),
-            Page::Ea => set_client_shown::<pages::clients::EaKind>(&p.ea, false, cx),
-            Page::Ubisoft => set_client_shown::<pages::clients::UbisoftKind>(&p.ubisoft, false, cx),
-            Page::Rockstar => set_client_shown::<pages::clients::RockstarKind>(&p.rockstar, false, cx),
+            Page::Downloads => p.update::<pages::downloads::DownloadsPage>(page, cx, |p, _| p.hidden()),
+            Page::Statistics => p.update::<pages::stats::StatsPage>(page, cx, |p, _| p.hidden(window)),
+            Page::Settings => p.update::<pages::settings::SettingsPage>(page, cx, |p, _| p.hidden(window)),
+            Page::WineManager => p.update::<pages::wine_manager::WineManagerPage>(page, cx, |p, cx| p.set_shown(false, cx)),
+            Page::Emulators => p.update::<pages::emulators::EmulatorsPage>(page, cx, |p, cx| p.set_shown(false, cx)),
+            Page::Recomps => p.update::<pages::recomps::RecompsPage>(page, cx, |p, cx| p.hidden(window, cx)),
+            Page::BattleNet => p.update::<pages::clients::BattleNetPage>(page, cx, |p, cx| p.set_shown(false, cx)),
+            Page::Ea => p.update::<pages::clients::EaPage>(page, cx, |p, cx| p.set_shown(false, cx)),
+            Page::Ubisoft => p.update::<pages::clients::UbisoftPage>(page, cx, |p, cx| p.set_shown(false, cx)),
+            Page::Rockstar => p.update::<pages::clients::RockstarPage>(page, cx, |p, cx| p.set_shown(false, cx)),
             Page::Collection
             | Page::Epic
             | Page::Gog
@@ -193,46 +178,18 @@ impl CollectionView {
     fn page_shown(&mut self, page: Page, cx: &mut Context<Self>) {
         let p = &self.pages;
         match page {
-            Page::WineManager => {
-                if let Some(v) = p.wine.clone().and_then(|v| v.downcast::<pages::wine_manager::WineManagerPage>().ok()) {
-                    v.update(cx, |p, cx| p.set_shown(true, cx));
-                }
-            }
-            Page::Emulators => {
-                if let Some(v) = p.emulators.clone().and_then(|v| v.downcast::<pages::emulators::EmulatorsPage>().ok()) {
-                    v.update(cx, |p, cx| p.set_shown(true, cx));
-                }
-            }
-            Page::Recomps => {
-                if let Some(v) = p.recomps.clone().and_then(|v| v.downcast::<pages::recomps::RecompsPage>().ok()) {
-                    v.update(cx, |p, cx| p.shown(cx));
-                }
-            }
-            Page::BattleNet => set_client_shown::<pages::clients::BattleNetKind>(&p.battlenet, true, cx),
-            Page::Ea => set_client_shown::<pages::clients::EaKind>(&p.ea, true, cx),
-            Page::Ubisoft => set_client_shown::<pages::clients::UbisoftKind>(&p.ubisoft, true, cx),
-            Page::Rockstar => set_client_shown::<pages::clients::RockstarKind>(&p.rockstar, true, cx),
+            Page::WineManager => p.update::<pages::wine_manager::WineManagerPage>(page, cx, |p, cx| p.set_shown(true, cx)),
+            Page::Emulators => p.update::<pages::emulators::EmulatorsPage>(page, cx, |p, cx| p.set_shown(true, cx)),
+            Page::Recomps => p.update::<pages::recomps::RecompsPage>(page, cx, |p, cx| p.shown(cx)),
+            Page::BattleNet => p.update::<pages::clients::BattleNetPage>(page, cx, |p, cx| p.set_shown(true, cx)),
+            Page::Ea => p.update::<pages::clients::EaPage>(page, cx, |p, cx| p.set_shown(true, cx)),
+            Page::Ubisoft => p.update::<pages::clients::UbisoftPage>(page, cx, |p, cx| p.set_shown(true, cx)),
+            Page::Rockstar => p.update::<pages::clients::RockstarPage>(page, cx, |p, cx| p.set_shown(true, cx)),
             // The default install folder may have changed in Settings.
-            Page::Epic => {
-                if let Some(v) = p.epic.clone().and_then(|v| v.downcast::<pages::epic::EpicPage>().ok()) {
-                    v.update(cx, |p, cx| p.shown(cx));
-                }
-            }
-            Page::Gog => {
-                if let Some(v) = p.gog.clone().and_then(|v| v.downcast::<pages::store::GogPage>().ok()) {
-                    v.update(cx, |p, cx| p.shown(cx));
-                }
-            }
-            Page::Amazon => {
-                if let Some(v) = p.amazon.clone().and_then(|v| v.downcast::<pages::store::AmazonPage>().ok()) {
-                    v.update(cx, |p, cx| p.shown(cx));
-                }
-            }
-            Page::Itch => {
-                if let Some(v) = p.itch.clone().and_then(|v| v.downcast::<pages::store::ItchPage>().ok()) {
-                    v.update(cx, |p, cx| p.shown(cx));
-                }
-            }
+            Page::Epic => p.update::<pages::epic::EpicPage>(page, cx, |p, cx| p.shown(cx)),
+            Page::Gog => p.update::<pages::store::GogPage>(page, cx, |p, cx| p.shown(cx)),
+            Page::Amazon => p.update::<pages::store::AmazonPage>(page, cx, |p, cx| p.shown(cx)),
+            Page::Itch => p.update::<pages::store::ItchPage>(page, cx, |p, cx| p.shown(cx)),
             _ => {}
         }
     }
@@ -242,23 +199,16 @@ impl CollectionView {
     }
 
     fn ensure_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        let ctx = self.page_ctx();
         if page == Page::Settings {
             // Coming back: lists and flags may have changed in the Collection.
             self.offer_settings_data(cx);
-            if let Some(v) = self.pages.settings.clone().and_then(|v| v.downcast::<pages::settings::SettingsPage>().ok()) {
-                v.update(cx, |p, cx| p.refresh(window, cx));
-            }
+            self.pages.update::<pages::settings::SettingsPage>(page, cx, |p, cx| p.refresh(window, cx));
         }
         if page == Page::Steam {
-            if let Some(v) = self.pages.steam.clone().and_then(|v| v.downcast::<pages::steam::SteamPage>().ok()) {
-                v.update(cx, |p, cx| p.refresh(cx));
-            }
+            self.pages.update::<pages::steam::SteamPage>(page, cx, |p, cx| p.refresh(cx));
         }
         if page == Page::Xbox {
-            if let Some(v) = self.pages.xbox.clone().and_then(|v| v.downcast::<pages::xbox::XboxPage>().ok()) {
-                v.update(cx, |p, cx| p.refresh(cx));
-            }
+            self.pages.update::<pages::xbox::XboxPage>(page, cx, |p, cx| p.refresh(cx));
         }
         if page == Page::Statistics {
             // Hand the page the library after the slot below is filled.
@@ -266,239 +216,100 @@ impl CollectionView {
         }
         let slot_empty = match page {
             Page::Collection => return,
-            Page::Downloads => self.pages.downloads.is_none(),
-            Page::WineManager => self.pages.wine.is_none(),
-            Page::Epic => self.pages.epic.is_none(),
-            Page::Gog => self.pages.gog.is_none(),
-            Page::Amazon => self.pages.amazon.is_none(),
-            Page::Itch => self.pages.itch.is_none(),
-            Page::Software => self.pages.software.is_none(),
-            Page::Steam => self.pages.steam.is_none(),
-            Page::Xbox => self.pages.xbox.is_none(),
-            Page::BattleNet => self.pages.battlenet.is_none(),
-            Page::Ea => self.pages.ea.is_none(),
-            Page::Ubisoft => self.pages.ubisoft.is_none(),
-            Page::Rockstar => self.pages.rockstar.is_none(),
-            Page::Emulators => self.pages.emulators.is_none(),
-            Page::Recomps => self.pages.recomps.is_none(),
-            Page::Statistics => self.pages.stats.is_none(),
-            Page::Settings => self.pages.settings.is_none(),
             // A page that ended (closed itself) opens again on the next visit.
-            Page::Ext(p) => self
-                .pages
-                .ext
-                .get(&p)
-                .and_then(|v| v.clone().downcast::<pages::ext_page::ExtPageView>().ok())
-                .is_none_or(|v| v.read(cx).is_closed()),
+            Page::Ext(_) => self.pages.view::<pages::ext_page::ExtPageView>(page).is_none_or(|v| v.read(cx).is_closed()),
+            _ => !self.pages.views.contains_key(&page),
         };
         if !slot_empty {
             return;
         }
         match page {
             Page::Collection => {}
-            Page::Downloads => {
-                let v = cx.new(|cx| pages::downloads::DownloadsPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Downloads, crate::console::PadHook::new(&v));
-                self.pages.downloads = Some(v.into());
-            }
-            Page::WineManager => {
-                let v = cx.new(|cx| pages::wine_manager::WineManagerPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::WineManager, crate::console::PadHook::new(&v));
-                self.pages.wine = Some(v.into());
-            }
-            Page::Epic => {
-                let v = cx.new(|cx| pages::epic::EpicPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Epic, crate::console::PadHook::new(&v));
-                self.pages.epic = Some(v.into());
-            }
-            Page::Gog => {
-                let v = cx.new(|cx| pages::store::GogPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Gog, crate::console::PadHook::new(&v));
-                self.pages.gog = Some(v.into());
-            }
-            Page::Amazon => {
-                let v = cx.new(|cx| pages::store::AmazonPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Amazon, crate::console::PadHook::new(&v));
-                self.pages.amazon = Some(v.into());
-            }
-            Page::Software => {
-                let v = cx.new(|cx| pages::software::SoftwarePage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Software, crate::console::PadHook::new(&v));
-                self.pages.software = Some(v.into());
-            }
-            Page::Itch => {
-                let v = cx.new(|cx| pages::store::ItchPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Itch, crate::console::PadHook::new(&v));
-                self.pages.itch = Some(v.into());
-            }
-            Page::Steam => {
-                let v = cx.new(|cx| pages::steam::SteamPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Steam, crate::console::PadHook::new(&v));
-                self.pages.steam = Some(v.into());
-            }
-            Page::Xbox => {
-                let v = cx.new(|cx| pages::xbox::XboxPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Xbox, crate::console::PadHook::new(&v));
-                self.pages.xbox = Some(v.into());
-            }
-            Page::BattleNet => {
-                let v = cx.new(|cx| pages::clients::BattleNetPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::BattleNet, crate::console::PadHook::new(&v));
-                self.pages.battlenet = Some(v.into());
-            }
-            Page::Ea => {
-                let v = cx.new(|cx| pages::clients::EaPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Ea, crate::console::PadHook::new(&v));
-                self.pages.ea = Some(v.into());
-            }
-            Page::Ubisoft => {
-                let v = cx.new(|cx| pages::clients::UbisoftPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Ubisoft, crate::console::PadHook::new(&v));
-                self.pages.ubisoft = Some(v.into());
-            }
-            Page::Rockstar => {
-                let v = cx.new(|cx| pages::clients::RockstarPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Rockstar, crate::console::PadHook::new(&v));
-                self.pages.rockstar = Some(v.into());
-            }
-            Page::Emulators => {
-                let v = cx.new(|cx| pages::emulators::EmulatorsPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Emulators, crate::console::PadHook::new(&v));
-                self.pages.emulators = Some(v.into());
-            }
-            Page::Recomps => {
-                let v = cx.new(|cx| pages::recomps::RecompsPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Recomps, crate::console::PadHook::new(&v));
-                self.pages.recomps = Some(v.into());
-            }
-            Page::Statistics => {
-                let v = cx.new(|cx| pages::stats::StatsPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Statistics, crate::console::PadHook::new(&v));
-                self.pages.stats = Some(v.into());
-            }
-            Page::Settings => {
-                let v = cx.new(|cx| pages::settings::SettingsPage::new(ctx, window, cx));
-                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.hooks.insert(Page::Settings, crate::console::PadHook::new(&v));
-                self.pages.settings = Some(v.into());
-            }
+            Page::Downloads => self.create_page(page, pages::downloads::DownloadsPage::new, window, cx),
+            Page::WineManager => self.create_page(page, pages::wine_manager::WineManagerPage::new, window, cx),
+            Page::Epic => self.create_page(page, pages::epic::EpicPage::new, window, cx),
+            Page::Gog => self.create_page(page, pages::store::GogPage::new, window, cx),
+            Page::Amazon => self.create_page(page, pages::store::AmazonPage::new, window, cx),
+            Page::Software => self.create_page(page, pages::software::SoftwarePage::new, window, cx),
+            Page::Itch => self.create_page(page, pages::store::ItchPage::new, window, cx),
+            Page::Steam => self.create_page(page, pages::steam::SteamPage::new, window, cx),
+            Page::Xbox => self.create_page(page, pages::xbox::XboxPage::new, window, cx),
+            Page::BattleNet => self.create_page(page, pages::clients::BattleNetPage::new, window, cx),
+            Page::Ea => self.create_page(page, pages::clients::EaPage::new, window, cx),
+            Page::Ubisoft => self.create_page(page, pages::clients::UbisoftPage::new, window, cx),
+            Page::Rockstar => self.create_page(page, pages::clients::RockstarPage::new, window, cx),
+            Page::Emulators => self.create_page(page, pages::emulators::EmulatorsPage::new, window, cx),
+            Page::Recomps => self.create_page(page, pages::recomps::RecompsPage::new, window, cx),
+            Page::Statistics => self.create_page(page, pages::stats::StatsPage::new, window, cx),
+            Page::Settings => self.create_page(page, pages::settings::SettingsPage::new, window, cx),
             Page::Ext(p) => {
                 let v = cx.new(|cx| pages::ext_page::ExtPageView::new(p, cx));
                 self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
-                self.pages.ext.insert(p, v.into());
+                self.pages.views.insert(page, v.into());
             }
         }
     }
 
+    fn create_page<P: PaletteCommands + crate::console::PadTarget + Render + EventEmitter<PageEvent>>(
+        &mut self,
+        page: Page,
+        new: impl FnOnce(PageCtx, &mut Window, &mut Context<P>) -> P,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ctx = self.page_ctx();
+        let v = cx.new(|cx| new(ctx, window, cx));
+        self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
+        self.pages.hooks.insert(page, crate::console::PadHook::new(&v));
+        self.pages.calls.insert(page, Rc::new(v.clone()));
+        self.pages.views.insert(page, v.into());
+    }
+
     pub(super) fn page_commands(&self, cx: &App) -> Vec<(Page, PageCommand)> {
-        fn list<P: PaletteCommands>(page: Page, view: &Option<AnyView>, ctx: &CommandCtx, cx: &App, out: &mut Vec<(Page, PageCommand)>) {
-            let entity = view.clone().and_then(|v| v.downcast::<P>().ok());
+        fn list<P: PaletteCommands>(page: Page, pages: &Pages, ctx: &CommandCtx, cx: &App, out: &mut Vec<(Page, PageCommand)>) {
+            let entity = pages.view::<P>(page);
             out.extend(P::palette_commands(entity.as_ref().map(|e| e.read(cx)), ctx, cx).into_iter().map(|c| (page, c)));
         }
         let ctx = CommandCtx { settings: self.lib.as_ref().map(|l| &l.settings) };
         let p = &self.pages;
         let mut out = Vec::new();
-        list::<pages::downloads::DownloadsPage>(Page::Downloads, &p.downloads, &ctx, cx, &mut out);
-        list::<pages::wine_manager::WineManagerPage>(Page::WineManager, &p.wine, &ctx, cx, &mut out);
-        list::<pages::epic::EpicPage>(Page::Epic, &p.epic, &ctx, cx, &mut out);
-        list::<pages::store::GogPage>(Page::Gog, &p.gog, &ctx, cx, &mut out);
-        list::<pages::store::AmazonPage>(Page::Amazon, &p.amazon, &ctx, cx, &mut out);
-        list::<pages::store::ItchPage>(Page::Itch, &p.itch, &ctx, cx, &mut out);
-        list::<pages::software::SoftwarePage>(Page::Software, &p.software, &ctx, cx, &mut out);
-        list::<pages::steam::SteamPage>(Page::Steam, &p.steam, &ctx, cx, &mut out);
+        list::<pages::downloads::DownloadsPage>(Page::Downloads, p, &ctx, cx, &mut out);
+        list::<pages::wine_manager::WineManagerPage>(Page::WineManager, p, &ctx, cx, &mut out);
+        list::<pages::epic::EpicPage>(Page::Epic, p, &ctx, cx, &mut out);
+        list::<pages::store::GogPage>(Page::Gog, p, &ctx, cx, &mut out);
+        list::<pages::store::AmazonPage>(Page::Amazon, p, &ctx, cx, &mut out);
+        list::<pages::store::ItchPage>(Page::Itch, p, &ctx, cx, &mut out);
+        list::<pages::software::SoftwarePage>(Page::Software, p, &ctx, cx, &mut out);
+        list::<pages::steam::SteamPage>(Page::Steam, p, &ctx, cx, &mut out);
         if Page::Xbox.available() {
-            list::<pages::xbox::XboxPage>(Page::Xbox, &p.xbox, &ctx, cx, &mut out);
+            list::<pages::xbox::XboxPage>(Page::Xbox, p, &ctx, cx, &mut out);
         }
-        list::<pages::clients::BattleNetPage>(Page::BattleNet, &p.battlenet, &ctx, cx, &mut out);
-        list::<pages::clients::EaPage>(Page::Ea, &p.ea, &ctx, cx, &mut out);
-        list::<pages::clients::UbisoftPage>(Page::Ubisoft, &p.ubisoft, &ctx, cx, &mut out);
-        list::<pages::clients::RockstarPage>(Page::Rockstar, &p.rockstar, &ctx, cx, &mut out);
-        list::<pages::emulators::EmulatorsPage>(Page::Emulators, &p.emulators, &ctx, cx, &mut out);
-        list::<pages::recomps::RecompsPage>(Page::Recomps, &p.recomps, &ctx, cx, &mut out);
-        list::<pages::stats::StatsPage>(Page::Statistics, &p.stats, &ctx, cx, &mut out);
-        list::<pages::settings::SettingsPage>(Page::Settings, &p.settings, &ctx, cx, &mut out);
+        list::<pages::clients::BattleNetPage>(Page::BattleNet, p, &ctx, cx, &mut out);
+        list::<pages::clients::EaPage>(Page::Ea, p, &ctx, cx, &mut out);
+        list::<pages::clients::UbisoftPage>(Page::Ubisoft, p, &ctx, cx, &mut out);
+        list::<pages::clients::RockstarPage>(Page::Rockstar, p, &ctx, cx, &mut out);
+        list::<pages::emulators::EmulatorsPage>(Page::Emulators, p, &ctx, cx, &mut out);
+        list::<pages::recomps::RecompsPage>(Page::Recomps, p, &ctx, cx, &mut out);
+        list::<pages::stats::StatsPage>(Page::Statistics, p, &ctx, cx, &mut out);
+        list::<pages::settings::SettingsPage>(Page::Settings, p, &ctx, cx, &mut out);
         out
     }
 
     pub(super) fn run_page_command(&mut self, page: Page, id: &str, navigate: bool, window: &mut Window, cx: &mut Context<Self>) {
-        fn run<P: PaletteCommands>(view: &Option<AnyView>, id: &str, window: &mut Window, cx: &mut App) {
-            if let Some(e) = view.clone().and_then(|v| v.downcast::<P>().ok()) {
-                e.update(cx, |p, cx| p.run_palette_command(id, window, cx));
-            }
-        }
         // A command of Heronite's own page runs, and is seen, there.
         if navigate {
             self.navigate_own(page, window, cx);
         } else {
             self.ensure_page(page, window, cx);
         }
-        let p = &self.pages;
-        match page {
-            Page::Collection => {}
-            Page::Downloads => run::<pages::downloads::DownloadsPage>(&p.downloads, id, window, cx),
-            Page::WineManager => run::<pages::wine_manager::WineManagerPage>(&p.wine, id, window, cx),
-            Page::Epic => run::<pages::epic::EpicPage>(&p.epic, id, window, cx),
-            Page::Gog => run::<pages::store::GogPage>(&p.gog, id, window, cx),
-            Page::Amazon => run::<pages::store::AmazonPage>(&p.amazon, id, window, cx),
-            Page::Itch => run::<pages::store::ItchPage>(&p.itch, id, window, cx),
-            Page::Software => run::<pages::software::SoftwarePage>(&p.software, id, window, cx),
-            Page::Steam => run::<pages::steam::SteamPage>(&p.steam, id, window, cx),
-            Page::Xbox => run::<pages::xbox::XboxPage>(&p.xbox, id, window, cx),
-            Page::BattleNet => run::<pages::clients::BattleNetPage>(&p.battlenet, id, window, cx),
-            Page::Ea => run::<pages::clients::EaPage>(&p.ea, id, window, cx),
-            Page::Ubisoft => run::<pages::clients::UbisoftPage>(&p.ubisoft, id, window, cx),
-            Page::Rockstar => run::<pages::clients::RockstarPage>(&p.rockstar, id, window, cx),
-            Page::Emulators => run::<pages::emulators::EmulatorsPage>(&p.emulators, id, window, cx),
-            Page::Recomps => run::<pages::recomps::RecompsPage>(&p.recomps, id, window, cx),
-            Page::Statistics => run::<pages::stats::StatsPage>(&p.stats, id, window, cx),
-            Page::Settings => run::<pages::settings::SettingsPage>(&p.settings, id, window, cx),
-            Page::Ext(_) => {}
+        if let Some(p) = self.pages.calls.get(&page) {
+            p.run(id, window, cx);
         }
         cx.notify();
     }
 
     pub(super) fn page_modal(&self, cx: &App) -> bool {
-        fn modal<P: PaletteCommands>(view: &Option<AnyView>, cx: &App) -> bool {
-            view.clone().and_then(|v| v.downcast::<P>().ok()).is_some_and(|e| e.read(cx).page_modal())
-        }
-        let p = &self.pages;
-        match self.page {
-            Page::Collection => false,
-            Page::Downloads => modal::<pages::downloads::DownloadsPage>(&p.downloads, cx),
-            Page::WineManager => modal::<pages::wine_manager::WineManagerPage>(&p.wine, cx),
-            Page::Epic => modal::<pages::epic::EpicPage>(&p.epic, cx),
-            Page::Gog => modal::<pages::store::GogPage>(&p.gog, cx),
-            Page::Amazon => modal::<pages::store::AmazonPage>(&p.amazon, cx),
-            Page::Itch => modal::<pages::store::ItchPage>(&p.itch, cx),
-            Page::Software => modal::<pages::software::SoftwarePage>(&p.software, cx),
-            Page::Steam => modal::<pages::steam::SteamPage>(&p.steam, cx),
-            Page::Xbox => modal::<pages::xbox::XboxPage>(&p.xbox, cx),
-            Page::BattleNet => modal::<pages::clients::BattleNetPage>(&p.battlenet, cx),
-            Page::Ea => modal::<pages::clients::EaPage>(&p.ea, cx),
-            Page::Ubisoft => modal::<pages::clients::UbisoftPage>(&p.ubisoft, cx),
-            Page::Rockstar => modal::<pages::clients::RockstarPage>(&p.rockstar, cx),
-            Page::Emulators => modal::<pages::emulators::EmulatorsPage>(&p.emulators, cx),
-            Page::Recomps => modal::<pages::recomps::RecompsPage>(&p.recomps, cx),
-            Page::Statistics => modal::<pages::stats::StatsPage>(&p.stats, cx),
-            Page::Settings => modal::<pages::settings::SettingsPage>(&p.settings, cx),
-            Page::Ext(_) => false,
-        }
+        self.pages.calls.get(&self.page).is_some_and(|p| p.modal(cx))
     }
 
     /// Ctrl F on the Settings page: its section search.
@@ -506,7 +317,7 @@ impl CollectionView {
         if self.page != Page::Settings {
             return false;
         }
-        let Some(v) = self.pages.settings.clone().and_then(|v| v.downcast::<pages::settings::SettingsPage>().ok()) else { return false };
+        let Some(v) = self.pages.view::<pages::settings::SettingsPage>(self.page) else { return false };
         v.update(cx, |p, cx| p.focus_search(window, cx));
         true
     }
@@ -514,48 +325,22 @@ impl CollectionView {
     /// The Settings page's section list has the keyboard (not a field).
     pub(super) fn settings_nav_focused(&self, window: &Window, cx: &App) -> bool {
         self.page == Page::Settings
-            && self
-                .pages
-                .settings
-                .clone()
-                .and_then(|v| v.downcast::<pages::settings::SettingsPage>().ok())
-                .is_some_and(|v| v.read(cx).nav_has_keyboard(window))
+            && self.pages.view::<pages::settings::SettingsPage>(self.page).is_some_and(|v| v.read(cx).nav_has_keyboard(window))
     }
 
     pub(super) fn settings_search_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.page != Page::Settings {
             return false;
         }
-        let Some(v) = self.pages.settings.clone().and_then(|v| v.downcast::<pages::settings::SettingsPage>().ok()) else { return false };
+        let Some(v) = self.pages.view::<pages::settings::SettingsPage>(self.page) else { return false };
         v.update(cx, |p, cx| p.search_escape(window, cx))
     }
 
     pub(super) fn page_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        fn close<P: PaletteCommands + Render>(view: &Option<AnyView>, window: &mut Window, cx: &mut App) -> bool {
-            view.clone().and_then(|v| v.downcast::<P>().ok()).is_some_and(|e| e.update(cx, |p, cx| p.close_modal(window, cx)))
+        if self.page == Page::Collection {
+            return;
         }
-        let p = &self.pages;
-        let closed = match self.page {
-            Page::Collection => return,
-            Page::Downloads => close::<pages::downloads::DownloadsPage>(&p.downloads, window, cx),
-            Page::WineManager => close::<pages::wine_manager::WineManagerPage>(&p.wine, window, cx),
-            Page::Epic => close::<pages::epic::EpicPage>(&p.epic, window, cx),
-            Page::Gog => close::<pages::store::GogPage>(&p.gog, window, cx),
-            Page::Amazon => close::<pages::store::AmazonPage>(&p.amazon, window, cx),
-            Page::Itch => close::<pages::store::ItchPage>(&p.itch, window, cx),
-            Page::Software => close::<pages::software::SoftwarePage>(&p.software, window, cx),
-            Page::Steam => close::<pages::steam::SteamPage>(&p.steam, window, cx),
-            Page::Xbox => close::<pages::xbox::XboxPage>(&p.xbox, window, cx),
-            Page::BattleNet => close::<pages::clients::BattleNetPage>(&p.battlenet, window, cx),
-            Page::Ea => close::<pages::clients::EaPage>(&p.ea, window, cx),
-            Page::Ubisoft => close::<pages::clients::UbisoftPage>(&p.ubisoft, window, cx),
-            Page::Rockstar => close::<pages::clients::RockstarPage>(&p.rockstar, window, cx),
-            Page::Emulators => close::<pages::emulators::EmulatorsPage>(&p.emulators, window, cx),
-            Page::Recomps => close::<pages::recomps::RecompsPage>(&p.recomps, window, cx),
-            Page::Statistics => close::<pages::stats::StatsPage>(&p.stats, window, cx),
-            Page::Settings => close::<pages::settings::SettingsPage>(&p.settings, window, cx),
-            Page::Ext(_) => false,
-        };
+        let closed = self.pages.calls.get(&self.page).is_some_and(|p| p.close(window, cx));
         if !closed {
             self.navigate(Page::Collection, window, cx);
             window.focus(&self.focus_handle, cx);
@@ -569,9 +354,7 @@ impl CollectionView {
         }
         self.sync_nav_meta(cx);
         if self.page == Page::WineManager {
-            if let Some(v) = self.pages.wine.clone().and_then(|v| v.downcast::<pages::wine_manager::WineManagerPage>().ok()) {
-                v.update(cx, |p, cx| p.library_changed(cx));
-            }
+            self.pages.update::<pages::wine_manager::WineManagerPage>(self.page, cx, |p, cx| p.library_changed(cx));
         }
         self.offer_stats_library(cx);
         self.offer_settings_library(cx);
@@ -588,9 +371,8 @@ impl CollectionView {
         if self.page != Page::Settings {
             return;
         }
-        let (Some(offer), Some(view)) = (self.library_offer(), self.pages.settings.clone()) else { return };
-        let Ok(view) = view.downcast::<pages::settings::SettingsPage>() else { return };
-        view.update(cx, |p, cx| p.set_library(offer, cx));
+        let Some(offer) = self.library_offer() else { return };
+        self.pages.update::<pages::settings::SettingsPage>(Page::Settings, cx, |p, cx| p.set_library(offer, cx));
     }
 
     fn uninstall_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -607,10 +389,8 @@ impl CollectionView {
     }
 
     pub(super) fn mirror_hidden_lock(&self, cx: &mut Context<Self>) {
-        let Some(view) = self.pages.settings.clone() else { return };
-        let Ok(view) = view.downcast::<pages::settings::SettingsPage>() else { return };
         let on = self.ui.show_hidden;
-        view.update(cx, |p, cx| p.hidden_lock_changed(on, cx));
+        self.pages.update::<pages::settings::SettingsPage>(Page::Settings, cx, |p, cx| p.hidden_lock_changed(on, cx));
     }
 
     pub(super) fn open_restore_removed(&mut self, cx: &mut Context<Self>) {
@@ -619,9 +399,7 @@ impl CollectionView {
         let view = cx.new(|cx| RestoreRemovedDialog::new(paths, cx));
         cx.subscribe(&view, |this, _, ev: &crate::dialogs::DialogEvent, cx| {
             if matches!(ev, crate::dialogs::DialogEvent::Close | crate::dialogs::DialogEvent::Changed) {
-                let Some(page) = this.pages.settings.clone() else { return };
-                let Ok(page) = page.downcast::<pages::settings::SettingsPage>() else { return };
-                page.update(cx, |p, cx| p.removed_games_changed(cx));
+                this.pages.update::<pages::settings::SettingsPage>(Page::Settings, cx, |p, cx| p.removed_games_changed(cx));
             }
         })
         .detach();
@@ -629,33 +407,25 @@ impl CollectionView {
     }
 
     pub(super) fn offer_stats_data(&self, cx: &mut Context<Self>) {
-        let (Some(lib), Some(view)) = (self.lib.clone(), self.pages.stats.clone()) else { return };
-        let Ok(view) = view.downcast::<pages::stats::StatsPage>() else { return };
-        view.update(cx, |p, cx| p.set_library(lib, self.art.clone(), cx));
+        let Some(lib) = self.lib.clone() else { return };
+        self.pages.update::<pages::stats::StatsPage>(Page::Statistics, cx, |p, cx| p.set_library(lib, self.art.clone(), cx));
     }
 
-    /// Runs `f` on the Recomps page, when it was opened.
     pub(super) fn with_recomps_page(
         &self,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut pages::recomps::RecompsPage, &mut Context<pages::recomps::RecompsPage>),
     ) {
-        if let Some(v) = self.pages.recomps.clone().and_then(|v| v.downcast::<pages::recomps::RecompsPage>().ok()) {
-            v.update(cx, f);
-        }
+        self.pages.update::<pages::recomps::RecompsPage>(Page::Recomps, cx, f);
     }
 
-    /// Shows the Statistics page with the Year in review of this year.
     pub(super) fn open_year_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The review is a part of Heronite's own page.
         self.navigate_own(Page::Statistics, window, cx);
-        let Some(view) = self.pages.stats.clone() else { return };
-        let Ok(view) = view.downcast::<pages::stats::StatsPage>() else { return };
         let year = chrono::Datelike::year(&chrono::Local::now().date_naive());
-        view.update(cx, |p, cx| p.open_review(year, cx));
+        self.pages.update::<pages::stats::StatsPage>(Page::Statistics, cx, |p, cx| p.open_review(year, cx));
     }
 
-    /// Back on the Collection with `key` selected (when it is in the library).
     pub(super) fn show_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(Page::Collection, window, cx);
         let Some(lib) = self.lib.clone().filter(|l| l.get(key).is_some()) else { return };
@@ -739,53 +509,11 @@ impl CollectionView {
 
     /// The current page's view alone (console mode draws its own chrome).
     pub(super) fn render_page_view(&self) -> Option<AnyElement> {
-        let view = match self.page {
-            Page::Collection => return None,
-            Page::Downloads => self.pages.downloads.clone(),
-            Page::WineManager => self.pages.wine.clone(),
-            Page::Epic => self.pages.epic.clone(),
-            Page::Gog => self.pages.gog.clone(),
-            Page::Amazon => self.pages.amazon.clone(),
-            Page::Itch => self.pages.itch.clone(),
-            Page::Software => self.pages.software.clone(),
-            Page::Steam => self.pages.steam.clone(),
-            Page::Xbox => self.pages.xbox.clone(),
-            Page::BattleNet => self.pages.battlenet.clone(),
-            Page::Ea => self.pages.ea.clone(),
-            Page::Ubisoft => self.pages.ubisoft.clone(),
-            Page::Rockstar => self.pages.rockstar.clone(),
-            Page::Emulators => self.pages.emulators.clone(),
-            Page::Recomps => self.pages.recomps.clone(),
-            Page::Statistics => self.pages.stats.clone(),
-            Page::Settings => self.pages.settings.clone(),
-            Page::Ext(p) => self.pages.ext.get(&p).cloned(),
-        }?;
-        Some(view.into_any_element())
+        self.pages.views.get(&self.page).cloned().map(IntoElement::into_any_element)
     }
 
-    /// Header + body of the current non-Collection page.
     pub(super) fn render_page(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = match self.page {
-            Page::Collection => return None,
-            Page::Downloads => self.pages.downloads.clone(),
-            Page::WineManager => self.pages.wine.clone(),
-            Page::Epic => self.pages.epic.clone(),
-            Page::Gog => self.pages.gog.clone(),
-            Page::Amazon => self.pages.amazon.clone(),
-            Page::Itch => self.pages.itch.clone(),
-            Page::Software => self.pages.software.clone(),
-            Page::Steam => self.pages.steam.clone(),
-            Page::Xbox => self.pages.xbox.clone(),
-            Page::BattleNet => self.pages.battlenet.clone(),
-            Page::Ea => self.pages.ea.clone(),
-            Page::Ubisoft => self.pages.ubisoft.clone(),
-            Page::Rockstar => self.pages.rockstar.clone(),
-            Page::Emulators => self.pages.emulators.clone(),
-            Page::Recomps => self.pages.recomps.clone(),
-            Page::Statistics => self.pages.stats.clone(),
-            Page::Settings => self.pages.settings.clone(),
-            Page::Ext(p) => self.pages.ext.get(&p).cloned(),
-        }?;
+        let view = self.pages.views.get(&self.page).cloned()?;
         // The header's tabs (`nav_tabs`) are here too, so the way back is
         // on every page they lead to.
         let bar = self.page_bar_tabs(window, cx);

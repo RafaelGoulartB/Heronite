@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use heronite_data::AppPaths;
 
-use crate::cloud;
+use crate::cloud::{self, cloud_error};
 use crate::format::{DeviceFile, DEVICES_DIR, STATE_FILE};
 use crate::prefs::{Provider, SyncPrefs};
-use crate::rclone::{remote_path, Rclone, RcloneError};
+use crate::rclone::{remote_path, Rclone};
 use crate::SyncError;
 
 pub enum Place {
@@ -44,7 +44,6 @@ impl Place {
         }
     }
 
-    /// Writes this PC's file.
     pub fn push(&self, app: &AppPaths, own: &DeviceFile) -> Result<(), SyncError> {
         let bytes = own.to_bytes();
         match self {
@@ -65,13 +64,6 @@ impl Place {
                 rclone.push(&file, root, &own.device.id).map_err(cloud_error)
             }
         }
-    }
-}
-
-fn cloud_error(e: RcloneError) -> SyncError {
-    match e {
-        RcloneError::Cancelled => SyncError::Cancelled,
-        other => SyncError::from_cloud(other.to_string()),
     }
 }
 

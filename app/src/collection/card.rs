@@ -18,7 +18,6 @@ use crate::ui::hidden_parts::{self, hidden};
 use crate::ui::icon;
 use heronite_i18n::tr;
 
-/// How every card looks (Settings → Appearance → Covers).
 #[derive(Clone, Copy)]
 pub(super) struct CardLook {
     /// Corner radius of the cover, px.
@@ -43,7 +42,6 @@ pub(super) struct CardState<'a> {
     pub width: f32,
     pub cover_h: f32,
     pub cover_box: (f32, f32),
-    /// The title under the cover (grid).
     pub title: bool,
     pub selected: bool,
     pub hovered: bool,
@@ -51,7 +49,6 @@ pub(super) struct CardState<'a> {
     pub leaving: bool,
     pub grey_uninstalled: bool,
     pub pick: Option<bool>,
-    /// Epic install / update progress and update hint.
     pub epic: Option<super::epic::CardEpic>,
     pub look: CardLook,
     /// The game's categories (empty while [`CardLook::categories`] is off).
@@ -59,6 +56,25 @@ pub(super) struct CardState<'a> {
     pub stores: Vec<Icon>,
     /// The window's scale factor (the categories' SVG shapes).
     pub scale: f32,
+}
+
+impl CardState<'_> {
+    /// Whether the cover lifts or glows under the pointer, and the colour of its ring.
+    fn hover_and_ring(&self) -> (bool, bool, Option<Rgba>) {
+        // Hover effects stay off while picking games (the tick says it all).
+        let hover = |effect: CoverHover| self.hovered && self.pick.is_none() && self.look.hover == effect;
+        let glow = hover(CoverHover::Glow);
+        let ring = if self.vm.playing || self.pick == Some(true) {
+            Some(theme::accent())
+        } else if self.selected {
+            Some(theme::selected_ring())
+        } else if glow {
+            Some(theme::accent_alpha(0.7))
+        } else {
+            None
+        };
+        (hover(CoverHover::Lift), glow, ring)
+    }
 }
 
 pub fn card(
@@ -71,20 +87,9 @@ pub fn card(
     let look = s.look;
     let r = look.radius;
     let (box_w, box_h) = s.cover_box;
-    // Hover effects stay off while picking games (the tick says it all).
-    let lift = s.hovered && s.pick.is_none() && look.hover == CoverHover::Lift;
-    let glow = s.hovered && s.pick.is_none() && look.hover == CoverHover::Glow;
+    let (lift, glow, ring) = s.hover_and_ring();
     // While picking games the halo marks where the keyboard is.
     let halo = s.selected && !vm.playing;
-    let ring: Option<Rgba> = if vm.playing || s.pick == Some(true) {
-        Some(theme::accent())
-    } else if s.selected {
-        Some(theme::selected_ring())
-    } else if glow {
-        Some(theme::accent_alpha(0.7))
-    } else {
-        None
-    };
 
     // `box-shadow: 0 0 0 2px <ring>, 0 10px 24px rgba(0,0,0,.42)` — the ring
     // is drawn as a 2px border just outside the cover.
@@ -324,18 +329,8 @@ pub(super) fn theme_card(
 ) -> AnyElement {
     let vm = s.vm;
     let look = s.look;
-    let lift = s.hovered && s.pick.is_none() && look.hover == CoverHover::Lift;
-    let glow = s.hovered && s.pick.is_none() && look.hover == CoverHover::Glow;
+    let (lift, glow, ring) = s.hover_and_ring();
     let halo = s.selected && !vm.playing;
-    let ring: Option<Rgba> = if vm.playing || s.pick == Some(true) {
-        Some(theme::accent())
-    } else if s.selected {
-        Some(theme::selected_ring())
-    } else if glow {
-        Some(theme::accent_alpha(0.7))
-    } else {
-        None
-    };
     let grey = (s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered;
     let left_out = s.pick == Some(false) && !s.hovered;
     let plan = t.plan;
@@ -460,20 +455,9 @@ pub(super) fn theme_card(
             "card.status_dot" => t.status.map(|c| {
                 div().flex_none().size(px(9.)).rounded_full().bg(c).border_1().border_color(theme::black_a(0.35)).into_any_element()
             }),
-            "card.install_progress" => s.epic.as_ref().filter(|e| !e.label.is_empty()).map(|e| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .px(px(6.))
-                    .pt(px(14.))
-                    .pb(px(6.))
-                    .rounded_b(px(foot_r))
-                    .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.78), 1.)))
-                    .child(div().text_size(px(11.5)).font_weight(theme::W_BOLD).text_color(white()).child(e.label.clone()))
-                    .child(crate::services::widgets::progress_bar(e.percent, 3., theme::accent()))
-                    .into_any_element()
-            }),
+            "card.install_progress" => {
+                s.epic.as_ref().filter(|e| !e.label.is_empty()).map(|e| super::epic::progress_strip(e, foot_r).into_any_element())
+            }
             "card.copies_badge" => (vm.copies > 1 && s.pick.is_none() && !copies_told).then(|| copies_tag(vm.copies).into_any_element()),
             _ => None,
         };
@@ -557,7 +541,6 @@ fn inline_categories(cats: &[CategoryBadge]) -> AnyElement {
         .into_any_element()
 }
 
-/// The little dark tag of the cover's badges.
 fn badge_tag() -> Div {
     div()
         .flex()
@@ -701,7 +684,6 @@ mod tests {
     fn the_playing_dot_pulses_and_ends_lit() {
         let near = |t: f32, o: f32| (live_opacity(t) - o).abs() < 1e-4;
         assert!(near(0., 1.));
-        // Where the finished animation leaves it.
         assert!(near(1., 1.));
         let mid = 0.5 / LIVE_PULSES as f32;
         assert!(near(mid, 0.4) && near(1. - mid, 0.4));

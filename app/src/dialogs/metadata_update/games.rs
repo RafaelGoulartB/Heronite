@@ -3,6 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 
 use super::{footer_note, MetadataUpdate, Scope, Step};
+use crate::dialogs::choice_tile;
 use crate::dialogs::pick_rom::radio;
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
@@ -23,17 +24,11 @@ impl MetadataUpdate {
             Scope::Attention => self.attention.as_ref().map(|a| a.len().to_string()).unwrap_or_else(|| "\u{2026}".into()),
             _ => self.games_of(scope).len().to_string(),
         };
-        div()
-            .id(SharedString::from(format!("mu-scope-{scope:?}")))
+        choice_tile(format!("mu-scope-{scope:?}"), on)
             .flex()
             .gap(px(12.))
             .px(px(16.))
             .py(px(12.))
-            .rounded(px(theme::R_TILE))
-            .border_1()
-            .cursor_pointer()
-            .when(on, |d| d.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
-            .when(!on, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::ink_a(0.06))))
             .child(div().pt(px(1.)).child(radio(on)))
             .child(
                 div()

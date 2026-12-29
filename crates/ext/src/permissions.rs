@@ -1,5 +1,3 @@
-//! What an extension may do, as the user sees it and approves it.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,19 +11,14 @@ use crate::manifest::{
 use crate::schema::FieldKind;
 use crate::ExtError;
 
-/// How much a permission deserves the user's attention.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskLevel {
-    /// Ordinary: what stays inside Heronite or what the user picks each
-    /// time (a file opened read-only, a place to save, its own settings,
-    /// the interface it adds).
     Low,
     Medium,
     High,
 }
 
-/// What a permission is about, for grouping and an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Area {
@@ -40,7 +33,6 @@ pub enum Area {
 }
 
 impl Area {
-    /// The area of an item `key`.
     pub fn of(key: &str) -> Self {
         let head = key.split(['.', ':']).next().unwrap_or(key);
         match head {
@@ -56,8 +48,6 @@ impl Area {
     }
 }
 
-/// Whether an item is something it may do, or only something it adds to
-/// the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ItemKind {
@@ -65,7 +55,6 @@ pub enum ItemKind {
     Contribution,
 }
 
-/// One line of the installer and of the Permissions tab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionItem {
@@ -76,7 +65,6 @@ pub struct PermissionItem {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
-    /// Asked only when the user uses the feature.
     #[serde(default)]
     pub optional: bool,
 }
@@ -138,8 +126,7 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     }
 }
 
-/// Every permission and contribution of `m`, the riskiest first (the
-/// manifest's order within a level).
+/// Returns permissions and contributions of `m`, sorted highest risk first.
 pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     use RiskLevel::*;
     let p = &m.permissions;
@@ -224,8 +211,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         let what = match scope {
             LibraryWriteScope::Status => "games' statuses",
             LibraryWriteScope::Categories => "games' categories",
-            // The library's own lists, not a game's: renaming or deleting asks
-            // for something the user clicked, and each change can be undone.
             LibraryWriteScope::Structure => {
                 out.push(item(
                     key,
@@ -239,8 +224,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             LibraryWriteScope::Favourite => "which games are favourites",
             LibraryWriteScope::Rating => "games' ratings",
             LibraryWriteScope::Notes => "your notes on games",
-            // Library data like the others: what the stores and Heronite's
-            // own sources say stays as it is and wins where they have any.
             LibraryWriteScope::Achievements => {
                 out.push(item(
                     key,
@@ -250,8 +233,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
                 ));
                 continue;
             }
-            // Low: only the achievements it imported itself, and the notice is
-            // Heronite's own, by the user's preferences and at a capped pace.
             LibraryWriteScope::Unlocks => {
                 out.push(item(
                     key,
@@ -283,7 +264,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
                 ));
                 continue;
             }
-            // Sensitive: showing a game the user hid is a matter of privacy.
             LibraryWriteScope::Hidden => {
                 out.push(item(
                     key,
@@ -304,8 +284,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             "only programs inside folders you picked, each confirmed by you",
         ));
     }
-    // Nothing leaves the library without the user's yes in Heronite's own
-    // dialog, so it is not sensitive.
     if p.library.remove {
         out.push(item(
             "library.remove",
@@ -354,10 +332,8 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             out.push(item(key, Low, title, ""));
         }
     }
-    // One item per extension, so an update that names one more waits for
-    // the user; they read the same, so the installer shows one line. Low:
-    // what it reads is what the other extension chose to share, and what it
-    // runs is a command the other one offers.
+    // Emit one item per extension/part/route so adding another triggers update approval,
+    // while sharing the same title so `merged()` collapses them to one UI line.
     for (list, ids, what) in [
         ("extensions.read", &p.extensions.read, "Reads what these extensions publish for other extensions"),
         ("extensions.run", &p.extensions.run, "Runs commands of these extensions"),
@@ -435,9 +411,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             "under its own name, while Heronite's window is not in front; at most one every 30 seconds",
         ));
     }
-    // One item per part, so an update that hides one more waits for the
-    // user; they read the same, so the installer shows one line. Low: it
-    // only changes how Heronite looks, and each part can be shown again.
     let hidden: Vec<_> = m.contributes.hide.iter().filter_map(|h| h.part()).collect();
     if !hidden.is_empty() {
         let title = format!("Hides parts of Heronite: {}", heronite_package::ui_parts::describe(&hidden));
@@ -450,10 +423,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             ));
         }
     }
-    // As the parts it hides: one item per page, so an update that replaces
-    // one more waits for the user, and one line in the installer. Low: it
-    // changes what a page shows, the extension gains no data from it, and
-    // each page can be given back.
     let replaced: Vec<_> = m.contributes.nav_pages.iter().filter_map(|p| p.replaced()).collect();
     if !replaced.is_empty() {
         let title = format!("Replaces pages of Heronite: {}", heronite_package::ui_parts::describe_routes(&replaced));
@@ -517,27 +486,21 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if !c.nav_pages.is_empty() {
         out.push(contribution("contributes.nav_pages", format!("Adds {} to the navigation", plural(c.nav_pages.len(), "page", "pages"))));
     }
-    // No permission: a tab is one more way to reach a page that is there.
     if !c.nav_tabs.is_empty() {
         out.push(contribution("contributes.nav_tabs", format!("Adds {} to the header", plural(c.nav_tabs.len(), "tab", "tabs"))));
     }
-    // No permission: a shortcut runs a command the palette offers already.
     if !c.keybindings.is_empty() {
         out.push(contribution(
             "contributes.keybindings",
             format!("Adds {}", plural(c.keybindings.len(), "keyboard shortcut", "keyboard shortcuts")),
         ));
     }
-    // No permission: a search is given only what the user types after its
-    // keyword, and its host calls need their own permissions.
     if !c.search.is_empty() {
         out.push(contribution(
             "contributes.search",
             format!("Adds {} to the command palette", plural(c.search.len(), "search", "searches")),
         ));
     }
-    // No permission: each reads only what the extension publishes already,
-    // and the extension is not told when the user picks one.
     if !c.collections.is_empty() {
         out.push(contribution(
             "contributes.collections",
@@ -610,8 +573,6 @@ fn duration_text(d: std::time::Duration) -> String {
     }
 }
 
-/// A duration of seconds when it is not whole minutes (`30 seconds`, `90
-/// seconds`), else as [`duration_text`] says it.
 fn short_duration_text(d: std::time::Duration) -> String {
     match d.as_secs() {
         s if s % 60 != 0 => plural(s as usize, "second", "seconds"),
@@ -619,10 +580,7 @@ fn short_duration_text(d: std::time::Duration) -> String {
     }
 }
 
-/// How much `m` as a whole deserves attention: its most sensitive
-/// permission, raised to `High` when it reads the user's personal library
-/// data (activity, notes, install paths, hidden games) and can reach the
-/// internet, since that data could then leave the computer.
+/// Overall risk level, elevated to `High` when personal library data is combined with internet access.
 pub fn risk_level(m: &Manifest) -> RiskLevel {
     let items = summary(m);
     let most = items.iter().filter(|i| i.kind == ItemKind::Permission).map(|i| i.level).max().unwrap_or(RiskLevel::Low);
@@ -638,17 +596,13 @@ pub fn risk_level(m: &Manifest) -> RiskLevel {
     }
 }
 
-/// Why [`risk_level`] is `High` when no single permission is: the sentence
-/// the installer shows above the list.
+/// Explanation shown when [`risk_level`] is elevated to `High` due to combining personal data with network access.
 pub fn combined_note(m: &Manifest) -> Option<&'static str> {
     let most = summary(m).iter().filter(|i| i.kind == ItemKind::Permission).map(|i| i.level).max().unwrap_or(RiskLevel::Low);
     (most < RiskLevel::High && risk_level(m) == RiskLevel::High)
         .then_some("It reads personal data from your library and can reach the internet, so that data could leave this computer.")
 }
 
-/// [`summary`] items that read the same (a title, a level and a detail),
-/// merged into one: two files picked for two reasons are one line with two
-/// reasons. Their keys stay apart in `keys`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MergedItem {
     pub item: PermissionItem,
@@ -657,7 +611,7 @@ pub struct MergedItem {
     pub area: Area,
 }
 
-/// `items` with the ones that read the same merged, in their order.
+/// Merges items with identical title, level, detail, and kind while preserving all keys and purposes.
 pub fn merged(items: &[PermissionItem]) -> Vec<MergedItem> {
     let mut out: Vec<MergedItem> = Vec::new();
     for i in items {
@@ -685,14 +639,11 @@ pub fn merged(items: &[PermissionItem]) -> Vec<MergedItem> {
     out
 }
 
-/// The digest a list writes as an entry's `permissionsDigest`.
 pub fn permissions_digest(m: &Manifest) -> String {
     heronite_package::revocation::sha256_canonical_json(&m.permissions_json)
 }
 
-/// The `heronite:<module>` names `m` may import: what every extension has
-/// (its own settings, storage, published data, dialogs, log, its package's
-/// assets, text helpers) and what its permissions open.
+/// Returns the `heronite:<module>` specifiers `m` is permitted to import.
 pub fn granted_modules(m: &Manifest) -> Vec<String> {
     let p = &m.permissions;
     let mut out: Vec<&str> = vec!["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"];
@@ -842,23 +793,15 @@ fn escalations(old: &Manifest, new: &Manifest) -> Vec<PermissionItem> {
     out
 }
 
-/// What an update changes in what an extension may do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PermissionDiff {
-    /// In the new version only.
     pub added: Vec<PermissionItem>,
-    /// In the old version only.
     pub removed: Vec<PermissionItem>,
     pub author_changed: bool,
 }
 
 impl PermissionDiff {
-    /// `old` → `new` of the same extension: the items that are only in one
-    /// of them, and what the same permission now allows more of (a
-    /// background run more often, faster requests, a new local origin, a
-    /// changed sign-in, a pick for another kind, a bigger memory, another
-    /// store, a permission that is no longer optional): each of those is an
-    /// added item of its own, so the update waits for the user.
+    /// Diffs permissions between two versions, including in-place escalations as `added` items.
     pub fn between(old: &Manifest, new: &Manifest) -> Self {
         let before = summary(old);
         let mut added: Vec<PermissionItem> = summary(new).into_iter().filter(|a| !before.iter().any(|b| b.key == a.key)).collect();
@@ -876,8 +819,6 @@ impl PermissionDiff {
         }
     }
 
-    /// What a later install of `new` adds to what was kept of a removed
-    /// one (its author and hosts, `.kept/<id>.json`).
     pub fn from_kept(author: &str, hosts: &[String], new: &Manifest) -> Self {
         let added = summary(new)
             .into_iter()
@@ -897,11 +838,9 @@ impl PermissionDiff {
     }
 }
 
-/// The file a [`GrantStore`] is kept in, inside the extension's data folder.
 pub const GRANTS_FILE: &str = "grants.json";
 
-/// The id of a picked folder or file: what the script is given, never the
-/// path.
+/// Opaque handle ID exposed to guest scripts instead of filesystem paths.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct HandleId(pub String);
@@ -912,7 +851,6 @@ impl std::fmt::Display for HandleId {
     }
 }
 
-/// A folder or file the user picked for one of the manifest's picks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileGrant {
@@ -928,7 +866,6 @@ pub struct FileGrant {
     pub movable_root: bool,
 }
 
-/// A local origin the user typed, and the certificate pinned for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OriginGrant {
@@ -938,7 +875,6 @@ pub struct OriginGrant {
     pub granted_at: u64,
 }
 
-/// A public host the user approved for a `url` setting (`grants_host`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostGrant {
@@ -946,7 +882,6 @@ pub struct HostGrant {
     pub granted_at: u64,
 }
 
-/// What `grants.json` holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grants {
@@ -960,7 +895,6 @@ pub struct Grants {
     pub hosts: BTreeMap<String, HostGrant>,
 }
 
-/// One revocable grant, for the Permissions tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantEntry {
     pub id: String,
@@ -973,7 +907,7 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// `text` as an origin (`scheme://host:port`), for `http`/`https` only.
+/// Normalizes `text` to an `http`/`https` origin (`scheme://host[:port]`).
 pub fn origin_of(text: &str) -> Result<String, ExtError> {
     let url = url::Url::parse(text.trim())
         .map_err(|_| ExtError::Permission(format!("\"{}\" is not an address", crate::manifest::shown(text))))?;
@@ -983,8 +917,7 @@ pub fn origin_of(text: &str) -> Result<String, ExtError> {
     Ok(url.origin().ascii_serialization())
 }
 
-/// The run-time grants of one extension, kept in `<data_dir>/grants.json`
-/// (written atomically, readable only by the user).
+/// Persisted runtime grants in `<data_dir>/grants.json` (mode `0600`).
 pub struct GrantStore {
     file: PathBuf,
     grants: Mutex<Grants>,
@@ -1005,8 +938,6 @@ struct ActiveMove {
     root: bool,
 }
 
-/// A folder move registered with [`GrantStore::claim_move`]; it ends when
-/// this is dropped (also when the move panics).
 pub struct MoveClaim<'a> {
     store: &'a GrantStore,
     id: u64,
@@ -1046,9 +977,6 @@ impl GrantStore {
         Self { file, grants: Mutex::new(grants), active_moves: Mutex::new(ActiveMoves::default()) }
     }
 
-    /// Registers a move of the canonical folder `src` (of `src_handle`; the
-    /// handle's folder itself when `root`) to `dest`, held until the
-    /// returned claim is dropped.
     pub fn claim_move(&self, src_handle: &HandleId, src: &Path, dest: &Path, root: bool) -> Result<MoveClaim<'_>, ExtError> {
         let mut active = self.active_moves.lock();
         for m in &active.moves {
@@ -1073,17 +1001,16 @@ impl GrantStore {
         Ok(MoveClaim { store: self, id })
     }
 
-    /// Whether `handle`'s folder itself is being moved.
-    pub fn root_move_in_progress(&self, handle: &HandleId) -> bool {
+    #[cfg(test)]
+    pub(crate) fn root_move_in_progress(&self, handle: &HandleId) -> bool {
         self.active_moves.lock().moves.iter().any(|m| m.root && m.src_handle == *handle)
     }
 
-    /// How many folder moves are under way.
-    pub fn moves_in_progress(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn moves_in_progress(&self) -> usize {
         self.active_moves.lock().moves.len()
     }
 
-    /// Revokes `handle` once its folder itself was moved away.
     pub fn revoke_moved_root(&self, handle: &HandleId) {
         let mut grants = self.grants.lock();
         if grants.handles.remove(handle).is_some() {
@@ -1093,7 +1020,6 @@ impl GrantStore {
         }
     }
 
-    /// A copy of every grant.
     pub fn snapshot(&self) -> Grants {
         self.grants.lock().clone()
     }
@@ -1109,8 +1035,6 @@ impl GrantStore {
         Ok(out)
     }
 
-    /// Grants the folder or file `path` the user picked for pick `pick_id`
-    /// of `m` (with the pick's access, or less), for `setting` if any.
     pub fn grant_handle(
         &self,
         m: &Manifest,
@@ -1122,8 +1046,6 @@ impl GrantStore {
         self.grant_pick(m, pick_id, path, access, setting).map(|g| g.handle)
     }
 
-    /// [`Self::grant_handle`], with the chosen file's name inside the
-    /// granted folder for a `grant = "parent"` pick.
     pub fn grant_pick(
         &self,
         m: &Manifest,
@@ -1193,7 +1115,6 @@ impl GrantStore {
         self.grants.lock().handles.get(id).cloned()
     }
 
-    /// Approves the local origin of `address` the user typed into `setting`.
     pub fn grant_local_origin(&self, address: &str, setting: &str) -> Result<String, ExtError> {
         let origin = origin_of(address)?;
         let granted_at = now_secs();
@@ -1212,7 +1133,6 @@ impl GrantStore {
         self.grants.lock().local_origins.get(&origin).cloned()
     }
 
-    /// The user approved another certificate for an origin.
     pub fn approve_certificate(&self, address: &str, sha256: &str) -> Result<(), ExtError> {
         let origin = origin_of(address)?;
         let sha = check_fingerprint(sha256)?;
@@ -1225,7 +1145,6 @@ impl GrantStore {
         })?
     }
 
-    /// The user approved optional permission `key` of `m`.
     pub fn approve_optional(&self, m: &Manifest, key: &str) -> Result<(), ExtError> {
         if !m.permissions.covers_optional(key) {
             return Err(ExtError::Permission(format!("\"{}\" is not an optional permission of the manifest", crate::manifest::shown(key))));
@@ -1240,8 +1159,6 @@ impl GrantStore {
         self.grants.lock().optional.contains_key(key)
     }
 
-    /// The user approved the public host of the address typed in `setting`
-    /// (a `url` field with `grants_host`).
     pub fn grant_host(&self, address: &str, setting: &str) -> Result<String, ExtError> {
         let url = url::Url::parse(address.trim()).map_err(|_| ExtError::Permission("not an address".into()))?;
         let host = url.host_str().filter(|_| url.scheme() == "https").map(str::to_ascii_lowercase);
@@ -1257,7 +1174,6 @@ impl GrantStore {
         Ok(rule.host)
     }
 
-    /// Every grant, for the Permissions tab.
     pub fn entries(&self) -> Vec<GrantEntry> {
         let g = self.grants.lock();
         let mut out = Vec::new();
@@ -1303,7 +1219,6 @@ impl GrantStore {
         out
     }
 
-    /// Revokes one grant ([`GrantEntry::id`]); `false` when there was none.
     pub fn revoke(&self, grant_id: &str) -> Result<bool, ExtError> {
         let Some((kind, key)) = grant_id.split_once(':') else { return Ok(false) };
         self.change(|g| match kind {
@@ -1315,14 +1230,11 @@ impl GrantStore {
         })
     }
 
-    /// Revokes everything.
     pub fn revoke_all(&self) -> Result<(), ExtError> {
         self.change(|g| *g = Grants::default())
     }
 
-    /// Drops the grants a new version of the manifest no longer allows
-    /// (picks it no longer declares or allows less of, optional permissions
-    /// it no longer has, local origins when it has no `local` any more).
+    /// Prunes grants no longer permitted by `m`.
     pub fn retain_allowed(&self, m: &Manifest) -> Result<(), ExtError> {
         self.change(|g| {
             g.handles
@@ -1342,15 +1254,13 @@ impl GrantStore {
     }
 }
 
-/// What [`GrantStore::grant_pick`] granted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantedPick {
     pub handle: HandleId,
     pub rel: Option<String>,
 }
 
-/// The folder a `grant = "parent"` pick grants for the chosen `file`, and
-/// the file's name in it.
+/// Resolves the parent folder and relative filename for a `grant = "parent"` file pick.
 pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
     let meta = std::fs::symlink_metadata(file).map_err(|e| ExtError::Io(format!("the chosen file cannot be used: {e}")))?;
     if meta.file_type().is_symlink() {

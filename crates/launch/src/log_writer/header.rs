@@ -6,6 +6,7 @@ use heronite_data::DataPaths;
 use serde_json::{Map, Value};
 
 use super::GameLog;
+use crate::settings::truthy;
 
 /// Whether launches of `app_name` are logged, from the global `disableLogs` and the per-game
 /// `verboseLogs` (default on).
@@ -15,15 +16,6 @@ pub fn launch_log_switches(data_paths: &DataPaths, app_name: &str) -> (bool, boo
     let disabled_globally = truthy(global.defaults.get("disableLogs"));
     let verbose = merged.get("verboseLogs").map(|v| truthy(Some(v))).unwrap_or(true);
     (disabled_globally, verbose, merged)
-}
-
-fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().map(|x| x != 0.0).unwrap_or(false),
-        Some(Value::String(s)) => !s.is_empty(),
-        _ => false,
-    }
 }
 
 /// Global defaults overlaid with the game's section (like Heroic's `GameConfig.getSettings()`).
@@ -107,14 +99,12 @@ pub fn command_line_for_log(cmd: &crate::plan::Command) -> String {
     parts.join(" ")
 }
 
-/// What the header of a launch log is made of.
 pub struct HeaderInfo<'a> {
     pub title: &'a str,
     pub runner: &'a str,
     pub app_name: &'a str,
     pub native: bool,
     pub installed_in: Option<&'a str>,
-    /// `formatSystemInfo` text, when available.
     pub system_info: Option<&'a str>,
     pub settings: &'a Map<String, Value>,
     pub settings_path: &'a Path,

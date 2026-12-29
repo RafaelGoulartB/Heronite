@@ -1,10 +1,3 @@
-//! Lists of general extensions: reading one ([`read_list`], with its last
-//! good copy kept so the gallery opens offline), what installed extensions
-//! a list offers a newer version of ([`updates`], with whether the update
-//! asks for other permissions before anything is downloaded), which
-//! installed ones a list revoked ([`revocations`]), and downloading an
-//! entry ([`download`]), every file checked against the list.
-
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -16,10 +9,8 @@ use crate::package::{self, ExtPackage, PACKAGE_EXTENSION};
 use crate::permissions::permissions_digest;
 use crate::ExtError;
 
-/// Heronite's own list of general extensions.
 pub const HERONITE_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/extensions/index.json";
 
-/// Fetches an address: its body, at most `max_bytes`, or why not.
 pub trait ListFetcher {
     fn fetch(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String>;
 }
@@ -30,7 +21,6 @@ impl<F: Fn(&str, u64) -> Result<Vec<u8>, String>> ListFetcher for F {
     }
 }
 
-/// A list as read now, or as last kept.
 #[derive(Debug, Clone)]
 pub struct ListCopy {
     pub key: String,
@@ -40,7 +30,7 @@ pub struct ListCopy {
     pub error: Option<String>,
 }
 
-/// Reads the list at `location`.
+/// Reads an extension list from disk or HTTPS, falling back to the cached copy on fetch errors.
 pub fn read_list(fetcher: &dyn ListFetcher, cache_dir: &Path, location: &ListLocation) -> ListCopy {
     let key = location.key();
     match location {
@@ -89,32 +79,25 @@ pub fn read_list(fetcher: &dyn ListFetcher, cache_dir: &Path, location: &ListLoc
     }
 }
 
-/// An installed extension, as the update check needs it.
 #[derive(Debug, Clone)]
 pub struct InstalledVersion {
     pub id: String,
     pub version: semver::Version,
     pub list: Option<String>,
-    pub permissions_digest: String,
 }
 
-/// A newer version a list offers.
 #[derive(Debug, Clone)]
 pub struct Available {
     pub id: String,
     pub list: String,
     pub current: semver::Version,
     pub entry: IndexEntry,
-    pub permissions_changed: bool,
 }
 
-/// The installed extensions the list they came from offers in a newer
-/// version that runs here and is not revoked.
 pub fn updates(copies: &[ListCopy], installed: &[InstalledVersion]) -> Vec<Available> {
     updates_with_revocations(copies, installed, &all_revoked(copies))
 }
 
-/// Includes withdrawals kept during a failed refresh.
 pub fn updates_with_revocations(copies: &[ListCopy], installed: &[InstalledVersion], revoked: &[RevokedEntry]) -> Vec<Available> {
     let mut out = Vec::new();
     for ext in installed {
@@ -124,24 +107,15 @@ pub fn updates_with_revocations(copies: &[ListCopy], installed: &[InstalledVersi
         if !entry.version.cmp_precedence(&ext.version).is_gt() || !entry.runs_here() {
             continue;
         }
-        out.push(Available {
-            id: ext.id.clone(),
-            list: list.clone(),
-            current: ext.version.clone(),
-            permissions_changed: entry.permissions_digest != ext.permissions_digest,
-            entry: entry.clone(),
-        });
+        out.push(Available { id: ext.id.clone(), list: list.clone(), current: ext.version.clone(), entry: entry.clone() });
     }
     out
 }
 
-/// Every list's `revoked` entries together.
 pub fn all_revoked(copies: &[ListCopy]) -> Vec<RevokedEntry> {
     copies.iter().filter_map(|c| c.index.as_ref()).flat_map(|i| i.revoked.iter().cloned()).collect()
 }
 
-/// The installed extensions (id, version) some list revokes, with the
-/// entry that does.
 pub fn revocations(copies: &[ListCopy], installed: &[(String, String)]) -> Vec<(String, RevokedEntry)> {
     let all = all_revoked(copies);
     installed
@@ -171,10 +145,7 @@ fn fetch_checked(fetcher: &dyn ListFetcher, file: &IndexFile, name: &str) -> Res
     Ok(bytes)
 }
 
-/// Downloads `entry` of the list at `location` and checks it: every file's
-/// size and SHA-256 against the list, then the package as any other, then
-/// that it is the extension the entry describes (its id, version and
-/// permissions digest).
+/// Downloads `entry` and verifies checksums, package validity, id/version, and permissions digest.
 pub fn download(fetcher: &dyn ListFetcher, location: &ListLocation, entry: &IndexEntry) -> Result<ExtPackage, ExtError> {
     if entry.api > crate::API_VERSION {
         return Err(ExtError::NewerApi(entry.api));

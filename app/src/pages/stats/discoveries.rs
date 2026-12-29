@@ -8,7 +8,7 @@ use gpui_kit::*;
 use heronite_data::stats::{fmt_hours_short, fmt_secs, group_thousands, Fact, Insight, Milestone, MilestoneKind, Period, Span, Stats};
 use heronite_i18n::{tr, trc, trn};
 
-use super::desktop::{eyebrow, hint, panel, panel_head, GAP};
+use super::desktop::{cover_thumb, eyebrow, hint, panel, panel_head, GAP};
 use super::journeys::Filter;
 use super::review::marked;
 use super::tabs::Tab;
@@ -35,7 +35,6 @@ impl StatsPage {
         v
     }
 
-    /// The game whose art leads the tab.
     pub(super) fn lead_game(&self) -> Option<usize> {
         self.shown_insights().first().and_then(|i| i.fact.game())
     }
@@ -175,22 +174,9 @@ impl StatsPage {
             Link::Tab(Tab::Journeys) | Link::NewGames => tr!("See in Journeys"),
             Link::Tab(_) => tr!("See in Overview"),
         };
-        div()
-            .id(id)
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .text_size(px(12.5))
-            .font_weight(theme::W_BOLD)
-            .text_color(theme::accent())
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.8))
-            .on_click(cx.listener(move |this, _, window, cx| this.follow(link, window, cx)))
-            .child(label)
-            .child(icon(Icon::ChevronRight, px(13.), theme::accent()))
+        super::desktop::link(id, label).on_click(cx.listener(move |this, _, window, cx| this.follow(link, window, cx)))
     }
 
-    /// Pin or hide a kind of discovery; `compact` draws the icon alone.
     fn kind_button(
         &self,
         id: String,
@@ -230,7 +216,6 @@ impl StatsPage {
             .when(!compact, |d| d.child(tip))
     }
 
-    /// Hero of the tab: the lead discovery, and a year ago on the side.
     pub(super) fn render_discoveries_total(&mut self, st: &Stats, window: &Window, cx: &mut Context<Self>) -> Div {
         let shown = self.shown_insights();
         let period = if st.period.span == Span::All { tr!("all time").to_string() } else { st.period.label() };
@@ -291,16 +276,10 @@ impl StatsPage {
             .map(|g| {
                 let game = *g;
                 let src = self.cover(game, 42., 56., window);
-                div()
+                cover_thumb(src, 42., 56., 6.)
                     .id(("ago", game))
-                    .w(px(42.))
-                    .h(px(56.))
-                    .rounded(px(6.))
-                    .overflow_hidden()
-                    .bg(theme::white_a(0.06))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(game, window, cx)))
-                    .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
                     .into_any_element()
             })
             .collect();
@@ -465,7 +444,6 @@ impl StatsPage {
             .into_any_element()
     }
 
-    /// The period in a few lines, for pasting anywhere.
     fn discoveries_summary(&self) -> String {
         let Some(st) = self.stats.clone() else { return String::new() };
         let period = if st.period.span == Span::All { tr!("all time").to_string() } else { st.period.label() };
@@ -630,16 +608,10 @@ impl StatsPage {
                 .map(|g| {
                     let game = *g;
                     let src = self.cover(game, cw, cw * 4. / 3., window);
-                    div()
+                    cover_thumb(src, cw, cw * 4. / 3., 8.)
                         .id(("mem-month", game))
-                        .w(px(cw))
-                        .h(px(cw * 4. / 3.))
-                        .rounded(px(8.))
-                        .overflow_hidden()
-                        .bg(theme::white_a(0.06))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(game, window, cx)))
-                        .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
                         .into_any_element()
                 })
                 .collect();
@@ -693,17 +665,11 @@ impl StatsPage {
             ));
             let cover = first_game.map(|g| {
                 let src = self.cover(g, cw, cw * 4. / 3., window);
-                div()
+                cover_thumb(src, cw, cw * 4. / 3., 8.)
                     .id("mem-first")
                     .flex_none()
-                    .w(px(cw))
-                    .h(px(cw * 4. / 3.))
-                    .rounded(px(8.))
-                    .overflow_hidden()
-                    .bg(theme::white_a(0.06))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| this.open_sheet(g, window, cx)))
-                    .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
             });
             cards.push(memory(
                 tr!("Where it all began"),

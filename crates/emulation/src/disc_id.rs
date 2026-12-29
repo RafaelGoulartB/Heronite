@@ -1,7 +1,4 @@
-//! Disc identifiers emulators use to name save states (port of
-//! `emulation/disc-id.ts`): PS1/PS2 serial from `SYSTEM.CNF`, PSP disc id
-//! from `PARAM.SFO`/`UMD_DATA.BIN`, PS3 `TITLE_ID`, GameCube/Wii game id, and
-//! the emulator game-list cache fallback.
+//! Disc ID extraction for emulator save states (PS1/PS2/PSP/PS3/GameCube/Wii).
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -23,7 +20,7 @@ struct Layout {
     offset: usize,
 }
 
-fn read_at(file: &mut File, position: u64, length: usize) -> Vec<u8> {
+pub(crate) fn read_at(file: &mut File, position: u64, length: usize) -> Vec<u8> {
     let mut buf = vec![0u8; length];
     if file.seek(SeekFrom::Start(position)).is_err() {
         return vec![];

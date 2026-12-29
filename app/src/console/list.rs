@@ -10,7 +10,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// A picture of a row's own (a program's icon). Two are equal when they are the same one.
+/// Row icon compared by Arc pointer identity.
 #[derive(Clone, Debug)]
 pub struct Picture(pub std::sync::Arc<RenderImage>);
 
@@ -22,25 +22,12 @@ impl PartialEq for Picture {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    /// Plain action ("›" on the right).
     Action,
     Toggle(bool),
-    Choice {
-        options: Vec<SharedString>,
-        index: usize,
-    },
-    Number {
-        value: i64,
-        min: i64,
-        max: i64,
-        step: i64,
-        suffix: &'static str,
-    },
-    /// Editable text shown on the right; A asks the owner to edit it.
+    Choice { options: Vec<SharedString>, index: usize },
+    Number { value: i64, min: i64, max: i64, step: i64, suffix: &'static str },
     Text(SharedString),
-    /// Read-only text on the right.
     Info(SharedString),
-    /// Caption between groups (not focusable).
     Header,
 }
 
@@ -53,23 +40,15 @@ pub struct Row {
     pub enabled: bool,
     pub danger: bool,
     pub icon: Option<Icon>,
-    /// Differs from the defaults: a small dot after the label.
     pub changed: bool,
-    /// A short value: its ‹ › take less width.
     pub compact: bool,
-    /// A picture drawn in place of the value (a capture's preview).
     pub image: Option<std::path::PathBuf>,
-    /// An icon in colours at the start of a card.
     pub picture: Option<Picture>,
-    /// What A does on an action row, written at its end in card lists ("Open", "Refresh"); without it a card shows a chevron.
     pub verb: Option<SharedString>,
-    /// Icon at the end of an action card without a verb.
     pub action_icon: Icon,
-    /// The row this one is a sub-setting of: the rows of a group come right after their parent, show only while it is open and draw inside its card ([`Row::child_of`]).
+    /// Parent row id; child rows must immediately follow their parent.
     pub parent: Option<SharedString>,
-    /// What a closed group says under its parent's label; without it, its sub-settings' values ([`group_summary`]).
     pub summary: Option<SharedString>,
-    /// Its group folds even with a single sub-setting ([`Row::always_folds`]).
     pub folding: bool,
 }
 
@@ -154,7 +133,6 @@ impl Row {
         self.picture = picture.map(Picture);
         self
     }
-    /// A row that only gathers the sub-settings after it (A opens it).
     pub fn group(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self::new(id, label, Value::Action)
     }
@@ -163,18 +141,16 @@ impl Row {
         self.parent = Some(parent.into());
         self
     }
-    /// What the group says while closed (else its sub-settings' values).
     pub fn summary(mut self, text: impl Into<SharedString>) -> Self {
         let text = text.into();
         self.summary = (!text.is_empty()).then_some(text);
         self
     }
-    /// Its group folds even when it holds a single sub-setting (a parent whose sub-settings come and go, so A keeps one meaning).
+    /// Fold even with a single child so A keeps one meaning when children come and go.
     pub fn always_folds(mut self) -> Self {
         self.folding = true;
         self
     }
-    /// The word a card list writes at the end of an action row.
     pub fn verb(mut self, v: impl Into<SharedString>) -> Self {
         self.verb = Some(v.into());
         self
@@ -188,7 +164,6 @@ impl Row {
     }
 }
 
-/// Whether row `i` opens a group: the row after it is one of its sub-settings.
 pub fn has_children(rows: &[Row], i: usize) -> bool {
     match (rows.get(i), rows.get(i + 1)) {
         (Some(r), Some(next)) => next.parent.as_ref() == Some(&r.id),
@@ -196,25 +171,21 @@ pub fn has_children(rows: &[Row], i: usize) -> bool {
     }
 }
 
-/// The parent of row `i`, by index (the nearest row before it with its id).
 fn parent_index(rows: &[Row], i: usize) -> Option<usize> {
     let p = rows.get(i)?.parent.as_ref()?;
     (0..i).rev().find(|&j| &rows[j].id == p)
 }
 
-/// How many sub-settings row `i` has (they come right after it).
 fn kid_count(rows: &[Row], i: usize) -> usize {
     let Some(id) = rows.get(i).map(|r| &r.id) else { return 0 };
     rows[i + 1..].iter().take_while(|r| r.parent.as_ref() == Some(id)).count()
 }
 
-/// Whether row `i` opens a group that folds: two sub-settings or more (a single one always shows under its parent).
 pub fn folds(rows: &[Row], i: usize) -> bool {
     let n = kid_count(rows, i);
     n >= 2 || (n == 1 && rows[i].folding)
 }
 
-/// A child's value in a line ("Region: Europe", "Find by name: On").
 fn value_note(r: &Row) -> Option<String> {
     match &r.value {
         Value::Toggle(on) => Some(format!("{}: {}", r.label, if *on { tr!("On") } else { tr!("Off") })),
@@ -224,14 +195,12 @@ fn value_note(r: &Row) -> Option<String> {
     }
 }
 
-/// Whether a sub-setting of row `i` warns (its summary then does too).
 pub fn group_danger(rows: &[Row], i: usize) -> bool {
     let Some(id) = rows.get(i).map(|r| &r.id) else { return false };
     // A destructive action ("Clear favourites") is not a warning.
     rows[i + 1..].iter().take_while(|r| r.parent.as_ref() == Some(id)).any(|r| r.danger && r.value != Value::Action)
 }
 
-/// What the closed group of row `i` says: its own summary, else its sub-settings' values in one line, else how many there are.
 pub fn group_summary(rows: &[Row], i: usize) -> SharedString {
     if let Some(s) = rows.get(i).and_then(|r| r.summary.clone()) {
         return s;
@@ -246,43 +215,31 @@ pub fn group_summary(rows: &[Row], i: usize) -> SharedString {
     }
 }
 
-/// Where a row sits in a list of groups, for drawing it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Place {
-    /// It opens a group that folds: `Some(open)`.
+    /// `Some(open)` when this row heads a folding group.
     pub group: Option<bool>,
-    /// Its sub-settings show under it (open, or a group of one): its card goes on under it.
     pub body: bool,
     pub child: bool,
-    /// The last sub-setting of its group (closes the card).
     pub last: bool,
-    /// Its parent is a switch that is off: shown, but it does nothing.
     pub off: bool,
-    /// Why it does nothing, said while it has the focus ("Turn on … first").
     pub why: Option<SharedString>,
-    /// Its closed group holds a warning: the summary says it in red.
     pub warn: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
-    /// Not for the list (the owner or the shell may use it).
     Ignored,
     Moved,
-    /// A on an action / text / info row.
     Activate(SharedString),
-    /// The new value of a toggle / choice / number.
     Changed(SharedString, Value),
-    /// Up on the first row or Down on the last: the owner may move the focus to another block.
     Edge(Pad),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RowStyle {
-    /// Bare rows; the focused one on the light focus pill.
     #[default]
     Pill,
-    /// Each row a rounded card with its description always shown, a switch for toggles and `‹ chip ›` for choices; the focused one ringed.
     Card,
 }
 
@@ -292,10 +249,10 @@ pub struct ListNav {
     reveal: bool,
     /// Drawn once (the first reveal jumps instead of gliding).
     shown: bool,
-    /// Renders left that bring the focus into view again, once the rows a group just opened have their layout.
+    /// Extra frames to re-reveal focus after a group expands and lays out.
     settle: u8,
     style: RowStyle,
-    /// The groups open (by their parent's id); kept across [`Self::reset`], so a section shows its groups as they were left.
+    /// Open group parent ids; preserved across [`Self::reset`].
     open: std::collections::HashSet<SharedString>,
 }
 
@@ -314,28 +271,24 @@ impl Default for ListNav {
 }
 
 impl ListNav {
-    /// Draws the rows as `style` asks (from the next render).
     pub fn set_style(&mut self, style: RowStyle) {
         self.style = style;
     }
 
-    /// Brings the focused row into view on the next render (the list got the focus back).
     pub fn reveal_focus(&mut self) {
         self.reveal = true;
     }
 
-    /// Whether rows are left above and under what shows, as of the last layout.
+    /// `(has_more_above, has_more_below)` as of the last layout.
     pub fn more(&self) -> (bool, bool) {
         let (at, max) = (-f32::from(self.glide.handle().offset().y), f32::from(self.glide.handle().max_offset().y));
         (at > 1., max - at > 12.)
     }
 
-    /// The place of the focused row.
     pub fn at(&self) -> usize {
         self.focus
     }
 
-    /// Makes `id` the focused row when the list has it (a search result picked), opening its group; the next render brings it into view.
     pub fn focus_id(&mut self, rows: &[Row], id: &str) -> bool {
         match rows.iter().position(|r| r.id.as_ref() == id && r.focusable()) {
             Some(i) => {
@@ -350,17 +303,14 @@ impl ListNav {
         }
     }
 
-    /// The groups open now (to keep them while another list shows).
     pub fn open_groups(&mut self) -> std::collections::HashSet<SharedString> {
         std::mem::take(&mut self.open)
     }
 
-    /// Opens the groups `open` (kept by [`Self::open_groups`]).
     pub fn set_open_groups(&mut self, open: std::collections::HashSet<SharedString>) {
         self.open = open;
     }
 
-    /// Whether row `i` is on screen (not inside a closed group).
     pub fn shows(&self, rows: &[Row], i: usize) -> bool {
         let Some(r) = rows.get(i) else { return false };
         match &r.parent {
@@ -369,17 +319,14 @@ impl ListNav {
         }
     }
 
-    /// Whether row `i` can take the focus.
     fn can_focus(&self, rows: &[Row], i: usize) -> bool {
         rows.get(i).is_some_and(Row::focusable) && self.shows(rows, i)
     }
 
-    /// Whether row `i` takes its presses (not disabled, not under a switch that is off).
     fn usable(&self, rows: &[Row], i: usize) -> bool {
         rows.get(i).is_some_and(|r| r.enabled) && !self.parent_off(rows, i)
     }
 
-    /// The press that opens the group of row `r` when it is closed, or closes it when open: ▶ / ◀ beside a switch or a plain row, A beside a value that ◀ ▶ change.
     pub fn group_pad(r: &Row, open: bool) -> Pad {
         match r.value {
             Value::Choice { .. } | Value::Number { .. } => Pad::A,
@@ -388,12 +335,10 @@ impl ListNav {
         }
     }
 
-    /// Whether row `i` is a sub-setting of a switch that is off.
     fn parent_off(&self, rows: &[Row], i: usize) -> bool {
         parent_index(rows, i).is_some_and(|p| rows[p].value == Value::Toggle(false))
     }
 
-    /// How row `i` is drawn among the groups.
     pub fn place(&self, rows: &[Row], i: usize) -> Place {
         let Some(r) = rows.get(i) else { return Place::default() };
         let parent = parent_index(rows, i).filter(|_| r.parent.is_some());
@@ -411,7 +356,6 @@ impl ListNav {
         }
     }
 
-    /// Opens or closes the group of row `i`; the focus leaves a closed one for its parent.
     fn set_open(&mut self, rows: &[Row], i: usize, open: bool) {
         let id = rows[i].id.clone();
         if open {
@@ -426,7 +370,6 @@ impl ListNav {
         self.reveal = true;
     }
 
-    /// Keeps the focus on a focusable row inside `rows`.
     pub fn clamp(&mut self, rows: &[Row]) {
         if rows.is_empty() {
             self.focus = 0;
@@ -535,7 +478,6 @@ impl ListNav {
         }
     }
 
-    /// What a press does to the groups, when it does something: on a parent, its open / close press ([`Self::group_pad`]; ▶ on an open one goes in); on a sub-setting, B (or ◀ where ◀ changes nothing) goes back to the parent and closes the group.
     fn group_pad_press(&mut self, pad: Pad, rows: &[Row], i: usize) -> Option<Outcome> {
         let row = &rows[i];
         // A group of one is always open: its parent works as any row.
@@ -571,7 +513,6 @@ impl ListNav {
         Some(Outcome::Moved)
     }
 
-    /// The hints of the focused row: what A and ◀ ▶ do on it, the group's open / close among them.
     pub fn hints(&self, rows: &[Row]) -> Vec<Hint> {
         let Some(r) = self.focused(rows) else { return Vec::new() };
         let i = self.focus;
@@ -588,7 +529,6 @@ impl ListNav {
                     h.push(hint(Btn::A, word));
                 }
                 _ if matches!(r.value, Value::Action | Value::Info(_)) => h.push(hint(Btn::A, word)),
-                // Only the arrow that works: ▶ opens, ◀ closes.
                 pad => {
                     h.extend(hint_for(r));
                     h.push(hint(if pad == Pad::Left { Btn::Left } else { Btn::Right }, word));
@@ -600,7 +540,6 @@ impl ListNav {
         h
     }
 
-    /// The presses that move the focus to row `to` (↑ ↓ over the focusable rows between; nothing when it has it or cannot take it).
     pub fn route(&self, rows: &[Row], to: usize) -> Vec<Pad> {
         if !self.can_focus(rows, to) || self.focus >= rows.len() {
             return Vec::new();
@@ -613,7 +552,6 @@ impl ListNav {
         }
     }
 
-    /// The presses a click on row `to` makes: the focus goes there, and the row is used as A uses it (an action runs, a switch flips, a choice takes its next value; a number only takes the focus: its arrows change it).
     pub fn click(&self, rows: &[Row], to: usize) -> Vec<Pad> {
         let Some(row) = rows.get(to).filter(|_| self.can_focus(rows, to)) else { return Vec::new() };
         let mut pads = self.route(rows, to);
@@ -628,20 +566,18 @@ impl ListNav {
         self.render_entered(id, rows, active, None)
     }
 
-    /// The rows as settings cards in a [`kit::settings_column`]: how a full-screen console config screen draws its list (one call).
     pub fn render_cards(&mut self, id: impl Into<ElementId>, rows: &[Row], active: bool) -> Div {
         self.style = RowStyle::Card;
         kit::settings_column(self.render(id, rows, active).flex_1().min_h_0())
     }
 
-    /// [`render`](Self::render) for a list that `entry` gives the focus to while it does not have it (a column beside the owner's own): a click on one of its rows sends `entry` first.
+    /// Renders a list where `entry` pads focus it when inactive (e.g. a secondary column).
     pub fn render_entered(&mut self, id: impl Into<ElementId>, rows: &[Row], active: bool, entry: Option<&[Pad]>) -> Stateful<Div> {
         self.clamp(rows);
         let lead: Option<Vec<Pad>> = if active { Some(Vec::new()) } else { entry.map(<[Pad]>::to_vec) };
         let focus = self.focus;
         let style = self.style;
         let places: Vec<Place> = (0..rows.len()).map(|i| self.place(rows, i)).collect();
-        // A click on a group's chevron: the presses to its row, then its open / close press.
         let chevrons: Vec<Vec<Pad>> = (0..rows.len())
             .map(|i| match (places[i].group, &lead) {
                 (Some(open), Some(lead)) => {
@@ -652,21 +588,18 @@ impl ListNav {
             })
             .collect();
         self.render_clicks(id, rows, active, lead.clone(), |i, r, focused| {
-            // The ‹ › of the row the focus is on (or comes back to).
             let arrows = lead.as_deref().filter(|_| i == focus);
             let place = places[i].clone();
             let summary = (place.group == Some(false)).then(|| group_summary(rows, i));
             match style {
                 RowStyle::Pill => render_row_in(r, focused, arrows, place, summary, chevrons[i].clone()).into_any_element(),
                 RowStyle::Card => render_card_in(r, focused, arrows, place, summary, chevrons[i].clone())
-                    // The first caption is under the page's title already.
                     .when(i == 0 && r.value == Value::Header, |d| d.pt(u(2.)))
                     .into_any_element(),
             }
         })
     }
 
-    /// [`render`](Self::render) with rows drawn by `draw(index, row, focused)` (a tab whose rows carry more than a label and a value).
     pub fn render_with(
         &mut self,
         id: impl Into<ElementId>,
@@ -675,11 +608,9 @@ impl ListNav {
         draw: impl FnMut(usize, &Row, bool) -> AnyElement,
     ) -> Stateful<Div> {
         self.clamp(rows);
-        // A click goes to a row of the list that has the focus.
         self.render_clicks(id, rows, active, active.then(Vec::new), draw)
     }
 
-    /// The rows; with `lead` (the presses that give the list the focus), each takes clicks ([`Self::click`]).
     fn render_clicks(
         &mut self,
         id: impl Into<ElementId>,
@@ -688,9 +619,7 @@ impl ListNav {
         lead: Option<Vec<Pad>>,
         mut draw: impl FnMut(usize, &Row, bool) -> AnyElement,
     ) -> Stateful<Div> {
-        // A little of the rows around the focus stays in sight.
         let first = !(0..self.focus.min(rows.len())).any(|i| self.can_focus(rows, i));
-        // The first row brings back what is above it (a caption).
         let goal = if first { Goal::Offset(0.) } else { Goal::Reveal { ix: self.focus, margin: 34. } };
         if self.reveal && active {
             self.reveal = false;
@@ -723,7 +652,6 @@ impl ListNav {
             let mut row = div().when(!first && !joined, |d| d.mt(u(gap))).child(draw(i, r, active && i == self.focus));
             first = false;
             if let Some(click) = clicks.as_ref().and_then(|c| c.at(&can, usable[i] && !matches!(r.value, Value::Number { .. }), i)) {
-                // The mouse over a row moves the focus there.
                 if click.moves() {
                     let route = click.route();
                     row = row.on_mouse_move(move |_, window, cx| {
@@ -743,14 +671,13 @@ impl ListNav {
     }
 }
 
-/// The clicks of a list's rows, worked out in one pass (a long list, like a folder, has thousands of rows): how many focusable rows lie before each.
+/// Prefix-sum click routing so O(1) routes work on lists with thousands of rows.
 struct Clicks {
     lead: std::rc::Rc<[Pad]>,
     focus: usize,
     before: Vec<usize>,
 }
 
-/// One row's click, small until it is used: `lead`, `n` × `step`, then `then`.
 struct Click {
     lead: std::rc::Rc<[Pad]>,
     step: Pad,
@@ -763,19 +690,16 @@ impl Click {
         self.route().into_iter().chain(self.then).collect()
     }
 
-    /// The presses that bring the focus to the row (a hover).
     fn route(&self) -> Vec<Pad> {
         self.lead.iter().copied().chain(std::iter::repeat_n(self.step, self.n)).collect()
     }
 
-    /// Whether the row needs presses to get the focus.
     fn moves(&self) -> bool {
         !self.lead.is_empty() || self.n > 0
     }
 }
 
 impl Clicks {
-    /// `can`: which rows take the focus.
     fn new(can: &[bool], focus: usize, lead: Vec<Pad>) -> Self {
         let mut before = Vec::with_capacity(can.len() + 1);
         let mut n = 0;
@@ -787,7 +711,6 @@ impl Clicks {
         Self { lead: lead.into(), focus, before }
     }
 
-    /// The click of row `to` (as [`ListNav::click`]); `None` for a header or a hidden row.
     fn at(&self, can: &[bool], press: bool, to: usize) -> Option<Click> {
         if !can.get(to).copied().unwrap_or(false) {
             return None;
@@ -806,7 +729,6 @@ pub fn render_row(r: &Row, focused: bool) -> Div {
     render_row_at(r, focused, None)
 }
 
-/// [`render_row_at`] at its `place` among the groups: a sub-setting indented under its parent beside a guide line, a parent with its chevron and, closed, its `summary` under its label (`chevron`: the presses a click on the chevron makes).
 pub fn render_row_in(
     r: &Row,
     focused: bool,
@@ -831,12 +753,10 @@ pub fn render_row_in(
     }
 }
 
-/// [`render_row`] for a row the focus gets to with `route`: the ‹ › of its value take clicks (the route, then ◀ or ▶).
 pub fn render_row_at(r: &Row, focused: bool, route: Option<&[Pad]>) -> Div {
     render_row_full(r, focused, route, None, None, false)
 }
 
-/// [`render_row_at`] with a group's `summary` (red when it warns) under the label, `why` in place of the description, its text and value faded when `dim` (the focus pill keeps its strength).
 fn render_row_full(
     r: &Row,
     focused: bool,
@@ -884,18 +804,7 @@ fn render_row_full(
             .into_any_element(),
         Value::Header => div().into_any_element(),
     };
-    let value = match &r.image {
-        Some(path) => div()
-            .flex_none()
-            .w(u(72.))
-            .h(u(40.))
-            .rounded(u(8.))
-            .overflow_hidden()
-            .bg(kit::ink(0.06))
-            .child(img(path.clone()).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover))
-            .into_any_element(),
-        None => value,
-    };
+    let value = r.image.clone().map_or(value, row_image);
     // Under a switch that is off the text and value fade; the pill does not.
     let fade = if dim { 0.45 } else { 1. };
     kit::row_base(focused)
@@ -934,7 +843,19 @@ fn render_row_full(
         .child(div().flex_none().opacity(fade).child(value))
 }
 
-/// The value part of a card: the switch, `‹ chip ›`, a text action or a muted value; `route` as in [`render_row_at`].
+/// The picture shown at the end of a row, in place of its value.
+fn row_image(path: std::path::PathBuf) -> AnyElement {
+    div()
+        .flex_none()
+        .w(u(72.))
+        .h(u(40.))
+        .rounded(u(8.))
+        .overflow_hidden()
+        .bg(kit::ink(0.06))
+        .child(img(path).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover))
+        .into_any_element()
+}
+
 fn card_value(r: &Row, route: Option<&[Pad]>, usable: bool) -> AnyElement {
     let arrow = |pad: Pad| -> Vec<Pad> {
         match route {
@@ -975,23 +896,10 @@ fn card_value(r: &Row, route: Option<&[Pad]>, usable: bool) -> AnyElement {
         Value::Info(t) => muted(t).into_any_element(),
         Value::Header => div().into_any_element(),
     };
-    match &r.image {
-        Some(path) => div()
-            .flex_none()
-            .w(u(72.))
-            .h(u(40.))
-            .rounded(u(8.))
-            .overflow_hidden()
-            .bg(kit::ink(0.06))
-            .child(img(path.clone()).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover))
-            .into_any_element(),
-        None => value,
-    }
+    r.image.clone().map_or(value, row_image)
 }
 
-/// The open / closed mark of a group: ⌄ closed, ⌃ open (crossing between them); a click sends `pads`.
 fn chevron(id: &SharedString, open: bool, on_pill: bool, pads: Vec<Pad>) -> AnyElement {
-    // On the light focus pill of a bare row it takes the pill's text colour.
     let (ink, fill): (Hsla, Hsla) = if on_pill {
         let c: Hsla = theme::console_on_focus().into();
         (c, Hsla { a: 0.12, ..c })
@@ -1009,7 +917,6 @@ fn chevron(id: &SharedString, open: bool, on_pill: bool, pads: Vec<Pad>) -> AnyE
     div().flex_none().relative().p(u(4.)).m(u(-4.)).child(mark).on_pads(pads).into_any_element()
 }
 
-/// One row as a card ([`RowStyle::Card`]) at its `place` among the groups: a folding group's parent shows its chevron (and `summary` while closed); shown sub-settings draw inside the same card under it, indented beside a guide line.
 pub fn render_card_in(
     r: &Row,
     focused: bool,
@@ -1138,7 +1045,6 @@ fn render_sub_card(r: &Row, focused: bool, place: Place, label_color: Hsla, valu
         .pb(if place.last { u(9.) } else { u(3.) })
         .bg(kit::card_fill())
         .when(place.last, |d| d.rounded_bl(radius).rounded_br(radius))
-        // The nested panel: a shade darker than the card.
         .child(
             div()
                 .absolute()
@@ -1149,14 +1055,12 @@ fn render_sub_card(r: &Row, focused: bool, place: Place, label_color: Hsla, valu
                 .when(place.last, |d| d.rounded_bl(radius).rounded_br(radius))
                 .bg(kit::well(0.22)),
         )
-        // The guide that ties the sub-settings to their parent.
         .child(div().absolute().top_0().left(u(22.)).w(px(2.)).bottom(if place.last { u(16.) } else { px(0.) }).bg(kit::ink(0.16)))
         .child(inner);
     let id = SharedString::from(format!("sub-in-{}", r.id));
     div().child(motion::enter_from(id, row, 220, 0., -6., 0.))
 }
 
-/// What A (or ◀ ▶) does on row `r`, as a hint (none for a row that does nothing).
 pub fn hint_for(r: &Row) -> Option<Hint> {
     if !r.enabled {
         return None;
@@ -1170,7 +1074,6 @@ pub fn hint_for(r: &Row) -> Option<Hint> {
     })
 }
 
-/// A small console dialog: title, message lines, an optional error and the rows (confirmations).
 pub fn simple_dialog(
     nav: &mut ListNav,
     id: &'static str,

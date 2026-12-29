@@ -3,6 +3,7 @@ use gpui_kit::*;
 use heronite_data::CollectionGame;
 
 use super::epic::Request;
+use super::launch_options::play_side_button;
 use super::CollectionView;
 use crate::dialogs::add_game::{Mode, Prefill};
 use crate::icons::Icon;
@@ -14,7 +15,6 @@ use heronite_i18n::tr;
 pub(super) fn store_install_label(game: &CollectionGame) -> Option<&'static str> {
     use heronite_data::clients::Client;
     if let Some(client) = game.client() {
-        // The client installs its games: "Install" opens it.
         return Some(match client {
             Client::BattleNet => tr!("Install with Battle.net"),
             Client::Ea => tr!("Install with the EA app"),
@@ -56,7 +56,6 @@ pub(super) fn steam_way(game: &CollectionGame) -> bool {
     !game.installed && game.steam_installable().is_some() && store_install_label(game) != Some(tr!("Install with Steam"))
 }
 
-/// One way to install, as listed by the arrow and the context submenu.
 struct Way {
     id: &'static str,
     icon: Icon,
@@ -230,26 +229,12 @@ impl CollectionView {
             return None;
         }
         let open = self.facts.install_menu_open;
-        Some(
-            div()
-                .id("focus-install-more")
-                .tooltip(crate::ui::tooltip(tr!("Other ways to install")))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .w(px(46.))
-                .h(px(46.))
-                .map(theme::control_corners)
-                .bg(if open { theme::play_fill_hover() } else { theme::play_fill() })
-                .hover(|s| s.bg(theme::play_fill_hover()))
-                .cursor_pointer()
-                .child(icon(Icon::ExpandMore, px(22.), theme::play_text()))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.facts.install_menu_open = !this.facts.install_menu_open;
-                    cx.notify();
-                })),
-        )
+        Some(play_side_button("focus-install-more", tr!("Other ways to install"), Icon::ExpandMore, open).on_click(cx.listener(
+            |this, _, _, cx| {
+                this.facts.install_menu_open = !this.facts.install_menu_open;
+                cx.notify();
+            },
+        )))
     }
 
     pub(super) fn install_menu(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -261,32 +246,9 @@ impl CollectionView {
             this.facts.install_menu_open = false;
             cx.notify();
         });
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .child(
-                    deferred(anchored().position(point(px(0.), px(0.))).child(
-                        div().id("focus-install-catcher").w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(MouseButton::Left, close),
-                    ))
-                    .with_priority(20),
-                )
-                .child(
-                    div().absolute().top(px(52.)).left_0().child(
-                        deferred(
-                            anchored()
-                                .snap_to_window_with_margin(px(8.))
-                                .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
-                        )
-                        .with_priority(21),
-                    ),
-                )
-                .into_any_element(),
-        )
+        Some(crate::ui::dropdown::menu_under("focus-install-catcher", 52., menu, close))
     }
 
-    /// The context menu's flyout of the Install row (like the status one).
     pub(super) fn install_flyout(&mut self, game: &CollectionGame, flyout_left: bool, cx: &mut Context<Self>) -> AnyElement {
         let fly = crate::ui::glass::glass_menu_surface(theme::R_MENU)
             .flex()
@@ -295,6 +257,6 @@ impl CollectionView {
             .p(px(6.))
             .min_w(px(280.))
             .children(self.way_rows(game, "cm-install", cx));
-        super::context_menu::place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left).into_any_element()
+        super::context_menu::place_flyout(fly, flyout_left).into_any_element()
     }
 }

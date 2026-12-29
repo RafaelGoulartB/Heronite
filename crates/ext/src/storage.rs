@@ -1,5 +1,3 @@
-//! Per-extension persistent storage, settings/secrets routing, and undo journal.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,24 +13,15 @@ use crate::net_broker::{OsSecretBackend, SecretBackend};
 use crate::schema::{FieldKind, SettingsSchema};
 use crate::ExtError;
 
-/// SQLite filename inside `<data_dir>`.
 pub const KV_FILE: &str = "kv.sqlite";
-/// Settings filename inside `<data_dir>`.
 pub const SETTINGS_FILE: &str = "settings.json";
-/// Undo journal filename inside `<local_library_ext_dir>/<id>/`.
 pub const UNDO_FILE: &str = "undo.json";
-/// Names of the secrets and cookie sessions an extension made, inside `<data_dir>`.
 pub const SECRET_REGISTRY_FILE: &str = "secrets.json";
-/// OS keyring service name for extension secret settings and `ctx.secrets`.
 pub const EXT_SECRET_SERVICE: &str = "heronite-ext";
 
-/// Default KV quota per extension (5 MiB).
 pub const DEFAULT_KV_QUOTA_BYTES: usize = 5 * 1024 * 1024;
-/// Maximum configurable KV quota per extension (50 MiB).
 pub const MAX_KV_QUOTA_BYTES: usize = 50 * 1024 * 1024;
-/// Maximum single KV entry size (1 MiB).
 pub const MAX_KV_ENTRY_BYTES: usize = 1024 * 1024;
-/// Maximum number of batch undo entries persisted per extension.
 pub const MAX_UNDO_ENTRIES: usize = 5;
 
 fn now_unix_secs() -> u64 {
@@ -43,15 +32,12 @@ fn sql_err(e: rusqlite::Error) -> ExtError {
     ExtError::Store(format!("kv sqlite: {e}"))
 }
 
-/// SQLite-backed KV store for one extension (`<data_dir>/kv.sqlite`).
 pub struct ExtKvStore {
     conn: Mutex<Connection>,
     quota_bytes: usize,
 }
 
 impl ExtKvStore {
-    /// Opens or creates `<data_dir>/kv.sqlite` with the given byte quota (clamped
-    /// to `1..=MAX_KV_QUOTA_BYTES`).
     pub fn open(data_dir: &Path, quota_bytes: usize) -> Result<Self, ExtError> {
         std::fs::create_dir_all(data_dir)?;
         let path = data_dir.join(KV_FILE);
@@ -96,10 +82,6 @@ impl ExtKvStore {
         Self::open(data_dir, DEFAULT_KV_QUOTA_BYTES)
     }
 
-    pub fn quota_bytes(&self) -> usize {
-        self.quota_bytes
-    }
-
     fn used_bytes_locked(conn: &Connection) -> Result<usize, ExtError> {
         let total: i64 = conn
             .query_row(
@@ -126,8 +108,6 @@ impl ExtKvStore {
         Ok(())
     }
 
-    // -- Global KV (`ctx.storage`) --
-
     pub fn get(&self, key: &str) -> Result<Option<Value>, ExtError> {
         validate_kv_key(key)?;
         let conn = self.conn.lock();
@@ -141,12 +121,7 @@ impl ExtKvStore {
         let encoded = serde_json::to_string(value).map_err(|e| ExtError::Store(e.to_string()))?;
         let new_bytes = key.len().saturating_add(encoded.len());
         let conn = self.conn.lock();
-        let old_bytes: usize = conn
-            .query_row("SELECT bytes FROM global_kv WHERE k = ?1", params![key], |r| r.get::<_, i64>(0))
-            .optional()
-            .map_err(sql_err)?
-            .and_then(|n| usize::try_from(n).ok())
-            .unwrap_or(0);
+        let old_bytes = stored_bytes(&conn, "SELECT bytes FROM global_kv WHERE k = ?1", params![key])?;
         self.check_quota(&conn, old_bytes, new_bytes)?;
         conn.execute(
             "INSERT INTO global_kv (k, v, bytes, updated_at) VALUES (?1, ?2, ?3, ?4)
@@ -187,8 +162,6 @@ impl ExtKvStore {
         Ok(out)
     }
 
-    // -- Per-game KV (`ctx.store.game(key)`) --
-
     pub fn get_game(&self, game_key: &str, key: &str) -> Result<Option<Value>, ExtError> {
         validate_kv_key(game_key)?;
         validate_kv_key(key)?;
@@ -206,12 +179,7 @@ impl ExtKvStore {
         let encoded = serde_json::to_string(value).map_err(|e| ExtError::Store(e.to_string()))?;
         let new_bytes = game_key.len().saturating_add(key.len()).saturating_add(encoded.len());
         let conn = self.conn.lock();
-        let old_bytes: usize = conn
-            .query_row("SELECT bytes FROM game_kv WHERE game_key = ?1 AND k = ?2", params![game_key, key], |r| r.get::<_, i64>(0))
-            .optional()
-            .map_err(sql_err)?
-            .and_then(|n| usize::try_from(n).ok())
-            .unwrap_or(0);
+        let old_bytes = stored_bytes(&conn, "SELECT bytes FROM game_kv WHERE game_key = ?1 AND k = ?2", params![game_key, key])?;
         self.check_quota(&conn, old_bytes, new_bytes)?;
         conn.execute(
             "INSERT INTO game_kv (game_key, k, v, bytes, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -245,8 +213,6 @@ impl ExtKvStore {
         Ok(out)
     }
 
-    // -- External IDs (`ctx.ids`) --
-
     pub fn get_external_id(&self, game_key: &str, provider: &str) -> Result<Option<String>, ExtError> {
         validate_kv_key(game_key)?;
         validate_kv_key(provider)?;
@@ -262,14 +228,8 @@ impl ExtKvStore {
         validate_kv_key(external_id)?;
         let new_bytes = game_key.len().saturating_add(provider.len()).saturating_add(external_id.len());
         let conn = self.conn.lock();
-        let old_bytes: usize = conn
-            .query_row("SELECT bytes FROM ext_ids WHERE game_key = ?1 AND provider = ?2", params![game_key, provider], |r| {
-                r.get::<_, i64>(0)
-            })
-            .optional()
-            .map_err(sql_err)?
-            .and_then(|n| usize::try_from(n).ok())
-            .unwrap_or(0);
+        let old_bytes =
+            stored_bytes(&conn, "SELECT bytes FROM ext_ids WHERE game_key = ?1 AND provider = ?2", params![game_key, provider])?;
         self.check_quota(&conn, old_bytes, new_bytes)?;
         conn.execute(
             "INSERT INTO ext_ids (game_key, provider, external_id, bytes, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -316,6 +276,12 @@ impl ExtKvStore {
     }
 }
 
+/// The size recorded for the row `query` selects; 0 when there is none.
+fn stored_bytes(conn: &Connection, query: &str, key: &[&dyn rusqlite::ToSql]) -> Result<usize, ExtError> {
+    let bytes = conn.query_row(query, key, |r| r.get::<_, i64>(0)).optional().map_err(sql_err)?;
+    Ok(bytes.and_then(|n| usize::try_from(n).ok()).unwrap_or(0))
+}
+
 fn validate_kv_key(key: &str) -> Result<(), ExtError> {
     if key.is_empty() || key.len() > 256 || key.chars().any(char::is_control) {
         return Err(ExtError::Permission("invalid storage key".into()));
@@ -331,8 +297,7 @@ struct RegistryData {
     sessions: BTreeSet<String>,
 }
 
-/// The names (never the values) of the keyring secrets and sealed cookie
-/// sessions an extension wrote, kept in `<data_dir>/secrets.json`.
+/// Tracks secret and cookie session names (never values) in `<data_dir>/secrets.json` for cleanup on uninstall.
 pub struct SecretRegistry {
     file: PathBuf,
     known_sessions: Mutex<BTreeSet<String>>,
@@ -365,17 +330,14 @@ impl SecretRegistry {
         Ok(())
     }
 
-    /// Notes that secret `key` was written.
     pub fn add_secret(&self, key: &str) -> Result<(), ExtError> {
         self.change(|d| d.secrets.insert(key.to_owned()))
     }
 
-    /// Notes that secret `key` was deleted.
     pub fn remove_secret(&self, key: &str) -> Result<(), ExtError> {
         self.change(|d| d.secrets.remove(key))
     }
 
-    /// Notes that cookie session `id` may hold sealed cookies.
     pub fn add_session(&self, id: &str) -> Result<(), ExtError> {
         if !self.known_sessions.lock().insert(id.to_owned()) {
             return Ok(());
@@ -383,18 +345,15 @@ impl SecretRegistry {
         self.change(|d| d.sessions.insert(id.to_owned()))
     }
 
-    /// Every secret name noted.
     pub fn secrets(&self) -> Vec<String> {
         Self::read(&self.file).secrets.into_iter().collect()
     }
 
-    /// Every cookie session id noted.
     pub fn sessions(&self) -> Vec<String> {
         Self::read(&self.file).sessions.into_iter().collect()
     }
 }
 
-/// Settings and secrets store for one extension.
 pub struct ExtSettingsStore {
     ext_id: String,
     file: PathBuf,
@@ -429,7 +388,6 @@ impl ExtSettingsStore {
         Ok(())
     }
 
-    /// Reads one non-secret setting (falling back to its schema default).
     pub fn get(&self, schema: &SettingsSchema, key: &str) -> Result<Option<Value>, ExtError> {
         if let Some(field) = schema.field(key) {
             if field.kind == FieldKind::Secret {
@@ -441,7 +399,6 @@ impl ExtSettingsStore {
         Ok(self.values.lock().get(key).cloned())
     }
 
-    /// Returns all non-secret settings merged with schema defaults.
     pub fn all_for_view(&self, schema: &SettingsSchema) -> BTreeMap<String, Value> {
         let stored = self.values.lock();
         let mut out = BTreeMap::new();
@@ -456,7 +413,6 @@ impl ExtSettingsStore {
         out
     }
 
-    /// Writes a setting value.
     pub fn set(&self, schema: &SettingsSchema, key: &str, value: Value) -> Result<(), ExtError> {
         let field =
             schema.field(key).ok_or_else(|| ExtError::Permission(format!("unknown setting \"{}\"", crate::manifest::shown(key))))?;
@@ -491,29 +447,25 @@ impl ExtSettingsStore {
         self.save_locked(&map)
     }
 
-    /// Stores a secret directly in the OS keyring (`service = "heronite-ext"`, `key = "{ext_id}:{key}"`).
     pub fn set_secret(&self, key: &str, value: &str) -> Result<(), ExtError> {
         validate_kv_key(key)?;
-        // Noted first: a secret stored and not noted could never be forgotten.
+        // Register before storing so uninstall can always clean it up.
         self.registry.add_secret(key)?;
         self.secrets.store(EXT_SECRET_SERVICE, &self.secret_key(key), value.as_bytes())?;
         Ok(())
     }
 
-    /// Loads a secret from the OS keyring (`service = "heronite-ext"`, `key = "{ext_id}:{key}"`).
     pub fn get_secret(&self, key: &str) -> Result<Option<String>, ExtError> {
         validate_kv_key(key)?;
         let bytes = self.secrets.load(EXT_SECRET_SERVICE, &self.secret_key(key))?;
         bytes.map(|b| String::from_utf8(b).map_err(|_| ExtError::Store("stored secret is not valid UTF-8".into()))).transpose()
     }
 
-    /// Returns whether a secret is set without exposing its plaintext value.
     pub fn has_secret(&self, key: &str) -> Result<bool, ExtError> {
         validate_kv_key(key)?;
         Ok(self.secrets.load(EXT_SECRET_SERVICE, &self.secret_key(key))?.is_some())
     }
 
-    /// Deletes a secret from the OS keyring.
     pub fn delete_secret(&self, key: &str) -> Result<(), ExtError> {
         validate_kv_key(key)?;
         self.secrets.delete(EXT_SECRET_SERVICE, &self.secret_key(key))?;
@@ -521,9 +473,6 @@ impl ExtSettingsStore {
         Ok(())
     }
 
-    /// Deletes every secret of the extension: the ones `schema` declares and
-    /// every one it wrote with `ctx.secrets.set` ([`SecretRegistry`]), for a
-    /// clean uninstall.
     pub fn delete_all_secrets(&self, schema: &SettingsSchema) -> Result<(), ExtError> {
         let mut keys: BTreeSet<String> = schema.secret_keys().into_iter().map(str::to_owned).collect();
         keys.extend(self.registry.secrets());
@@ -540,13 +489,12 @@ impl ExtSettingsStore {
         }
     }
 
-    /// The names of the secrets the extension wrote (never their values).
-    pub fn registered_secrets(&self) -> Vec<String> {
+    #[cfg(test)]
+    pub(crate) fn registered_secrets(&self) -> Vec<String> {
         self.registry.secrets()
     }
 }
 
-/// A single reversible field mutation within an extension batch write.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDelta {
@@ -556,7 +504,6 @@ pub struct FieldDelta {
     pub after: Value,
 }
 
-/// One persisted batch mutation that can be undone from Settings → UI & Activity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UndoEntry {
@@ -567,15 +514,14 @@ pub struct UndoEntry {
     pub changes: Vec<FieldDelta>,
 }
 
-/// Persisted ring of the last [`MAX_UNDO_ENTRIES`] (5) batch mutations for one extension.
+/// Persisted ring of the last [`MAX_UNDO_ENTRIES`] batch mutations for one extension.
 pub struct UndoJournal {
     file: PathBuf,
-    /// Shared with whoever lists them: Settings draws them, and a deep copy of each on every frame would cost.
+    // Arc-wrapped so Settings UI renders avoid deep-cloning entries every frame.
     entries: Mutex<VecDeque<Arc<UndoEntry>>>,
 }
 
 impl UndoJournal {
-    /// Opens `<local_library_ext_dir>/<id>/undo.json` (creates parent dirs on save).
     pub fn open(local_library_ext_dir: &Path, ext_id: &str) -> Self {
         let file = local_library_ext_dir.join(ext_id).join(UNDO_FILE);
         let stored: Vec<UndoEntry> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -594,7 +540,6 @@ impl UndoJournal {
         Ok(())
     }
 
-    /// Appends `entry`, dropping the oldest entry if more than [`MAX_UNDO_ENTRIES`] exist.
     pub fn push(&self, entry: UndoEntry) -> Result<(), ExtError> {
         let mut entries = self.entries.lock();
         if entries.len() >= MAX_UNDO_ENTRIES {
@@ -604,12 +549,10 @@ impl UndoJournal {
         self.save_locked(&entries)
     }
 
-    /// Returns the most recent batch without removing it.
     pub fn latest(&self) -> Option<UndoEntry> {
         self.entries.lock().back().map(|e| UndoEntry::clone(e))
     }
 
-    /// Pops and returns the most recent batch (persisting the updated journal).
     pub fn pop_latest(&self) -> Result<Option<UndoEntry>, ExtError> {
         let mut entries = self.entries.lock();
         let popped = entries.pop_back();
@@ -619,12 +562,10 @@ impl UndoJournal {
         Ok(popped.map(Arc::unwrap_or_clone))
     }
 
-    /// The persisted undo entries (oldest to newest), shared: nothing is copied.
     pub fn list(&self) -> Vec<Arc<UndoEntry>> {
         self.entries.lock().iter().cloned().collect()
     }
 
-    /// How many entries there are.
     pub fn len(&self) -> usize {
         self.entries.lock().len()
     }

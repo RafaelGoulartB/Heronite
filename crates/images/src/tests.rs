@@ -95,10 +95,9 @@ fn loader_runs_higher_priority_first_and_cancels() {
     let high = l.submit_channel(mk(12, 9), tx.clone());
     let cancelled = l.submit_channel(mk(13, 7), tx.clone());
     assert!(l.cancel(cancelled));
-    l.set_priority(low, 20); // bump the lowest to the front
     gate_tx.send(()).unwrap();
     let order: Vec<RequestKey> = (0..3).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap().0).collect();
-    assert_eq!(order, vec![low, high, mid]);
+    assert_eq!(order, vec![high, mid, low]);
     assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "cancelled request must not call back");
 }
 

@@ -9,6 +9,7 @@ use heronite_metadata::{BulkItem, BulkProgress, BulkState, GameOutcome, GameResu
 use super::hub::ReviewRequest;
 use super::words::{self, Bucket};
 use super::{footer_note, MetadataUpdate, Step};
+use crate::dialogs::addon_parts::filter_pill;
 use crate::icons::Icon;
 use crate::services::widgets::{cover_box, progress_bar};
 use crate::theme;
@@ -54,27 +55,12 @@ impl MetadataUpdate {
         let total: usize = Bucket::ALL.iter().map(|b| b.count(t)).sum();
         let mut pills: Vec<(Option<Bucket>, String)> = vec![(None, tr!("All {n}", n = total))];
         pills.extend(Bucket::ALL.into_iter().filter(|b| b.count(t) > 0).map(|b| (Some(b), format!("{} {}", b.label(), b.count(t)))));
-        let mut row = div().flex().flex_wrap().gap(px(4.));
-        for (i, (bucket, label)) in pills.into_iter().enumerate() {
-            let on = self.filter == bucket;
-            row = row.child(
-                div()
-                    .id(("mu-filter", i))
-                    .px(px(11.))
-                    .py(px(5.))
-                    .rounded_full()
-                    .text_size(px(12.5))
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(theme::seg_active()).text_color(theme::text_bright()))
-                    .when(!on, |d| d.text_color(theme::text_muted()).hover(|s| s.bg(theme::ink_a(0.06)).text_color(theme::text_primary())))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.filter = bucket;
-                        cx.notify();
-                    })),
-            );
-        }
-        row
+        div().flex().flex_wrap().gap(px(4.)).children(pills.into_iter().enumerate().map(|(i, (bucket, label))| {
+            filter_pill(("mu-filter", i), label, self.filter == bucket, false).on_click(cx.listener(move |this, _, _, cx| {
+                this.filter = bucket;
+                cx.notify();
+            }))
+        }))
     }
 
     fn cover_of(&mut self, key: &str, w: f32, h: f32, scale: f32) -> Option<ImageSource> {

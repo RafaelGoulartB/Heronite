@@ -91,7 +91,6 @@ pub fn read_launch_options(root: &Path, user: &str, app_id: &str) -> Result<Stri
     vdf_edit::get(&text, &path).map(Option::unwrap_or_default).map_err(|e| format!("{}: {e}", file.display()))
 }
 
-/// The tool picked for the game, `""` for Steam's default.
 pub fn read_compat_tool(root: &Path, app_id: &str) -> String {
     let text = fs::read_to_string(config_vdf(root)).unwrap_or_default();
     let path = [&MAPPING_ROOT[..], &[app_id, "name"]].concat();
@@ -103,7 +102,8 @@ pub fn write_launch_options(root: &Path, user: &str, app_id: &str, line: &str) -
 }
 
 /// The launch options of each of `app_ids` (`""` for a game without any), from one read of the file.
-pub fn read_many_launch_options(root: &Path, user: &str, app_ids: &[&str]) -> Result<Vec<String>, String> {
+#[cfg(test)]
+pub(crate) fn read_many_launch_options(root: &Path, user: &str, app_ids: &[&str]) -> Result<Vec<String>, String> {
     let file = localconfig_vdf(root, user);
     let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let lines = vdf_edit::get_each(&text, &LOCAL_ROOT, app_ids, "LaunchOptions").map_err(|e| format!("{}: {e}", file.display()))?;
@@ -198,7 +198,6 @@ pub fn compat_tools(locator: &SteamLocator) -> Vec<CompatTool> {
     out
 }
 
-/// Where Steam looks for custom tools.
 fn compat_tool_dirs(locator: &SteamLocator) -> Vec<PathBuf> {
     let mut dirs = vec![locator.steam_path.join("compatibilitytools.d")];
     // A Flatpak's Steam sees neither the native one's folder nor the system's.

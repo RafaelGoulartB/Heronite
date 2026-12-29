@@ -8,6 +8,7 @@ use gpui_kit::*;
 
 use super::slots::Slot;
 use super::{found, Busy, CoversDialog};
+use crate::dialogs::art_images::ask_picture;
 use crate::dialogs::screenshot_art::ScreenshotArtDialog;
 use crate::dialogs::web_image::ArtEvent;
 use crate::dialogs::DialogEvent;
@@ -188,30 +189,9 @@ impl CoversDialog {
     }
 
     pub(super) fn pick_file(&mut self, cx: &mut Context<Self>) {
-        let rx =
-            cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
-        cx.spawn(async move |this, cx| {
-            let paths = match rx.await {
-                Ok(Ok(Some(paths))) => paths,
-                // No file dialog could open: said, or the button seems dead.
-                Ok(Err(e)) => {
-                    log::warn!("file dialog: {e:#}");
-                    this.update(cx, |this, cx| {
-                        this.error = format!("{e:#}");
-                        cx.notify();
-                    })
-                    .ok();
-                    return;
-                }
-                _ => return,
-            };
-            let Some(path) = paths.into_iter().next() else { return };
-            this.update(cx, |this, cx| this.use_file(path.to_string_lossy().into_owned(), cx)).ok();
-        })
-        .detach();
+        ask_picture(cx, |this: &mut Self, error| this.error = error, |this, path, cx| this.use_file(path, cx));
     }
 
-    /// The file at `file` as the slot's picture.
     pub(super) fn use_file(&mut self, file: String, cx: &mut Context<Self>) {
         let kind = self.kind();
         let shown = file.clone();

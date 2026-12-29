@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -15,7 +17,6 @@ use crate::theme;
 use crate::ui::controls::{action_button, checkbox, row, ButtonKind};
 use crate::ui::icon;
 
-/// A line in the accent (warning) colour with its icon.
 pub(super) fn warn_line(text: &str) -> Div {
     div()
         .flex()
@@ -27,6 +28,23 @@ pub(super) fn warn_line(text: &str) -> Div {
 
 pub(super) fn buttons() -> Div {
     div().flex().flex_wrap().items_center().gap(px(8.))
+}
+
+/// Measures what it is laid over, to scroll the drawer to it when `reveal` is set.
+pub(super) fn reveal_probe(reveal: &Rc<Cell<bool>>, top_first: bool) -> impl IntoElement {
+    let reveal = reveal.clone();
+    canvas(
+        move |bounds, window, _| {
+            if reveal.replace(false) {
+                crate::ui::dialog::reveal_in_drawer(bounds, top_first);
+                // A refresh asked while drawing is dropped: draw again next frame.
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
 }
 
 pub(super) fn api_label(t: Option<&Target>, api: Option<Api>) -> String {
@@ -88,19 +106,7 @@ impl SettingsPanel {
         if o.offline {
             col = col.child(div().px(px(6.)).child(help(tr!("Offline: the package list and versions are the ones saved earlier."))));
         }
-        let reveal = self.reshade.reveal_section.clone();
-        let probe = canvas(
-            move |bounds, window, _| {
-                if reveal.replace(false) {
-                    crate::ui::dialog::reveal_in_drawer(bounds, true);
-                    window.on_next_frame(|window, _| window.refresh());
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0();
-        col.relative().child(probe)
+        col.relative().child(reveal_probe(&self.reshade.reveal_section, true))
     }
 
     fn reshade_other_state(&self, o: &Arc<Overview>, cx: &mut Context<Self>) -> Rows {

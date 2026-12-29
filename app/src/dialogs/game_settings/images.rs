@@ -10,7 +10,7 @@ use heronite_metadata::ArtKind;
 
 use super::{Busy, GameSettingsDialog, Nested};
 use crate::dialogs::animated_art::{self, Moving};
-use crate::dialogs::art_images::{chain_for_url, logo_picture, picture};
+use crate::dialogs::art_images::{ask_picture, chain_for_url, logo_picture, picture};
 use crate::dialogs::covers::{words, CoversDialog};
 use crate::dialogs::screenshot_art::ScreenshotArtDialog;
 use crate::dialogs::web_image::{ArtEvent, WebImageDialog};
@@ -152,27 +152,7 @@ impl GameSettingsDialog {
     }
 
     fn pick_image(&mut self, kind: ArtKind, cx: &mut Context<Self>) {
-        let rx =
-            cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
-        cx.spawn(async move |this, cx| {
-            let paths = match rx.await {
-                Ok(Ok(Some(paths))) => paths,
-                // No file dialog could open: said, or the button seems dead.
-                Ok(Err(e)) => {
-                    log::warn!("file dialog: {e:#}");
-                    this.update(cx, |this, cx| {
-                        this.error = format!("{e:#}");
-                        cx.notify();
-                    })
-                    .ok();
-                    return;
-                }
-                _ => return,
-            };
-            let Some(path) = paths.into_iter().next() else { return };
-            this.update(cx, |this, cx| this.set_image_file(kind, path.to_string_lossy().into_owned(), cx)).ok();
-        })
-        .detach();
+        ask_picture(cx, |this: &mut Self, error| this.error = error, move |this, path, cx| this.set_image_file(kind, path, cx));
     }
 
     fn set_image_file(&mut self, kind: ArtKind, path: String, cx: &mut Context<Self>) {
@@ -215,7 +195,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// "Use defaults": drops every custom image of the game.
     pub(super) fn reset_all_images(&mut self, cx: &mut Context<Self>) {
         // Every cover family's too.
         let kinds: Vec<ArtKind> = ArtKind::ALL.into_iter().filter(|k| k.of_art(&self.art).is_some()).collect();

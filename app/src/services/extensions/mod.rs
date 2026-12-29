@@ -1,6 +1,3 @@
-// The extensions dialog, Settings → Extensions and the HUI renderers use most of this.
-#![allow(dead_code, reason = "the API of the extensions dialog, Settings → Extensions and the HUI renderers")]
-
 mod achievements_write;
 mod art_write;
 mod boot;
@@ -58,10 +55,8 @@ pub use events::{
 pub use interaction::Reply;
 pub use launch::before_launch;
 pub use library_host::AppLibraryHost;
-#[allow(unused_imports, reason = "the extensions dialog and Settings → Extensions reach these through here")]
 pub use lists::{Inspected, ListsState};
 pub use off::{any_enabled, off_for_this_run, set_off_for_this_run, OffExt, OffReason, DISABLE_ENV};
-#[allow(unused_imports, reason = "Settings → Extensions reaches it through here")]
 pub use settings::SettingsView;
 pub use store_download::{
     can_remove_rom, has_download_plan, queue_element, remove_rom, run_job as run_download_job, store_of, RUNNER as STORE_RUNNER,
@@ -122,15 +117,13 @@ pub enum ExtAppAction {
     },
     OpenMetadataEditor(String),
     OpenCovers(String),
-    /// The game's settings, on `tab` when it names one.
     OpenGameSettings {
         key: String,
         tab: Option<String>,
     },
     FetchMetadata(String),
-    /// A page by its route (`collection`, `stats`, `settings:…`).
     Navigate(String),
-    /// A toast; `title` and `body` are one line each, already scrubbed; `action` (checked by the broker) is its button, which runs one of `ext_id`'s commands. `system` (`[permissions.ui] notifications`, within its rate, checked by the broker): also a notification of the system's while the window is not in front ([`system_notification`]).
+    /// A toast; `title` and `body` are one line each, already scrubbed. `system` also sends an OS notification while the window is not in front.
     Notify {
         ext_id: String,
         title: Option<String>,
@@ -150,26 +143,17 @@ pub enum ExtAppAction {
         ext_id: String,
         policy: GridProposal,
     },
-    /// A HUI surface got its first frame: show it.
     OpenSurface(ActiveSurfaceId),
-    /// A surface closed itself (its `close` effect) or its extension went away.
     CloseSurface(ActiveSurfaceId),
-    /// `ext_id` wants the login window for `spec` (cookies end in its jar).
     RequestWebLogin {
         ext_id: String,
         spec: WebLoginRequest,
     },
-    /// Play the game `key` (`launch.control`).
     Launch(String),
-    /// Close the game `key` if it runs (`launch.control`).
     Stop(String),
-    /// `downloads.pause` of `ext_id` (checked by the broker): the service
-    /// pauses the download queue for this run, unless nothing runs or waits.
     PauseDownloads {
         ext_id: String,
     },
-    /// `downloads.resume` of `ext_id` (checked by the broker): the service
-    /// resumes the download queue when it is paused.
     ResumeDownloads {
         ext_id: String,
     },
@@ -196,14 +180,8 @@ pub enum ExtAppAction {
         key: String,
         reply: Reply<Result<(), String>>,
     },
-    /// An extension renamed or deleted a category or a smart category, or an
-    /// undo put one back: the filter on screen and the saved views follow, as
-    /// they follow the user's own edits. Sent before the library is read
-    /// again.
     FollowViews(ViewFollow),
-    /// An extension changed the library: read it again.
     ReloadLibrary,
-    /// An extension imported achievements for these games (`runner_appName`), or an undo took them back: the achievements service reads their copies again.
     AchievementsChanged(Vec<String>),
     /// `ext_id` unlocked achievements it imported for the running game `key` (`games.updateAchievements`): announced as Heronite's own live unlocks are.
     AchievementsUnlocked {
@@ -214,7 +192,6 @@ pub enum ExtAppAction {
     },
     /// The boot moment asked for ([`ExtensionsService::request_boot_moment`]) will show nothing: its extension did not load, or its surface answered no frame.
     BootMomentEnded,
-    /// `ext_id` opens its HUI surface `surface` (`ui.openSurface`).
     OpenSurfaceFor {
         ext_id: String,
         surface: String,
@@ -248,14 +225,11 @@ pub enum ExtAppAction {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExtensionsEvent {
-    /// What is installed, enabled, running, or listed changed.
     Changed,
     Action(ExtAppAction),
-    /// Something to tell the user (an install done, an extension that failed).
     Notice(String),
 }
 
-/// One installed extension as the dialog and Settings show it.
 #[derive(Clone, Debug)]
 pub struct InstalledExtSummary {
     pub id: String,
@@ -274,7 +248,6 @@ pub struct InstalledExtSummary {
     pub permissions_summary: Vec<PermissionItem>,
     /// Folders, files, local addresses, hosts and optional permissions the user granted it at run time.
     pub grants_count: usize,
-    pub has_settings: bool,
 }
 
 impl InstalledExtSummary {
@@ -309,30 +282,23 @@ pub struct ExtensionsService {
     lists: ListsState,
     /// Every list's revocations, as last read: a revoked version is neither installed nor started.
     revoked: Arc<Vec<RevokedEntry>>,
-    /// The extension whose grid proposal is in effect, and the proposal.
     grid: Option<(String, GridProposal)>,
     surfaces: BTreeMap<ActiveSurfaceId, ActiveSurface>,
     next_surface: u64,
-    /// The library was handed over at least once ([`Self::library_loaded`]).
     library_seen: bool,
     /// Bumped by each library the Collection hands over; a full read of an older one that ends later is dropped.
     library_generation: u64,
-    /// Events are queued and a flush is on its way.
     flush_scheduled: bool,
     /// Bumped by each read of the installed extensions; an older one that ends later is dropped.
     generation: u64,
-    /// The published data's epoch the views were last told about.
     seen_epoch: Cell<u64>,
     /// `heronite://ext/...` addresses that came while the installed extensions were still being read (at startup).
     pending_uris: Vec<heronite_ext::ExtEvent>,
-    /// The watchers of the `--ext-dev` folders.
     dev_watches: Vec<dev::DevWatch>,
-    /// The boot moment waiting for the installed extensions to load.
     boot_request: Option<boot::BootRequest>,
     boot_surface: Option<ActiveSurfaceId>,
     /// The first library load came while the installed extensions were still being read: `library.loaded` goes out once they are.
     library_pending: bool,
-    /// `startup` went out.
     startup_sent: bool,
     /// The lists are read from the network now and then ([`Self::start_background`]).
     background: bool,
@@ -642,7 +608,6 @@ impl ExtensionsService {
         self.tick_scheduler(manager, cx);
     }
 
-    /// Hands what the host's worker threads ask for to the views.
     fn pump_actions(mut rx: UnboundedReceiver<ExtAppAction>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             while let Some(action) = rx.next().await {
@@ -855,17 +820,14 @@ impl ExtensionsService {
         &self.data_paths
     }
 
-    /// Off for this run ([`off_for_this_run`]).
     pub fn disabled(&self) -> bool {
         self.manager.is_none()
     }
 
-    /// Why they are off for this run, if they are.
     pub fn off_reason(&self) -> Option<OffReason> {
         self.off
     }
 
-    /// While they are off for the run: what is installed (empty otherwise).
     pub fn off_list(&self) -> &[OffExt] {
         &self.off_list
     }
@@ -892,17 +854,10 @@ impl ExtensionsService {
         self.loading
     }
 
-    /// The latest published data (an `Arc` clone; nothing is read).
     pub fn snapshot(&self) -> Arc<heronite_ext::ExtSnapshot> {
         self.manager.as_ref().map(|m| m.snapshot()).unwrap_or_default()
     }
 
-    /// What themes read for the game `selected_game_key` (see [`theme_data`]).
-    pub fn theme_data(&self, selected_game_key: Option<&str>) -> Option<Arc<heronite_themes::ExtThemeData>> {
-        theme_data(selected_game_key)
-    }
-
-    /// The grid proposal in effect and whose it is.
     pub fn grid_proposal(&self) -> Option<&(String, GridProposal)> {
         self.grid.as_ref()
     }
@@ -960,7 +915,6 @@ fn disabled_error() -> String {
     "general extensions are off for this run".to_owned()
 }
 
-/// `permissions::summary` and `risk_level` of `m`, for an install prompt.
 pub fn describe(m: &Manifest) -> (RiskLevel, Vec<PermissionItem>) {
     (permissions::risk_level(m), permissions::summary(m))
 }

@@ -4,13 +4,12 @@ use heronite_i18n::{tr, trn};
 
 use super::{logic, ClientKind, ClientPage};
 use crate::console::browser::PickKind;
-use crate::console::kit::{self, u};
 use crate::console::layers::{open_browser, open_sheet, HasLayer};
 use crate::console::list::{Outcome, Row};
-use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
+use crate::console::{Hint, Layer, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::pages::store_folder::StoreFolder;
-use crate::pages::{stores, PageEvent};
+use crate::pages::{console_page, stores, PageEvent};
 use crate::services::clients::{Activity, ClientState};
 
 impl<K: ClientKind> HasLayer for ClientPage<K> {
@@ -163,25 +162,8 @@ impl<K: ClientKind> ClientPage<K> {
         let st = self.svc.read(cx).state(K::CLIENT).clone();
         let rows = self.console_rows(&st, self.ea_busy(cx), cx);
         let list = self.console_list.render_cards(self.id("console"), &rows, !self.layer.is_open() && self.dialog.is_none());
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .gap(u(36.))
-                    .child(kit::wordmark(&stores::title().to_uppercase()))
-                    .child(stores::console_tabs(K::PAGE))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(div().flex().flex_col().flex_1().min_h_0().px(u(46.)).pb(u(16.)).child(list))
+        stores::console_screen(K::PAGE)
+            .child(console_page::body().child(list))
             .children(self.layer.view())
             .children(self.dialog.clone())
             .into_any_element()
@@ -194,16 +176,7 @@ fn home() -> String {
 
 impl<K: ClientKind> PadTarget for ClientPage<K> {
     fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.layer.pad(pad, window, cx) {
-            cx.notify();
-            return true;
-        }
-        if let Some(view) = self.dialog.clone() {
-            let used = crate::console::registry::hook_for(&view).is_some_and(|h| h.pad(pad, window, cx));
-            if !used && pad == Pad::B {
-                self.dialog = None;
-                self.dialog_sub = None;
-            }
+        if self.layer.pad(pad, window, cx) || console_page::dialog_pad(&mut self.dialog, &mut self.dialog_sub, pad, window, cx) {
             cx.notify();
             return true;
         }
@@ -226,12 +199,6 @@ impl<K: ClientKind> PadTarget for ClientPage<K> {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        if let Some(h) = self.layer.hints(cx) {
-            return h;
-        }
-        if let Some(view) = &self.dialog {
-            return crate::console::registry::hook_for(view).map(|h| h.hints(cx)).unwrap_or_else(|| vec![hint(Btn::B, tr!("Close"))]);
-        }
-        vec![hint(Btn::A, tr!("Select"))]
+        console_page::hints(&self.layer, self.dialog.as_ref(), cx)
     }
 }

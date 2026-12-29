@@ -3,28 +3,16 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_mods::support::Level;
 
-use super::render_jobs::{tinted, Tone};
+use super::render_jobs::{tinted, words, Tone};
 use super::{ModsDialog, View};
 use crate::icons::Icon;
 use crate::services::mods::{LoaderCard, LoaderStart};
 use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 
-fn words(title: Option<SharedString>, text: impl Into<SharedString>) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap(px(2.))
-        .children(title.map(|t| div().text_size(px(14.)).font_weight(theme::W_500).text_color(theme::text_primary()).child(t)))
-        .child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.into()))
-}
-
 const BAN_RISK: [&str; 2] = ["eldenring", "darksouls3"];
 
 impl ModsDialog {
-    /// What to expect of mods for this game: short, one card each.
     pub(super) fn limit_notices(&self, v: &View) -> Vec<AnyElement> {
         let info = &v.g.info;
         let domain = info.nexus_domain.as_deref().or(info.known.and_then(|k| k.nexus_domain)).unwrap_or_default();
@@ -68,7 +56,6 @@ impl ModsDialog {
         out
     }
 
-    /// One card for each loader the enabled mods bring.
     pub(super) fn loader_notices(&self, v: &View, cx: &mut Context<Self>) -> Vec<AnyElement> {
         v.g.loaders.iter().enumerate().map(|(i, l)| self.loader_card(l, i, cx)).collect()
     }

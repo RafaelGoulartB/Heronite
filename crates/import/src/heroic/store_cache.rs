@@ -156,17 +156,11 @@ fn sync_store(paths: &DataPaths, heroic: &Path, store: Store, matched: &[(String
         // The document as read, when it gets an empty list below: restored
         // when no game changes, so nothing is written.
         let unlisted = (!doc.get(key).is_some_and(Value::is_array)).then(|| doc.clone());
-        if !doc.is_object() {
-            *doc = json!({});
-        }
+        json_store::object_mut(doc);
         // An unstamped list does not show: the games in it are not shown yet.
         let was_stamped = stamped(doc, key).is_some();
         let obj = doc.as_object_mut().expect("object");
-        let list = obj.entry(key).or_insert_with(|| json!([]));
-        if !list.is_array() {
-            *list = json!([]);
-        }
-        let list = list.as_array_mut().expect("array");
+        let list = json_store::list_in(obj, key);
         let mut changed: Vec<(String, bool)> = Vec::new();
         for (app, record) in matched {
             let install = store.install(record);
@@ -196,11 +190,7 @@ fn sync_store(paths: &DataPaths, heroic: &Path, store: Store, matched: &[(String
                 *doc = unlisted;
             }
         } else {
-            let stamps = obj.entry("__timestamp").or_insert_with(|| json!({}));
-            if !stamps.is_object() {
-                *stamps = json!({});
-            }
-            stamps.as_object_mut().expect("object").insert(key.into(), json!(js_date_now()));
+            json_store::object_in(obj, "__timestamp").insert(key.into(), json!(js_date_now()));
         }
         Ok(changed.into_iter().filter(|(_, dlc)| !dlc).map(|(app, _)| app).collect())
     })
@@ -214,10 +204,7 @@ fn set_installed(game: &mut Value, mut install: Value) {
     if listed_dlc(game) {
         install["is_dlc"] = json!(true);
     }
-    if !game.is_object() {
-        *game = json!({});
-    }
-    let obj = game.as_object_mut().expect("object");
+    let obj = json_store::object_mut(game);
     obj.insert("is_installed".into(), json!(true));
     obj.insert("install".into(), install);
 }

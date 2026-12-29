@@ -51,14 +51,12 @@ impl Button {
     }
 }
 
-/// How long Guide is held for console mode ([`Options::console_hold`]).
 pub const CONSOLE_HOLD: Duration = Duration::from_millis(1000);
 
 /// With [`PadOpen::GuideTwice`], the second tap of Guide ends this soon
 /// after the first one.
 pub const DOUBLE_TAP: Duration = Duration::from_millis(500);
 
-/// What the overlay hears.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Open,
@@ -88,7 +86,6 @@ pub struct Options {
     /// What stands for Guide (the platform reader makes it [`Button::Guide`])
     /// and whether it is tapped twice.
     pub open: PadOpen,
-    /// [`PadOpen::Custom`]'s buttons.
     pub combo: PadCombo,
     pub screenshot: bool,
     pub screenshot_button: Button,
@@ -143,7 +140,6 @@ impl Core {
         self.open || self.guide.is_some_and(|(d, _)| d == dev)
     }
 
-    /// A button of controller `dev` went down (`true`) or up.
     pub fn button(&mut self, dev: usize, b: Button, down: bool, now: Instant) -> Output {
         let mut out = Output::default();
         if b == Button::Guide {
@@ -267,20 +263,16 @@ impl Core {
         out
     }
 
-    /// The controller whose Guide is held, as far as the core knows.
-    #[cfg(any(target_os = "linux", test))]
     pub fn guide_device(&self) -> Option<usize> {
         self.guide.map(|(d, _)| d)
     }
 
-    #[cfg(any(target_os = "linux", test))]
     pub fn guide_held_on(&self, dev: usize) -> bool {
         self.guide_device() == Some(dev)
     }
 
     /// The kernel dropped events of `dev`: a held direction may have been
     /// released unseen, so it stops repeating.
-    #[cfg(any(target_os = "linux", test))]
     pub fn dropped(&mut self, dev: usize) {
         if self.held.is_some_and(|(d, _, _)| d == dev) {
             self.held = None;
@@ -296,7 +288,6 @@ impl Core {
     /// The Guide release of `dev` will never come: another program grabbed
     /// the controller first (it gets the release, not us), or the kernel
     /// dropped events.
-    #[cfg(any(target_os = "linux", test))]
     pub fn lost_guide(&mut self, dev: usize) -> Output {
         let mut out = Output::default();
         if self.guide_held_on(dev) {
@@ -309,26 +300,10 @@ impl Core {
         out
     }
 
-    /// A controller went away.
     pub fn removed(&mut self, dev: usize, remaining: usize) -> Output {
-        let mut out = Output::default();
-        if self.guide.is_some_and(|(d, _)| d == dev) {
-            self.guide = None;
-            self.cancel_console(&mut out);
-            // A chord may have grabbed other controllers: the game gets them back.
-            if !self.open {
-                out.grabs.push(Grab::ReleaseAll);
-            }
-        }
-        if self.held.is_some_and(|(d, _, _)| d == dev) {
-            self.held = None;
-        }
-        if self.stick.is_some_and(|(d, _)| d == dev) {
-            self.stick = None;
-        }
-        if self.right_stick.is_some_and(|(d, _)| d == dev) {
-            self.right_stick = None;
-        }
+        // A chord may have grabbed other controllers: the game gets them back.
+        let mut out = self.lost_guide(dev);
+        self.dropped(dev);
         if self.open && remaining == 0 {
             self.set_closed(&mut out);
         }

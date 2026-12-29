@@ -2,7 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::hui::{ChartKind, ChartSeries, DiffItem, ExternalGridItem, ListItem, TableColumn, TableRow, Tone};
 use heronite_i18n::tr;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::pictures::{EXTERNAL_COVER_H, EXTERNAL_COVER_W, GAME_COVER_H, GAME_COVER_W};
 use super::render::{render_badge, RenderState};
@@ -11,17 +11,29 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
+fn card_frame(d: Stateful<Div>) -> Stateful<Div> {
+    d.rounded(px(theme::r_item())).bg(theme::card_fill()).border_1().border_color(theme::card_border())
+}
+
+/// `d`, sending `msg` to the extension on a click when there is one.
+fn sends(d: Stateful<Div>, msg: Option<Value>, st: &RenderState<'_>) -> Stateful<Div> {
+    let cb = st.cb.clone();
+    d.when_some(msg, |d, msg| {
+        d.cursor_pointer().hover(|s| s.bg(theme::menu_item_hover())).on_click(move |_, w, cx| {
+            if let Some(cb) = &cb {
+                (cb.send)(msg.clone(), w, cx);
+            }
+        })
+    })
+}
+
 pub(super) fn render_list(id: &str, items: &[ListItem], st: &RenderState<'_>) -> AnyElement {
     if items.is_empty() {
         return div().text_size(px(13.)).text_color(theme::text_dim()).child(tr!("Nothing to show.")).into_any_element();
     }
     let rows = items.iter().map(|it| {
         let (fg, _, _) = tone_colors(it.tone);
-        let action = it.action.clone();
-        let item_id = it.id.clone();
-        let cb = st.cb.clone();
-        let clickable = action.is_some();
-        div()
+        let row = div()
             .id(SharedString::from(format!("{id}-item-{}", it.id)))
             .flex()
             .items_center()
@@ -29,18 +41,8 @@ pub(super) fn render_list(id: &str, items: &[ListItem], st: &RenderState<'_>) ->
             .w_full()
             .px(px(12.))
             .py(px(9.))
-            .rounded(px(theme::r_item()))
-            .bg(theme::card_fill())
-            .border_1()
-            .border_color(theme::card_border())
-            .when(clickable, |d| {
-                let act = action.unwrap_or_default();
-                d.cursor_pointer().hover(|s| s.bg(theme::menu_item_hover())).on_click(move |_, w, cx| {
-                    if let Some(cb) = &cb {
-                        (cb.send)(json!({ "action": act, "id": item_id }), w, cx);
-                    }
-                })
-            })
+            .map(card_frame);
+        sends(row, it.action.as_ref().map(|act| json!({ "action": act, "id": it.id })), st)
             .children(it.icon.as_deref().map(|ic| icon(ext_icon(ic), px(18.), fg)))
             .child(
                 div()
@@ -86,11 +88,7 @@ pub(super) fn render_table(id: &str, columns: &[TableColumn], rows: &[TableRow],
             }),
         );
     let body = rows.iter().map(|r| {
-        let clickable = r.action.is_some();
-        let act = r.action.clone().unwrap_or_default();
-        let rid = r.id.clone();
-        let cb = st.cb.clone();
-        div()
+        let row = div()
             .id(SharedString::from(format!("{id}-row-{}", r.id)))
             .flex()
             .items_center()
@@ -99,18 +97,11 @@ pub(super) fn render_table(id: &str, columns: &[TableColumn], rows: &[TableRow],
             .px(px(10.))
             .py(px(7.))
             .border_b_1()
-            .border_color(theme::row_separator())
-            .when(clickable, |d| {
-                d.cursor_pointer().hover(|s| s.bg(theme::menu_item_hover())).on_click(move |_, w, cx| {
-                    if let Some(cb) = &cb {
-                        (cb.send)(json!({ "action": act, "id": rid }), w, cx);
-                    }
-                })
-            })
-            .children((0..columns.len()).map(|ci| {
-                let text = r.cells.get(ci).cloned().unwrap_or_default();
-                div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme::text_primary()).child(text)
-            }))
+            .border_color(theme::row_separator());
+        sends(row, r.action.as_ref().map(|act| json!({ "action": act, "id": r.id })), st).children((0..columns.len()).map(|ci| {
+            let text = r.cells.get(ci).cloned().unwrap_or_default();
+            div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme::text_primary()).child(text)
+        }))
     });
     div()
         .id(SharedString::from(id.to_owned()))
@@ -126,7 +117,6 @@ pub(super) fn render_table(id: &str, columns: &[TableColumn], rows: &[TableRow],
         .into_any_element()
 }
 
-/// A cover in its box: the picture, or an empty tinted box while it loads.
 fn cover_box(tex: Option<ImageSource>, w: f32, h: f32) -> Div {
     let d = div().flex_none().w(px(w)).h(px(h)).rounded(px(6.)).overflow_hidden().bg(theme::ink_a(0.06));
     match tex {
@@ -137,31 +127,11 @@ fn cover_box(tex: Option<ImageSource>, w: f32, h: f32) -> Div {
 
 pub(super) fn render_game_grid(id: &str, game_keys: &[String], on_select: Option<&str>, st: &RenderState<'_>) -> AnyElement {
     let cards = game_keys.iter().enumerate().map(|(i, key)| {
-        let k = key.clone();
-        let act = on_select.map(str::to_owned);
-        let cb = st.cb.clone();
-        let clickable = act.is_some();
         let title = st.pictures.title(key).map_or_else(|| tr!("Game not in the library").to_string(), str::to_owned);
         let cover = st.pictures.picture(&format!("game-art:{key}"), GAME_COVER_W, GAME_COVER_H);
-        div()
-            .id(SharedString::from(format!("{id}-g-{i}")))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .p(px(8.))
-            .w(px(200.))
-            .rounded(px(theme::r_item()))
-            .bg(theme::card_fill())
-            .border_1()
-            .border_color(theme::card_border())
-            .when(clickable, |d| {
-                let act = act.unwrap_or_default();
-                d.cursor_pointer().hover(|s| s.bg(theme::menu_item_hover())).on_click(move |_, w, cx| {
-                    if let Some(cb) = &cb {
-                        (cb.send)(json!({ "action": act, "gameKey": k }), w, cx);
-                    }
-                })
-            })
+        let card =
+            div().id(SharedString::from(format!("{id}-g-{i}"))).flex().items_center().gap(px(10.)).p(px(8.)).w(px(200.)).map(card_frame);
+        sends(card, on_select.map(|act| json!({ "action": act, "gameKey": key })), st)
             .child(cover_box(cover, GAME_COVER_W, GAME_COVER_H))
             .child(
                 div()
@@ -179,10 +149,6 @@ pub(super) fn render_game_grid(id: &str, game_keys: &[String], on_select: Option
 
 pub(super) fn render_external_grid(id: &str, items: &[ExternalGridItem], on_select: Option<&str>, st: &RenderState<'_>) -> AnyElement {
     let cards = items.iter().map(|it| {
-        let iid = it.id.clone();
-        let act = on_select.map(str::to_owned);
-        let cb = st.cb.clone();
-        let clickable = act.is_some();
         let picture = it.image.as_deref().map(|src| {
             let tex = st.pictures.picture(src, EXTERNAL_COVER_W, EXTERNAL_COVER_H);
             let frame = div().w_full().h(px(EXTERNAL_COVER_H)).rounded(px(6.)).overflow_hidden().bg(theme::ink_a(0.06));
@@ -191,25 +157,9 @@ pub(super) fn render_external_grid(id: &str, items: &[ExternalGridItem], on_sele
                 None => frame.flex().items_center().justify_center().child(icon(Icon::Image, px(22.), theme::text_dim())),
             }
         });
-        div()
-            .id(SharedString::from(format!("{id}-eg-{}", it.id)))
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .p(px(10.))
-            .w(px(190.))
-            .rounded(px(theme::r_item()))
-            .bg(theme::card_fill())
-            .border_1()
-            .border_color(theme::card_border())
-            .when(clickable, |d| {
-                let act = act.unwrap_or_default();
-                d.cursor_pointer().hover(|s| s.bg(theme::menu_item_hover())).on_click(move |_, w, cx| {
-                    if let Some(cb) = &cb {
-                        (cb.send)(json!({ "action": act, "id": iid }), w, cx);
-                    }
-                })
-            })
+        let card =
+            div().id(SharedString::from(format!("{id}-eg-{}", it.id))).flex().flex_col().gap(px(4.)).p(px(10.)).w(px(190.)).map(card_frame);
+        sends(card, on_select.map(|act| json!({ "action": act, "id": it.id })), st)
             .children(picture)
             .child(div().truncate().text_size(px(13.)).font_weight(theme::W_500).text_color(theme::text_primary()).child(it.title.clone()))
             .children(it.subtitle.as_ref().map(|s| div().truncate().text_size(px(11.5)).text_color(theme::text_muted()).child(s.clone())))
@@ -413,7 +363,6 @@ pub(super) fn line_point(i: usize, n: usize, value: f64, lo: f64, hi: f64) -> (f
     (x, y)
 }
 
-/// The lines of a line chart: one polyline per series over a baseline.
 fn line_canvas(lines: Vec<(Hsla, Vec<f64>)>) -> Canvas<()> {
     let all = lines.iter().flat_map(|(_, v)| v.iter().copied());
     let lo = all.clone().fold(f64::INFINITY, f64::min).min(0.0);
@@ -465,7 +414,6 @@ fn line_canvas(lines: Vec<(Hsla, Vec<f64>)>) -> Canvas<()> {
     .h(px(LINE_HEIGHT))
 }
 
-/// A ring of arcs, `parts` being each one's share of the turn and colour.
 fn donut_canvas(parts: Vec<(f32, Hsla)>) -> Canvas<()> {
     canvas(
         |_, _, _| (),

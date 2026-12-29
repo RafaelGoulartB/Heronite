@@ -7,6 +7,7 @@ use heronite_i18n::tr;
 use heronite_launch::mangohud::{params, Conf};
 
 use super::catalog::PRESETS;
+use super::look::number;
 use super::{shows, SettingsPage};
 use crate::theme;
 use crate::ui::fields::meta_text;
@@ -37,11 +38,6 @@ fn rgb_of(conf: &Conf, key: &str) -> Rgba {
     theme::rgb_a(r, g, b, 1.)
 }
 
-fn number(conf: &Conf, key: &str) -> f32 {
-    conf.value_or_default(key).and_then(|v| v.parse().ok()).unwrap_or(0.)
-}
-
-/// One value of a row: the number and its unit (drawn smaller).
 struct Cell {
     value: String,
     unit: &'static str,
@@ -52,7 +48,6 @@ fn cell(value: impl Into<String>, unit: &'static str) -> Cell {
     Cell { value: value.into(), unit, colour: None }
 }
 
-/// A row of the HUD: its label (in its colour) and its values; `graph` draws the frame times.
 struct Row {
     label: String,
     colour: Rgba,
@@ -68,7 +63,6 @@ fn temp(conf: &Conf, c: u32) -> Cell {
     }
 }
 
-/// The rows the settings show, in MangoHud's order.
 fn rows(conf: &Conf) -> Vec<Row> {
     let text = rgb_of(conf, "text_color");
     let on = |k: &str| conf.is_on(k);
@@ -221,7 +215,6 @@ fn rows(conf: &Conf) -> Vec<Row> {
     out
 }
 
-/// The frame time graph: a line, or bars (`histogram`).
 fn graph(colour: Rgba, bars: bool, w: f32, h: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
@@ -319,7 +312,6 @@ fn hud(conf: &Conf, s: f32, frame_w: f32) -> Div {
         .child(body)
 }
 
-/// The sketch: the art (or a dark gradient), and the HUD where `position` and the offsets put it.
 fn frame(d: &SettingsPage, conf: &Conf, w: f32) -> Stateful<Div> {
     let h = w * 9. / 16.;
     let s = w / SCREEN_W;
@@ -368,7 +360,6 @@ pub(super) fn beside(room: f32) -> bool {
     room >= 700.
 }
 
-/// The preview card: the sketch, and the presets beside it (under it in a narrow window).
 pub(super) fn content(d: &SettingsPage, conf: &Conf, room: f32, cx: &mut Context<SettingsPage>) -> Div {
     let wide = beside(room);
     let inner = room - 34.;

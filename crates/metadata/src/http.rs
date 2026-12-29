@@ -14,7 +14,6 @@ pub const FIREFOX_UA: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20
 /// clients do. Nothing about the user.
 pub const APP_UA: &str = concat!("Heronite/", env!("CARGO_PKG_VERSION"));
 
-/// Base URLs of every remote service.
 #[derive(Debug, Clone)]
 pub struct Endpoints {
     pub twitch_token: String,
@@ -41,8 +40,6 @@ pub struct Endpoints {
     pub duckduckgo: String,
     pub bing: String,
     pub google: String,
-    /// Replaces the five Steam hero CDN URLs when set (tests).
-    pub steam_hero_urls: Option<Vec<String>>,
     /// Origins served elsewhere (tests): `("https://api.example.org",
     /// "http://127.0.0.1:4000/example")`. Requests to an address under an
     /// origin go to the replacement; [`Http::route`] applies them. Used for
@@ -71,7 +68,6 @@ impl Default for Endpoints {
             duckduckgo: "https://duckduckgo.com".into(),
             bing: "https://www.bing.com".into(),
             google: "https://www.google.com".into(),
-            steam_hero_urls: None,
             origins: Vec::new(),
         }
     }
@@ -130,7 +126,6 @@ impl std::fmt::Display for BodyTooLarge {
 
 impl std::error::Error for BodyTooLarge {}
 
-/// Whether `err` came from a request that got no answer at all.
 pub fn is_unreachable(err: &anyhow::Error) -> bool {
     err.downcast_ref::<Unreachable>().is_some() || err.downcast_ref::<BodyTooLarge>().is_some()
 }

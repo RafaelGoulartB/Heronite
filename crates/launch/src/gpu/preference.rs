@@ -1,6 +1,4 @@
-//! Windows' own choice of graphics card for a program: the value named by the program's full path
-//! under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, which Settings → Display → Graphics
-//! writes.
+//! Windows per-executable GPU preferences (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`).
 
 use std::collections::BTreeMap;
 use std::io;
@@ -14,23 +12,15 @@ use serde_json::{Map, Value};
 use super::Gpu;
 use crate::plan::LaunchPlan;
 
-/// [`Preference::id`] of a game (Windows); empty: Windows' own choice.
 pub const KEY_PREFERENCE: &str = "heroniteGpuPreference";
-
-/// Where Windows keeps the per-program values (under `HKEY_CURRENT_USER`).
 pub const REGISTRY_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
-
 const FIELD: &str = "GpuPreference";
 
-/// The card a game asks Windows for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Preference {
-    /// Nothing is written: whatever Windows (or the user, in its Settings) decides for the program.
     #[default]
     System,
-    /// `GpuPreference=1;`: the integrated card of a laptop.
     PowerSaving,
-    /// `GpuPreference=2;`: the dedicated card.
     HighPerformance,
 }
 
@@ -49,7 +39,7 @@ impl Preference {
         Self::ALL.into_iter().find(|p| p.id() == s.trim()).unwrap_or_default()
     }
 
-    /// The number of `GpuPreference` (`None`: nothing to write).
+    /// Registry `GpuPreference` integer (`1` = power saving, `2` = high performance, `None` = system default).
     pub fn value(self) -> Option<u32> {
         match self {
             Preference::System => None,
@@ -59,15 +49,12 @@ impl Preference {
     }
 }
 
-/// The per-program values of the registry.
 pub trait Registry: Send + Sync {
-    /// The data of `exe`'s value; `None` when there is none.
     fn read(&self, exe: &str) -> io::Result<Option<String>>;
     fn write(&self, exe: &str, data: &str) -> io::Result<()>;
     fn delete(&self, exe: &str) -> io::Result<()>;
 }
 
-/// The real registry (Windows; elsewhere every call fails).
 pub struct SystemRegistry;
 
 #[cfg(windows)]
@@ -107,11 +94,9 @@ impl Registry for SystemRegistry {
     }
 }
 
-/// A registry in memory, for tests.
 #[derive(Default)]
 pub struct FakeRegistry {
     values: Mutex<BTreeMap<String, (String, String)>>,
-    /// Every write and delete fails.
     pub read_only: bool,
 }
 
@@ -121,12 +106,10 @@ impl FakeRegistry {
         self
     }
 
-    /// What `exe`'s value holds now.
     pub fn get(&self, exe: &str) -> Option<String> {
         self.values.lock().unwrap().get(&exe.to_lowercase()).map(|(_, d)| d.clone())
     }
 
-    /// Changes the value as the user would in Windows' Settings.
     pub fn set(&self, exe: &str, data: &str) {
         self.values.lock().unwrap().insert(exe.to_lowercase(), (exe.to_string(), data.to_string()));
     }
@@ -162,7 +145,7 @@ impl Registry for FakeRegistry {
     }
 }
 
-/// `current` with its `GpuPreference` set to `value`; the other fields stay, in their order.
+/// Updates or appends `GpuPreference=<value>;` while preserving other semicolon-delimited fields.
 pub fn with_preference(current: Option<&str>, value: u32) -> String {
     let ours = format!("{FIELD}={value}");
     let mut fields: Vec<String> = current.unwrap_or("").split(';').map(str::trim).filter(|f| !f.is_empty()).map(str::to_string).collect();
@@ -173,17 +156,10 @@ pub fn with_preference(current: Option<&str>, value: u32) -> String {
     fields.iter().map(|f| format!("{f};")).collect()
 }
 
-/// The `GpuPreference` of a value's data.
-pub fn preference_of(data: &str) -> Option<u32> {
-    data.split(';').find(|f| is_field(f)).and_then(|f| f.split_once('=')).and_then(|(_, v)| v.trim().parse().ok())
-}
-
 fn is_field(field: &str) -> bool {
     field.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(FIELD))
 }
 
-/// The value name for a program the launch starts: a full path to an `.exe` with Windows'
-/// separators.
 pub fn target_exe(program: &str) -> Option<String> {
     let path = program.trim().trim_matches('"').replace('/', "\\");
     let b = path.as_bytes();
@@ -192,7 +168,6 @@ pub fn target_exe(program: &str) -> Option<String> {
     (absolute && exe && !path.contains(r"\..\")).then_some(path)
 }
 
-/// The file of what Heronite wrote.
 pub fn ledger_path(paths: &DataPaths) -> PathBuf {
     paths.local_library().join("gpu-preferences.json")
 }
@@ -215,16 +190,12 @@ struct Written {
 
 static LOCK: Mutex<()> = Mutex::new(());
 
-/// What [`apply`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Applied {
-    /// The value now holds `data` (and is put back after the game).
     Wrote { data: String, previous: Option<String> },
-    /// It already asked for this card: nothing written.
     AlreadySet,
 }
 
-/// Sets `exe`'s value to ask for `preference`'s card, right before the game starts.
 pub fn apply(reg: &dyn Registry, file: &Path, exe: &str, preference: Preference) -> anyhow::Result<Applied> {
     let Some(value) = preference.value() else { return Ok(Applied::AlreadySet) };
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -257,21 +228,16 @@ pub fn apply(reg: &dyn Registry, file: &Path, exe: &str, preference: Preference)
     Ok(Applied::Wrote { data, previous })
 }
 
-/// What [`restore`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Restored {
-    /// Heronite had written nothing for the program.
     Nothing,
-    /// The value is back to what it was.
     PutBack,
-    /// There was no value before: it is gone again.
     Removed,
-    /// The value changed since Heronite wrote it (in Windows' Settings): it stays as it is.
+    /// Value was modified externally after Heronite wrote it.
     LeftAlone,
 }
 
-/// Puts `exe`'s value back after the game, if Heronite wrote it and it still holds what Heronite
-/// wrote.
+/// Restores `exe`'s previous registry value if it still matches what Heronite wrote.
 pub fn restore(reg: &dyn Registry, file: &Path, exe: &str) -> anyhow::Result<Restored> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut f: LedgerFile = json_store::read(file)?;
@@ -327,7 +293,6 @@ pub fn restore_all_except(reg: &dyn Registry, file: &Path, running: &dyn Fn(&str
     out
 }
 
-/// Asks the runtime to set the value for the program it starts (Windows).
 pub fn attach(plan: &mut LaunchPlan, g: &Gpu) {
     attach_on(plan, g, cfg!(windows));
 }

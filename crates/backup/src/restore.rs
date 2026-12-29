@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Local, SecondsFormat, Utc};
+use heronite_data::digest::sha256_of;
 use heronite_data::migrate::replace_path_prefix;
 use heronite_data::{temps, AppPaths, DataPaths};
 use serde::{Deserialize, Serialize};
@@ -26,7 +27,6 @@ struct Pending {
     requested_at: String,
 }
 
-/// What a restore did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Restored {
     pub snapshot: PathBuf,
@@ -69,7 +69,7 @@ fn sources(snapshot: &Path, parts: &[Part]) -> Result<(Vec<Source>, Manifest)> {
 
 fn verify(files: &[Source]) -> Result<()> {
     for f in files {
-        let ok = fs::metadata(&f.path).is_ok_and(|m| m.len() == f.size) && snapshot::hash_file(&f.path).is_ok_and(|got| got == f.sha256);
+        let ok = fs::metadata(&f.path).is_ok_and(|m| m.len() == f.size) && sha256_of(&f.path).is_ok_and(|got| got == f.sha256);
         if !ok {
             bail!(Error::Damaged(f.rel.clone()));
         }
@@ -77,7 +77,6 @@ fn verify(files: &[Source]) -> Result<()> {
     Ok(())
 }
 
-/// The parts of `parts` the backup holds.
 pub fn available(info: &snapshot::Info, parts: &[Part]) -> Vec<Part> {
     parts.iter().copied().filter(|p| info.parts.contains(p)).collect()
 }

@@ -13,7 +13,6 @@ use crate::package::ThemePackage;
 use crate::tokens::{Rgba8, TokenId};
 use crate::validate::{contrast_of, MIN_CONTRAST};
 
-/// One scheme's colours and tokens, resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedScheme {
     pub scheme: BaseScheme,
@@ -35,11 +34,7 @@ pub struct ResolvedScheme {
     pub ink: Rgba8,
     /// The brightest text: white on dark, black on light.
     pub bright: Rgba8,
-    /// Every token, by [`TokenId::index`].
     pub tokens: [Rgba8; TokenId::COUNT],
-    /// Whether the theme set the token (itself, its variant or an option),
-    /// by [`TokenId::index`]; the others are derived.
-    pub explicit: [bool; TokenId::COUNT],
     /// A colour was moved for contrast (step 6).
     pub contrast_adjusted: bool,
 }
@@ -49,16 +44,10 @@ impl ResolvedScheme {
         self.tokens[id.index()]
     }
 
-    /// The token as the theme set it; `None` when it is derived.
-    pub fn explicit_token(&self, id: TokenId) -> Option<Rgba8> {
-        self.explicit[id.index()].then(|| self.tokens[id.index()])
-    }
-
     pub fn is_light(&self) -> bool {
         self.scheme.is_light()
     }
 
-    /// The colours a layout's `$...` names.
     pub fn vars(&self) -> ColorVars {
         ColorVars {
             page: self.page,
@@ -75,7 +64,6 @@ impl ResolvedScheme {
     }
 }
 
-/// `[glass]` with its defaults.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedGlass {
     pub tint_dark: Rgba8,
@@ -143,10 +131,8 @@ impl ResolvedLayouts {
     }
 }
 
-/// `[background]` with its defaults, and where its pictures are.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedBackground {
-    /// `images/...` in the package.
     pub image: Option<String>,
     pub home: Option<String>,
     /// The files on disk, for an installed theme (`root_dir`).
@@ -163,7 +149,6 @@ pub struct ResolvedBackground {
 pub const BASE_RADII: [(RadiusExpr, f32); 4] =
     [(RadiusExpr::Card, 14.), (RadiusExpr::Item, 10.), (RadiusExpr::Tile, 8.), (RadiusExpr::Drawer, 16.)];
 
-/// A theme ready to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedTheme {
     pub id: String,
@@ -174,7 +159,6 @@ pub struct ResolvedTheme {
     pub schemes: Vec<BaseScheme>,
     /// The variant in effect (`None`: the theme's own colours).
     pub variant: Option<String>,
-    /// Every option's value in effect, by id.
     pub options: BTreeMap<String, Json>,
     pub dark: Option<ResolvedScheme>,
     pub light: Option<ResolvedScheme>,
@@ -188,18 +172,13 @@ pub struct ResolvedTheme {
     pub look: LookPreset,
     /// The view to open in when the theme is turned on.
     pub start: StartView,
-    /// Optional grid policy defaults from `[grid]`.
     pub grid: ThemeGridConfig,
-    /// Extension compatibility and auto-placement settings from `[extensions]`.
     pub extensions: ThemeExtensionsConfig,
     /// `[interface]`: the parts of Heronite it hides; the same for every
     /// variant and option.
     pub interface: ThemeInterface,
-    /// Layout literals in the languages supplied by this theme.
     pub translations: crate::translations::ThemeTranslations,
-    /// Icon name → its SVG.
     pub icons: BTreeMap<String, Arc<[u8]>>,
-    /// The installed theme's folder.
     pub root_dir: Option<PathBuf>,
     /// A colour of some scheme was moved for contrast.
     pub contrast_adjusted: bool,
@@ -286,7 +265,6 @@ fn colours(scheme: BaseScheme, p: &ThemePalette) -> ResolvedScheme {
         ink: p.text,
         bright: if light { Rgba8::BLACK } else { Rgba8::WHITE },
         tokens: [Rgba8::TRANSPARENT; TokenId::COUNT],
-        explicit: [false; TokenId::COUNT],
         contrast_adjusted: false,
     }
 }
@@ -439,7 +417,6 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         for layer in token_layers {
             for (id, c) in layer {
                 s.tokens[id.index()] = *c;
-                s.explicit[id.index()] = true;
             }
         }
         s.contrast_adjusted = adjust_tokens(&mut s) | adjusted;
@@ -590,7 +567,6 @@ accent = "#ff2e97"
         assert_eq!(dark.play, dark.accent, "base: play is the accent");
         assert_eq!(dark.on_accent, Rgba8::BLACK, "base: what reads on the accent");
         assert_eq!(dark.token(TokenId::CardBorder), Rgba8 { r: 255, g: 255, b: 255, a: 0x14 }, "the theme's token");
-        assert_eq!(dark.explicit_token(TokenId::PlayFill), None);
         assert_eq!(dark.token(TokenId::PlayFill), dark.play, "derived");
         assert_eq!(plain.options["loud"], Json::Bool(false));
         assert_eq!(plain.radius_px(RadiusExpr::Card), 7.);
@@ -612,7 +588,6 @@ accent = "#ff2e97"
         let dark = loud.dark.as_ref().unwrap();
         assert_eq!(dark.accent, Rgba8::rgb(0xff, 0x2e, 0x97), "the option over the variant");
         assert_eq!(dark.token(TokenId::CardBorder), Rgba8::rgb(0xff, 0x2e, 0x97));
-        assert!(dark.explicit[TokenId::CardBorder.index()]);
         let ctx = loud.eval_ctx(BaseScheme::Dark);
         assert_eq!(ctx.variant, Some("frost"));
     }

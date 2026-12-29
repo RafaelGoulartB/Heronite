@@ -16,18 +16,13 @@ use crate::package::{self, ThemePackage};
 use crate::store::{self, InstallOutcome, InstalledTheme, ThemeInfo};
 use crate::ThemeError;
 
-/// The app's own list: `themes/desktop/index.json` of heronite-addons,
-/// Heronite's list of add-ons (an entry per theme, its package pinned in its
-/// author's repository; `scripts/addons.py` there builds it).
 pub const HERONITE_THEMES_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/themes/desktop/index.json";
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The most redirects a package's or a preview's address may take (a
-/// release asset's address answers with one to where it is stored).
+/// Maximum redirects allowed for package/preview URLs (e.g. GitHub release assets).
 pub const MAX_PACKAGE_REDIRECTS: usize = 4;
 
-/// Why a list could not be read now, added or removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListError {
     NotHttps,
@@ -59,48 +54,33 @@ impl std::fmt::Display for ListError {
 
 impl std::error::Error for ListError {}
 
-/// One list in use, as last read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThemeListCopy {
-    /// Its address, or its path ([`ListLocation::key`]).
     pub url: String,
-    /// The app's own list (it cannot be removed).
     pub builtin: bool,
-    /// The list, read now or the copy kept; `None` when there is none.
+    /// Freshly read or cached copy; `None` if never read.
     pub index: Option<ThemeIndex>,
-    /// When `index` was read.
     pub read_at: Option<SystemTime>,
-    /// Why it could not be read now (`index`, if any, is the copy kept).
+    /// Failure reason when refresh failed (`index` may still hold the cached copy).
     pub error: Option<ListError>,
 }
 
-/// An installed theme its list offers in a newer version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThemeUpdate {
     pub id: String,
     pub installed: String,
     pub offered: semver::Version,
-    /// The list that offers it (the one it was installed from).
     pub list: String,
 }
 
-/// A list's entry fetched and checked, waiting for the user to confirm what
-/// [`Self::info`] shows.
 #[derive(Debug, Clone)]
 pub struct PreparedTheme {
     pub info: ThemeInfo,
-    /// The list's address or path.
     pub list: String,
-    /// Where the package came from (its address, or the file or folder
-    /// beside a list on this computer), recorded when it is installed.
     pub from: String,
-    /// What is installed: the files checked.
     pub package: ThemePackage,
 }
 
-/// The lists of themes: the app's own (`builtin`: [`HERONITE_THEMES_LIST`],
-/// or what a debug build or a test reads instead, an address or a path)
-/// and the user's, fetched with `http`.
 #[derive(Clone)]
 pub struct ThemeLists {
     pub builtin: String,
@@ -171,6 +151,23 @@ pub(crate) fn download(http: &Http, file: &IndexFile, name: &str) -> Result<Vec<
     Ok(bytes)
 }
 
+/// The preview `file` kept in `cache_dir`, downloaded and checked when it is not there yet.
+pub(crate) fn kept_preview(http: &Http, cache_dir: &Path, file: &IndexFile, name: &str) -> Result<PathBuf, ThemeError> {
+    let dir = cache_dir.join("previews");
+    let path = dir.join(format!("{}.webp", file.sha256));
+    if let Ok(bytes) = std::fs::read(&path) {
+        if file.matches(&bytes) {
+            return Ok(path);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    let bytes = download(http, file, name)?;
+    crate::validate::validate_preview(&bytes, name)?;
+    std::fs::create_dir_all(&dir)?;
+    heronite_data::temps::write_atomic(&path, &bytes, None)?;
+    Ok(path)
+}
+
 /// Downloads and checks the list at `url`: its text and what it says. The
 /// list itself is fetched without following redirects (it could move to
 /// plain `http` otherwise).
@@ -185,7 +182,6 @@ pub fn fetch_list(http: &Http, url: &str) -> Result<(String, ThemeIndex), ListEr
     checked(resp.body)
 }
 
-/// Reads and checks the list at `path` on this computer.
 pub fn read_list_file(path: &Path) -> Result<(String, ThemeIndex), ListError> {
     let no_file = |e: std::io::Error| ListError::NoFile(format!("{}: {e}", path.display()));
     let file = std::fs::File::open(path).map_err(no_file)?;
@@ -284,7 +280,6 @@ fn check_as_listed(pkg: &ThemePackage, entry: &ThemeIndexEntry) -> Result<(), Th
     Ok(())
 }
 
-/// [`ThemeLists::origin`] knowing the lists in use.
 pub fn origin_among(lists: &ThemeLists, in_use: &[(String, bool)], list: Option<&str>) -> Origin {
     match list {
         None => Origin::File,
@@ -295,8 +290,6 @@ pub fn origin_among(lists: &ThemeLists, in_use: &[(String, bool)], list: Option<
     }
 }
 
-/// The installed themes whose list (the one each came from) has a higher
-/// version this build can install.
 pub fn updates(copies: &[ThemeListCopy], installed: &[InstalledTheme]) -> Vec<ThemeUpdate> {
     installed
         .iter()
@@ -325,7 +318,6 @@ impl ThemeLists {
         url == self.builtin || url == HERONITE_THEMES_LIST
     }
 
-    /// The lists in use, the app's own first: `(address, builtin)`.
     pub fn in_use(&self, app: &AppPaths) -> Vec<(String, bool)> {
         let mut out = vec![(self.builtin.clone(), true)];
         for url in DesktopThemePrefs::load(app).theme_lists {
@@ -385,7 +377,6 @@ impl ThemeLists {
         }
     }
 
-    /// Reads every list in use from the network ([`Self::read`]).
     pub fn refresh(&self, data: &DataPaths, app: &AppPaths) -> Vec<ThemeListCopy> {
         self.in_use(app).into_iter().map(|(url, _)| self.read(data, &url)).collect()
     }
@@ -428,14 +419,10 @@ impl ThemeLists {
         Ok(())
     }
 
-    /// Where an installed theme came from.
     pub fn origin(&self, app: &AppPaths, theme: &InstalledTheme) -> Origin {
         origin_among(self, &self.in_use(app), theme.list())
     }
 
-    /// Fetches `entry` of the list at `list` (or reads it beside a list on
-    /// this computer), checks it against the list and reads it as a file
-    /// would be read (see the module).
     pub fn prepare(&self, data: &DataPaths, list: &str, entry: &ThemeIndexEntry) -> Result<PreparedTheme, ThemeError> {
         if !entry.supported() {
             return Err(ThemeError::NewerApi(entry.api));
@@ -453,8 +440,7 @@ impl ThemeLists {
         Ok(PreparedTheme { info, list: list.to_owned(), from, package })
     }
 
-    /// Installs what [`Self::prepare`] checked; the same or an older
-    /// version than the installed one needs `confirmed`.
+    /// Installs a prepared theme; same or older version requires `confirmed`.
     pub fn install_prepared(&self, data: &DataPaths, prepared: &PreparedTheme, confirmed: bool) -> Result<InstallOutcome, ThemeError> {
         store::install_package(data, &prepared.package, &prepared.from, Some(&prepared.list), confirmed)
     }
@@ -475,19 +461,7 @@ impl ThemeLists {
             read_checked(&real, file, &name)?;
             return Ok(real);
         }
-        let dir = data.theme_lists_cache_dir().join("previews");
-        let path = dir.join(format!("{}.webp", file.sha256));
-        if let Ok(bytes) = std::fs::read(&path) {
-            if file.matches(&bytes) {
-                return Ok(path);
-            }
-            let _ = std::fs::remove_file(&path);
-        }
-        let bytes = download(&self.http, file, &name)?;
-        crate::validate::validate_preview(&bytes, &name)?;
-        std::fs::create_dir_all(&dir)?;
-        heronite_data::temps::write_atomic(&path, &bytes, None)?;
-        Ok(path)
+        kept_preview(&self.http, &data.theme_lists_cache_dir(), file, &name)
     }
 }
 

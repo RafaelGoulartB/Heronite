@@ -1,5 +1,3 @@
-//! Desktop layout of the GOG / Amazon Games / itch.io pages.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -13,7 +11,6 @@ use crate::ui::controls::{action_button, button, button_sm, caption, card, icon_
 use crate::ui::fields::input_box;
 
 impl<K: StoreKind> StorePage<K> {
-    /// Id of an element, unique per store.
     pub(super) fn id(&self, name: &str) -> SharedString {
         SharedString::from(format!("{}-{name}", self.store().runner()))
     }
@@ -28,30 +25,20 @@ impl<K: StoreKind> StorePage<K> {
         let mut rows: Vec<AnyElement> = vec![stores::account_row(state.account.name.clone(), status, log_out).into_any_element()];
         if self.confirm_logout {
             rows.push(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .py(px(12.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(240.))
-                            .text_size(px(13.))
-                            .child(tr!("Log out of {store}? Your installed games stay on disk.", store = store.name())),
-                    )
-                    .child(button(self.id("logout-no"), ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                stores::question_row(
+                    tr!("Log out of {store}? Your installed games stay on disk.", store = store.name()),
+                    button(self.id("logout-no"), ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                         this.confirm_logout = false;
                         cx.notify();
-                    })))
-                    .child(button(self.id("logout-yes"), ButtonKind::Danger, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
+                    })),
+                    button(self.id("logout-yes"), ButtonKind::Danger, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
                         this.confirm_logout = false;
                         let store = this.store();
                         this.svc.update(cx, |s, cx| s.store_logout(store, cx));
                         cx.notify();
-                    })))
-                    .into_any_element(),
+                    })),
+                )
+                .into_any_element(),
             );
         }
         div().child(caption(tr!("Account"))).child(card(rows))
@@ -262,7 +249,6 @@ impl<K: StoreKind> StorePage<K> {
         column.children(shown.map(stores::browser_url))
     }
 
-    /// What logging in to itch.io with the browser does, or waits for.
     pub(super) fn itch_browser_hint(&self, cx: &App) -> &'static str {
         if self.svc.read(cx).itch_oauth_pending() {
             tr!("Waiting for you to sign in in the browser\u{2026}")

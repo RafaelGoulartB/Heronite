@@ -80,7 +80,6 @@ impl ExtensionsConsole {
         self.svc.read(cx).installed().to_vec()
     }
 
-    /// The rows of the list the screen shows, and what each does.
     fn list(&self, cx: &App) -> (Vec<Row>, HashMap<String, Pick>) {
         let (mut rows, mut picks) = (Vec::new(), HashMap::new());
         if self.svc.read(cx).disabled() {
@@ -315,18 +314,8 @@ impl Render for ExtensionsConsole {
             .child(
                 div().absolute().inset_0().flex().items_center().justify_center().child(kit::panel_in(
                     "console-ext-manager",
-                    div()
-                        .w(u(980.))
+                    kit::panel_box(980., 14., 28.)
                         .max_h(u(720.))
-                        .flex()
-                        .flex_col()
-                        .gap(u(14.))
-                        .p(u(28.))
-                        .rounded(u(24.))
-                        .bg(theme::console_sidebar())
-                        .border_1()
-                        .border_color(kit::ink(0.1))
-                        .shadow(kit::shadow(0.5, 18., 48.))
                         .child(div().flex().items_center().justify_between().child(kit::title(title, 28.)).child(
                             div().text_size(u(13.)).text_color(theme::text_muted()).child(trn!(count, "{n} extension", "{n} extensions")),
                         ))

@@ -13,38 +13,34 @@ use crate::appearance::CoverFit;
 use crate::json_store;
 use crate::paths::AppPaths;
 
-/// Version of the theme format this app writes. A theme with a higher
-/// `format` is refused on import (it may rely on things this app lacks).
+/// Format version written by this app; themes with a higher `format` are refused on import.
 pub const FORMAT: u32 = 1;
-/// At most this many tabs (LB / RB).
 pub const MAX_TABS: usize = 6;
-/// Interface scale, percent.
 pub const SCALE_RANGE: (u16, u16) = (80, 140);
 pub const DIM_MAX: u8 = 90;
-/// Console sounds' volume, percent.
 pub const SOUND_VOLUME: (u8, u8) = (10, 100);
 pub const BLUR_MAX: u8 = 40;
 
-fn is_valid_ext_ident(s: &str) -> bool {
+/// Whether `s` is a valid extension identifier segment: 1..=64 ASCII bytes,
+/// starting with `[a-z0-9]`, containing only `[a-z0-9_-]`.
+pub fn is_valid_ext_ident(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && (s.as_bytes()[0].is_ascii_lowercase() || s.as_bytes()[0].is_ascii_digit())
         && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-/// Parses an extension slot/source/token reference of the form
-/// `"ext:<ext-id>.<name>"` into `(<ext-id>, <name>)`.
+/// Parses `"ext:<ext-id>.<name>"` into `(<ext-id>, <name>)`.
 pub fn parse_ext_ref(s: &str) -> Option<(&str, &str)> {
     let rest = s.strip_prefix("ext:")?;
     let (ext_id, name) = rest.split_once('.')?;
     (is_valid_ext_ident(ext_id) && is_valid_ext_ident(name)).then_some((ext_id, name))
 }
 
-/// Whether `s` is a safe `"ext:<ext-id>.<name>"` reference.
 pub fn is_valid_ext_ref(s: &str) -> bool {
     parse_ext_ref(s).is_some()
 }
 
-/// The named focus colours (`interface.accent`); anything else is `#rrggbb`.
+/// Named focus colours (`interface.accent`); anything else must be `#rrggbb`.
 pub const ACCENT_NAMES: [&str; 8] = ["white", "game", "ice", "green", "amber", "pink", "violet", "ocean"];
 
 /// Theme choices accept unknown values and fall back to their default.
@@ -88,23 +84,14 @@ macro_rules! str_enum {
 }
 
 str_enum! {
-    /// How a tab shows its games.
     pub enum Layout {
-        /// The focused game large, shelves of covers below.
         Shelves = "shelves",
-        /// One game at a time over its art: a row of icons, actions, cards.
         Spotlight = "spotlight",
-        /// Full-screen art that drifts, one row of wide covers, little text.
         Cinema = "cinema",
-        /// Tiles: the current game, recent ones, week, downloads, backlog pick, journal.
         Dashboard = "dashboard",
-        /// Every game in a cover grid with filters (optionally a game panel).
         Grid = "grid",
-        /// A wheel of names, the art and facts beside it.
         Wheel = "wheel",
-        /// One large cover in the middle, the neighbours smaller.
         Carousel = "carousel",
-        /// A row of tiles over the art, the newest one wide, groups below.
         Xbox = "xbox",
     } default Shelves
 }
@@ -113,19 +100,15 @@ str_enum! {
     pub enum StartOn { First = "first", Last = "last" } default First
 }
 str_enum! {
-    /// What A does on a cover (X does the other).
     pub enum AButton { Details = "details", Play = "play" } default Details
 }
 str_enum! {
     pub enum HeroTitle { Text = "text", Logo = "logo" } default Text
 }
 str_enum! {
-    /// How the hero shows the game's facts: one line of text, or chips (the
-    /// store, the year, the score) with the genres.
     pub enum FactStyle { Line = "line", Chips = "chips" } default Line
 }
 str_enum! {
-    /// Where the hero sits: at the left, or centred at the top (Cinema).
     pub enum HeroAlign { Left = "left", Center = "center" } default Left
 }
 str_enum! {
@@ -138,20 +121,15 @@ str_enum! {
     pub enum TileSize { Small = "s", Medium = "m", Large = "l", Huge = "xl" } default Medium
 }
 str_enum! {
-    /// The name under the covers: on the page, or (`bar`) in a strip joined
-    /// to the cover's bottom edge.
     pub enum TileTitles { Never = "never", Focused = "focused", Always = "always", Bar = "bar" } default Never
 }
 str_enum! {
-    /// Badges on the covers: none, only "Playing" / "Preparing", or also
-    /// favourite, downloading and "New" (added in the last two weeks).
     pub enum Badges { Off = "off", Running = "running", All = "all" } default Running
 }
 str_enum! {
     pub enum Corners { Square = "square", Soft = "soft", Round = "round" } default Round
 }
 str_enum! {
-    /// How the focused cover stands out.
     pub enum FocusStyle { Ring = "ring", Glow = "glow", Lift = "lift", Underline = "underline" } default Ring
 }
 str_enum! {
@@ -159,7 +137,6 @@ str_enum! {
         Art = "art",
         Cover = "cover",
         Screenshots = "screenshots",
-        /// A gradient of the colour of its cover.
         GameColour = "game-colour",
         Solid = "solid",
         Image = "image",
@@ -172,67 +149,47 @@ str_enum! {
     pub enum ConsoleFont { Heronite = "heronite", Cabin = "cabin", Rubik = "rubik", System = "system", Mono = "mono" } default Heronite
 }
 str_enum! {
-    /// The clock in the top bar; how it writes the time is the app-wide
-    /// time format (`"24h"` and `"12h"` read as shown).
+    /// Legacy `"24h"` and `"12h"` values deserialize via the default (`On`).
     pub enum Clock { On = "on", Off = "off" } default On
 }
 str_enum! {
-    /// Where the LB / RB tabs show.
     pub enum TabBar {
         Top = "top",
-        /// An icon and a name each, in a bar along the bottom.
         Bottom = "bottom",
-        /// Only the current tab's name, centred in the top bar.
         Title = "title",
-        /// Their names alone, larger, without the LB / RB buttons.
         Names = "names",
         Heading = "heading",
     } default Top
 }
 str_enum! {
-    /// Shelf titles as written, or in spaced capitals.
     pub enum Headings { Normal = "normal", Spaced = "spaced" } default Normal
 }
 str_enum! {
     pub enum Motion { Full = "full", Reduced = "reduced", Off = "off" } default Full
 }
 str_enum! {
-    /// How the controller buttons are drawn (Auto follows the connected controller).
     pub enum Glyphs { Auto = "auto", Xbox = "xbox", PlayStation = "playstation", Nintendo = "nintendo", Deck = "deck", Keyboard = "keyboard" } default Auto
 }
 str_enum! {
-    /// The face button that confirms (the other one of south and east goes
-    /// back). `Auto`: east on a Nintendo controller (its A), south on the
-    /// others (Xbox's A, PlayStation's cross).
+    /// `Auto` uses east on Nintendo controllers and south on all others.
     pub enum ConfirmButton { Auto = "auto", South = "south", East = "east" } default Auto
 }
 str_enum! {
-    /// What the navigation sounds are like: `classic` is quick ticks and
-    /// blips, `soft` (shown as Retro) low notes like an old game console's.
     pub enum SoundStyle { Classic = "classic", Retro = "soft" } default Classic
 }
 str_enum! {
     pub enum Hints { Always = "always", Auto = "auto", Off = "off" } default Always
 }
 str_enum! {
-    /// How the button hints are drawn: a bar along the bottom, or a small
-    /// rounded panel in the bottom-left corner listing the actions one per
-    /// row (it takes no room from the screen).
     pub enum HintStyle { Bar = "bar", Panel = "panel" } default Bar
 }
 str_enum! {
-    /// How the Carousel lays out its covers: side by side with a gap
-    /// (`flat`), or on a gentle arc, overlapping behind the focused one, with
-    /// a title plate under it instead of the caption (`arc`).
     pub enum CarouselStyle { Flat = "flat", Arc = "arc" } default Flat
 }
 str_enum! {
-    /// `showcase`: the game's page full screen, its sections on glass (the
-    /// sections of Spotlight's page, `layouts.spotlightSections`).
     pub enum GamePage { Classic = "classic", Hero = "hero", Tabs = "tabs", Sheet = "sheet", Showcase = "showcase" } default Classic
 }
 str_enum! {
-    /// `rail`: a column of icons always on screen that opens into the sidebar.
     pub enum MenuStyle { Sidebar = "sidebar", Grid = "grid", Dock = "dock", Rail = "rail" } default Sidebar
 }
 str_enum! {
@@ -242,20 +199,13 @@ str_enum! {
     pub enum GridPanel { Title = "title", Right = "right" } default Title
 }
 str_enum! {
-    /// Which picture the Grid's right-hand panel shows: the game's background
-    /// (default), or its wide cover (falling back to the background, then the
-    /// tall cover).
     pub enum GridPanelArt { Background = "background", Wide = "wide" } default Background
 }
 str_enum! {
-    /// The pictures of the Dashboard's game tiles: the game's art (the tiles
-    /// fill the screen, as before), or its square or portrait cover (the
-    /// tiles take that shape).
     pub enum DashboardArt { Art = "art", Square = "square", Portrait = "portrait" } default Art
 }
 
 impl DashboardArt {
-    /// The shape of the covers it shows (`None`: the game's art).
     pub fn shape(self) -> Option<TileShape> {
         match self {
             DashboardArt::Art => None,
@@ -266,20 +216,15 @@ impl DashboardArt {
 }
 
 str_enum! {
-    /// Spotlight's buttons: Play, status, favourite and more, or only a wide
-    /// Play and more.
     pub enum SpotActions { Full = "full", Play = "play" } default Full
 }
 str_enum! {
     pub enum WheelItems { Name = "name", Logo = "logo" } default Name
 }
 str_enum! {
-    /// What the screen shown while a game starts holds: its art with the
-    /// logo, the logo alone on black, or nothing (the console stays as it is).
     pub enum LaunchScreen { ArtLogo = "art-logo", Logo = "logo", Off = "off" } default ArtLogo
 }
 str_enum! {
-    /// How much the launch screen darkens the game's art.
     pub enum LaunchShade { None = "none", Soft = "soft", Dark = "dark" } default Soft
 }
 str_enum! {
@@ -296,10 +241,8 @@ str_enum! {
 }
 
 impl ConsoleButton {
-    /// The ones Settings offers, in its order.
     pub const CHOICES: [ConsoleButton; 4] = [ConsoleButton::Off, ConsoleButton::Guide, ConsoleButton::BackStart, ConsoleButton::Bumpers];
 
-    /// `Auto` made the system's button.
     pub fn resolved(self) -> Self {
         match self {
             ConsoleButton::Auto if cfg!(windows) => ConsoleButton::BackStart,
@@ -313,20 +256,17 @@ str_enum! {
     pub enum OpenIn { Last = "last", Console = "console", Desktop = "desktop" } default Last
 }
 str_enum! {
-    /// The screen saver: off, a slideshow of the games' art, or the screen dimmed.
     pub enum Idle { Off = "off", Attract = "attract", Dim = "dim" } default Off
 }
 str_enum! {
-    /// The games whose art the slideshow shows (as the console's sources name them).
     pub enum IdleGames { All = "all", Installed = "installed", Favourites = "favourites" } default All
 }
 
-/// Minutes without a press before the screen saver starts.
+/// Minutes of inactivity before the screen saver starts.
 pub const IDLE_MINUTES: (u16, u16) = (1, 60);
-/// Seconds the slideshow shows each picture.
+/// Seconds each slideshow image stays on screen.
 pub const IDLE_SLIDE_SECS: (u16, u16) = (5, 120);
 
-/// One LB / RB tab: a layout showing a set of games.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TabSpec {
@@ -347,13 +287,12 @@ impl TabSpec {
     }
 }
 
-/// One shelf of the Shelves / Cinema / Spotlight / Xbox layouts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShelfSpec {
     pub kind: String,
     pub on: bool,
-    /// Shown instead of the kind's own name when not empty.
+    /// Overrides the kind's default display name when non-empty.
     pub title: String,
 }
 
@@ -374,7 +313,6 @@ impl ShelfSpec {
 pub struct NavOptions {
     pub start_on: StartOn,
     pub a_button: AButton,
-    /// Moving past the last item goes back to the first.
     pub wrap: bool,
 }
 
@@ -384,7 +322,6 @@ impl Default for NavOptions {
     }
 }
 
-/// The focused game's name and facts (Shelves' top, Spotlight, Cinema...).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct HeroOptions {
@@ -422,7 +359,6 @@ pub struct TileOptions {
     pub corners: Corners,
     pub focus: FocusStyle,
     pub grey_uninstalled: bool,
-    /// The store's name in a strip above the cover.
     pub header: bool,
 }
 
@@ -455,7 +391,7 @@ pub struct BackgroundOptions {
     pub dim: u8,
     pub blur: u8,
     pub motion: BackgroundMotion,
-    /// [`BackgroundSource::Image`]: a file path or an http(s) URL.
+    /// File path or HTTP(S) URL for [`BackgroundSource::Image`].
     pub image: String,
     pub silhouette: bool,
 }
@@ -474,9 +410,7 @@ pub struct InterfaceOptions {
     pub scale: u16,
     pub clock: Clock,
     pub date: bool,
-    /// Text in the top-left corner; empty shows nothing.
     pub label: String,
-    /// Controller, Bluetooth, network and battery icons in the top bar.
     pub status_icons: bool,
     pub motion: Motion,
     pub tab_bar: TabBar,
@@ -500,9 +434,8 @@ impl Default for InterfaceOptions {
     }
 }
 
-/// Colours a theme can replace (`#rrggbb`; empty keeps the built-in one). A
-/// light `background` makes the whole console light: the built-in text and
-/// surfaces turn dark and the art is washed out instead of darkened.
+/// Optional `#rrggbb` overrides (empty keeps the built-in colour). A light
+/// `background` switches the whole console to light surfaces and dark text.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ColourOptions {
@@ -514,8 +447,6 @@ pub struct ColourOptions {
     pub on: String,
 }
 
-/// The theme's hints and sounds. How the buttons are drawn and which one
-/// confirms belong to the controller, not to a theme: [`ControllerPrefs`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ControlOptions {
@@ -540,9 +471,6 @@ impl Default for ControlOptions {
     }
 }
 
-/// The controller's options, the same everywhere (console mode, the
-/// overlay, Settings): how its buttons are drawn, which one confirms and
-/// whether it drives the desktop too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ControllerPrefs {
@@ -588,8 +516,7 @@ impl Default for MenuItemSpec {
     }
 }
 
-/// Menu items that cannot be hidden: the way back to the settings and to
-/// desktop mode.
+/// Menu items that cannot be hidden so the user can always reach settings or desktop mode.
 pub const MENU_LOCKED: [&str; 2] = ["settings", "desktop"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -623,8 +550,6 @@ impl Default for DashboardWidgets {
     }
 }
 
-/// Spotlight: the sections of the game's page under the buttons, reached
-/// going down (each one is left out when the game has nothing for it).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SpotlightSections {
@@ -632,9 +557,7 @@ pub struct SpotlightSections {
     pub screenshots: bool,
     pub about: bool,
     pub achievements: bool,
-    /// Developer, publisher, size, where it is installed, score and links.
     pub details: bool,
-    /// More like this: the same series, developer or similar games.
     pub related: bool,
 }
 
@@ -644,15 +567,12 @@ impl Default for SpotlightSections {
     }
 }
 
-/// The screen shown while a game starts and the card shown when it ends.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LaunchOptions {
     pub screen: LaunchScreen,
-    /// The art drifts slowly closer while the game starts.
     pub motion: bool,
     pub shade: LaunchShade,
-    /// "Session ended": the time of the session and the total, when a game closes.
     pub session_card: bool,
 }
 
@@ -662,22 +582,18 @@ impl Default for LaunchOptions {
     }
 }
 
-/// Options of one layout each.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LayoutOptions {
     pub grid_panel: GridPanel,
     pub grid_panel_art: GridPanelArt,
-    /// Grid: LT / RT jump to the next / previous letter.
     pub jump_letters: bool,
     pub wheel_items: WheelItems,
-    /// Spotlight: playtime, time to beat and journal cards.
     pub spotlight_cards: bool,
     pub spotlight_actions: SpotActions,
     pub spotlight_sections: SpotlightSections,
     pub carousel_reflect: bool,
     pub carousel_style: CarouselStyle,
-    /// Xbox: the shelves under the row of tiles.
     pub xbox_groups: bool,
     pub dashboard: DashboardWidgets,
     pub showcase_glass: bool,
@@ -702,7 +618,6 @@ impl Default for LayoutOptions {
     }
 }
 
-/// A console mode theme. JSON keys are camelCase.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ConsoleTheme {
@@ -731,7 +646,7 @@ pub struct ConsoleTheme {
     pub ext_widgets: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ext_tokens: BTreeMap<String, String>,
-    /// Keys this app does not know, kept as they are.
+    /// Unknown keys preserved across round-trips.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -742,20 +657,19 @@ impl Default for ConsoleTheme {
     }
 }
 
-/// `#rrggbb`, `rrggbb` or `#rgb` to bytes.
+/// Parses `#rrggbb`, `rrggbb`, or `#rgb` into RGB bytes.
 pub fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
     crate::appearance::parse_hex(s)
 }
 
 impl ColourOptions {
-    /// The background is a light colour (relative luminance over 0.5): the
-    /// console is drawn light.
+    /// True when `background` has relative luminance > 0.5.
     pub fn is_light(&self) -> bool {
         parse_hex(&self.background).is_some_and(|c| crate::appearance::luminance(c) > 0.5)
     }
 }
 
-/// Lower-case `[a-z0-9-]` from a name, for ids and file names.
+/// Lower-case `[a-z0-9-]` slug capped at 48 chars for IDs and filenames.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in crate::fuzzy::fold(name).chars() {
@@ -824,14 +738,11 @@ impl ConsoleTheme {
         self
     }
 
-    /// The layouts its tabs use.
     pub fn uses(&self, layout: Layout) -> bool {
         self.tabs.iter().any(|t| t.layout == layout)
     }
 
-    /// Reads a theme from JSON (an export, a saved theme): refused when its
-    /// `format` is newer than this app's; a value of the wrong type reads as
-    /// that field's default; normalized.
+    /// Refuses themes with `format > FORMAT`; wrong-typed fields fall back to defaults.
     pub fn from_json(text: &str) -> Result<Self> {
         let value: Value = serde_json::from_str(text)?;
         if !value.is_object() {
@@ -842,9 +753,7 @@ impl ConsoleTheme {
             anyhow::bail!("this theme needs a newer version of Heronite (theme format {format}, this app reads {FORMAT})");
         }
         let mut theme = lenient::<ConsoleTheme>(value).ok_or_else(|| anyhow::anyhow!("not a console theme"))?;
-        // Same as `upgrade_menu`, or a theme in use would differ from its own
-        // file. The editor switches a row off but never drops it, so a file
-        // without the row is from before it.
+        // Mirror `upgrade_menu` so a file saved before a new page existed matches the loaded theme.
         for (page, _) in NEW_PAGES {
             add_page(&mut theme, page);
         }
@@ -856,25 +765,20 @@ impl ConsoleTheme {
     }
 }
 
-/// `console.json`: the theme in use and this machine's console options.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ConsolePrefs {
     pub theme: ConsoleTheme,
     pub based_on: String,
     pub auto_console: AutoConsole,
-    /// Held to enter console mode from anywhere (see [`ConsoleButton`]).
     pub console_button: ConsoleButton,
     pub open_in: OpenIn,
     pub fullscreen: bool,
     pub idle: Idle,
-    /// See [`IDLE_MINUTES`] and [`ConsolePrefs::idle_after`].
     pub idle_minutes: u16,
     pub idle_games: IdleGames,
-    /// See [`IDLE_SLIDE_SECS`] and [`ConsolePrefs::idle_slide`].
     pub idle_slide_secs: u16,
     pub last_tab: usize,
-    /// The filter choices console mode starts with next time.
     pub kept_filters: KeptFilters,
     pub controller: ControllerPrefs,
     #[serde(flatten)]
@@ -902,23 +806,18 @@ impl Default for ConsolePrefs {
     }
 }
 
-/// The console filters that outlast console mode. The Grid's (and the
-/// Filters panel's) Show (index in All / Installed / Not installed), Sort
-/// (Title / Last played / Playtime) and Favourites only; Status and Category
-/// are left out, as they point into statuses and categories that change.
+/// Console filter indices persisted across sessions (Status/Category are excluded
+/// because those lists can change). `show`: All/Installed/Not installed; `sort`: Title/Last played/Playtime.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct KeptFilters {
     pub show: usize,
-    /// Title, Last played (the default: what was played last first) or Playtime.
     pub sort: usize,
     pub favourites: bool,
     pub carousel: usize,
 }
 
-/// [`KeptFilters::sort`]: by when it was last played.
 pub const SORT_LAST_PLAYED: usize = 1;
-/// [`KeptFilters::carousel`]: the installed games.
 pub const CAROUSEL_INSTALLED: usize = 1;
 
 impl Default for KeptFilters {
@@ -928,12 +827,10 @@ impl Default for KeptFilters {
 }
 
 impl ConsolePrefs {
-    /// How long without a press before the screen saver starts.
     pub fn idle_after(&self) -> Duration {
         Duration::from_secs(u64::from(self.idle_minutes.clamp(IDLE_MINUTES.0, IDLE_MINUTES.1)) * 60)
     }
 
-    /// How long the slideshow shows each picture.
     pub fn idle_slide(&self) -> Duration {
         Duration::from_secs(u64::from(self.idle_slide_secs.clamp(IDLE_SLIDE_SECS.0, IDLE_SLIDE_SECS.1)))
     }
@@ -1129,11 +1026,7 @@ fn set_at(root: &mut Map<String, Value>, path: &[String], value: Value) {
     let (last, parents) = path.split_last().expect("a path has a key");
     let mut map = root;
     for p in parents {
-        let next = map.entry(p.clone()).or_insert_with(|| Value::Object(Map::new()));
-        if !next.is_object() {
-            *next = Value::Object(Map::new());
-        }
-        map = next.as_object_mut().expect("made an object above");
+        map = json_store::object_in(map, p.clone());
     }
     map.insert(last.clone(), value);
 }

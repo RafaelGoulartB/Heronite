@@ -2,16 +2,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::logic::{self, launcher_args_error, pairs, pairs_to_value};
-use super::parts::{column, danger_text, field_help, help, rows, Rows};
+use super::parts::{column, danger_text, field_help, help, round_button, rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, ButtonKind};
 use crate::ui::fields::input_box;
-use crate::ui::icon;
 use heronite_i18n::{n_, tr};
 
-/// Static description of a two-column table setting.
 #[derive(Clone, Copy)]
 pub(super) struct PairTable {
     pub(super) id: &'static str,
@@ -91,18 +89,6 @@ impl SettingsPanel {
         let rows_data = pairs(self.settings.get(t.setting), t.k1, t.k2);
         let editing = self.input_text(t.in1, cx).trim().to_string();
         let exists = rows_data.iter().any(|(a, _)| *a == editing);
-        let icon_button = |id: String, ic: Icon| {
-            div()
-                .id(SharedString::from(id))
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(28.))
-                .rounded_full()
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::ink_a(0.10)))
-                .child(icon(ic, px(16.), theme::text_muted()))
-        };
         let mut card_rows = rows();
         for (i, (a, b)) in rows_data.iter().enumerate() {
             let (ea, eb) = (a.clone(), b.clone());
@@ -114,13 +100,13 @@ impl SettingsPanel {
                     .py(px(8.))
                     .child(div().w(px(220.)).flex_none().truncate().text_size(px(14.)).text_color(theme::text_primary()).child(a.clone()))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(theme::text_muted()).child(b.clone()))
-                    .child(icon_button(format!("{}-edit-{i}", t.id), Icon::Edit).on_click(cx.listener(move |this, _, window, cx| {
+                    .child(round_button(format!("{}-edit-{i}", t.id), Icon::Edit).on_click(cx.listener(move |this, _, window, cx| {
                         this.set_input(t.in1, &ea, window, cx);
                         this.set_input(t.in2, &eb, window, cx);
                         cx.notify();
                     })))
                     .child(
-                        icon_button(format!("{}-del-{i}", t.id), Icon::DeleteOutline)
+                        round_button(format!("{}-del-{i}", t.id), Icon::DeleteOutline)
                             .on_click(cx.listener(move |this, _, _, cx| this.pair_remove(t, i, cx))),
                     ),
             );
@@ -152,7 +138,6 @@ impl SettingsPanel {
         (card_rows, below.child(help(note).px(px(6.))).into_any_element())
     }
 
-    /// "Edit as text", beside the caption of the variables.
     pub(super) fn env_as_text_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edit = action_button(
             "env-as-text",

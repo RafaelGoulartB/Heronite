@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub use similar::similar_groups;
 
-use crate::collection::{FacetInterner, FacetItem, FacetKind, GameFacets, FACET_COUNT};
+use crate::collection::{FacetInterner, FacetItem, FacetKind, FACET_COUNT};
 use crate::json_store;
 use crate::library::CollectionGame;
 use crate::models::{CollectionGameMetadata, Extra, MetadataFile};
@@ -48,7 +48,6 @@ impl Field {
         FIELDS.into_iter().find(|f| f.as_str() == value)
     }
 
-    /// The View menu kinds that show the field's names.
     pub fn facet_kinds(self) -> &'static [FacetKind] {
         match self {
             Self::Genre => &[FacetKind::Genre],
@@ -80,7 +79,6 @@ impl NamesFile {
         json_store::read(&paths.field_names())
     }
 
-    /// The remembered changes, field by field, in the order they were made.
     pub fn rules(&self) -> Vec<Rule> {
         let mut out = Vec::new();
         for field in FIELDS {
@@ -96,7 +94,6 @@ impl NamesFile {
     }
 }
 
-/// One remembered change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub field: Field,
@@ -104,7 +101,6 @@ pub struct Rule {
     pub to: Option<String>,
 }
 
-/// The rules of `names.json`, looked up by [`facet_key`].
 #[derive(Debug, Clone, Default)]
 pub struct NameRules {
     /// (field, key of the old name) -> new name; `None` = removed.
@@ -139,31 +135,12 @@ impl NameRules {
         self.map.get(&(field, facet_key(value))).cloned()
     }
 
-    /// Applies the rules to every field of a metadata record. True when it changed.
     pub fn apply_metadata(&self, md: &mut CollectionGameMetadata) -> bool {
         let mut changed = false;
         for field in FIELDS {
             changed |= rewrite_metadata(md, field, &|v| self.lookup(field, v));
         }
         changed
-    }
-
-    /// Applies the rules to the facets of a game (names a store gave).
-    pub fn apply_facets(&self, facets: &mut GameFacets) {
-        if self.map.is_empty() {
-            return;
-        }
-        let mut interner = FacetInterner::default();
-        for field in FIELDS {
-            for kind in field.facet_kinds() {
-                let slot = &facets[kind.index()];
-                let mut names: Vec<String> = slot.iter().map(|i| i.value.to_string()).collect();
-                if rewrite(&mut names, &|v| self.lookup(field, v)) {
-                    let next = interner.items(names);
-                    facets.set(*kind, next);
-                }
-            }
-        }
     }
 
     pub(crate) fn apply_facet_lists(&self, lists: &mut [Vec<FacetItem>; FACET_COUNT], interner: &mut FacetInterner) {
@@ -303,7 +280,6 @@ pub fn keep_apart(paths: &DataPaths, field: Field, names: &[String]) -> Result<(
     })
 }
 
-/// One name of a field with the games that have it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldValue {
     pub name: String,

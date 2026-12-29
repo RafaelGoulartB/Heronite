@@ -113,7 +113,7 @@ fn a_download_is_installed_added_and_removed_with_its_files() {
     assert!(!installed.already_added);
     assert_eq!(seen.first(), Some(&Progress::Resolving));
     assert_eq!(seen.last(), Some(&Progress::Registering));
-    assert_eq!(installed_tag(&e).as_deref(), Some("v2.4.0"));
+    assert_eq!(download::read_record(&folder).map(|r| r.tag).as_deref(), Some("v2.4.0"));
     assert_eq!(managed_folder(&e), Some(folder.clone()));
     // Installing again keeps the one emulator.
     let (again, _) =

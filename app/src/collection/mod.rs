@@ -142,39 +142,23 @@ use header::Menu;
 use scroll::WheelScroll;
 use vm::{FocusVm, GroupVm, ListItem};
 
-/// The button a toast offers.
 #[derive(Clone)]
 enum ToastAction {
     Undo,
-    /// Opens the log of the game under this key.
     ViewLog(String),
-    /// Shows the install from a script that just ended.
     ScriptInstall,
-    /// Puts back the journal note just deleted (game key, the note).
     RestoreNote(String, Box<heronite_data::journal::Entry>),
-    /// Puts back the "where I left off" line just cleared (game key, the line).
     RestoreLeftOff(String, Box<heronite_data::journal::LeftOff>),
-    /// Opens the Mods manager of this game (key).
     OpenMods(String),
     ReviewDuplicates,
     LaunchProblem(std::sync::Arc<crate::diagnosis::Report>),
     ShowAgeRatings,
     UndoMetadata,
-    /// Puts back the look a reset of the view options changed.
     UndoLook(Box<view_options::LookState>),
-    /// Puts back the copies as they were before a link (Merge).
     UndoCopies(std::sync::Arc<heronite_data::copies::CopiesFile>),
-    /// Opens the Extensions window (they are off for this run).
     OpenExtensions,
-    /// Opens the Recomps page, where the new versions are.
     OpenRecomps,
-    /// Runs a command of an extension (`ui.notify`'s `action`), as its palette entry does; `label` is the extension's.
-    ExtCommand {
-        ext_id: String,
-        label: String,
-        command: String,
-        args: serde_json::Value,
-    },
+    ExtCommand { ext_id: String, label: String, command: String, args: serde_json::Value },
 }
 
 pub struct CollectionView {
@@ -182,115 +166,79 @@ pub struct CollectionView {
     first_frame_logged: bool,
     last_desktop_view: Option<heronite_ext::desktop::DesktopView>,
     workflows: desktop_workflows::Pending,
-    /// `HERONITE_DEBUG_DESKTOP` was started (`desktop_script.rs`).
     desktop_script_started: bool,
     data_paths: DataPaths,
     app_paths: AppPaths,
     lib: Option<Arc<Library>>,
     wiki: Arc<WikiCache>,
-    /// Games whose HowLongToBeat times were looked up this session.
     hltb_tried: std::collections::HashSet<String>,
     ui: UiState,
     ui_dirty: bool,
     ext_grid: crate::services::extensions::GridProposal,
-    /// The window is black for an extension's boot moment (`boot.rs`).
     boot_cover: Option<boot::BootCover>,
-    /// An extension's `overlay` surface over everything (`boot.rs`).
     ext_overlay: Option<Entity<crate::ui::hui::HuiSurfaceView>>,
     ext_overlay_sub: Option<Subscription>,
     ui_save: Option<Task<()>>,
-    /// Custom categories (`games.customCategories`), loaded with the library.
     categories: heronite_data::categories::Categories,
-    /// Smart groups (`local_library/groups.json`), loaded with the library.
     smart_groups: heronite_data::smart_groups::SmartGroups,
     group_today: std::cell::Cell<Option<chrono::NaiveDate>>,
     group_members: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<std::collections::HashSet<String>>>>,
-    /// The running extensions' collections, filters and sort orders, as last
-    /// gathered (`ext_views.rs`), and what from.
     ext_views: std::rc::Rc<ext_views::ExtViews>,
     ext_views_from: ext_views::BuiltFrom,
-    /// What the installed extensions contribute, for keeping the user's
-    /// picks of it (`ext_picks.rs`); `None` while extensions are off for the
-    /// run or still being read: no pick is dropped then.
+    /// `None` while extensions are disabled or loading so no saved pick is pruned.
     ext_contributed: Option<ext_picks::Contributed>,
-    /// A fingerprint of what [`Self::ext_contributed`] was read from.
     ext_picks_from: Option<u64>,
-    /// Dates added, sizes and systems the extra sorts and groups read (`organize.rs`).
     game_extras: Arc<heronite_data::organize::GameExtras>,
-    /// The actions users added to their games, by game key, loaded with the library.
     user_actions: std::collections::HashMap<String, Vec<heronite_data::game_actions::Action>>,
-    /// Games whose Play asks how to play (`game_actions::load_ask_on_play`).
     ask_on_play: std::collections::HashSet<String>,
-    /// How each game's own Play shows and what Play starts (`game_actions::load_play`).
     play_setups: HashMap<String, heronite_data::game_actions::PlaySetup>,
     last_play_choice: HashMap<String, Option<String>>,
-    /// Games with an update waiting (app names), for "Only with updates".
     update_apps: std::collections::HashSet<String>,
     search: String,
     search_input: Entity<InputState>,
     open_menu: Option<Menu>,
     nav_flyout: nav_menu::NavFlyout,
-    /// What of it is pointed at; 0 while it is closed.
     nav_flyout_parts: u8,
     nav_flyout_close: Option<Task<()>>,
-    /// The flyout whose row the pointer just reached, open once it rests there.
     nav_flyout_pending: Option<(nav_menu::NavFlyout, Task<()>)>,
-    /// Pending hover-intent open of a header menu.
     menu_open: Option<Task<()>>,
     menu_close: Option<Task<()>>,
-    /// Hovered parts of the open header menu (`ui::dropdown::PART_*`).
     menu_parts: u8,
     toolbar: toolbar::State,
-    /// The widths the header's tabs are fitted in (`nav_tabs`).
     nav_tab_room: nav_tabs::Room,
-    /// Smooth mouse-wheel scrolling of the game list.
     wheel: WheelScroll,
-    /// The View menu's search box, typed text and saved-view name box.
     view_menu: view_menu::ViewMenu,
     refreshing: bool,
-    /// A reload was asked for while one ran: load again when it ends.
     reload_again: bool,
     runtime: Arc<GameRuntime>,
-    /// app_name -> started tracking (Launching/Running).
+    /// `app_name` -> whether tracking has started (Launching/Running).
     playing: HashMap<String, bool>,
-    /// app_name -> the step of a launch that has not started the game yet.
     preparing: HashMap<String, launch_progress::LaunchStep>,
     toast: Option<(SharedString, bool)>,
     toast_action: Option<ToastAction>,
     context_menu: Option<context_menu::ContextMenuState>,
     focus_handle: FocusHandle,
     dialog: Option<AnyView>,
-    /// Controller hook of the open dialog (console mode).
     dialog_hook: Option<crate::console::PadHook>,
-    /// `HERONITE_DEBUG_DIALOG` (opened on the first render with a window).
     pending_debug_dialog: Option<String>,
     dialog_sub: Option<Subscription>,
     epic: epic::EpicState,
     extras: extras::Extras,
     welcome: welcome::Welcome,
     onboarding: onboarding::OnboardingGlue,
-    /// Rating, save backup, Linux facts and timeline of the focused game.
     facts: game_facts::Facts,
-    /// The rating control's pointer and typing (`rating.rs`).
     rating: rating::RatingUi,
     journal: journal::JournalUi,
     focus_scroll: ScrollHandle,
-    /// The Mods manager, FOMOD wizard and game picker (`mods.rs`).
     mods: mods::ModsUi,
     shots: screenshots::Shots,
-    /// "Store media" of the focused game (`store_media/`).
     media: store_media::StoreMediaUi,
     toast_task: Option<Task<()>>,
     images: ImageStore,
-    /// Computes cover, stage and cover-family image chains on demand from `lib`.
     art: crate::images::ArtChains,
-    /// Last stage texture shown, kept while the next one loads.
     shown_stage: Option<(SharedString, Arc<RenderImage>)>,
-    /// The picture the one behind the Collection is fading in over, and since when.
     stage_before: Option<(Arc<RenderImage>, Instant)>,
-    /// The background as a slider moves (`stage_preview.rs`).
     stage_preview: stage_preview::StagePreview,
-    /// The background playing, when it moves (`live_stage.rs`).
     live: live_stage::LiveStage,
     live_covers: live_covers::LiveCovers,
     shown_glass: Option<(SharedString, Arc<RenderImage>)>,
@@ -300,20 +248,15 @@ pub struct CollectionView {
     card_w: f32,
     grid: grid::GridUi,
     table: table::TableState,
-    /// Settings → Appearance applied to the Collection (`look.rs`).
     look: look::LookState,
-    /// The picture behind the Collection with no game selected (`home.rs`).
     home: home::HomeState,
     resizing: Option<(resize::Panel, f32)>,
     theme_resizing: Option<(f32, f32)>,
     list_state: ListState,
-    /// The heights the list gives the rows it has not drawn (`list_heights.rs`).
     row_heights: list_heights::RowHeights,
     stuck_group: Option<usize>,
     selected: Option<SharedString>,
-    /// Several games picked at once (`selection.rs`, the dock in `dock.rs`).
     sel: selection::Selection,
-    /// The counts of the selection's Metadata menu (`metadata_menu.rs`).
     meta_menu: metadata_menu::MetaMenu,
     metadata_idle_opened: bool,
     hovered: Option<list_view::CardSpot>,
@@ -324,30 +267,24 @@ pub struct CollectionView {
     saturation: f32,
     rolloff: f32,
     stage_enabled: bool,
-    /// The view menu's sections and sliders (`view_options.rs`).
     view_look: view_options::LookMenu,
     grey_uninstalled: bool,
     cover_aspect: f32,
     card_shape: heronite_data::settings::CoverAspect,
     card_aspect: f32,
-    /// Page shown (☰ menu); the Collection itself is `Page::Collection`.
     page: crate::pages::Page,
     pages: nav::Pages,
-    /// Command palette (Ctrl K), see `palette/mod.rs`.
     palette: palette::Host,
     console: console::ConsoleUi,
-    /// The controller outside console mode (`desktop_pad.rs`).
     desktop_pad: desktop_pad::DesktopPad,
     lang: heronite_i18n::Lang,
     date_locale: heronite_data::text::DateLocale,
     theme_tabs: HashMap<String, String>,
     theme_state: theme_controls::State,
     theme_logo: Option<theme_layout::LogoChain>,
-    /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
     theme_card_cache: theme_layout::CardPlanCache,
     _health_activation: Subscription,
     _hooks_activation: Subscription,
-    /// The watch on Steam's libraries (`steam_installs.rs`), with the idle jobs.
     steam_watch: Option<crate::services::steam_watch::SteamWatch>,
     steam_recheck: Option<Instant>,
 }
@@ -374,12 +311,8 @@ impl CollectionView {
             }
         }
         let drawer_closed = ui.mode == CollectionMode::List || !ui.grid_open_on_select;
-        // Interface / Collection-art appearance (this app's own file, tiny).
         crate::theme::set_appearance(heronite_data::appearance::Appearance::load(&app_paths));
-        // The file may have changed while the app was in the tray.
         crate::system::ui_scale::sync(cx);
-        // The file written from outside (a theme script following the
-        // wallpaper): every window redraws in the new look.
         let mut appearance_file = crate::system::appearance_file::watch(&app_paths);
         cx.spawn(async move |this, cx| {
             use futures::StreamExt;
@@ -399,7 +332,6 @@ impl CollectionView {
             }
         })
         .detach();
-        // Theme "System": the desktop's light or dark style, now and when it changes.
         crate::theme::set_system_appearance(window.appearance());
         cx.observe_window_appearance(window, |_, window, cx| {
             if crate::theme::set_system_appearance(window.appearance()) {
@@ -407,8 +339,6 @@ impl CollectionView {
             }
         })
         .detach();
-        // "From the desktop": its accent and window colour, now and when they
-        // change.
         let uses_desktop = {
             let a = crate::theme::appearance();
             a.accent == heronite_data::appearance::Accent::Desktop || a.solid_desktop
@@ -428,30 +358,24 @@ impl CollectionView {
         })
         .detach();
         let (images, image_rx) = ImageStore::new(data_paths.images_cache_dir(), &app_paths);
-        Self::spawn_image_pump(image_rx, cx);
+        crate::services::widgets::pump_images(image_rx, cx, |this| Some(&mut this.images));
 
         let (runtime, events) = crate::system::attach_runtime(&data_paths, cx);
         Self::spawn_launch_events(events, cx);
 
-        // Results of the post-game work (toasts, saved captures).
         if let Some(session) = crate::services::session::get(cx) {
             cx.subscribe(&session, |this, _, ev: &crate::services::session::SessionEvent, cx| this.on_session_event(ev, cx)).detach();
         }
-        // Captures converted to WebP in the background (renamed files).
         if let Some(compression) = crate::services::compression::get(cx) {
             cx.subscribe(&compression, |this, _, ev, cx| this.on_compression_event(ev, cx)).detach();
         }
-        // Installs from a script that end while their dialog is closed.
         let script_install = crate::services::script_install::get(cx);
         cx.subscribe(&script_install, |this, _, ev, cx| this.on_script_install_event(ev, cx)).detach();
-        // The focused game's achievements and the Timeline's days.
         let achievements = crate::services::achievements::get(cx);
         cx.observe(&achievements, |_, _, cx| cx.notify()).detach();
-        // The update pill, its "What's new" and the ☰ Settings row.
         if let Some(updater) = crate::services::update::get(cx) {
             cx.observe(&updater, |_, _, cx| cx.notify()).detach();
         }
-        // Background install-folder health checks (missing / incomplete / offline drive).
         let health = crate::services::install_health(cx);
         cx.subscribe(&health, |_, _, _: &crate::services::install_health::InstallHealthEvent, cx| cx.notify()).detach();
         let health_activation = cx.observe_window_activation(window, |this, window, cx| {
@@ -764,7 +688,6 @@ impl CollectionView {
         })
     }
 
-    /// Rebuilds what was precomputed in another language after a switch.
     fn sync_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lang = heronite_i18n::current();
         let date_locale = heronite_data::text::DateLocale::current();
@@ -1029,14 +952,12 @@ impl CollectionView {
     }
 }
 
-/// The desktop theme's `layouts/shell.xml` evaluated for this frame.
 struct ThemeShell {
     values: heronite_themes::layout::Values,
     drawn: theme_layout::Drawn,
     root: heronite_themes::LayoutNode,
     contents: theme_layout::Contents,
     slots: HashMap<String, theme_layout::Slot>,
-    /// The library's column, when the user can drag its width.
     library: Option<theme_layout::LibraryColumn>,
 }
 
@@ -1047,20 +968,14 @@ impl CollectionView {
         if let Some(notice) = themes.read(cx).crash_notice().map(str::to_owned) {
             self.show_toast(notice, true, cx);
         }
-        cx.subscribe_in(&themes, window, |this, _, ev: &ThemeEvent, window, cx| match ev {
+        cx.subscribe_in(&themes, window, |this, _, ev: &ThemeEvent, _, cx| match ev {
             ThemeEvent::Changed => cx.notify(),
-            ThemeEvent::OpenDialog(request) => {
-                this.dialog = None;
-                this.dialog_sub = None;
-                this.open_themes(request.clone(), window, cx);
-            }
             ThemeEvent::Notice(msg) => this.show_toast(msg.clone(), false, cx),
             ThemeEvent::Start(start) => this.start_theme(*start, cx),
         })
         .detach();
     }
 
-    /// Themes modal (installed themes & options, community gallery, or package installer).
     pub(super) fn open_themes(&mut self, request: crate::services::themes::ThemesRequest, window: &mut Window, cx: &mut Context<Self>) {
         use crate::dialogs::themes::ThemesDialog;
         use crate::services::themes::ThemesRequest;
@@ -1073,7 +988,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// Extensions manager modal (installed extensions, browse gallery, confirm install, lists, settings).
     pub(super) fn open_extensions_manager(
         &mut self,
         tab: crate::dialogs::extensions_manager::ExtensionsModalTab,
@@ -1144,7 +1058,6 @@ impl CollectionView {
         (w, cols)
     }
 
-    /// The list and the Focus page side by side, with the list's edge to drag.
     fn render_split_body(&mut self, list_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let list_column = self.render_list_column(list_w, list_view::ListSurface::Default, cx);
         let focus_panel = self.render_focus_page(vw - list_w, vw, vh, scale, cx);

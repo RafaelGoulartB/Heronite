@@ -1,15 +1,12 @@
-//! Settings of Steam games.
-
 pub mod account;
 mod check;
 pub mod client;
 pub mod dlc;
 pub mod files;
-pub mod hidden;
 pub mod library;
 pub mod mangohud;
 pub mod options;
-pub mod vdf_edit;
+pub(crate) mod vdf_edit;
 pub mod wrap;
 
 use std::path::{Path, PathBuf};
@@ -29,23 +26,17 @@ use heronite_shortcuts::steam_client::{webhelper, SteamClient};
 
 pub use check::{LibraryAccess, LibraryCheck};
 
-/// A compatibility tool as Steam names it: `name` is what it stores (`proton_9`, `GE-Proton9-20`), `display` what it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompatTool {
     pub name: String,
     pub display: String,
-    /// The build's folder, when it is known from disk.
     pub path: Option<PathBuf>,
 }
 
-/// The kinds of tool, as the menu groups them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ToolGroup {
-    /// GE-Proton, the Wine Manager's and other builds in `compatibilitytools.d`.
     Custom,
-    /// Valve's Proton.
     Valve,
-    /// Steam Linux Runtime and the legacy runtime (Linux games).
     Runtime,
 }
 
@@ -62,7 +53,7 @@ impl CompatTool {
     }
 }
 
-/// The display name of the tool Steam calls `name` (its logs and mappings write some with dashes: `proton-experimental`).
+// Steam logs/mappings sometimes hyphenate names (e.g. `proton-experimental`).
 fn display_of(tools: &[CompatTool], name: &str) -> Option<String> {
     let norm = |s: &str| s.to_ascii_lowercase().replace('-', "_");
     tools.iter().find(|t| norm(&t.name) == norm(name)).map(|t| t.display.clone())
@@ -85,45 +76,33 @@ fn order_tools(tools: &mut [CompatTool]) {
     tools.sort_by_cached_key(|t| (rank(t), std::cmp::Reverse(version(t)), t.display.to_lowercase()));
 }
 
-/// How the settings can be changed right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
-    /// Through the running client; changes apply at once.
     Client,
-    /// Steam is closed; its files are edited.
     Files,
-    /// Steam runs without its debugging interface.
     ReadOnly,
 }
 
-/// What Steam has for one game.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     pub launch_options: String,
-    /// `""`: Steam's default.
+    /// `""` means Steam's default.
     pub compat_tool: String,
-    /// The tools to pick from (always includes `compat_tool`).
     pub tools: Vec<CompatTool>,
-    /// What "Steam's default" runs the game with (display name), when known.
     pub default_tool: Option<String>,
-    /// `name` of the tool whose build last ran the game (from the prefix).
     pub last_ran: Option<String>,
-    /// Tools in `compatibilitytools.d` the running Steam has not read: it lists them only after it restarts.
+    /// Tools in `compatibilitytools.d` added since Steam started (require a Steam restart).
     pub unseen: Vec<CompatTool>,
     pub access: Access,
-    /// `None` until Steam runs the game through Proton once.
     pub prefix: Option<files::Prefix>,
-    /// The home of Steam's Flatpak, whose games do not see the programs and files of the system; `None` for another Steam.
+    /// Flatpak Steam home directory; `None` for non-Flatpak installs.
     pub sandbox: Option<PathBuf>,
-    /// What that Flatpak may reach, when Flatpak could be asked.
     pub permissions: Option<Permissions>,
-    /// Whether the games this Steam starts have MangoHud and gamescope ([`Steam::has_mangohud`]).
     pub mangohud: Option<bool>,
     pub gamescope: Option<bool>,
 }
 
 impl Snapshot {
-    /// Only the launch options: Windows, where Steam runs games as they are.
     fn line_only() -> Self {
         Self {
             launch_options: String::new(),
@@ -142,26 +121,22 @@ impl Snapshot {
     }
 }
 
-/// Whether Steam runs games through a compatibility tool here (Proton, on
-/// Linux only).
 pub const PROTON: bool = cfg!(target_os = "linux");
 
-/// A change to one game; `None` leaves that setting alone.
+/// Settings patch; `None` leaves the field unchanged.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Change {
     pub launch_options: Option<String>,
-    /// `Some("")`: back to Steam's default.
+    /// `Some("")` resets to Steam's default.
     pub compat_tool: Option<String>,
 }
 
-/// The Steam install whose settings are read and changed.
 #[derive(Debug, Clone)]
 pub struct Steam {
     pub locator: SteamLocator,
     pub client: SteamClient,
 }
 
-/// Shown when another program holds the port of Steam's debugging interface.
 pub fn port_taken_message(owner: &PortOwner) -> String {
     match &owner.name {
         Some(name) => tr!(
@@ -181,7 +156,6 @@ pub fn can_restart() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").as_deref() != Ok("gamescope")
 }
 
-/// Shown when Steam runs without its debugging interface.
 pub fn read_only_message() -> &'static str {
     tr!("Steam is running without the access Heronite needs to change its settings. It is turned on for Steam's next start: restart Steam once, or close it, to change these settings.")
 }
@@ -190,7 +164,6 @@ pub fn blocked_message() -> &'static str {
     tr!("Another tool on this PC (Millennium, for example) keeps closed the access Heronite needs, so restarting Steam does not help. Let that tool open Steam's debugging interface or, if you no longer use it, remove .cef-enable-remote-debugging from the Steam folder; then restart Steam.")
 }
 
-/// The program that starts Steam, and its first arguments.
 fn launcher_of(steam_bin: &str, usual: Option<&str>, found: Vec<Vec<String>>) -> (String, Vec<String>) {
     let chosen = steam_bin != "steam" && usual != Some(steam_bin);
     let mut launcher = found.into_iter().next().filter(|_| !chosen).unwrap_or_default().into_iter();
@@ -209,8 +182,6 @@ impl Steam {
         &self.locator.steam_path
     }
 
-    /// The folder whose settings are read and changed: the chosen one when
-    /// it holds Steam's files, else the first install found.
     fn effective_root(&self) -> PathBuf {
         let chosen = self.root();
         if is_valid_install_dir(chosen) {
@@ -223,7 +194,6 @@ impl Steam {
         self.locator.client_running(&SystemProcs)
     }
 
-    /// Where a `steam.pid` can sit: in a Steam folder or next to it.
     fn pid_dirs(&self) -> [PathBuf; 5] {
         let home = &self.locator.home;
         [
@@ -239,14 +209,12 @@ impl Steam {
         self.prepare_access_for(webhelper().and_then(|w| w.steam_root));
     }
 
-    /// [`prepare_access`](Self::prepare_access), with `running` the folder of the Steam that runs.
     fn prepare_access_for(&self, running: Option<PathBuf>) {
         for root in self.locator.installs().into_iter().chain(running) {
             enable_client_api_on_next_start(&root);
         }
     }
 
-    /// Whether Steam's folder has the flag that opens its debugging interface, or another tool holds its place.
     pub fn access_flag(&self) -> ClientApiFlag {
         self.access_flag_for(webhelper().and_then(|w| w.steam_root))
     }
@@ -344,17 +312,14 @@ impl Steam {
         })
     }
 
-    /// Through links, and in either folder the Flatpak keeps Steam in.
     fn flatpak(&self) -> bool {
         kind_of_root(&self.effective_root()) == SteamKind::Flatpak
     }
 
-    /// [`Snapshot::sandbox`].
     fn sandbox(&self) -> Option<PathBuf> {
         self.flatpak().then(|| flatpak_steam_home(&self.locator.home))
     }
 
-    /// When the running Steam started: the time of its pid file.
     fn started_at(&self) -> Option<SystemTime> {
         self.pid_dirs().iter().filter(|dir| is_steam_running(dir)).find_map(|dir| {
             let files = [dir.parent().map(|p| p.join("steam.pid")), Some(dir.join("steam.pid"))];
@@ -362,7 +327,7 @@ impl Steam {
         })
     }
 
-    /// Whether Steam runs, and whether its client answers (Heronite can read and change settings through it).
+    /// Returns `(steam_running, client_api_available)`.
     pub fn status(&self) -> (bool, bool) {
         let running = self.running();
         let available = (running || heronite_platform::flatpak::active()) && self.client.is_available();
@@ -389,7 +354,6 @@ impl Steam {
         c
     }
 
-    /// Starts Steam with the access Heronite needs already turned on.
     pub fn open(&self, steam_bin: &str) -> Result<(), String> {
         self.prepare_access();
         let mut start = self.command(steam_bin, &[]);
@@ -400,7 +364,6 @@ impl Steam {
         Ok(())
     }
 
-    /// Closes Steam and starts it again (so it lists new tools and opens the access Heronite needs).
     pub fn restart(&self, steam_bin: &str) -> Result<(), String> {
         if !can_restart() {
             return Err(tr!("Steam cannot be restarted from here in game mode.").to_string());
@@ -420,7 +383,7 @@ impl Steam {
         self.open(steam_bin)
     }
 
-    /// Applies `change`; the access used. Blocking.
+    /// Applies `change` (blocking) and returns the access mode used.
     pub fn apply(&self, app_id: &str, change: &Change) -> Result<Access, String> {
         let access = self.access();
         match access {

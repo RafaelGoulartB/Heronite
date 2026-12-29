@@ -8,7 +8,7 @@ mod question;
 
 use std::sync::Arc;
 
-use gpui_kit::base::input::{InputEvent, InputState};
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::AppPaths;
@@ -17,22 +17,19 @@ use heronite_i18n::tr;
 pub use permission_prompt::PermissionPromptDialog;
 pub use question::ExtQuestionDialog;
 
-use super::DialogEvent;
+use super::{addon_parts as parts, DialogEvent};
 use crate::icons::Icon;
 use crate::pages::settings::extensions::{ExtensionSettingsPanel, PanelEvent};
 use crate::services::extensions::{extensions_service, ExtensionsService, Inspected};
 use crate::ui::controls::icon_tabs;
-use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
-use crate::ui::fields::new_input;
+use crate::ui::dialog::{dialog, DialogProps};
 
-/// Which top-level tab of the Extensions modal is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtensionsModalTab {
     Installed,
     Browse,
 }
 
-/// Filter chips on the Browse (Gallery) tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BrowseFilter {
     All,
@@ -63,17 +60,12 @@ pub struct ExtensionsManagerDialog {
     pub(super) face: Face,
     pub(super) query: Entity<InputState>,
     pub(super) filter: BrowseFilter,
-    /// Selected entry `(list_key, ext_id)` on the Browse tab.
     pub(super) picked: Option<(String, String)>,
-    /// Entry id currently downloading for inspection.
     pub(super) downloading: Option<String>,
-    /// Last download/inspect error on the Browse or Installed tab.
     pub(super) browse_error: Option<String>,
-    /// Installed extension currently asking for removal confirmation.
     pub(super) remove_target: Option<String>,
     pub(super) remove_keep_settings: bool,
     pub(super) remove_busy: bool,
-    /// Input & error on the Lists manager face.
     pub(super) list_input: Entity<InputState>,
     pub(super) list_error: Option<String>,
     pub(super) list_busy: bool,
@@ -89,21 +81,7 @@ impl ExtensionsManagerDialog {
         let tab = if service.read(cx).disabled() { ExtensionsModalTab::Installed } else { tab };
         cx.observe(&service, |_, _, cx| cx.notify()).detach();
 
-        let query = new_input(window, cx, "", tr!("Search extensions"));
-        cx.subscribe_in(&query, window, |_, _, ev: &InputEvent, _, cx| {
-            if matches!(ev, InputEvent::Change) {
-                cx.notify();
-            }
-        })
-        .detach();
-
-        let list_input = new_input(window, cx, "", "https://");
-        cx.subscribe_in(&list_input, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. }) {
-                this.add_list(window, cx);
-            }
-        })
-        .detach();
+        let (query, list_input) = parts::inputs(tr!("Search extensions"), window, cx, Self::add_list);
 
         cx.on_release_in(window, |d: &mut Self, window, _| {
             if let Face::Confirm(c) = &mut d.face {
@@ -283,62 +261,20 @@ impl Render for ExtensionsManagerDialog {
                 let body = self.render_confirm(cx);
                 let footer = self.render_confirm_footer(cx);
                 let props = DialogProps::new("ext-confirm", Icon::Extension, title, 680f32.min(vw * 0.96));
-                let entity = cx.entity().downgrade();
-                dialog_scrolled_with_back(
-                    props,
-                    &self.scroll,
-                    body.into_any_element(),
-                    Some(footer.into_any_element()),
-                    move |_, cx| {
-                        entity
-                            .update(cx, |d, cx| {
-                                d.on_escape(cx);
-                            })
-                            .ok();
-                    },
-                    on_close,
-                )
+                parts::step(props, &self.scroll, body, Some(footer), Some(Self::on_escape), cx)
             }
             Face::Lists { .. } => {
                 let body = self.render_lists_face(cx);
                 let footer = self.render_lists_footer(cx);
                 let props = DialogProps::new("ext-lists", Icon::Link, tr!("Extension lists"), 680f32.min(vw * 0.96));
-                let entity = cx.entity().downgrade();
-                dialog_scrolled_with_back(
-                    props,
-                    &self.scroll,
-                    body.into_any_element(),
-                    Some(footer.into_any_element()),
-                    move |_, cx| {
-                        entity
-                            .update(cx, |d, cx| {
-                                d.on_escape(cx);
-                            })
-                            .ok();
-                    },
-                    on_close,
-                )
+                parts::step(props, &self.scroll, body, Some(footer), Some(Self::on_escape), cx)
             }
             Face::Settings { ext_name, panel, .. } => {
                 let title = tr!("{name} settings", name = ext_name.clone());
-                let panel_el = panel.clone().into_any_element();
+                let panel_el = panel.clone();
                 let props = DialogProps::new("ext-settings-modal", Icon::Settings, title, 920f32.min(vw * 0.96))
                     .height((vh * 0.72).clamp(380., 680.));
-                let entity = cx.entity().downgrade();
-                dialog_scrolled_with_back(
-                    props,
-                    &self.scroll,
-                    panel_el,
-                    None,
-                    move |_, cx| {
-                        entity
-                            .update(cx, |d, cx| {
-                                d.on_escape(cx);
-                            })
-                            .ok();
-                    },
-                    on_close,
-                )
+                parts::step(props, &self.scroll, panel_el, None, Some(Self::on_escape), cx)
             }
         }
     }

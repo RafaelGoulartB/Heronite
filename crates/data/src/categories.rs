@@ -10,12 +10,10 @@ use crate::paths::DataPaths;
 /// category cannot take this name).
 pub const UNCATEGORIZED: &str = ":uncategorized";
 
-/// How a game is written in a category.
 pub fn game_ref(runner: &str, app_name: &str) -> String {
     format!("{app_name}_{runner}")
 }
 
-/// The categories as loaded.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Categories {
     map: BTreeMap<String, BTreeSet<String>>,
@@ -47,7 +45,6 @@ impl Categories {
         self.map.is_empty()
     }
 
-    /// Names, sorted.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.map.keys().map(String::as_str)
     }
@@ -60,7 +57,6 @@ impl Categories {
         self.map.get(name).is_some_and(|g| g.contains(&game_ref(runner, app_name)))
     }
 
-    /// The categories of a game, sorted.
     pub fn of_game(&self, runner: &str, app_name: &str) -> Vec<&str> {
         let key = game_ref(runner, app_name);
         self.map.iter().filter(|(_, g)| g.contains(&key)).map(|(n, _)| n.as_str()).collect()
@@ -97,18 +93,8 @@ impl Categories {
 
 fn update(paths: &DataPaths, f: impl FnOnce(&mut serde_json::Map<String, Value>) -> Result<()>) -> Result<()> {
     json_store::update_value(&paths.store_config(), |doc| {
-        if !doc.is_object() {
-            *doc = Value::Object(Default::default());
-        }
-        let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| Value::Object(Default::default()));
-        if !games.is_object() {
-            *games = Value::Object(Default::default());
-        }
-        let cats = games.as_object_mut().expect("object").entry("customCategories").or_insert_with(|| Value::Object(Default::default()));
-        if !cats.is_object() {
-            *cats = Value::Object(Default::default());
-        }
-        f(cats.as_object_mut().expect("object"))
+        let games = json_store::object_in(json_store::object_mut(doc), "games");
+        f(json_store::object_in(games, "customCategories"))
     })
 }
 
@@ -173,7 +159,6 @@ pub fn set_in_category(paths: &DataPaths, name: &str, runner: &str, app_name: &s
     set_many_in_category(paths, name, &[(runner.to_owned(), app_name.to_owned(), on)])
 }
 
-/// [`set_in_category`] for many games in one write: `(runner, app_name, on)`.
 pub fn set_many_in_category(paths: &DataPaths, name: &str, games: &[(String, String, bool)]) -> Result<()> {
     let name = clean(name)?;
     update(paths, |cats| {
@@ -232,11 +217,7 @@ pub fn restore_categories(paths: &DataPaths, games: &[(String, String, Vec<Strin
 pub fn put_back_category(paths: &DataPaths, name: &str, games: &[String]) -> Result<()> {
     let name = clean(name)?;
     update(paths, |cats| {
-        let list = cats.entry(name).or_insert_with(|| Value::Array(Vec::new()));
-        if !list.is_array() {
-            *list = Value::Array(Vec::new());
-        }
-        let list = list.as_array_mut().expect("array");
+        let list = json_store::list_in(cats, name);
         for game in games {
             let game = Value::String(game.clone());
             if !list.contains(&game) {
@@ -255,11 +236,7 @@ fn put_in_category(cats: &mut serde_json::Map<String, Value>, name: &str, runner
         }
         return;
     }
-    let list = cats.entry(name.to_owned()).or_insert_with(|| Value::Array(Vec::new()));
-    if !list.is_array() {
-        *list = Value::Array(Vec::new());
-    }
-    let list = list.as_array_mut().expect("array");
+    let list = json_store::list_in(cats, name.to_owned());
     if !list.contains(&key) {
         list.push(key);
     }

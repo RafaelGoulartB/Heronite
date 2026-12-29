@@ -151,9 +151,7 @@ fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) -> bool {
         entry.insert("art_background".into(), json!(fresh.art_background));
     }
     let install = entry.entry("install").or_insert_with(|| json!({}));
-    if !install.is_object() {
-        *install = json!({});
-    }
+    json_store::object_mut(install);
     // Left out when there is none, as a new entry has it (a game not installed).
     match &fresh.install.install_path {
         Some(path) => install["install_path"] = json!(path),
@@ -291,14 +289,7 @@ pub fn sync(
     let fresh_by_app: HashMap<&str, (&GameInfo, &Game)> = fresh.iter().map(|(i, g)| (i.app_name.as_str(), (i, *g))).collect();
     let carrying_by_app: HashMap<&str, &Transfer> = carrying.iter().map(|(app, _, t)| (app.as_str(), *t)).collect();
     json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| json!([]));
-        if !games.is_array() {
-            *games = json!([]);
-        }
-        let list = games.as_array_mut().expect("array");
+        let list = json_store::list_mut(doc, "games");
         let mut seen = HashSet::new();
         for item in list.iter_mut() {
             let Some(obj) = item.as_object_mut() else { continue };
@@ -451,7 +442,6 @@ fn copy_sessions(paths: &DataPaths, launcher: Launcher, metas: &LocalMetaFile, g
 /// session, as an import asks it of each of many.
 #[derive(Default)]
 pub struct Recorded {
-    /// The start of each session, by source.
     starts: HashMap<String, HashSet<String>>,
     /// Each source's sessions of the list by start, and the latest end among
     /// each one and those before it.
@@ -583,15 +573,10 @@ pub fn raise_playtime(paths: &DataPaths, entries: &[(String, u64, Option<String>
         return Ok(Vec::new());
     }
     json_store::update_value(&paths.timestamps(), |root| {
-        if !root.is_object() {
-            *root = json!({});
-        }
-        let map = root.as_object_mut().expect("object");
+        let map = json_store::object_mut(root);
         for (app, minutes, last, first) in &changed {
             let entry = map.entry(app.clone()).or_insert_with(|| json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 0}));
-            if !entry.is_object() {
-                *entry = json!({});
-            }
+            json_store::object_mut(entry);
             if *minutes as f64 > entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0) {
                 entry["totalPlayed"] = json!(minutes);
             }
@@ -627,27 +612,7 @@ pub fn counts(paths: &DataPaths) -> std::collections::BTreeMap<Launcher, usize> 
 /// their status and notes (their play time, sessions and journal stay in
 /// their own files and are there again if they come back).
 pub fn remove(paths: &DataPaths, launcher: Launcher) -> Result<usize> {
-    let mut gone = HashSet::new();
-    json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
-        file.games.retain(|app, m| {
-            let ours = m.source == launcher.id();
-            if ours {
-                gone.insert(app.clone());
-            }
-            !ours
-        });
-        Ok(())
-    })?;
-    if gone.is_empty() {
-        return Ok(0);
-    }
-    json_store::update_value(&paths.sideload_library(), |doc| {
-        if let Some(list) = doc.get_mut("games").and_then(Value::as_array_mut) {
-            list.retain(|g| !g.get("app_name").and_then(Value::as_str).is_some_and(|a| gone.contains(a)));
-        }
-        Ok(())
-    })?;
-    Ok(gone.len())
+    heronite_data::store_entries::remove_source(paths, launcher.id())
 }
 
 #[cfg(test)]
@@ -689,7 +654,6 @@ mod tests {
 
     #[test]
     fn a_play_is_found_recorded_as_going_through_every_session_finds_it() {
-        // What `Recorded::has` answers, one session at a time.
         fn walked(list: &[LocalGameSession], s: &LocalGameSession) -> bool {
             list.iter().any(|o| {
                 (o.started_at == s.started_at && o.source == s.source)

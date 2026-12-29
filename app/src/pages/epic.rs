@@ -1,7 +1,7 @@
 mod console;
 mod palette;
 
-use heronite_i18n::{tr, trc};
+use heronite_i18n::tr;
 use std::process::{Command, Stdio};
 
 use gpui_kit::base::input::InputState;
@@ -12,6 +12,7 @@ use heronite_epic::eos_overlay;
 use heronite_epic::user::BROWSER_LOGIN_URL;
 
 use super::shelf::{covers_width, Of, Shelf};
+use super::store::{login_helper, login_result};
 use super::store_folder::{Owner, StoreFolder};
 use super::store_reading::StoreReading;
 use super::{columns, stores, Page, PageCtx, PageEvent};
@@ -184,25 +185,19 @@ impl EpicPage {
         }
         if self.confirm_eos_remove && eos.installed && !working {
             rows.push(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .py(px(12.))
-                    .child(
-                        div().flex_1().min_w(px(240.)).text_size(px(13.)).child(tr!("Are you sure you want to uninstall the EOS Overlay?")),
-                    )
-                    .child(button("eos-remove-no", ButtonKind::Ghost, tr!("No")).on_click(cx.listener(|this, _, _, cx| {
+                stores::question_row(
+                    tr!("Are you sure you want to uninstall the EOS Overlay?"),
+                    button("eos-remove-no", ButtonKind::Ghost, tr!("No")).on_click(cx.listener(|this, _, _, cx| {
                         this.confirm_eos_remove = false;
                         cx.notify();
-                    })))
-                    .child(button("eos-remove-yes", ButtonKind::Danger, tr!("Yes, uninstall")).on_click(cx.listener(|this, _, _, cx| {
+                    })),
+                    button("eos-remove-yes", ButtonKind::Danger, tr!("Yes, uninstall")).on_click(cx.listener(|this, _, _, cx| {
                         this.confirm_eos_remove = false;
                         this.svc.update(cx, |s, cx| s.eos_remove(cx));
                         cx.notify();
-                    })))
-                    .into_any_element(),
+                    })),
+                )
+                .into_any_element(),
             );
         }
         let hint = if services::downloads::eos_global() {
@@ -214,7 +209,7 @@ impl EpicPage {
     }
 
     fn start_window_login(&mut self, cx: &mut Context<Self>) {
-        let Some(helper) = crate::pages::store::login_helper() else {
+        let Some(helper) = login_helper() else {
             self.browser_login = true;
             self.notice = Some((
                 tr!("The login window (heronite-epic-login) was not found next to the app. Use the browser method below.").into(),
@@ -237,35 +232,13 @@ impl EpicPage {
                 .await;
             this.update(cx, |this, cx| {
                 this.window_open = false;
-                // A missing or failed webview leaves the browser as the way in.
-                if !matches!(&out, Ok(o) if o.status.success() || o.status.code() == Some(4)) {
-                    this.browser_login = true;
-                }
-                match out {
-                    Ok(o) if o.status.success() => {
-                        let code = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                        if code.is_empty() {
-                            this.notice = Some((tr!("The login window closed without a code.").into(), true));
-                        } else {
-                            this.svc.update(cx, |s, cx| s.login(code, cx));
-                        }
+                match login_result(out) {
+                    Ok(Some(code)) => this.svc.update(cx, |s, cx| s.login(code, cx)),
+                    Ok(None) => {}
+                    Err((text, use_browser)) => {
+                        this.browser_login |= use_browser;
+                        this.notice = Some((text, true));
                     }
-                    // 127: the loader could not start it (WebKitGTK 4.1 is missing).
-                    Ok(o) if !cfg!(windows) && o.status.code() == Some(127) => {
-                        this.notice = Some((
-                            tr!("The login window needs WebKitGTK 4.1, which is not installed. Use the browser method below.").into(),
-                            true,
-                        ))
-                    }
-                    Ok(o) if cfg!(windows) && o.status.code() == Some(super::store::LOGIN_NO_WEBVIEW) => {
-                        this.notice = Some((super::store::no_webview_notice(), true));
-                    }
-                    Ok(o) if o.status.code() == Some(4) => {}
-                    Ok(o) => {
-                        log::warn!("the login window stopped ({}): {}", o.status, String::from_utf8_lossy(&o.stderr).trim());
-                        this.notice = Some((tr!("The login window stopped unexpectedly. Use the browser method below.").into(), true));
-                    }
-                    Err(err) => this.notice = Some((tr!("Could not open the login window: {err}", err).into(), true)),
                 }
                 cx.notify();
             })
@@ -288,15 +261,6 @@ impl EpicPage {
         }
         self.notice = None;
         self.svc.update(cx, |s, cx| s.login(text, cx));
-    }
-}
-
-/// "1 installed" / "3 installed" (Portuguese inflects it).
-fn installed_count(n: usize) -> String {
-    if n == 1 {
-        trc!("one", "{n} installed", n)
-    } else {
-        trc!("other", "{n} installed", n)
     }
 }
 
@@ -331,29 +295,19 @@ impl Render for EpicPage {
                 vec![stores::account_row(account.name.clone(), tr!("Logged in to Epic Games").into(), log_out).into_any_element()];
             if self.confirm_logout {
                 rows.push(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(8.))
-                        .py(px(12.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(240.))
-                                .text_size(px(13.))
-                                .child(tr!("Log out of Epic Games? Your installed games stay on disk.")),
-                        )
-                        .child(button("epic-logout-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                    stores::question_row(
+                        tr!("Log out of Epic Games? Your installed games stay on disk."),
+                        button("epic-logout-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                             this.confirm_logout = false;
                             cx.notify();
-                        })))
-                        .child(button("epic-logout-yes", ButtonKind::Danger, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
+                        })),
+                        button("epic-logout-yes", ButtonKind::Danger, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
                             this.confirm_logout = false;
                             this.svc.update(cx, |s, cx| s.logout(cx));
                             cx.notify();
-                        })))
-                        .into_any_element(),
+                        })),
+                    )
+                    .into_any_element(),
                 );
             }
             column = column.child(caption(tr!("Account"))).child(card(rows));

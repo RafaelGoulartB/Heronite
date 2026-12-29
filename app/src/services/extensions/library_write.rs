@@ -45,8 +45,15 @@ fn err(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+/// The id of a change made now, and when it was (Unix seconds).
+pub(super) fn undo_stamp() -> (String, u64) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    (format!("{:x}{:08x}", now.as_secs(), now.subsec_nanos()), now.as_secs())
+}
+
+pub(super) fn undo_entry(ext_id: &str, label: &str, changes: Vec<FieldDelta>) -> UndoEntry {
+    let (id, created_at) = undo_stamp();
+    UndoEntry { id, ext_id: ext_id.to_owned(), label: label.to_owned(), created_at, changes }
 }
 
 fn extras_of(g: &CollectionGame) -> SetStatusExtras {
@@ -190,7 +197,6 @@ fn descriptors_of(board: heronite_data::age_rating::RatingSystem, value: Option<
         .collect()
 }
 
-/// The value `field` of `g` has now, as a [`FieldDelta`] stores it.
 fn current(g: &CollectionGame, field: &str, cats: &Categories, ratings: &HashMap<String, u8>) -> Value {
     match field {
         "status" => g.status_raw.clone().map_or(Value::Null, Value::String),
@@ -222,7 +228,6 @@ pub(super) struct Reverted {
     pub follows: Vec<ViewFollow>,
 }
 
-/// One value to write: the game, the field ([`FieldDelta::field`]) and the value.
 type Assignment = (Arc<CollectionGame>, String, Value);
 
 impl AppLibraryHost {
@@ -283,15 +288,7 @@ impl AppLibraryHost {
         for d in &deltas {
             self.note_write(ext_id, &d.game_key, &d.field);
         }
-        let created_at = now_secs();
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-        Ok(UndoEntry {
-            id: format!("{created_at:x}{nanos:08x}"),
-            ext_id: ext_id.to_owned(),
-            label: label.to_owned(),
-            created_at,
-            changes: deltas,
-        })
+        Ok(undo_entry(ext_id, label, deltas))
     }
 
     /// Writes back what `entry` changed (each field's value before, the play history it imported taken back, the pictures it gave replaced by the ones before, the library's structure as it was).
@@ -640,13 +637,10 @@ struct OwnedGame {
     app_name: String,
     title: String,
     store_game_id: Option<String>,
-    /// How to install it ([`INSTALL_PLAN_KEY`]).
     install_plan: Option<Value>,
-    /// Its cover on the store's server ([`EXT_COVER_KEY`]).
     cover: Option<Value>,
     /// The system of a store game Heronite does not start ([`listed_system`]), or of an emulated one.
     platform_id: Option<String>,
-    /// Its `emulator` launch as the store gave it ([`EXT_LAUNCH_KEY`]).
     launch: Option<Value>,
     /// Started by one of the user's emulators: its overlay entry was written as an emulated game's.
     emulated: bool,

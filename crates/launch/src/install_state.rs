@@ -1,7 +1,3 @@
-//! Which local games count as installed (port of `install-state.ts`): the pure rules, and
-//! [`refresh_local_install_states`] that applies them to `sideload_apps/library.json` (and to the
-//! cached Steam library).
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -25,7 +21,6 @@ fn first_existing(probe: &dyn Probe, paths: &[Option<&str>]) -> String {
     paths.iter().flatten().find(|p| !p.is_empty() && probe.exists(p)).map(|p| p.to_string()).unwrap_or_default()
 }
 
-/// `emulatorRomInstalled`.
 pub fn emulator_rom_installed(meta: &LocalGameMeta, probe: &dyn Probe) -> bool {
     match meta.roms.as_ref().filter(|r| !r.is_empty()) {
         None => meta.remapped_executable.as_deref().map(|p| probe.exists(p)).unwrap_or(false),
@@ -33,8 +28,8 @@ pub fn emulator_rom_installed(meta: &LocalGameMeta, probe: &dyn Probe) -> bool {
     }
 }
 
-/// `nextInstallState`: what `is_installed` / `install.executable` should be.
-pub fn next_install_state(
+#[cfg(test)]
+pub(crate) fn next_install_state(
     ctx: &PlanContext,
     probe: &dyn Probe,
     game: &GameInfo,
@@ -230,7 +225,6 @@ fn refresh_owned_installs(
     Ok(true)
 }
 
-/// What [`refresh_local_install_states`] changed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RefreshReport {
     /// Games whose `is_installed` / executable changed.
@@ -359,19 +353,13 @@ pub fn refresh_local_install_states(paths: &DataPaths, probe: &dyn Probe) -> any
     }
     json_store::update_value(&paths.sideload_library(), |doc| {
         let obj = doc.as_object_mut().expect("update_value gives an object");
-        let games = obj.entry("games").or_insert_with(|| Value::Array(Vec::new()));
-        if !games.is_array() {
-            *games = Value::Array(Vec::new());
-        }
-        let list = games.as_array_mut().expect("array");
+        let list = json_store::list_in(obj, "games");
         for g in list.iter_mut() {
             let Some(state) = g.get("app_name").and_then(Value::as_str).and_then(|a| states.get(a)) else { continue };
             let Some(entry) = g.as_object_mut() else { continue };
             entry.insert("is_installed".into(), Value::Bool(state.is_installed));
             let install = entry.entry("install").or_insert_with(|| Value::Object(Default::default()));
-            if !install.is_object() {
-                *install = Value::Object(Default::default());
-            }
+            json_store::object_mut(install);
             install["executable"] = Value::String(state.executable.clone());
         }
         for (info, _) in &new_steam {

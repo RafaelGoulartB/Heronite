@@ -1,8 +1,6 @@
-//! Emulation and backups backend compatible with Heronite's data files.
-
 pub mod catalog;
 pub mod detect;
-pub mod disc_id;
+pub(crate) mod disc_id;
 pub mod discover;
 pub mod glob;
 pub mod import;

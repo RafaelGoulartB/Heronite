@@ -41,7 +41,40 @@ pub fn press_catcher(id: &'static str, close: impl Fn(&mut Window, &mut App) + '
     deferred(anchored().position(point(px(0.), px(0.))).child(catcher)).with_priority(39)
 }
 
-/// Which edge of the button the menu lines up with.
+/// `menu` over a window-wide catcher that closes it, `top` px under the top
+/// left of the (relative) button it is a child of.
+pub fn menu_under(
+    catcher_id: impl Into<ElementId>,
+    top: f32,
+    menu: impl IntoElement,
+    close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    // Out of the flow: its children are placed from the button's top-left.
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .child(
+            deferred(
+                anchored()
+                    .position(point(px(0.), px(0.)))
+                    .child(div().id(catcher_id).w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(MouseButton::Left, close)),
+            )
+            .with_priority(20),
+        )
+        .child(
+            div().absolute().top(px(top)).left_0().child(
+                deferred(
+                    anchored()
+                        .snap_to_window_with_margin(px(8.))
+                        .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
+                )
+                .with_priority(21),
+            ),
+        )
+        .into_any_element()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Align {
     Left,
@@ -55,7 +88,6 @@ pub type HoverFn = std::rc::Rc<dyn Fn(u8, bool, &mut Window, &mut App)>;
 pub const PART_BUTTON: u8 = 1;
 pub const PART_PANEL: u8 = 2;
 
-/// Wraps `button` and, when open, the `menu` anchored below it.
 pub fn dropdown(
     id: impl Into<ElementId>,
     button: impl IntoElement,

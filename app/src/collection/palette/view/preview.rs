@@ -1,4 +1,3 @@
-use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{AppPaths, DataPaths};
@@ -21,7 +20,6 @@ pub(super) const THUMB_H: f32 = 30.;
 const COVER_W: f32 = 112.;
 const COVER_H: f32 = 168.;
 
-/// The listed games' covers, loaded at the sizes they are drawn.
 pub(super) struct Covers {
     art: ArtChains,
     data_paths: DataPaths,
@@ -46,29 +44,8 @@ impl PaletteView {
         }
         if self.covers.store.is_none() {
             let paths = &self.covers.data_paths;
-            let (store, mut rx) = ImageStore::new(paths.images_cache_dir(), &AppPaths::for_data(paths));
-            cx.spawn(async move |this, cx| {
-                while let Some(first) = rx.next().await {
-                    let mut batch = vec![first];
-                    while let Ok(more) = rx.try_recv() {
-                        batch.push(more);
-                    }
-                    let alive = this
-                        .update(cx, |this, cx| {
-                            if let Some(store) = &mut this.covers.store {
-                                for item in batch {
-                                    store.on_loaded(item);
-                                }
-                            }
-                            cx.notify();
-                        })
-                        .is_ok();
-                    if !alive {
-                        break;
-                    }
-                }
-            })
-            .detach();
+            let (store, rx) = ImageStore::new(paths.images_cache_dir(), &AppPaths::for_data(paths));
+            crate::services::widgets::pump_images(rx, cx, |this| this.covers.store.as_mut());
             self.covers.store = Some(store);
         }
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
@@ -273,7 +250,6 @@ fn chip(text: SharedString, color: Hsla) -> Div {
     div().px(px(8.)).py(px(2.)).rounded_full().bg(theme::ink_a(0.07)).text_size(px(11.5)).text_color(color).child(text)
 }
 
-/// A line of facts: the label on the left, the value on the right.
 fn fact(label: &'static str, value: Div) -> Div {
     div()
         .flex()

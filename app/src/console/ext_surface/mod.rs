@@ -31,7 +31,6 @@ use crate::ui::hui::ext_display_name;
 use crate::ui::hui::pictures::pictures;
 use crate::ui::open_external;
 
-/// Console-mode gamepad view for an active extension HUI surface.
 pub struct ExtSurfaceView {
     surface_id: ActiveSurfaceId,
     ext_id: String,
@@ -39,7 +38,6 @@ pub struct ExtSurfaceView {
     svc: Entity<ExtensionsService>,
     nav: ListNav,
     layer: Layer,
-    /// The tab each `Tabs` node shows (by node id).
     tabs: HashMap<String, usize>,
     /// Folder / file pickers an effect asked for, waiting for the browser.
     picks: Vec<picks::PickRequest>,
@@ -113,7 +111,6 @@ impl ExtSurfaceView {
         }
     }
 
-    /// The surface as rows, with the pictures and titles the store knows.
     fn flat(&self, surface: &HuiSurface, error: Option<&str>, cx: &mut App) -> Flat {
         let store = pictures(cx);
         let app: &App = cx;
@@ -144,7 +141,6 @@ impl ExtSurfaceView {
         cx.emit(DialogEvent::Close);
     }
 
-    /// Opens the keyboard on `initial`; `done` gets the typed text.
     fn ask_text(
         &mut self,
         title: &str,
@@ -361,7 +357,6 @@ impl PadTarget for ExtSurfaceView {
     }
 }
 
-/// The step names of a wizard as pills, the current one lit.
 fn stepper(steps: &flatten::Steps) -> Div {
     div().flex().flex_wrap().gap(u(8.)).children(steps.titles.iter().enumerate().map(|(i, title)| {
         let on = i == steps.current;
@@ -398,18 +393,8 @@ impl Render for ExtSurfaceView {
             .child(
                 div().absolute().inset_0().flex().items_center().justify_center().child(kit::panel_in(
                     "console-ext-panel",
-                    div()
-                        .w(u(if full { 1180. } else { 820. }))
+                    kit::panel_box(if full { 1180. } else { 820. }, 14., 28.)
                         .max_h(u(if full { 740. } else { 720. }))
-                        .flex()
-                        .flex_col()
-                        .gap(u(14.))
-                        .p(u(28.))
-                        .rounded(u(24.))
-                        .bg(theme::console_sidebar())
-                        .border_1()
-                        .border_color(kit::ink(0.1))
-                        .shadow(kit::shadow(0.5, 18., 48.))
                         .child(
                             div()
                                 .flex()

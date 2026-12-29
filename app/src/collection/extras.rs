@@ -8,6 +8,7 @@ use heronite_data::CollectionGame;
 use heronite_emulation::ludusavi::{LudusaviGame, SystemRunner};
 use heronite_emulation::settings_ext::set_auto_backup;
 use heronite_images::{ImageRef, Variant};
+use heronite_launch::steam::SteamAction;
 
 use super::game_actions::{GameAction, GameActionItem};
 use super::{achievements, focus, CollectionView};
@@ -18,7 +19,6 @@ use crate::icons::Icon;
 use crate::pages::Page;
 use heronite_i18n::tr;
 
-/// Text of the Steam uninstall confirmation (`collection.steam.uninstallHelp`).
 fn steam_uninstall_message(title: &str) -> String {
     tr!(
         "This opens Steam to uninstall \"{title}\". The game stays in Collection; Heronite marks it uninstalled after Steam finishes and you refresh.",
@@ -45,7 +45,6 @@ pub(super) struct Extras {
 impl CollectionView {
     pub(super) fn sync_extras(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.extras.steam_missing) {
-            // Heronite's `collection.steam.clientMissing*` message.
             let spec = Confirm::new(
                 "steam-missing",
                 tr!("Steam not found"),
@@ -167,7 +166,6 @@ impl CollectionView {
         }
     }
 
-    /// Asks the achievements service for the newly focused game.
     fn sync_achievements(&mut self, cx: &mut Context<Self>) {
         // A game can be installed while it stays selected. Its new copy
         // in the Collection and newly enabled sources both need a read.
@@ -295,22 +293,13 @@ impl CollectionView {
                 spec,
                 move |_, cx| {
                     let app_id = app_id.clone();
-                    weak.update(cx, |this, cx| this.steam_uninstall(&app_id, cx)).ok();
+                    weak.update(cx, |this, cx| this.open_steam_client(SteamAction::Uninstall, &app_id, cx)).ok();
                 },
                 window,
                 cx,
             )
         });
         self.open_dialog(view, cx);
-    }
-
-    fn steam_uninstall(&mut self, app_id: &str, cx: &mut Context<Self>) {
-        use heronite_launch::steam::{open_steam_client_uri, SteamAction};
-        use heronite_launch::{SystemProbe, SystemSpawner};
-        let steam = crate::services::game_folders::steam_locator(&self.data_paths);
-        if let Err(err) = open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, &steam, SteamAction::Uninstall, app_id) {
-            self.report_launch_error(err, cx);
-        }
     }
 
     pub(super) fn can_remove_from_collection(&self, game: &CollectionGame) -> bool {
@@ -387,7 +376,6 @@ impl CollectionView {
         achievements::body_of(entry, |_| (Vec::new(), Vec::new())).is_some()
     }
 
-    /// The Achievements section.
     pub(super) fn focus_extras(&mut self, key: &str, scale: f32, cx: &mut Context<Self>) -> focus::FocusExtras {
         let mut extras = focus::FocusExtras::default();
         if !crate::services::achievements::enabled() {
@@ -480,7 +468,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// "All achievements" of a game (`key` = its Collection key).
     pub(super) fn open_achievements(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.achievements_dialog(key, false, window, cx);
     }

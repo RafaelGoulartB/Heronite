@@ -67,7 +67,6 @@ impl SideloadPlatform {
     }
 }
 
-/// What the Add/Edit dialog collects.
 #[derive(Clone, Debug)]
 pub struct SideloadSpec {
     pub app_name: String,
@@ -288,11 +287,7 @@ pub fn save_games(paths: &DataPaths, specs: &[SideloadSpec]) -> Result<Vec<SaveO
     }
     let outcomes = json_store::update_value(&paths.sideload_library(), |doc| {
         let obj = doc.as_object_mut().expect("update_value gives an object");
-        let games = obj.entry("games").or_insert_with(|| Value::Array(Vec::new()));
-        if !games.is_array() {
-            *games = Value::Array(Vec::new());
-        }
-        let list = games.as_array_mut().expect("array");
+        let list = json_store::list_in(obj, "games");
         let mut out = Vec::with_capacity(specs.len());
         for spec in specs {
             let game = build_game(spec);
@@ -328,9 +323,7 @@ pub fn set_program(paths: &DataPaths, app_name: &str, executable: &str, platform
         let game = games.and_then(|l| l.iter_mut().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name)));
         let Some(game) = game.and_then(Value::as_object_mut) else { return Ok(false) };
         let install = game.entry("install").or_insert_with(|| json!({}));
-        if !install.is_object() {
-            *install = json!({});
-        }
+        json_store::object_mut(install);
         install["executable"] = json!(executable);
         install["platform"] = json!(platform.install_platform());
         if install.get("install_path").is_some() {
@@ -396,7 +389,6 @@ pub fn fill_art(paths: &DataPaths, app_name: &str, art_cover: &str, art_square: 
     })
 }
 
-/// `GameInfo` of a sideloaded game from the raw library file.
 pub fn find_game(paths: &DataPaths, app_name: &str) -> Result<Option<Value>> {
     let doc = json_store::read_value(&paths.sideload_library())?;
     Ok(doc

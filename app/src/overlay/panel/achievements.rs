@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_achievements::{Achievement, AchievementSet, GameAchievements, Source};
@@ -24,7 +23,6 @@ const PER_GROUP: usize = 5;
 /// Size of an achievement's icon, in design px.
 const BADGE: f32 = 48.;
 
-/// The game's achievements as the service has them.
 pub struct Shown {
     game: Arc<GameAchievements>,
     order: Vec<Source>,
@@ -51,7 +49,6 @@ pub(super) enum Group {
 #[derive(Clone, Debug)]
 pub(super) enum Item {
     Summary,
-    /// A caption, or the line saying there is nothing yet.
     Plain,
     Achievement(Box<Achievement>, Group),
     Secret(usize),
@@ -65,7 +62,6 @@ pub(super) enum Item {
 }
 
 impl OverlayPanel {
-    /// Reads the game's copy and follows the service's changes.
     pub(super) fn watch_achievements(&mut self, cx: &mut Context<Self>) {
         let Some(app_name) = self.game.as_ref().map(|g| g.game.app_name.clone()) else { return };
         if !achievements::enabled() {
@@ -120,29 +116,8 @@ impl OverlayPanel {
     /// The image store of the icons (and of the media's covers), made on first use; what it loads lands here and redraws.
     pub(super) fn icons(&mut self, cx: &mut Context<Self>) -> &mut ImageStore {
         if self.icons.is_none() {
-            let (store, mut rx) = ImageStore::new(self.paths.images_cache_dir(), &AppPaths::for_data(&self.paths));
-            cx.spawn(async move |this, cx| {
-                while let Some(first) = rx.next().await {
-                    let mut batch = vec![first];
-                    while let Ok(more) = rx.try_recv() {
-                        batch.push(more);
-                    }
-                    let alive = this
-                        .update(cx, |this, cx| {
-                            if let Some(icons) = &mut this.icons {
-                                for item in batch {
-                                    icons.store.on_loaded(item);
-                                }
-                            }
-                            cx.notify();
-                        })
-                        .is_ok();
-                    if !alive {
-                        break;
-                    }
-                }
-            })
-            .detach();
+            let (store, rx) = ImageStore::new(self.paths.images_cache_dir(), &AppPaths::for_data(&self.paths));
+            crate::services::widgets::pump_images(rx, cx, |this| this.icons.as_mut().map(|i| &mut i.store));
             self.icons = Some(Icons { store });
         }
         &mut self.icons.as_mut().expect("just made").store
@@ -155,7 +130,6 @@ impl OverlayPanel {
         }
     }
 
-    /// The tab's list, each achievement with its icon, rarity and progress.
     pub(super) fn render_achievements(&mut self, active: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let items = self.achievement_items();
         let rows: Vec<Row> = items.iter().map(|(r, _)| r.clone()).collect();

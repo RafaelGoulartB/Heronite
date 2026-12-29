@@ -9,13 +9,14 @@ use heronite_ext::RiskLevel;
 use heronite_i18n::tr;
 
 use super::{BrowseFilter, ExtensionsManagerDialog, ExtensionsModalTab, Face};
+use crate::dialogs::addon_parts as parts;
 use crate::dialogs::extensions::words::read_ago;
 use crate::icons::Icon;
 use crate::pages::settings::extensions::risk_pill;
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
 use crate::ui::controls::{action_button, button, error_box, icon_action_button, ButtonKind};
-use crate::ui::fields::{field_label, meta_text, search_box};
+use crate::ui::fields::{field_label, meta_text};
 use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
@@ -243,27 +244,13 @@ impl ExtensionsManagerDialog {
         if installed > 0 {
             pills.push((BrowseFilter::Installed, tr!("Installed {n}", n = installed)));
         }
-        let mut row = div().flex().flex_wrap().items_center().gap(px(4.));
-        for (i, (f, label)) in pills.into_iter().enumerate() {
-            let on = self.filter == f;
-            row = row.child(
-                div()
-                    .id(("ext-browse-filter", i))
-                    .px(px(11.))
-                    .py(px(5.))
-                    .rounded_full()
-                    .text_size(px(12.5))
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(theme::seg_active()).text_color(theme::text_bright()))
-                    .when(!on, |d| d.text_color(theme::text_muted()).hover(|s| s.bg(theme::ink_a(0.06)).text_color(theme::text_primary())))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.filter = f;
-                        cx.notify();
-                    })),
-            );
-        }
-        div().flex().items_center().gap(px(12.)).child(div().w(px(260.)).flex_none().child(search_box(&self.query))).child(row)
+        let pills = pills.into_iter().enumerate().map(|(i, (f, label))| {
+            parts::filter_pill(("ext-browse-filter", i), label, self.filter == f, false).on_click(cx.listener(move |this, _, _, cx| {
+                this.filter = f;
+                cx.notify();
+            }))
+        });
+        parts::filter_bar(&self.query, pills)
     }
 
     fn render_browse_row(&self, o: &BrowseOffer, selected: bool, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -303,17 +290,9 @@ impl ExtensionsManagerDialog {
             badges = badges.child(status_pill(tr!("Unsupported OS or API"), theme::danger()));
         }
 
-        div()
-            .id(SharedString::from(format!("ext-offer-{}", e.id)))
-            .flex()
+        parts::entry_card(format!("ext-offer-{}", e.id), selected)
             .items_center()
-            .gap(px(14.))
             .p(px(12.))
-            .rounded(px(14.))
-            .border_1()
-            .cursor_pointer()
-            .when(selected, |d| d.bg(theme::accent_alpha(0.07)).border_color(theme::accent_alpha(0.45)))
-            .when(!selected, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::button_fill())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.picked = Some((lk_pick.clone(), id_pick.clone()));
                 cx.notify();
@@ -453,22 +432,7 @@ impl ExtensionsManagerDialog {
             (tr!("Install").into(), self.downloading.is_none())
         };
 
-        let homepage = e.homepage.clone().map(|url| {
-            let tip = url.clone();
-            div()
-                .id("ext-detail-homepage")
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .text_size(px(12.5))
-                .text_color(theme::readable(theme::accent()))
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.8))
-                .tooltip(crate::ui::tooltip(tip))
-                .on_click(move |_, _, _| crate::ui::open_external(&url))
-                .child(tr!("Homepage"))
-                .child(icon(Icon::OpenInNew, px(13.), theme::readable(theme::accent())))
-        });
+        let homepage = e.homepage.clone().map(|url| parts::homepage_link("ext-detail-homepage", url));
 
         let content = div()
             .id("ext-browse-detail")

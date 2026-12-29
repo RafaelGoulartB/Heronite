@@ -6,33 +6,8 @@ use gpui_kit::prelude::*;
 use heronite_launch::LaunchEvent;
 
 use super::CollectionView;
-use crate::images::Loaded;
 
 impl CollectionView {
-    /// Applies decoded images as they arrive, one notify per burst.
-    pub(super) fn spawn_image_pump(mut rx: UnboundedReceiver<Loaded>, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            while let Some(first) = rx.next().await {
-                let mut batch = vec![first];
-                while let Ok(more) = rx.try_recv() {
-                    batch.push(more);
-                }
-                let alive = this
-                    .update(cx, |this, cx| {
-                        for item in batch {
-                            this.images.on_loaded(item);
-                        }
-                        cx.notify();
-                    })
-                    .is_ok();
-                if !alive {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
     pub(super) fn spawn_launch_events(mut events: UnboundedReceiver<LaunchEvent>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             while let Some(ev) = events.next().await {

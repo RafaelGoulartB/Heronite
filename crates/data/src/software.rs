@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::json_store;
@@ -20,7 +20,6 @@ pub const LAUNCH_KIND: &str = "software";
 /// In a tool's Collection metadata: its [`Launch`].
 pub const LAUNCH_KEY: &str = "heroniteSoftware";
 
-/// How a tool starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Launch {
@@ -66,13 +65,11 @@ impl Launch {
         self.target.trim().is_empty() && self.entry.is_none() && self.app_id.is_none()
     }
 
-    /// The [`Launch`] of a tool listed in the Collection.
     pub fn of(meta: &LocalGameMeta) -> Option<Self> {
         serde_json::from_value(meta.extra.get(LAUNCH_KEY)?.clone()).ok()
     }
 }
 
-/// A program the user added.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Tool {
@@ -197,14 +194,7 @@ pub fn sync_library(paths: &DataPaths, cover: impl Fn(&str) -> Option<String>) -
         fresh.insert(&tool.id, serde_json::to_value(entry(tool, cover(&tool.id)))?);
     }
     json_store::update_value_if_changed(&paths.sideload_library(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let games = doc.as_object_mut().expect("object").entry("games").or_insert_with(|| json!([]));
-        if !games.is_array() {
-            *games = json!([]);
-        }
-        let list = games.as_array_mut().expect("array");
+        let list = json_store::list_mut(doc, "games");
         let mut changed = false;
         list.retain_mut(|game| {
             let Some(app) = game.get("app_name").and_then(Value::as_str).map(str::to_owned) else { return true };
@@ -249,6 +239,7 @@ fn entry(tool: &Tool, cover: Option<String>) -> GameInfo {
 mod tests {
     use super::*;
     use crate::Library;
+    use serde_json::json;
 
     fn launch(target: &str) -> Launch {
         Launch { target: target.into(), ..Default::default() }

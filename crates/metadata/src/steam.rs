@@ -1,7 +1,4 @@
-//! Steam: store details cache (`steam-details.ts`), the Steam metadata candidate
-//! (`fetchSteamMetadata`) and the cached hero (`heroes.ts`).
-
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -9,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use heronite_data::age_rating::{self, AgeRating, RatingSystem};
-use heronite_data::art::{steam_header_image, steam_hero_download_urls, steam_library_cover, steam_library_hero};
+use heronite_data::art::{steam_header_image, steam_library_cover, steam_library_hero};
 use heronite_data::focus::steam_language;
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
@@ -20,19 +17,15 @@ use serde_json::Value;
 
 use crate::http::Http;
 use crate::steam_capsules::{self, Listed, Picture};
-use crate::types::{Lookup, SteamHeroCacheResult};
-use crate::util::{blank_metadata, clip, local_art_url, now_ms, strip_html, unique_names, unique_names12};
+use crate::types::Lookup;
+use crate::util::{blank_metadata, clip, now_ms, strip_html, unique_names, unique_names12};
 
 const CACHE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MISSING_FOR: Duration = Duration::from_secs(30 * 60);
-/// The key of [`SteamState::missing_until`] for [`listed_pictures`].
 const PICTURES: &str = "pictures";
-/// The same for [`cdn_has`].
 const CDN: &str = "cdn";
 const PICTURES_RETRY: Duration = Duration::from_secs(5 * 60);
 
-/// `CollectionSteamDetails` + `fetchedAt`, exactly the file Heronite writes
-/// (compact JSON, same key order).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamAppDetails {
@@ -58,30 +51,25 @@ pub struct SteamAppDetails {
     pub website: Option<String>,
     #[serde(default)]
     pub store_url: String,
-    /// The store's header image. Newer apps keep their art under hashed URLs
-    /// that only this field gives (the plain CDN paths are 404).
+    /// Newer apps use hashed CDN URLs only exposed via `header_image`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header_image: Option<String>,
-    /// `ratings` and `required_age`; `None` in a file written before they
-    /// were read, which is then fetched again.
+    /// `None` in older cache files triggers a re-fetch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub age_ratings: Option<Vec<AgeRating>>,
-    /// `metacritic.score` (0..=100); `None` when the store shows none.
+    /// `0..=100`; `None` when unrated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metacritic: Option<u32>,
-    /// Milliseconds since the epoch (`Date.now()`).
+    /// Unix ms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetched_at: Option<i64>,
 }
 
-/// In-process state: negative cache for failed lookups, per-key locks that
-/// stand in for the TS `pending` promise map.
+/// In-process negative cache and per-key request deduplication locks.
 #[derive(Default)]
 pub struct SteamState {
     missing_until: Mutex<HashMap<String, Instant>>,
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    missing_heroes: Mutex<HashSet<String>>,
-    /// What the store lists for the apps asked in this run.
     pictures: Mutex<HashMap<String, Listed>>,
 }
 
@@ -111,7 +99,6 @@ fn str_list(v: &Value, key: &str, field: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `mapDetails`: the `data` object of `appdetails` to the cached shape.
 pub fn map_details(steam_app_id: &str, language: &str, data: &Value) -> Option<SteamAppDetails> {
     let first = |keys: &[&str]| keys.iter().map(|k| js_str(data, k)).find(|s| !s.is_empty()).unwrap_or_default();
     let description_html = first(&["detailed_description", "about_the_game", "short_description"]).trim().to_owned();
@@ -217,9 +204,7 @@ fn fetch_details(http: &Http, steam_app_id: &str, language: &str) -> Lookup<Stea
     Lookup::NotFound
 }
 
-/// `getSteamAppDetails`: cached for 30 days in
-/// `local_library/steam-details/{appId}.{language}.json`; failures are
-/// remembered for 30 minutes. `language` is a Heroic code (`pt-BR`, `en`...).
+/// Cached for 30 days on disk (30 min negative cache). `language` is a Heroic code (e.g. `pt-BR`).
 pub fn get_steam_app_details(
     paths: &DataPaths,
     http: &Http,
@@ -290,22 +275,18 @@ fn strip_fetched(mut d: SteamAppDetails) -> SteamAppDetails {
     d
 }
 
-/// The year in Steam's release date ("10 Oct, 2007", "Nov 2020", "2019").
 pub fn year_of_date(date: &str) -> Option<i32> {
     crate::util::re!(r"\b(\d{4})\b").captures_iter(date).last().and_then(|c| c[1].parse().ok()).filter(|y| (1970..=2100).contains(y))
 }
 
-/// `steamCdnCover`.
 pub fn steam_cdn_cover(steam_app_id: Option<&str>) -> Option<String> {
     steam_app_id.filter(|s| !s.is_empty()).map(steam_library_cover)
 }
 
-/// `steamCdnHero`.
 pub fn steam_cdn_hero(steam_app_id: Option<&str>) -> Option<String> {
     steam_app_id.filter(|s| !s.is_empty()).map(steam_library_hero)
 }
 
-/// `fetchSteamMetadata` from already loaded details.
 pub fn metadata_from_details(app_name: &str, runner: &str, steam_app_id: &str, d: &SteamAppDetails) -> CollectionGameMetadata {
     let mut md = blank_metadata(app_name, runner);
     md.steam_app_id = Some(steam_app_id.to_owned());
@@ -423,96 +404,8 @@ fn listed_pictures(http: &Http, state: &SteamState, steam_app_id: &str) -> Liste
     }
 }
 
-/// The portrait cover of an app, for a search result.
 pub(crate) fn listed_cover(http: &Http, state: &SteamState, steam_app_id: &str) -> Option<String> {
     address(http, state, &listed_pictures(http, state, steam_app_id).cover, &steam_library_cover(steam_app_id)).flatten()
-}
-
-fn download_hero(http: &Http, url: &str, dest: &Path) -> bool {
-    let resp = match http.get(url).timeout_secs(25).max_bytes(30 * 1024 * 1024).send() {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("Steam hero download failed for {url}: {e}");
-            return false;
-        }
-    };
-    if resp.status != 200 {
-        if resp.status != 404 {
-            log::warn!("Steam hero download failed for {url}: HTTP {}", resp.status);
-        }
-        return false;
-    }
-    let small = resp.content_length.is_some_and(|l| l > 0 && l < 8000);
-    if !resp.content_type.contains("image") || small || resp.body.is_empty() {
-        return false;
-    }
-    let write = || -> std::io::Result<()> {
-        if let Some(dir) = dest.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = dest.with_extension("jpg.part");
-        fs::write(&tmp, &resp.body)?;
-        fs::rename(&tmp, dest)
-    };
-    write().is_ok()
-}
-
-/// `cacheSteamHero`: `local_library/heroes/{appId}.jpg`, trying the Steam CDN
-/// hero URLs in order.
-pub fn cache_steam_hero(paths: &DataPaths, http: &Http, state: &SteamState, steam_app_id: &str) -> Option<SteamHeroCacheResult> {
-    if steam_app_id.is_empty() {
-        return None;
-    }
-    let dest = paths.steam_hero(steam_app_id);
-    let result = |from_cache| SteamHeroCacheResult {
-        url: local_art_url("heroes", &[&format!("{steam_app_id}.jpg")]),
-        path: dest.to_string_lossy().into_owned(),
-        from_cache,
-    };
-    if dest.exists() {
-        return Some(result(true));
-    }
-    if state.missing_heroes.lock().contains(steam_app_id) {
-        return None;
-    }
-    let lock = state.lock_for(&format!("hero:{steam_app_id}"));
-    let _guard = lock.lock();
-    if dest.exists() {
-        return Some(result(true));
-    }
-    let urls: Vec<String> = http.endpoints.steam_hero_urls.clone().unwrap_or_else(|| steam_hero_download_urls(steam_app_id).to_vec());
-    for url in urls {
-        if download_hero(http, &url, &dest) {
-            state.missing_heroes.lock().remove(steam_app_id);
-            return Some(result(false));
-        }
-    }
-    state.missing_heroes.lock().insert(steam_app_id.to_owned());
-    None
-}
-
-/// `warmSteamHeroes`: caches the missing heroes with two workers.
-pub fn warm_steam_heroes(paths: &DataPaths, http: &Http, state: &SteamState, ids: &[String]) {
-    let mut seen = HashSet::new();
-    let needed: Vec<&String> = ids
-        .iter()
-        .filter(|id| !id.is_empty() && seen.insert(id.as_str()))
-        .filter(|id| !paths.steam_hero(id).exists() && !state.missing_heroes.lock().contains(id.as_str()))
-        .collect();
-    if needed.is_empty() {
-        return;
-    }
-    log::info!("Caching Steam heroes for {} game(s)", needed.len());
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        for _ in 0..2.min(needed.len()) {
-            scope.spawn(|| loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let Some(id) = needed.get(i) else { break };
-                cache_steam_hero(paths, http, state, id);
-            });
-        }
-    });
 }
 
 #[cfg(test)]

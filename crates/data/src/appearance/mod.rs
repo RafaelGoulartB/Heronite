@@ -71,7 +71,6 @@ impl AutoViewState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InterfaceMode {
     Transparent,
-    /// Opaque panels in a solid colour, no art.
     Solid,
 }
 
@@ -162,7 +161,6 @@ impl SolidTint {
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.as_str() == s)
     }
-    /// One of the light theme's tints.
     pub fn is_light(self) -> bool {
         Self::LIGHT.contains(&self)
     }
@@ -198,9 +196,7 @@ pub struct Appearance {
     /// Blur of the art behind the glass panels, px.
     pub interface_blur: f32,
     pub theme: Theme,
-    /// The solid panels' colour on the dark theme (one of [`SolidTint::DARK`]).
     pub solid_tint: SolidTint,
-    /// The solid panels' colour on the light theme (one of [`SolidTint::LIGHT`]).
     pub solid_tint_light: SolidTint,
     pub solid_own: Option<Rgb>,
     pub solid_own_light: Option<Rgb>,
@@ -218,7 +214,6 @@ pub struct Appearance {
     pub cover_corners: Corners,
     pub cover_fit: CoverFit,
     pub cover_label: CoverLabel,
-    /// Favourite and "update available" badges on the covers.
     pub cover_badges: bool,
     pub cover_hover: CoverHover,
     pub cover_categories: bool,
@@ -228,10 +223,8 @@ pub struct Appearance {
     pub cover_stores_hide_grouped: bool,
     pub background: BackgroundSource,
     pub background_slideshow: bool,
-    /// What shows behind the Collection while no game is selected.
     pub home_background: HomeBackground,
     pub animated_backgrounds: bool,
-    /// Covers that are a video or an animated picture play.
     pub animated_covers: bool,
     pub motion: Motion,
     pub start_view: StartView,
@@ -239,12 +232,10 @@ pub struct Appearance {
     pub auto_view: AutoView,
     /// Show Collection shortcuts when the header has room (off by default).
     pub quick_toolbar_controls: bool,
-    /// How the header's tabs look.
     pub tab_style: TabStyle,
     /// Minimize, maximize and close in the top bar. Off, the desktop's own title bar or shortcuts do it.
     pub window_buttons: bool,
     pub sections: Sections,
-    /// How the "DLC" section shows, when it does.
     pub dlc_view: DlcView,
 }
 
@@ -483,10 +474,7 @@ impl Appearance {
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         let Value::Object(known) = self.normalized().to_value() else { unreachable!("to_value builds an object") };
         json_store::update_value(&paths.appearance(), |doc| {
-            if !doc.is_object() {
-                *doc = Value::Object(Default::default());
-            }
-            let obj = doc.as_object_mut().expect("object");
+            let obj = json_store::object_mut(doc);
             for (k, v) in known {
                 obj.insert(k, v);
             }

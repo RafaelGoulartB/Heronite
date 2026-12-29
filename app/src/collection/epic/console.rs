@@ -1,4 +1,5 @@
 use gpui_kit::*;
+use heronite_data::install_health::{InstallPresence, MissingReason};
 use heronite_data::CollectionGame;
 
 use super::super::CollectionView;
@@ -48,44 +49,23 @@ impl CollectionView {
                     .desc(tr!("Play another file of the game, or install one more")),
             );
         }
-        match crate::services::launch_blocker::game_presence(cx, game) {
-            heronite_data::install_health::InstallPresence::StorageUnavailable { .. } => {
-                if !itch {
-                    rows.push(
-                        Row::action("epic:relocate", tr!("Change install location\u{2026}"))
-                            .icon(Icon::FolderOpen)
-                            .desc(tr!("Drive unavailable")),
-                    );
+        let gone = match crate::services::launch_blocker::game_presence(cx, game) {
+            InstallPresence::StorageUnavailable { .. } => Some(tr!("Drive unavailable")),
+            InstallPresence::Missing(MissingReason::FolderGone) => Some(tr!("The game's folder is missing")),
+            InstallPresence::Missing(MissingReason::Incomplete) => {
+                if !itch && !flags.third_party && !playing {
+                    rows.push(Row::action("epic:verify", tr!("Verify and repair")).icon(Icon::Build));
                 }
-                rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
-                return rows;
+                Some(tr!("The game's files were not found"))
             }
-            heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::FolderGone) => {
-                if !itch {
-                    rows.push(
-                        Row::action("epic:relocate", tr!("Change install location\u{2026}"))
-                            .icon(Icon::FolderOpen)
-                            .desc(tr!("The game's folder is missing")),
-                    );
-                }
-                rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
-                return rows;
+            _ => None,
+        };
+        if let Some(why) = gone {
+            if !itch {
+                rows.push(Row::action("epic:relocate", tr!("Change install location\u{2026}")).icon(Icon::FolderOpen).desc(why));
             }
-            heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::Incomplete) => {
-                if !itch {
-                    if !flags.third_party && !playing {
-                        rows.push(Row::action("epic:verify", tr!("Verify and repair")).icon(Icon::Build));
-                    }
-                    rows.push(
-                        Row::action("epic:relocate", tr!("Change install location\u{2026}"))
-                            .icon(Icon::FolderOpen)
-                            .desc(tr!("The game's files were not found")),
-                    );
-                }
-                rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
-                return rows;
-            }
-            _ => {}
+            rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
+            return rows;
         }
         if !flags.third_party {
             if update {
@@ -129,7 +109,6 @@ impl CollectionView {
         rows
     }
 
-    /// Runs the row `id` (`epic:<action>`) for `key`.
     pub(in crate::collection) fn epic_console_activate(&mut self, id: &str, key: &str, cx: &mut Context<Self>) {
         let k = key.to_string();
         self.epic.pending = match id {

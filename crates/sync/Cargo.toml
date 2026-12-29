@@ -17,7 +17,6 @@ serde_json.workspace = true
 anyhow.workspace = true
 log.workspace = true
 chrono = { workspace = true, features = ["serde"] }
-sha2.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

@@ -1,19 +1,14 @@
 use std::cmp::Ordering;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};
-use icu_collator::options::{CollatorOptions, Strength};
+use icu_collator::options::CollatorOptions;
 use icu_collator::CollatorBorrowed;
 use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 use icu_properties::{CodePointMapData, CodePointMapDataBorrowed};
 
-// Root-only baked collators: zero per-locale tailoring tables in the binary.
+// Root-only baked collator: zero per-locale tailoring tables in the binary.
 const COLLATOR: CollatorBorrowed<'static> = CollatorBorrowed::new_root(CollatorOptions::default());
-const COLLATOR_BASE: CollatorBorrowed<'static> = {
-    let mut options = CollatorOptions::default();
-    options.strength = Some(Strength::Primary);
-    CollatorBorrowed::new_root(options)
-};
 const NFD: DecomposingNormalizerBorrowed<'static> = DecomposingNormalizerBorrowed::new_nfd();
 const NFKD: DecomposingNormalizerBorrowed<'static> = DecomposingNormalizerBorrowed::new_nfkd();
 const NFC: ComposingNormalizerBorrowed<'static> = ComposingNormalizerBorrowed::new_nfc();
@@ -31,18 +26,12 @@ fn is_combining_mark(c: char) -> bool {
     GeneralCategoryGroup::Mark.contains(GENERAL_CATEGORY.get(c))
 }
 
-/// `a.localeCompare(b)` (ICU root collation, like V8 with an `en` locale).
+/// ICU root collation (matches V8 `en` ordering).
 pub fn locale_cmp(a: &str, b: &str) -> Ordering {
     COLLATOR.compare(a, b)
 }
 
-/// `a.localeCompare(b, undefined, { sensitivity: 'base' })`.
-pub fn locale_cmp_base(a: &str, b: &str) -> Ordering {
-    COLLATOR_BASE.compare(a, b)
-}
-
-/// `facetKey` of `collectionFacets.ts`: NFD, no combining marks, collapsed
-/// whitespace, trimmed, lower-cased.
+/// NFD without combining marks, collapsed whitespace, trimmed, lower-cased.
 pub fn facet_key(value: &str) -> String {
     let stripped: String = nfd_chars(value).filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).collect();
     let collapsed = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -103,12 +92,11 @@ pub fn title_key(value: &str) -> String {
     NFC.normalize(&out).into_owned()
 }
 
-/// `splitNames`: comma separated list, trimmed, empty items dropped.
 pub fn split_names(value: Option<&str>) -> Vec<String> {
     value.map(|v| v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()).unwrap_or_default()
 }
 
-/// `uniqueNames`: trims, drops empties, de-duplicates by [`facet_key`].
+/// Trims, drops empties, and de-duplicates by [`facet_key`].
 pub fn unique_names<'a>(items: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
@@ -137,8 +125,7 @@ pub fn platform_names(names: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// `toPlainText` of `CollectionFocus.tsx`: tags become spaces, `&nbsp;` too,
-/// whitespace collapsed.
+/// Strips HTML tags and `&nbsp;` into spaces and collapses whitespace.
 pub fn to_plain_text(value: &str) -> String {
     let mut no_tags = String::with_capacity(value.len());
     let mut rest = value;
@@ -155,7 +142,6 @@ pub fn to_plain_text(value: &str) -> String {
                 no_tags.push('<');
                 rest = after;
             }
-            // No tag ends from here on.
             None => {
                 rest = &rest[start..];
                 break;
@@ -193,7 +179,7 @@ pub fn to_plain_paragraphs(value: &str) -> String {
     out
 }
 
-/// `removeSpecialcharacters` of `backend/utils.ts` (key of the wiki cache).
+/// Strips special characters (used as the wiki cache key).
 pub fn remove_special_characters(text: &str) -> String {
     const REMOVED: &str = ":|/*?<>\\&{}%$@`!™+'\"®";
     text.chars().filter(|c| !REMOVED.contains(*c)).collect()
@@ -322,10 +308,9 @@ pub(crate) fn parse_calendar_date(value: &str) -> Option<(i32, u32, u32)> {
     None
 }
 
-/// `formatTimestamp` of `CollectionFocus.tsx`. Instants with a timezone (the
-/// ISO strings Heroic stores for first/last played) are converted to local
-/// time; date-only values are shown as written. Unparseable text is returned
-/// as is.
+/// Instants with a timezone (Heroic's first/last played ISO strings) are
+/// converted to local time; date-only values are shown as written, and
+/// unparseable text is returned as is.
 pub fn format_timestamp(value: &str, locale: DateLocale) -> String {
     let value = value.trim();
     if value.is_empty() {
@@ -394,8 +379,6 @@ mod tests {
         let mut v = vec!["zeta", "Alpha", "alpha", "Ōkami", "okami", "10 Dead", "2 Dead", "A b", "Ab", "Ao"];
         v.sort_by(|a, b| locale_cmp(a, b));
         assert_eq!(v, ["10 Dead", "2 Dead", "A b", "Ab", "alpha", "Alpha", "Ao", "okami", "Ōkami", "zeta"]);
-        assert_eq!(locale_cmp_base("Alpha", "alpha"), Ordering::Equal);
-        assert_eq!(locale_cmp_base("Ōkami", "okami"), Ordering::Equal);
     }
 
     #[test]

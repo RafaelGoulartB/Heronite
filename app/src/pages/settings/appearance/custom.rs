@@ -8,8 +8,10 @@ use heronite_data::appearance::{
 use heronite_i18n::tr;
 
 use super::look::set_look;
+use super::profiles::delete_mark;
 use super::{apply_interface, SettingsPage};
 use crate::icons::Icon;
+use crate::pages::settings::files;
 use crate::theme;
 use crate::ui::colour_picker::{ColourPicker, PickerEvent};
 use crate::ui::controls::{button, button_sm, row, ButtonKind};
@@ -57,13 +59,11 @@ fn set_colour(d: &mut SettingsPage, c: Rgb, save: bool, cx: &mut Context<Setting
     apply_interface(d, save, cx);
 }
 
-/// Moves the picker to the edited role's colour.
 pub(super) fn sync_controls(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let c = d.appearance.ui.custom.get(d.appearance.custom_editor.role);
     d.appearance.custom_editor.picker.update(cx, |p, cx| p.set(c, window, cx));
 }
 
-/// Sets every colour at once (a saved theme, a starting point).
 fn set_palette(d: &mut SettingsPage, palette: Palette, window: &mut Window, cx: &mut Context<SettingsPage>) {
     set_look(d, cx, |a| {
         a.custom = palette;
@@ -121,7 +121,6 @@ fn suggestions(role: Role, light: bool) -> Vec<Rgb> {
     hexes.iter().filter_map(|h| parse_hex(h)).map(shift).collect()
 }
 
-/// A square of `c` with a faint edge.
 fn swatch(c: Rgb, size: f32) -> Div {
     div()
         .flex_none()
@@ -156,7 +155,6 @@ pub(super) fn rows(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<
     vec![editor(d, cx), saved_row(d, cx)]
 }
 
-/// Starting points, the list of colours and the editor of the one picked.
 fn editor(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let p = d.appearance.ui.custom;
     let e = &d.appearance.custom_editor;
@@ -275,7 +273,6 @@ fn editor(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
         .into_any_element()
 }
 
-/// The saved themes as tiles (click: apply), "Save theme", export and import.
 fn saved_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let current = d.appearance.ui.custom;
     let mut tiles = div().flex().flex_wrap().gap(px(10.));
@@ -301,31 +298,15 @@ fn saved_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
                 .on_click(cx.listener(move |d, _, window, cx| set_palette(d, p, window, cx)))
                 .child(band)
                 .child(div().px(px(10.)).py(px(7.)).text_size(px(13.)).text_color(theme::text_primary()).truncate().child(t.name.clone()))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("custom-saved-{i}-delete")))
-                        .absolute()
-                        .top(px(6.))
-                        .right(px(6.))
-                        .size(px(22.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(theme::black_a(0.55))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme::black_a(0.8)))
-                        .child(icon(Icon::Close, px(14.), theme::white_a(0.85)))
-                        .on_click(cx.listener(move |d, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(list) = d.appearance.custom_editor.saved.as_mut() {
-                                if i < list.len() {
-                                    list.remove(i);
-                                }
-                            }
-                            store(d, cx);
-                        })),
-                ),
+                .child(delete_mark(format!("custom-saved-{i}-delete").into()).on_click(cx.listener(move |d, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(list) = d.appearance.custom_editor.saved.as_mut() {
+                        if i < list.len() {
+                            list.remove(i);
+                        }
+                    }
+                    store(d, cx);
+                }))),
         );
     }
     let save = button_sm("custom-save", ButtonKind::Glass, tr!("Save theme")).on_click(cx.listener(|d, _, window, cx| {
@@ -426,47 +407,17 @@ fn store(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     .detach();
 }
 
-/// Writes the colours on screen to a file the user picks.
 fn export(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let palette = d.appearance.ui.custom;
-    let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| std::path::PathBuf::from("."));
-    let rx = cx.prompt_for_new_path(&dir, Some("heronite-theme.json"));
-    cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(path))) = rx.await else { return };
-        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let res = cx.background_spawn(async move { export_theme(&path, &name, &palette) }).await;
-        if let Err(err) = res {
-            this.update(cx, |d, cx| {
-                d.error = Some(format!("{err:#}").into());
-                cx.notify();
-            })
-            .ok();
-        }
-    })
-    .detach();
+    files::export("heronite-theme.json", cx, move |path, name| export_theme(path, name, &palette));
 }
 
 /// Reads a theme from a file, keeps it and uses it.
 fn import(cx: &mut Context<SettingsPage>) {
-    let rx =
-        cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
-    cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(paths))) = rx.await else { return };
-        let Some(path) = paths.into_iter().next() else { return };
-        let res = cx.background_spawn(async move { import_theme(&path) }).await;
-        this.update_in(cx, |d, window, cx| match res {
-            Ok((name, palette)) => {
-                add(d, name, palette, cx);
-                set_palette(d, palette, window, cx);
-            }
-            Err(err) => {
-                d.error = Some(format!("{err:#}").into());
-                cx.notify();
-            }
-        })
-        .ok();
-    })
-    .detach();
+    files::import(cx, import_theme, |d, (name, palette), window, cx| {
+        add(d, name, palette, cx);
+        set_palette(d, palette, window, cx);
+    });
 }
 
 /// A theme id made of `name` (2 to 40 lowercase letters and digits,
@@ -493,11 +444,10 @@ fn theme_id(name: &str) -> String {
 /// the place of: a starter theme made of them, packed.
 fn export_package(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let palette = d.appearance.ui.custom;
-    let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| std::path::PathBuf::from("."));
     let suggested = format!("my-theme{}", heronite_themes::package::SUFFIX);
-    let rx = cx.prompt_for_new_path(&dir, Some(&suggested));
+    let place = files::save_as(&suggested, cx);
     cx.spawn(async move |this, cx| {
-        let Ok(Ok(Some(path))) = rx.await else { return };
+        let Some(path) = place.await else { return };
         let res = cx
             .background_spawn(async move {
                 let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

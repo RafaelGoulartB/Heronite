@@ -1,5 +1,3 @@
-//! Metadata sources: what each one is ([`SourceDescriptor`]).
-
 mod builtin;
 mod descriptor;
 pub mod download;
@@ -28,7 +26,6 @@ pub use rows::{DownloadRow, FieldRow, OptionRow, SourceRow, SourceStatus};
 use crate::http::Http;
 use crate::types::{IgdbCredentialTest, Lookup, MetadataCandidate, SourceHit};
 
-/// The outcome of a source's test (IGDB's credentials check today).
 pub type SourceTest = IgdbCredentialTest;
 
 /// What a lookup may use besides the game. One per gather, shared by the
@@ -44,19 +41,15 @@ impl<'a> SourceContext<'a> {
         Self { paths, http, settings: OnceLock::new() }
     }
 
-    /// The effective `settings.metadata` (credentials, options), read on
-    /// first use.
     pub fn settings(&self) -> &MetadataSettings {
         self.settings.get_or_init(|| load_metadata_settings(self.paths))
     }
 }
 
-/// Effective (normalized) `settings.metadata`.
 pub(crate) fn load_metadata_settings(paths: &DataPaths) -> MetadataSettings {
     settings::load(paths).map(|s| s.metadata).unwrap_or_else(|_| settings::normalize_metadata(None))
 }
 
-/// Whether a source can be asked at all.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SourceHealth {
     #[default]
@@ -154,7 +147,6 @@ pub fn is_reserved_id(id: &str) -> bool {
 }
 
 impl SourceRegistry {
-    /// The built-in sources over the service's shared state.
     pub(crate) fn builtin(shared: Shared) -> Self {
         builtin::registry(shared)
     }
@@ -183,12 +175,10 @@ impl SourceRegistry {
         Some(Self { entries: self.entries.iter().filter(|e| e.descriptor().id != id).cloned().collect() })
     }
 
-    /// Whether `id` can be asked (registered with a lookup and healthy).
     pub fn health(&self, id: &str) -> SourceHealth {
         self.lookup(id).map_or(SourceHealth::Ok, |s| s.health())
     }
 
-    /// Clears the failures of `id` ([`MetadataSource::reset_health`]).
     pub fn reset_health(&self, id: &str) {
         if let Some(s) = self.lookup(id) {
             s.reset_health();
@@ -203,7 +193,6 @@ impl SourceRegistry {
         self.descriptors().find(|d| d.id == id)
     }
 
-    /// The sources with a lookup, in order.
     pub fn lookups(&self) -> impl Iterator<Item = &dyn MetadataSource> {
         self.entries.iter().filter_map(|e| match e {
             Entry::Lookup(source) => Some(source.as_ref() as &dyn MetadataSource),
@@ -211,8 +200,6 @@ impl SourceRegistry {
         })
     }
 
-    /// Whether `id` is asked by the merge (`false` for descriptor-only and
-    /// unknown ids).
     pub fn has_lookup(&self, id: &str) -> bool {
         self.lookups().any(|s| s.descriptor().id == id)
     }
@@ -279,7 +266,6 @@ impl SourceRegistry {
         self.download_state(paths, id).is_none_or(|s| s.ready)
     }
 
-    /// Downloads the database of `id` (see [`MetadataSource::download`]).
     pub fn download(&self, ctx: &SourceContext<'_>, id: &str, progress: &DownloadProgress) -> anyhow::Result<()> {
         match self.lookup(id) {
             Some(s) if s.descriptor().download.is_some() => s.download(ctx, progress),
@@ -287,7 +273,6 @@ impl SourceRegistry {
         }
     }
 
-    /// Removes the database of `id` (see [`MetadataSource::remove_download`]).
     pub fn remove_download(&self, ctx: &SourceContext<'_>, id: &str) -> anyhow::Result<()> {
         match self.lookup(id) {
             Some(s) if s.descriptor().download.is_some() => s.remove_download(ctx),
@@ -295,36 +280,31 @@ impl SourceRegistry {
         }
     }
 
-    /// Whether `id` has a test (Settings shows "Test" for it).
     pub fn has_test(&self, id: &str) -> bool {
         self.lookup(id).is_some_and(|s| s.has_test())
     }
 
-    /// Runs the test of `id`; `None` when it has none. Blocking.
+    /// Blocking.
     pub fn test(&self, ctx: &SourceContext<'_>, id: &str) -> Option<SourceTest> {
         self.lookup(id)?.test(ctx)
     }
 
-    /// The built-in sources over fresh state, for tests.
     #[cfg(test)]
     pub(crate) fn for_tests() -> Self {
         Self::builtin(Shared {
             igdb: Arc::new(crate::igdb::Igdb::new()),
             steam: Arc::new(crate::steam::SteamState::default()),
             stores: Arc::new(crate::providers::StoreLibraries::default()),
-            playnite: Arc::new(parking_lot::RwLock::new(None)),
             launchbox: Arc::new(crate::launchbox::LaunchBox::new()),
             gamedb: Arc::new(crate::gamedb::GameDbState::default()),
         })
     }
 
-    /// [`Self::for_tests`] with [`test_fallback`] added, as an extension.
     #[cfg(test)]
     pub(crate) fn for_tests_with_fallback() -> Self {
         Self::for_tests().with_source(Arc::new(test_fallback())).expect("not a built-in id")
     }
 
-    /// Whether some lookup's audience depends on the overlay entry.
     pub(crate) fn needs_overlay(&self) -> bool {
         self.lookups().any(|s| {
             let d = s.descriptor();
@@ -349,10 +329,6 @@ fn also_for_on<'d>(paths: &DataPaths, m: &MetadataSettings, d: &'d SourceDescrip
     options::option_value(paths, m, d, opt).as_bool().then_some(&also.applies_to)
 }
 
-/// A details source asked as a fallback for visual novels, declared the
-/// way an extension declares one, with a select and a switch option. It
-/// finds nothing: the tests of the fallback rule, the orders and the rows
-/// need its descriptor only.
 #[cfg(test)]
 pub(crate) struct TestFallback(SourceDescriptor);
 

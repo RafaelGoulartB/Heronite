@@ -14,7 +14,6 @@
 //! `palette.search` slot has it (the installed extensions' order, by id,
 //! unless the slot holds one); one the user switched off leaves it to the
 //! next. Console mode has no palette, so no search either.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,22 +23,19 @@ use heronite_ext::manifest::Manifest;
 use heronite_ext::search::SearchItem;
 use heronite_ext::ExtSnapshot;
 use heronite_i18n::tr;
-use heronite_themes::ExtThemeData;
 
 use super::rank::{ItemRef, Results};
 use super::sources::{Act, Entry, ExtArgs, Kind};
 use crate::icons::Icon;
-use crate::ui::hui::{self, contribution_slot, Contribution, ExtWhenGame};
+use crate::ui::hui::{self, contribution_slot, holds_in, Contribution};
 
-/// How long the typing pauses before a query goes out.
+/// Debounce before dispatching an extension `onSearch` query.
 pub(crate) const PAUSE: Duration = Duration::from_millis(250);
 
-/// A search offered now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ExtSearch {
     pub ext_id: String,
     pub ext_name: String,
-    /// Its `id` in the manifest.
     pub search_id: String,
     pub label: String,
     pub keyword: String,
@@ -47,24 +43,14 @@ pub(crate) struct ExtSearch {
     pub icon: Option<String>,
 }
 
-/// The searches offered now, each keyword once: the running extensions' in
-/// the user's order (`palette.search` slot), less those switched off and
-/// those whose `when` does not hold. Only running extensions are in
-/// `manifests`; a `when` reads the extension's own global data.
+/// Active extension searches in `palette.search` slot order; first owner wins per keyword.
 pub(crate) fn active(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs: &BTreeMap<String, ExtSlotPrefs>) -> Vec<ExtSearch> {
-    let mut data: Option<ExtThemeData> = None;
+    let holds = holds_in(snapshot);
     let mut items = Vec::new();
     for m in manifests {
         for s in &m.contributes.search {
-            if let Some(expr) = &s.when {
-                let data = data.get_or_insert_with(|| ExtThemeData {
-                    installed: std::sync::Arc::new(snapshot.installed_ids.clone()),
-                    global: snapshot.global.clone(),
-                    ..ExtThemeData::default()
-                });
-                if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {
-                    continue;
-                }
+            if !holds(m, s.when.as_deref()) {
+                continue;
             }
             let search = ExtSearch {
                 ext_id: m.id.clone(),
@@ -88,39 +74,28 @@ pub(crate) fn active(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs:
     out
 }
 
-/// The searches offered now.
 pub(crate) fn current() -> Vec<ExtSearch> {
     active(&hui::cached_manifests(), &hui::cached_snapshot(), &hui::slots::prefs())
 }
 
-/// The search `field` is in, and its query.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Ask {
-    /// Its index in the palette's searches.
     pub search: usize,
-    /// What is typed after the keyword, as the extension is given it
-    /// ([`heronite_ext::search::query_text`]); empty while nothing is.
     pub query: String,
 }
 
-/// The search whose scope `field` is in: it starts with the search's
-/// keyword and a space. Only then is anything given to an extension, and
-/// only what follows its own keyword.
+/// Parses `<keyword> <query>` when `field` enters an extension search scope.
 pub(crate) fn scope(field: &str, searches: &[ExtSearch]) -> Option<Ask> {
     let (word, rest) = field.split_once(' ')?;
     let search = searches.iter().position(|s| s.keyword.eq_ignore_ascii_case(word))?;
     Some(Ask { search, query: heronite_ext::search::query_text(rest) })
 }
 
-/// What the palette knows of the search its field is in.
 #[derive(Debug, Default)]
 pub(crate) struct SearchState {
-    /// The search and query the field asks for now.
     wanted: Option<Ask>,
-    /// What the items (or the error) answer.
     shown: Option<Ask>,
     pub items: Vec<Entry>,
-    /// Why the last call gave nothing (one short line).
     pub error: Option<String>,
 }
 
@@ -142,18 +117,15 @@ impl SearchState {
         self.searching()
     }
 
-    /// The search and query the field asks for now.
     pub fn wanted(&self) -> Option<&Ask> {
         self.wanted.as_ref()
     }
 
-    /// A query is typed and its answer has not come yet.
     pub fn searching(&self) -> bool {
         self.wanted.as_ref().is_some_and(|w| !w.query.is_empty() && self.shown.as_ref() != Some(w))
     }
 
-    /// The answer for `ask` came: kept when the field still asks for it
-    /// (`true`), dropped when a newer query took its place.
+    /// Stores results only if `ask` still matches the current field query.
     pub fn answer(&mut self, ask: &Ask, result: Result<Vec<Entry>, String>) -> bool {
         if self.wanted.as_ref() != Some(ask) {
             return false;
@@ -173,8 +145,6 @@ impl SearchState {
     }
 }
 
-/// The palette's list in `search`'s scope: its answers under its label, or
-/// nothing while no query is typed.
 pub(super) fn results(search: &ExtSearch, state: &SearchState) -> Results {
     let mut out = Results::default();
     if state.wanted().is_none_or(|w| w.query.is_empty()) {
@@ -190,8 +160,6 @@ fn icon_of(name: Option<&str>, default: Icon) -> Icon {
     name.map_or(default, hui::ext_icon)
 }
 
-/// The palette's entry of `search`: its label, the extension's name, its
-/// keyword where a shortcut shows.
 pub(super) fn entry(search: &ExtSearch) -> Entry {
     let id = format!("ext-search:{}:{}", search.ext_id, search.search_id);
     let kw = format!("{} {} search extension", search.keyword, search.ext_name);
@@ -208,7 +176,6 @@ pub(super) fn entry(search: &ExtSearch) -> Entry {
     e
 }
 
-/// The entry of one item `search` answered.
 pub(super) fn item_entry(search: &ExtSearch, item: SearchItem) -> Entry {
     let id = format!("ext-search:{}:{}:{}", search.ext_id, search.search_id, item.id);
     Entry::new(
@@ -361,7 +328,6 @@ mod tests {
 
     #[test]
     fn a_search_is_offered_only_while_its_when_holds_and_only_for_a_running_extension() {
-        // Turned off, removed, stopped or in safe mode: not among the manifests.
         assert!(active(&[], &ExtSnapshot::default(), &BTreeMap::new()).is_empty());
         let m = [manifest("aa", &search_row("pages", "wiki", "when = \"data.ready\"\nplaceholder = \"A page\""))];
         assert!(active(&m, &ExtSnapshot::default(), &BTreeMap::new()).is_empty());

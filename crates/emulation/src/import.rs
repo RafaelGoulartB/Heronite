@@ -1,6 +1,3 @@
-//! Importing scanned ROMs (port of `emulation/import-roms.ts`) and the ROM
-//! auto-scan on refresh.
-
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -17,7 +14,7 @@ use crate::store::{self, resolve_template};
 use crate::types::{RomScanArgs, RomScanImportArgs, RomScanImportResult, RomScanItem, UpsertRomScannerArgs};
 use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 
-/// `emuAppName`: `emu_` + first 16 hex chars of sha1(`emulatorId|profileId|key`).
+/// Deterministic app name: `emu_` + first 16 hex chars of SHA-1(`emulatorId|profileId|key`).
 pub fn emu_app_name(emulator_id: &str, profile_id: &str, key: &str) -> String {
     let hash = sha1_hex(format!("{emulator_id}|{profile_id}|{key}").as_bytes());
     format!("emu_{}", &hash[..16])
@@ -38,10 +35,7 @@ fn find_existing<'a>(
         .or_else(|| candidates().find(|meta| meta.source == "emulator" && orphaned(meta, live)))
 }
 
-/// Shallow merge into `sideload_apps/library.json` `games` like
-/// `{ ...current[index], ...game }` -- except that empty art strings never
-/// replace art the game already has (Heronite wipes it on re-import). `at` is
-/// where each app name is in `games` (the first of it), kept up to date.
+// Shallow-merges into `sideload_apps/library.json`, preserving existing non-empty art fields.
 fn upsert_sideload_game(games: &mut Vec<Value>, at: &mut HashMap<String, usize>, game: Value) {
     let app = game["app_name"].as_str().unwrap_or_default().to_owned();
     match at.get(&app).and_then(|&i| games.get_mut(i)) {
@@ -63,7 +57,6 @@ fn upsert_sideload_game(games: &mut Vec<Value>, at: &mut HashMap<String, usize>,
     }
 }
 
-/// Where each app name is in `games`: the first of it.
 fn positions(games: &[Value]) -> HashMap<String, usize> {
     let mut at = HashMap::with_capacity(games.len());
     for (i, g) in games.iter().enumerate() {
@@ -93,7 +86,6 @@ pub fn seed_platforms(file: &mut MetadataFile, app_name: &str, platform_name: Op
     entry.field_sources.insert("platforms".into(), "manual".into());
 }
 
-/// What a game an emulator starts is made of (see [`emulated_entry`]).
 pub struct EmulatedGame<'a> {
     pub app_name: &'a str,
     pub title: &'a str,
@@ -104,14 +96,10 @@ pub struct EmulatedGame<'a> {
     pub existing: Option<LocalGameMeta>,
 }
 
-/// A game an emulator starts, as [`write_emulated_entries`] writes it.
 #[derive(Debug, Clone)]
 pub struct EmulatedEntry {
-    /// Its overlay entry (`local_library/library.json`).
     pub meta: LocalGameMeta,
-    /// Its entry in `sideload_apps/library.json`.
     pub game: Value,
-    /// The name of its system, added to its metadata's platforms.
     pub platform_name: Option<String>,
 }
 
@@ -173,11 +161,7 @@ pub fn write_emulated_entries(paths: &DataPaths, entries: &[EmulatedEntry]) -> R
     }
     json_store::update_value(&paths.sideload_library(), |doc| {
         let obj = doc.as_object_mut().expect("object");
-        let games = obj.entry("games").or_insert_with(|| Value::Array(vec![]));
-        if !games.is_array() {
-            *games = Value::Array(vec![]);
-        }
-        let list = games.as_array_mut().expect("array");
+        let list = json_store::list_in(obj, "games");
         let mut at = positions(list);
         for e in entries {
             upsert_sideload_game(list, &mut at, e.game.clone());
@@ -199,7 +183,6 @@ pub fn write_emulated_entries(paths: &DataPaths, entries: &[EmulatedEntry]) -> R
     Ok(())
 }
 
-/// `importScannedRoms`.
 pub fn import_scanned_roms(paths: &DataPaths, args: &RomScanImportArgs) -> Result<RomScanImportResult> {
     let mut result = RomScanImportResult { scanner_id: args.scanner_id.clone().unwrap_or_default(), ..Default::default() };
     let Some(emulator) = store::get_user_emulator(paths, &args.emulator_id)? else {
@@ -289,12 +272,9 @@ pub fn import_scanned_roms(paths: &DataPaths, args: &RomScanImportArgs) -> Resul
     Ok(result)
 }
 
-/// Outcome of scanning ROM folders in the background.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AutoScanReport {
-    /// Folders that were scanned.
     pub scanned: usize,
-    /// Newly imported games.
     pub imported: usize,
     /// One message per folder that could not be scanned (missing folder,
     /// unknown emulator, ...).

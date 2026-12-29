@@ -1,9 +1,11 @@
 pub mod achievements;
 pub mod add_game;
+mod addon_parts;
 pub mod animated_art;
 pub mod art_images;
 pub mod batch_edit;
 pub mod client_settings;
+mod colour_swatches;
 pub mod covers;
 pub mod custom_fields;
 pub mod detail_rows;
@@ -22,6 +24,7 @@ pub mod game_links;
 pub mod game_settings;
 pub mod hidden_pin;
 pub mod hltb_match;
+mod install_form;
 pub mod itch_files;
 pub mod launch_problem;
 pub mod launch_state;
@@ -65,12 +68,12 @@ pub mod themes;
 pub mod web_image;
 pub mod whats_new;
 
-/// The metadata hub, where the other modules reach it.
 pub use metadata_update::hub as metadata_wizard;
 
 use std::sync::Arc;
 
 use gpui_kit::base::input::InputState;
+use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{AppPaths, DataPaths, Library};
 
@@ -187,7 +190,6 @@ pub fn handle_key(view: &AnyView, ev: &KeyDownEvent, window: &mut Window, cx: &m
     false
 }
 
-/// What every dialog may need.
 #[derive(Clone)]
 pub struct DialogCtx {
     pub data_paths: DataPaths,
@@ -269,6 +271,18 @@ fn no_proton_note(cx: &App) -> Div {
             true,
         ),
     }
+}
+
+/// One of a few choices, each a tile to pick.
+fn choice_tile(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    use crate::theme;
+    div()
+        .id(id)
+        .rounded(px(theme::R_TILE))
+        .border_1()
+        .cursor_pointer()
+        .when(on, |d| d.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
+        .when(!on, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::ink_a(0.06))))
 }
 
 fn auto_proton<T: 'static>(cx: &mut Context<T>, reload: fn(&mut T, &mut Context<T>)) {

@@ -11,7 +11,7 @@ mod update;
 use crate::http::null_default;
 
 pub use account::{forget_account, load_account, save_account, validate, Account, StoredAccount};
-pub use api::{download_link, file_info, files, mod_info, rate_limits, NexusMod};
+pub use api::{download_link, file_info, files, mod_info, NexusMod};
 pub use files::{FileUpdate, NexusFile, NexusFiles};
 pub use nxm::{is_nxm, parse_nxm, NxmError, NxmLink};
 pub use search::{game_name, games_matching, search, SearchMod, SearchPage, SearchSort};

@@ -10,6 +10,7 @@ use heronite_data::appearance::{DlcView, Section};
 use heronite_data::steam_dlc::SteamDlc;
 use heronite_i18n::tr;
 use heronite_images::Variant;
+use heronite_launch::steam::{open_steam_client_uri, SteamAction};
 
 use super::focus::{h3, panel};
 use super::vm::{DetailField, DetailRow, DetailValue};
@@ -26,7 +27,6 @@ const CARD_ROWS: usize = 4;
 /// How long a game stays on screen before the client is asked about it: not each one the arrows pass.
 const SETTLE: Duration = Duration::from_millis(400);
 
-/// The DLC of the game on screen.
 #[derive(Clone)]
 pub(super) struct Dlc {
     app_id: String,
@@ -103,7 +103,6 @@ impl CollectionView {
         Some(DetailRow { field: DetailField::Dlc, label: tr!("DLC").into(), value: DetailValue::Dlc(names), split: true })
     }
 
-    /// The section of its own.
     pub(super) fn dlc_section(&mut self, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dlc = self.dlc_as(DlcView::Card, true)?;
         let total = dlc.items.len();
@@ -145,24 +144,22 @@ impl CollectionView {
         self.images.get_or_request(&id, || chain, w, h, Variant::Cover, 30).map(ImageSource::Render)
     }
 
-    /// The drawer with every DLC of the game on screen.
     pub(super) fn open_dlc(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(ctx), Some(key), Some(dlc)) = (self.dialog_ctx(), self.selected.clone(), self.facts.dlc.clone()) else { return };
         let cover = self.art.cover(&key);
         let weak = cx.entity().downgrade();
         let app_id = dlc.app_id.clone();
         let open_steam = Rc::new(move |cx: &mut App| {
-            weak.update(cx, |this, cx| this.open_steam_properties(&app_id, cx)).ok();
+            weak.update(cx, |this, cx| this.open_steam_client(SteamAction::Properties, &app_id, cx)).ok();
         });
         let view = cx.new(|cx| SteamDlcDialog::new(ctx, dlc.app_id, dlc.game, dlc.installed, dlc.items, cover, open_steam, window, cx));
         self.open_dialog(view, cx);
     }
 
-    fn open_steam_properties(&mut self, app_id: &str, cx: &mut Context<Self>) {
-        use heronite_launch::steam::{open_steam_client_uri, SteamAction};
+    pub(super) fn open_steam_client(&mut self, action: SteamAction, app_id: &str, cx: &mut Context<Self>) {
         use heronite_launch::{SystemProbe, SystemSpawner};
         let steam = crate::services::game_folders::steam_locator(&self.data_paths);
-        if let Err(err) = open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, &steam, SteamAction::Properties, app_id) {
+        if let Err(err) = open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, &steam, action, app_id) {
             self.report_launch_error(err, cx);
         }
     }

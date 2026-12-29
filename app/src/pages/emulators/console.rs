@@ -12,7 +12,7 @@ use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
 use crate::dialogs::emulator_detect::DetectEmulatorsDialog;
 use crate::dialogs::scan_roms::{profile_label, ScanInitial};
 use crate::icons::Icon;
-use crate::pages::PageEvent;
+use crate::pages::{console_page, PageEvent};
 use crate::theme;
 
 impl HasLayer for EmulatorsPage {
@@ -211,31 +211,10 @@ impl EmulatorsPage {
         } else if self.summaries.is_empty() {
             status = status.child(kit::body_text(tr!("No emulators configured yet. Detect the ones installed on this PC, or add one.")));
         }
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
+        console_page::screen(tr!("EMULATORS"), None)
             .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(u(76.))
-                    .px(u(46.))
-                    .child(kit::wordmark(tr!("EMULATORS")))
-                    .child(div().flex_1())
-                    .child(kit::clock()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
+                console_page::body()
                     .gap(u(10.))
-                    .px(u(46.))
-                    .pb(u(16.))
                     .child(div().w(u(kit::SETTINGS_W)).max_w_full().flex().flex_col().gap(u(8.)).child(status))
                     .child(list),
             )
@@ -247,16 +226,7 @@ impl EmulatorsPage {
 
 impl PadTarget for EmulatorsPage {
     fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.layer.pad(pad, window, cx) {
-            cx.notify();
-            return true;
-        }
-        if let Some(view) = self.dialog.clone() {
-            let used = crate::console::registry::hook_for(&view).is_some_and(|h| h.pad(pad, window, cx));
-            if !used && pad == Pad::B {
-                self.dialog = None;
-                self.dialog_sub = None;
-            }
+        if self.layer.pad(pad, window, cx) || console_page::dialog_pad(&mut self.dialog, &mut self.dialog_sub, pad, window, cx) {
             cx.notify();
             return true;
         }
@@ -279,14 +249,8 @@ impl PadTarget for EmulatorsPage {
     }
 
     fn hints(&self, cx: &App) -> Vec<Hint> {
-        if let Some(h) = self.layer.hints(cx) {
-            return h;
-        }
-        if let Some(view) = &self.dialog {
-            return crate::console::registry::hook_for(view).map(|h| h.hints(cx)).unwrap_or_else(|| vec![hint(Btn::B, tr!("Close"))]);
-        }
-        let mut h = vec![hint(Btn::A, tr!("Select"))];
-        if self.notice.is_some() {
+        let mut h = console_page::hints(&self.layer, self.dialog.as_ref(), cx);
+        if self.notice.is_some() && !self.layer.is_open() && self.dialog.is_none() {
             h.push(hint(Btn::X, tr!("Dismiss")));
         }
         h

@@ -1,78 +1,15 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
-use serde_json::Value;
 
-use super::{file_note, language_name, platform_name, text_of, StoreInstallDialog};
-use crate::dialogs::DialogEvent;
-use crate::icons::Icon;
+use super::{file_note, language_name, platform_name, StoreInstallDialog};
+use crate::dialogs::install_form::{console, render};
 use crate::services::downloads::Store;
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, error_box, ButtonKind};
-use crate::ui::dialog::{dialog, title_of, DialogProps};
-use crate::ui::fields::{choose_path, meta_text, path_field, select_field, select_menu_field, SelectOption};
-use crate::ui::icon;
+use crate::ui::controls::caption;
+use crate::ui::fields::{meta_text, select_field, select_menu_field, SelectOption};
 
 impl StoreInstallDialog {
-    fn size_row(&self) -> Div {
-        let cell = |ic: Icon, label: &str, value: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(icon(ic, px(16.), theme::text_primary()))
-                .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(format!("{label}:")))
-                .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(value))
-        };
-        let mut row = div().flex().flex_wrap().gap_x(px(28.)).gap_y(px(6.));
-        if self.info.is_some() {
-            row = row.child(cell(Icon::Download, tr!("Download size"), file_size_local(self.download_bytes()))).child(cell(
-                Icon::FaHardDrive,
-                tr!("Install size"),
-                file_size_local(self.disk_bytes()),
-            ));
-        } else if let Some(err) = &self.info_error {
-            row = row.child(error_box(err.lines().next().unwrap_or("").to_string()));
-        } else {
-            row = row.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(icon(Icon::FaSpinner, px(16.), theme::text_primary()))
-                    .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("Getting download and install size..."))),
-            );
-        }
-        row
-    }
-
-    fn space_line(&self) -> Option<Div> {
-        let space = self.space.as_ref()?;
-        let after = self.free_after_queue()? - self.disk_bytes();
-        let enough = self.info.is_none() || after >= 0.;
-        let mut line = div()
-            .text_size(px(13.))
-            .text_color(theme::text_muted())
-            .flex()
-            .flex_wrap()
-            .gap(px(4.))
-            .child(tr!("Space available: {space}", space = space.message));
-        if self.reserved > 0 {
-            line = line.child(tr!("({size} for the download queue)", size = file_size_local(self.reserved as f64)));
-        }
-        if self.info.is_some() && enough {
-            line = line.child(tr!(" - After install: {size}", size = file_size_local(after)));
-        }
-        if !space.writable {
-            line = line.child(div().text_color(theme::caution_text()).child(tr!("Warning: path might not be writable.")));
-        }
-        if !enough {
-            line = line.child(div().text_color(theme::caution_text()).child(tr!("(Not enough disk space)")));
-        }
-        Some(line)
-    }
-
     fn choice_row(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         if self.store != Store::Gog {
             return None;
@@ -101,7 +38,7 @@ impl StoreInstallDialog {
         let languages = self.languages().to_vec();
         let current: SharedString = if self.info.is_some() {
             language_name(&self.language).into()
-        } else if self.info_error.is_some() {
+        } else if self.form.info_error.is_some() {
             "".into()
         } else {
             tr!("Loading…").into()
@@ -185,7 +122,6 @@ impl StoreInstallDialog {
         Some(col)
     }
 
-    /// itch.io: which of the game's files to install, when it has several.
     fn file_row(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         if self.files.len() < 2 {
             return None;
@@ -214,7 +150,7 @@ impl StoreInstallDialog {
             cx,
             |this: &mut Self, _, cx| {
                 this.file_open = !this.file_open;
-                this.wine_open = false;
+                this.form.wine_open = false;
                 cx.notify();
             },
             |this: &mut Self, i, _, cx| {
@@ -235,225 +171,25 @@ impl StoreInstallDialog {
         Some(col)
     }
 
-    fn dlc_list(&mut self, cx: &mut Context<Self>) -> Option<Div> {
-        if self.dlcs.is_empty() {
-            return None;
-        }
-        let all = self.dlcs.iter().all(|(_, on)| *on);
-        let mut rows: Vec<AnyElement> = vec![checkbox("store-dlc-all", all, tr!("Install all DLCs"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let set = !this.dlcs.iter().all(|(_, on)| *on);
-                this.dlcs.iter_mut().for_each(|d| d.1 = set);
-                cx.notify();
-            }))
-            .into_any_element()];
-        for (i, (dlc, on)) in self.dlcs.iter().enumerate() {
-            rows.push(
-                checkbox(SharedString::from(format!("store-dlc-{i}")), *on, dlc.title.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(e) = this.dlcs.get_mut(i) {
-                            e.1 = !e.1;
-                        }
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(caption(tr!("Components to install")))
-                .child(div().id("store-dlc-list").max_h(px(240.)).overflow_y_scroll().child(card(rows))),
-        )
-    }
-
-    fn wine_section(&mut self, cx: &mut Context<Self>) -> Option<Div> {
-        if !self.wine_applies() {
-            return None;
-        }
-        let toggle = div()
-            .id("store-wine-toggle")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .cursor_pointer()
-            .py(px(8.))
-            .text_size(px(14.))
-            .text_color(theme::text_primary())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.wine_details = !this.wine_details;
-                cx.notify();
-            }))
-            .child(icon(if self.wine_details { Icon::ExpandMore } else { Icon::ChevronRight }, px(18.), theme::text_primary()))
-            .child(tr!("Show Wine settings"));
-        let mut col = crate::ui::controls::card_box().gap(px(10.)).pb(px(14.)).child(toggle);
-        if !self.wine_details {
-            // Closed, the section still says that there is no Wine and what
-            // the automatic GE-Proton is doing.
-            if self.wine_loaded && self.wine_list.is_empty() {
-                col = col.child(crate::dialogs::no_proton_note(cx));
-            }
-            return Some(col);
-        }
-        let shared = self.shared_prefix;
-        col = col.child(checkbox("store-shared-prefix", shared, tr!("Use shared Wine prefix")).on_click(cx.listener(
-            |this, _, window, cx| {
-                this.shared_prefix = !this.shared_prefix;
-                let value = if this.shared_prefix { this.shared_prefix_path.clone() } else { this.suggested_prefix.clone() };
-                this.prefix.update(cx, |s, cx| s.set_value(value, window, cx));
-                cx.notify();
-            },
-        )));
-        if shared {
-            col = col.child(meta_text(tr!("Only use this option if you know what you are doing. Sharing the same prefix for multiple games can create problems if their dependencies are incompatible.")));
-        }
-        let has_prefix = !text_of(&self.prefix, cx).is_empty();
-        col = col.child(path_field(
-            "store-prefix-pick",
-            Some(tr!("WinePrefix")),
-            &self.prefix,
-            has_prefix,
-            shared,
-            cx.listener(move |_, _, window, cx| {
-                choose_path(window, cx, true, tr!("Select WinePrefix folder"), |this: &mut Self, p, window, cx| {
-                    this.prefix.update(cx, |s, cx| s.set_value(p, window, cx));
-                    cx.notify();
-                });
-            }),
-        ));
-        let current = if shared {
-            self.default_wine.as_ref().and_then(|w| w.get("name")).and_then(Value::as_str).unwrap_or("").to_string()
-        } else {
-            self.wine_list.get(self.wine_pick).map(|w| w.name.clone()).unwrap_or_else(|| {
-                if self.wine_loaded {
-                    crate::dialogs::no_wine_text(cx)
-                } else {
-                    tr!("Looking for Wine and Proton...").into()
-                }
-            })
-        };
-        let options: Vec<(SharedString, bool)> =
-            self.wine_list.iter().enumerate().map(|(i, w)| (w.name.clone().into(), i == self.wine_pick)).collect();
-        col = col.child(select_field(
-            "store-wine",
-            Some(tr!("Wine version:")),
-            current,
-            shared || self.wine_list.is_empty(),
-            self.wine_open,
-            options,
-            cx,
-            |this: &mut Self, _, cx| {
-                this.wine_open = !this.wine_open;
-                cx.notify();
-            },
-            |this: &mut Self, i, _, cx| {
-                this.wine_pick = i;
-                this.wine_open = false;
-                cx.notify();
-            },
-        ));
-        if self.wine_loaded && self.wine_list.is_empty() {
-            col = col.child(crate::dialogs::no_proton_note(cx));
-        }
-        Some(col)
-    }
-
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
-        let mut form = card_box().py(px(16.)).gap(px(14.));
-        form = form.children(self.choice_row(cx));
-        form = form.children(self.version_row(cx));
-        form = form.children(self.file_row(cx));
-        form = form.child(self.size_row());
-        let has = !text_of(&self.path, cx).is_empty();
-        form = form.child(path_field(
-            "store-path-pick",
-            Some(tr!("Select install path")),
-            &self.path,
-            has,
-            false,
-            cx.listener(move |_, _, window, cx| {
-                choose_path(window, cx, true, tr!("Select install path"), |this: &mut Self, p, window, cx| {
-                    this.path.update(cx, |s, cx| s.set_value(p, window, cx));
-                    this.check_space(cx);
-                    cx.notify();
-                });
-            }),
-        ));
-        form = form.children(self.space_line());
-        div().flex().flex_col().gap(px(14.)).child(form).children(self.dlc_list(cx))
-    }
-
-    fn import_body(&mut self, cx: &mut Context<Self>) -> Div {
-        let has = !text_of(&self.import_path, cx).is_empty();
-        div().flex().flex_col().gap(px(14.)).child(card_box().py(px(16.)).child(path_field(
-            "store-import-pick",
-            Some(tr!("Select game folder")),
-            &self.import_path,
-            has,
-            false,
-            cx.listener(move |this, _, window, cx| {
-                if has {
-                    this.import_path.update(cx, |s, cx| s.set_value("", window, cx));
-                    cx.notify();
-                } else {
-                    choose_path(window, cx, true, tr!("Choose the game folder to import"), |this: &mut Self, p, window, cx| {
-                        this.import_path.update(cx, |s, cx| s.set_value(p, window, cx));
-                        cx.notify();
-                    });
-                }
-            }),
-        )))
+        let choices = [self.choice_row(cx), self.version_row(cx), self.file_row(cx)].into_iter().flatten().collect();
+        let form = render::install_card(self, choices, cx);
+        let dlcs = render::dlc_list(self, cx)
+            .map(|list| div().flex().flex_col().gap(px(8.)).child(caption(tr!("Components to install"))).child(list));
+        div().flex().flex_col().gap(px(14.)).child(form).children(dlcs)
     }
 }
 
 impl Render for StoreInstallDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if crate::console::active() {
-            return self.render_console(cx);
+            return console::render(self, cx);
         }
-        let importing = self.importing();
-        let mut body = if importing { self.import_body(cx) } else { self.install_body(cx) };
-        if let Some(wine) = self.wine_section(cx) {
-            body = body.child(wine);
-        }
-        let primary = if importing {
-            action_button(
-                "store-do-import",
-                ButtonKind::Primary,
-                tr!("Import"),
-                !text_of(&self.import_path, cx).is_empty(),
-                cx.listener(|this, _, _, cx| this.import(cx)),
-            )
+        let body = if self.form.importing {
+            div().flex().flex_col().gap(px(14.)).child(render::import_card(self, cx))
         } else {
-            action_button(
-                "store-do-install",
-                ButtonKind::Primary,
-                tr!("Install"),
-                self.can_install(cx),
-                cx.listener(|this, _, _, cx| this.install(cx)),
-            )
+            self.install_body(cx)
         };
-        let switch = self.can_import().then(|| {
-            button("store-switch-mode", ButtonKind::Glass, if importing { tr!("Install") } else { tr!("Import game") })
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_mode(cx)))
-        });
-        let footer = div().flex().gap(px(10.)).children(switch).child(primary).into_any_element();
-        let entity = cx.entity().downgrade();
-        let what = if importing { tr!("Import game") } else { tr!("Install") };
-        dialog(
-            DialogProps::new("store-install", Icon::Download, title_of(what, &self.title), 600.).lead(if importing {
-                crate::dialogs::import_folder_text()
-            } else {
-                Default::default()
-            }),
-            body.into_any_element(),
-            Some(footer),
-            move |_, cx| {
-                entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
-            },
-        )
-        .into_any_element()
+        render::install_dialog(self, body, cx)
     }
 }
