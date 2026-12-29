@@ -157,6 +157,8 @@ Heronite skips ambiguous matches. Browser and streaming sessions, protected proc
 
 A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, the palette, or with `--console`.
 
+[**View all**](assets/screenshots/console-view-all.webp) at the end of a shelf opens a grid of that shelf’s games. The chips show the active filters. Clear the shelf filter to browse the rest of the tab, or press B to return to the shelf.
+
 To keep the original proportions of mixed box art, choose [**Customize → Covers → Cover fit → Whole cover**](assets/screenshots/console-whole-covers.webp). Each Console theme saves this choice separately from the desktop.
 
 Whenever the [on-screen keyboard](assets/screenshots/console-keyboard.webp) opens, you can also type on a physical keyboard. Press Enter to confirm or Esc to cancel. In notes and game descriptions, Shift+Enter starts a new line.
