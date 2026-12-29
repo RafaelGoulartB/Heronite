@@ -292,7 +292,7 @@ impl ModsPanel {
             );
         }
         if let Some(c) = conflicts {
-            meta = meta.children(self.conflict_badges(&id, &conflict_row, c, false, cx));
+            meta = meta.children(self.conflict_badges(&id, &conflict_row, c, cx));
         }
         if !needed.is_empty() {
             meta = meta

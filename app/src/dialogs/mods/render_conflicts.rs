@@ -25,44 +25,28 @@ pub(super) fn title_with_conflicts(title: impl IntoElement, badges: Vec<AnyEleme
     })
 }
 
-fn overridden_by(n: usize, layers: bool) -> String {
-    if layers {
-        tr!("Overridden by {n}", n = n)
-    } else {
-        trn!(n, "Overridden by {n} mod", "Overridden by {n} mods")
-    }
-}
-
-fn overrides(n: usize, layers: bool) -> String {
-    if layers {
-        tr!("Overrides {n}", n = n)
-    } else {
-        trn!(n, "Overrides {n} mod", "Overrides {n} mods")
-    }
-}
-
-fn conflict_badge_labels<Id>(c: &ModConflicts<Id>, show_both: bool, layers: bool) -> impl Iterator<Item = (&'static str, String, Rgba)> {
-    let warning = if c.fully_overridden {
-        Some(tr!("Fully overridden").to_string())
-    } else if !c.overridden_by.is_empty() {
-        Some(overridden_by(c.overridden_by.len(), layers))
-    } else {
-        None
+fn conflict_badge_labels<Id>(c: &ModConflicts<Id>) -> impl Iterator<Item = (&'static str, String, Rgba)> {
+    let counts = c.counts;
+    let wins = match (counts.mods_overridden, counts.layers_overridden) {
+        (0, 0) => None,
+        (0, n) => Some(trn!(n, "Overrides {n} layer", "Overrides {n} layers")),
+        (n, _) => Some(trn!(n, "Overrides {n} mod", "Overrides {n} mods")),
     };
-    let wins = (!c.overrides.is_empty() && (show_both || warning.is_none()))
-        .then(|| ("wins", overrides(c.overrides.len(), layers), theme::accent()));
-    let loses = warning.map(|text| ("loses", text, theme::warning()));
+    let loses = match (counts.overriding_mods, counts.overriding_layers) {
+        (0, 0) => None,
+        (0, n) => Some(trn!(n, "Overridden by {n} layer", "Overridden by {n} layers")),
+        (n, _) => Some(trn!(n, "Overridden by {n} mod", "Overridden by {n} mods")),
+    };
+    let wins = wins.map(|text| ("wins", text, theme::accent()));
+    let loses = loses.map(|text| ("loses", text, theme::warning()));
     let writes = (c.overwritten > 0).then(|| ("writes", format!("{} · {}", tr!("Overwrite"), c.overwritten), theme::warning()));
-    let internal = (wins.is_none() && loses.is_none() && writes.is_none() && c.has_conflicts())
-        .then(|| ("internal", tr!("Conflicts").to_string(), theme::warning()));
-    wins.into_iter().chain(loses).chain(writes).chain(internal)
+    wins.into_iter().chain(loses).chain(writes)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Direction {
     OverriddenBy,
     Overrides,
-    Internal,
     Overwrite,
 }
 
@@ -80,18 +64,30 @@ struct Peer {
 
 impl Peer {
     fn selection(&self, report: &Conflicts, focus: &HashSet<LayerId>) -> ConflictSelection {
-        let layers = self
-            .files
-            .iter()
-            .flat_map(|&index| &report.files[index].layers)
-            .filter(|id| focus.contains(*id) || Some(*id) == self.key.layer.as_ref())
-            .cloned()
-            .collect();
+        let mut layers = HashSet::new();
+        let internal = self.key.layer.as_ref().is_some_and(|peer| focus.contains(peer));
+        for &index in &self.files {
+            let writers = &report.files[index].layers;
+            // An internal peer is already in focus. Select it and the final
+            // writer, excluding unrelated siblings that also supply the path.
+            if internal {
+                layers.extend(writers.last().cloned());
+            } else {
+                layers.extend(writers.iter().filter(|id| focus.contains(*id)).cloned());
+            }
+        }
+        layers.extend(self.key.layer.clone());
         ConflictSelection { layers, overwrite: self.key.direction == Direction::Overwrite }
     }
 }
 
-fn peers(report: &Conflicts, files: &[usize], focus: &HashSet<LayerId>, labels: &HashMap<LayerId, String>) -> Vec<Peer> {
+fn peers(
+    report: &Conflicts,
+    files: &[usize],
+    focus: &HashSet<LayerId>,
+    package: Option<&str>,
+    labels: &HashMap<LayerId, String>,
+) -> Vec<Peer> {
     let mut peers = HashMap::new();
     for &index in files {
         let Some(file) = report.files.get(index) else { continue };
@@ -118,8 +114,16 @@ fn peers(report: &Conflicts, files: &[usize], focus: &HashSet<LayerId>, labels: 
         }
         if file.overwrite.is_some() {
             add(Direction::Overwrite, None);
-        } else if internal && file.layers.len() > 1 {
-            add(Direction::Internal, Some(&file.layers[last]));
+        }
+        if internal && file.layers.len() > 1 {
+            let winner = &file.layers[last];
+            if package.is_some_and(|id| id != winner.mod_id) {
+                add(Direction::OverriddenBy, Some(winner));
+            } else {
+                for earlier in &file.layers[..last] {
+                    add(Direction::Overrides, Some(earlier));
+                }
+            }
         }
     }
     let mut peers = peers.into_values().collect::<Vec<_>>();
@@ -188,18 +192,21 @@ impl ModsPanel {
                 .collect(),
         };
         let labels = super::render_order::layer_labels(&g.list, &heronite_mods::order::installed_layers(&g.list));
-        let peers = peers(report, files, &focus, &labels);
+        let package = match row {
+            ConflictRow::Package { id, .. } => Some(id.as_str()),
+            _ => None,
+        };
+        let peers = peers(report, files, &focus, package, &labels);
         // Compare the mod's final writer, but only select writers from the
         // package the user opened. A third writer may share the same file.
-        if let ConflictRow::Package { id, .. } = row {
-            focus.retain(|layer| layer.mod_id == *id);
+        if let Some(id) = package {
+            focus.retain(|layer| layer.mod_id == id);
         }
         for group in peers.chunk_by(|a, b| a.key.direction == b.key.direction) {
             let direction = group[0].key.direction;
             let (title, color) = match direction {
                 Direction::OverriddenBy => (Some(tr!("Overridden by")), theme::warning()),
                 Direction::Overrides => (Some(tr!("Overrides")), theme::accent()),
-                Direction::Internal => (Some(tr!("Conflicts")), theme::text_muted()),
                 Direction::Overwrite => (None, theme::warning()),
             };
             let mut section = div()
@@ -304,16 +311,9 @@ impl ModsPanel {
         view
     }
 
-    pub(super) fn conflict_badges<Id>(
-        &self,
-        id: &str,
-        row: &ConflictRow,
-        c: &ModConflicts<Id>,
-        show_both: bool,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    pub(super) fn conflict_badges<Id>(&self, id: &str, row: &ConflictRow, c: &ModConflicts<Id>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let expanded = self.details_for(row).expanded.as_ref() == Some(row);
-        conflict_badge_labels(c, show_both, matches!(row, ConflictRow::Layer(_)))
+        conflict_badge_labels(c)
             .map(|(direction, text, color)| {
                 let row = row.clone();
                 div()
@@ -322,6 +322,7 @@ impl ModsPanel {
                     .cursor_pointer()
                     .opacity(if expanded { 1. } else { 0.92 })
                     .hover(|s| s.opacity(1.))
+                    .when(direction == "loses" && c.fully_overridden, |badge| badge.tooltip(crate::ui::tooltip(tr!("Fully overridden"))))
                     .child(status_pill(text, color))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -359,6 +360,55 @@ mod tests {
     }
 
     #[test]
+    fn badges_show_both_directions_even_when_fully_overridden() {
+        use heronite_mods::conflicts::{ConflictCounts, ModConflicts};
+        let mut c = ModConflicts::<String> {
+            counts: ConflictCounts { mods_overridden: 2, overriding_mods: 1, ..Default::default() },
+            fully_overridden: true,
+            ..Default::default()
+        };
+        let labels = |c: &ModConflicts| super::conflict_badge_labels(c).map(|(_, text, _)| text).collect::<Vec<_>>();
+        assert_eq!(labels(&c), ["Overrides 2 mods", "Overridden by 1 mod"]);
+        c.counts = ConflictCounts { layers_overridden: 1, overriding_layers: 2, ..Default::default() };
+        assert_eq!(labels(&c), ["Overrides 1 layer", "Overridden by 2 layers"]);
+        c.counts = ConflictCounts::default();
+        c.overwritten = 2;
+        assert_eq!(labels(&c), ["Overwrite · 2"]);
+    }
+
+    #[test]
+    fn an_internal_override_selects_only_the_chosen_layer_and_the_winner() {
+        let report = Conflicts { files: vec![file("coat", &["base", "target", "patch"])], ..Default::default() };
+        let focus = HashSet::from([layer("base"), layer("target"), layer("patch")]);
+        let rows = peers(&report, &[0], &focus, None, &labels());
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row.key.direction, Direction::Overrides);
+            assert_eq!(row.selection(&report, &focus).layers, HashSet::from([layer(&row.name), layer("patch")]));
+        }
+    }
+
+    #[test]
+    fn sibling_packages_see_opposite_directions_for_internal_conflicts() {
+        let base = LayerId { mod_id: "base".into(), option: None };
+        let patch = LayerId { mod_id: "patch".into(), option: None };
+        let focus = HashSet::from([base.clone(), patch.clone()]);
+        let labels = HashMap::from([(base.clone(), "Base".into()), (patch.clone(), "Patch".into())]);
+        let file = ConflictFile { layers: vec![base, patch], ..Default::default() };
+        let report = Conflicts { files: vec![file], ..Default::default() };
+        for (package, direction, name) in [
+            (None, Direction::Overrides, "Base"),
+            (Some("patch"), Direction::Overrides, "Base"),
+            (Some("base"), Direction::OverriddenBy, "Patch"),
+        ] {
+            let rows = peers(&report, &[0], &focus, package, &labels);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].key.direction, direction);
+            assert_eq!(rows[0].name, name);
+        }
+    }
+
+    #[test]
     fn each_layer_gets_its_own_files_and_shortcut_even_within_one_package() {
         let report = Conflicts {
             files: vec![
@@ -369,7 +419,7 @@ mod tests {
             ..Default::default()
         };
         let focus = HashSet::from([layer("target")]);
-        let rows = peers(&report, &[0, 1, 2], &focus, &labels());
+        let rows = peers(&report, &[0, 1, 2], &focus, None, &labels());
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
         assert_eq!(rows[0].name, "patch");
@@ -396,7 +446,7 @@ mod tests {
             ..Default::default()
         };
         let focus = HashSet::from([layer("base")]);
-        let rows = peers(&report, &[0, 1], &focus, &labels());
+        let rows = peers(&report, &[0, 1], &focus, None, &labels());
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].selection(&report, &focus).layers, HashSet::from([layer("base"), layer("patch")]));
         assert_eq!(rows[1].key.direction, Direction::Overwrite);
@@ -417,7 +467,7 @@ mod tests {
             ..Default::default()
         };
         let focus = HashSet::from([layer("base"), layer("patch"), layer("target")]);
-        let rows = peers(&report, &[0, 1], &focus, &labels());
+        let rows = peers(&report, &[0, 1], &focus, None, &labels());
         let writes = rows.iter().find(|row| row.key.direction == Direction::Overwrite).unwrap();
         let selection = writes.selection(&report, &focus);
         assert!(selection.overwrite);
@@ -432,7 +482,7 @@ mod tests {
     fn selecting_one_conflict_excludes_other_writers_of_the_same_file() {
         let report = Conflicts { files: vec![file("coat", &["base", "target", "patch"])], ..Default::default() };
         let focus = HashSet::from([layer("base")]);
-        let rows = peers(&report, &[0], &focus, &labels());
+        let rows = peers(&report, &[0], &focus, None, &labels());
         assert_eq!(rows.len(), 2);
         for row in rows {
             assert_eq!(row.selection(&report, &focus).layers, HashSet::from([layer("base"), layer(&row.name)]));
@@ -446,17 +496,18 @@ mod tests {
             ..Default::default()
         };
         let focus = HashSet::from([layer("base"), layer("patch")]);
-        let rows = peers(&report, &[0, 1, 2], &focus, &labels());
+        let rows = peers(&report, &[0, 1, 2], &focus, None, &labels());
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].key.direction, Direction::OverriddenBy);
         assert_eq!(rows[0].files, [1]);
         assert_eq!(rows[0].selection(&report, &focus).layers, HashSet::from([layer("base"), layer("target")]));
         assert_eq!(rows[1].key.direction, Direction::Overrides);
-        assert_eq!(rows[1].files, [0]);
-        assert_eq!(rows[1].selection(&report, &focus).layers, HashSet::from([layer("base"), layer("target"), layer("patch")]));
-        assert_eq!(rows[2].key.direction, Direction::Internal);
-        assert_eq!(rows[2].name, "patch");
-        assert_eq!(rows[2].files, [2]);
-        assert_eq!(rows[2].selection(&report, &focus).layers, focus);
+        assert_eq!(rows[1].name, "base");
+        assert_eq!(rows[1].files, [2]);
+        assert_eq!(rows[1].selection(&report, &focus).layers, focus);
+        assert_eq!(rows[2].key.direction, Direction::Overrides);
+        assert_eq!(rows[2].name, "target");
+        assert_eq!(rows[2].files, [0]);
+        assert_eq!(rows[2].selection(&report, &focus).layers, HashSet::from([layer("base"), layer("target"), layer("patch")]));
     }
 }

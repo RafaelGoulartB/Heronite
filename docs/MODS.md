@@ -117,10 +117,12 @@ the last surviving slot of their package. New packages follow the last run
 of their logical mod. Unrelated downloads append. Disabled slots participate
 in these decisions.
 
-Mod and package badges count distinct installed mods. Package counts cover
-only the files that package supplies in the current mod. Two downloads
-from the same competing mod count once. Sibling packages can override
-files within the mod without increasing that count.
+**Installed**, **Configure** and **Load Order** show both **Overrides** and
+**Overridden by** when both apply. Each badge counts distinct installed
+mods, even if several downloads supply the same files. Package counts cover
+only the files the package supplies in the current mod. When all overrides
+in one direction are internal, the badge counts layers in that direction.
+Hover over **Overridden by** to see if every file has been overridden.
 
 **Overwrite** is always last. Game-created files and changed copies persist
 there between launches. Click a conflict badge to list the other layers under

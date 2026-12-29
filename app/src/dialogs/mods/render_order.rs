@@ -481,7 +481,7 @@ impl ModsPanel {
         }
         let conflict_row = ConflictRow::Layer(layer_id.clone());
         let conflicts = game.conflicts.as_ref().and_then(|conflicts| conflicts.per_layer.get(&layer_id));
-        let badges = conflicts.map(|c| self.conflict_badges(&id, &conflict_row, c, true, cx)).unwrap_or_default();
+        let badges = conflicts.map(|c| self.conflict_badges(&id, &conflict_row, c, cx)).unwrap_or_default();
         let title = div()
             .id(format!("{id}-label"))
             .min_w_0()

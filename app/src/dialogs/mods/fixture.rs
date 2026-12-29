@@ -50,9 +50,12 @@ pub(super) fn load(ctx: &DialogCtx, game: &CollectionGame) -> Option<Fixture> {
     for k in (1..enabled.len()).step_by(3) {
         let (loser, winner) = (&enabled[k - 1], &enabled[k]);
         let n = 4 + k * 3;
-        per_mod.get_mut(winner).unwrap().overrides.push((loser.clone(), n));
+        let w = per_mod.get_mut(winner).unwrap();
+        w.overrides.push((loser.clone(), n));
+        w.counts.mods_overridden = 1;
         let l = per_mod.get_mut(loser).unwrap();
         l.overridden_by.push((winner.clone(), n));
+        l.counts.overriding_mods = 1;
         l.fully_overridden = k == 4;
     }
     let mut jobs = if has("jobs") { jobs(&game.key) } else { Vec::new() };

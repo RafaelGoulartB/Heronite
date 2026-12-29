@@ -415,6 +415,14 @@
       "Połączono jako {n} kopii tej samej gry"
     ]
   },
+  "Overridden by {n} layer": {
+    "Overridden by {n} layers": [
+      "Nadpisane przez {n} warstwę",
+      "Nadpisane przez {n} warstwy",
+      "Nadpisane przez {n} warstw",
+      "Nadpisane przez {n} warstwy"
+    ]
+  },
   "Overridden by {n} mod": {
     "Overridden by {n} mods": [
       "Nadpisane przez {n} mod",
@@ -725,6 +733,14 @@
       "Działanie skryptu ({n} kroki)",
       "Działanie skryptu ({n} kroków)",
       "Działanie skryptu ({n} kroku)"
+    ]
+  },
+  "Overrides {n} layer": {
+    "Overrides {n} layers": [
+      "Nadpisuje {n} warstwę",
+      "Nadpisuje {n} warstwy",
+      "Nadpisuje {n} warstw",
+      "Nadpisuje {n} warstwy"
     ]
   },
   "Overrides {n} mod": {

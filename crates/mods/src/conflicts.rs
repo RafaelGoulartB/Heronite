@@ -13,8 +13,18 @@ use crate::model::ModList;
 use crate::order::LayerId;
 use crate::paths::GameDirs;
 
+/// Count distinct installed mods, keeping overrides within a mod separate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConflictCounts {
+    pub mods_overridden: usize,
+    pub overriding_mods: usize,
+    pub layers_overridden: usize,
+    pub overriding_layers: usize,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModConflicts<Id = String> {
+    pub counts: ConflictCounts,
     /// Entries this one wins files from, and how many files, most files first.
     pub overrides: Vec<(Id, usize)>,
     /// PAKs in this row sharing internal assets with another layer.
@@ -88,9 +98,20 @@ struct ConflictStats {
     overridden_by: HashMap<u32, usize>,
     files: usize,
     lost: usize,
+    layers_overridden: HashSet<usize>,
+    overriding_layers: HashSet<usize>,
 }
 
 impl ConflictStats {
+    fn counts(&self) -> ConflictCounts {
+        ConflictCounts {
+            mods_overridden: self.overrides.len(),
+            overriding_mods: self.overridden_by.len(),
+            layers_overridden: self.layers_overridden.len(),
+            overriding_layers: self.overriding_layers.len(),
+        }
+    }
+
     // Writers are sorted from highest to lowest priority, once per installed mod.
     fn record(&mut self, writers: &[usize], rank: usize, count: usize, masked: bool) {
         self.files += count;
@@ -291,14 +312,26 @@ pub fn compute_for(
         }
         // Each logical mod appears once, ordered by its last writer for this
         // path. Interleaved packages must not inflate a mod's badge count.
+        let internal = file_groups.len() == 1 && writers.len() > 1;
         for (rank, &group) in file_groups.iter().enumerate() {
             groups[group].1.record(&file_groups, rank, count, masked);
+            if internal {
+                groups[group].1.layers_overridden.extend(&writers[..writers.len() - 1]);
+            }
         }
         // Compare the same mods on just this package's paths. Siblings can
         // mask a whole package without counting as another installed mod.
         for &(rank, archive) in &file_packages {
             let stats = package_stats.entry((file_groups[rank], archive)).or_default();
             stats.record(&file_groups, rank, count, masked || who[0].0 != archive);
+            if internal {
+                let (winning_archive, winner) = who[0];
+                if archive == winning_archive {
+                    stats.layers_overridden.extend(&writers[..writers.len() - 1]);
+                } else {
+                    stats.overriding_layers.insert(winner);
+                }
+            }
         }
         for (k, &(w, _)) in who.iter().enumerate() {
             counts[w as usize] += count;
@@ -322,6 +355,7 @@ pub fn compute_for(
         .enumerate()
         .map(|(i, id)| {
             let c = ModConflicts {
+                counts: ConflictCounts { mods_overridden: over[i].len(), overriding_mods: under[i].len(), ..Default::default() },
                 pak_files: std::mem::take(&mut mod_paks[i]),
                 overrides: named(&over[i], &mods),
                 overridden_by: named(&under[i], &mods),
@@ -342,6 +376,7 @@ pub fn compute_for(
     }
     for ((group, archive), stats) in package_stats {
         let details = ModConflicts {
+            counts: stats.counts(),
             overrides: named(&stats.overrides, &group_names),
             overridden_by: named(&stats.overridden_by, &group_names),
             fully_overridden: stats.lost == stats.files,
@@ -361,6 +396,7 @@ pub fn compute_for(
         .zip(group_paks)
         .map(|((id, stats), pak_files)| {
             let c = ModConflicts {
+                counts: stats.counts(),
                 pak_files,
                 overrides: named(&stats.overrides, &group_names),
                 overridden_by: named(&stats.overridden_by, &group_names),
@@ -383,9 +419,27 @@ pub fn compute_for(
         .zip(layer_stats)
         .enumerate()
         .map(|(position, (id, stats))| {
+            // Layer peers are needed individually for the file inspector, but
+            // several of them may belong to just one other installed mod.
+            let count = |peers: &HashMap<u32, usize>| {
+                let mut mods = HashSet::new();
+                let mut internal = 0;
+                for &peer in peers.keys() {
+                    let owners = memberships[peer as usize];
+                    if owners.iter().all(|g| memberships[position].contains(g)) {
+                        internal += 1;
+                    } else {
+                        mods.extend(owners.iter().copied().filter(|g| !memberships[position].contains(g)));
+                    }
+                }
+                (mods.len(), internal)
+            };
+            let (mods_overridden, layers_overridden) = count(&stats.overrides);
+            let (overriding_mods, overriding_layers) = count(&stats.overridden_by);
             (
                 id,
                 ModConflicts {
+                    counts: ConflictCounts { mods_overridden, overriding_mods, layers_overridden, overriding_layers },
                     pak_files: scan.conflicting.remove(&position).unwrap_or_default(),
                     overrides: layer_peers(stats.overrides),
                     overridden_by: layer_peers(stats.overridden_by),
@@ -590,6 +644,34 @@ mod tests {
         assert!(!physics.fully_overridden);
         assert!(!report.package(group, "extra").unwrap().has_conflicts());
         assert_eq!(report.package("nexus-project-game-2", "base").unwrap().overrides, [(group.to_owned(), 1)]);
+    }
+
+    #[test]
+    fn badge_counts_separate_sibling_layers_and_deduplicate_external_mods() {
+        let (_t, dirs, mut list) = setup(&[
+            ("base", true, &["coat", "helm", "hair"]),
+            ("patch", true, &["coat", "helm", "trim"]),
+            ("other", true, &["hair", "trim"]),
+        ]);
+        for (i, entry) in list.mods.iter_mut().take(2).enumerate() {
+            entry.source = crate::ModSource::Nexus { domain: "game".into(), mod_id: 1, file_id: i as u64 + 1 };
+        }
+        let report = compute(&dirs, &list);
+        let group = "nexus-project-game-1";
+        let counts = report.per_group[group].counts;
+        assert_eq!(counts, ConflictCounts { layers_overridden: 1, overriding_mods: 1, ..Default::default() });
+        let base = report.package(group, "base").unwrap();
+        assert!(base.fully_overridden);
+        assert_eq!(base.counts.overriding_layers, 1);
+        assert_eq!(base.counts.overriding_mods, 1);
+        assert_eq!(report.package(group, "patch").unwrap().counts, counts);
+        let layer = |id: &str| report.per_layer[&LayerId { mod_id: id.into(), option: None }].counts;
+        assert_eq!(layer("other").mods_overridden, 1);
+        assert_eq!(layer("base"), base.counts);
+        assert_eq!(layer("patch"), counts);
+        list.mods[2].enabled = false;
+        let internal = compute(&dirs, &list);
+        assert_eq!(internal.per_group[group].counts, ConflictCounts { layers_overridden: 1, ..Default::default() });
     }
 
     #[test]

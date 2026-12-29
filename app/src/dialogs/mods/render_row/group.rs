@@ -84,7 +84,7 @@ impl ModsPanel {
         if let Some(author) = author {
             meta = meta.child(div().min_w_0().max_w(px(150.)).truncate().child(author.to_string()));
         }
-        let badges = conflicts.map(|c| self.conflict_badges(&id, &conflict_row, c, true, cx)).unwrap_or_default();
+        let badges = conflicts.map(|c| self.conflict_badges(&id, &conflict_row, c, cx)).unwrap_or_default();
         let heading = title_with_conflicts(row_title(title.to_owned(), None).min_w_0(), badges);
         row = row.child(
             div()
