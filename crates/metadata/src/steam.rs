@@ -68,6 +68,11 @@ pub struct SteamAppDetails {
     pub age_ratings: Option<Vec<AgeRating>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supported_languages: Option<SupportedLanguages>,
+    /// `false` in a file written before the languages were read, which is then
+    /// fetched again. Separate from the list, which stays `None` for a game
+    /// whose languages Steam does not say.
+    #[serde(default)]
+    pub languages_read: bool,
     /// `metacritic.score` (0..=100); `None` when the store shows none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metacritic: Option<u32>,
@@ -148,6 +153,7 @@ pub fn map_details(steam_app_id: &str, language: &str, data: &Value) -> Option<S
         header_image: non_empty(js_str(data, "header_image")),
         age_ratings: Some(age_ratings(data)),
         supported_languages: data.get("supported_languages").and_then(Value::as_str).and_then(parse_supported_languages),
+        languages_read: true,
         metacritic: data.pointer("/metacritic/score").and_then(Value::as_u64).filter(|s| (1..=100).contains(s)).map(|s| s as u32),
         fetched_at: None,
     })
@@ -282,7 +288,7 @@ pub(crate) fn lookup_steam_app_details(
     let language = steam_language(language.unwrap_or(heronite_i18n::current().code()));
     let key = format!("{steam_app_id}:{language}");
     let file = paths.steam_details(steam_app_id, language);
-    let fresh = |c: &SteamAppDetails| c.age_ratings.is_some() && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS);
+    let fresh = |c: &SteamAppDetails| c.age_ratings.is_some() && c.languages_read && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS);
     let stale_or = |cached: Option<SteamAppDetails>, miss: Lookup<SteamAppDetails>| match cached {
         Some(c) => Lookup::Found(strip_fetched(c)),
         None => miss,
