@@ -22,6 +22,7 @@ use crate::types::ArtKind;
 use crate::util::{blank_metadata, folder_name, local_art_url};
 
 const FIELD_SOURCES: &str = "fieldSources";
+const DESCRIPTION_HTML: &str = "descriptionIsHtml";
 const STEAM_APP_ID: &str = "steamAppId";
 
 pub(super) struct Pictures {
@@ -191,6 +192,14 @@ fn json_key(field: &str) -> &str {
     }
 }
 
+// Undo the format together with the description, including after a later edit.
+#[derive(PartialEq)]
+struct PartValue {
+    value: Option<Value>,
+    source: Option<Value>,
+    html: Option<Value>,
+}
+
 enum Part {
     Field(&'static str),
     Key(String),
@@ -198,16 +207,18 @@ enum Part {
 }
 
 impl Part {
-    fn get(&self, map: &Map<String, Value>) -> (Option<Value>, Option<Value>) {
+    fn get(&self, map: &Map<String, Value>) -> PartValue {
         let source = |name: &str| map.get(FIELD_SOURCES).and_then(|s| s.get(name)).cloned();
-        match self {
+        let (value, source) = match self {
             Self::Field(f) => (map.get(json_key(f)).cloned(), source(f)),
             Self::Key(k) => (map.get(k).cloned(), None),
             Self::Source(name) => (None, source(name)),
-        }
+        };
+        let html = if matches!(self, Self::Field("description")) { map.get(DESCRIPTION_HTML).cloned() } else { None };
+        PartValue { value, source, html }
     }
 
-    fn set(&self, map: &mut Map<String, Value>, (value, source): (Option<Value>, Option<Value>)) {
+    fn set(&self, map: &mut Map<String, Value>, PartValue { value, source, html }: PartValue) {
         let set = |map: &mut Map<String, Value>, key: &str, v: Option<Value>| match v {
             Some(v) => {
                 map.insert(key.to_owned(), v);
@@ -225,6 +236,9 @@ impl Part {
             Self::Field(f) => {
                 set(map, json_key(f), value);
                 set_source(map, f, source);
+                if *f == "description" {
+                    set(map, DESCRIPTION_HTML, html);
+                }
             }
             Self::Key(k) => set(map, k, value),
             Self::Source(name) => set_source(map, name, source),
@@ -233,7 +247,7 @@ impl Part {
 }
 
 fn parts(maps: [&Map<String, Value>; 3]) -> Vec<Part> {
-    let field_keys: HashSet<&str> = ALL_FIELDS.iter().map(|f| json_key(f)).collect();
+    let field_keys: HashSet<&str> = ALL_FIELDS.iter().map(|f| json_key(f)).chain([DESCRIPTION_HTML]).collect();
     let mut out: Vec<Part> = ALL_FIELDS.into_iter().map(Part::Field).collect();
     let mut keys: Vec<&String> = maps.iter().flat_map(|m| m.keys()).collect();
     keys.sort();
@@ -416,6 +430,28 @@ mod tests {
         assert_eq!(out.fetched_at.as_deref(), Some("then"));
         assert!(out.igdb_id.is_none());
         assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn undo_keeps_the_format_with_its_description() {
+        let formatted = md(|m| {
+            m.description = Some("<div>Story</div>".into());
+            m.description_is_html = true;
+            m.field_sources.insert("description".into(), "exampledb".into());
+        });
+        let plain = md(|m| m.description = Some("Plain".into()));
+        let edited = md(|m| {
+            m.description = Some("Mine".into());
+            m.field_sources.insert("description".into(), "manual".into());
+        });
+        let (restored, kept) = revert(&formatted, &plain, &plain).unwrap();
+        assert_eq!(kept, 0);
+        assert!(restored.description_is_html);
+        assert_eq!(restored.description, formatted.description);
+        let (out, kept) = revert(&formatted, &plain, &edited).unwrap();
+        assert_eq!(kept, 1);
+        assert_eq!(out.description, edited.description);
+        assert!(!out.description_is_html);
     }
 
     #[test]

@@ -208,6 +208,9 @@ pub struct CollectionGameMetadata {
     pub sort_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Only set for a validated descriptionHtml from a metadata extension.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub description_is_html: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
     #[serde(default)]

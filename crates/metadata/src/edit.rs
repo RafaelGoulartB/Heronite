@@ -57,6 +57,7 @@ pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -
     };
     if let Some(v) = &patch.description {
         next.description = trimmed_or_none(v);
+        next.description_is_html = false;
         manual(&mut next, "description");
     }
     if let Some(v) = &patch.release_date {

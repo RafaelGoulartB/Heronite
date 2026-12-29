@@ -46,7 +46,7 @@ mod grid_policy;
 mod header;
 mod hltb_ui;
 mod home;
-mod html;
+use heronite_data::rich_text::html;
 mod install_options;
 mod journal;
 mod keys;

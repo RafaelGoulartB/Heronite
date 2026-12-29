@@ -1,3 +1,4 @@
+use heronite_data::models::CollectionGameMetadata;
 use heronite_data::settings::METADATA_FIELDS;
 use heronite_metadata::{MetadataApplyArgs, MetadataPreview, SourceAnswer};
 use indexmap::IndexMap;
@@ -131,13 +132,16 @@ impl MetadataDialog {
         }
     }
 
+    pub(super) fn metadata_of(&self, source: &str) -> Option<&CollectionGameMetadata> {
+        if source == KEEP {
+            return self.current();
+        }
+        self.preview.as_ref()?.candidates.iter().find(|c| c.source == source).map(|c| &c.metadata)
+    }
+
     /// The value `source` ([`KEEP`]: the game) has for `field`.
     pub(super) fn value_of(&self, field: &str, source: &str) -> String {
-        if source == KEEP {
-            return format_value(self.current(), field);
-        }
-        let candidate = self.preview.as_ref().and_then(|p| p.candidates.iter().find(|c| c.source == source));
-        format_value(candidate.map(|c| &c.metadata), field)
+        format_value(self.metadata_of(source), field)
     }
 
     /// The fields with a value now or from some source, in the usual order,

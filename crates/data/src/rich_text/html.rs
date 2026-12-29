@@ -1,6 +1,7 @@
-pub use heronite_data::rich_text::{Block, Span};
+//! The native description renderer and metadata sources share one entity decoder.
+pub use super::{Block, Span};
 
-fn decode_entities(s: &str) -> String {
+pub fn decode_entities(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
@@ -76,7 +77,17 @@ enum Ctx {
     Item,
 }
 
+/// Steam and pasted descriptions may contain images.
 pub fn parse(html: &str) -> Vec<Block> {
+    parse_blocks(html, true)
+}
+
+/// An extension's description must never request images, even when read back from disk.
+pub fn parse_text(html: &str) -> Vec<Block> {
+    parse_blocks(html, false)
+}
+
+fn parse_blocks(html: &str, images: bool) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut spans: Vec<Span> = Vec::new();
     let mut ctx = Ctx::Para;
@@ -170,7 +181,7 @@ pub fn parse(html: &str) -> Vec<Block> {
                 ("u" | "ins", true) => underline = underline.saturating_sub(1),
                 ("s" | "del" | "strike", false) => strike += 1,
                 ("s" | "del" | "strike", true) => strike = strike.saturating_sub(1),
-                ("img", false) => {
+                ("img", false) if images => {
                     if let Some(src) = attr(tag, "src") {
                         let url = if let Some(r) = src.strip_prefix("//") { format!("https://{r}") } else { src };
                         if url.starts_with("http") {

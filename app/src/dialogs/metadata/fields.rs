@@ -1,5 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::models::CollectionGameMetadata;
+use heronite_data::rich_text;
 use heronite_i18n::tr;
 
 use super::found_as::busy_line;
@@ -46,6 +48,18 @@ impl Choice {
     }
 }
 
+// Keep the original markup for comparing choices. The two-line preview only needs the words.
+fn preview_value(md: Option<&CollectionGameMetadata>, field: &str) -> String {
+    match field {
+        "description" if md.is_some_and(|m| m.description_is_html) => {
+            let blocks = rich_text::html::parse_text(md.and_then(|m| m.description.as_deref()).unwrap_or_default());
+            rich_text::plain(&blocks).split_whitespace().collect::<Vec<_>>().join(" ")
+        }
+        "releaseDate" => heronite_data::text::format_timestamp(&format_value(md, field), heronite_data::text::DateLocale::current()),
+        _ => format_value(md, field),
+    }
+}
+
 impl MetadataDialog {
     /// The values `field` can take, in the order of the sources, what the
     /// game has last; sources with the same value are one choice.
@@ -62,9 +76,10 @@ impl MetadataDialog {
         if unconfirmed || !format_value(self.current(), field).is_empty() {
             ids.push(KEEP.to_string());
         }
-        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+        let mut groups: Vec<((String, bool), Vec<String>)> = Vec::new();
         for id in ids {
-            let value = self.value_of(field, &id);
+            let md = self.metadata_of(&id);
+            let value = (format_value(md, field), field == "description" && md.is_some_and(|m| m.description_is_html));
             match groups.iter_mut().find(|(v, _)| *v == value) {
                 Some((_, members)) => members.push(id),
                 None => groups.push((value, vec![id])),
@@ -185,12 +200,7 @@ impl MetadataDialog {
             Some((f, s)) if *f == field => s.clone(),
             _ => self.pick(field),
         };
-        let value = self.value_of(field, &source);
-        let value = if field == "releaseDate" {
-            heronite_data::text::format_timestamp(&value, heronite_data::text::DateLocale::current())
-        } else {
-            value
-        };
+        let value = preview_value(self.metadata_of(&source), field);
         if value.is_empty() {
             return div().text_size(px(12.5)).text_color(theme::text_dim()).child(tr!("Empty")).into_any_element();
         }
@@ -334,5 +344,20 @@ impl MetadataDialog {
             }
         }
         div().flex().flex_col().flex_1().min_w_0().min_h_0().child(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn description_preview_hides_markup_without_changing_the_choice() {
+        let html = "<div><h2>Story</h2><p>A <b>bold</b> idea &amp; more.</p></div>";
+        let mut md = CollectionGameMetadata { description: Some(html.into()), description_is_html: true, ..Default::default() };
+        assert_eq!(preview_value(Some(&md), "description"), "Story A bold idea & more.");
+        assert_eq!(format_value(Some(&md), "description"), html);
+        md.description_is_html = false;
+        assert_eq!(preview_value(Some(&md), "description"), html);
     }
 }

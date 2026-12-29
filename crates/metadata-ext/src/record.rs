@@ -5,8 +5,9 @@ use chrono::{Datelike, NaiveDate};
 use heronite_data::age_rating::{AgeRating, RatingSystem};
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
+use heronite_data::rich_text::html::decode_entities;
 use heronite_metadata::merge::clear_field;
-use heronite_metadata::util::{blank_metadata, clip, clip_text, decode_entities, strip_html, unique_names12};
+use heronite_metadata::util::{blank_metadata, clip, clip_text, strip_html, unique_names12};
 use heronite_metadata::{ArtKind, MatchedBy};
 use heronite_package::id::is_format_char;
 use serde_json::{Map, Value};
@@ -30,27 +31,13 @@ fn forbidden_description_char(c: char) -> bool {
     (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_format_char(c)
 }
 
-fn valid_description_text(text: &str) -> bool {
-    if text.chars().any(forbidden_description_char) {
-        return false;
-    }
-    // The renderer also accepts numeric entities with leading zeroes. Check
-    // them before storing the fragment, including NUL.
-    static NUMERIC: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"&#(?:[xX]([0-9a-fA-F]{1,10})|([0-9]{1,10}));").unwrap());
-    !NUMERIC.captures_iter(text).any(|cap| {
-        let n = if let Some(hex) = cap.get(1) { u32::from_str_radix(hex.as_str(), 16).ok() } else { cap[2].parse::<u32>().ok() };
-        n.and_then(char::from_u32).is_some_and(forbidden_description_char)
-    })
-}
-
 /// Accept only balanced, attribute-free tags from the renderer's text vocabulary.
 /// Reject malformed markup rather than cutting a tag or attempting to repair HTML.
 /// Keep the legacy plain description as a fallback for invalid or oversized fragments.
 fn description_html(value: Option<&Value>) -> Option<String> {
     let raw = value?.as_str()?;
     let html = raw.trim();
-    if raw.len() > MAX_DESCRIPTION_HTML_BYTES || html.is_empty() || !valid_description_text(html) {
+    if raw.len() > MAX_DESCRIPTION_HTML_BYTES || html.is_empty() || raw.chars().any(forbidden_description_char) {
         return None;
     }
     let mut stack = Vec::new();
@@ -59,7 +46,7 @@ fn description_html(value: Option<&Value>) -> Option<String> {
     let mut has_text = false;
     while let Some((text, markup)) = rest.split_once('<') {
         let decoded = decode_entities(text);
-        if !valid_description_text(&decoded) {
+        if decoded.chars().any(forbidden_description_char) {
             return None;
         }
         has_text |= !decoded.trim().is_empty();
@@ -91,16 +78,11 @@ fn description_html(value: Option<&Value>) -> Option<String> {
         }
     }
     let decoded = decode_entities(rest);
-    if !valid_description_text(&decoded) || !stack.is_empty() || (!has_text && decoded.trim().is_empty()) {
+    if decoded.chars().any(forbidden_description_char) || !stack.is_empty() || (!has_text && decoded.trim().is_empty()) {
         return None;
     }
-    // A block wrapper also selects the HTML renderer for fragments with only inline tags.
+    // The editor recognizes HTML by its block tags, even for inline-only fragments.
     Some(format!("<div>{html}</div>"))
-}
-
-fn description(record: &Map<String, Value>) -> Option<String> {
-    description_html(record.get("descriptionHtml"))
-        .or_else(|| record.get("description").and_then(Value::as_str).and_then(|d| clip(Some(&strip_html(Some(d))))))
 }
 
 fn names(v: Option<&Value>) -> Vec<String> {
@@ -286,7 +268,12 @@ pub fn record(
     let r = value.as_object()?;
     let mut md = blank_metadata(app_name, runner);
     md.title = text(r.get("title"), 200);
-    md.description = description(r);
+    if let Some(html) = description_html(r.get("descriptionHtml")) {
+        md.description = Some(html);
+        md.description_is_html = true;
+    } else {
+        md.description = r.get("description").and_then(Value::as_str).and_then(|d| clip(Some(&strip_html(Some(d)))));
+    }
     md.release_date = r.get("releaseDate").and_then(Value::as_str).and_then(parse_date);
     md.developers = names(r.get("developers"));
     md.publishers = names(r.get("publishers"));

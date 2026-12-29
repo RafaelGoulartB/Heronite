@@ -129,13 +129,14 @@ fn formatted_descriptions_keep_the_full_article_and_respect_field_selection() {
     let html = format!("<h2>Fabuła</h2><p><strong>Wstęp</strong>, <em>opis</em>.</p><p>{body}</p><h2>Rozgrywka</h2><p>Koniec.</p>");
     let value = json!({ "description": "Short fallback", "descriptionHtml": html });
     let r = record(&value, "a", "sideload", &all_fields(), None, &rules(), false).unwrap();
+    assert!(r.metadata.description_is_html);
     let expected = format!("<div>{html}</div>");
     assert_eq!(r.metadata.description.as_deref(), Some(expected.as_str()));
     assert!(r.metadata.description.unwrap().chars().count() > 2000);
     let r = record(&value, "a", "sideload", &all_fields(), Some(&["cover".into()]), &rules(), false).unwrap();
-    assert!(r.metadata.description.is_none());
+    assert!(r.metadata.description.is_none() && !r.metadata.description_is_html);
     let r = record(&value, "a", "sideload", &["cover".into()], None, &rules(), false).unwrap();
-    assert!(r.metadata.description.is_none());
+    assert!(r.metadata.description.is_none() && !r.metadata.description_is_html);
 }
 
 #[test]
@@ -153,6 +154,10 @@ fn formatted_descriptions_accept_only_bounded_text_markup() {
         "<style>p { color: red }</style>",
         "<a href=\"file:///etc/passwd\">text</a>",
         "<p>&#x202e;text</p>",
+        "<p>&#x+202E;text</p>",
+        "<p>&#+8238;text</p>",
+        "<p>&#x+0;text</p>",
+        "\u{2028}<p>text</p>",
         "<p>&#00000000;text</p>",
         "<p>&#x0000000;text</p>",
         "<p>\u{0007}text</p>",
@@ -161,6 +166,7 @@ fn formatted_descriptions_accept_only_bounded_text_markup() {
         let value = json!({ "description": "Safe fallback", "descriptionHtml": invalid });
         let r = record(&value, "a", "sideload", &all_fields(), None, &rules(), false).unwrap();
         assert_eq!(r.metadata.description.as_deref(), Some("Safe fallback"), "{invalid:?}");
+        assert!(!r.metadata.description_is_html);
     }
     for too_big in [
         format!("<p>{}</p>", "ą".repeat(MAX_DESCRIPTION_HTML_BYTES)),
