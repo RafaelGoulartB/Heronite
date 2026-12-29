@@ -113,6 +113,9 @@ In **Customize → Screens → Shelves**, choose the tab under **Edit shelves fo
 and turn on **Custom shelves**. This copies the shared rows once. Changing
 their titles, order or visibility now affects only that tab. Turning the
 option off discards its copy and reconnects the tab to the shared rows.
+On desktop, open the theme editor in [**Settings → Console mode**](../../assets/screenshots/console-shelf-settings.webp)
+and search for **Shelves** to find the same controls.
+
 On a controller, press RT to rename a shelf, X to move it or LT to
 remove it. The keyboard equivalents for LT and RT are Shift+Page Up
 and Shift+Page Down. Leave a title blank to use the default name.
