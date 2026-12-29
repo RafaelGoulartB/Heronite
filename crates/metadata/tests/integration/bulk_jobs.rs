@@ -467,6 +467,29 @@ fn undo_after_replace_and_after_a_later_hand_edit() {
 }
 
 #[test]
+fn an_update_that_only_adds_languages_says_so_and_can_be_undone() {
+    let s = setup();
+    let update = || {
+        let done = run(&s.svc, BulkArgs::update(vec![portal()], UpdateMode::Refresh, None, None));
+        (done.can_undo, done.results[0].clone())
+    };
+    update();
+    let mut md = get(&s.svc, "steam_620").unwrap();
+    assert!(md.supported_languages.take().is_some());
+    put(&s.paths, &md);
+
+    let (can_undo, r) = update();
+    assert_eq!(r.outcome, GameOutcome::Updated);
+    assert_eq!(r.changes, [FieldChange { field: "supportedLanguages".into(), source: "steam".into(), emptied: false }]);
+    assert!(can_undo);
+    s.svc.undo_bulk_metadata().unwrap().unwrap();
+    assert!(get(&s.svc, "steam_620").unwrap().supported_languages.is_none());
+
+    update();
+    assert_eq!(update().1.outcome, GameOutcome::NoChange(NoChangeReason::NothingNew));
+}
+
+#[test]
 fn undo_puts_back_replaced_pictures_and_removes_new_ones() {
     let s = setup();
     let art = s.paths.metadata_art_dir();

@@ -188,6 +188,7 @@ pub(crate) fn field_name(field: &str) -> &str {
         extra_fields::TIME_TO_BEAT => tr!("Time to beat"),
         extra_fields::STEAM_TAGS => tr!("Steam tags"),
         extra_fields::LINUX_RATING => tr!("Linux rating"),
+        extra_fields::SUPPORTED_LANGUAGES => heronite_data::FacetKind::Language.label(),
         other => match details_field_label(other) {
             "" => other,
             label => label,

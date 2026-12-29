@@ -83,7 +83,7 @@ impl BulkArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldChange {
-    /// A [`bulk_fields`] id.
+    /// A [`bulk_fields`] id, or `supportedLanguages`, which comes with the Steam link.
     pub field: String,
     pub source: String,
     /// The field had a value and is empty now ("Replace everything" took away a value of a
