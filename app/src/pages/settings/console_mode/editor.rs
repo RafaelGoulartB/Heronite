@@ -293,17 +293,23 @@ fn editable(list: &[Card]) -> Vec<Card> {
 /// The options whose name or description holds `query`, under their card's title.
 fn found(d: &mut SettingsPage, query: &str, window: &mut Window, cx: &mut Context<SettingsPage>) -> Div {
     let q = heronite_data::fuzzy::fold(query);
-    let hit = |r: &Row| {
-        heronite_data::fuzzy::fold(&r.label).contains(&q) || r.desc.as_deref().is_some_and(|t| heronite_data::fuzzy::fold(t).contains(&q))
-    };
+    let matches = |s: &str| heronite_data::fuzzy::fold(s).contains(&q);
+    let hit = |r: &Row| matches(&r.label) || r.desc.as_deref().is_some_and(matches);
     let mut col = div().flex().flex_col().gap(px(12.));
     let mut any = false;
     for (_, list) in PANEL.iter() {
         for c in editable(list) {
-            if matches!(c, Card::Tabs | Card::Menu | Card::Colours) {
-                if !heronite_data::fuzzy::fold(c.title()).contains(&q) {
-                    continue;
-                }
+            // The shelf target and its rows live in the list editor. Keep
+            // them together even when the target currently inherits.
+            let list_editor = matches!(c, Card::Tabs | Card::Menu | Card::Colours);
+            if list_editor && !matches(c.title()) {
+                continue;
+            }
+            let shelves = c == Card::Shelves
+                && [c.title(), tr!("Edit shelves for"), tr!("Shared shelves"), tr!("Custom shelves"), tr!("Add a shelf…")]
+                    .into_iter()
+                    .any(matches);
+            if list_editor || shelves {
                 let (body, _) = cards(d, &[c], window, cx);
                 col = col.child(body);
                 any = true;
