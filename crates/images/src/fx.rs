@@ -315,12 +315,12 @@ mod tests {
 
     #[test]
     fn diagonal_mask_keeps_the_art_and_mirrors_the_two_edges() {
-        let mut px = vec![128; 10 * 4 * 4];
+        let mut px = [128; 10 * 4 * 4];
         strip(&mut px, 10, 4);
-        let alpha: Vec<_> = px.chunks_exact(4).map(|p| p[3]).collect();
+        let alpha: Vec<_> = px.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         assert_eq!(&alpha[..3], &[0, 32, 128]);
         assert_eq!(alpha.iter().rev().copied().collect::<Vec<_>>(), alpha);
-        for row in alpha.chunks_exact(10) {
+        for row in alpha.as_chunks::<10>().0 {
             assert_eq!(row.iter().map(|&a| a as u32).sum::<u32>(), 128 * 8);
         }
     }
