@@ -72,6 +72,8 @@ fn backup_carries_library_and_history_without_the_original_machine() {
         assert!(e.game.install.executable.as_deref().is_none_or(str::is_empty));
         assert_eq!((&e.title, e.favourite, e.hidden), (&g.title, t.favourite, t.hidden));
         assert_eq!((&meta.notes, &meta.steam_app_id), (&t.notes, &t.steam_app_id));
+        assert_eq!(meta.playnite_epic_app_name, t.epic_app_name);
+        assert!(!meta.playnite_epic_identity_from_live);
         let (pid, name) = t.status.as_ref().unwrap();
         assert_eq!(e.status_id, status_id(name, pid));
         assert_eq!(rated.get(&key(g)).copied(), g.rating);
@@ -346,4 +348,76 @@ fn a_bad_picture_is_read_only_if_selected_and_fails_before_the_collection_change
     let selected = Backup::open(&file).unwrap().import(&paths, &BTreeSet::new(), Include::default()).unwrap();
     assert_eq!(selected, Report { added: 1, updated: 0 });
     assert!(paths.metadata_art_dir().join("sideload_playnite_one/cover.png").is_file());
+}
+
+#[test]
+fn a_backup_does_not_replace_the_live_epic_identity() {
+    let pn = playnite();
+    let mut found = playnite::read(&pn.install).unwrap();
+    let original = backup(&pn, false);
+    let epic = found.games.iter_mut().find(|g| g.title == "Skyforge Arena").unwrap();
+    assert_eq!(epic.transfer.as_ref().unwrap().epic_app_name.as_deref(), Some("a1b2c3d4e5f6"));
+    // A newer live import can know a different store identity than the ZIP.
+    epic.transfer.as_mut().unwrap().epic_app_name = Some("new-live-app".into());
+    let epic_key = key(epic);
+    let paths = DataPaths::at(pn.dir.path().join("data"));
+    sync(&pn, &paths, &found, ALL);
+    let live = Library::load_with(&paths, true).unwrap();
+    let before = live.get(&epic_key).unwrap().meta.as_ref().unwrap();
+    assert_eq!(before.playnite_epic_app_name.as_deref(), Some("new-live-app"));
+    Backup::open(&original).unwrap().import(&paths, &BTreeSet::new(), ALL).unwrap();
+    let restored = Library::load_with(&paths, true).unwrap();
+    let after = restored.get(&epic_key).unwrap().meta.as_ref().unwrap();
+    assert_eq!(after.playnite_epic_app_name, before.playnite_epic_app_name);
+    assert_eq!(after.store_game_id, before.store_game_id);
+    assert_eq!(after.launcher_args, before.launcher_args);
+}
+
+#[test]
+fn a_user_assigned_program_does_not_let_an_old_backup_replace_live_epic_identity() {
+    use heronite_data::launchers::{managed_paths, BACKUP_ONLY_KEY};
+    use heronite_data::sideload::{self, SideloadPlatform};
+
+    let pn = playnite();
+    let mut found = playnite::read(&pn.install).unwrap();
+    let original = backup(&pn, false);
+    let epic = found.games.iter().find(|g| g.title == "Skyforge Arena").unwrap();
+    let epic_app = app(epic);
+    let epic_key = key(epic);
+    let paths = DataPaths::at(pn.dir.path().join("data"));
+    Backup::open(&original).unwrap().import(&paths, &BTreeSet::new(), ALL).unwrap();
+    let restored = Library::load_with(&paths, true).unwrap();
+    let original_meta = restored.get(&epic_key).unwrap().meta.as_ref().unwrap();
+    assert_eq!(original_meta.extra.get(BACKUP_ONLY_KEY), Some(&json!(true)));
+    assert_eq!(original_meta.playnite_epic_app_name.as_deref(), Some("a1b2c3d4e5f6"));
+    assert!(!original_meta.playnite_epic_identity_from_live);
+
+    // A program chosen by the user still belongs to the user, not Playnite,
+    // even after a live import refreshes the game's store identity.
+    let exe = pn.dir.path().join("my-game.exe").to_string_lossy().into_owned();
+    assert!(sideload::set_program(&paths, &epic_app, &exe, SideloadPlatform::Windows).unwrap());
+    for id in [Some("new-live-app"), None] {
+        let epic = found.games.iter_mut().find(|g| g.title == "Skyforge Arena").unwrap();
+        epic.transfer.as_mut().unwrap().epic_app_name = id.map(str::to_owned);
+        sync(&pn, &paths, &found, ALL);
+        let live = Library::load_with(&paths, true).unwrap();
+        let before = live.get(&epic_key).unwrap().meta.as_ref().unwrap();
+        assert_eq!(before.playnite_epic_app_name.as_deref(), id);
+        assert!(before.playnite_epic_identity_from_live);
+        assert_eq!(before.extra.get(BACKUP_ONLY_KEY), Some(&json!(true)));
+        assert_eq!(before.launch_kind, "executable");
+        assert_eq!(before.remapped_executable.as_deref(), Some(exe.as_str()));
+        assert!(managed_paths(&paths, "").iter().all(|m| m.app_name != epic_app));
+
+        Backup::open(&original).unwrap().import(&paths, &BTreeSet::new(), ALL).unwrap();
+        let restored = Library::load_with(&paths, true).unwrap();
+        let after = restored.get(&epic_key).unwrap().meta.as_ref().unwrap();
+        assert_eq!(after.playnite_epic_app_name.as_deref(), id);
+        assert!(after.playnite_epic_identity_from_live);
+        assert_eq!(after.extra.get(BACKUP_ONLY_KEY), Some(&json!(true)));
+        assert_eq!(after.store_game_id, before.store_game_id);
+        assert_eq!(after.launch_kind, "executable");
+        assert_eq!(after.remapped_executable.as_deref(), Some(exe.as_str()));
+        assert!(managed_paths(&paths, "").iter().all(|m| m.app_name != epic_app));
+    }
 }

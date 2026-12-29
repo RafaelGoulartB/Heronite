@@ -304,7 +304,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
                         if let Some(start) = &t.start {
                             transfer::set_start(m, start);
                         }
-                        transfer::set_meta(m, game, t, &statuses, false, settle);
+                        transfer::set_meta(m, game, t, &statuses, false, settle, backup);
                     }
                 }
                 (None, own) => {
@@ -319,7 +319,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
                         if let Some(start) = &t.start {
                             transfer::set_start(&mut m, start);
                         }
-                        transfer::set_meta(&mut m, game, t, &statuses, true, true);
+                        transfer::set_meta(&mut m, game, t, &statuses, true, true, backup);
                     } else if let Some(own) = own {
                         set_own_meta(&mut m, game, own);
                     }
@@ -336,7 +336,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
             // the way it does for the others.
             if own.contains(app) {
                 let settle = transfer::needs_settle(Some(m));
-                transfer::set_meta(m, game, t, &statuses, false, settle);
+                transfer::set_meta(m, game, t, &statuses, false, settle, backup);
             }
             if settled || !settling.iter().any(|(a, ..)| a == app) {
                 m.extra.insert(transfer::SETTLED_KEY.into(), Value::Bool(true));

@@ -30,6 +30,8 @@ pub struct CollectionGame {
     pub key: String,
     pub runner: String,
     pub app_name: String,
+    /// Came from Epic’s own library cache, not a sideload or another store.
+    pub native_epic: bool,
     pub title: String,
     pub sort_key: String,
     pub series_sort_key: Option<Box<str>>,
@@ -73,6 +75,7 @@ pub struct SteamLink {
 
 pub(crate) struct BuildInputs<'a> {
     pub game: GameInfo,
+    pub native_epic: bool,
     pub steam: Option<SteamLink>,
     pub family: Option<FamilyShare>,
     pub overrides: Option<GameOverride>,
@@ -182,6 +185,7 @@ impl CollectionGame {
     ) -> Self {
         let BuildInputs {
             game,
+            native_epic,
             steam,
             family,
             overrides,
@@ -256,6 +260,7 @@ impl CollectionGame {
             key: format!("{}_{}", game.runner, game.app_name),
             runner: game.runner.clone(),
             app_name: game.app_name.clone(),
+            native_epic,
             sort_key: crate::organize::sort_name(sorting_name(metadata.as_deref()).unwrap_or(&title)),
             // The folded facet keeps spellings together. sort_name recognises uppercase Roman numerals.
             series_sort_key: facets[FacetKind::Series.index()]
@@ -925,25 +930,30 @@ impl Library {
         let sessions = arcs(sessions_file.sessions);
         let overrides = overrides.overrides;
 
+        // Keep the cache of origin alongside each record until it is built:
+        // the runner string alone is not proof of a native Epic record.
         let all = sideload
             .games
             .into_iter()
             .map(GameInfo::from)
-            .chain(cache_list(legendary, "library"))
-            .chain(gog_games)
-            .chain(cache_list(nile, "library"))
-            .chain(cache_list(itch, "library"))
-            .chain(zoom_games);
+            .map(|g| (g, false))
+            .chain(cache_list(legendary, "library").into_iter().map(|g| (g, true)))
+            .chain(gog_games.into_iter().map(|g| (g, false)))
+            .chain(cache_list(nile, "library").into_iter().map(|g| (g, false)))
+            .chain(cache_list(itch, "library").into_iter().map(|g| (g, false)))
+            .chain(zoom_games.into_iter().map(|g| (g, false)));
 
         let mut seen: HashSet<String> = HashSet::new();
-        let all: Vec<_> =
-            all.filter(|game| game.install.is_dlc != Some(true) && seen.insert(format!("{}_{}", game.runner, game.app_name))).collect();
+        let (all, from_epic): (Vec<_>, Vec<_>) = all
+            .filter(|(game, _)| game.install.is_dlc != Some(true) && seen.insert(format!("{}_{}", game.runner, game.app_name)))
+            .unzip();
         let owned = SteamOwnedFile::read(paths);
         // Match before filtering hidden games. Otherwise a hidden Steam entry looks
         // missing and the other store can pick up its Steam install and badge again.
         let mut joins = steam_joins(&all, &owned, &metas, &metadatas, &overrides, &timestamps, &sessions, &favourites);
         let (kept, left_out): (Vec<_>, Vec<_>) =
-            all.into_iter().partition(|game| include_hidden || !hidden.contains(game.app_name.as_str()));
+            all.into_iter().zip(from_epic).partition(|(game, _)| include_hidden || !hidden.contains(game.app_name.as_str()));
+
 
         let names = NameRules::load(paths);
         let custom_fields = CustomFields::load(paths);
@@ -969,7 +979,7 @@ impl Library {
         };
         let purchased: HashMap<&str, i64> = owned.games.iter().filter_map(|g| Some((g.app_id.as_str(), g.purchased?))).collect();
         let mut games: Vec<Arc<CollectionGame>> = Vec::with_capacity(kept.len().saturating_sub(joins.gone.len()));
-        for mut game in kept {
+        for (mut game, from_epic_cache) in kept {
             let key = format!("{}_{}", game.runner, game.app_name);
             if joins.gone.contains(&key) {
                 continue;
@@ -982,6 +992,7 @@ impl Library {
             game.acquired = game.acquired.or(bought);
             let mut built = CollectionGame::build_with(
                 BuildInputs {
+                    native_epic: from_epic_cache && runner == "legendary",
                     steam: joins.links.get(&key).cloned(),
                     family,
                     overrides: overrides.get(&app).cloned(),
@@ -1179,6 +1190,7 @@ pub(crate) mod tests_support {
         f(&mut info, &mut art, &mut metadata, &mut meta, &mut overrides);
         let statuses = crate::status::default_statuses();
         Arc::new(CollectionGame::build(BuildInputs {
+            native_epic: info.runner == "legendary",
             game: info,
             steam: None,
             family: None,
@@ -1271,6 +1283,7 @@ pub(crate) mod tests_support {
         };
         let statuses = crate::status::default_statuses();
         Arc::new(CollectionGame::build(BuildInputs {
+            native_epic: info.runner == "legendary",
             game: info,
             steam: None,
             family: None,

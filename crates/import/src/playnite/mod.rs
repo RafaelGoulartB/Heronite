@@ -23,9 +23,11 @@ use crate::litedb::{self, Bson, Document};
 use crate::{Found, Game};
 use start::{Emulator, Resolver, Vars};
 
+const EPIC_PLUGIN: &str = "00000002-dbd1-46c6-b5d0-b1ba559d10e4";
+
 const LEFT_TO_STORES: [(&str, Option<Feature>); 9] = [
     ("cb91dfc9-b977-43bf-8e70-55f46e410fab", None),
-    ("00000002-dbd1-46c6-b5d0-b1ba559d10e4", Some(Feature::EpicStore)),
+    (EPIC_PLUGIN, Some(Feature::EpicStore)),
     ("aebe8b7c-6dc3-4a66-af31-e7375c6b5e9e", Some(Feature::GogStore)),
     ("402674cd-4af6-4886-b6ec-0e695bfa0688", Some(Feature::AmazonStore)),
     // Twitch, Amazon's games before Amazon Games.
@@ -47,7 +49,7 @@ fn store_link(plugin: &str, game_id: &str) -> Option<String> {
     }
     Some(match plugin {
         "cb91dfc9-b977-43bf-8e70-55f46e410fab" if id.bytes().all(|b| b.is_ascii_digit()) => format!("steam://rungameid/{id}"),
-        "00000002-dbd1-46c6-b5d0-b1ba559d10e4" => format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true"),
+        EPIC_PLUGIN => format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true"),
         "402674cd-4af6-4886-b6ec-0e695bfa0688" => format!("amazon-games://play/{id}"),
         "85dd7072-2f20-4e76-a007-41035e390724" => format!("origin2://game/launch?offerIds={id}"),
         "c2f038e5-8b92-4877-91f1-da9094155fc5" => format!("uplay://launch/{id}/0"),
