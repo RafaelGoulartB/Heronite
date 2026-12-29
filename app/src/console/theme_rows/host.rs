@@ -255,8 +255,7 @@ pub fn undo<H: Host>(h: &mut H, back: bool, cx: &mut Context<H>) {
     // The id says which saved theme Save writes: it stays the current one.
     theme.id = st.prefs.theme.id.clone();
     to.push((st.prefs.theme.clone(), st.data.shelf_tab));
-    let follow =
-        st.data.shelf_tab != target || st.prefs.theme.shelves != theme.shelves || (target.is_some() && st.prefs.theme.tabs != theme.tabs);
+    let follow = st.data.shelf_tab != target || super::shelves::rows_changed(&st.prefs.theme, &theme, target);
     st.data.shelf_tab = target;
     st.last_change = None;
     st.prefs = themes::update(&app, |p| p.theme = theme);

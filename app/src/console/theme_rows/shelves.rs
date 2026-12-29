@@ -22,6 +22,14 @@ pub fn shelf_preview_tab(cx: &Ctx, current: Option<usize>) -> Option<usize> {
         .or_else(|| targets(t).find(|&i| t.tabs[i].shelves.is_none()))
 }
 
+/// Undoing an edit on another tab should leave the preview there.
+pub(super) fn rows_changed(before: &ConsoleTheme, after: &ConsoleTheme, tab: Option<usize>) -> bool {
+    match tab {
+        None => before.shelves != after.shelves,
+        Some(i) => before.tabs.get(i).map(|t| &t.shelves) != after.tabs.get(i).map(|t| &t.shelves),
+    }
+}
+
 fn selected(cx: &Ctx) -> Option<usize> {
     let t = &cx.prefs.theme;
     cx.data.shelf_tab.filter(|&i| t.tabs.get(i).is_some_and(|tab| SHELF_LAYOUTS.contains(&tab.layout)))

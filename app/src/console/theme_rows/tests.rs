@@ -107,13 +107,30 @@ fn shelf_preview_follows_the_target_even_when_a_tab_moves() {
     assert_eq!(preview(&p, &d, None), Some(2), "shared rows preview on a tab that inherits them");
     assert_eq!(preview(&p, &d, Some(0)), Some(2));
     assert_eq!(preview(&p, &d, Some(1)), Some(2));
-    assert_eq!(preview(&p, &d, Some(3)), Some(3), "editing shared shelves keeps the current inheriting tab");
+    for &layout in SHELF_LAYOUTS {
+        p.theme.tabs[3].layout = layout;
+        assert_eq!(preview(&p, &d, Some(3)), Some(3), "editing shared shelves keeps the current {layout:?} tab");
+    }
     d.shelf_tab = Some(0);
     assert_eq!(preview(&p, &d, Some(3)), Some(0));
     assert!(run(&mut p, &Command::new("tab.1.up", Arg::Press), &d));
     d.shelf_tab = super::tabs::shelf_target(d.shelf_tab, "tab.1.up");
     assert_eq!(preview(&p, &d, Some(0)), Some(1));
     assert_eq!(p.theme.tabs[1].name, "Co-op");
+}
+
+#[test]
+fn undo_only_follows_the_shelves_being_edited() {
+    use super::shelves::rows_changed;
+    let before = classic().theme;
+    let mut after = before.clone();
+    after.tabs[1].layout = Layout::Cinema;
+    assert!(!rows_changed(&before, &after, Some(0)));
+    after.tabs[0].shelves = Some(before.shelves.clone());
+    assert!(rows_changed(&before, &after, Some(0)));
+    assert!(!rows_changed(&before, &after, None));
+    after.shelves.clear();
+    assert!(rows_changed(&before, &after, None));
 }
 
 #[test]
