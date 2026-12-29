@@ -161,22 +161,10 @@ impl ModsPanel {
         let mut packages = members.iter().map(|(_, m)| *m).filter(|m| Zip::configurable(m)).peekable();
         packages.peek()?;
         let root = v.g.info.game_dir.as_deref();
-        let default = match v.g.info.profile.mod_root.as_str() {
-            "" | "." => tr!("the game folder"),
-            path => path,
-        };
         let mut panel = fields::panel()
             .gap(px(10.))
             .child(crate::ui::controls::caption(tr!("Install folder")).m_0())
-            .children(root.map(|root| {
-                labeled(tr!("Game folder"), selectable_game_path("mods-config-game-path", root.display().to_string(), window, cx))
-            }))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme::text_muted())
-                    .child(tr!("A folder inside the game's folder. Empty uses the usual one for this game: {folder}.", folder = default)),
-            );
+            .child(div().text_sm().text_color(theme::text_muted()).child(tr!("Where should Heronite put this mod's files?")));
         for entry in packages {
             // One draft per installed package. Closing Configure or a successful
             // reinstall discards the draft. A failed reinstall keeps it editable.
