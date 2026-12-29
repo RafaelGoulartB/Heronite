@@ -81,6 +81,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Good to know",
         ],
     ),
+    (Section::Overlay, Topic::Audio, &["Audio mixer", "Add channel", "Show playing apps"]),
     (
         Section::General,
         Topic::Wine,
@@ -234,7 +235,14 @@ const INDEX: &[(Section, &[&str])] = &[
             "Automatically update games",
         ],
     ),
-    (Section::Launchers, if cfg!(windows) { &["Heroic", "Playnite"] } else { &["Heroic", "Lutris", "Bottles", "Faugus"] }),
+    (
+        Section::Launchers,
+        if cfg!(windows) {
+            &["Heroic", "Playnite ZIP backup", "Playnite"]
+        } else {
+            &["Heroic", "Playnite ZIP backup", "Lutris", "Bottles", "Faugus"]
+        },
+    ),
     (
         Section::Integrations,
         &[
@@ -352,6 +360,9 @@ const INDEX: &[(Section, &[&str])] = &[
             "Room for the panel",
             "Sound",
             "Microphone too",
+            "Audio tracks",
+            "Add track",
+            "Add source",
             "Saved in",
             "Status",
         ],

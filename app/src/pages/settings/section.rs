@@ -262,14 +262,11 @@ impl Section {
             Section::Hooks => tr!("Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them."),
             Section::Advanced => tr!("Logs, folders and cache."),
             Section::GameDefaults => tr!(
-                "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change."
+                "Games use these defaults unless you change a setting for a specific game. Steam games use their launch options in Steam."
             ),
             Section::Downloads => tr!("Downloads and updates of Epic Games, GOG and Amazon Games games."),
             Section::Library => tr!("What the Collection shows: hidden games, ratings, favourites and recent games."),
-            Section::Launchers if cfg!(windows) => {
-                tr!("Bring in the games of Heroic and Playnite. While on, a game added there shows up here too.")
-            }
-            Section::Launchers => tr!("Bring in the games of Heroic, Lutris, Bottles and Faugus. While on, a game added there shows up here too."),
+            Section::Launchers => tr!("Keep games from other launchers in sync or import a Playnite ZIP backup."),
             Section::Integrations => {
                 tr!("Sunshine or Apollo keeps your games in its list, with their covers, so Moonlight can start them from a phone, a TV or another computer.")
             }
@@ -304,13 +301,13 @@ impl Section {
             Section::GameDefaults => "game defaults wine proton version prefix dxvk nvapi esync fsync sync wayland wow64 gpu performance fps frame generation fg mako lossless scaling lsfg gamescope launch options new games geracao de quadros padroes dos jogos versao prefixo desempenho opcoes de inicializacao novos jogos",
             Section::Downloads => "downloads epic updates install atualizacoes instalar baixar",
             Section::Library => "library hidden favourites favorites recent rating ratings stars score grade biblioteca ocultos favoritos recentes avaliacao avaliacoes nota notas estrelas",
-            Section::Launchers => "other launchers import heroic lutris bottles faugus playnite sync bring in outros launchers importar sincronizar trazer",
+            Section::Launchers => "other launchers import heroic lutris bottles faugus playnite zip backup sync bring in outros launchers importar sincronizar trazer",
             Section::Integrations => "integrations sunshine apollo moonlight stream streaming remote play tv phone couch integracoes transmitir transmissao jogar remotamente celular sofa",
             Section::Storage => "storage disk space free up clean cleanup size prefixes proton cache leftovers uninstall armazenamento disco espaco liberar limpar limpeza tamanho prefixos sobras desinstalar",
             Section::Mods => "mods nexus thunderstore nxm ror2mm api key account premium links fuse overlayfs fomod mod manager modding mods conta chave link modificacoes gerenciador",
             Section::Controls => "controls controller gamepad buttons shortcuts guide back start chord bindings console checks steam input conflict controles controle botoes atalhos conflito",
-            Section::Overlay => "overlay guide button controller gamepad keyboard in-game volume screenshot shortcut botao guia controle teclado sobreposicao no jogo volume captura atalho",
-            Section::Replay => "replay clip video record recording buffer last seconds guide gpu-screen-recorder memory ram vram vulkan nvenc vaapi encoder disk gravar gravacao clipe video ultimos segundos memoria codificador disco",
+            Section::Overlay => "overlay mixer audio output input game chat microphone volume canais saida microfone guide button controller gamepad keyboard in-game volume screenshot shortcut botao guia controle teclado sobreposicao no jogo volume captura atalho",
+            Section::Replay => "replay audio tracks mix microphone faixas som clipe clip video record recording buffer last seconds guide gpu-screen-recorder memory ram vram vulkan nvenc vaapi encoder disk gravar gravacao clipe video ultimos segundos memoria codificador disco",
             Section::MangoHud => "mangohud hud fps counter frame rate frametime graph temperature temperatures gpu cpu load ram vram overlay osd stats statistics benchmark log vsync position colours colors font contador quadros temperatura carga desempenho estatisticas cores fonte posicao",
             Section::Achievements => "achievements trophies retroachievements retro emulator rom steam gog epic unlocked rare points hardcore web api key conquistas trofeus emulador desbloqueadas raras pontos chave",
             Section::Metadata => "metadata sources igdb twitch steam lutris steamgriddb howlongtobeat protondb tags covers backgrounds fill download update images order priority age ratings metadados fontes capas fundos preencher baixar atualizar imagens ordem prioridade classificacao etaria",

@@ -39,11 +39,14 @@ impl ProcCache {
     /// Whether `pid` belongs to `game_pid` or to the Steam game `steam_app_id`:
     /// walks only `pid`'s own ancestors instead of scanning all of `/proc`.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub(crate) fn belongs_to_game(&mut self, pid: u32, game_pid: u32, steam_app_id: Option<&str>) -> bool {
+    pub(crate) fn belongs_to_game(&mut self, pid: u32, game_pid: Option<u32>, steam_app_id: Option<&str>) -> bool {
         let steam = steam_app_id.filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+        if game_pid.is_none() && steam.is_none() {
+            return false;
+        }
         let mut current = pid;
         for _ in 0..64 {
-            if current == game_pid {
+            if Some(current) == game_pid {
                 return true;
             }
             if let Some(id) = steam {
@@ -52,7 +55,7 @@ impl ProcCache {
                 }
             }
             let Some((ppid, pgrp)) = self.stat(current) else { break };
-            if pgrp == game_pid {
+            if Some(pgrp) == game_pid {
                 return true;
             }
             if let Some(id) = steam {

@@ -6,7 +6,39 @@ the version Playnite 10 ships, mapped the way Playnite maps its collections.
 Nothing built is committed: no binaries, no NuGet packages, no pictures (the
 test makes its PNGs, the 3 MB background included).
 
-## Regenerating
+## Try the ZIP importer
+
+From the repository root, run this with Python 3.8 or later and a new or empty output
+directory. The script uses the checked-in LiteDB files and Python's standard
+library. On Windows, `py -3` also works in place of `python3`.
+
+```sh
+python3 scripts/playnite-backups.py target/playnite-backups
+```
+
+Open **Settings → Connected apps → Other launchers → Choose ZIP…** in a
+throwaway Heronite profile. Check the count and filters before importing.
+
+| File | Expected result |
+|---|---|
+| `PlayniteBackup-2026-01-02-03-04-05.zip` | The Playnite 10 backup layout with Windows separators, `libraryfiles` artwork and `extensiondata` Game Activity sessions. With both filters on, a fresh Collection gains 23 games including 3 favourites and 2 hidden games. |
+| `PlayniteBackup-library-only.zip` | The same 23 games with metadata and total play time. Import the full ZIP afterwards to add the missing pictures and sessions. |
+| `Playnite-portable.zip` | A zipped portable folder with `Playnite/library/files` and `Playnite/ExtensionsData`. Importing it after the full backup adds no duplicates. |
+| `Playnite-settings-only.zip` | Rejected because the game library is missing. |
+
+The full backup includes 18 covers, 10 backgrounds and 9 valid sessions.
+Matching covers and backgrounds have the same number in the bottom right.
+Turning both filters off selects 12 games on either platform.
+
+The importer leaves new games uninstalled, keeps existing launch settings and
+never enables sync. The automated tests build their own archives from the
+same fixture and run without Python or Playnite.
+
+```sh
+cargo test -p heronite-import --test playnite_migration
+```
+
+## Regenerating the LiteDB fixture
 
 You need a .NET runtime (8 or later), and two NuGet packages, unpacked (a
 `.nupkg` is a zip) anywhere outside the repository:

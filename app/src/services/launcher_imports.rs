@@ -6,6 +6,7 @@ use gpui_kit::*;
 use heronite_data::launchers::{ImportPrefs, LastImport, Launcher};
 use heronite_data::{DataPaths, Library};
 use heronite_import::duplicates::Duplicate;
+use heronite_import::playnite::Backup;
 use heronite_import::{Include, Report};
 
 const FIRST_DELAY: Duration = Duration::from_secs(8);
@@ -32,9 +33,17 @@ pub enum LauncherImportsEvent {
     Imported(Launcher, Report),
     /// Games found in the Collection twice, not told about before.
     Duplicates(Vec<Duplicate>),
+    /// A pair was merged or the game added by hand removed.
     Resolved,
 }
 
+pub enum BackupStatus {
+    Importing,
+    Done { added: usize, known: usize },
+    Failed(String),
+}
+
+/// What to do with a game in the Collection twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolve {
     /// Keeps the launcher's entry and carries the other's play time, sessions, status, notes and journal over to it.
@@ -58,11 +67,15 @@ pub struct LauncherImports {
     /// Launchers to import again once their import running now is done (it read the choices before they changed).
     again: BTreeSet<Launcher>,
     pub errors: BTreeMap<Launcher, String>,
+    /// A one-time import has its own outcome, separate from Playnite's live sync.
+    pub backup: Option<BackupStatus>,
+    /// Games in the Collection twice (see [`Resolve`]).
     pub duplicates: Vec<Duplicate>,
     /// Pairs being merged or replaced right now ([`Duplicate::id`]).
     pub resolving: BTreeSet<String>,
     /// The last pair settled, or why it could not be.
     pub resolved: Option<(String, bool)>,
+    /// Pairs the Collection was told about this run.
     announced: BTreeSet<String>,
     /// `HERONITE_DEBUG_RESOLVE` was acted on.
     debug_resolved: bool,
@@ -89,6 +102,7 @@ impl LauncherImports {
             busy: BTreeSet::new(),
             again: BTreeSet::new(),
             errors: BTreeMap::new(),
+            backup: None,
             duplicates: Vec::new(),
             resolving: BTreeSet::new(),
             resolved: None,
@@ -362,7 +376,11 @@ impl LauncherImports {
         }
     }
 
+    /// Reads `launcher`'s library and brings its games in.
     pub fn import(&mut self, launcher: Launcher, cx: &mut Context<Self>) {
+        if !launcher.can_sync() {
+            return;
+        }
         if !self.busy.insert(launcher) {
             self.again.insert(launcher);
             return;
@@ -462,14 +480,63 @@ impl LauncherImports {
                         this.errors.insert(launcher, e);
                     }
                 }
-                if this.again.remove(&launcher) && this.prefs.enabled.contains(&launcher) {
-                    this.import(launcher, cx);
-                }
-                cx.notify();
+                this.run_pending(launcher, cx);
             })
             .ok();
         })
         .detach();
+        cx.notify();
+    }
+
+    /// The ZIP is never saved as a sync source. A timer firing during the
+    /// import still gets its turn to read a connected launcher afterwards.
+    pub fn import_backup(&mut self, backup: Backup, include: Include, cx: &mut Context<Self>) {
+        let launcher = Launcher::Playnite;
+        if !self.busy.insert(launcher) {
+            return;
+        }
+        self.backup = Some(BackupStatus::Importing);
+        let paths = self.paths.clone();
+        let removed = self.prefs.removed.get(&launcher).cloned().unwrap_or_default();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    // The preview has excluded removed games. Changes to
+                    // artwork or sessions do not count as additional games.
+                    let selected = backup.count(include);
+                    let report = backup.import(&paths, &removed, include)?;
+                    let known = selected.saturating_sub(report.added);
+                    anyhow::Ok((report, known, counts_of(&paths, launcher)))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.busy.remove(&launcher);
+                match result {
+                    Ok((report, known, (listed, removable))) => {
+                        this.in_collection.insert(launcher, listed);
+                        this.removable.insert(launcher, removable);
+                        this.backup = Some(BackupStatus::Done { added: report.added, known });
+                        // A backup may supply only missing artwork or metadata.
+                        cx.emit(LauncherImportsEvent::Imported(launcher, report));
+                        this.find_duplicates(true, cx);
+                    }
+                    Err(e) => {
+                        log::warn!("Importing a Playnite backup: {e:#}");
+                        this.backup = Some(BackupStatus::Failed(format!("{e:#}")));
+                    }
+                }
+                this.run_pending(launcher, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn run_pending(&mut self, launcher: Launcher, cx: &mut Context<Self>) {
+        if self.again.remove(&launcher) && self.prefs.enabled.contains(&launcher) {
+            self.import(launcher, cx);
+        }
         cx.notify();
     }
 
@@ -496,6 +563,7 @@ impl LauncherImports {
         cx.notify();
     }
 
+    /// Takes `launcher`'s games out of the Collection.
     pub fn remove(&mut self, launcher: Launcher, cx: &mut Context<Self>) {
         if !self.busy.insert(launcher) {
             return;
@@ -528,10 +596,10 @@ impl LauncherImports {
                         this.errors.insert(launcher, format!("{e:#}"));
                     }
                 }
-                if this.again.remove(&launcher) && this.prefs.enabled.contains(&launcher) {
-                    this.import(launcher, cx);
+                if launcher == Launcher::Playnite {
+                    this.backup = None;
                 }
-                cx.notify();
+                this.run_pending(launcher, cx);
             })
             .ok();
         })
@@ -540,6 +608,7 @@ impl LauncherImports {
     }
 }
 
+/// Which of `launcher`'s games come in, as the user picked.
 fn include(prefs: &ImportPrefs, launcher: Launcher) -> Include {
     Include { not_installed: prefs.not_installed.contains(&launcher), store_games: prefs.store_games.contains(&launcher) }
 }

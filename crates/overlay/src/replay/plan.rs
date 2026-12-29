@@ -3,7 +3,9 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use heronite_data::audio_prefs::Track;
 use heronite_data::replay_prefs::{Audio, Codec, Options, Quality, Storage};
+use heronite_i18n::tr;
 
 use super::info::Screen;
 
@@ -77,8 +79,11 @@ pub fn video_kbps(opts: &Options, codec: Codec, width: u32, height: u32) -> u32 
     kbps.clamp(2_000, 150_000)
 }
 
-/// Audio tracks: the game's (or everything's) and the microphone's.
+/// Each mix is encoded once, regardless of how many sources feed it.
 pub fn audio_tracks(opts: &Options) -> u32 {
+    if opts.audio == Audio::Custom {
+        return opts.tracks.len() as u32;
+    }
     u32::from(opts.audio != Audio::Off) + u32::from(opts.microphone)
 }
 
@@ -87,12 +92,14 @@ pub fn buffer_seconds(opts: &Options) -> u32 {
     opts.seconds + opts.panel_margin
 }
 
+/// How the video is encoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Encoding {
     pub codec: Codec,
     pub vulkan: bool,
 }
 
+/// The cost of the options on a screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Estimate {
     pub width: u32,
@@ -132,6 +139,7 @@ pub fn estimate(opts: &Options, encoding: Encoding, screen_w: u32, screen_h: u32
     }
 }
 
+/// One recording, ready to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub screen: Screen,
@@ -143,7 +151,7 @@ pub struct Plan {
     pub scale_to: Option<(u32, u32)>,
     pub buffer_seconds: u32,
     pub storage: Storage,
-    pub audio: Vec<String>,
+    pub(super) audio: AudioSources,
     pub out_dir: PathBuf,
     pub socket: PathBuf,
 }
@@ -161,15 +169,6 @@ impl Plan {
     ) -> Self {
         let (w, h) = video_size(opts, screen.width, screen.height);
         let scaled = w < screen.width || h < screen.height;
-        let mut audio = Vec::new();
-        match opts.audio {
-            Audio::Game => audio.extend(game_audio),
-            Audio::All => audio.push("default_output".into()),
-            Audio::Off => {}
-        }
-        if opts.microphone {
-            audio.push("default_input".into());
-        }
         Self {
             fps: opts.fps,
             encoding,
@@ -178,7 +177,7 @@ impl Plan {
             scale_to: scaled.then_some((w, h)),
             buffer_seconds: buffer_seconds(opts),
             storage: opts.storage,
-            audio,
+            audio: AudioSources::new(opts, game_audio),
             out_dir,
             socket,
             screen,
@@ -195,7 +194,8 @@ impl Plan {
         }
     }
 
-    pub fn args(&self) -> Vec<OsString> {
+    /// The arguments of `gpu-screen-recorder`.
+    pub fn args(&self, audio: &[String]) -> Vec<OsString> {
         let mut a: Vec<OsString> = Vec::new();
         let mut push = |k: &str, v: OsString| {
             a.push(k.into());
@@ -221,10 +221,10 @@ impl Plan {
         if let Some((w, h)) = self.scale_to {
             push("-s", format!("{w}x{h}").into());
         }
-        for source in &self.audio {
+        for source in audio {
             push("-a", source.into());
         }
-        if !self.audio.is_empty() {
+        if !audio.is_empty() {
             push("-ac", "opus".into());
             push("-ab", AUDIO_KBPS.to_string().into());
         }
@@ -232,6 +232,65 @@ impl Plan {
         push("-ipc", self.socket.clone().into_os_string());
         a
     }
+}
+
+/// Custom mixes are resolved again before each start: a device can be
+/// missing initially or return with a different monitor after hotplug.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum AudioSources {
+    Simple(Vec<String>),
+    Custom(Vec<Track>),
+}
+
+impl AudioSources {
+    fn new(opts: &Options, game_audio: Option<String>) -> Self {
+        let mut audio = Vec::new();
+        match opts.audio {
+            Audio::Game => audio.extend(game_audio),
+            Audio::All => audio.push("default_output".into()),
+            Audio::Off => {}
+            Audio::Custom => return Self::Custom(opts.tracks.clone()),
+        }
+        if opts.microphone {
+            audio.push("default_input".into());
+        }
+        Self::Simple(audio)
+    }
+
+    pub(super) fn resolve(&self, program: &super::Program) -> Result<Vec<String>, String> {
+        match self {
+            Self::Simple(audio) => Ok(audio.clone()),
+            Self::Custom(tracks) => {
+                let state = crate::audio::read(None, None).ok_or_else(|| tr!("The audio source was not found").to_string())?;
+                custom_audio(tracks, &state, &program.audio_devices()?)
+            }
+        }
+    }
+}
+
+fn custom_audio(tracks: &[Track], state: &crate::audio::AudioState, available: &[String]) -> Result<Vec<String>, String> {
+    if tracks.is_empty() || tracks.iter().any(|t| t.sources.is_empty()) {
+        return Err(tr!("Choose at least one source for each audio track.").into());
+    }
+    let mut audio = Vec::new();
+    for track in tracks {
+        let mut sources = Vec::new();
+        for id in &track.sources {
+            let device = state.device(id);
+            let name = device.and_then(|d| if id.is_input() { Some(&d.name) } else { d.monitor.as_ref() });
+            // GSR interprets separators inside even a single argv element.
+            let Some(name) = name.filter(|n| !n.is_empty() && !n.contains(['|', ';', '\0', '\n', '\r']) && available.contains(n)) else {
+                let label = device.map_or(id.name(), |d| d.description.as_str());
+                return Err(tr!("Audio device unavailable: {device}", device = label));
+            };
+            let source = format!("device:{name}");
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+        audio.push(sources.join("|"));
+    }
+    Ok(audio)
 }
 
 /// `-a` for the game's streams (`app:a|app:b`); `None` without any.
@@ -307,12 +366,54 @@ mod tests {
             PathBuf::from("/o"),
             PathBuf::from("/s"),
         );
-        let vk_args: Vec<String> = vk.args().into_iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        let vk_args: Vec<String> = vk.args(&[]).into_iter().map(|s| s.to_string_lossy().into_owned()).collect();
         assert!(vk_args.windows(2).any(|w| w == ["-ffmpeg-video-opts", "async_depth=1"]));
 
         let nv =
             Plan::new(&opts, screen, Encoding { codec: Codec::Hevc, vulkan: false }, true, None, PathBuf::from("/o"), PathBuf::from("/s"));
-        let nv_args: Vec<String> = nv.args().into_iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        let nv_args: Vec<String> = nv.args(&[]).into_iter().map(|s| s.to_string_lossy().into_owned()).collect();
         assert!(!nv_args.iter().any(|a| a == "-ffmpeg-video-opts"));
+    }
+
+    #[test]
+    fn a_source_can_feed_two_different_tracks_but_never_twice_in_one_mix() {
+        use crate::audio::{AudioState, Output};
+        use heronite_data::audio_prefs::Device::{Input, Output as Sink};
+        let device = |name: &str, monitor: Option<&str>| Output {
+            name: name.into(),
+            description: name.into(),
+            level: None,
+            monitor: monitor.map(str::to_owned),
+        };
+        let state = AudioState {
+            outputs: vec![device("game", Some("game.monitor")), device("chat", Some("chat_record"))],
+            inputs: vec![device("mic", None)],
+            ..Default::default()
+        };
+        let game = Sink("game".into());
+        let opts = Options {
+            audio: Audio::Custom,
+            microphone: true,
+            tracks: vec![
+                Track { name: "Voice".into(), sources: vec![game.clone(), Sink("chat".into()), Input("mic".into()), game.clone()] },
+                Track { name: "Clean".into(), sources: vec![game] },
+            ],
+            ..native()
+        };
+        let devices = vec!["game.monitor".into(), "chat_record".into(), "mic".into()];
+        assert_eq!(audio_tracks(&opts), 2);
+        let args = custom_audio(&opts.tracks, &state, &devices).unwrap();
+        assert_eq!(args, ["device:game.monitor|device:chat_record|device:mic", "device:game.monitor"]);
+        let screen = Screen { name: "test".into(), width: 1280, height: 720 };
+        let args = Plan::new(&opts, screen, H264, false, None, "dir".into(), "socket".into()).args(&args);
+        assert_eq!(args.windows(2).filter(|a| a[0] == "-a").count(), 2);
+        assert!(!args.iter().any(|a| a == "default_input" || a == "default_output"));
+        assert!(custom_audio(&opts.tracks, &state, &devices[1..]).is_err());
+        assert!(custom_audio(&opts.tracks, &AudioState::default(), &devices).is_err());
+        assert!(custom_audio(&[], &state, &devices).is_err());
+        assert!(custom_audio(&[Track::default()], &state, &devices).is_err());
+        let bad = "game.monitor|default_input";
+        let state = AudioState { outputs: vec![device("game", Some(bad))], ..Default::default() };
+        assert!(custom_audio(&opts.tracks[1..], &state, &[bad.into()]).is_err());
     }
 }

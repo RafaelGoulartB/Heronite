@@ -45,6 +45,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+### Fast checks while editing
+
+With Python 3.11+, run one check against changes since the merge base with `origin/main`. This includes staged, unstaged and untracked files. Pass `--base REF` for a different branch.
+
+```bash
+python3 scripts/check-changed.py fmt
+python3 scripts/check-changed.py test
+python3 scripts/check-changed.py clippy
+```
+
+`fmt` checks changed Rust files without following child modules. Changes to Cargo manifests or rustfmt configuration trigger a full formatting check. Tests and Clippy use [the pull request scope](scripts/ci-affected.py). Tests cover directly changed crates and translation coverage for Rust source edits. Clippy also checks dependent crates. Global or unmapped edits fall back to the workspace. Use the full commands above for workspace verification.
+
 ### Prerequisites
 
 The three release binaries require Rust 1.95.0 or newer. CI checks the [workspace minimum](Cargo.toml) on Linux with `cargo check --locked -p heronite -p heronite-epic-login -p heronite-ext-host`.
@@ -59,6 +71,7 @@ The three release binaries require Rust 1.95.0 or newer. CI checks the [workspac
 - Set `HERONITE_DATA_DIR` to a copy of a data folder: UI state and cache automatically go to a sibling `<folder>.heronite/` directory, so your real library and config are never touched.
 - Run [`scripts/fresh-start.sh`](scripts/fresh-start.sh) to build and launch Heronite with a clean home in `/tmp` (pass `--steam` to expose your Steam libraries read-only, or pass a binary/AppImage path).
 - Use `HERONITE_DEBUG_*` variables to open a specific page, dialog, or menu on startup (handy for screenshots).
+- To try Playnite imports on Linux or Windows, run `python3 scripts/playnite-backups.py target/playnite-backups` and follow the [ZIP fixture guide](crates/import/tests/fixtures/playnite10/generator/README.md#try-the-zip-importer).
 
 ## Code guidelines
 
@@ -85,6 +98,36 @@ Merging a pull request with one of these labels publishes a new version:
 | `release:major` | Major or breaking changes         | 2.2.0 → 3.0.0 |
 
 The [release workflow](.github/workflows/release.yml) bumps the version (`scripts/bump-version.py`), tags `vX.Y.Z`, builds and signs the Linux and Windows packages, publishes the GitHub release, and triggers the Nix binary cache and winget PR. The Flatpak bundle is also built on every release, but stays a workflow artifact rather than a GitHub release download until Heronite is on Flathub. Pull requests without a release label merge without releasing; maintainers can also run a release manually from **Actions → Release → Run workflow**.
+
+### Release notes
+
+"What's new" in the app shows the text of the GitHub release, sorted by its headings. Edit the release on GitHub to change it, also for older versions:
+
+```markdown
+## ✨ Highlights
+
+<!-- main -->
+- **Animated covers:** bring your library to life…
+
+  ![Animated covers](https://github.com/user-attachments/assets/…)
+
+<!-- icon: palette -->
+- **A fresh look:** redesigned Settings, Downloads…
+
+## 🧩 New official extensions
+
+- **Viewer Mode:** your library without Play…
+
+## 🧩 New community extensions
+
+- **[Custom Importer](https://github.com/…) by @author:** import a game in three steps…
+```
+
+- **Main highlight (optional):** `<!-- main -->` on the line above it. It opens the notes, large, with its picture or else its icon. Without the comment, the first highlight with a picture does; with neither, all look the same.
+- **Picture (optional):** drag it into the release under its highlight. 2:1 fits best. Only the main highlight shows it.
+- **Icon (optional):** `<!-- icon: name -->` on the line above the highlight, with a name from [`kind.rs`](app/src/dialogs/whats_new/kind.rs). Without it, the title picks one.
+- **Small releases** need no `Highlights`: `Improvements` and `Fixes` then show open.
+- **Headings:** `Highlights`, `New official extensions`, `New community extensions`, `Improvements`, `Fixes` and `Thanks` have their own place, `Download` is left out, and any other heading goes under "More".
 
 Packaging guides live alongside their definitions:
 

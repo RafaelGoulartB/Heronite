@@ -172,5 +172,19 @@
   "{m} min": "{m} min",
   "{n} controller found": "{n} mando encontrado",
   "{n} controllers found": "{n} mandos encontrados",
-  "{percent}% · charging": "{percent}% · cargando"
+  "{percent}% · charging": "{percent}% · cargando",
+  "Audio mixer": "Mezclador de audio",
+  "Add channel": "Añadir canal",
+  "Show playing apps": "Mostrar aplicaciones con sonido",
+  "Show individual apps below your channels.": "Muestra cada aplicación debajo de tus canales.",
+  "Control existing devices without changing where apps play.": "Controla los dispositivos existentes sin cambiar la salida de las aplicaciones.",
+  "Game audio": "Audio del juego",
+  "Default microphone": "Micrófono predeterminado",
+  "Default output": "Salida predeterminada",
+  "Choose output": "Elegir salida",
+  "Audio device unavailable: {device}": "Dispositivo de audio no disponible: {device}",
+  "Chat": "Chat",
+  "Media": "Multimedia",
+  "Default mic": "Mic. predet.",
+  "Unmute": "Activar sonido"
 }

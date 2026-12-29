@@ -297,6 +297,10 @@ impl CollectionView {
             w if w.starts_with("mod") && self.mods_debug_dialog(w, window, cx) => {}
             "statuses" => self.open_manage_statuses(window, cx),
             w if w.starts_with("statuses:") => self.debug_manage_statuses(&w["statuses:".len()..], window, cx),
+            // release-notes[:<version>]
+            w if w == "release-notes" || w.starts_with("release-notes:") => {
+                self.open_release_notes(w.strip_prefix("release-notes:").map(str::to_owned), window, cx)
+            }
             "custom-fields" => self.open_custom_fields(None, window, cx),
             "custom-fields:game" => self.on_title_action(super::focus::TitleAction::CustomFields, window, cx),
             "edit-description" => self.on_title_action(super::focus::TitleAction::EditDescription, window, cx),

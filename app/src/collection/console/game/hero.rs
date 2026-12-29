@@ -25,7 +25,7 @@ enum Tab {
     #[default]
     Overview,
     Details,
-    Screenshots,
+    Captures,
     Journal,
 }
 
@@ -34,7 +34,7 @@ impl Tab {
         match self {
             Tab::Overview => tr!("Overview"),
             Tab::Details => tr!("Details"),
-            Tab::Screenshots => tr!("Screenshots"),
+            Tab::Captures => tr!("Captures"),
             Tab::Journal => tr!("Journal"),
         }
     }
@@ -51,6 +51,7 @@ enum Button {
 }
 
 impl Button {
+    /// The row of the game's actions the button stands for.
     fn row(self) -> Option<&'static str> {
         match self {
             Button::Primary => Some("primary"),
@@ -69,8 +70,7 @@ pub(super) struct Nav {
     content: bool,
     button: usize,
     tab: Tab,
-    /// Focused screenshot, and the first one shown.
-    shot: usize,
+    /// First visible thumbnail in the captures strip.
     shot_start: usize,
     more: Option<ListNav>,
 }
@@ -84,6 +84,7 @@ const PAGE_X: f32 = 56.;
 const COVER_GAP: f32 = 20.;
 const OVERVIEW_LINES: usize = 3;
 
+/// The buttons the row has for these actions.
 fn buttons(rows: &[Row]) -> Vec<Button> {
     let has = |id: &str| rows.iter().any(|r| r.id.as_ref() == id);
     // No main row: its Play or Install is hidden.
@@ -129,6 +130,7 @@ pub(super) fn detail_facts(f: &FocusVm) -> Vec<(SharedString, String)> {
     head.into_iter().flatten().chain(f.details.iter().map(|d| (d.label.clone(), detail_text(&d.value)))).collect()
 }
 
+/// The facts as label / value lines, split into `columns` columns.
 pub(super) fn facts_table(rows: &[(SharedString, String)], columns: usize) -> Div {
     let per = rows.len().div_ceil(columns.max(1)).max(1);
     div().flex().gap(u(40.)).children(rows.chunks(per).map(|chunk| {
@@ -158,6 +160,7 @@ pub(super) fn hltb_line(f: &FocusVm) -> Option<Div> {
     )
 }
 
+/// A small card: a caption over a value.
 pub(super) fn stat_card(label: &str, value: impl Into<SharedString>) -> Div {
     card_surface()
         .flex()
@@ -170,6 +173,7 @@ pub(super) fn stat_card(label: &str, value: impl Into<SharedString>) -> Div {
         .child(div().text_size(u(22.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(value.into()))
 }
 
+/// The notes of a journal card: its date and text.
 pub(super) fn note_card(date: &str, text: &str) -> Div {
     card_surface()
         .flex()
@@ -184,14 +188,6 @@ pub(super) fn note_card(date: &str, text: &str) -> Div {
 }
 
 impl CollectionView {
-    pub(super) fn game_shot_count(&self, key: &SharedString) -> usize {
-        if self.shots.game.as_ref() == Some(key) {
-            self.shots.items.len()
-        } else {
-            0
-        }
-    }
-
     /// The notes with words of `key`'s journal, newest first (`(date, text)`).
     pub(super) fn game_notes(&self, key: &SharedString, max: usize) -> Vec<(String, String)> {
         let Some(data) = self.journal.data.as_ref().filter(|_| self.journal.is_for(key)) else { return Vec::new() };
@@ -214,29 +210,7 @@ impl CollectionView {
             .collect()
     }
 
-    /// A screenshot thumbnail `w`×`h` design px (its picture loads when drawn).
-    pub(in crate::collection::console) fn shot_thumb(&mut self, i: usize, w: f32, h: f32, focused: bool) -> Div {
-        let src = self.shots.items.get(i).map(|s| s.path.clone()).and_then(|p| self.shots.thumb(&p));
-        div()
-            .relative()
-            .flex_none()
-            .w(u(w))
-            .h(u(h))
-            .rounded(u(12.))
-            .overflow_hidden()
-            .bg(kit::ink(0.08))
-            .border_3()
-            .border_color(if focused { theme::console_focus().into() } else { transparent_black() })
-            .when(focused, |d| d.shadow(kit::shadow(0.5, 8., 24.)))
-            .children(src.map(|s| img(s).size_full().rounded(u(9.)).object_fit(ObjectFit::Cover)))
-    }
-
-    pub(in crate::collection::console) fn shot_open(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.shots_open_view(i, window, cx);
-        // Decoded for the whole window, drawn by `shot_viewer`.
-        self.shots.fit = true;
-    }
-
+    /// The open screenshot over the page.
     pub(in crate::collection::console) fn shot_viewer(&self) -> Option<AnyElement> {
         let i = self.shots.view?;
         let path = &self.shots.items.get(i)?.path;
@@ -268,7 +242,7 @@ impl CollectionView {
                         .justify_center()
                         .text_size(u(14.))
                         .text_color(theme::white_a(0.78))
-                        .child(format!("{}/{}", i + 1, self.shots.items.len())),
+                        .child(format!("{}/{}", self.shots.items.len() - i, self.shots.items.len())),
                 )
                 .into_any_element(),
         )
@@ -280,12 +254,13 @@ impl CollectionView {
         let n = self.shots.items.len().max(1);
         match pad {
             Pad::Left | Pad::Right => {
-                let next = (i as isize + pad.dir()).rem_euclid(n as isize) as usize;
+                let next = (i as isize - pad.dir()).rem_euclid(n as isize) as usize;
                 self.shots.view = Some(next);
                 self.shots.reset_transform();
                 self.shots.discard_full();
-                self.console.game.hero.shot = next;
-                self.console.game.tabs.focus_shot(next);
+                if let Some(i) = self.console.captures.shot_position(next) {
+                    self.console.captures.focus(i);
+                }
             }
             Pad::A | Pad::B => {
                 self.shots.fit = false;
@@ -298,15 +273,16 @@ impl CollectionView {
         true
     }
 
+    /// Hints while a screenshot is open.
     pub(in crate::collection::console) fn shot_viewer_hints(&self) -> Option<Vec<Hint>> {
         self.shots.view.map(|_| vec![hint(Btn::LeftRight, tr!("Browse")), hint(Btn::B, tr!("Close"))])
     }
 
-    /// Tabs of the page: Screenshots and Journal only with something in them.
+    /// Tabs of the page: Captures and Journal only with something in them.
     fn hero_tabs(&self, key: &SharedString) -> Vec<Tab> {
         let mut tabs = vec![Tab::Overview, Tab::Details];
-        if self.game_shot_count(key) > 0 {
-            tabs.push(Tab::Screenshots);
+        if self.capture_count(key) > 0 {
+            tabs.push(Tab::Captures);
         }
         if !self.game_notes(key, 1).is_empty() {
             tabs.push(Tab::Journal);
@@ -320,17 +296,17 @@ impl CollectionView {
         let rows = self.game_rows(&g, cx);
         let btns = buttons(&rows);
         let tabs = self.hero_tabs(key);
-        let shots = self.game_shot_count(key);
+        let shots = self.capture_count(key);
         let nav = &mut self.console.game.hero;
         nav.button = nav.button.min(btns.len() - 1);
         if !tabs.contains(&nav.tab) {
             nav.tab = Tab::Overview;
         }
-        // Only Screenshots has anything to focus under the tabs.
-        nav.content &= nav.tab == Tab::Screenshots && shots > 0;
-        nav.shot = nav.shot.min(shots.saturating_sub(1));
-        nav.shot_start = window_start(nav.shot_start, nav.shot, SHOTS).min(shots.saturating_sub(SHOTS));
-        let (tab, button, in_content, shot, shot_start) = (nav.tab, nav.button, nav.content, nav.shot, nav.shot_start);
+        // Only Captures has anything to focus under the tabs.
+        nav.content &= nav.tab == Tab::Captures && shots > 0;
+        let shot = self.console.captures.focus.min(shots.saturating_sub(1));
+        nav.shot_start = window_start(nav.shot_start, shot, SHOTS).min(shots.saturating_sub(SHOTS));
+        let (tab, button, in_content, shot_start) = (nav.tab, nav.button, nav.content, nav.shot_start);
         let on_buttons = !in_content && nav.more.is_none();
 
         let name = self.console_name(&g, HeroSize { title: 58., logo: (520., 128.), ..HeroSize::default() }, window);
@@ -363,15 +339,15 @@ impl CollectionView {
                     .child(self.console.game.about.driver())
                     .into_any_element()
             }
-            Tab::Screenshots => {
+            Tab::Captures => {
                 let mut row = div().flex().gap(u(14.));
                 for i in shot_start..(shot_start + SHOTS).min(shots) {
                     let mut pads = if in_content { Vec::new() } else { vec![Pad::Down] };
                     pads.extend(pointer::along(shot, i, Pad::Left, Pad::Right));
                     let pads = if in_content { pointer::focus_or_activate(pads) } else { pads };
-                    row = row.child(self.shot_thumb(i, 236., 133., in_content && i == shot).on_pads(pads));
+                    row = row.child(self.capture_thumb(i, 236., 133., in_content && i == shot).on_pads(pads));
                 }
-                row.into_any_element()
+                div().flex().flex_col().gap(u(10.)).child(self.capture_filters()).child(row).into_any_element()
             }
             Tab::Journal => div()
                 .flex()
@@ -479,26 +455,30 @@ impl CollectionView {
 
         let btns = buttons(&rows);
         let tabs = self.hero_tabs(key);
-        let shots = self.game_shot_count(key);
+        let shots = self.capture_count(key);
         let nav = &mut self.console.game.hero;
         match pad {
             Pad::LB | Pad::RB => {
                 let at = tabs.iter().position(|t| *t == nav.tab).unwrap_or(0);
                 nav.tab = tabs[step(at, tabs.len(), pad.dir(), true)];
                 nav.content = false;
-                nav.shot = 0;
+                self.console.captures.focus(0);
                 nav.shot_start = 0;
                 self.console.game.about.reset();
             }
             Pad::Left | Pad::Right if !nav.content => {
                 nav.button = step(nav.button, btns.len(), pad.dir(), false);
             }
-            Pad::Down if !nav.content && nav.tab == Tab::Screenshots && shots > 0 => nav.content = true,
-            Pad::Left | Pad::Right => nav.shot = step(nav.shot, shots, pad.dir(), false),
+            Pad::Y if nav.tab == Tab::Captures => {
+                self.console.captures.filter_by(1);
+                nav.shot_start = 0;
+            }
+            Pad::Down if !nav.content && nav.tab == Tab::Captures && shots > 0 => nav.content = true,
+            Pad::Left | Pad::Right => self.console.captures.focus = step(self.console.captures.focus, shots, pad.dir(), false),
             Pad::Up if nav.content => nav.content = false,
             Pad::A if nav.content => {
-                let i = nav.shot;
-                self.shot_open(i, window, cx);
+                let i = self.console.captures.focus;
+                self.capture_open(i, window, cx);
             }
             Pad::A => match btns[nav.button.min(btns.len() - 1)] {
                 Button::More => nav.more = Some(ListNav::default()),
@@ -521,6 +501,9 @@ impl CollectionView {
         }
         let primary = self.primary_hint(key);
         let mut h = vec![hint(Btn::A, tr!("Select"))];
+        if self.console.game.hero.tab == Tab::Captures && self.console.captures.mixed() {
+            h.push(hint(Btn::Y, tr!("Filter")));
+        }
         if self.hero_tabs(key).len() > 1 {
             h.push(hint(Btn::Bumpers, tr!("Tabs")));
         }
@@ -530,6 +513,7 @@ impl CollectionView {
     }
 }
 
+/// One button of the row, from the game's action rows.
 fn hero_button(b: Button, rows: &[Row], g: &CollectionGame, focused: bool) -> Div {
     let row = b.row().and_then(|id| rows.iter().find(|r| r.id.as_ref() == id));
     let (ic, label, tint): (Icon, Option<SharedString>, Option<Rgba>) = match b {

@@ -361,6 +361,9 @@ source is stopped: Settings shows "Stopped after errors" with the last
 error, until the user switches it on again or installs an update. Messages
 and the log show addresses without their query, which may hold a key.
 
+Running out of memory ends the call, even after an `await`. A script
+cannot catch this error with `try`/`catch`.
+
 The time limit holds at the module's top level too. Some work cannot be
 interrupted (a loop inside one of the engine's built-in functions, parsing
 a document nested tens of thousands of levels deep): the app waits 2 s

@@ -39,6 +39,8 @@ pub(crate) enum Act {
     YearReview,
     Onboarding,
     Shortcuts,
+    /// "What's new", on the version running.
+    ReleaseNotes,
     ManageStatuses,
     ManageFields,
     CustomFields,
@@ -49,14 +51,27 @@ pub(crate) enum Act {
     GetMoreThemes,
     Quit,
     View(ViewCmd),
-    PageCmd { page: Page, id: String, navigate: bool },
+    PageCmd {
+        page: Page,
+        id: String,
+        navigate: bool,
+    },
     SelectGame(String),
     Random(RandomScope),
     Game(String, GameAction),
     GameActions(String),
-    ExtCommand { ext_id: String, command: String },
-    ExtSearch { keyword: String },
-    ExtResult { ext_id: String, command: String, args: ExtArgs },
+    ExtCommand {
+        ext_id: String,
+        command: String,
+    },
+    ExtSearch {
+        keyword: String,
+    },
+    ExtResult {
+        ext_id: String,
+        command: String,
+        args: ExtArgs,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,11 +206,11 @@ fn section_help(s: Section) -> &'static str {
         Section::ConsoleMode => tr!("Themes, tabs, covers and controls of the TV mode"),
         Section::Hooks => tr!("Your scripts when Heronite or a game opens or closes"),
         Section::Advanced => tr!("Folders, cache, copy settings"),
-        Section::GameDefaults => tr!("Values new games start with"),
+        Section::GameDefaults => tr!("Default settings for games"),
         Section::Downloads => tr!("Store downloads and updates"),
         Section::Library => tr!("Hidden games, ratings, favourites, recent games"),
         Section::Launchers if cfg!(windows) => tr!("Bring in games from Heroic and Playnite"),
-        Section::Launchers => tr!("Bring in games from Heroic, Lutris, Bottles and Faugus"),
+        Section::Launchers => tr!("Bring in games from Heroic, Playnite, Lutris, Bottles and Faugus"),
         Section::Integrations => tr!("Sunshine or Apollo, so Moonlight can start your games"),
         Section::Storage if !heronite_platform::supported(heronite_platform::Feature::Wine) => {
             tr!("Disk space of games, store tools, caches")
@@ -412,6 +427,14 @@ pub(super) fn static_entries() -> Vec<Entry> {
         tr!("Every shortcut, and where it works (?)"),
         Icon::Terminal,
         "keyboard shortcuts keys hotkeys help atalhos teclado teclas ajuda",
+    ));
+    v.push(action(
+        Act::ReleaseNotes,
+        "release-notes",
+        tr!("Release notes"),
+        tr!("What changed in each version of Heronite"),
+        Icon::AutoAwesome,
+        "whats new changelog changes version update history star github novidades notas da versao mudancas atualizacao historico novedades",
     ));
     v.push(action(
         Act::ManageStatuses,
@@ -1100,6 +1123,7 @@ mod tests {
         assert!(ids.contains(&"go:Downloads".to_string()));
         assert!(ids.contains(&"section:Appearance".to_string()));
         assert!(ids.contains(&"act:quit".to_string()));
+        assert!(ids.contains(&"act:release-notes".to_string()));
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), v.len());

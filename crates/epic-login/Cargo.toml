@@ -15,15 +15,15 @@ serde_json.workspace = true
 url.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-wry = { version = "0.55", default-features = false, features = ["os-webview"] }
-gtk = "0.18"
+wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
+gtk = "0.19"
 # The popup views wry hands over (the same version wry uses).
-webkit2gtk = "2.0"
+webkit2gtk = "3"
 
 # A plain Win32 window holding WebView2 (wry's Windows backend).
 [target.'cfg(windows)'.dependencies]
 # (os-webview only adds `webview_version` there: the runtime check.)
-wry = { version = "0.55", default-features = false, features = ["os-webview"] }
+wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
 heronite-platform = { path = "../platform" }
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",

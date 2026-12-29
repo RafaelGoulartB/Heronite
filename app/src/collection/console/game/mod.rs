@@ -176,6 +176,9 @@ impl CollectionView {
             ));
         }
         rows.extend(self.achievements_row(g, cx));
+        if !matches!(look::theme().game_page, GamePage::Hero | GamePage::Tabs) {
+            rows.extend(self.console.captures.action(&g.key));
+        }
         if !playing {
             rows.push(
                 Row::text("playtime", tr!("Playtime"), heronite_data::collection::playtime_label(g.playtime_minutes))
@@ -603,6 +606,7 @@ impl CollectionView {
                 "x:as-pc" => self.open_play_as_pc(key, window, cx),
                 "settings" => self.open_settings_of(key, window, cx),
                 "achievements" => self.open_console_achievements(key.clone(), cx),
+                "captures" => self.console.captures.open(0),
                 "playtime" => self.console_edit_playtime(key, window, cx),
                 "recent" => {
                     if let Err(err) = heronite_data::config_games::remove_recent(&self.data_paths, &g.app_name) {

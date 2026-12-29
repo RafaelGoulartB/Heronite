@@ -129,5 +129,11 @@
   "{n} games have it on or off on its own (Game settings → Performance).": "Gry z indywidualnie włączonymi lub wyłączonymi powtórkami: {n} (Ustawienia gry → Wydajność).",
   "{n} replay": "Powtórki: {n}",
   "{n} replays": "Powtórki: {n}",
-  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS, {mbps} Mbit/s, {codec}, enkoder: {encoder}"
+  "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS, {mbps} Mbit/s, {codec}, enkoder: {encoder}",
+  "Audio tracks": "Ścieżki dźwiękowe",
+  "Add track": "Dodaj ścieżkę",
+  "Choose at least one source for each audio track.": "Wybierz co najmniej jedno źródło dla każdej ścieżki dźwiękowej.",
+  "Track {n}": "Ścieżka {n}",
+  "Choose the outputs and microphones for each track. Recording needs every selected device.": "Wybierz wyjścia i mikrofony dla każdej ścieżki. Nagrywanie wymaga podłączenia wszystkich wybranych urządzeń.",
+  "Replay paused. Waiting for the selected audio devices.": "Powtórka wstrzymana. Oczekiwanie na wybrane urządzenia audio."
 }

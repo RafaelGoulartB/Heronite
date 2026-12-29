@@ -24,16 +24,18 @@ pub enum Launcher {
 impl Launcher {
     pub const ALL: [Launcher; 5] = [Launcher::Heroic, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus, Launcher::Playnite];
 
-    /// The launchers this system has, in the order they are shown: Linux's
-    /// four, Heroic and Playnite on Windows.
+    /// Import sources in Settings. A Playnite ZIP works on both systems.
     pub fn here() -> &'static [Launcher] {
         if cfg!(windows) {
             &[Launcher::Heroic, Launcher::Playnite]
-        } else if std::env::var("HERONITE_DEBUG_PLAYNITE").is_ok_and(|v| !v.is_empty() && v != "0") {
-            &[Launcher::Heroic, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus, Launcher::Playnite]
         } else {
-            &[Launcher::Heroic, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus]
+            &[Launcher::Heroic, Launcher::Playnite, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus]
         }
+    }
+
+    /// Whether an installation can be detected and kept in sync on this PC.
+    pub fn can_sync(self) -> bool {
+        self != Self::Playnite || cfg!(windows) || std::env::var("HERONITE_DEBUG_PLAYNITE").is_ok_and(|v| !v.is_empty() && v != "0")
     }
 
     /// Also the `source` of the Collection entries it brought in.
@@ -82,7 +84,10 @@ impl Launcher {
 /// (brought over from Lutris, Bottles, Faugus or Playnite). Heroic's copies
 /// are this app's games like any other.
 pub fn brought_over(meta: &LocalGameMeta) -> bool {
-    Launcher::from_source(&meta.source).is_some_and(|l| l != Launcher::Heroic) && meta.launch_kind != LAUNCH_KIND
+    // A Playnite backup lists the game without a local install. A later
+    // import from the launcher can still supply its launch settings.
+    Launcher::from_source(&meta.source).is_some_and(|l| l != Launcher::Heroic)
+        && !matches!(meta.launch_kind.as_str(), LAUNCH_KIND | "unavailable")
 }
 
 /// `launchKind` of the games another launcher starts (`launcherArgs` holds
@@ -96,6 +101,9 @@ pub const PREFIX_KEY: &str = "heroniteLauncherPrefix";
 pub const RUNS_FROM_KEY: &str = "heroniteLauncherRunsFrom";
 /// The game's own executable, when known even though the launcher still starts it.
 pub const PROGRAM_KEY: &str = "heroniteLauncherProgram";
+/// A ZIP only supplies metadata. Any install chosen here belongs to the
+/// user until a live Playnite import supplies the launch settings.
+pub const BACKUP_ONLY_KEY: &str = "heronitePlayniteBackupOnly";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,6 +161,9 @@ pub fn managed_paths(paths: &DataPaths, home: &str) -> Vec<Managed> {
                 LAUNCH_KIND => Launcher::from_source(&m.source)?.name(),
                 clients::LAUNCH_KIND => Client::from_id(&m.source)?.name(),
                 xbox::LAUNCH_KIND => xbox::NAME,
+                "executable" if m.source == Launcher::Playnite.id() && m.extra.get(BACKUP_ONLY_KEY) == Some(&Value::Bool(true)) => {
+                    return None;
+                }
                 // Brought over: its folder (for Playnite often one of many
                 // ROMs) and prefix are still the launcher's.
                 _ if brought_over(m) => Launcher::from_source(&m.source)?.name(),

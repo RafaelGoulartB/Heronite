@@ -1,13 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 
+use heronite_data::audio_prefs::Device;
 use heronite_platform::audio::{self as native, Session, Snapshot};
 use heronite_platform::process::{self, ProcessEntry};
 
-use super::{AppAudio, AudioState, Output, StreamId};
+use super::{AppAudio, AudioState, Level, Output, StreamId};
 
 /// The current snapshot; `None` when Core Audio cannot be queried.
-pub fn read(game_pid: Option<u32>) -> Option<AudioState> {
+pub fn read(game_pid: Option<u32>, _steam_app_id: Option<&str>) -> Option<AudioState> {
     let processes = process_snapshot();
     let snapshot = reported("reading audio", native::read(&processes))?;
     let game = match game_pid {
@@ -27,17 +28,18 @@ fn map_snapshot(snapshot: Snapshot, game: &HashSet<u32>) -> AudioState {
     let game_sessions: Vec<_> = snapshot.sessions.iter().filter(|s| game.contains(&s.pid)).collect();
     // What is heard, when the game plays anything.
     let game_volume = game_sessions.iter().find(|s| s.active).or(game_sessions.first()).map(|s| s.volume);
-    let output = |device: native::Device| Output { name: device.id, description: device.name };
+    let output = |device: native::Device| Output {
+        name: device.id,
+        description: device.name,
+        level: device.level.map(|(volume, muted)| Level { volume, muted }),
+        monitor: None,
+    };
     AudioState {
-        volume: snapshot.volume,
-        muted: snapshot.muted,
         default_output: snapshot.outputs.iter().position(|d| Some(&d.id) == snapshot.default_output.as_ref()),
         outputs: snapshot.outputs.into_iter().map(output).collect(),
-        mic_muted: snapshot.mic_muted,
         default_input: snapshot.inputs.iter().position(|d| Some(&d.id) == snapshot.default_input.as_ref()),
         inputs: snapshot.inputs.into_iter().map(output).collect(),
-        game_volume,
-        game_muted: !game_sessions.is_empty() && game_sessions.iter().all(|s| s.muted),
+        game: game_volume.map(|volume| Level { volume, muted: game_sessions.iter().all(|s| s.muted) }),
         apps: group_apps(snapshot.sessions.iter().filter(|s| s.active && !game.contains(&s.pid))),
     }
 }
@@ -55,13 +57,12 @@ fn group_apps<'a>(sessions: impl Iterator<Item = &'a Session>) -> Vec<AppAudio> 
         match apps.iter_mut().find(same_app) {
             Some(app) => {
                 app.streams.push(session.id.clone());
-                app.muted &= session.muted;
+                app.level.muted &= session.muted;
             }
             None => apps.push(AppAudio {
                 name: session.name.clone(),
                 binary: session.binary.clone(),
-                volume: session.volume,
-                muted: session.muted,
+                level: Level { volume: session.volume, muted: session.muted },
                 streams: vec![session.id.clone()],
             }),
         }
@@ -69,20 +70,16 @@ fn group_apps<'a>(sessions: impl Iterator<Item = &'a Session>) -> Vec<AppAudio> 
     apps
 }
 
-pub fn set_volume(percent: u16) {
-    reported("setting output volume", native::set_volume(percent));
+pub fn set_device_volume(device: &Device, percent: u16) {
+    reported("setting device volume", native::set_device_volume(device.name(), percent, device.is_input()));
 }
 
 pub fn step_volume(delta: i32) -> Option<u16> {
     reported("stepping output volume", native::step_volume(delta))
 }
 
-pub fn set_muted(muted: bool) {
-    reported("setting output mute", native::set_muted(muted));
-}
-
-pub fn set_mic_muted(muted: bool) {
-    reported("setting microphone mute", native::set_mic_muted(muted));
+pub fn set_device_muted(device: &Device, muted: bool) {
+    reported("setting device mute", native::set_device_muted(device.name(), muted));
 }
 
 pub fn set_streams_volume(streams: &[StreamId], percent: u16) {
@@ -94,12 +91,14 @@ pub fn set_streams_muted(streams: &[StreamId], muted: bool) {
 }
 
 /// Sets every session of the game, silent ones included, in one pass.
-pub fn set_game_volume(game_pid: u32, percent: u16) {
+pub fn set_game_volume(game_pid: Option<u32>, _steam_app_id: Option<&str>, percent: u16) {
+    let Some(game_pid) = game_pid else { return };
     let is_game = game_matcher(game_pid, &process_snapshot());
     game_changed(game_pid, reported("setting game volume", native::set_process_sessions_volume(is_game, percent)));
 }
 
-pub fn set_game_muted(game_pid: u32, muted: bool) {
+pub fn set_game_muted(game_pid: Option<u32>, _steam_app_id: Option<&str>, muted: bool) {
+    let Some(game_pid) = game_pid else { return };
     let is_game = game_matcher(game_pid, &process_snapshot());
     game_changed(game_pid, reported("setting game mute", native::set_process_sessions_muted(is_game, muted)));
 }
@@ -213,8 +212,7 @@ mod tests {
         let state = map_snapshot(Snapshot::default(), &HashSet::new());
         assert_eq!(state.default_output, None);
         assert_eq!(state.default_input, None);
-        assert_eq!(state.mic_muted, None);
-        assert_eq!(state.game_volume, None);
-        assert!(!state.game_muted);
+        assert_eq!(state.microphone(), None);
+        assert_eq!(state.game, None);
     }
 }

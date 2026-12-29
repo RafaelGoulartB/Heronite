@@ -43,17 +43,14 @@ impl OverlayService {
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
             let saved = saving.await;
-            let (path, seconds, trim_end) = match saved {
-                Ok(s) => (s.path, s.seconds, s.trim_end),
+            let (path, seconds) = match saved {
+                Ok(s) => (s.path, s.seconds),
                 Err(why) => {
                     let notice = Notice::text(Icon::Videocam, tr!("Replay not saved"), true).sub(why);
                     this.update(cx, |this, cx| this.notify(notice, cx)).ok();
                     return;
                 }
             };
-            if !trim_end.is_zero() && heronite_overlay::replay::trim::available() {
-                heronite_overlay::replay::trim::cut_end_later(path.clone(), trim_end.as_secs_f64());
-            }
             let marked = match key.clone() {
                 Some(key) if may_write(&paths) => {
                     let entry = Entry::new(Some(at), "", None, SOURCE_OVERLAY).with_clip(path.to_string_lossy().into_owned());

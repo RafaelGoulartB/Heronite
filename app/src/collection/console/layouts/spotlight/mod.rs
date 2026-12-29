@@ -268,7 +268,7 @@ impl CollectionView {
         // (The same game's page keeps holding them until they are known.)
         let same = prev.key == key;
         let prev_media = if !same || (prev.store.is_empty() && !prev.media_shots) { prev.media } else { 0 };
-        let own_shots = self.game_shot_count_of(&key);
+        let own_shots = self.capture_count(&key);
         if sections.media {
             if let Some(m) = self.store_media_of(&key) {
                 s.store = m.screenshots.iter().take(STORE_SHOTS).map(|x| x.full.clone()).collect();
@@ -277,7 +277,7 @@ impl CollectionView {
             if s.media == 0 && self.store_media_pending(&key) {
                 s.media = prev_media;
             }
-            // Without store media the strip shows the user's screenshots,
+            // Without store media the strip shows the user's captures,
             // unless their own card shows them already.
             if s.media == 0 && own_shots > 0 && !sections.screenshots {
                 s.media = own_shots;
@@ -367,14 +367,6 @@ impl CollectionView {
             s.geo.end += HINT_ROOM;
         }
         s
-    }
-
-    fn game_shot_count_of(&self, key: &SharedString) -> usize {
-        if self.shots.game.as_ref() == Some(key) {
-            self.shots.items.len()
-        } else {
-            0
-        }
     }
 
     fn spotlight_details(&self, g: &CollectionGame) -> Vec<(Icon, SharedString, String)> {
@@ -930,7 +922,7 @@ impl CollectionView {
         for i in first..shape.media.min(last) {
             let on = f.zone == Zone::Media && f.media == i;
             let face = if shape.media_shots {
-                self.shot_thumb(i, w, h, false).into_any_element()
+                self.capture_thumb(i, w, h, false).into_any_element()
             } else {
                 let thumb = self.store_media_of(&shape.key).and_then(|m| m.screenshots.get(i).map(|s| s.thumb.clone()));
                 let src = thumb.and_then(|t| viewer::store_image(self, &t, (w * k * dpr) as u32, (h * k * dpr) as u32, 120 - i as i32));
@@ -1038,7 +1030,7 @@ impl CollectionView {
         let rest = shape.shots.saturating_sub(shown.saturating_sub(1));
         let tiles: Vec<AnyElement> = (0..shown)
             .map(|i| {
-                let thumb = self.shot_thumb(i, w, h, false);
+                let thumb = self.capture_thumb(i, w, h, false);
                 let more = (i + 1 == shown && shape.shots > shown).then(|| {
                     div()
                         .absolute()
@@ -1074,7 +1066,7 @@ impl CollectionView {
             .left(u(SIDE))
             .flex()
             .flex_col()
-            .child(section_title(tr!("Screenshots")))
+            .child(section_title(tr!("Captures")))
             .child(card)
             .into_any_element()
     }
@@ -1470,6 +1462,11 @@ impl CollectionView {
         let nav = &self.spot_nav(host);
         // On the row A and X do what the theme's `nav.aButton` says.
         let pad = if game_page || nav.zone != Zone::Row || game.is_none() { pad } else { row_pad(pad, play_first()) };
+        if pad == Pad::Y && (nav.zone == Zone::Shots || (nav.zone == Zone::Media && nav.shape.media_shots)) {
+            let i = if nav.zone == Zone::Shots { nav.shot } else { nav.media };
+            self.console.captures.open(i);
+            return true;
+        }
         if pad == Pad::Y && !game_page {
             self.open_console_filters(window, cx);
             return true;
@@ -1558,12 +1555,18 @@ impl CollectionView {
         match zone {
             Zone::Media if nav.shape.media_shots => {
                 let i = nav.media;
-                self.shot_open(i, window, cx);
+                self.capture_open(i, window, cx);
             }
             Zone::Media => nav.viewer = Some(nav.media),
             Zone::Shots => {
                 let i = nav.shot;
-                self.shot_open(i, window, cx);
+                // The last tile may stand for many pictures and videos.
+                // A screenshot-only viewer would leave later videos unreachable.
+                if i + 1 == nav.shape.shots_shown && nav.shape.shots > nav.shape.shots_shown {
+                    self.console.captures.open(i);
+                } else {
+                    self.capture_open(i, window, cx);
+                }
             }
             Zone::About => nav.sheet = Some(Glide::new(Axis::Y)),
             Zone::Side => match nav.mid {
@@ -1657,6 +1660,9 @@ impl CollectionView {
             Zone::Side | Zone::Cards | Zone::Related => tr!("Open"),
         };
         let mut h = vec![hint(Btn::A, a)];
+        if nav.zone == Zone::Shots || (nav.zone == Zone::Media && nav.shape.media_shots) {
+            h.push(hint(Btn::Y, tr!("Captures")));
+        }
         if game.is_some() {
             h.extend(primary.map(|p| hint(Btn::X, p)));
         }

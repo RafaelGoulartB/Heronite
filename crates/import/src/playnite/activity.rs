@@ -7,7 +7,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use heronite_data::models::LocalGameSession;
 use serde::Deserialize;
 
-const ADD_ON: &str = "afbb1a0d-04a1-4d0c-9afa-c6e42ca855b4";
+pub(super) const ADD_ON: &str = "afbb1a0d-04a1-4d0c-9afa-c6e42ca855b4";
 
 const LONGEST: u64 = 366 * 86_400;
 
@@ -45,16 +45,20 @@ impl Activity {
     pub(super) fn sessions(&self, id: &str) -> Vec<LocalGameSession> {
         let Some(dir) = &self.0 else { return Vec::new() };
         let file = dir.join(format!("{id}.json"));
-        let Ok(text) = std::fs::read_to_string(&file) else { return Vec::new() };
-        let doc: File = match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-            Ok(doc) => doc,
-            Err(e) => {
-                log::debug!("Reading {}: {e}", file.display());
-                return Vec::new();
-            }
-        };
-        doc.items.into_iter().filter_map(session).collect()
+        let Ok(bytes) = std::fs::read(&file) else { return Vec::new() };
+        sessions(&bytes, id)
     }
+}
+
+pub(super) fn sessions(bytes: &[u8], id: &str) -> Vec<LocalGameSession> {
+    let doc: File = match serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)) {
+        Ok(doc) => doc,
+        Err(e) => {
+            log::debug!("Reading Game Activity for {id}: {e}");
+            return Vec::new();
+        }
+    };
+    doc.items.into_iter().filter_map(session).collect()
 }
 
 fn session(item: Item) -> Option<LocalGameSession> {

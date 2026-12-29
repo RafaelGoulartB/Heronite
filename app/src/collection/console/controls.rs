@@ -107,7 +107,7 @@ impl CollectionView {
             }
             return;
         }
-        if behind {
+        if behind || self.console.captures.playing() {
             st.last_press = Instant::now();
             return;
         }

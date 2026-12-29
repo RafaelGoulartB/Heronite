@@ -135,6 +135,8 @@ mod tests {
     fn a_poster_is_drawn_once_with_its_length() {
         let dir = tempfile::tempdir().unwrap();
         let Some(video) = sample(dir.path(), "30") else { return };
+        // Between the last keyframe and the end, with no next keyframe.
+        assert_eq!(frame(&video, 2.9).unwrap().len(), (THUMB_WIDTH * THUMB_HEIGHT * 4) as usize);
         let cache = ThumbnailCache::new(dir.path().join("cache"), 50.);
         let first = cache.poster(&video).unwrap();
         assert_eq!((first.image.width, first.image.height), (THUMB_WIDTH, THUMB_HEIGHT));

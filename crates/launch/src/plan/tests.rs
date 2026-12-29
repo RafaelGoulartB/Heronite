@@ -48,6 +48,33 @@ fn proton_settings() -> GameSettings {
     }))
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn edited_games_follow_wrapper_defaults_unless_opted_out() {
+    use heronite_data::game_config::{set_game_setting, set_global_setting};
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    let home = "/home/u";
+    let game = sideload("g", "/g/run.sh", "linux");
+    let probe = FakeProbe::new(home).with_file("/g/run.sh", b"#!/bin/sh\n");
+    let command = || {
+        let plan = build_plan(&PlanContext::load(&paths), &probe, &game, Some(&meta("executable")), &Default::default());
+        let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
+        p.command
+    };
+    set_game_setting(&paths, "g", home, "launcherArgs", json!("--fast")).unwrap();
+    set_global_setting(&paths, home, "wrapperOptions", json!([{"exe":"game-performance"}])).unwrap();
+    let wrapped = command();
+    assert_eq!(wrapped.program, "game-performance");
+    assert_eq!(wrapped.args, ["/g/run.sh", "--fast"]);
+    set_game_setting(&paths, "g", home, "wrapperOptions", json!([])).unwrap();
+    set_global_setting(&paths, home, "wrapperOptions", json!([{"exe":"other"}])).unwrap();
+    assert_eq!(command().program, "/g/run.sh");
+    set_game_setting(&paths, "g", home, "wrapperOptions", Value::Null).unwrap();
+    set_global_setting(&paths, home, "wrapperOptions", json!([{"exe":"next"}])).unwrap();
+    assert_eq!(command().program, "next");
+}
+
 #[cfg(unix)]
 #[test]
 fn linux_script_runs_native_with_wrappers_and_env() {

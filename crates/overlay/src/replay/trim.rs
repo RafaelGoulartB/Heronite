@@ -1,42 +1,29 @@
-//! Trim the panel or time spent waiting from the end of a manual save,
-//! or align the start of an achievement replay. FFmpeg copies every
-//! stream without re-encoding. All file and process work runs off the UI.
+//! Label audio tracks, trim time in the panel or waiting for a manual save,
+//! and align achievement clips. FFmpeg copies all streams without re-encoding.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use heronite_data::ffmpeg::{command, Tool};
 use heronite_data::proc::Run;
 
-/// Whether ffmpeg and ffprobe are there to cut with (`heronite_data::ffmpeg`).
-pub fn available() -> bool {
-    heronite_data::ffmpeg::available()
-}
-
-/// Cuts the last `seconds` off `path` in the background (the file keeps its
-/// name and date). Failures are only logged: the replay stays as saved.
-pub fn cut_end_later(path: PathBuf, seconds: f64) {
-    let spawned = std::thread::Builder::new().name("replay-trim".into()).spawn(move || {
-        heronite_data::proc::idle_priority();
-        match cut_end(&path, seconds) {
-            Ok(()) => log::info!("replay: cut {seconds:.1} s off the end of {}", path.display()),
-            Err(e) => log::warn!("replay: could not cut the end of {}: {e}", path.display()),
+/// Blocking. Missing tools and failures leave the recorder's original file intact.
+pub fn finish(path: &Path, seconds: f64, titles: &[String]) -> Result<(), String> {
+    if !heronite_data::ffmpeg::available() {
+        return Ok(());
+    }
+    let mut keep = None;
+    if seconds > 0. {
+        let length = duration(path)?;
+        if length - seconds >= 1. {
+            keep = Some(length - seconds);
+        } else if titles.iter().all(String::is_empty) {
+            return Err(format!("only {length:.1} s long"));
         }
-    });
-    if let Err(e) = spawned {
-        log::warn!("replay: could not start cutting {e}");
     }
-}
-
-fn cut_end(path: &Path, seconds: f64) -> Result<(), String> {
-    let duration = duration(path)?;
-    let keep = duration - seconds;
-    if keep < 1. {
-        return Err(format!("only {duration:.1} s long"));
-    }
-    copy_segment(path, 0., keep)
+    copy_segment(path, 0., keep, titles)
 }
 
 fn duration(path: &Path) -> Result<f64, String> {
@@ -60,11 +47,11 @@ fn lead_in(length: f64, wanted: f64, covered: Duration) -> Result<f64, String> {
 }
 
 /// Validate and trim a staged achievement clip before it reaches the gallery.
-pub fn keep_last(path: &Path, seconds: u32, covered: Duration) -> Result<(), String> {
+pub fn keep_last(path: &Path, seconds: u32, covered: Duration, titles: &[String]) -> Result<(), String> {
     let wanted = f64::from(seconds);
     let extra = lead_in(duration(path)?, wanted, covered)?;
-    if extra > TOLERANCE {
-        copy_segment(path, extra, wanted)?;
+    if extra > TOLERANCE || titles.iter().any(|t| !t.is_empty()) {
+        copy_segment(path, extra, Some(wanted), titles)?;
         let trimmed = duration(path)?;
         if !trimmed.is_finite() || (trimmed - wanted).abs() > TOLERANCE {
             return Err(format!("unexpected replay length after trimming: {trimmed:.2} s"));
@@ -73,7 +60,7 @@ pub fn keep_last(path: &Path, seconds: u32, covered: Duration) -> Result<(), Str
     Ok(())
 }
 
-fn copy_segment(path: &Path, start: f64, keep: f64) -> Result<(), String> {
+fn copy_segment(path: &Path, start: f64, keep: Option<f64>, titles: &[String]) -> Result<(), String> {
     let tmp = heronite_data::temps::unique_tmp_path(path);
     let mut cmd = command(Tool::Ffmpeg);
     cmd.args(["-v", "error", "-nostdin", "-threads", "1", "-y"]);
@@ -81,7 +68,15 @@ fn copy_segment(path: &Path, start: f64, keep: f64) -> Result<(), String> {
         cmd.args(["-ss", &format!("{start:.6}")]);
     }
     cmd.arg("-i").arg(path);
-    cmd.args(["-t", &format!("{keep:.3}"), "-map", "0", "-c", "copy", "-movflags", "+faststart", "-f", "mp4"]).arg(&tmp);
+    if let Some(keep) = keep {
+        cmd.args(["-t", &format!("{keep:.3}")]);
+    }
+    cmd.args(["-map", "0", "-c", "copy", "-movflags", "+faststart"]);
+    for (index, title) in titles.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
+        // MP4 readers expose the handler name as the track label.
+        cmd.arg(format!("-metadata:s:a:{index}")).arg(format!("handler_name={title}"));
+    }
+    cmd.args(["-f", "mp4"]).arg(&tmp);
     let out = Run::new().timeout(Duration::from_secs(120)).run(&mut cmd).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
@@ -206,7 +201,7 @@ mod tests {
 
     #[test]
     fn a_moment_keeps_the_last_thirty_seconds_and_both_audio_tracks() {
-        if !available() {
+        if !heronite_data::ffmpeg::available() {
             eprintln!("Skipping the media fixture because FFmpeg or ffprobe is unavailable");
             return;
         }
@@ -233,16 +228,19 @@ mod tests {
         };
         assert!(mp4_duration(&path).unwrap() > 31.);
         assert!(first_pixel() > 230);
-        assert!(keep_last(&path, 30, Duration::from_secs(31)).is_err());
-        keep_last(&path, 30, Duration::from_secs(45)).unwrap();
+        assert!(keep_last(&path, 30, Duration::from_secs(31), &[]).is_err());
+        keep_last(&path, 30, Duration::from_secs(45), &["Game + Voice".into(), "Game".into()]).unwrap();
         assert!(first_pixel() < 20);
         assert!((mp4_duration(&path).unwrap() - 30.).abs() <= TOLERANCE);
 
         let mut probe = command(Tool::Ffprobe);
-        probe.args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]).arg(&path);
+        probe.args(["-v", "error", "-show_entries", "stream=codec_type:stream_tags=handler_name", "-of", "csv=p=0"]).arg(&path);
         let out = Run::new().timeout(Duration::from_secs(20)).run(&mut probe).unwrap();
         assert!(out.success());
-        assert_eq!(out.stdout_text().lines().collect::<Vec<_>>(), ["video", "audio", "audio"]);
+        let streams = out.stdout_text();
+        let mut lines = streams.lines();
+        assert!(lines.next().unwrap().starts_with("video"));
+        assert_eq!(lines.collect::<Vec<_>>(), ["audio,Game + Voice", "audio,Game"]);
     }
 
     fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {

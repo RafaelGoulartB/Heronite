@@ -64,12 +64,12 @@ pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     .detach();
 }
 
-fn prefs(d: &SettingsPage, cx: &App) -> ReplayPrefs {
+pub(super) fn prefs(d: &SettingsPage, cx: &App) -> ReplayPrefs {
     crate::services::replay::prefs(cx, &d.ctx.app)
 }
 
 /// Changes the options (the service saves them and restarts the recorder).
-fn update(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change: impl FnOnce(&mut ReplayPrefs)) {
+pub(super) fn update(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change: impl FnOnce(&mut ReplayPrefs)) {
     crate::services::replay::change(cx, &d.ctx.app, change);
     cx.notify();
 }
@@ -137,6 +137,7 @@ fn audio_label(a: Audio) -> &'static str {
         Audio::Game => tr!("The game's"),
         Audio::All => tr!("Everything"),
         Audio::Off => tr!("None"),
+        Audio::Custom => tr!("Custom"),
     }
 }
 
@@ -433,28 +434,35 @@ fn picture_sound_card(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPa
     let qualities: Vec<(Quality, &'static str)> = Quality::ALL.iter().map(|q| (*q, quality_label(*q))).collect();
     let audios: Vec<(Audio, &'static str)> = Audio::ALL.iter().map(|a| (*a, audio_label(*a))).collect();
     let audio_desc = match info_of(&d.replay) {
+        _ if o.audio == Audio::Custom => tr!("Choose the outputs and microphones for each track. Recording needs every selected device."),
         Some(i) if !i.app_audio && o.audio == Audio::Game => {
             tr!("This system cannot record one app alone (it needs PipeWire): everything the PC plays is recorded.")
         }
         _ => tr!("The game's: no voice chat, music or notifications. Until its sound is found, everything the PC plays is recorded."),
     };
-    card([
+    let mut rows = vec![
         row(
             tr!("Quality"),
             Some(tr!("More bits for each frame: a sharper picture, more memory.")),
             choice_tabs("replay-quality", &qualities, o.quality, cx, |o, v| o.quality = v),
         )
         .into_any_element(),
-        row(tr!("Sound"), Some(audio_desc), choice_tabs("replay-audio", &audios, o.audio, cx, |o, v| o.audio = v)).into_any_element(),
-        toggle_row(
-            "replay-mic",
-            tr!("Microphone too"),
-            Some(tr!("On a track of its own, so a video editor can lower or remove it.")),
-            o.microphone,
-        )
-        .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.options.microphone = !p.options.microphone)))
-        .into_any_element(),
-    ])
+        row(tr!("Sound"), Some(audio_desc), choice_tabs("replay-audio", &audios, o.audio, cx, super::audio::choose_audio))
+            .into_any_element(),
+    ];
+    if o.audio != Audio::Custom {
+        rows.push(
+            toggle_row(
+                "replay-mic",
+                tr!("Microphone too"),
+                Some(tr!("On a track of its own, so a video editor can lower or remove it.")),
+                o.microphone,
+            )
+            .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.options.microphone = !p.options.microphone)))
+            .into_any_element(),
+        );
+    }
+    card(rows)
 }
 
 fn advanced_card(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPage>) -> Div {
@@ -527,9 +535,22 @@ fn advanced_card(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPage>) 
 const ADVANCED: [&str; 7] = ["Frame rate", "Resolution", "Format", "Monitor", "Encoder", "Buffer", "Room for the panel"];
 
 /// The search jumped to `label`: open Show advanced when it is in there.
-pub fn reveal(d: &mut SettingsPage, label: &str) {
+pub(super) fn reveal(d: &mut SettingsPage, label: &'static str, cx: &App) -> &'static str {
     if ADVANCED.contains(&label) {
         d.replay.advanced = true;
+    }
+    // When the requested control is hidden, point to the mode selector
+    // without changing what the user is recording.
+    match label {
+        "Audio tracks" | "Add track" | "Add source" => {
+            if prefs(d, cx).options.audio == Audio::Custom {
+                "Audio tracks"
+            } else {
+                "Sound"
+            }
+        }
+        "Microphone too" if prefs(d, cx).options.audio == Audio::Custom => "Sound",
+        _ => label,
     }
 }
 
@@ -723,6 +744,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .child(dim(on, saving))
         .child(caption(tr!("Picture and sound")))
         .child(dim(on, picture_sound))
+        .when(o.audio == Audio::Custom, |col| col.child(dim(on, super::audio::render_tracks(d, o, cx))))
         .child(dim(on, advanced))
         .child(div().mt(px(14.)).px(px(6.)).child(meta_text(per_game)));
     if !beside {
@@ -800,11 +822,13 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
         ),
         Row::header(tr!("Sound")),
         choice("audio", tr!("Sound"), Audio::ALL.iter().map(|a| audio_label(*a)).collect(), Audio::ALL.iter().position(|a| *a == o.audio)),
-        Row::toggle("mic", tr!("Microphone too"), o.microphone),
-        Row::header(tr!("Status")),
-        Row::info("program", "gpu-screen-recorder", program),
-        Row::info("now", tr!("Now"), now),
     ]);
+    if o.audio == Audio::Custom {
+        rows.extend(super::audio::track_rows(d, o));
+    } else {
+        rows.push(Row::toggle("mic", tr!("Microphone too"), o.microphone));
+    }
+    rows.extend([Row::header(tr!("Status")), Row::info("program", "gpu-screen-recorder", program), Row::info("now", tr!("Now"), now)]);
     rows
 }
 
@@ -830,7 +854,7 @@ pub(super) fn console_apply(d: &mut SettingsPage, outcome: crate::console::list:
             "encoder" => set(d, cx, &|o| o.encoder = Encoder::ALL.get(i).copied().unwrap_or(Encoder::Auto)),
             "storage" => set(d, cx, &|o| o.storage = Storage::ALL.get(i).copied().unwrap_or(Storage::Ram)),
             "margin" => set(d, cx, &|o| o.panel_margin = PANEL_MARGINS.get(i).copied().unwrap_or(5)),
-            "audio" => set(d, cx, &|o| o.audio = Audio::ALL.get(i).copied().unwrap_or(Audio::Game)),
+            "audio" => set(d, cx, &|o| super::audio::choose_audio(o, Audio::ALL.get(i).copied().unwrap_or(Audio::Game))),
             _ => {}
         },
         _ => {}

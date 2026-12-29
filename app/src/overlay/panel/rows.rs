@@ -15,6 +15,7 @@ const FPS: &str = "fps";
 /// Home's "Capture" row: one round button per [`Capture`], ◀ ▶ choose one and A runs it (`OverlayPanel::render_capture` draws it).
 pub(super) const CAPTURES: &str = "captures";
 
+/// What Home's "Capture" row can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Capture {
     Shot,
@@ -69,11 +70,10 @@ impl OverlayPanel {
 
     fn home_rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
-        let has_game = self.game.is_some();
         match &self.data.audio {
-            Some(Some(a)) => rows.extend(mixer::rows(a, has_game, mixer::HOME_APPS)),
+            Some(Some(a)) => rows.extend(self.mixer_rows(a)),
             // Still reading it: the mixer's rows already hold their place.
-            None => rows.extend(mixer::rows(&audio::AudioState::default(), has_game, 0)),
+            None => rows.extend(self.mixer_rows(&audio::AudioState::default())),
             Some(None) => {}
         }
         rows.extend(self.media_row());
@@ -127,6 +127,7 @@ impl OverlayPanel {
         rows
     }
 
+    /// What Home's "Capture" row offers now, and the one chosen in it.
     pub(super) fn chosen_capture(&self) -> (usize, Vec<Capture>) {
         let mut all = vec![Capture::Shot];
         if self.replay.is_some_and(|r| r.on) {
@@ -138,6 +139,7 @@ impl OverlayPanel {
         (self.capture.min(all.len() - 1), all)
     }
 
+    /// A press on Home's "Capture" row: ◀ ▶ choose, A runs the chosen one.
     pub(super) fn capture_pad(&mut self, pad: crate::console::Pad, cx: &mut Context<Self>) -> bool {
         use crate::console::Pad;
         let (at, all) = self.chosen_capture();
@@ -150,6 +152,7 @@ impl OverlayPanel {
         true
     }
 
+    /// "Save replay", while the replay records.
     fn replay_row(&self) -> Option<Row> {
         let replay = self.replay.filter(|r| r.on)?;
         Some(
@@ -175,7 +178,7 @@ impl OverlayPanel {
         let mut rows: Vec<Row> = self.media_row().into_iter().collect();
         let a = match &self.data.audio {
             None => {
-                rows.extend(mixer::rows(&audio::AudioState::default(), self.game.is_some(), 0));
+                rows.extend(self.mixer_rows(&audio::AudioState::default()));
                 return rows;
             }
             Some(None) => {
@@ -189,16 +192,20 @@ impl OverlayPanel {
             }
             Some(Some(a)) => a,
         };
-        rows.extend(mixer::rows(a, self.game.is_some(), mixer::AUDIO_APPS));
+        rows.extend(self.mixer_rows(a));
         if !a.outputs.is_empty() {
             let options: Vec<SharedString> = a.outputs.iter().map(|o| mixer::short_row(&o.description).into()).collect();
-            rows.push(Row::choice("output", tr!("Output"), options, a.default_output.unwrap_or(0)).icon(Icon::Headphones));
+            rows.push(Row::choice("output", tr!("Default output"), options, a.default_output.unwrap_or(0)).icon(Icon::Headphones));
         }
         if !a.inputs.is_empty() {
             let options: Vec<SharedString> = a.inputs.iter().map(|o| mixer::short_row(&o.description).into()).collect();
-            rows.push(Row::choice("input", tr!("Microphone"), options, a.default_input.unwrap_or(0)).icon(Icon::Mic));
+            rows.push(Row::choice("input", tr!("Default mic"), options, a.default_input.unwrap_or(0)).icon(Icon::Mic));
         }
-        if let Some(muted) = a.mic_muted {
+        // A pinned mic already offers gain and mute on its own row.
+        let in_mixer = |mic: &audio::Output| {
+            self.mixer.channels.iter().any(|c| a.assigned(c).is_some_and(|id| id.is_input() && id.name() == mic.name))
+        };
+        if let Some(muted) = a.microphone().filter(|m| !in_mixer(m)).and_then(|m| m.level).map(|l| l.muted) {
             rows.push(Row::toggle("mic", tr!("Microphone on"), !muted).icon(if muted { Icon::MicOff } else { Icon::Mic }));
         }
         rows
@@ -283,7 +290,6 @@ impl OverlayPanel {
         if self.frame_gen_changed(id, &value, cx) {
             return;
         }
-        let pid = self.game.as_ref().and_then(|g| g.game.pid);
         match (id, value) {
             #[cfg(target_os = "linux")]
             (key, Value::Toggle(on)) if key.starts_with("profile-") => {
@@ -308,59 +314,14 @@ impl OverlayPanel {
                     r.on = on;
                 }
             }
-            (mixer::SYSTEM, Value::Number { value, .. }) => {
-                let step = self.volume_step;
-                // ◀ ▶ move by the user's step, not the row's.
-                let v = self.set_audio(|a| {
-                    let from = i64::from(a.volume);
-                    let to = if value > from { from + step } else { from - step };
-                    a.volume = to.clamp(0, i64::from(a.volume.max(100))) as u16;
-                    a.muted = false;
-                    a.volume
-                });
-                if let Some(v) = v {
-                    self.run_audio(move || audio::set_volume(v), cx);
-                }
-            }
-            (mixer::GAME, Value::Number { value, .. }) => {
-                let Some(pid) = pid else { return };
-                let step = self.volume_step;
-                let v = self.set_audio(|a| {
-                    let from = i64::from(a.game_volume.unwrap_or(100));
-                    let to = if value > from { from + step } else { from - step };
-                    let to = to.clamp(0, from.max(100)) as u16;
-                    a.game_volume = Some(to);
-                    a.game_muted = false;
-                    to
-                });
-                if let Some(v) = v {
-                    self.run_audio(move || audio::set_game_volume(pid, v), cx);
-                }
-            }
-            (id, Value::Number { value, .. }) if mixer::app_index(id).is_some() => {
-                let Some(i) = mixer::app_index(id) else { return };
-                let step = self.volume_step;
-                let change = self.set_audio(|a| {
-                    a.apps.get_mut(i).map(|app| {
-                        let from = i64::from(app.volume);
-                        let to = if value > from { from + step } else { from - step };
-                        app.volume = to.clamp(0, from.max(100)) as u16;
-                        app.muted = false;
-                        (app.streams.clone(), app.volume)
-                    })
-                });
-                if let Some(Some((streams, v))) = change {
-                    self.run_audio(move || audio::set_streams_volume(&streams, v), cx);
-                }
-            }
+            (id, Value::Number { value, .. }) if mixer::is_mixer(id) => self.change_mix(id, Some(value as u16), cx),
             ("output", Value::Choice { index, .. }) => {
                 let name = self.set_audio(|a| {
                     a.default_output = Some(index);
                     a.outputs.get(index).map(|o| o.name.clone())
                 });
                 if let Some(Some(name)) = name {
-                    self.run_audio(move || audio::set_default_output(&name), cx);
-                    self.load_audio(cx);
+                    self.run_audio(None, move || audio::set_default_output(&name), cx);
                 }
             }
             ("input", Value::Choice { index, .. }) => {
@@ -369,14 +330,10 @@ impl OverlayPanel {
                     a.inputs.get(index).map(|o| o.name.clone())
                 });
                 if let Some(Some(name)) = name {
-                    self.run_audio(move || audio::set_default_input(&name), cx);
-                    self.load_audio(cx);
+                    self.run_audio(None, move || audio::set_default_input(&name), cx);
                 }
             }
-            ("mic", Value::Toggle(on)) => {
-                self.set_audio(|a| a.mic_muted = Some(!on));
-                self.run_audio(move || audio::set_mic_muted(!on), cx);
-            }
+            ("mic", Value::Toggle(on)) => self.mute_microphone(!on, cx),
             ("status", Value::Choice { index, .. }) => self.set_status(index, cx),
             (FPS, Value::Choice { index, .. }) => {
                 let Some(now) = self.game.as_ref().and_then(|g| g.fps.as_ref()) else { return };
@@ -406,13 +363,55 @@ impl OverlayPanel {
         }
     }
 
-    pub(super) fn run_audio(&self, f: impl FnOnce() + Send + 'static, cx: &mut Context<Self>) {
+    pub(super) fn run_audio(&mut self, volume: Option<mixer::Target>, f: impl FnOnce() + Send + 'static, cx: &mut Context<Self>) {
         // The debug hooks drive the panel with scripted presses: they must not change the machine's real volume.
         if crate::env::value("HERONITE_DEBUG_OVERLAY").is_some() {
             log::info!("overlay debug: audio change skipped");
             return;
         }
-        cx.background_spawn(async move { f() }).detach();
+        // Skip superseded volume steps while a button is held. A mute,
+        // device switch or change to a different target is an ordering boundary.
+        use futures::FutureExt;
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+        if let Some((last, stale)) = self.pending_volume.take() {
+            if volume.as_ref() == Some(&last) {
+                stale.store(true, Ordering::Release);
+            }
+        }
+        let stale = Arc::new(AtomicBool::new(false));
+        self.pending_volume = volume.map(|target| (target, stale.clone()));
+        self.audio_epoch += 1;
+        let epoch = self.audio_epoch;
+        let before = self.audio_writes.take();
+        let task = cx
+            .background_spawn(async move {
+                if let Some(before) = before {
+                    before.await;
+                }
+                if !stale.load(Ordering::Acquire) {
+                    f();
+                }
+            })
+            .shared();
+        self.audio_writes = Some(task.clone());
+        cx.spawn(async move |this, cx| {
+            task.await;
+            // Reconcile the optimistic level once after a burst. The endpoint
+            // may have disappeared or the system may have rejected the write.
+            cx.background_executor().timer(std::time::Duration::from_millis(160)).await;
+            this.update(cx, |panel, cx| {
+                if panel.audio_epoch == epoch {
+                    panel.audio_writes = None;
+                    panel.pending_volume = None;
+                    panel.load_audio(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Shows or hides MangoHud's HUD through the user's own config file (a Steam game's, say: see `heronite_overlay::mangohud`).
@@ -494,6 +493,7 @@ impl OverlayPanel {
         .detach();
     }
 
+    /// Gives the focus back to the game's window and closes the panel.
     fn back_to_game(&mut self, cx: &mut Context<Self>) {
         if crate::env::value("HERONITE_DEBUG_OVERLAY").is_some() {
             log::info!("overlay debug: back to the game skipped");
@@ -565,6 +565,7 @@ fn fps_steps(current: u32) -> Vec<u32> {
     steps
 }
 
+/// Home's "Show MangoHud" row.
 fn hud_row(shown: bool, limits: bool) -> Row {
     let (ic, line) = match (shown, limits) {
         (true, _) => (Icon::Visibility, tr!("Shown over the game")),

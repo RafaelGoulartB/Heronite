@@ -172,5 +172,19 @@
   "Volume, music, capture, frame rate and quitting the game. Always first.": "音量、音楽、キャプチャ、フレームレート、ゲーム終了。常に先頭です。",
   "Your progress, in games that have achievements": "実績のあるゲームでの進み具合",
   "Buttons and keys": "ボタンとキー",
-  "Change MAKO's settings while you play. Shows only in games running with MAKO.": "プレイ中に MAKO の設定を変更。MAKO で動作中のゲームでのみ表示されます。"
+  "Change MAKO's settings while you play. Shows only in games running with MAKO.": "プレイ中に MAKO の設定を変更。MAKO で動作中のゲームでのみ表示されます。",
+  "Audio mixer": "オーディオミキサー",
+  "Add channel": "チャンネルを追加",
+  "Show playing apps": "音声を再生中のアプリを表示",
+  "Show individual apps below your channels.": "各アプリをチャンネルの下に個別に表示します。",
+  "Control existing devices without changing where apps play.": "アプリの出力先を変えずに、既存のデバイスの音量を調整します。",
+  "Game audio": "ゲーム音声",
+  "Default microphone": "既定のマイク",
+  "Default output": "既定の出力",
+  "Choose output": "出力先を選択",
+  "Audio device unavailable: {device}": "オーディオデバイスを利用できません：{device}",
+  "Chat": "チャット",
+  "Media": "メディア",
+  "Default mic": "既定のマイク",
+  "Unmute": "ミュートを解除"
 }

@@ -100,6 +100,10 @@ pub struct OverlayPanel {
     paths: DataPaths,
     /// Percent per press of ◀ ▶ on the volume rows.
     volume_step: i64,
+    mixer: heronite_data::audio_prefs::MixerPrefs,
+    audio_writes: Option<futures::future::Shared<Task<()>>>,
+    pending_volume: Option<(mixer::Target, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
+    audio_epoch: u64,
     /// `None`: opened without a game running (Settings → Overlay allows it).
     game: Option<GameNow>,
     controllers: Vec<Controller>,
@@ -182,6 +186,10 @@ impl OverlayPanel {
             service,
             paths: paths.clone(),
             volume_step: i64::from(prefs.volume_step),
+            mixer: prefs.mixer.clone(),
+            audio_writes: None,
+            pending_volume: None,
+            audio_epoch: 0,
             game,
             controllers,
             scale,
@@ -251,6 +259,9 @@ impl OverlayPanel {
     }
 
     fn tab_shown(&mut self, cx: &mut Context<Self>) {
+        if self.tab() == Tab::Audio {
+            self.load_audio(cx);
+        }
         if self.tab() == Tab::Achievements {
             self.refresh_achievements(cx);
         }
@@ -401,9 +412,12 @@ impl OverlayPanel {
         let rows = self.rows();
         if self.grid.is_none() && self.nav.focused(&rows).is_some_and(|r| mixer::is_mixer(&r.id)) {
             let outputs = self.data.audio.as_ref().and_then(|a| a.as_ref()).map_or(0, |a| a.outputs.len());
-            let mut h = vec![hint(Btn::LeftRight, tr!("Adjust")), hint(Btn::A, tr!("Mute"))];
+            let mut h = Vec::new();
+            if let Some(action) = self.nav.focused(&rows).and_then(|r| self.mixer_mute_action(&r.id)) {
+                h.extend([hint(Btn::LeftRight, tr!("Adjust")), hint(Btn::A, action)]);
+            }
             if outputs > 1 {
-                h.push(hint(Btn::Y, tr!("Output")));
+                h.push(hint(Btn::Y, tr!("Default output")));
             }
             h.push(hint(Btn::B, tr!("Close")));
             return h;
@@ -537,8 +551,8 @@ impl OverlayPanel {
         div().on_hover_pads(route.map(<[Pad]>::to_vec).unwrap_or_default()).on_pads(click).child(row)
     }
 
-    fn apps_playing(&self) -> bool {
-        self.data.audio.as_ref().and_then(|a| a.as_ref()).is_some_and(|a| !a.apps.is_empty())
+    fn expanded_mixer(&self) -> bool {
+        self.data.audio.as_ref().and_then(|a| a.as_ref()).is_some_and(|a| self.mixer_rows(a).len() > 1 + usize::from(self.game.is_some()))
     }
 
     /// The button's glyph, or its key when opened from the keyboard.
@@ -587,7 +601,7 @@ impl OverlayPanel {
         // Before the audio is borrowed: the cover needs the image store.
         let media_art = if rows.iter().any(|r| r.id.as_ref() == MEDIA) { self.media_art(window, cx) } else { None };
         let placeholder = AudioState::default();
-        let has_mixer = rows.iter().any(|r| r.id.as_ref() == mixer::SYSTEM);
+        let has_mixer = rows.iter().any(|r| r.id.as_ref() == mixer::FIRST);
         // While the audio is read, the mixer shows empty at its full size.
         let audio = match &self.data.audio {
             Some(Some(a)) => Some((a, false)),
@@ -626,14 +640,13 @@ impl OverlayPanel {
                 let (mut child, mut focus_child) = (0usize, None);
                 for (i, r) in rows.iter().enumerate() {
                     if list_active && i == self.nav.focus {
-                        let in_mixer = mixer::is_mixer(&r.id) && r.id.as_ref() != mixer::SYSTEM;
+                        let in_mixer = mixer::is_mixer(&r.id) && r.id.as_ref() != mixer::FIRST;
                         focus_child = Some(if in_mixer { child.saturating_sub(1) } else { child });
                     }
                     match r.id.as_ref() {
-                        mixer::SYSTEM => {
+                        mixer::FIRST => {
                             let Some((audio, loading)) = audio else { continue };
-                            let apps = if self.tab() == Tab::Home { mixer::HOME_APPS } else { mixer::AUDIO_APPS };
-                            let mixer = self.render_mixer(audio, mixer_focus.as_deref(), loading, apps, &routes);
+                            let mixer = self.render_mixer(audio, mixer_focus.as_deref(), loading, &routes);
                             list = list.child(div().py(u(4.)).child(mixer));
                             child += 1;
                         }
@@ -679,8 +692,8 @@ impl OverlayPanel {
             body = body.child(div().px(u(22.)).text_size(u(13.)).text_color(theme::danger_text()).child(e.clone()));
         }
         match self.tab() {
-            // Apps playing and the media row take the room of the recent captures (the panel's height is fixed; the Screenshots tab has them).
-            Tab::Home if !self.apps_playing() && self.media_player().is_none() => body.child(self.render_recent()),
+            // Additional audio rows take the room of the recent captures (the panel's height is fixed; the Screenshots tab has them).
+            Tab::Home if !self.expanded_mixer() && self.media_player().is_none() => body.child(self.render_recent()),
             Tab::Home => body,
             Tab::Shots => body.child(self.render_grid()),
             Tab::Notes | Tab::Audio | Tab::Controller | Tab::Achievements | Tab::FrameGen => body,

@@ -336,6 +336,7 @@ impl CollectionView {
             Act::YearReview => self.open_year_review(window, cx),
             Act::Onboarding => self.open_onboarding(cx),
             Act::Shortcuts => self.open_shortcuts(cx),
+            Act::ReleaseNotes => self.open_release_notes(None, window, cx),
             Act::ManageStatuses => self.open_manage_statuses(window, cx),
             Act::ManageFields => self.open_manage_fields(None, window, cx),
             Act::CustomFields => self.open_custom_fields(None, window, cx),

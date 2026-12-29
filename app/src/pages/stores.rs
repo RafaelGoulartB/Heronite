@@ -245,7 +245,7 @@ pub fn content_width(window: &Window) -> f32 {
 }
 
 /// Settings → Other launchers, under the stores: the games of Heroic,
-/// Lutris, Bottles and Faugus (Heroic and Playnite on Windows) come in from there.
+/// Lutris, Bottles and Faugus, Playnite backups and Windows installs.
 fn other_launchers<V: EventEmitter<PageEvent> + 'static>(rail: bool, cx: &mut Context<V>) -> Stateful<Div> {
     let names = heronite_data::launchers::Launcher::here().iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
     side_nav::link(rail, "stores-nav-launchers", Icon::CallMerge, tr!("Other launchers"), names).on_click(cx.listener(|_, _, _, cx| {

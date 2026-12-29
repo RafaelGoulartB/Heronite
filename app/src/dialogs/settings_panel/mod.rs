@@ -709,7 +709,12 @@ impl SettingsPanel {
             return;
         }
         self.writing = true;
-        let batch = std::mem::take(&mut self.queue);
+        let mut batch = std::mem::take(&mut self.queue);
+        if self.is_game() && !self.is_steam() {
+            if let Some(base) = &self.inherited {
+                changes::game_edits(&mut batch, &self.settings, base);
+            }
+        }
         let (paths, home) = (self.paths.clone(), self.home.clone());
         let app = self.facts().map(|f| (f.app_name.clone(), f.client));
         let itch_folder_changed = app.is_none()

@@ -167,7 +167,8 @@ pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool 
 
 /// A key other than Esc, offered to the open dialog before the Collection
 /// sees it. True when the dialog used it ("Review matches": ↑ ↓, Enter, S;
-/// "Choose how to start the game": ↑ ↓, Enter, 1–9; Game settings: Ctrl F).
+/// "Choose how to start the game": ↑ ↓, Enter, 1–9; Game settings: Ctrl F;
+/// "What's new": ↑ ↓).
 pub fn handle_key(view: &AnyView, ev: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
     if let Ok(d) = view.clone().downcast::<achievements::AchievementsDialog>() {
         return d.update(cx, |d, cx| d.on_key(ev, window, cx));
@@ -182,6 +183,9 @@ pub fn handle_key(view: &AnyView, ev: &KeyDownEvent, window: &mut Window, cx: &m
         return d.update(cx, |d, cx| d.on_key(ev, window, cx));
     }
     if let Ok(d) = view.clone().downcast::<play_choice::PlayChoiceDialog>() {
+        return d.update(cx, |d, cx| d.on_key(ev, cx));
+    }
+    if let Ok(d) = view.clone().downcast::<whats_new::WhatsNewDialog>() {
         return d.update(cx, |d, cx| d.on_key(ev, cx));
     }
     if let Ok(d) = view.clone().downcast::<extensions_manager::ExtQuestionDialog>() {

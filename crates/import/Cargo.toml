@@ -3,7 +3,7 @@ name = "heronite-import"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Games of the other Linux launchers (Heroic, Lutris, Bottles, Faugus) brought into the Collection"
+description = "Library imports from Heroic, Lutris, Bottles, Faugus, Playnite and Playnite backups"
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -26,11 +26,12 @@ chrono = { workspace = true }
 rusqlite = { workspace = true }
 # Playnite's built-in emulator profiles name their program by a pattern.
 regex = { workspace = true }
+# A Playnite backup is read in place. Only the selected pictures are staged.
+zip.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 # Faugus' launch arguments are a shell line.
 shlex = { workspace = true }
-
-[dev-dependencies]
-tempfile = { workspace = true }
 
 [lints]
 workspace = true

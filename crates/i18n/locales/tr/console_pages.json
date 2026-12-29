@@ -1,4 +1,9 @@
 {
   "Full page": "Tam sayfa",
-  "Time to beat": "Bitirme süresi"
+  "Time to beat": "Bitirme süresi",
+  "Captures": "Yakalamalar",
+  "Replays": "Tekrarlar",
+  "Play again": "Tekrar oynat",
+  "Open externally": "Harici oynatıcıda aç",
+  "Could not play this replay. Check the file and FFmpeg.": "Tekrar oynatılamadı. Dosyayı ve FFmpeg’i kontrol edin."
 }
