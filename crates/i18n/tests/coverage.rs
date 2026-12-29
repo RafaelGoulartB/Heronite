@@ -378,7 +378,7 @@ fn check_language(lang: Lang, uses: &[Use]) -> Vec<String> {
             problems.push(format!("locales/{code}/{file}: {k:?} is not used anywhere"));
         }
     }
-    if crate::env_flag("HERONITE_I18N_MISSING") {
+    if env_flag("HERONITE_I18N_MISSING") {
         for (k, u) in &missing {
             println!("  [{code}] {}: \"\",  // {}", serde_json::to_string(k).unwrap(), u.at);
         }

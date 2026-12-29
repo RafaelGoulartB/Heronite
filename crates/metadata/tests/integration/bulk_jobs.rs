@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::common::{fixture, png, Req, Resp, Server};
+use super::common::{fixture, png, Req, Resp, Server};
 use heronite_data::art::{steam_library_cover, STEAM_CAPSULE_KEY};
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, MetadataFile};

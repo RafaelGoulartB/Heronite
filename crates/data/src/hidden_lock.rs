@@ -13,7 +13,8 @@ use crate::paths::AppPaths;
 /// Digits a PIN may have.
 pub const PIN_LEN: std::ops::RangeInclusive<usize> = 4..=8;
 
-const ROUNDS: u32 = 200_000;
+/// An unoptimised test build takes seconds for the real number.
+const ROUNDS: u32 = if cfg!(test) { 1_000 } else { 200_000 };
 const SALT_LEN: usize = 16;
 const HASH_LEN: usize = 32;
 

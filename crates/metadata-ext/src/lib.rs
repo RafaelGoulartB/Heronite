@@ -18,3 +18,11 @@ pub mod store;
 pub use error::ExtensionError;
 pub use limits::Limits;
 pub use service::{Approval, ExtensionState, ExtensionsExt, InstallAction, InstallOutcome, InstalledExtension, PackageInfo};
+
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_metadata_ext;
+#[cfg(test)]
+#[path = "../tests/integration/main.rs"]
+mod integration;

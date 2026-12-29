@@ -43,3 +43,11 @@ pub use review::{MatchChoice, MatchPick, ReviewEntry, ReviewItem, ReviewReason};
 pub use service::MetadataService;
 pub use sources::{MetadataSource, SourceContext, SourceDescriptor, SourceGame, SourceKind, SourceRegistry};
 pub use types::*;
+
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_metadata;
+#[cfg(test)]
+#[path = "../tests/integration/main.rs"]
+mod integration;

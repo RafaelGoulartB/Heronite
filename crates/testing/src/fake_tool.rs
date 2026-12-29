@@ -3,7 +3,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-const SOURCE: &str = include_str!("../testing/fake_tool.rs");
+const SOURCE: &str = include_str!("fake_tool_program.rs");
 
 /// The fake tool program, built on first use (once per machine and version
 /// of its source: it is kept in the temp folder).
@@ -198,11 +198,7 @@ mod tests {
 
     fn run(tool: &FakeTool, args: &[&str]) -> std::process::Output {
         let mut cmd = Command::new(tool.bin());
-        cmd.args(args).env("FAKE_CFG", "/cfg dir");
-        crate::proc::spawn(cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()))
-            .unwrap()
-            .wait_with_output()
-            .unwrap()
+        cmd.args(args).env("FAKE_CFG", "/cfg dir").output().unwrap()
     }
 
     #[test]

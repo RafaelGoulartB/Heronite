@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Backups of the data folder and the app settings: incremental snapshots, retention and restore"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
@@ -23,6 +26,7 @@ sha2.workspace = true
 manual-tests = []
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [[test]]

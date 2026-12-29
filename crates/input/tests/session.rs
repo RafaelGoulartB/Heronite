@@ -173,7 +173,7 @@ fn session() {
                 "--",
                 "sh",
                 "-c",
-                r#"export HERONITE_TEST_PRIVATE_BUS=1 DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1" --exact session"#,
+                r#"export HERONITE_TEST_PRIVATE_BUS=1 DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1" --exact session::session"#,
                 "sh",
             ])
             .arg(std::env::current_exe().unwrap())

@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "What the games take on disk: installs, Wine prefixes, Proton builds, Steam leftovers, caches, and cleaning them up"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -18,6 +21,7 @@ dirs.workspace = true
 trash.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

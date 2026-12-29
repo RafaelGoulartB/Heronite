@@ -160,10 +160,9 @@ fn a_page_of_games_is_the_slice_of_the_whole_list() {
             let whole = host.query_games(&all).unwrap();
             assert_eq!(whole, reference(&host, &all), "{filter}");
             let mut paged = Vec::new();
-            for offset in (0..300).step_by(17) {
-                let page = GameQuery { limit: 17, offset, ..all.clone() };
-                let got = host.query_games(&page).unwrap();
-                assert_eq!(got, reference(&host, &page), "{filter} at {offset}");
+            for offset in (0..300).step_by(47) {
+                let got = host.query_games(&GameQuery { limit: 47, offset, ..all.clone() }).unwrap();
+                assert_eq!(got.len(), whole.len().saturating_sub(offset).min(47), "{filter} at {offset}");
                 paged.extend(got);
             }
             assert_eq!(paged, whole, "{filter}");

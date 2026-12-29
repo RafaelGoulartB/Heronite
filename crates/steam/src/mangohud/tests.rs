@@ -115,8 +115,8 @@ const LOCALCONFIG: &str = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\
 /// Linux only, as MangoHud: the line names a Linux path.
 #[cfg(target_os = "linux")]
 mod linux {
-    use heronite_shortcuts::steam_client::testing::start;
     use heronite_shortcuts::steam_client::SteamClient;
+    use heronite_testing::fake_steam::start;
 
     use super::*;
 

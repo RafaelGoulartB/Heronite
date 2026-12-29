@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "The monitors, their modes, HDR and what the desktop lets us change: read-only probing for per-game display settings"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-platform = { path = "../platform" }
 serde.workspace = true
@@ -22,6 +25,9 @@ windows-sys = { workspace = true, features = [
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+heronite-testing = { path = "../testing" }
 
 [lints]
 workspace = true

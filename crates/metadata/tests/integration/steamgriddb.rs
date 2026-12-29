@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 
-use crate::common::{Req, Resp, Server};
+use super::common::{Req, Resp, Server};
 use heronite_data::json_store;
 use heronite_data::paths::DataPaths;
 use heronite_metadata::record;
@@ -169,17 +169,23 @@ fn the_picture_search_lists_every_cover_steamgriddb_has() {
 
 #[test]
 fn covers_steamgriddb_does_not_send_are_said_to_be_missing() {
-    let one_page = popular(|page, _| page == 4);
-    assert_eq!(covers_of(&one_page), (TOTAL - 50, true));
-
-    let gone = popular(|page, _| page > 5);
-    assert_eq!(covers_of(&gone), (300, true));
-    assert!(gone.count(|r| r.query("page").as_deref() == Some("11")) == 0, "a server that stopped answering is not waited for");
-
-    let busy = popular(|page, _| page == BUSY);
-    assert_eq!(covers_of(&busy), (600, true));
-    assert_eq!(busy.count(|r| r.query("page").as_deref() == Some("12")), 1, "not asked again before the minute it wants");
-
-    // Not even the first page, and the web search is down too: still said.
-    assert_eq!(covers_of(&popular(|_, _| true)), (0, true));
+    // Each waits before it asks again: all at once.
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let one_page = popular(|page, _| page == 4);
+            assert_eq!(covers_of(&one_page), (TOTAL - 50, true));
+        });
+        s.spawn(|| {
+            let gone = popular(|page, _| page > 5);
+            assert_eq!(covers_of(&gone), (300, true));
+            assert!(gone.count(|r| r.query("page").as_deref() == Some("11")) == 0, "a server that stopped answering is not waited for");
+        });
+        s.spawn(|| {
+            let busy = popular(|page, _| page == BUSY);
+            assert_eq!(covers_of(&busy), (600, true));
+            assert_eq!(busy.count(|r| r.query("page").as_deref() == Some("12")), 1, "not asked again before the minute it wants");
+        });
+        // Not even the first page, and the web search is down too: still said.
+        s.spawn(|| assert_eq!(covers_of(&popular(|_, _| true)), (0, true)));
+    });
 }

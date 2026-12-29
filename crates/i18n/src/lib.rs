@@ -703,6 +703,14 @@ macro_rules! n_ {
     };
 }
 
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_i18n;
+#[cfg(test)]
+#[path = "../tests/coverage.rs"]
+mod coverage;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -769,8 +777,41 @@ mod tests {
         assert_eq!(grouped_text(&u64::MAX.to_string(), Lang::En), "18,446,744,073,709,551,615");
     }
 
+    /// The language is the program's: one test at a time changes it.
+    static LANGUAGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn action_type_label_and_typing_hint_have_distinct_polish_meanings() {
+        let _one = LANGUAGE.lock();
+        set(Lang::Pl);
+        assert_eq!(trc!("console action", "Type"), "Typ");
+        assert_eq!(tr!("Type"), "Wpisz");
+
+        set(Lang::En);
+        assert_eq!(trc!("console action", "Type"), "Type");
+        assert_eq!(tr!("Type"), "Type");
+    }
+
+    #[test]
+    fn polish_metadata_review_uses_all_four_plural_categories() {
+        let _one = LANGUAGE.lock();
+        set(Lang::Pl);
+        for (count, expected) in [
+            (1.0, "Sprawdź wynik uzupełniania metadanych dla 1 gry"),
+            (2.0, "Sprawdź wyniki uzupełniania metadanych dla 2 gier"),
+            (5.0, "Sprawdź wyniki uzupełniania metadanych dla 5 gier"),
+            (12.0, "Sprawdź wyniki uzupełniania metadanych dla 12 gier"),
+            (22.0, "Sprawdź wyniki uzupełniania metadanych dla 22 gier"),
+            (1.5, "Sprawdź wyniki uzupełniania metadanych. Liczba gier: 1.5"),
+        ] {
+            assert_eq!(trn!(count, "Check the metadata result for {n} game", "Check the metadata results for {n} games"), expected);
+        }
+        set(Lang::En);
+    }
+
     #[test]
     fn macros_fall_back_to_english() {
+        let _one = LANGUAGE.lock();
         set(Lang::En);
         let total = 3;
         assert_eq!(tr!("Some text no file has"), "Some text no file has");

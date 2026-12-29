@@ -188,7 +188,7 @@ mod tests {
 
     use super::*;
 
-    const TEST_QUIET: Duration = Duration::from_millis(200);
+    const TEST_QUIET: Duration = Duration::from_millis(100);
     const WAIT: Duration = Duration::from_secs(10);
 
     fn vdf_path(path: &Path) -> String {

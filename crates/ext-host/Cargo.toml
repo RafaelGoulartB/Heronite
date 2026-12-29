@@ -14,9 +14,12 @@ path = "src/main.rs"
 heronite-ext-runtime = { path = "../ext-runtime" }
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 # The supervisor's tests run against this very binary.
 heronite-ext = { path = "../ext" }
+parking_lot.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

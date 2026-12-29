@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Epic Games Store through legendary (login, library, install, update, cloud saves) compatible with Heronite's data files"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -20,7 +23,7 @@ parking_lot.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]
-heronite-data = { path = "../data", features = ["testing"] }
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [features]

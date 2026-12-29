@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "What every kind of extension shares: ids and text checks, reading a zip safely, installing a folder atomically, lists and their kept copies, the parts of the interface that can be hidden and the names of its pages (no GPUI)"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -19,6 +22,7 @@ url.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

@@ -3,6 +3,11 @@ name = "heronite-data"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
+
+[lib]
+doctest = false
 
 [dependencies]
 serde.workspace = true
@@ -33,14 +38,13 @@ sha2.workspace = true
 libc.workspace = true
 
 [features]
-# Helpers for other crates' tests (`testing`): their `[dev-dependencies]` turn it on.
-testing = []
 # Opt-in tests against real data, real tools or the network, and benchmarks:
 # `cargo test -p heronite-data --features manual-tests --test <name>`. Off by
 # default so CI does not build and link binaries that would skip anyway.
 manual-tests = []
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 
 [[test]]
 name = "real_collection"

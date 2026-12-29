@@ -87,3 +87,11 @@ pub use runtime::{
     failed_launch, AdoptedGame, AppliedMods, ExitInfo, GameMods, HandoffConfig, LaunchError, LaunchEvent, LaunchRequest, Launcher,
     LauncherConfig, ProcessHandle, Spawner, StopOptions, SystemSpawner,
 };
+
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_launch;
+#[cfg(test)]
+#[path = "../tests/integration/main.rs"]
+mod integration;

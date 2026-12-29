@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Achievements of every game (Steam, GOG and Comet, Epic, RetroAchievements, the RPCS3, shadPS4 and Xenia emulators) and the local copy the app keeps of them"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
@@ -27,6 +30,7 @@ rusqlite.workspace = true
 roxmltree.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [build-dependencies]

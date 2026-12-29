@@ -3,7 +3,12 @@ name = "heronite-metadata-ext"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Metadata sources the community writes: manifest, package, sandboxed script runtime (QuickJS)"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -31,6 +36,7 @@ regex-syntax = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
 
 [features]

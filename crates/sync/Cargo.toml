@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "The library synced between PCs: each PC's own file in a shared folder or a cloud account (rclone), merged without losing anything"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-backup = { path = "../backup" }
 heronite-data = { path = "../data" }
@@ -21,6 +24,7 @@ sha2.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

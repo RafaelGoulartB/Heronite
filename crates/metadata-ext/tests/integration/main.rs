@@ -9,4 +9,5 @@ mod lists;
 mod local_lists;
 mod packages;
 mod sandbox;
+mod stuck;
 mod vndb;
