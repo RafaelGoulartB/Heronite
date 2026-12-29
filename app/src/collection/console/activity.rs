@@ -22,7 +22,7 @@ use heronite_data::cover_family::CoverFamily;
 use heronite_epic::queue::{DmStatus, ElementKind};
 use heronite_i18n::{tr, trn};
 use heronite_metadata::sources::{Phase as DatabasePhase, ProgressSnapshot};
-use heronite_metadata::{BulkState, JobKind, JobTally};
+use heronite_metadata::{BulkProgress, BulkState, GameOutcome, JobKind, JobTally};
 
 use super::super::CollectionView;
 use crate::console::kit::{self, u};
@@ -209,6 +209,19 @@ fn nothing_to_download(f: CoverFamily) -> (String, String) {
         CoverFamily::Tall => tr!("Every game already has a cover"),
     };
     (tr!("Nothing to download").into(), detail.into())
+}
+
+/// A finished job's results, counted for its toast. A cover download can also bring a game's
+/// languages: only the games that got the cover count as updated.
+fn ended_tally(p: &BulkProgress) -> JobTally {
+    let mut t = p.tally();
+    if let JobKind::Covers(family) = p.kind {
+        let covers = p.results.iter().filter(|r| r.outcome == GameOutcome::Updated && r.changes.iter().any(|c| c.field == family.field()));
+        let covers = covers.count();
+        t.no_change += t.updated - covers;
+        t.updated = covers;
+    }
+    t
 }
 
 /// How a metadata job ended, from its tally.
@@ -417,7 +430,7 @@ impl CollectionView {
             let h = hub(cx);
             self.console.activity.hub_sub = Some(cx.subscribe(&h, |this, _, ev: &HubEvent, _| {
                 if let HubEvent::JobDone(p) = ev {
-                    this.console.activity.ended_jobs.insert(p.job, p.tally());
+                    this.console.activity.ended_jobs.insert(p.job, ended_tally(p));
                 }
             }));
         }
@@ -713,8 +726,31 @@ fn toast(t: &Toast) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{changes, DatabasePhase, Phase, ProgressSnapshot, Task};
+    use super::{changes, ended_tally, DatabasePhase, Phase, ProgressSnapshot, Task};
+    use heronite_data::cover_family::CoverFamily;
+    use heronite_metadata::{BulkProgress, FieldChange, GameOutcome, GameResult, JobKind};
     use heronite_update::Progress;
+
+    #[test]
+    fn a_cover_download_counts_only_the_games_that_got_the_cover() {
+        let result = |fields: &[&str]| {
+            std::sync::Arc::new(GameResult {
+                key: String::new(),
+                app_name: String::new(),
+                runner: String::new(),
+                title: String::new(),
+                outcome: GameOutcome::Updated,
+                changes: fields.iter().map(|f| FieldChange { field: f.to_string(), source: "steam".into(), emptied: false }).collect(),
+            })
+        };
+        let results = vec![result(&["supportedLanguages"]), result(&["coverWide", "supportedLanguages"])];
+        let counts = |kind| {
+            let t = ended_tally(&BulkProgress { kind, results: results.clone(), ..Default::default() });
+            (t.updated, t.no_change)
+        };
+        assert_eq!(counts(JobKind::Covers(CoverFamily::Wide)), (1, 1));
+        assert_eq!(counts(JobKind::Custom), (2, 0));
+    }
 
     #[test]
     fn a_database_is_one_task_through_the_last_byte_and_indexing() {
