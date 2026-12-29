@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use heronite_data::store_libraries::usable_epic_app_name;
 use heronite_metadata::providers::PlayniteGame;
 
 use crate::litedb::{self, Bson, Document};
@@ -163,10 +164,19 @@ pub(super) fn transfer(d: &Document, names: &Names) -> Transfer {
         name,
         ..Default::default()
     };
-    let steam_app_id = (d.guid("PluginId").as_deref() == Some(STEAM_PLUGIN))
+    let plugin = d.guid("PluginId");
+    let steam_app_id = (plugin.as_deref() == Some(STEAM_PLUGIN))
         .then(|| text("GameId"))
         .flatten()
         .filter(|id| id.bytes().all(|b| b.is_ascii_digit()) && id != "0");
+    // The official Epic library plugin uses the store's AppName for both
+    // installed and owned games. GameId is scoped by the plugin, not by title,
+    // and its value is opaque (case-sensitive).
+    let epic_app_name = (plugin.as_deref() == Some(super::EPIC_PLUGIN))
+        .then(|| d.str("GameId"))
+        .flatten()
+        .filter(|id| usable_epic_app_name(id))
+        .map(str::to_owned);
     Transfer {
         details,
         favourite: d.bool("Favorite").unwrap_or(false),
@@ -177,6 +187,7 @@ pub(super) fn transfer(d: &Document, names: &Names) -> Transfer {
         categories: names.of("categories", d, "CategoryIds"),
         install_size: d.int("InstallSize").filter(|b| *b > 0).map(|b| b as u64),
         steam_app_id,
+        epic_app_name,
         ..Default::default()
     }
 }
@@ -184,6 +195,26 @@ pub(super) fn transfer(d: &Document, names: &Names) -> Transfer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epic_app_name_is_exact_and_scoped_to_the_official_plugin() {
+        let names = Names::default();
+        let app = |plugin: Bson, game_id: Bson| {
+            let d = Document(vec![("PluginId".into(), plugin), ("GameId".into(), game_id)]);
+            transfer(&d, &names).epic_app_name
+        };
+        let epic = Bson::Binary(4, crate::litedb::write::guid_bytes(super::super::EPIC_PLUGIN));
+        let game = |id: &str| Bson::String(id.into());
+        assert_eq!(app(epic.clone(), game("CaseSensitiveID")), Some("CaseSensitiveID".into()));
+        assert_eq!(app(epic.clone(), game("casesensitiveid")), Some("casesensitiveid".into()));
+        assert_eq!(app(game("00000002-DBD1-46C6-B5D0-B1BA559D10E4"), game("CaseSensitiveID")), Some("CaseSensitiveID".into()));
+        assert!(app(game(STEAM_PLUGIN), game("CaseSensitiveID")).is_none());
+        assert!(app(Bson::Null, game("CaseSensitiveID")).is_none());
+        assert!(app(epic.clone(), Bson::Int32(123)).is_none());
+        for bad in ["", " ", " CaseSensitiveID", "CaseSensitiveID ", "Bad\u{0}ID"] {
+            assert!(app(epic.clone(), game(bad)).is_none(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn the_status_settings_give_a_game_without_one_its_status() {

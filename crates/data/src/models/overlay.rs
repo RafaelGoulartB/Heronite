@@ -35,6 +35,14 @@ pub struct LocalGameMeta {
     pub runner: String,
     #[serde(default)]
     pub playnite_id: String,
+    /// The official Playnite Epic plugin's GameId, which is the Epic AppName.
+    /// Distinct from the Playnite database id used by store_game_id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playnite_epic_app_name: Option<String>,
+    /// A live import has established the current Epic identity (including
+    /// no Epic AppName). Independent of the origin of the launch settings.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub playnite_epic_identity_from_live: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugin_id: Option<String>,
     /// 'steam' | 'epic' | 'gog' | 'amazon' | 'xbox' | 'emulator' | 'manual' | 'other'

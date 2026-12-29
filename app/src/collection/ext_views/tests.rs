@@ -122,6 +122,7 @@ fn game(key: &str) -> Game {
         key: key.to_owned(),
         runner: "sideload".into(),
         app_name: key.to_owned(),
+        native_epic: false,
         sort_key: key.to_owned(),
         title,
         source_label: "",

@@ -11,6 +11,7 @@ use crate::library::CollectionGame;
 use crate::models::Extra;
 use crate::paths::DataPaths;
 use crate::steam_owned::title_key;
+use crate::store_libraries::usable_epic_app_name;
 
 /// `copies.json`. Every list holds Collection keys (`runner_appName`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -213,6 +214,47 @@ fn joinable(game: &CollectionGame) -> bool {
     !browser && !game.is_software() && game.launch_kind.as_deref() != Some("emulator")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EpicCopyKind {
+    Native,
+    Playnite,
+}
+
+/// The exact Epic AppName, from Epic's own library cache or the official
+/// Playnite Epic plugin provenance. Neither a title nor a sideload's app name
+/// is a store ID.
+fn epic_copy(game: &CollectionGame) -> Option<(&str, EpicCopyKind)> {
+    let (id, kind) = if game.native_epic && game.runner == "legendary" {
+        (game.app_name.as_str(), EpicCopyKind::Native)
+    } else if game.runner == "sideload" {
+        let meta = game.meta.as_deref().filter(|m| m.source == "playnite")?;
+        (meta.playnite_epic_app_name.as_deref()?, EpicCopyKind::Playnite)
+    } else {
+        return None;
+    };
+    usable_epic_app_name(id).then_some((id, kind))
+}
+
+/// Unique native/Playnite pairs; multiple imports of one AppName are
+/// ambiguous. A rename does not change an exact store ID.
+fn epic_pairs(games: &[Arc<CollectionGame>]) -> Vec<[usize; 2]> {
+    let mut by_id: HashMap<&str, Vec<(usize, EpicCopyKind)>> = HashMap::new();
+    for (i, game) in games.iter().enumerate().filter(|(_, game)| joinable(game)) {
+        if let Some((id, kind)) = epic_copy(game) {
+            by_id.entry(id).or_default().push((i, kind));
+        }
+    }
+    let mut pairs: Vec<[usize; 2]> = by_id
+        .values()
+        .filter_map(|bucket| match bucket.as_slice() {
+            [(a, a_kind), (b, b_kind)] if a_kind != b_kind => Some([*a, *b]),
+            _ => None,
+        })
+        .collect();
+    pairs.sort_unstable();
+    pairs
+}
+
 fn ids(game: &CollectionGame) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(id) = game.metadata.as_deref().and_then(|m| m.igdb_id).map(|n| n.get()).filter(|n| *n >= 1.0) {
@@ -368,6 +410,30 @@ impl Sets<'_> {
     fn steam_apart(&self, ra: usize, rb: usize) -> bool {
         (self.not_on_steam[ra] && self.stores[rb].contains("steam")) || (self.not_on_steam[rb] && self.stores[ra].contains("steam"))
     }
+
+    /// Different known Epic AppNames must not be bridged by weaker metadata
+    /// evidence, including through an existing group.
+    fn epic_apart(&self, ra: usize, rb: usize, games: &[Arc<CollectionGame>]) -> bool {
+        self.members[ra]
+            .iter()
+            .filter_map(|&i| epic_copy(&games[i]))
+            .any(|(a, _)| self.members[rb].iter().filter_map(|&i| epic_copy(&games[i])).any(|(b, _)| a != b))
+    }
+
+    /// A user separation between any members also separates their groups.
+    fn user_apart(&self, ra: usize, rb: usize, games: &[Arc<CollectionGame>], file: &CopiesFile) -> bool {
+        self.members[ra].iter().any(|&x| self.members[rb].iter().any(|&y| file.is_apart(&games[x].key, &games[y].key)))
+    }
+
+    fn join_automatically(&mut self, a: usize, b: usize, games: &[Arc<CollectionGame>], file: &CopiesFile) {
+        let (ra, rb) = (self.find(a), self.find(b));
+        if ra == rb || !self.stores[ra].is_disjoint(&self.stores[rb]) || self.steam_apart(ra, rb) || self.epic_apart(ra, rb, games) {
+            return;
+        }
+        if !self.user_apart(ra, rb, games, file) {
+            self.join(ra, rb, false);
+        }
+    }
 }
 
 /// Finds the groups among `games` (the loaded Collection) with the user's
@@ -390,6 +456,12 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
         }
     }
 
+    // A verified store ID is stronger than a shared title and third-party
+    // metadata. Manual decisions above still take precedence.
+    for [a, b] in epic_pairs(games) {
+        sets.join_automatically(a, b, games, file);
+    }
+
     // Candidates by (title, id); entries of one store sharing a title and id
     // are ambiguous (maybe two editions) and link nothing.
     let mut buckets: HashMap<(String, String), Vec<usize>> = HashMap::new();
@@ -410,14 +482,7 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
             continue;
         }
         for &b in &bucket[1..] {
-            let (ra, rb) = (sets.find(bucket[0]), sets.find(b));
-            if ra == rb || !sets.stores[ra].is_disjoint(&sets.stores[rb]) || sets.steam_apart(ra, rb) {
-                continue;
-            }
-            let apart = sets.members[ra].iter().any(|x| sets.members[rb].iter().any(|y| file.is_apart(&games[*x].key, &games[*y].key)));
-            if !apart {
-                sets.join(ra, rb, false);
-            }
+            sets.join_automatically(bucket[0], b, games, file);
         }
     }
 
@@ -462,7 +527,12 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
             for &b in &ids[n + 1..] {
                 let (ka, kb) = (&games[a].key, &games[b].key);
                 let (ra, rb) = (sets.find(a), sets.find(b));
-                if store_of(&games[a]) == store_of(&games[b]) || ra == rb || file.is_apart(ka, kb) || sets.steam_apart(ra, rb) {
+                if store_of(&games[a]) == store_of(&games[b])
+                    || ra == rb
+                    || sets.user_apart(ra, rb, games, file)
+                    || sets.steam_apart(ra, rb)
+                    || sets.epic_apart(ra, rb, games)
+                {
                     continue;
                 }
                 offer(ka, kb);

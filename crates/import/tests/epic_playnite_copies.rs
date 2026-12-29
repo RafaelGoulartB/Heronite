@@ -1,0 +1,114 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use heronite_data::{copies, json_store, DataPaths, Library};
+use heronite_import::playnite::{self, Install};
+use heronite_import::{Found, Include, Report};
+use serde_json::{json, Value};
+
+const APP_NAME: &str = "a1b2c3d4e5f6";
+const OTHER: &str = "different-epic-id";
+const PN_ID: &str = "a67e1158-3da6-4373-8c5c-7afa091455fe";
+const ALL: Include = Include { not_installed: true, store_games: true };
+
+/// Use the repository's existing synthetic Playnite 10 database. Skyforge Arena
+/// belongs to the official Epic library plugin; its database UUID is not GameId.
+fn fixture() -> Found {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playnite10");
+    let mut found = playnite::read(&Install { library: root.join("library"), config: root.clone(), program: root }).unwrap();
+    found.games.retain(|game| game.id == PN_ID);
+    assert_eq!(found.games.len(), 1);
+    let game = &found.games[0];
+    assert!(game.store && game.not_installed);
+    assert_eq!(game.transfer.as_ref().unwrap().epic_app_name.as_deref(), Some(APP_NAME));
+    assert_eq!(game.minutes, 60);
+    found
+}
+
+fn native_library(paths: &DataPaths) {
+    // Independent title spelling and a same-name but unrelated Epic title.
+    json_store::write(
+        &paths.legendary_library(),
+        &json!({
+            "library": [
+                {"runner": "legendary", "app_name": APP_NAME, "title": "Renamed fixture", "install": {}},
+                {"runner": "legendary", "app_name": OTHER, "title": "Skyforge Arena", "install": {}}
+            ],
+            "__timestamp": {"library": "fixture"}
+        }),
+    )
+    .unwrap();
+}
+
+fn import(paths: &DataPaths, home: &Path, found: &Found, include: Include) -> Report {
+    heronite_import::sync(paths, home, found, &BTreeSet::new(), false, include).unwrap()
+}
+
+#[test]
+fn playnite_epic_grouping_through_import_reload_and_unlink() {
+    for native_first in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(temp.path().join("data"));
+        let found = fixture();
+        let game = &found.games[0];
+        let pn_app = format!("playnite_{PN_ID}");
+        let pn_key = format!("sideload_{pn_app}");
+        let epic_key = format!("legendary_{APP_NAME}");
+        let other_key = format!("legendary_{OTHER}");
+
+        if native_first {
+            native_library(&paths);
+        }
+        // Import defaults remain unchanged: an uninstalled store game is not
+        // brought in unless both opt-ins are enabled.
+        assert_eq!(import(&paths, temp.path(), &found, Include::default()), Report::default());
+        assert_eq!(import(&paths, temp.path(), &found, ALL), Report { added: 1, updated: 0 });
+        if !native_first {
+            native_library(&paths);
+        }
+
+        // These totals have no shared event ID or other proof of overlap.
+        // Grouping is non-destructive: preserve both instead of dropping the
+        // smaller import and potentially losing a separate history.
+        json_store::update::<Value, _>(&paths.timestamps(), |time| {
+            time[APP_NAME] = json!({"totalPlayed": 30});
+            Ok(())
+        })
+        .unwrap();
+
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.games.len(), 3);
+        let pn = lib.get(&pn_key).unwrap();
+        let epic = lib.get(&epic_key).unwrap();
+        let meta = pn.meta.as_ref().unwrap();
+        assert_eq!(meta.source, "playnite");
+        assert_eq!(meta.store_game_id.as_deref(), Some(PN_ID));
+        assert_eq!(meta.playnite_epic_app_name.as_deref(), Some(APP_NAME));
+        assert_eq!(meta.launcher_args.as_deref(), Some(game.command.as_str()));
+        assert_eq!(pn.playtime_minutes, 60);
+        assert_eq!(epic.playtime_minutes, 30);
+        assert_eq!(epic.app_name, APP_NAME);
+        assert_eq!(lib.copy_totals(&pn_key).playtime_minutes, 90);
+        let group: BTreeSet<_> = lib.copies_of(&pn_key).iter().map(|game| game.key.as_str()).collect();
+        assert_eq!(group, BTreeSet::from([pn_key.as_str(), epic_key.as_str()]));
+        assert_eq!(lib.copies_of(&other_key).len(), 1);
+        assert_eq!(lib.copies.collapse(lib.games.clone()).len(), 2);
+
+        // Re-reading the same import cannot replace either record or add
+        // another card to the grouped library.
+        assert_eq!(import(&paths, temp.path(), &found, ALL), Report::default());
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.games.len(), 3);
+        assert_eq!(lib.copies.collapse(lib.games.clone()).len(), 2);
+        assert_eq!(lib.copy_totals(&pn_key).playtime_minutes, 90);
+
+        // Persist the user's ungrouping decision, reimport, and load again.
+        copies::unlink(&paths, &[pn_key.clone(), epic_key.clone()]).unwrap();
+        assert_eq!(import(&paths, temp.path(), &found, ALL), Report::default());
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.games.len(), 3);
+        assert_eq!(lib.copies.collapse(lib.games.clone()).len(), 3);
+        assert_eq!(lib.copy_totals(&pn_key).playtime_minutes, 60);
+        assert_eq!(lib.copy_totals(&epic_key).playtime_minutes, 30);
+    }
+}
