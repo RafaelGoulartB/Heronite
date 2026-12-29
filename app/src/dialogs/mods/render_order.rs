@@ -14,7 +14,7 @@ use heronite_mods::{GameDirs, ModList, ModSource};
 use std::collections::HashSet;
 
 use super::render_conflicts::title_with_conflicts;
-use super::reorder::{OrderList, OrderRow, OrderView};
+use super::reorder::{ConflictSelection, OrderList, OrderRow, OrderView};
 use super::{ConflictRow, ModsPanel, View};
 use crate::icons::Icon;
 use crate::theme;
@@ -165,7 +165,7 @@ impl ModsPanel {
         })
     }
 
-    pub(super) fn open_order(&mut self, selection: HashSet<LayerId>, cx: &mut Context<Self>) {
+    pub(super) fn open_order(&mut self, selection: ConflictSelection, cx: &mut Context<Self>) {
         self.menu = None;
         self.confirm = None;
         self.reorder.clear_selection(OrderList::Advanced);
@@ -177,8 +177,7 @@ impl ModsPanel {
     pub(super) fn close_order(&mut self) {
         self.advanced_order = false;
         self.layer_conflicts = Default::default();
-        self.reorder.pending_selection.clear();
-        self.reorder.pending_overwrite = None;
+        self.reorder.pending_selection = Default::default();
         self.reorder.clear_selection(OrderList::Advanced);
         self.reorder.cancel();
     }
@@ -230,7 +229,7 @@ impl ModsPanel {
         self.reorder.search_groups(&query, &groups);
         // Resolve the conflict shortcut once. From here on it is an ordinary
         // selection, with only visible leaf rows as drag and bulk-action targets.
-        let pending = std::mem::take(&mut self.reorder.pending_selection);
+        let ConflictSelection { layers: pending, overwrite } = std::mem::take(&mut self.reorder.pending_selection);
         if !pending.is_empty() {
             for run in tree.iter().flat_map(|run| std::iter::once(run).chain(&run.children)) {
                 if !run.children.is_empty() && ids[run.range.clone()].iter().any(|id| pending.contains(id)) {
@@ -246,18 +245,10 @@ impl ModsPanel {
                     .iter()
                     .filter(|(run, _)| run.level == Level::Layer && pending.contains(&ids[run.range.start]))
                     .map(|(run, _)| run_key(run, &layers)),
+                overwrite,
             );
         }
         let keys: Vec<_> = shown.iter().map(|(run, _)| run_key(run, &layers)).collect();
-        // The Overwrite shortcut originates on a visible leaf. Resolve its
-        // row key without ever manufacturing a layer ID for the writable folder.
-        let mut reveal_overwrite = false;
-        if let Some(source) = self.reorder.pending_overwrite.take() {
-            if let Some(index) = shown.iter().position(|(run, _)| run.level == Level::Layer && ids[run.range.start] == source) {
-                self.reorder.select_overwrite(keys[index].clone());
-                reveal_overwrite = true;
-            }
-        }
         self.reorder.retain_visible(OrderList::Advanced, &keys);
         let scroll = scroll_of(format!("mods-advanced-order:{}", self.key), cx);
         let mut body =
@@ -332,7 +323,7 @@ impl ModsPanel {
                     .collect(),
                 scroll.clone(),
             );
-            if !pending.is_empty() && self.layer_conflicts.expanded.is_none() {
+            if !overwrite && !pending.is_empty() && self.layer_conflicts.expanded.is_none() {
                 if let Some(index) = shown.iter().position(|(run, _)| run.level == Level::Layer && pending.contains(&ids[run.range.start]))
                 {
                     view.reveal(index, window);
@@ -409,7 +400,7 @@ impl ModsPanel {
             // Render in the same card, outside the movable row indices.
             if show_overwrite {
                 rows = rows.child(self.overwrite_row(ids.len(), !shown.is_empty(), &dirs, cx));
-                if reveal_overwrite {
+                if overwrite && self.reorder.overwrite_selected() {
                     scroll.scroll_to_bottom();
                 }
             }

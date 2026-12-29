@@ -129,17 +129,17 @@ with the current mod. Click outside the mod to close its details.
 
 **Overwrite** counts paths where a saved file or deletion takes priority
 over a mod. The saved copy can have identical contents. Expand **Overwrite**
-to see the paths. In Load Order, **Select conflicts** highlights the affected
-layer and the locked **Overwrite** entry at the end of the list. Its folder
-icon opens the game's writable folder. Overwrite is always enabled and
-cannot be dragged, disabled or deleted. It never participates in bulk actions.
+to see the paths. Its folder icon opens the game's writable folder.
+Overwrite is always enabled and cannot be dragged, disabled or deleted.
+It never participates in bulk actions.
 
-Choose **Show in Load Order…** to select that layer and the current mod's
-layers that share its files. Within Load Order, **Select conflicts** selects
-only the current layer and the layer on the clicked row, even when other
-layers share the same files. The file list stays open. Drag the
-selection by a handle, Ctrl-click to adjust it, click another row to replace
-it, or click empty space to clear it.
+In **Installed**, **Configure** or **Load Order**, choose **Show conflicts**
+beside a specific entry. Load Order selects the current mod's affected
+layers and the entry you chose. If the game changed the files, the other
+side is the locked **Overwrite** row. Other writers of the same files stay
+unselected. When you start in Load Order, the file list stays open so you
+can compare another pair. Drag the selection by a handle, Ctrl-click to
+adjust it, click another row to replace it, or click empty space to clear it.
 
 ## Provider boundary
 

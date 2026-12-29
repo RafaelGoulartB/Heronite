@@ -146,6 +146,14 @@ impl OrderHistory {
     }
 }
 
+/// A conflict can involve several layers of the current mod. The writable
+/// Overwrite row is a separate selection target with no movable layer ID.
+#[derive(Clone, Default)]
+pub(super) struct ConflictSelection {
+    pub layers: HashSet<LayerId>,
+    pub overwrite: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Reorder {
     basic: ListState,
@@ -154,8 +162,7 @@ pub(super) struct Reorder {
     revision: u64,
     before_search: Option<(String, HashSet<String>)>,
     pub open: HashSet<String>,
-    pub pending_selection: HashSet<LayerId>,
-    pub pending_overwrite: Option<LayerId>,
+    pub pending_selection: ConflictSelection,
     pub history: OrderHistory,
 }
 
@@ -208,15 +215,11 @@ impl Reorder {
         }
     }
 
-    pub(super) fn select_layers(&mut self, mut keys: impl Iterator<Item = String>) {
+    pub(super) fn select_layers(&mut self, mut keys: impl Iterator<Item = String>, overwrite: bool) {
         let anchor = keys.next();
         let keys = anchor.iter().cloned().chain(keys).collect();
-        self.advanced.selection = Selection { keys, anchor, overwrite: false };
-    }
-
-    pub(super) fn select_overwrite(&mut self, key: String) {
-        self.select_layers(std::iter::once(key));
-        self.advanced.selection.overwrite = true;
+        let overwrite = overwrite && anchor.is_some();
+        self.advanced.selection = Selection { keys, anchor, overwrite };
     }
 
     pub(super) fn overwrite_selected(&self) -> bool {
@@ -648,12 +651,12 @@ mod tests {
     fn expanding_keeps_group_selection_and_collapsing_drops_hidden_targets() {
         let mut reorder = super::Reorder::default();
         let keys = ["mod", "package", "layer"].map(String::from);
-        reorder.select_layers([keys[0].clone()].into_iter());
+        reorder.select_layers([keys[0].clone()].into_iter(), false);
         reorder.retain_visible(super::OrderList::Advanced, &keys);
         assert!(reorder.selected(super::OrderList::Advanced, "mod"));
         assert_eq!(reorder.advanced.selection.keys.len(), 1);
 
-        reorder.select_layers([keys[1].clone(), keys[0].clone()].into_iter());
+        reorder.select_layers([keys[1].clone(), keys[0].clone()].into_iter(), false);
         reorder.retain_visible(super::OrderList::Advanced, &keys[..1]);
         assert!(reorder.selected(super::OrderList::Advanced, "mod"));
         assert!(!reorder.selected(super::OrderList::Advanced, "package"));
@@ -664,16 +667,16 @@ mod tests {
     fn overwrite_is_highlighted_but_never_becomes_an_editable_row() {
         let mut reorder = super::Reorder::default();
         let rows = ["a", "b"].map(|key| OrderRow { key: key.to_owned(), layers: ids(key), anchors: Vec::new() });
-        reorder.select_overwrite("a".into());
+        reorder.select_layers(std::iter::once("a".into()), true);
         assert!(reorder.overwrite_selected());
         assert_eq!(reorder.advanced.selection.keys.len(), 1);
         assert!(reorder.selected(super::OrderList::Advanced, "a"));
         reorder.advanced.selection.click(&rows, 1, Modifiers::default());
         assert!(!reorder.overwrite_selected());
-        reorder.select_overwrite("a".into());
-        reorder.select_layers(["b".to_owned(), "a".to_owned()].into_iter());
+        reorder.select_layers(std::iter::once("a".into()), true);
+        reorder.select_layers(["b".to_owned(), "a".to_owned()].into_iter(), false);
         assert!(!reorder.overwrite_selected());
-        reorder.select_overwrite("a".into());
+        reorder.select_layers(std::iter::once("a".into()), true);
         reorder.retain_visible(super::OrderList::Advanced, &["b".to_owned()]);
         assert!(!reorder.overwrite_selected());
     }
@@ -682,7 +685,7 @@ mod tests {
     fn conflict_selection_is_replaced_by_normal_clicks_and_can_be_cleared() {
         let mut reorder = super::Reorder::default();
         let rows = ["a", "b", "c", "d"].map(|key| OrderRow { key: key.to_owned(), layers: ids(key), anchors: Vec::new() });
-        reorder.select_layers(["a".to_string(), "c".to_string()].into_iter());
+        reorder.select_layers(["a".to_string(), "c".to_string()].into_iter(), false);
         let selection = &mut reorder.advanced.selection;
         assert_eq!(selection.anchor.as_deref(), Some("a"));
         assert_eq!(selection.keys.len(), 2);
