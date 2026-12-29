@@ -810,6 +810,18 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 }
                 shared.send(LaunchEvent::Status { app_name: entry.app_name.clone(), message: n.message, warning: n.warning })
             };
+            let spec = PrepSpec { cloud_saves: cloud_saves.clone(), ..Default::default() };
+            // Keep the title locked even if recovering the folder locks fails.
+            let mut locks = Vec::new();
+            let save_lock = matches!(entry.runner.as_str(), "gog" | "legendary").then(|| {
+                locks.push(crate::cloud::game_lock(&shared.paths, &entry.runner, &entry.app_name)?);
+                if let Some(saves) = spec.cloud_saves.as_ref().filter(|s| s.session.verified()) {
+                    return saves.session.resume(&shared.paths, &entry.runner, &entry.app_name);
+                }
+                let active = services.cloud.as_ref().and_then(|cloud| cloud.local_scope(&entry.runner, &entry.app_name));
+                locks.extend(crate::cloud::check_launch(&shared.paths, &entry.runner, &entry.app_name, false, active.as_ref())?);
+                Ok(())
+            });
             // The lock held for the previous run died with it.
             let mut awake = keep_awake
                 .then(|| crate::keep_awake::command(&*services.probe, &entry.title, std::process::id()))
@@ -849,17 +861,21 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 if let Some(script) = after_script {
                     run_script(&shared, &control, &*services.probe, script, &log, &status);
                 }
-                let never = || false;
+                let cancelled = || control.abort.load(Ordering::SeqCst) || control.kill.load(Ordering::SeqCst);
                 let prep = Prep {
                     paths: &shared.paths,
                     probe: &*services.probe,
                     net: &*services.net,
                     spawner: &*shared.spawner,
                     cloud: services.cloud.as_deref(),
-                    cancel: &never,
+                    cancel: &cancelled,
                     notify: &status,
                 };
-                prep.after_exit(&entry.app_name, &PrepSpec { cloud_saves: cloud_saves.clone(), ..Default::default() });
+                if let Some(Err(err)) = save_lock {
+                    status(Notice::warn(format!("Save lock: {err}"), err.to_string()));
+                } else {
+                    prep.after_exit(&entry.app_name, &spec);
+                }
             }
             if !aborted {
                 release_mods(&shared, &log, &entry.app_name, &entry.runner);

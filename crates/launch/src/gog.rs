@@ -114,6 +114,7 @@ fn native_windows(
     install_path: &str,
     override_exe: Option<String>,
     extra: Vec<String>,
+    opts: &LaunchOptions,
 ) -> LaunchPlan {
     let app = game.app_name.as_str();
     let (exe, mut args, cwd) = match override_exe {
@@ -129,7 +130,7 @@ fn native_windows(
         if let Some(cwd) = cwd.filter(|c| probe.exists(c)) {
             process.command.cwd = Some(cwd);
         }
-        if settings.auto_sync_saves {
+        if settings.auto_sync_saves && !settings.offline_mode && !opts.offline {
             process.prep.cloud_saves = Some(CloudSaves::new("gog", ""));
         }
         process.prep.first_launch = Some(FirstLaunch {
@@ -267,7 +268,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
                 Ok(plan) => return plan,
                 Err(note) => note,
             };
-            let mut plan = native_windows(probe, game, settings, install_path, override_exe, extra);
+            let mut plan = native_windows(probe, game, settings, install_path, override_exe, extra, opts);
             if let (Some(note), Some(process)) = (note, plan.process_mut()) {
                 process.notes.push(note);
             }
@@ -299,7 +300,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
         }
         // GOG keeps the saves itself (its own locations): synced around the
         // launch when `autoSyncSaves` is on.
-        if settings.auto_sync_saves {
+        if settings.auto_sync_saves && !settings.offline_mode && !opts.offline {
             process.prep.cloud_saves = Some(CloudSaves::new("gog", ""));
         }
         // A game in a sandbox without the network cannot reach Comet.
@@ -464,6 +465,9 @@ mod tests {
             let sync = GameSettings { auto_sync_saves: true, ..Default::default() };
             let plan = build_plan_with_settings(&ctx(), &probe(), &game("windows"), None, &sync, &Default::default());
             assert_eq!(plan.process().unwrap().prep.cloud_saves, Some(CloudSaves::new("gog", "")));
+            let offline = LaunchOptions { offline: true, ..Default::default() };
+            let plan = build_plan_with_settings(&ctx(), &probe(), &game("windows"), None, &sync, &offline);
+            assert!(plan.process().unwrap().prep.cloud_saves.is_none());
         }
 
         #[test]

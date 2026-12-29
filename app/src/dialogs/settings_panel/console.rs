@@ -10,7 +10,7 @@ use super::advanced::{PairTable, ENV};
 use super::gamescope::{has_sharpness, sharpness_index, sharpness_options, sharpness_value, UPSCALE_METHODS, WINDOW_TYPES};
 use super::layout::Setting;
 use super::logic::{self, pairs};
-use super::saves::{GOG_MODES, MODES};
+use super::saves::MODES;
 use super::{GlobalView, Section, SettingsPanel, View};
 use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::kit::{self, u};
@@ -19,6 +19,7 @@ use crate::console::osk::{Osk, OskEvent};
 use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
+use crate::services::downloads::BusyKind;
 use crate::system::settings::{can_close_on_launch, KEY_CLOSE_ON_LAUNCH, KEY_MINIMIZE_ON_LAUNCH, KEY_RESTORE_AFTER_GAME};
 use heronite_i18n::tr;
 use heronite_launch::outside::KEY_OUTSIDE_PROGRAMS;
@@ -663,8 +664,37 @@ impl SettingsPanel {
         grouped(v)
     }
 
+    fn c_save_sync(&self, has_path: bool, cx: &App) -> Vec<Item> {
+        let mut v = vec![Self::c_header(tr!("Sync"))];
+        let activity = self.game_activity(cx);
+        let idle = activity.is_none();
+        let opts = MODES.iter().map(|(l, _)| SharedString::from(heronite_i18n::tr(l))).collect();
+        v.push(item(
+            Row::choice("c:saves-mode", tr!("Manual sync"), opts, self.saves.mode).enabled(has_path && idle),
+            Act::Choice(Rc::new(|this, i, cx| {
+                this.saves.mode = i;
+                cx.notify();
+            })),
+        ));
+        v.push(Self::c_do(
+            "saves-sync",
+            if activity == Some(BusyKind::SaveSync) { tr!("Syncing\u{2026}") } else { tr!("Sync now") },
+            Icon::CloudSync,
+            has_path && idle,
+            |this, _, cx| this.sync_saves(cx),
+        ));
+        v.push(Self::c_do(
+            "restore-saves",
+            if activity == Some(BusyKind::SaveRestore) { tr!("Restoring\u{2026}") } else { tr!("Restore protected saves") },
+            Icon::History,
+            idle && (has_path || self.is_gog()),
+            |this, _, cx| this.restore_saves(cx),
+        ));
+        v
+    }
+
     fn c_gog_saves(&self, cx: &App) -> Vec<Item> {
-        let mut v = vec![Self::c_header(tr!("Location (beta: back up your saves first)"))];
+        let mut v = vec![Self::c_header(tr!("Location"))];
         match &self.saves.gog.locations {
             None => v.push(Self::c_info("gog-loading", tr!("Save folders"), tr!("Loading\u{2026}"))),
             Some(Err(err)) => v.push(Self::c_info("gog-error", tr!("Save folders"), err.clone())),
@@ -686,24 +716,7 @@ impl SettingsPanel {
             !loading,
             |this, _, cx| this.load_gog_locations(true, cx),
         ));
-        let has_places = !self.gog_locations().is_empty();
-        let syncing = self.gog_syncing(cx);
-        v.push(Self::c_header(tr!("Sync")));
-        let opts = GOG_MODES.iter().map(|(l, _)| SharedString::from(heronite_i18n::tr(l))).collect();
-        v.push(item(
-            Row::choice("c:saves-mode", tr!("Manual sync"), opts, self.saves.mode).enabled(has_places),
-            Act::Choice(Rc::new(|this, i, cx| {
-                this.saves.mode = i;
-                cx.notify();
-            })),
-        ));
-        v.push(Self::c_do(
-            "sync",
-            if syncing { tr!("Syncing\u{2026}") } else { tr!("Sync now") },
-            Icon::CloudSync,
-            has_places && !syncing,
-            |this, _, cx| this.gog_sync(cx),
-        ));
+        v.extend(self.c_save_sync(!self.gog_locations().is_empty(), cx));
         v.push(Self::c_header(tr!("Automatic")));
         let no_cloud = matches!(&self.saves.gog.locations, Some(Ok(list)) if list.is_empty());
         v.push(self.c_toggle(
@@ -723,38 +736,22 @@ impl SettingsPanel {
         if !self.facts().is_some_and(|f| f.cloud_saves) {
             return vec![Self::c_info("no-saves", tr!("Cloud saves"), tr!("This game does not support them"))];
         }
-        if self.saves.detecting {
-            return vec![Self::c_info("detecting", tr!("Saves folder"), tr!("Detecting\u{2026}"))];
-        }
+        // Keep the focused row in place while detection runs. Replacing the
+        // list with a loading message would move focus to Reset category.
+        let detecting = self.saves.detecting;
         let has_path = !self.text("savesPath").is_empty();
         let mut v = vec![
-            Self::c_header(tr!("Location (beta: back up your saves first)")),
+            Self::c_header(tr!("Location")),
             self.c_path("savesPath", tr!("Saves folder"), true, cx),
-            Self::c_do("detect", tr!("Detect the saves folder again"), Icon::FaSearch, true, |this, window, cx| {
-                this.detect_saves(window, cx)
-            }),
-            Self::c_header(tr!("Sync")),
+            Self::c_do(
+                "detect",
+                if detecting { tr!("Detecting\u{2026}") } else { tr!("Detect the saves folder again") },
+                Icon::FaSearch,
+                !detecting,
+                |this, window, cx| this.detect_saves(window, cx),
+            ),
         ];
-        let opts = MODES.iter().map(|(l, _)| SharedString::from(heronite_i18n::tr(l))).collect();
-        v.push(item(
-            Row::choice("c:saves-mode", tr!("Manual sync"), opts, self.saves.mode).enabled(has_path),
-            Act::Choice(Rc::new(|this, i, cx| {
-                this.saves.mode = i;
-                cx.notify();
-            })),
-        ));
-        v.push(Self::c_do(
-            "sync",
-            if self.saves.syncing { tr!("Syncing\u{2026}") } else { tr!("Sync now") },
-            Icon::CloudSync,
-            has_path && !self.saves.syncing,
-            |this, _, cx| this.sync_saves(cx),
-        ));
-        if let Some(lines) = &self.saves.output {
-            for (i, l) in lines.iter().rev().take(4).enumerate() {
-                v.push(Self::c_info(&format!("out{i}"), "", l.clone()));
-            }
-        }
+        v.extend(self.c_save_sync(has_path && !detecting, cx));
         v.push(Self::c_header(tr!("Automatic")));
         v.push(self.c_toggle(
             "autoSyncSaves",

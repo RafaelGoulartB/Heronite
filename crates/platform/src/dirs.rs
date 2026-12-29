@@ -107,6 +107,53 @@ pub fn home() -> Option<PathBuf> {
     ::dirs::home_dir()
 }
 
+/// Known folders used by Windows games, including redirected Documents.
+#[derive(Clone, Copy)]
+pub enum WindowsFolder {
+    LocalAppData,
+    LocalAppDataLow,
+    RoamingAppData,
+    SavedGames,
+    Documents,
+}
+
+#[cfg(windows)]
+pub fn windows_folder(folder: WindowsFolder) -> Option<PathBuf> {
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_Documents, FOLDERID_LocalAppData, FOLDERID_LocalAppDataLow, FOLDERID_RoamingAppData, FOLDERID_SavedGames,
+        SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
+    };
+    let id = match folder {
+        WindowsFolder::LocalAppData => &FOLDERID_LocalAppData,
+        WindowsFolder::LocalAppDataLow => &FOLDERID_LocalAppDataLow,
+        WindowsFolder::RoamingAppData => &FOLDERID_RoamingAppData,
+        WindowsFolder::SavedGames => &FOLDERID_SavedGames,
+        WindowsFolder::Documents => &FOLDERID_Documents,
+    };
+    let mut path: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // A folder not made yet (`Saved Games` until a game uses it) still has
+    // its path: the sync creates it.
+    // SAFETY: `id` is a known folder id; on success `path` is a
+    // NUL-terminated string Windows allocated, freed below (also on failure,
+    // as the documentation asks).
+    unsafe {
+        let ok = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY as _, std::ptr::null_mut(), &mut path) == 0;
+        let text = (ok && !path.is_null()).then(|| {
+            let len = (0..).take_while(|&i| *path.add(i) != 0).count();
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, len))
+        });
+        CoTaskMemFree(path as *const _);
+        text.filter(|t| !t.is_empty()).map(PathBuf::from)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn windows_folder(_folder: WindowsFolder) -> Option<PathBuf> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

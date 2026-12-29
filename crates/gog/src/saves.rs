@@ -1,12 +1,17 @@
-//! Cloud saves of GOG games through `gogdl save-sync`.
+//! GOG cloud storage. In gogdl 1.3, even a one-way save-sync can write the opposite side
+//! when one folder is empty. Only ask gogdl for credentials. Inspect all locations as a unit.
 
-use std::path::{Path, PathBuf};
+mod storage;
 
-use anyhow::{anyhow, bail, Context, Result};
+use std::path::PathBuf;
+
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use heronite_data::{game_config, json_store, DataPaths};
 use heronite_i18n::tr;
+use heronite_launch::cloud::{self, Game, Mode, Outcome, Request};
 use heronite_launch::host::{run_mode, Os, RunMode};
-use heronite_launch::{PlanContext, Probe, SystemProbe};
+use heronite_launch::settings::{load_game_settings, GlobalSettings};
+use heronite_launch::{Probe, SystemProbe};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -21,6 +26,13 @@ const DEFAULT_NAME: &str = "__default";
 const DEFAULT_LOCATION: &str = "<?APPLICATION_DATA_LOCAL?>/GOG.com/Galaxy/Applications/{client}/Storage/Shared/Files";
 /// Key in the game's settings with the resolved [`SaveLocation`]s.
 pub const SETTINGS_KEY: &str = "gogSaves";
+const TEMPLATES_KEY: &str = "gogSaveTemplates";
+
+#[derive(Serialize, Deserialize)]
+struct Mapping {
+    client: String,
+    locations: Vec<(String, String)>,
+}
 
 /// One synced folder: `name` is the cloud-side folder name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,24 +40,6 @@ pub struct SaveLocation {
     pub name: String,
     /// Linux path inside the game's Wine prefix; a folder of this PC on Windows.
     pub location: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncMode {
-    /// Upload and download as needed.
-    Both,
-    ForceDownload,
-    ForceUpload,
-}
-
-impl SyncMode {
-    fn flag(self) -> Option<&'static str> {
-        match self {
-            SyncMode::Both => None,
-            SyncMode::ForceDownload => Some("--force-download"),
-            SyncMode::ForceUpload => Some("--force-upload"),
-        }
-    }
 }
 
 /// The game's id for GOG's client services: gogdl's manifest, else the `goggame-<id>.info` file in the install folder.
@@ -73,189 +67,98 @@ fn remote_config_url(client_id: &str) -> String {
 }
 
 /// Name and location template of each folder GOG lists for Windows; empty when the game has no cloud saves.
-fn parse_remote(client_id: &str, doc: &Value) -> Vec<(String, String)> {
-    let Some(storage) = doc.pointer("/content/Windows/cloudStorage") else { return Vec::new() };
+fn parse_remote(client_id: &str, doc: &Value) -> Result<Vec<(String, String)>> {
+    let Some(storage) = doc.pointer("/content/Windows/cloudStorage") else { return Ok(Vec::new()) };
+    ensure!(storage.is_object() && storage.get("enabled").is_none_or(Value::is_boolean), "Invalid GOG cloud configuration");
     if storage.get("enabled").and_then(Value::as_bool) == Some(false) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let listed: Vec<(String, String)> = storage
-        .get("locations")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|l| {
-                    let text = |k: &str| l.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-                    Some((text("name")?, text("location")?))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    if listed.is_empty() {
-        return vec![(DEFAULT_NAME.to_string(), DEFAULT_LOCATION.replace("{client}", client_id))];
-    }
-    listed
-}
-
-struct Folders<'a> {
-    install: &'a str,
-    home: Option<PathBuf>,
-}
-
-impl Folders<'_> {
-    fn variable(&self, name: &str) -> Option<String> {
-        let Some(home) = &self.home else {
-            return if name == "INSTALL" { Some(self.install.to_string()) } else { known_folder(name) };
-        };
-        let sub = |rel: &str| home.join(rel).display().to_string();
-        Some(match name {
-            "INSTALL" => self.install.to_string(),
-            "APPLICATION_DATA_LOCAL" => sub("AppData/Local"),
-            "APPLICATION_DATA_LOCAL_LOW" => sub("AppData/LocalLow"),
-            "APPLICATION_DATA_ROAMING" => sub("AppData/Roaming"),
-            "SAVED_GAMES" => sub("Saved Games"),
-            "DOCUMENTS" => sub("Documents"),
-            _ => return None,
-        })
-    }
-}
-
-/// The folder of a GOG variable on Windows (`SHGetKnownFolderPath`).
-#[cfg(windows)]
-fn known_folder(name: &str) -> Option<String> {
-    use windows_sys::Win32::System::Com::CoTaskMemFree;
-    use windows_sys::Win32::UI::Shell::{
-        FOLDERID_Documents, FOLDERID_LocalAppData, FOLDERID_LocalAppDataLow, FOLDERID_RoamingAppData, FOLDERID_SavedGames,
-        SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
+    let Some(list) = storage.get("locations").filter(|v| !v.is_null()) else {
+        ensure!(storage["enabled"] == true, "Incomplete GOG cloud configuration");
+        return Ok(vec![(DEFAULT_NAME.to_string(), DEFAULT_LOCATION.replace("{client}", client_id))]);
     };
-    let id = match name {
-        "APPLICATION_DATA_LOCAL" => &FOLDERID_LocalAppData,
-        "APPLICATION_DATA_LOCAL_LOW" => &FOLDERID_LocalAppDataLow,
-        "APPLICATION_DATA_ROAMING" => &FOLDERID_RoamingAppData,
-        "SAVED_GAMES" => &FOLDERID_SavedGames,
-        "DOCUMENTS" => &FOLDERID_Documents,
-        _ => return None,
-    };
-    let mut path: windows_sys::core::PWSTR = std::ptr::null_mut();
-    // A folder not made yet (`Saved Games` until a game uses it) still has
-    // its path: the sync creates it.
-    // SAFETY: `id` is a known folder id; on success `path` is a
-    // NUL-terminated string Windows allocated, freed below (also on failure,
-    // as the documentation asks).
-    unsafe {
-        let ok = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY as _, std::ptr::null_mut(), &mut path) == 0;
-        let text = (ok && !path.is_null()).then(|| {
-            let len = (0..).take_while(|&i| *path.add(i) != 0).count();
-            String::from_utf16_lossy(std::slice::from_raw_parts(path, len))
-        });
-        CoTaskMemFree(path as *const _);
-        text.filter(|t| !t.is_empty())
+    let list = list.as_array().context("Invalid GOG save locations")?;
+    if list.is_empty() {
+        return Ok(vec![(DEFAULT_NAME.to_string(), DEFAULT_LOCATION.replace("{client}", client_id))]);
     }
-}
-
-#[cfg(not(windows))]
-fn known_folder(_name: &str) -> Option<String> {
-    None
-}
-
-/// The path separator of the locations.
-const SEP: char = if cfg!(windows) { '\\' } else { '/' };
-
-fn resolve_template(template: &str, folders: &Folders) -> Option<String> {
-    let mut out = String::new();
-    let mut rest = template;
-    while let Some(start) = rest.find("<?") {
-        out.push_str(&native_separators(&rest[..start]));
-        let after = &rest[start + 2..];
-        let end = after.find("?>")?;
-        out.push_str(&folders.variable(&after[..end])?);
-        rest = &after[end + 2..];
-    }
-    out.push_str(&native_separators(rest));
-    Some(collapse(&out))
-}
-
-fn native_separators(text: &str) -> String {
-    if cfg!(windows) {
-        text.replace('/', "\\")
-    } else {
-        text.replace('\\', "/")
-    }
-}
-
-/// Lexical `.` / `..` / empty-component removal.
-fn collapse(path: &str) -> String {
-    if cfg!(windows) {
-        let path = path.replace('/', "\\");
-        // `\\server\share`: the two leading separators stay.
-        let unc = path.starts_with("\\\\");
-        let mut parts: Vec<&str> = Vec::new();
-        for part in path.split('\\') {
-            match part {
-                "" | "." => {}
-                // Never above the drive.
-                ".." if parts.len() > 1 => {
-                    parts.pop();
-                }
-                ".." => {}
-                p => parts.push(p),
-            }
-        }
-        let joined = parts.join("\\");
-        return if unc {
-            format!("\\\\{joined}")
-        } else if path.starts_with('\\') {
-            format!("\\{joined}")
-        } else {
-            joined
-        };
-    }
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split(SEP) {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            p => parts.push(p),
-        }
-    }
-    let joined = parts.join("/");
-    if path.starts_with('/') {
-        format!("/{joined}")
-    } else {
-        joined
-    }
-}
-
-/// The user folder inside the prefix: Proton keeps the Windows tree in `<prefix>/pfx` and always names the user `steamuser`.
-fn user_home(prefix: &str, proton: bool, user: &str) -> PathBuf {
-    let (root, user) = if proton { (Path::new(prefix).join("pfx"), "steamuser") } else { (PathBuf::from(prefix), user) };
-    root.join("drive_c/users").join(user)
-}
-
-fn system_user() -> String {
-    std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "user".to_string())
-}
-
-/// The templates resolved against the game's Wine prefix (`prefix: None`: this PC's own folders, Windows).
-fn resolve_all(templates: &[(String, String)], install: &str, prefix: Option<(&str, bool)>, user: &str) -> Vec<SaveLocation> {
-    let folders = Folders { install, home: prefix.map(|(prefix, proton)| user_home(prefix, proton, user)) };
-    templates
-        .iter()
-        .filter_map(|(name, template)| match resolve_template(template, &folders) {
-            Some(location) => Some(SaveLocation { name: name.clone(), location }),
-            None => {
-                log::warn!("gog saves: the location {template} uses a folder this app does not know");
-                None
-            }
+    list.iter()
+        .map(|entry| {
+            let name = entry["name"].as_str().context("Missing GOG save location name")?;
+            let template = entry["location"].as_str().context("Missing GOG save location")?;
+            ensure!(cloud::valid_component(name), "Unsafe GOG save location");
+            Ok((name.to_string(), template.to_string()))
         })
         .collect()
 }
 
-fn stored_locations(paths: &DataPaths, app_name: &str) -> Option<Vec<SaveLocation>> {
-    let settings = game_config::load_game(paths, app_name, &SystemProbe.home());
-    let list = settings.get(SETTINGS_KEY)?.as_array()?;
-    Some(list.iter().filter_map(|l| serde_json::from_value(l.clone()).ok()).filter(|l: &SaveLocation| !l.location.is_empty()).collect())
+struct Folders<'a> {
+    install: &'a str,
+    prefix: Option<PathBuf>,
+}
+
+impl Folders<'_> {
+    fn variable(&self, name: &str) -> Result<PathBuf> {
+        use heronite_platform::dirs::WindowsFolder;
+        let folder = match name {
+            "INSTALL" => return Ok(PathBuf::from(self.install)),
+            "APPLICATION_DATA_LOCAL" => WindowsFolder::LocalAppData,
+            "APPLICATION_DATA_LOCAL_LOW" => WindowsFolder::LocalAppDataLow,
+            "APPLICATION_DATA_ROAMING" => WindowsFolder::RoamingAppData,
+            "SAVED_GAMES" => WindowsFolder::SavedGames,
+            "DOCUMENTS" => WindowsFolder::Documents,
+            _ => bail!("Unknown GOG save folder"),
+        };
+        heronite_launch::wine::folders::known(self.prefix.as_deref(), folder)
+    }
+}
+
+/// A store template is a known Windows folder and a relative path. The variable itself
+/// may point to a redirected Documents folder, but its suffix cannot escape through a link.
+fn resolve_template(template: &str, folders: &Folders) -> Result<String> {
+    let (variable, tail) = template.strip_prefix("<?").and_then(|s| s.split_once("?>")).context("Invalid GOG save location")?;
+    let base = folders.variable(variable)?;
+    let tail = tail.strip_prefix(['/', '\\']).context("Missing GOG save subfolder")?;
+    let rel = tail.trim_end_matches(['/', '\\']).replace('\\', "/");
+    let folder = cloud::checked_subfolder(&base, &rel)?;
+    Ok(folder.to_str().context("Invalid GOG save path")?.to_owned())
+}
+
+/// A missing prefix cannot tell us which Windows user or redirected folder to use.
+fn resolve_all(templates: &[(String, String)], install: &str, prefix: Option<PathBuf>) -> Result<Vec<SaveLocation>> {
+    let folders = Folders { install, prefix };
+    templates
+        .iter()
+        .map(|(name, template)| Ok(SaveLocation { name: name.clone(), location: resolve_template(template, &folders)? }))
+        .collect()
+}
+
+fn resolve_locations(paths: &DataPaths, app_name: &str, game: &Installed, templates: &[(String, String)]) -> Result<Vec<SaveLocation>> {
+    let list = if run_mode(Os::Windows) == RunMode::Native {
+        resolve_all(templates, &game.install_path, None)
+    } else {
+        let settings = load_game_settings(paths, app_name, &GlobalSettings::load(paths), &SystemProbe);
+        if settings.wine_prefix.is_empty() && !templates.is_empty() {
+            bail!(tr!("This game has no Wine prefix yet; choose one in its Wine settings"));
+        }
+        let prefix = heronite_launch::wine::folders::prefix(&settings);
+        resolve_all(templates, &game.install_path, Some(prefix))
+    }
+    .context(tr!("Check the save paths and folder permissions."))?;
+    let labels: std::collections::BTreeSet<_> = list.iter().map(|l| l.name.to_lowercase()).collect();
+    ensure!(labels.len() == list.len() && list.iter().all(|l| cloud::valid_component(&l.name)), "Ambiguous GOG locations");
+    Ok(list)
+}
+
+/// Offline launch or recovery must never inherit absolute paths from another
+/// prefix. Re-evaluate the last successful discovery for this installation.
+pub fn stored_locations(paths: &DataPaths, app_name: &str) -> Option<Vec<SaveLocation>> {
+    let settings = game_config::game_overrides(paths, app_name);
+    let mapping: Mapping = serde_json::from_value(settings.get(TEMPLATES_KEY)?.clone()).ok()?;
+    let game = installed_windows(paths, app_name)?;
+    if mapping.client != client_id(paths, app_name, &game.install_path)? || mapping.locations.is_empty() {
+        return None;
+    }
+    resolve_locations(paths, app_name, &game, &mapping.locations).ok()
 }
 
 fn fetch_remote(url: &str) -> Result<String> {
@@ -284,146 +187,116 @@ fn locations_with(paths: &DataPaths, app_name: &str, force: bool, fetch: &dyn Fn
     }
     let game = installed_windows(paths, app_name).ok_or_else(|| anyhow!(tr!("{app} is not installed", app = app_name)))?;
     let client = client_id(paths, app_name, &game.install_path).ok_or_else(|| anyhow!(tr!("This game has no cloud saves")))?;
+    ensure!(client.bytes().all(|b| b.is_ascii_digit()), "Invalid GOG client id");
     let body = fetch(&remote_config_url(&client))?;
     let doc: Value = serde_json::from_str(&body).context("invalid answer from GOG")?;
-    let templates = parse_remote(&client, &doc);
+    let templates = parse_remote(&client, &doc)?;
 
-    let list = if run_mode(Os::Windows) == RunMode::Native {
-        resolve_all(&templates, &game.install_path, None, "")
-    } else {
-        let settings = heronite_launch::settings::load_game_settings(paths, app_name, &PlanContext::load(paths).global, &SystemProbe);
-        if settings.wine_prefix.is_empty() && !templates.is_empty() {
-            bail!(tr!("This game has no Wine prefix yet; choose one in its Wine settings"));
+    let list = resolve_locations(paths, app_name, &game, &templates)?;
+    // Keep the compatible resolved paths and the actual store templates together.
+    // An unavailable or disabled service must not erase the last recovery mapping.
+    if !list.is_empty() {
+        let cached = game_config::game_overrides(paths, app_name);
+        let changes = [(SETTINGS_KEY.to_owned(), json!(list)), (TEMPLATES_KEY.to_owned(), json!(Mapping { client, locations: templates }))];
+        if changes.iter().any(|(name, value)| cached.get(name) != Some(value)) {
+            game_config::set_game_settings(paths, app_name, &SystemProbe.home(), &changes)?;
         }
-        let proton = settings.wine_version.kind == "proton";
-        resolve_all(&templates, &game.install_path, Some((&settings.wine_prefix, proton)), &system_user())
-    };
-    game_config::set_game_setting(paths, app_name, &SystemProbe.home(), SETTINGS_KEY, json!(list))?;
+    }
     Ok(list)
 }
 
-fn timestamps_file(paths: &DataPaths) -> PathBuf {
-    paths.gog_store("saveTimestamps")
-}
-
-/// The time (seconds since the epoch, as gogdl prints it) of the last sync of a location; `"0"` when it never synced.
-fn timestamp(paths: &DataPaths, app_name: &str, name: &str) -> String {
-    let doc = json_store::read_value(&timestamps_file(paths)).unwrap_or(Value::Null);
-    doc.get(app_name).and_then(|g| g.get(name)).and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("0").to_string()
-}
-
-fn store_timestamp(paths: &DataPaths, app_name: &str, name: &str, ts: &str) -> Result<()> {
-    json_store::update_value(&timestamps_file(paths), |doc| {
-        let obj = doc.as_object_mut().ok_or_else(|| anyhow!("saveTimestamps.json is not an object"))?;
-        let game = obj.entry(app_name).or_insert_with(|| json!({}));
-        if !game.is_object() {
-            *game = json!({});
-        }
-        game[name] = json!(ts);
-        Ok(())
-    })
-}
-
-/// The new sync time gogdl prints as the last line of stdout.
-fn parse_timestamp(stdout: &str) -> Option<String> {
-    stdout.lines().rev().map(str::trim).find(|l| !l.is_empty()).filter(|l| l.parse::<f64>().is_ok()).map(str::to_string)
-}
-
-/// `gogdl save-sync` arguments (without the auth file prefix).
-fn sync_args(location: &SaveLocation, app_name: &str, ts: &str, flag: Option<&str>) -> Vec<String> {
-    let mut args: Vec<String> = ["save-sync", &location.location, app_name, "--os", "windows", "--ts", ts, "--name", &location.name]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    args.extend(flag.map(str::to_string));
-    args
-}
-
-/// Syncs every save folder of the game.
-pub fn sync(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, mode: SyncMode) -> Result<String> {
-    run_sync(paths, gogdl, app_name, mode.flag(), &fetch_remote)
-}
-
-pub fn sync_flag(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, flag: &str) -> Result<String> {
-    let flag = match flag {
-        "" => None,
-        "--skip-upload" | "--skip-download" | "--force-download" | "--force-upload" => Some(flag),
-        other => bail!("unknown cloud saves flag {other}"),
-    };
-    run_sync(paths, gogdl, app_name, flag, &fetch_remote)
-}
-
-fn run_sync(
-    paths: &DataPaths,
-    gogdl: &Gogdl,
-    app_name: &str,
-    flag: Option<&str>,
-    fetch: &dyn Fn(&str) -> Result<String>,
-) -> Result<String> {
-    let list = locations_with(paths, app_name, false, fetch)?;
-    if list.is_empty() {
-        return Ok(tr!("This game has no cloud saves").to_string());
-    }
-    let mut log = String::new();
-    let mut failures: Vec<String> = Vec::new();
-    for location in &list {
-        if let Err(err) = std::fs::create_dir_all(&location.location) {
-            failures.push(tr!("Could not create {path}: {error}", path = location.location.as_str(), error = err));
-            continue;
-        }
-        let ts = timestamp(paths, app_name, &location.name);
-        let out = gogdl.run(&sync_args(location, app_name, &ts, flag))?;
-        if list.len() > 1 {
-            log.push_str(&format!("{}\n", location.name));
-        }
-        for line in out.stderr.lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("DEBUG")) {
-            log.push_str(line);
-            log.push('\n');
-        }
-        if !out.success() {
-            let why = out.error_lines();
-            let why = if why.is_empty() {
-                out.stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string()
-            } else {
-                why
-            };
-            log::error!("gog saves of {app_name} ({}): {why}", location.name);
-            failures.push(if why.is_empty() { format!("gogdl exit code {:?}", out.code) } else { why });
-        } else if let Some(ts) = parse_timestamp(&out.stdout) {
-            store_timestamp(paths, app_name, &location.name, &ts)?;
-        }
-    }
-    if failures.is_empty() {
-        Ok(log)
+/// The legacy saveTimestamps document is deliberately not a common base. An unresolved
+/// gogdl conflict also returned a timestamp and exit status zero.
+pub fn sync(paths: &DataPaths, app: &str, request: &Request) -> Result<Outcome> {
+    ensure!(cloud::valid_component(app) && app.bytes().all(|b| b.is_ascii_digit()), "Invalid game id");
+    let game = installed_windows(paths, app).ok_or_else(|| anyhow!(tr!("{app} is not installed", app)))?;
+    let client = client_id(paths, app, &game.install_path).ok_or_else(|| anyhow!(tr!("This game has no cloud saves")))?;
+    let account = crate::user::account(paths).ok_or_else(|| anyhow!(tr!("You are not logged in to GOG")))?.user_id;
+    let settings = load_game_settings(paths, app, &GlobalSettings::load(paths), &SystemProbe);
+    let scope = cloud::fingerprint(&(&client, &game.install_path, &settings.wine_prefix, &settings.wine_version.kind))?;
+    let list = if request.mode == Mode::Restore {
+        stored_locations(paths, app).context(tr!("No protected save copy is available for these folders."))?
     } else {
-        Err(anyhow!(tr!("Cloud saves could not be synced: {error}", error = failures.join("\n"))))
-    }
+        // Re-resolve against the active prefix, even if a previous prefix left paths in game settings.
+        refresh_locations(paths, app)?
+    };
+    ensure!(!list.is_empty(), tr!("This game has no cloud saves"));
+    let folders: cloud::Folders = list.iter().map(|l| (l.name.clone(), PathBuf::from(&l.location))).collect();
+    ensure!(folders.len() == list.len(), "Duplicate GOG save location");
+    let names = folders.keys().cloned().collect();
+    // Compare the mapping itself during a transfer. Re-parsing a potentially
+    // large Wine registry for every object is unnecessary once roots are pinned.
+    let mapping = game_config::game_overrides(paths, app).remove(TEMPLATES_KEY).context("Missing GOG save mapping")?;
+    ensure!(stored_locations(paths, app).as_ref() == Some(&list), "GOG save locations changed");
+    let check = || {
+        (request.check)()?;
+        ensure!(
+            crate::user::account(paths).is_some_and(|a| a.user_id == account)
+                && installed_windows(paths, app).is_some_and(|current| current.install_path == game.install_path)
+                && client_id(paths, app, &game.install_path).as_ref() == Some(&client)
+                && game_config::game_overrides(paths, app).get(TEMPLATES_KEY) == Some(&mapping),
+            "GOG account or save locations changed"
+        );
+        Ok(())
+    };
+    let request = Request { check: &check, ..*request };
+    let saves = Game {
+        paths,
+        runner: "gog",
+        app,
+        account: &account,
+        scope: &scope,
+        folders,
+        locations_current: &|| stored_locations(paths, app).as_ref() == Some(&list),
+        include: &|_| true,
+    };
+    saves.run(&request, || {
+        let gogdl = Gogdl::locate_or_install(paths)?;
+        storage::Storage::connect(paths, &gogdl, app, &game.install_path, &client, &account, names)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cmd::testing::*;
+    use std::path::Path;
 
     #[cfg(unix)]
-    fn folders(prefix: &str, proton: bool) -> Folders<'static> {
-        Folders { install: "/games/g", home: Some(user_home(prefix, proton, "rafa")) }
+    fn make_prefix(prefix: &Path, user: &str) {
+        std::fs::create_dir_all(prefix).unwrap();
+        let registry = format!(
+            r#"[Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders] 1234
+"Local AppData"="C:\\users\\{user}\\AppData\\Local"
+"AppData"="C:\\users\\{user}\\AppData\\Roaming"
+"Personal"="C:\\users\\{user}\\Documents"
+"{{4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}}"="C:\\users\\{user}\\Saved Games"
+"{{A520A1A4-1780-4FF6-BD18-167343C5AF16}}"="C:\\users\\{user}\\AppData\\LocalLow"
+"#
+        );
+        std::fs::write(prefix.join("user.reg"), registry).unwrap();
     }
 
     #[cfg(unix)]
     #[test]
-    fn variables_resolve_inside_a_wine_prefix() {
-        let f = folders("/pfx", false);
-        let r = |t: &str| resolve_template(t, &f).unwrap();
-        assert_eq!(r("<?INSTALL?>\\saves\\slot1"), "/games/g/saves/slot1");
-        assert_eq!(r("<?APPLICATION_DATA_LOCAL?>\\Studio\\Game"), "/pfx/drive_c/users/rafa/AppData/Local/Studio/Game");
-        assert_eq!(r("<?APPLICATION_DATA_ROAMING?>/Game"), "/pfx/drive_c/users/rafa/AppData/Roaming/Game");
-        assert_eq!(r("<?APPLICATION_DATA_LOCAL_LOW?>\\X"), "/pfx/drive_c/users/rafa/AppData/LocalLow/X");
-        assert_eq!(r("<?SAVED_GAMES?>/Game"), "/pfx/drive_c/users/rafa/Saved Games/Game");
-        assert_eq!(r("<?DOCUMENTS?>\\My Games\\G"), "/pfx/drive_c/users/rafa/Documents/My Games/G");
-        assert_eq!(r("<?DOCUMENTS?>/a/../b//./c"), "/pfx/drive_c/users/rafa/Documents/b/c");
-        assert!(resolve_template("<?NOPE?>/x", &f).is_none());
-        assert!(resolve_template("<?INSTALL", &f).is_none());
+    fn variables_resolve_inside_the_registered_wine_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("pfx");
+        let f = Folders { install: "/games/g", prefix: Some(prefix.clone()) };
+        let r = |t: &str| PathBuf::from(resolve_template(t, &f).unwrap());
+        assert_eq!(r("<?INSTALL?>\\saves\\slot1"), Path::new("/games/g/saves/slot1"));
+        assert!(resolve_template("<?DOCUMENTS?>/save", &f).is_err());
+        assert!(!prefix.exists());
+        make_prefix(&prefix, "player");
+        let user = prefix.join("drive_c/users/player");
+        assert_eq!(r("<?APPLICATION_DATA_LOCAL?>\\Studio\\Game"), user.join("AppData/Local/Studio/Game"));
+        assert_eq!(r("<?APPLICATION_DATA_ROAMING?>/Game"), user.join("AppData/Roaming/Game"));
+        assert_eq!(r("<?APPLICATION_DATA_LOCAL_LOW?>\\X"), user.join("AppData/LocalLow/X"));
+        assert_eq!(r("<?SAVED_GAMES?>/Game"), user.join("Saved Games/Game"));
+        assert_eq!(r("<?DOCUMENTS?>\\My Games\\G"), user.join("Documents/My Games/G"));
+        assert!(resolve_template("<?DOCUMENTS?>/a/../b//./c", &f).is_err());
+        assert!(resolve_template("<?NOPE?>/x", &f).is_err());
+        assert!(resolve_template("<?INSTALL", &f).is_err());
     }
 
     fn install(dir: &Path, paths: &DataPaths, platform: &str, client: Option<&str>) -> String {
@@ -450,38 +323,71 @@ mod tests {
         r#"{"content":{"Windows":{"cloudStorage":{"enabled":true,"locations":[{"name":"saves","location":"<?INSTALL?>\\Saves"}]}}}}"#;
 
     #[test]
-    fn syncing_runs_gogdl_per_location_and_remembers_the_time() {
+    fn location_discovery_never_creates_an_empty_save_folder_or_accepts_a_partial_map() {
         let (dir, paths) = setup();
         let game = install(dir.path(), &paths, "windows", Some("777"));
         set_prefix(&paths, &dir.path().join("pfx"), true);
-        let fetch = |_: &str| Ok(IN_INSTALL.to_string());
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err("[SAVES] INFO: Done").err("[SAVES] DEBUG: noise").out("1700000000.5"));
-        let g = gogdl(&tool, &paths);
-        let out = run_sync(&paths, &g, "42", None, &fetch).unwrap();
-        assert!(out.contains("Done") && !out.contains("noise"), "{out}");
-
-        let place = Path::new(&game).join("Saves");
-        assert!(place.is_dir(), "the location is created first");
-        let first = &calls_of(&tool)[0];
-        assert_eq!(first, &format!("save-sync {} 42 --os windows --ts 0 --name saves", place.display()));
-        let doc = json_store::read_value(&paths.gog_store("saveTimestamps")).unwrap();
-        assert_eq!(doc["42"]["saves"], "1700000000.5");
-
-        run_sync(&paths, &g, "42", SyncMode::ForceUpload.flag(), &fetch).unwrap();
-        assert!(calls_of(&tool)[1].ends_with("--ts 1700000000.5 --name saves --force-upload"), "{:?}", calls_of(&tool));
+        let list = locations_with(&paths, "42", true, &|_| Ok(IN_INSTALL.to_owned())).unwrap();
+        assert_eq!(list.len(), 1);
+        let folder = Path::new(&game).join("Saves");
+        assert_eq!(Path::new(&list[0].location), folder);
+        assert!(!folder.exists());
+        for invalid in ["<?INSTALL?>/../other", "<?INSTALL?>", "/absolute", "<?UNKNOWN?>/save", "<?INSTALL?>/a/../../x"] {
+            let mut doc: Value = serde_json::from_str(IN_INSTALL).unwrap();
+            doc["content"]["Windows"]["cloudStorage"]["locations"].as_array_mut().unwrap().push(json!({"name":"other","location":invalid}));
+            assert!(locations_with(&paths, "42", true, &|_| Ok(doc.to_string())).is_err(), "{invalid}");
+            assert_eq!(stored_locations(&paths, "42").unwrap(), list);
+        }
     }
 
+    #[cfg(unix)]
     #[test]
-    fn a_failing_gogdl_is_an_error_and_keeps_the_old_time() {
+    fn documents_can_be_redirected_but_a_remote_subfolder_may_not_follow_a_link() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        make_prefix(&prefix, "player");
+        let home = prefix.join("drive_c/users/player");
+        let docs = dir.path().join("docs");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir(&docs).unwrap();
+        symlink(&docs, home.join("Documents")).unwrap();
+        let folders = Folders { prefix: Some(prefix), install: "/games/g" };
+        let template = "<?DOCUMENTS?>/studio/saves";
+        assert!(resolve_template(template, &folders).is_ok());
+        symlink(dir.path(), docs.join("studio")).unwrap();
+        assert!(resolve_template(template, &folders).is_err());
+        assert!(!dir.path().join("saves").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn active_prefix_and_runner_replace_the_cached_mapping_before_sync() {
         let (dir, paths) = setup();
         install(dir.path(), &paths, "windows", Some("777"));
-        set_prefix(&paths, &dir.path().join("pfx"), false);
-        let fetch = |_: &str| Ok(IN_INSTALL.to_string());
-        store_timestamp(&paths, "42", "saves", "5").unwrap();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err("[API] ERROR: no token").exit(1));
-        let err = run_sync(&paths, &gogdl(&tool, &paths), "42", None, &fetch).unwrap_err().to_string();
-        assert!(err.contains("no token"), "{err}");
-        assert_eq!(timestamp(&paths, "42", "saves"), "5");
-        assert_eq!(timestamp(&paths, "42", "other"), "0");
+        let fetch = |_: &str| Ok(IN_INSTALL.replace("INSTALL", "DOCUMENTS"));
+        set_prefix(&paths, &dir.path().join("first"), false);
+        make_prefix(&dir.path().join("first"), "old-player");
+        let old = locations_with(&paths, "42", true, &fetch).unwrap();
+        assert!(old[0].location.contains("/first/drive_c/users/old-player/"));
+        set_prefix(&paths, &dir.path().join("second"), true);
+        assert!(locations_with(&paths, "42", true, &fetch).is_err());
+        assert!(stored_locations(&paths, "42").is_none(), "an uninitialised prefix cannot reuse the first user’s saves");
+        make_prefix(&dir.path().join("second/pfx"), "steamuser");
+        let offline = locations_with(&paths, "42", false, &|_| unreachable!()).unwrap();
+        let new = locations_with(&paths, "42", true, &fetch).unwrap();
+        assert_eq!(offline, new);
+        assert!(new[0].location.contains("/second/pfx/drive_c/users/steamuser/"));
+        assert_eq!(stored_locations(&paths, "42").unwrap(), new);
+        make_prefix(&dir.path().join("second/pfx"), "new-player");
+        let moved = stored_locations(&paths, "42").unwrap();
+        assert!(moved[0].location.contains("/second/pfx/drive_c/users/new-player/"));
+        make_prefix(&dir.path().join("second/pfx"), "steamuser");
+        assert!(locations_with(&paths, "42", true, &|_| bail!("offline")).is_err());
+        assert_eq!(stored_locations(&paths, "42").unwrap(), new);
+        set_prefix(&paths, &dir.path().join("first"), false);
+        assert_eq!(stored_locations(&paths, "42").unwrap(), old, "recover in the original prefix without a network request");
+        install(dir.path(), &paths, "windows", Some("888"));
+        assert!(stored_locations(&paths, "42").is_none(), "another GOG client needs its own mapping");
     }
 }

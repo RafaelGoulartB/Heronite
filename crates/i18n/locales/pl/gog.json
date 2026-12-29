@@ -1,5 +1,4 @@
 {
-  "Cloud saves could not be synced: {error}": "Nie udało się zsynchronizować zapisów w chmurze: {error}",
   "Could not copy the game: {error}": "Nie udało się skopiować gry: {error}",
   "Could not create {path}: {error}": "Nie udało się utworzyć {path}: {error}",
   "Could not delete {dir}: {error}": "Nie udało się usunąć {dir}: {error}",

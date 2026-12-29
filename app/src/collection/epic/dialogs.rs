@@ -553,7 +553,7 @@ impl CollectionView {
     /// `HERONITE_DEBUG_DIALOG=epic-install:<appName>` / `epic-import:<appName>` /
     /// `epic-uninstall:<appName>` / `epic-move:..` / `epic-verify:..` /
     /// `epic-update:..` / `epic-modify:..` / `epic-eos-install:..` /
-    /// `epic-signed-out:..` / `epic-message`;
+    /// `epic-signed-out:..`.
     /// `gog-<what>:<appName>`, `nile-<what>:<appName>` and `itch-<what>:<appName>`
     /// open the same for a GOG / Amazon / itch.io game (`itch-files:..` its files).
     pub(in crate::collection) fn epic_debug_dialog(&mut self, which: &str, _window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -581,10 +581,6 @@ impl CollectionView {
             "epic-files" => Some(Request::Files(key)),
             "epic-eos-install" => Some(Request::EosInstall(app.clone())),
             "epic-signed-out" => Some(Request::SignedOut(key)),
-            "epic-message" => Some(Request::Message {
-                title: "Cloud saves: Control".into(),
-                text: "[cli] INFO: Cloud save sync for Control\n[cli] INFO: Remote save is newer, downloading 3 files\n[cli] INFO: Download finished".into(),
-            }),
             _ => return false,
         };
         cx.notify();

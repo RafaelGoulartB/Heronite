@@ -27,7 +27,6 @@
   "{app} is not installed": "{app} 未安装",
   "{path} already exists": "{path} 已存在",
   "{path} does not exist": "{path} 不存在",
-  "Cloud saves could not be synced: {error}": "无法同步云存档：{error}",
   "GOG answered with HTTP {status}": "GOG 返回了 HTTP {status}",
   "This game has no cloud saves": "此游戏没有云存档",
   "This game has no Wine prefix yet; choose one in its Wine settings": "此游戏还没有 Wine 前缀；请在其 Wine 设置中选择一个",

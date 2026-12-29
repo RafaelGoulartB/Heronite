@@ -48,7 +48,7 @@ pub fn init(
         #[cfg(target_os = "linux")]
         crate::system::desktop_entry::sync(&autostart_paths);
     });
-    let (runtime, events) = GameRuntime::new(data_paths.clone());
+    let (runtime, events) = GameRuntime::new(data_paths.clone(), cx);
     let runtime = Arc::new(runtime);
     let adopting = runtime.clone();
     let summoning = runtime.clone();

@@ -19,7 +19,6 @@
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite сохранит текущее состояние, перезапустится и восстановит {parts} на момент {when}. Всё добавленное после этой даты будет удалено.",
   "Heronite has to restart to restore, and cannot now: {why}.": "Для восстановления требуется перезапуск Heronite, но сейчас он невозможен: {why}.",
   "Image cache limit": "Лимит кэша изображений",
-  "Left out, since they are downloaded or rebuilt again: {list}.": "Исключено, так как загружается или пересоздаётся заново: {list}.",
   "No Heronite backup in {path}.": "В {path} нет резервных копий Heronite.",
   "No backups in this folder yet.": "В этой папке пока нет резервных копий.",
   "No limit": "Без ограничений",

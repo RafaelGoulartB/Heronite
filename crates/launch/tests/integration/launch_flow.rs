@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use heronite_data::models::{GameInfo, InstallInfo};
 use heronite_data::DataPaths;
+use heronite_launch::cloud::{Mode, Outcome};
 use heronite_launch::net::FakeNet;
 use heronite_launch::plan::{LaunchOptions, PlanContext};
 use heronite_launch::prepare::CloudSync;
@@ -27,11 +28,12 @@ fn script(path: &Path, body: &str) {
 
 struct LoggingCloud(PathBuf);
 impl CloudSync for LoggingCloud {
-    fn sync(&self, _runner: &str, app: &str, path: &str, flag: &str) -> Result<String, String> {
+    fn sync(&self, app: &str, saves: &heronite_launch::plan::CloudSaves, mode: Mode, _: &dyn Fn() -> bool) -> anyhow::Result<Outcome> {
+        let path = &saves.path;
         use std::io::Write;
         let mut f = fs::OpenOptions::new().create(true).append(true).open(&self.0).unwrap();
-        writeln!(f, "cloud {app} {flag} {path}").unwrap();
-        Ok(String::new())
+        writeln!(f, "cloud {app} {mode:?} {path}").unwrap();
+        Ok(Outcome::Verified)
     }
 }
 
@@ -105,6 +107,9 @@ fi"#,
         },
         ..Default::default()
     };
+    let offline = LaunchOptions { offline: true, ..Default::default() };
+    let plan = build_plan_with_settings(&ctx, &SystemProbe, &game, None, &settings, &offline);
+    assert!(plan.process().unwrap().prep.cloud_saves.is_none());
     let opts = LaunchOptions { skip_version_check, ..Default::default() };
     let plan = build_plan_with_settings(&ctx, &SystemProbe, &game, None, &settings, &opts);
     assert!(matches!(plan, LaunchPlan::Legendary { .. }), "{plan:?}");
@@ -155,7 +160,7 @@ fn an_epic_launch_prepares_everything_in_heroics_order() {
         .iter()
         .map(|l| {
             if l.starts_with("cloud") {
-                if l.contains("--skip-upload") {
+                if l.contains("BeforePlay") {
                     "saves-down"
                 } else {
                     "saves-up"
@@ -175,10 +180,10 @@ fn an_epic_launch_prepares_everything_in_heroics_order() {
             }
         })
         .collect();
-    assert_eq!(kinds, ["saves-down", "prefix", "wineserver", "epic-setup", "override", "game", "saves-up"], "{log:#?}");
+    assert_eq!(kinds, ["prefix", "wineserver", "saves-down", "epic-setup", "override", "game", "saves-up"], "{log:#?}");
     assert_eq!(fs::read_to_string(r.root.join("pfx/installed_games")).unwrap(), r#"["Calluna"]"#);
-    assert_eq!(log[0], "cloud Calluna --skip-upload /saves/Control".to_string());
-    assert!(log.last().unwrap().contains("--skip-download"));
+    assert_eq!(log[2], "cloud Calluna BeforePlay /saves/Control".to_string());
+    assert!(log.last().unwrap().contains("AfterPlay"));
 
     let pfx = r.root.join("pfx");
     assert_eq!(fs::read_to_string(pfx.join("current_dxvk")).unwrap(), "dxvk-9");
@@ -199,11 +204,11 @@ fn an_epic_launch_prepares_everything_in_heroics_order() {
     assert_eq!(
         messages,
         [
-            "Downloading cloud saves...",
             "Preparing prefix...",
+            "Checking cloud saves...",
             "Installing Redistributables (EPIC)",
             "Installing DXVK in the prefix...",
-            "Uploading cloud saves..."
+            "Checking cloud saves..."
         ]
     );
     let steps: Vec<(&str, bool)> = events
@@ -213,7 +218,7 @@ fn an_epic_launch_prepares_everything_in_heroics_order() {
             _ => None,
         })
         .collect();
-    assert_eq!(steps[0], ("Downloading cloud saves...", false));
+    assert_eq!(steps[1], ("Checking cloud saves...", true));
     assert!(steps[1..].iter().all(|(_, c)| *c), "{steps:?}");
-    assert!(events.iter().any(|e| matches!(e, LaunchEvent::Status { message, .. } if message == "Uploading cloud saves...")));
+    assert!(events.iter().any(|e| matches!(e, LaunchEvent::Status { message, .. } if message == "Checking cloud saves...")));
 }

@@ -158,9 +158,7 @@ pub struct Notice {
 pub struct SavesState {
     pub detecting: bool,
     pub detect_tried: bool,
-    pub syncing: bool,
     pub mode: usize,
-    pub output: Option<Vec<String>>,
     pub gog: GogSaves,
 }
 
@@ -476,7 +474,7 @@ impl SettingsPanel {
         if let Some(app) = this.facts().filter(|f| f.runner == "legendary").map(|f| f.app_name.clone()) {
             this.launch_options = heronite_epic::launch_options::list(&this.paths, &app);
         }
-        if this.facts().is_some_and(|f| f.is_gog()) {
+        if this.facts().is_some_and(|f| f.is_gog() || (f.runner == "legendary" && f.cloud_saves)) {
             // A manual sync runs in the service: redraw when it starts and ends.
             let service = crate::services::downloads(cx);
             this._subs.push(cx.observe(&service, |_, _, cx| cx.notify()));
@@ -664,6 +662,9 @@ impl SettingsPanel {
     pub(super) fn set(&mut self, key: &str, value: Value, cx: &mut Context<Self>) {
         if self.settings.get(key) == Some(&value) {
             return;
+        }
+        if key == "savesPath" && self.settings.get(heronite_epic::saves::DETECTED_PATH).is_some_and(Value::is_string) {
+            return self.set_all(vec![(key, value), (heronite_epic::saves::DETECTED_PATH, Value::Null)], cx);
         }
         // The two launch actions are mutually exclusive. Save both switches together.
         if value == true {

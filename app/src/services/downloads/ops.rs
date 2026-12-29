@@ -3,11 +3,9 @@ use std::sync::Arc;
 use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt;
 use gpui_kit::*;
-use heronite_data::game_config;
 use heronite_data::DataPaths;
 use heronite_epic::cmd::{Cancel, Legendary};
 use heronite_epic::ops::{self, OpResult, RepairUpdate};
-use heronite_epic::saves;
 use heronite_i18n::tr;
 use serde_json::Value;
 
@@ -77,7 +75,7 @@ impl Downloads {
     pub(super) fn run_task_then(
         &mut self,
         app_name: &str,
-        label: &str,
+        activity: impl Into<Busy>,
         cancellable: bool,
         cx: &mut Context<Self>,
         work: impl FnOnce(&DataPaths, &Arc<Cancel>, &dyn Fn(Option<f32>)) -> OpResult + Send + 'static,
@@ -89,7 +87,10 @@ impl Downloads {
             return;
         }
         let cancel = cancellable.then(Cancel::new);
-        self.busy.insert(app_name.to_string(), Busy { label: label.to_string().into(), percent: None, cancel: cancel.clone() });
+        let mut busy = activity.into();
+        busy.cancel = cancel.clone();
+        let label = busy.label.clone();
+        self.busy.insert(app_name.to_string(), busy);
         cx.notify();
         let (tx, mut rx) = unbounded::<OpMsg>();
         let data_paths = self.data_paths.clone();
@@ -105,7 +106,6 @@ impl Downloads {
             })
             .expect("spawning a store operation");
         let app = app_name.to_string();
-        let label = label.to_string();
         cx.spawn(async move |this, cx| {
             while let Some(msg) = rx.next().await {
                 let done = this
@@ -249,50 +249,5 @@ impl Downloads {
         self.run_op(LAUNCHER_IMPORT, tr!("Importing from the Epic Games Launcher"), false, cx, |data_paths, lg, _, _| {
             heronite_epic::egl::import(data_paths, lg)
         });
-    }
-
-    /// Cloud saves: syncs with the folder in the game settings (detecting it when empty) and shows legendary's output.
-    pub fn sync_saves(&mut self, app_name: &str, title: &str, cx: &mut Context<Self>) {
-        let (app, title_owned) = (app_name.to_string(), title.to_string());
-        let (tx, mut rx) = unbounded::<Result<String, String>>();
-        self.run_op(app_name, tr!("Syncing saves"), false, cx, move |data_paths, _, _, _| {
-            let configured = game_config::load_game(data_paths, &app, &ops::home())
-                .get("savesPath")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let path = if configured.is_empty() {
-                match saves::detect_path(data_paths, &app) {
-                    Ok(Some(p)) => p,
-                    Ok(None) => {
-                        return OpResult {
-                            ok: false,
-                            aborted: false,
-                            warning: false,
-                            message: tr!("The save folder could not be detected; set it in the game settings").into(),
-                        }
-                    }
-                    Err(err) => return OpResult { ok: false, aborted: false, warning: false, message: format!("{err:#}") },
-                }
-            } else {
-                configured
-            };
-            match saves::sync(data_paths, &app, &path, saves::SyncMode::Both) {
-                Ok(text) => {
-                    let _ = tx.unbounded_send(Ok(text));
-                    OpResult { ok: true, aborted: false, warning: false, message: tr!("Cloud saves synced").into() }
-                }
-                Err(err) => OpResult { ok: false, aborted: false, warning: false, message: format!("{err:#}") },
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            if let Some(Ok(text)) = rx.next().await {
-                this.update(cx, |this, cx| {
-                    this.emit(cx, DownloadsEvent::Message { title: tr!("Cloud saves: {title}", title = title_owned), text });
-                })
-                .ok();
-            }
-        })
-        .detach();
     }
 }

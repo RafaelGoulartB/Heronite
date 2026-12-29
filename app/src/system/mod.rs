@@ -20,6 +20,7 @@ pub mod start_guard;
 pub mod tray;
 pub mod ui_scale;
 
+pub(crate) use hub::restore_for_save_choice;
 #[cfg(windows)]
 pub use hub::run_on_quit;
 #[cfg(windows)]

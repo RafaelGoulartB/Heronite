@@ -27,7 +27,6 @@
   "{app} is not installed": "{app} はインストールされていません",
   "{path} already exists": "{path} はすでに存在します",
   "{path} does not exist": "{path} は存在しません",
-  "Cloud saves could not be synced: {error}": "クラウドセーブを同期できませんでした: {error}",
   "GOG answered with HTTP {status}": "GOG が HTTP {status} で応答しました",
   "This game has no cloud saves": "このゲームにはクラウドセーブがありません",
   "This game has no Wine prefix yet; choose one in its Wine settings": "このゲームにはまだ Wine プレフィックスがありません。Wine 設定で選択してください",

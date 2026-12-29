@@ -266,7 +266,9 @@ impl Setting {
             ShaderCache => &["stutter"],
             Sdl => &["gamepad"],
             AntiMicroX => &["gamepad"],
-            CloudSaves => &["Saves folder", "Sync now", "Sync automatically", "Quick sync menu on the game page"],
+            CloudSaves => {
+                &["Saves folder", "Sync now", "Restore protected saves", "Sync automatically", "Quick sync menu on the game page"]
+            }
             Sandbox => &[
                 "Advanced sandbox settings",
                 "Use system home directory",

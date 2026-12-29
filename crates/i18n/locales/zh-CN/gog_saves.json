@@ -2,7 +2,7 @@
   "Could not load the save folders: {error}": "无法加载存档文件夹：{error}",
   "Default folder": "默认文件夹",
   "GOG lists these folders. They are kept in the game's settings (gogSaves).": "这些文件夹由 GOG 列出，保存在游戏设置（gogSaves）中。",
-  "GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.": "这些文件夹由 GOG 列出，保存在游戏设置（gogSaves）中；更改 Wine 前缀后请刷新。",
+  "Heronite uses GOG’s folder list with the current Wine or Proton prefix. Refresh to check for changes at GOG.": "Heronite 会在当前 Wine 或 Proton 前缀下使用 GOG 的文件夹列表。刷新列表可查看 GOG 端的更改。",
   "Loading the save folders…": "正在加载存档文件夹…",
   "Refresh locations": "刷新路径",
   "Save folders": "存档文件夹"

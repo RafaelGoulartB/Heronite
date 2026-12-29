@@ -242,11 +242,14 @@ pub struct CloudSaves {
     pub runner: String,
     /// Epic: the `savesPath` folder.
     pub path: String,
+    /// Only a completed preflight authorizes the same account, filters and folders on exit.
+    /// Persist this binding when adopting a game after a restart.
+    pub session: crate::cloud::Session,
 }
 
 impl CloudSaves {
     pub fn new(runner: &str, path: &str) -> Self {
-        Self { runner: runner.to_string(), path: path.to_string() }
+        Self { runner: runner.to_string(), path: path.to_string(), session: Default::default() }
     }
 }
 

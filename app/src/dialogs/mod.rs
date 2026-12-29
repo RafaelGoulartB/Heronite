@@ -4,6 +4,7 @@ pub mod animated_art;
 pub mod art_images;
 pub mod batch_edit;
 pub mod client_settings;
+pub mod cloud_saves;
 pub mod covers;
 pub mod custom_fields;
 pub mod detail_rows;
@@ -86,6 +87,10 @@ pub enum DialogEvent {
 /// dialog used the key: it closed something inside itself (an image picker,
 /// a question) or asked before throwing away what was typed.
 pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool {
+    if let Ok(d) = view.clone().downcast::<cloud_saves::CloudDialog>() {
+        d.update(cx, |d, cx| d.on_escape(cx));
+        return true;
+    }
     if let Ok(d) = view.clone().downcast::<achievements::AchievementsDialog>() {
         d.update(cx, |d, cx| d.on_escape(window, cx));
         return true;
@@ -179,6 +184,9 @@ pub fn handle_key(view: &AnyView, ev: &KeyDownEvent, window: &mut Window, cx: &m
     }
     if let Ok(d) = view.clone().downcast::<game_settings::GameSettingsDialog>() {
         return d.update(cx, |d, cx| d.on_key(ev, window, cx));
+    }
+    if let Ok(d) = view.clone().downcast::<cloud_saves::CloudDialog>() {
+        return d.update(cx, |d, cx| d.on_key(ev, cx));
     }
     if let Ok(d) = view.clone().downcast::<play_choice::PlayChoiceDialog>() {
         return d.update(cx, |d, cx| d.on_key(ev, cx));

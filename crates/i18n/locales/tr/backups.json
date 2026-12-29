@@ -19,7 +19,6 @@
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite mevcut verilerinizi yedekler, ardından yeniden başlar ve {parts} öğelerini {when} tarihindeki haline döndürür. Bu tarihten sonra eklenen ilgili öğeler kaldırılır.",
   "Heronite has to restart to restore, and cannot now: {why}.": "Geri yükleme için Heronite’ın yeniden başlatılması gerekiyor ancak şu anda başlatılamıyor: {why}.",
   "Image cache limit": "Görsel önbelleği sınırı",
-  "Left out, since they are downloaded or rebuilt again: {list}.": "Tekrar indirildikleri veya derlendikleri için dışarıda bırakılanlar: {list}.",
   "No Heronite backup in {path}.": "{path} konumunda Heronite yedeği bulunamadı.",
   "No backups in this folder yet.": "Bu klasörde henüz yedek yok.",
   "No limit": "Sınır yok",

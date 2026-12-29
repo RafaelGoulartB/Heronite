@@ -5,13 +5,13 @@ mod debug;
 mod eos;
 mod ext;
 mod gog_galaxy;
-mod gog_saves;
 mod itch_app;
 mod launch_setup;
 mod library_file;
 mod ops;
 mod queue;
 mod relocate;
+mod saves;
 mod stores;
 mod types;
 mod updates;
@@ -38,7 +38,7 @@ pub use launch_setup::EpicLaunchSetup;
 pub use library_file::library_entry;
 pub use ops::LAUNCHER_IMPORT;
 pub use queue::{left_bytes, starts_over};
-pub use stores::{gog_sync_saves_flag, GogGalaxyAccount, StoreLaunchSetup};
+pub use stores::{GogGalaxyAccount, StoreLaunchSetup};
 pub use types::*;
 
 pub struct Downloads {

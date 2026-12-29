@@ -32,6 +32,7 @@ pub(super) struct Session<'a> {
     pub(super) req: &'a LaunchRequest,
     pub(super) control: &'a Control,
     pub(super) plan: &'a ProcessPlan,
+    pub(super) handoff: &'a Handoff,
     pub(super) probe: &'a dyn Probe,
     pub(super) prep: &'a Prep<'a>,
     pub(super) status: &'a dyn Fn(Notice),
@@ -128,13 +129,13 @@ struct Play<'a> {
 }
 
 impl Session<'_> {
-    pub(super) fn run(&self, handoff: &Handoff, client: &ClientHandoff) {
+    pub(super) fn run(&self, command: &crate::plan::Command, client: &ClientHandoff) {
         let (shared, log, control, plan) = (self.shared, self.log, self.control, self.plan);
         let cfg = shared.cfg.handoff;
         let name = client.name.as_str();
         let ours = plan.companions.iter().filter_map(|c| c.file_name()).collect();
         let chosen = plan.tracking.chosen();
-        let mut watch = Watch { handoff, client, ours, before: Vec::new(), chosen };
+        let mut watch = Watch { handoff: self.handoff, client, ours, before: Vec::new(), chosen };
         // An entry of the client's own may be a game that runs already, asked for its window; so may
         // what the user chose.
         if plan.ask_legendary && chosen.is_none() {
@@ -155,7 +156,7 @@ impl Session<'_> {
                 Err(None) => return finish_aborted(shared, log, self.req),
             }
         }
-        let command = if open { &client.join } else { &plan.command };
+        let command = if open { &client.join } else { command };
         if open {
             log.info(&format!("{name} is already open: asking it to start the game"));
         }
@@ -365,7 +366,7 @@ impl Session<'_> {
 
     /// How the next run of the app finds the game's other programs: from its folder.
     fn rules(&self, pid: u32) -> Rules {
-        let folder = self.plan.handoff.as_ref().and_then(|h| h.folder.clone());
+        let folder = self.handoff.folder.clone();
         let (companions, tracking) = (self.plan.companions.clone(), self.plan.tracking.clone());
         let plan = ProcessPlan { game_folder: folder, companions, tracking, ..Default::default() };
         Rules::new(&plan, None, self.shared.procs.start_ticks(pid).unwrap_or(self.control.since_ticks))

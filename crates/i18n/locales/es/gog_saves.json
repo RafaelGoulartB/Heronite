@@ -2,7 +2,7 @@
   "Could not load the save folders: {error}": "No se pudieron cargar las carpetas de guardados: {error}",
   "Default folder": "Carpeta por defecto",
   "GOG lists these folders. They are kept in the game's settings (gogSaves).": "GOG indica estas carpetas. Se guardan en los ajustes del juego (gogSaves).",
-  "GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.": "GOG indica estas carpetas. Se guardan en los ajustes del juego (gogSaves); actualízalas tras cambiar el prefijo de Wine.",
+  "Heronite uses GOG’s folder list with the current Wine or Proton prefix. Refresh to check for changes at GOG.": "Heronite usa la lista de carpetas de GOG con el prefijo actual de Wine o Proton. Actualiza la lista para consultar los cambios en GOG.",
   "Loading the save folders…": "Cargando las carpetas de guardados…",
   "Refresh locations": "Actualizar rutas",
   "Save folders": "Guardados"

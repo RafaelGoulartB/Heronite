@@ -326,6 +326,38 @@ impl CollectionView {
                 self.open_settings_section(section.unwrap_or(crate::pages::settings::Section::Appearance), window, cx);
             }
             w if w.starts_with("mod") && self.mods_debug_dialog(w, window, cx) => {}
+            "cloud-saves" | "cloud-restore" | "epic-message" => {
+                use heronite_launch::cloud::{Choice, Mode, Question, Reason, Source, Version};
+                let restore = which == "cloud-restore";
+                let mode = if restore { Mode::Restore } else { Mode::BeforePlay };
+                let copy = |source, choice, files, bytes, modified| Version {
+                    source,
+                    choice,
+                    files,
+                    bytes,
+                    modified: Some(modified),
+                    example: Some(if matches!(source, Source::Pc | Source::BackupPc) {
+                        "888a4dc8 · saves/slot-02.sav".into()
+                    } else {
+                        "8540cfbe · saves/slot-02.sav".into()
+                    }),
+                };
+                let mut versions = vec![copy(Source::Pc, (!restore).then_some(Choice::UsePc), 4, 2790000, 1764780800)];
+                if restore {
+                    versions.push(copy(Source::BackupPc, Some(Choice::Restore(0)), 3, 2450000, 1764700500));
+                    versions.push(copy(Source::BackupCloud, Some(Choice::Restore(1)), 5, 3540000, 1764760000));
+                } else {
+                    versions.push(copy(Source::Cloud, Some(Choice::UseCloud), 5, 3540000, 1764760000));
+                }
+                let prompt = crate::services::cloud_saves::Prompt {
+                    app: "Heronite".into(),
+                    title: Some("A Short Hike".into()),
+                    question: Question { mode, reason: if restore { Reason::Restore } else { Reason::BothChanged }, versions },
+                    reply: std::sync::mpsc::channel().0,
+                    id: Default::default(),
+                };
+                self.open_cloud_prompt(prompt, window, cx);
+            }
             "statuses" => self.open_manage_statuses(window, cx),
             // statuses:pick[:<id>] or statuses:custom[:<id>]: opens Manage statuses with a colour picker expanded.
             w if w.starts_with("statuses:") => self.debug_manage_statuses(&w["statuses:".len()..], window, cx),

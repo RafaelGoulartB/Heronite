@@ -18,7 +18,7 @@ use crate::bystanders::is_bystander;
 use crate::gpu::preference::{self, Applied, Preference, Registry, Restored};
 use crate::keep_awake::Hold;
 use crate::log_writer::{self, GameLog};
-use crate::plan::{Command, ProcessPlan};
+use crate::plan::{Command, Handoff, ProcessPlan};
 use crate::prepare::{Flow, Notice, Prep};
 use crate::probe::Probe;
 use crate::procs::Sig;
@@ -74,6 +74,15 @@ pub(super) fn run_to_completion(shared: &Shared, control: &Control, cmd: &Comman
 }
 
 pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchRequest, control: &Control, plan: &ProcessPlan) {
+    // Keep manual sync/restore out until the game and its post-game sync have both finished.
+    let save_lock = if matches!(req.runner.as_str(), "legendary" | "gog") {
+        match crate::cloud::game_lock(&shared.paths, &req.runner, &req.app_name) {
+            Ok(lock) => Some(lock),
+            Err(e) => return fail(shared, log, req, Notice::warn(format!("Save lock: {e}"), e.to_string())),
+        }
+    } else {
+        None
+    };
     for dir in &plan.create_dirs {
         if let Err(e) = shared.spawner.create_dir_all(dir) {
             log::warn!("creating {dir}: {e}");
@@ -106,13 +115,13 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     };
     // How long each step took, for the log: a slow launch shows where.
     let mut steps = Steps::new();
-    // Cloud saves down, umu runtime.
+    // Prepare the runtime before creating the Wine prefix.
     match prep.before_prefix(&req.app_name, &plan.prep) {
         Flow::Go => {}
         Flow::Cancelled => return finish_aborted(shared, log, req),
         Flow::Fail(message) => return fail(shared, log, req, message),
     }
-    steps.done("cloud saves and umu");
+    steps.done("umu");
     // A prefix whose creation was cut short is created again next time,
     // even if wineboot had already written the files that make it look done.
     let creating = plan
@@ -143,6 +152,26 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         let _ = std::fs::remove_file(marker);
     }
     steps.done("prefix creation");
+    // Resolve Wine's Documents links only once the new prefix is ready.
+    match prep.sync_saves(&req.app_name, &plan.prep, crate::cloud::Mode::BeforePlay) {
+        Flow::Go => {}
+        Flow::Cancelled => return finish_aborted(shared, log, req),
+        Flow::Fail(message) => return fail(shared, log, req, message),
+    }
+    let saves = plan.prep.cloud_saves.as_ref();
+    let _offline_folders = if save_lock.is_some() && !saves.is_some_and(|s| s.session.checked()) {
+        // A disabled sync, logout or failed store discovery can bypass the adapter.
+        let active = prep.cloud.and_then(|cloud| cloud.local_scope(&req.runner, &req.app_name));
+        match crate::cloud::check_launch(&shared.paths, &req.runner, &req.app_name, saves.is_some(), active.as_ref()) {
+            Ok(locks) => locks,
+            Err(e) => {
+                return fail(shared, log, req, Notice::warn(format!("Save recovery needed: {e:#}"), crate::cloud::Blocked.to_string()))
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    steps.done("cloud saves");
     // Redistributables, EOS overlay and known fixes the first time the game
     // runs in this prefix.
     let epic = shared.epic.lock().unwrap().clone();
@@ -198,9 +227,16 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         heronite_input::Game::start(heronite_data::AppPaths::for_data(&shared.paths), format!("{}_{}", req.runner, req.app_name));
     log.info(&steps.summary());
     // A store client starts the game: the session follows the game, not the command.
-    if let Some((handoff, client)) = plan.handoff.as_ref().and_then(|h| Some((h, h.client.as_ref()?))) {
-        let session = super::client::Session { shared, log, req, control, plan, probe: &*services.probe, prep: &prep, status: &status };
-        return session.run(handoff, client);
+    // A link resolved by Legendary changes the command and tracking folder,
+    // but the original plan owns the cloud save locks for this session.
+    let run_client = |handoff: &Handoff, command: &Command| {
+        let Some(client) = handoff.client.as_ref() else { return };
+        let session =
+            super::client::Session { shared, log, req, control, plan, handoff, probe: &*services.probe, prep: &prep, status: &status };
+        session.run(command, client);
+    };
+    if let Some(handoff) = plan.handoff.as_ref().filter(|h| h.client.is_some()) {
+        return run_client(handoff, &plan.command);
     }
     // MangoHud's limit moves into a file of ours so the overlay can change it.
     let mut command = plan.command.clone();
@@ -218,22 +254,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
                 command = game;
                 gpu_target = Some(target_exe);
             }
-            Asked::Client(command, handoff) => {
-                // A mod tool open in the game's folder is not the game.
-                let plan = ProcessPlan { command, handoff: Some((*handoff).clone()), ask_legendary: true, ..plan.clone() };
-                let Some(client) = handoff.client.as_ref() else { return };
-                let session = super::client::Session {
-                    shared,
-                    log,
-                    req,
-                    control,
-                    plan: &plan,
-                    probe: &*services.probe,
-                    prep: &prep,
-                    status: &status,
-                };
-                return session.run(&handoff, client);
-            }
+            Asked::Client(command, handoff) => return run_client(&handoff, &command),
             Asked::Ended => return,
         }
     }

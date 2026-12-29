@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use heronite_data::game_actions::{TrackBy, Tracking};
 use heronite_data::models::SessionsFile;
 use heronite_data::{json_store, DataPaths};
+use heronite_launch::cloud::{Mode, Outcome};
 use heronite_launch::gpu::preference::{FakeRegistry, Preference};
 use heronite_launch::net::FakeNet;
 use heronite_launch::plan::SteamExtras;
@@ -1876,15 +1877,17 @@ fn real_spawn_failure_is_reported() {
 struct RecordingCloud {
     calls: std::sync::Mutex<Vec<(String, String)>>,
     upload_delay: Duration,
+    deferred: bool,
 }
 
 impl CloudSync for RecordingCloud {
-    fn sync(&self, _runner: &str, app: &str, path: &str, flag: &str) -> Result<String, String> {
-        self.calls.lock().unwrap().push((flag.to_string(), format!("{app}:{path}")));
-        if flag == "--skip-download" {
+    fn sync(&self, app: &str, saves: &heronite_launch::plan::CloudSaves, mode: Mode, _: &dyn Fn() -> bool) -> anyhow::Result<Outcome> {
+        let path = &saves.path;
+        self.calls.lock().unwrap().push((format!("{mode:?}"), format!("{app}:{path}")));
+        if mode == Mode::AfterPlay {
             std::thread::sleep(self.upload_delay);
         }
-        Ok(String::new())
+        Ok(if self.deferred { Outcome::Deferred } else { Outcome::Verified })
     }
 }
 
@@ -1906,6 +1909,25 @@ fn status_of(ev: LaunchEvent) -> (String, bool) {
 }
 
 #[test]
+fn deferring_a_conflict_never_spawns_the_game_or_attempts_a_post_game_upload() {
+    for runner in ["gog", "legendary"] {
+        let r = rig();
+        let cloud = Arc::new(RecordingCloud { deferred: true, ..Default::default() });
+        r.launcher.set_prep_services(services(true, Some(cloud.clone())));
+        let mut process = process_plan("/games/run.sh", &[]);
+        process.prep.cloud_saves = Some(CloudSaves::new(runner, "/saves"));
+        let mut req = request("game", LaunchPlan::Native(process));
+        req.runner = runner.into();
+        r.launcher.launch(req).unwrap();
+        assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+        assert!(matches!(next(&r.rx), LaunchEvent::Status { warning: true, .. }));
+        assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: true, record: None, .. }));
+        assert!(r.spawner.spawned().is_empty());
+        assert_eq!(*cloud.calls.lock().unwrap(), [("BeforePlay".to_string(), "game:/saves".to_string())]);
+    }
+}
+
+#[test]
 fn cloud_saves_are_downloaded_before_and_uploaded_after_the_game() {
     let r = rig();
     let upload = Duration::from_millis(500);
@@ -1914,20 +1936,23 @@ fn cloud_saves_are_downloaded_before_and_uploaded_after_the_game() {
     let mut process = process_plan("/games/run.sh", &[]);
     process.prep = PrepSpec { cloud_saves: Some(CloudSaves::new("legendary", "/saves")), ..Default::default() };
     let launched = Instant::now();
-    r.launcher.launch(request("Calluna", LaunchPlan::Native(process))).unwrap();
+    let mut req = request("Calluna", LaunchPlan::Native(process));
+    req.runner = "legendary".into();
+    r.launcher.launch(req).unwrap();
 
     assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
-    assert_eq!(status_of(next_any(&r.rx)), ("Downloading cloud saves...".to_string(), false));
+    assert_eq!(status_of(next_any(&r.rx)), ("Checking cloud saves...".to_string(), false));
     assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
-    assert_eq!(*cloud.calls.lock().unwrap(), [("--skip-upload".to_string(), "Calluna:/saves".to_string())]);
+    assert_eq!(*cloud.calls.lock().unwrap(), [("BeforePlay".to_string(), "Calluna:/saves".to_string())]);
+    assert!(heronite_launch::cloud::game_lock(&r.paths, "legendary", "Calluna").is_err());
 
     std::thread::sleep(Duration::from_millis(60));
     r.spawner.finish(0, 0);
-    assert_eq!(status_of(next_any(&r.rx)), ("Uploading cloud saves...".to_string(), false));
+    assert_eq!(status_of(next_any(&r.rx)), ("Checking cloud saves...".to_string(), false));
     let LaunchEvent::Exited { elapsed, .. } = next(&r.rx) else { panic!() };
     let longest = launched.elapsed().saturating_sub(upload);
     assert!(elapsed <= longest, "{elapsed:?} > {longest:?}");
-    assert_eq!(cloud.calls.lock().unwrap()[1], ("--skip-download".to_string(), "Calluna:/saves".to_string()));
+    assert_eq!(cloud.calls.lock().unwrap()[1], ("AfterPlay".to_string(), "Calluna:/saves".to_string()));
     assert!(!r.launcher.is_running("Calluna"));
 }
 

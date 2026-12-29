@@ -28,7 +28,7 @@ impl Downloads {
             Some("uninstall") => self.uninstall(&app, parts.contains(&"prefix"), parts.contains(&"settings"), cx),
             Some("move") => self.move_install(&app, &install_path, parts.get(2).copied().unwrap_or_default(), cx),
             Some("import") => self.import_game(&app, parts.get(2).copied().unwrap_or_default(), "Windows", None, None, cx),
-            Some("sync") => self.sync_saves(&app, &app, cx),
+            Some("sync") => self.sync_saves("legendary", &app, &app, None, heronite_launch::cloud::Mode::Both, cx),
             Some("install-dlc") => {
                 // `install-dlc:<dlcApp>:<base folder>`
                 if let Some(info) = library_entry(&self.data_paths, &app) {

@@ -20,14 +20,15 @@ anyhow.workspace = true
 chrono.workspace = true
 log.workspace = true
 ureq.workspace = true
-
-# Windows' own save folders (Saved Games, AppData...).
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell"] }
+# Galaxy tags the compressed bytes. The workspace client always decodes gzip before
+# exposing the body. Keep this reader's feature set independent to verify the wire hash.
+ureq-raw = { package = "ureq", version = "2.12.1", default-features = false, features = ["tls"] }
+flate2.workspace = true
+md-5 = "0.10"
 
 [dev-dependencies]
-heronite-testing = { path = "../testing" }
 tempfile.workspace = true
+heronite-testing = { path = "../testing" }
 
 [lints]
 workspace = true

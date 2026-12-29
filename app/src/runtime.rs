@@ -7,25 +7,12 @@ use heronite_i18n::tr;
 use heronite_launch::net::SystemNet;
 use heronite_launch::outside::ProgramWatch;
 use heronite_launch::playtime_watch::RunningApp;
-use heronite_launch::prepare::CloudSync;
 use heronite_launch::runtime::PrepServices;
 use heronite_launch::steam::{open_steam_client_uri, SteamAction, SteamLocator};
 use heronite_launch::{
     build_plan, Active, AdoptedGame, ExitInfo, FocusProbe, LaunchEvent, LaunchOptions, LaunchPlan, LaunchRequest, Launcher, PlanContext,
     StopOptions, SystemProbe, SystemSpawner,
 };
-
-/// Cloud saves around a launch go through legendary or gogdl (the store crates depend on the launch crate, so the launcher gets this through a trait).
-struct StoreCloudSaves(DataPaths);
-
-impl CloudSync for StoreCloudSaves {
-    fn sync(&self, runner: &str, app_name: &str, saves_path: &str, flag: &str) -> Result<String, String> {
-        match runner {
-            "gog" => crate::services::downloads::gog_sync_saves_flag(&self.0, app_name, flag),
-            _ => heronite_epic::saves::sync_flag(&self.0, app_name, saves_path, Some(flag)).map_err(|e| format!("{e:#}")),
-        }
-    }
-}
 
 /// What the post-game work needs to know about a running session.
 #[derive(Clone, Debug)]
@@ -74,7 +61,7 @@ pub struct GameRuntime {
 }
 
 impl GameRuntime {
-    pub fn new(paths: DataPaths) -> (Self, UnboundedReceiver<LaunchEvent>) {
+    pub fn new(paths: DataPaths, cx: &mut gpui_kit::App) -> (Self, UnboundedReceiver<LaunchEvent>) {
         let (tx, rx) = std::sync::mpsc::channel();
         let (ftx, frx) = unbounded();
         std::thread::Builder::new()
@@ -93,7 +80,7 @@ impl GameRuntime {
         launcher.set_prep_services(PrepServices {
             probe: Arc::new(SystemProbe),
             net: Arc::new(SystemNet),
-            cloud: Some(Arc::new(StoreCloudSaves(paths.clone()))),
+            cloud: Some(Arc::new(crate::services::cloud_saves::get(&paths, cx))),
             gpu_registry: Arc::new(heronite_launch::gpu::preference::SystemRegistry),
         });
         launcher.set_epic_setup(Arc::new(crate::services::downloads::EpicLaunchSetup(paths.clone())));

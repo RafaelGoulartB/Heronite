@@ -8,6 +8,7 @@ mod bystanders;
 mod client_fixes;
 pub mod client_game;
 mod clients;
+pub mod cloud;
 pub mod companions;
 pub mod diagnose;
 pub mod dxvk;

@@ -125,6 +125,29 @@ pub fn update_main<R>(cx: &mut App, f: impl FnOnce(&mut CollectionView, &mut Win
     handle.update(cx, |_, window, cx| view.update(cx, |v, cx| f(v, window, cx)).ok()).ok().flatten()
 }
 
+/// The last game has stopped, but its Exited event waits for post-game save sync.
+/// Honor the usual restore preference a little earlier if this sync needs a decision.
+pub(crate) fn restore_for_save_choice(cx: &mut App, app: &str) -> bool {
+    let Some(hub) = cx.try_global::<Hub>().cloned() else { return false };
+    {
+        let mut s = hub.0.borrow_mut();
+        if !s.hidden_for_game
+            || s.window.is_some()
+            || s.quitting
+            || !s.settings().restore_after_game
+            || s.running.len() != 1
+            || !s.running.contains_key(app)
+        {
+            return false;
+        }
+    }
+    if show_window(cx).is_none() {
+        return false;
+    }
+    hub.0.borrow_mut().hidden_for_game = false;
+    true
+}
+
 /// Quits if the app was started only for something that is over (a launch without a window, the quick launcher with no tray to stay in).
 pub fn exit_if_idle(cx: &mut App) {
     if cx.has_global::<Hub>() {
@@ -149,7 +172,7 @@ pub fn refresh_tray(cx: &App) {
 /// Called by `CollectionView::new`: the shared runtime plus a fresh stream of launch events (games already running are announced first).
 pub fn attach_runtime(data_paths: &DataPaths, cx: &mut App) -> (Arc<GameRuntime>, UnboundedReceiver<LaunchEvent>) {
     let Some(hub) = cx.try_global::<Hub>().cloned() else {
-        let (runtime, rx) = GameRuntime::new(data_paths.clone());
+        let (runtime, rx) = GameRuntime::new(data_paths.clone(), cx);
         return (Arc::new(runtime), rx);
     };
     let (tx, rx) = unbounded();

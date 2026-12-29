@@ -11,7 +11,7 @@ use serde_json::Value;
 pub const PLAYTIME_BASE: &str = "https://library-service.live.use1a.on.epicgames.com";
 
 /// The account id and access token of legendary's `user.json`.
-fn session(data_paths: &DataPaths) -> Option<(String, String)> {
+pub(crate) fn session(data_paths: &DataPaths) -> Option<(String, String)> {
     let doc = json_store::read_value(&data_paths.legendary_config_dir().join("user.json")).ok()?;
     let text = |k: &str| doc.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let expired = text("expires_at").and_then(|t| chrono::DateTime::parse_from_rfc3339(&t).ok()).is_some_and(|at| at <= chrono::Utc::now());

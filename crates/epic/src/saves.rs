@@ -1,118 +1,104 @@
-//! Cloud saves (`LegendaryGame.syncSaves` and `getDefaultLegendarySavePath`).
+//! Discover the active save folder locally. Even a failed sync-saves invocation can
+//! change the cached folder or delete the originals before returning a result.
 
-use anyhow::{bail, Result};
-use heronite_data::json_store;
-use heronite_data::DataPaths;
+mod location;
+mod manifest;
+mod pack;
+mod storage;
+
+use std::path::Path;
+
+use anyhow::{anyhow, ensure, Context, Result};
+use heronite_data::{json_store, DataPaths};
 use heronite_i18n::tr;
-use heronite_launch::env::setup_wine_env_vars;
-use heronite_launch::host::{run_mode, Os, RunMode};
-use heronite_launch::settings::load_game_settings;
-use heronite_launch::{PlanContext, SystemProbe};
+use heronite_launch::cloud::{self, Game, Outcome, Request};
+use heronite_launch::settings::{load_game_settings, GlobalSettings};
+use heronite_launch::SystemProbe;
 use serde_json::Value;
 
-use crate::cmd::{Cancel, Legendary};
+pub use location::{detect_path, launch_path, DETECTED_PATH};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncMode {
-    /// Upload and download as needed (`legendary sync-saves`).
-    Both,
-    ForceDownload,
-    ForceUpload,
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(45);
+
+struct Filters {
+    include: Vec<glob::Pattern>,
+    exclude: Vec<glob::Pattern>,
 }
 
-impl SyncMode {
-    fn flag(self) -> Option<&'static str> {
-        match self {
-            SyncMode::Both => None,
-            SyncMode::ForceDownload => Some("--force-download"),
-            SyncMode::ForceUpload => Some("--force-upload"),
+impl Filters {
+    fn parse(attrs: &Value) -> Result<Self> {
+        let patterns = |name: &str| -> Result<Vec<glob::Pattern>> {
+            let Some(attr) = attrs.get(name) else { return Ok(Vec::new()) };
+            let value = attr["value"].as_str().context("Invalid Epic save filter")?;
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| Ok(glob::Pattern::new(&s.replace('\\', "/").to_lowercase())?))
+                .collect()
+        };
+        Ok(Self { include: patterns("CloudIncludeList")?, exclude: patterns("CloudExcludeList")? })
+    }
+
+    // Legendary's SaveGameHelper accepts a directory prefix, a literal suffix, or a wildcard.
+    fn accepts(&self, path: &str) -> bool {
+        // Epic's Windows games use these same filters on NTFS and under Wine.
+        let path = path.to_lowercase();
+        let matches = |pattern: &glob::Pattern| {
+            let text = pattern.as_str();
+            (text.ends_with('/') && path.starts_with(text)) || path.ends_with(text) || pattern.matches(&path)
+        };
+        if path.ends_with('/') {
+            // Do not prune the parents of a matching file just because the include list
+            // contains file patterns. Only a directory exclusion can prune a subtree.
+            return !self.exclude.iter().any(|p| p.as_str().ends_with('/') && path.starts_with(p.as_str()));
         }
+        (self.include.is_empty() || self.include.iter().any(matches)) && !self.exclude.iter().any(matches)
     }
 }
 
-/// `sync-saves` arguments (Heroic's order: the mode flag, the path, `-y`).
-pub fn sync_args(app_name: &str, saves_path: &str, flag: Option<&str>) -> Vec<String> {
-    let mut args: Vec<String> = vec!["sync-saves".into(), app_name.into()];
-    if let Some(f) = flag.filter(|f| !f.is_empty()) {
-        args.push(f.into());
-    }
-    args.extend(["--save-path".into(), saves_path.into(), "-y".into()]);
-    args
+fn metadata(paths: &DataPaths, app: &str) -> Result<Value> {
+    let doc = json_store::read_value(&crate::library::metadata_dir(paths).join(format!("{app}.json")))?;
+    let attrs = &doc["metadata"]["customAttributes"];
+    ensure!(attrs["CloudSaveFolder"]["value"].as_str().is_some_and(|s| !s.is_empty()), tr!("This game has no cloud saves"));
+    Ok(attrs.clone())
 }
 
-/// Runs `legendary sync-saves` for `app_name` with `saves_path`; returns
-/// legendary's output.
-pub fn sync(data_paths: &DataPaths, app_name: &str, saves_path: &str, mode: SyncMode) -> Result<String> {
-    sync_flag(data_paths, app_name, saves_path, mode.flag())
-}
-
-pub fn sync_flag(data_paths: &DataPaths, app_name: &str, saves_path: &str, flag: Option<&str>) -> Result<String> {
-    if saves_path.trim().is_empty() {
-        bail!(tr!("No path provided."));
-    }
-    let legendary = Legendary::locate(data_paths)?;
-    sync_with(&legendary, app_name, saves_path, flag)
-}
-
-pub(crate) fn sync_with(legendary: &Legendary, app_name: &str, saves_path: &str, flag: Option<&str>) -> Result<String> {
-    let args = sync_args(app_name, saves_path, flag);
-    let mut output = String::new();
-    let out = legendary.run_streaming(&args, &[], &Cancel::new(), |line| {
-        output.push_str(line);
-        output.push('\n');
-    })?;
-    let why = out.error_lines();
-    if !out.success() || !why.is_empty() {
-        log::error!("Failed to sync saves for {app_name}: {why}");
-        if why.is_empty() {
-            bail!(tr!("legendary exited with {code}", code = format!("{:?}", out.code)));
-        }
-        bail!(why);
-    }
-    Ok(output)
-}
-
-fn installed_save_path(data_paths: &DataPaths, app_name: &str) -> Option<String> {
-    let doc = json_store::read_value(&data_paths.legendary_config_dir().join("installed.json")).ok()?;
-    doc.get(app_name)?.get("save_path")?.as_str().filter(|s| !s.is_empty()).map(str::to_string)
-}
-
-/// Default save location legendary computes for the game in its Wine prefix (Heroic's "Cloud saves" tab auto-detection), if any.
-pub fn detect_path(data_paths: &DataPaths, app_name: &str) -> Result<Option<String>> {
-    if let Some(path) = installed_save_path(data_paths, app_name) {
-        return Ok(Some(path));
-    }
-    let legendary = Legendary::locate(data_paths)?;
-    detect_path_with(data_paths, &legendary, app_name)
-}
-
-pub(crate) fn detect_path_with(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> Result<Option<String>> {
-    // Windows builds run as they are here (Windows): legendary resolves the
-    // save folder of this PC itself (`%APPDATA%`, the Documents folder...),
-    // with no Wine prefix to map it into.
-    if run_mode(Os::Windows) == RunMode::Native {
-        let out = legendary.run(&["sync-saves", app_name, "--skip-upload", "--skip-download", "--accept-path"], &[])?;
-        if !out.success() {
-            log::warn!("Unable to compute the default save path for {app_name}: {}", out.error_lines());
-        }
-        return Ok(installed_save_path(data_paths, app_name));
-    }
-    let ctx = PlanContext::load(data_paths);
-    let probe = SystemProbe;
-    let settings = load_game_settings(data_paths, app_name, &ctx.global, &probe);
-    let prefix = settings.wine_prefix.clone();
-    if !prefix.is_empty()
-        && !std::path::Path::new(&prefix).join("user.reg").exists()
-        && !std::path::Path::new(&prefix).join("pfx/user.reg").exists()
-    {
-        bail!(tr!("The Wine prefix of this game does not exist yet; launch the game once or set the save folder by hand"));
-    }
-    let env: Vec<(String, String)> = setup_wine_env_vars(&settings, "0", &ctx.runtime_dir(), &probe).into_iter().collect();
-    let out = legendary.run(&["sync-saves", app_name, "--skip-upload", "--skip-download", "--accept-path"], &env)?;
-    if !out.success() {
-        log::warn!("Unable to compute the default save path for {app_name}: {}", out.error_lines());
-    }
-    Ok(installed_save_path(data_paths, app_name))
+pub fn sync(paths: &DataPaths, app: &str, path: &str, request: &Request) -> Result<Outcome> {
+    ensure!(cloud::valid_component(app) && !app.starts_with('-'), "Invalid Epic game id");
+    ensure!(!path.trim().is_empty(), tr!("No path provided."));
+    let attrs = metadata(paths, app)?;
+    let filters = Filters::parse(&attrs)?;
+    let settings = load_game_settings(paths, app, &GlobalSettings::load(paths), &SystemProbe);
+    let root = Path::new(path);
+    location::check_prefix(root, &settings)?;
+    let account = crate::user::read_user_info(paths).ok_or_else(|| anyhow!(tr!("You are not logged in to Epic Games")))?.account_id;
+    location::check_account(root, &attrs, &account)?;
+    let scope =
+        cloud::fingerprint(&(&attrs["CloudIncludeList"], &attrs["CloudExcludeList"], &attrs["CloudSaveFolder"], &settings.wine_prefix))?;
+    let check = || {
+        (request.check)()?;
+        ensure!(
+            crate::user::read_user_info(paths).is_some_and(|u| u.account_id == account) && metadata(paths, app)? == attrs,
+            "Epic account or save filters changed"
+        );
+        Ok(())
+    };
+    let request = Request { check: &check, ..*request };
+    // Respect a hand-picked folder, but do not use an obsolete detected
+    // location after the player waited on a comparison.
+    let follows_template = location::follows_template(paths, app, path)?;
+    let game = Game {
+        paths,
+        runner: "legendary",
+        app,
+        account: &account,
+        scope: &scope,
+        folders: [("saves".into(), root.to_owned())].into(),
+        locations_current: &|| !follows_template || detect_path(paths, app).is_ok_and(|p| p.as_deref() == Some(path)),
+        include: &|name| filters.accepts(name),
+    };
+    game.run(&request, || storage::connect(paths, app, &account, &attrs))
 }
 
 /// Whether the game supports cloud saves (the library's `cloud_save_enabled`).
@@ -126,40 +112,25 @@ pub fn supported(data_paths: &DataPaths, app_name: &str) -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::testing::fake;
     use serde_json::json;
 
     #[test]
-    fn detection_runs_legendary_in_the_games_prefix_and_reads_the_result() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        std::fs::create_dir_all(data_paths.legendary_config_dir()).unwrap();
-        let prefix = dir.path().join("pfx");
-        std::fs::create_dir_all(&prefix).unwrap();
-        std::fs::write(prefix.join("user.reg"), "").unwrap();
-        heronite_data::game_config::set_game_setting(&data_paths, "A", "/home/x", "winePrefix", json!(prefix.to_str().unwrap())).unwrap();
-        heronite_data::game_config::set_game_setting(
-            &data_paths,
-            "A",
-            "/home/x",
-            "wineVersion",
-            json!({"bin": "/w/bin/wine", "name": "Wine", "type": "wine"}),
-        )
+    fn filters_apply_windows_case_rules_on_both_platforms_and_accept_empty_attributes() {
+        let filters = Filters::parse(&json!({
+            "CloudIncludeList": {"value":"*.Sav, Profile\\,slot.DAT,"},
+            "CloudExcludeList": {"value":"Temp/,Skip.sav"}
+        }))
         .unwrap();
-        let inst = data_paths.legendary_config_dir().join("installed.json");
-        let body = format!(
-            "echo '{{\"A\": {{\"save_path\": \"/pfx/saves\"}}}}' > \"{}\"; echo WINEPREFIX=$WINEPREFIX >> \"{}\"",
-            inst.display(),
-            dir.path().join("calls.log").display()
-        );
-        let lg = fake(dir.path(), &body);
-        let found = detect_path_with(&data_paths, &lg, "A").unwrap();
-        assert_eq!(found.as_deref(), Some("/pfx/saves"));
-        let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
-        assert!(log.contains("sync-saves A --skip-upload --skip-download --accept-path"), "{log}");
-        assert!(log.contains(&format!("WINEPREFIX={}", prefix.display())), "{log}");
+        for file in ["SLOT.SAV", "PROFILE/1/data", "other/SLOT.dat", "parent/"] {
+            assert!(filters.accepts(file), "{file}");
+        }
+        for file in ["TEMP/", "TEMP/slot.sav", "profile/skip.SAV", "other/cache.log"] {
+            assert!(!filters.accepts(file), "{file}");
+        }
+        let all = Filters::parse(&json!({"CloudIncludeList":{"value":""}, "CloudExcludeList":{"value":" "}})).unwrap();
+        assert!(all.accepts("save.bin"));
     }
 }

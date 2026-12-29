@@ -686,12 +686,6 @@ impl Downloads {
     }
 }
 
-/// Cloud saves of a GOG game around a launch: `flag` is `--skip-upload` (download before the game starts) or `--skip-download` (upload after it exits).
-pub fn gog_sync_saves_flag(paths: &DataPaths, app_name: &str, flag: &str) -> Result<String, String> {
-    let gogdl = Gogdl::locate_or_install(paths).map_err(|e| format!("{e:#}"))?;
-    heronite_gog::saves::sync_flag(paths, &gogdl, app_name, flag).map_err(|e| format!("{e:#}"))
-}
-
 /// The GOG account Comet signs in with while a GOG game runs (see `heronite_launch::galaxy`): the signed-in one, with tokens gogdl refreshes, unless Comet is off in Settings → Achievements.
 pub struct GogGalaxyAccount(pub DataPaths);
 
