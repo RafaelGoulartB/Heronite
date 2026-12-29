@@ -114,7 +114,7 @@ impl CollectionView {
         if self.console.game.sheet.full {
             return self.render_game_classic(key, window, cx);
         }
-        let (tab, spec) = self.console_tab_spec();
+        let (tab, spec) = self.console_shown_tab();
         self.render_layout(tab, &spec, window, cx)
     }
 

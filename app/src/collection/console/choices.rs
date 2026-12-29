@@ -10,7 +10,7 @@ use heronite_i18n::tr;
 
 use super::super::CollectionView;
 use super::layouts::{category_options, status_options, Filters, SORT};
-use super::sources::keys;
+use super::sources::{has_genre, keys};
 use crate::collection::view_filters::category_label;
 use crate::console::picker::{Choice, Picked, Picker};
 use crate::icons::Icon;
@@ -158,15 +158,17 @@ struct Named<'f> {
     store: Option<String>,
     genre: Option<String>,
     system: Option<&'f str>,
+    shelf: Option<(Pick, &'f str)>,
 }
 
 impl<'f> Named<'f> {
     fn new(f: &'f Filters, check: Check) -> Self {
-        let on = |p: Pick| check.on(Some(p));
+        let on = |p: Pick| check.on(Some(p)) && f.shelf_pick != Some(p);
         Self {
             store: f.store.as_deref().filter(|_| on(Pick::Store)).map(facet_key),
             genre: f.genre.as_deref().filter(|_| on(Pick::Genre)).map(facet_key),
             system: f.system.as_deref().filter(|_| on(Pick::System)),
+            shelf: f.shelf_pick.filter(|&p| check.on(Some(p))).and_then(|p| Some((p, p.named(f)?))),
         }
     }
 
@@ -174,18 +176,30 @@ impl<'f> Named<'f> {
         let has = |kind: FacetKind, key: &Option<String>| {
             key.as_ref().is_none_or(|k| g.facets[kind.index()].iter().any(|i| i.key.as_ref() == k.as_str()))
         };
-        has(FacetKind::Store, &self.store) && has(FacetKind::Genre, &self.genre) && self.system.is_none_or(|s| org.platform(g) == s)
+        let shelf = match self.shelf {
+            Some((Pick::Store, name)) => g.source_label == name,
+            Some((Pick::Genre, name)) => has_genre(g, name),
+            _ => true,
+        };
+        shelf
+            && has(FacetKind::Store, &self.store)
+            && has(FacetKind::Genre, &self.genre)
+            && self.system.is_none_or(|s| org.platform(g) == s)
     }
 }
 
 impl CollectionView {
-    pub(super) fn pick_values(&self, pick: Pick, source: &str) -> Vec<SharedString> {
+    pub(super) fn pick_values(&self, pick: Pick, source: &str, f: &Filters) -> Vec<SharedString> {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         let any = |text: &'static str, names: Arc<Vec<String>>| -> Vec<SharedString> {
             std::iter::once(SharedString::from(text)).chain(names.iter().map(|n| SharedString::from(n.clone()))).collect()
         };
         match pick {
-            Pick::Sort => SORT.iter().map(|s| SharedString::from(heronite_i18n::tr(s))).collect(),
+            Pick::Sort => SORT
+                .iter()
+                .map(|s| SharedString::from(heronite_i18n::tr(s)))
+                .chain((f.shelf_sort() == Some(SORT.len())).then(|| SharedString::from(tr!("Default order"))))
+                .collect(),
             Pick::Status => status_options(lib),
             Pick::Category => category_options(&self.categories)
                 .into_iter()
@@ -195,6 +209,23 @@ impl CollectionView {
                 })
                 .chain(self.smart_groups.groups.iter().map(|g| SharedString::from(g.name.clone())))
                 .collect(),
+            Pick::Store | Pick::Genre if f.shelf_pick == Some(pick) => {
+                let names = self.cached_values(format!("shelf:{pick:?}:{source}"), || {
+                    let games = self.console_copies(source);
+                    let names: BTreeSet<&str> = if pick == Pick::Store {
+                        games.iter().map(|g| g.source_label).collect()
+                    } else {
+                        games
+                            .iter()
+                            .filter_map(|g| g.metadata.as_ref())
+                            .flat_map(|m| m.genres.iter().map(String::as_str))
+                            .filter(|g| !g.trim().is_empty())
+                            .collect()
+                    };
+                    names.into_iter().map(str::to_owned).collect()
+                });
+                any(if pick == Pick::Store { tr!("Any store") } else { tr!("Any genre") }, names)
+            }
             Pick::Store => any(tr!("Any store"), self.named_values(pick, source)),
             Pick::System => any(tr!("Any system"), self.named_values(pick, source)),
             Pick::Genre => any(tr!("Any genre"), self.named_values(pick, source)),
@@ -250,7 +281,9 @@ impl CollectionView {
 
     pub(crate) fn filtered_keys(&self, f: &Filters, games: &[Arc<CollectionGame>], lib: &Library) -> Vec<SharedString> {
         let mut games = self.passing(f, Check::All, games.iter().map(|g| g.as_ref()), lib);
-        sort_games(&mut games, f.sort, &self.organize());
+        if f.shelf_sort() != Some(f.sort) {
+            sort_games(&mut games, f.sort, &self.organize());
+        }
         let tokens = search_tokens(&self.console.search);
         if !tokens.is_empty() {
             // Same search as the desktop Collection; stable, so the sort orders ties.
@@ -276,7 +309,7 @@ impl CollectionView {
         let category: BTreeSet<String> =
             category_options(&self.categories).get(f.category).cloned().flatten().filter(|_| on(Pick::Category)).into_iter().collect();
         let group = f.group.checked_sub(1).and_then(|i| self.smart_groups.groups.get(i)).filter(|_| on(Pick::Category));
-        let facts = self.group_facts(&lib.statuses);
+        let members = group.map(|g| self.group_members(g));
         let org = self.organize();
         let named = Named::new(f, check);
         games
@@ -291,7 +324,7 @@ impl CollectionView {
             .filter(|g| !basic || !f.favourites || g.favourite)
             .filter(|g| status.is_none_or(|s| g.status_id == s))
             .filter(|g| self.categories.matches(&category, &g.runner, &g.app_name))
-            .filter(|g| group.is_none_or(|group| group.matches(g, &facts)))
+            .filter(|g| members.as_ref().is_none_or(|keys| keys.contains(&g.key)))
             .filter(|g| named.passes(g, &org))
             .collect()
     }
@@ -333,9 +366,9 @@ impl CollectionView {
     ) {
         let Some(lib) = self.lib.clone() else { return };
         let f = self.tab_nav(target).grid.filters.clone();
-        let values = self.pick_values(pick, source);
+        let values = self.pick_values(pick, source, &f);
         let current = self.pick_index(pick, &f, &values);
-        let counts = self.pick_counts(pick, &f, &values, &self.console_copies(source), &lib);
+        let counts = self.pick_counts(pick, &f, &values, &self.grid_copies(source, &f, true), &lib);
         let choices = values
             .iter()
             .enumerate()
@@ -357,7 +390,7 @@ impl CollectionView {
     }
 
     pub(super) fn step_pick(&self, pick: Pick, f: &mut Filters, source: &str, dir: isize) {
-        let values = self.pick_values(pick, source);
+        let values = self.pick_values(pick, source, f);
         let i = self.pick_index(pick, f, &values);
         // A name the games no longer have reads as "any": ◀ clears it.
         if i == 0 && dir < 0 && pick.named(f).is_some() {
@@ -455,6 +488,22 @@ mod tests {
         assert_eq!(passing(&both, Check::All), Vec::<String>::new());
         assert_eq!(passing(&both, Check::AllBut(Pick::Store)), ["Alpha"]);
         assert_eq!(passing(&both, Check::Only(Pick::Genre)), ["Alpha"]);
+    }
+
+    #[test]
+    fn a_shelf_uses_the_source_name_even_if_the_store_or_genre_facet_differs() {
+        let lib = library();
+        let org = Organize::default();
+        let epic = lib.get("legendary_delta").unwrap();
+        let mut f = Filters { store: Some("Epic".into()), shelf_pick: Some(Pick::Store), ..Default::default() };
+        assert!(Named::new(&f, Check::All).passes(epic, &org));
+        let local = lib.get("sideload_alpha").unwrap();
+        assert!(!Named::new(&f, Check::All).passes(local, &org));
+        assert!(Named::new(&f, Check::AllBut(Pick::Store)).passes(local, &org));
+        f = Filters { genre: Some("Action".into()), shelf_pick: Some(Pick::Genre), ..Default::default() };
+        assert!(!Named::new(&f, Check::All).passes(epic, &org));
+        f.shelf_pick = None;
+        assert!(Named::new(&f, Check::All).passes(epic, &org));
     }
 
     #[test]

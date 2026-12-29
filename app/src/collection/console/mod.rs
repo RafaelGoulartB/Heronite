@@ -76,7 +76,7 @@ pub(super) struct ConsoleUi {
     pub search: String,
     pub kept_filters: KeptFilters,
     filters: Option<filters::FiltersNav>,
-    results: bool,
+    results: Option<filters::Results>,
     /// Connected controller name.
     pub controller: Option<String>,
     art_key: Option<SharedString>,
@@ -494,7 +494,7 @@ impl CollectionView {
 
     /// The layout on screen: the tab's, or the filters' results grid over it.
     fn console_shown_tab(&self) -> (usize, TabSpec) {
-        if self.console.results {
+        if self.console.results.is_some() {
             self.filters_target()
         } else {
             self.console_tab_spec()
@@ -503,7 +503,7 @@ impl CollectionView {
 
     fn switch_tab(&mut self, delta: isize) {
         let n = look::theme().tabs.len();
-        self.console.results = false;
+        self.console.close_results();
         if n < 2 {
             return;
         }
@@ -610,7 +610,7 @@ impl CollectionView {
             match pad {
                 Pad::LB => self.switch_tab(-1),
                 Pad::RB => self.switch_tab(1),
-                Pad::B if self.console.results => self.console.results = false,
+                Pad::B if self.console.results.is_some() => self.console.close_results(),
                 Pad::B => self.open_sidebar(cx),
                 _ => {}
             }
@@ -774,7 +774,7 @@ impl CollectionView {
             Screen::Tabs => {
                 let (tab, spec) = self.console_shown_tab();
                 let mut h = self.layout_hints(tab, &spec);
-                if self.console.results {
+                if self.console.results.is_some() {
                     h.push(hint(Btn::B, tr!("Back")));
                 }
                 h
@@ -884,6 +884,10 @@ impl CollectionView {
         self.sync_captures();
         let theme = look::theme();
         if self.console.theme_epoch != look::epoch() {
+            // The tab underneath this temporary grid may have moved or gone.
+            if self.console.shelf_origin_changed(&theme.tabs, &theme.shelves) {
+                self.console.close_results();
+            }
             self.console.theme_epoch = look::epoch();
             self.console.tab = self.console.tab.min(theme.tabs.len().saturating_sub(1));
         }
@@ -925,7 +929,7 @@ impl CollectionView {
         self.sync_console_colour();
         let keeps_tabs = !on_page && !ach && (game_key.is_none() || self.game_page_keeps_tabs());
         // The tabs take clicks only while LB / RB switch them.
-        let tabs_input = self.tabs_in_focus() && !self.console.results;
+        let tabs_input = self.tabs_in_focus() && self.console.results.is_none();
         let blocked = |d: Div| if tabs_input { d } else { d.child(div().absolute().inset_0().occlude()) };
         let bar_right = self.layout_hint_side(window);
         let top_bar = keeps_tabs.then(|| blocked(self.console_top_bar(bar_right)));
