@@ -13,8 +13,7 @@ pub fn text_within(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Opt
 
 /// The text of `c` as Rust text.
 pub fn engine_text(c: &rquickjs::CString<'_>) -> String {
-    // SAFETY: `c` holds `c.len()` bytes at `c.as_ptr()` while it lives.
-    let mut rest = unsafe { std::slice::from_raw_parts(c.as_ptr().cast::<u8>(), c.len()) };
+    let mut rest = c.as_bytes();
     let mut out = String::with_capacity(rest.len());
     loop {
         match std::str::from_utf8(rest) {

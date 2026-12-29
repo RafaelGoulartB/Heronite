@@ -213,6 +213,13 @@ fn small_engine(main: &str) -> PersistentEngine {
     PersistentEngine::activate(&package(&[("main.js", main)]), "main.js", 8 << 20, &[]).unwrap()
 }
 
+#[test]
+fn a_module_out_of_memory_after_await_reports_the_failure() {
+    let files = package(&[("main.js", "await null; new ArrayBuffer(32 << 20);")]);
+    let error = PersistentEngine::activate(&files, "main.js", 8 << 20, &[]).err().unwrap();
+    assert!(out_of_memory(&error), "{error}");
+}
+
 const GROW: &str = "const a = []; for (;;) a.push('x'.repeat(10000) + a.length);";
 
 #[test]
@@ -221,8 +228,80 @@ fn a_handler_out_of_memory_fails_its_request() {
     for (id, handler) in [(1, "grow"), (2, "later")] {
         let out = engine.handle(invoke(id, handler, json!(null)));
         assert!(matches!(result_of(&out, id), Some(Err(m)) if out_of_memory(&m)), "{handler}: {out:?}");
+        assert_eq!(over_budget_of(&out, id), Some(false));
     }
     assert_eq!(result_of(&engine.handle(invoke(3, "ok", json!(null))), 3), Some(Ok(json!("ok"))), "the engine goes on");
+}
+
+#[test]
+fn two_failed_jobs_of_one_request_leave_the_other_request_running() {
+    let mut engine = small_engine(
+        "async function part() { await null; return new ArrayBuffer(32 << 20); }
+         export function run() { return Promise.all([part(), part()]); }
+         export function wait(_, ctx) { return ctx.call('x.y'); }
+         export function ok() { return 'ok'; }",
+    );
+    let ids = call_ids(&engine.handle(invoke(1, "wait", json!(null))));
+    let out = engine.handle(invoke(2, "run", json!(null)));
+    assert!(matches!(result_of(&out, 2), Some(Err(m)) if out_of_memory(&m)), "{out:?}");
+    assert_eq!(out.len(), 1, "{out:?}");
+    let out = engine.handle(HostToGuest::CallReply { call_id: ids[0], result: Ok(json!(42)) });
+    assert_eq!(result_of(&out, 1), Some(Ok(json!(42))));
+    assert_eq!(result_of(&engine.handle(invoke(3, "ok", json!(null))), 3), Some(Ok(json!("ok"))));
+}
+
+#[test]
+fn a_second_failed_reply_after_the_request_ended_does_not_stop_the_engine() {
+    let mut engine = small_engine(
+        "async function part(ctx) { await ctx.call('x.y'); return new ArrayBuffer(32 << 20); }
+         export function run(_, ctx) { return Promise.all([part(ctx), part(ctx)]); }
+         export function wait(_, ctx) { return ctx.call('z.w'); }
+         export function ok() { return 'ok'; }",
+    );
+    let ids = call_ids(&engine.handle(invoke(1, "run", json!(null))));
+    assert_eq!(ids.len(), 2);
+    let other = call_ids(&engine.handle(invoke(2, "wait", json!(null))));
+    let reply = |call_id| HostToGuest::CallReply { call_id, result: Ok(json!(42)) };
+    let out = engine.handle(reply(ids[0]));
+    assert!(matches!(result_of(&out, 1), Some(Err(m)) if out_of_memory(&m)), "{out:?}");
+    assert!(engine.handle(reply(ids[1])).is_empty(), "the request has already failed");
+    assert_eq!(result_of(&engine.handle(reply(other[0])), 2), Some(Ok(json!(42))));
+    assert_eq!(result_of(&engine.handle(invoke(3, "ok", json!(null))), 3), Some(Ok(json!("ok"))));
+}
+
+#[test]
+fn a_shared_reply_keeps_the_result_of_the_job_that_succeeded() {
+    for (first, second, good, bad) in [("ok", "grow", 1, 2), ("grow", "ok", 2, 1)] {
+        let mut engine = small_engine(
+            "let cached;
+             const shared = ctx => cached ??= ctx.call('x.y');
+             export async function ok(_, ctx) { return await shared(ctx); }
+             export async function grow(_, ctx) { await shared(ctx); return new ArrayBuffer(32 << 20); }
+             export function wait(_, ctx) { return ctx.call('z.w'); }",
+        );
+        let ids = call_ids(&engine.handle(invoke(1, first, json!(null))));
+        assert!(engine.handle(invoke(2, second, json!(null))).is_empty());
+        let other = call_ids(&engine.handle(invoke(3, "wait", json!(null))));
+        let out = engine.handle(HostToGuest::CallReply { call_id: ids[0], result: Ok(json!(42)) });
+        assert_eq!(result_of(&out, good), Some(Ok(json!(42))), "{out:?}");
+        assert!(matches!(result_of(&out, bad), Some(Err(m)) if out_of_memory(&m)), "{out:?}");
+        assert_eq!(over_budget_of(&out, bad), Some(false));
+        assert_eq!(result_of(&out, 3), None, "{out:?}");
+        let out = engine.handle(HostToGuest::CallReply { call_id: other[0], result: Ok(json!(43)) });
+        assert_eq!(result_of(&out, 3), Some(Ok(json!(43))));
+    }
+}
+
+#[test]
+fn an_ownerless_job_out_of_memory_stops_the_engine() {
+    let mut engine = small_engine("export async function run(_, ctx) { await ctx.call('x.y'); return new ArrayBuffer(32 << 20); }");
+    let ids = call_ids(&engine.handle(invoke(1, "run", json!(null))));
+    assert_eq!(ids.len(), 1);
+    assert!(engine.handle(HostToGuest::Cancel { req_id: 1 }).is_empty());
+    let out = engine.handle(HostToGuest::CallReply { call_id: ids[0], result: Ok(json!(null)) });
+    assert_eq!(result_of(&out, 1), None);
+    assert!(matches!(out.last(), Some(GuestToHost::Error { message }) if out_of_memory(message)), "{out:?}");
+    assert_eq!(engine.exit_code(), proto::EXIT_OUT_OF_MEMORY);
 }
 
 #[test]

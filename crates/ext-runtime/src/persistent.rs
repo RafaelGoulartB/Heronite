@@ -23,7 +23,7 @@ use rquickjs::{Coerced, Context, Ctx, Exception, Function, Module, Object, Persi
 
 use crate::loader::{self, Bridge, Modules, PackageLoader, PackageResolver};
 use crate::proto::{self, GuestToHost, HostToGuest};
-use crate::{arrays, convert, describe, html, type_error, xml, Intrinsics};
+use crate::{arrays, convert, describe, exception_text, html, run_one_job, type_error, xml, Intrinsics};
 
 /// The time the package's modules have to load.
 pub const ACTIVATE_BUDGET: Duration = Duration::from_secs(5);
@@ -135,6 +135,10 @@ impl State {
             self.over.set(true);
         }
         over || self.over.get()
+    }
+
+    fn has_pending_work(&self, req_id: u64) -> bool {
+        self.calls.borrow().values().any(|(_, owner)| *owner == req_id) || self.timers.borrow().iter().any(|t| t.owner == req_id)
     }
 
     /// Drops every handle into the engine: done before the engine goes, as
@@ -446,15 +450,8 @@ impl PersistentEngine {
             let (module, done) = module.eval().map_err(fail)?;
             wait_loaded(&ctx, &state, done.into_value())?;
             // What loading set off runs out here, not in the first request.
-            let drained = loop {
-                if state.should_stop() {
-                    break false;
-                }
-                if !ctx.execute_pending_job() {
-                    break true;
-                }
-            };
-            if !drained || state.over.get() {
+            while !state.should_stop() && run_one_job(&ctx).map_err(|e| fail(ctx.throw(e)))? {}
+            if state.over.get() {
                 return Err(format!("its modules left work running for longer than {ACTIVATE_BUDGET:?} after they loaded"));
             }
             let namespace = module.namespace().map_err(fail)?;
@@ -760,11 +757,11 @@ impl PersistentEngine {
         self.finish(results)
     }
 
-    fn fail_request(&mut self, req_id: u64, why: &str, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
-        if let Some(i) = self.requests.iter().position(|r| r.req_id == req_id) {
-            self.requests.remove(i);
-            results.push((req_id, Err(why.to_owned())));
-        }
+    fn fail_request(&mut self, req_id: u64, why: &str, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) -> bool {
+        let Some(i) = self.requests.iter().position(|r| r.req_id == req_id) else { return false };
+        self.requests.remove(i);
+        results.push((req_id, Err(why.to_owned())));
+        true
     }
 
     fn turn_error(&self, ctx: &Ctx<'_>, e: rquickjs::Error) -> String {
@@ -782,13 +779,12 @@ impl PersistentEngine {
     fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
         let mut first = true;
         loop {
-            let (ran, over) = self.run_jobs(ctx);
+            let (ran, failure) = self.run_jobs(ctx);
+            let over = self.state.over.get();
             if over {
                 let owner = self.state.current.get();
-                if let Some(i) = self.requests.iter().position(|r| r.req_id == owner) {
-                    self.requests.remove(i);
+                if self.fail_request(owner, &self.over_budget(), results) {
                     self.state.over_ids.borrow_mut().push(owner);
-                    results.push((owner, Err(self.over_budget())));
                 }
                 if Self::drop_leftover_jobs(ctx) {
                     self.poison.get_or_insert(Poison::JobsLeft);
@@ -808,20 +804,53 @@ impl PersistentEngine {
             if over {
                 break;
             }
+            if let Some(message) = failure {
+                self.fail_job(&message, results);
+            }
+            if self.poison.is_some() {
+                break;
+            }
         }
     }
 
-    fn run_jobs(&self, ctx: &Ctx<'_>) -> (bool, bool) {
+    fn run_jobs(&self, ctx: &Ctx<'_>) -> (bool, Option<String>) {
         let mut ran = false;
-        loop {
-            if self.state.should_stop() {
-                return (ran, true);
-            }
-            if !ctx.execute_pending_job() {
-                // The queue is empty; the turn's own call may have run over.
-                return (ran, self.state.over.get());
+        let mut failure = None;
+        while !self.state.should_stop() {
+            match run_one_job(ctx) {
+                Ok(false) => break,
+                Ok(true) => {}
+                Err(_) if self.state.over.get() => break,
+                Err(error) => {
+                    // Several jobs (e.g. Promise.all) can fail one request.
+                    // Let the other jobs settle before deciding which to fail.
+                    failure.get_or_insert_with(|| exception_text(&error));
+                }
             }
             ran = true;
+        }
+        (ran, failure)
+    }
+
+    fn fail_job(&mut self, message: &str, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
+        let owner = self.state.current.get();
+        if self.fail_request(owner, message, results) {
+            return;
+        }
+        // A nonzero owner may have finished in an earlier turn. A shared
+        // promise can also resume another request. QuickJS gives us no
+        // request id for the failed job. Only fail a single waiter with
+        // no host reply or timer of its own still to come.
+        if owner != 0 {
+            let mut waiting = self.requests.iter().filter(|r| !self.state.has_pending_work(r.req_id));
+            let Some(request) = waiting.next() else { return };
+            if waiting.next().is_none() {
+                self.fail_request(request.req_id, message, results);
+                return;
+            }
+        }
+        if out_of_memory(message) {
+            self.poison.get_or_insert(Poison::NoMemory);
         }
     }
 
@@ -840,12 +869,14 @@ impl PersistentEngine {
 
     fn drop_leftover_jobs(ctx: &Ctx<'_>) -> bool {
         let until = Instant::now() + LEFTOVER_JOBS;
+        // Even a job stopped by the interrupt consumed a slot in the queue.
+        let step = || run_one_job(ctx).unwrap_or(true);
         while Instant::now() < until {
-            if !ctx.execute_pending_job() {
+            if !step() {
                 return false;
             }
         }
-        ctx.execute_pending_job()
+        step()
     }
 
     fn finish(&mut self, mut results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
@@ -919,7 +950,7 @@ fn wait_loaded<'js>(ctx: &Ctx<'js>, state: &State, value: Value<'js>) -> Result<
                 return Err(if state.over.get() { format!("its modules took longer than {ACTIVATE_BUDGET:?} to load") } else { e })
             }
             None if state.should_stop() => return Err(format!("its modules took longer than {ACTIVATE_BUDGET:?} to load")),
-            None if !ctx.execute_pending_job() => {
+            None if !run_one_job(ctx).map_err(|e| load_error(ctx, state, ctx.throw(e)))? => {
                 return Err("its modules wait for something while they load (a host call cannot be awaited there)".into())
             }
             None => {}
