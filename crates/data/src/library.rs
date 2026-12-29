@@ -1156,6 +1156,8 @@ pub(crate) mod tests_support {
         pub developers: Vec<String>,
         pub genres: Vec<String>,
         pub game_modes: Vec<String>,
+        pub supported_languages: Option<crate::models::SupportedLanguages>,
+        pub custom: Vec<String>,
         pub series: Option<String>,
         pub sort_name: Option<String>,
         pub status: Option<String>,
@@ -1185,6 +1187,7 @@ pub(crate) mod tests_support {
         let has_metadata = !spec.developers.is_empty()
             || !spec.genres.is_empty()
             || !spec.game_modes.is_empty()
+            || spec.supported_languages.is_some()
             || spec.series.is_some()
             || spec.sort_name.is_some();
         let metadata = has_metadata.then(|| {
@@ -1194,6 +1197,7 @@ pub(crate) mod tests_support {
                 developers: spec.developers.clone(),
                 genres: spec.genres.clone(),
                 game_modes: spec.game_modes.clone(),
+                supported_languages: spec.supported_languages,
                 series: spec.series.clone(),
                 sort_name: spec.sort_name.clone(),
                 ..Default::default()
@@ -1231,7 +1235,7 @@ pub(crate) mod tests_support {
             hidden: false,
             statuses: &statuses,
             age_order: &crate::age_rating::board_order(crate::age_rating::AUTO, heronite_i18n::Lang::En),
-            custom: Vec::new(),
+            custom: spec.custom,
         }))
     }
 }

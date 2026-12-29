@@ -4,7 +4,7 @@ use crate::ui::input_widget::Input;
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::{FacetKind, InstallFilter};
+use heronite_data::InstallFilter;
 use heronite_package::ui_parts::UiPart;
 
 use super::view_menu::Pick;
@@ -44,22 +44,6 @@ pub(super) enum Menu {
 const CLOSE_DELAY: Duration = Duration::from_millis(180);
 /// Hover intent: passing over a button on the way elsewhere opens nothing.
 const OPEN_DELAY: Duration = Duration::from_millis(140);
-
-pub(super) fn facet_label(k: FacetKind) -> &'static str {
-    match k {
-        FacetKind::Series => tr!("Series"),
-        FacetKind::Developer => tr!("Developer"),
-        FacetKind::Publisher => tr!("Publisher"),
-        FacetKind::Genre => tr!("Genre"),
-        FacetKind::Platform => tr!("Platform"),
-        FacetKind::Store => tr!("Store"),
-        FacetKind::Theme => tr!("Theme"),
-        FacetKind::Feature => tr!("Feature"),
-        FacetKind::GameMode => tr!("Game mode"),
-        FacetKind::Tag => tr!("Steam tag"),
-        FacetKind::Custom => tr!("Custom field"),
-    }
-}
 
 pub(super) fn install_label(filter: InstallFilter) -> &'static str {
     match filter {

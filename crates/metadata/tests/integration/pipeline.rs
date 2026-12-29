@@ -131,6 +131,16 @@ fn preview_then_apply_merges_all_providers_and_round_trips() {
 
     let cached = fs::read_to_string(paths.steam_details("620", "english")).unwrap();
     assert!(cached.starts_with(r#"{"steamAppId":"620","language":"english","name":"Portal""#));
+    // The Collection can filter the saved metadata without contacting the provider.
+    let before = server.count(|_| true);
+    let library = heronite_data::Library::load(&paths).unwrap();
+    let query = heronite_data::ViewQuery {
+        facets: heronite_data::FacetFilters::default().toggled(heronite_data::FacetKind::Language, "japanese"),
+        ..Default::default()
+    };
+    let selected = heronite_data::collection::filter_games(&library.games, &query);
+    assert_eq!(selected.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["steam_620"]);
+    assert_eq!(server.count(|_| true), before);
     let n = server.count(|r| r.path() == "/steam/api/appdetails");
     svc.apply_game_metadata(&args("steam_620", "Portal 2")).unwrap();
     assert_eq!(server.count(|r| r.path() == "/steam/api/appdetails"), n, "second run served from the 30 day cache");

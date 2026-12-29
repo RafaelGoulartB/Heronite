@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use serde_json::{json, Map, Value};
 
 use crate::categories::Categories;
-use crate::collection::{runs_offline, FacetKind, InstallFilter, FACET_KINDS};
+use crate::collection::{runs_offline, FacetKind, InstallFilter, FACET_KINDS, UNKNOWN_LANGUAGE};
 use crate::hltb::WikiCache;
 use crate::json_store;
 use crate::library::CollectionGame;
@@ -422,6 +422,15 @@ impl Rule {
                 known.then_some(false)
             }
             Rule::Not(rule) => rule.eval(g, facts).map(|b| !b),
+            // An incomplete language list can prove a known language is
+            // supported, but not that an unlisted language is unsupported.
+            // Explicitly selecting "unknown" still matches it.
+            Rule::Cond(c)
+                if c.field == Field::Facet(FacetKind::Language)
+                    && g.facets.get(FacetKind::Language).iter().any(|item| item.value.as_ref() == UNKNOWN_LANGUAGE) =>
+            {
+                c.matches(g, facts).then_some(true)
+            }
             Rule::Cond(c) => Some(c.matches(g, facts)),
             Rule::Unknown(_) => None,
         }
@@ -826,6 +835,56 @@ mod tests {
         assert!(cond(Field::Played, Op::Is(false)).matches(&solo, &facts));
         assert!(cond(Field::Facet(FacetKind::Genre), Op::In(vec!["rpg".into()])).matches(&solo, &facts));
         assert!(!cond(Field::LastPlayed, Op::Gt(10.)).matches(&coop, &facts));
+    }
+
+    #[test]
+    fn language_rules_do_not_treat_unknown_as_unsupported() {
+        use crate::models::{SupportedLanguage, SupportedLanguages};
+
+        let statuses = crate::status::default_statuses();
+        let (extras, ratings) = (GameExtras::default(), HashMap::new());
+        let facts = with(&extras, &ratings, &statuses);
+        let language_game = |app, id: &str, incomplete| {
+            game(app, app, |s| {
+                s.supported_languages =
+                    Some(SupportedLanguages { known: vec![SupportedLanguage { id: id.into(), full_audio: false }], incomplete });
+            })
+        };
+        let japanese = language_game("japanese", "japanese", false);
+        let english = language_game("english", "english", false);
+        let partial_japanese = language_game("partial-ja", "japanese", true);
+        let partial_english = language_game("partial-en", "english", true);
+        let unknown = game("unknown", "Unknown", |_| {});
+        let view = ViewFilters {
+            facet_filters: crate::collection::FacetFilters::default().toggled(FacetKind::Language, "japanese"),
+            ..Default::default()
+        };
+        let rule = Rule::from_view(&view);
+        assert_eq!(Rule::from_value(&rule.to_value()), rule);
+        assert!(rule.matches(&japanese, &facts));
+        assert!(rule.matches(&partial_japanese, &facts));
+        assert!(!rule.matches(&english, &facts));
+        assert!(!rule.matches(&partial_english, &facts));
+        assert!(!rule.matches(&unknown, &facts));
+        let not = Rule::Not(Box::new(rule));
+        assert!(!not.matches(&japanese, &facts));
+        assert!(!not.matches(&partial_japanese, &facts));
+        assert!(not.matches(&english, &facts));
+        assert!(!not.matches(&partial_english, &facts));
+        assert!(!not.matches(&unknown, &facts));
+        // Preserve the existing three-valued behavior for mixed conditions:
+        // a definitive match can satisfy OR, but uncertainty cannot satisfy AND.
+        let not_installed = cond(Field::Installed, Op::Is(false));
+        let installed = cond(Field::Installed, Op::Is(true));
+        assert!(Rule::Any(vec![not.clone(), not_installed.clone()]).matches(&partial_english, &facts));
+        assert!(!Rule::Any(vec![not.clone(), installed]).matches(&partial_english, &facts));
+        assert!(!Rule::All(vec![not, not_installed]).matches(&partial_english, &facts));
+        let unknown_rule = cond(Field::Facet(FacetKind::Language), Op::In(vec![UNKNOWN_LANGUAGE.into()]));
+        assert!(unknown_rule.matches(&unknown, &facts));
+        assert!(unknown_rule.matches(&partial_japanese, &facts));
+        assert!(unknown_rule.matches(&partial_english, &facts));
+        assert!(!unknown_rule.matches(&japanese, &facts));
+        assert!(Rule::Not(Box::new(unknown_rule)).matches(&japanese, &facts));
     }
 
     #[test]
