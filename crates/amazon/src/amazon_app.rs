@@ -44,7 +44,7 @@ pub fn read_installs(db: &Path) -> Result<Vec<AppGame>> {
     let conn = Connection::open_with_flags(&copy.db, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
         .with_context(|| format!("opening {}", db.display()))?;
     let mut stmt = conn.prepare("SELECT * FROM DbSet").with_context(|| format!("reading {}", db.display()))?;
-    let names: Vec<String> = stmt.column_names().into_iter().map(str::to_lowercase).collect();
+    let names: Vec<String> = stmt.column_names().map(str::to_lowercase).collect();
     let col = |name: &str| names.iter().position(|n| n == name);
     let (Some(id), Some(folder)) = (col("id"), col("installdirectory")) else {
         anyhow::bail!("{}: the table of installs has no Id or InstallDirectory", db.display());
@@ -312,6 +312,23 @@ mod tests {
         std::fs::write(dir.join("fuel.json"), r#"{"Main": {"Command": "Game.exe"}}"#).unwrap();
         std::fs::write(dir.join("Game.exe"), "exe").unwrap();
         dir.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn reads_install_columns_by_name_in_an_older_database() {
+        let env = Env::new();
+        let db = env.root().join("legacy.sqlite");
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE DbSet (INSTALLDIRECTORY TEXT, ProductAsin TEXT, id TEXT);
+                 INSERT INTO DbSet VALUES ('C:/Games/Example/', 'B0', 'example');",
+            )
+            .unwrap();
+        assert_eq!(
+            read_installs(&db).unwrap(),
+            [AppGame { id: "example".into(), title: String::new(), folder: "C:/Games/Example".into() }]
+        );
     }
 
     #[test]

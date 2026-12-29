@@ -93,6 +93,21 @@ fn a_call_returns_its_promise_as_json() {
 }
 
 #[test]
+fn a_call_stops_at_its_promise_even_if_another_job_throws() {
+    let source = r#"
+        export function run() {
+            const value = { state: "ready" };
+            return new Promise(resolve => {
+                queueMicrotask(() => { throw new Error("unrelated"); });
+                queueMicrotask(() => resolve(value));
+                queueMicrotask(() => { value.state = "too late"; });
+            });
+        }
+    "#;
+    assert_eq!(call("jobs", source, "run", None).unwrap(), json!({ "state": "ready" }));
+}
+
+#[test]
 fn the_sandbox_has_no_eval_function_or_weak_refs() {
     for code in ["eval('1 + 1')", "new Function('return 1')()", "(async function () {}).constructor('return 1')()"] {
         let source = format!("export function run() {{ try {{ {code}; return 'ran'; }} catch (e) {{ return String(e); }} }}");
@@ -110,6 +125,8 @@ fn limits_end_a_call() {
     let out = call("loop", "export function run() { for (;;) {} }", "run", None);
     assert!(matches!(out, Err(CallError::Limit(Limit::Time, _))), "{out:?}");
     let out = call("memory", "export function run() { const a = []; for (;;) a.push('x'.repeat(1 << 16) + a.length); }", "run", None);
+    assert!(matches!(out, Err(CallError::Limit(Limit::Memory, _))), "{out:?}");
+    let out = call("async-memory", "export async function run() { await null; return new ArrayBuffer(32 << 20); }", "run", None);
     assert!(matches!(out, Err(CallError::Limit(Limit::Memory, _))), "{out:?}");
     let out = call("stack", "function f(n) { return f(n + 1) + 1; }\nexport function run() { return f(0); }", "run", None);
     assert!(matches!(out, Err(CallError::Limit(Limit::Stack, _))), "{out:?}");

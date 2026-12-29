@@ -13,7 +13,7 @@ mod session;
 pub mod xml;
 
 use rquickjs::context::intrinsic;
-use rquickjs::{Ctx, Exception, Object, Value};
+use rquickjs::{qjs, Ctx, Exception, Object, Value};
 
 pub use limits::Limits;
 pub use persistent::{PersistentEngine, TurnClock, ACTIVATE_BUDGET, DEFAULT_TURN_BUDGET, MAX_TIMERS, MIN_TIMER_DELAY};
@@ -29,6 +29,25 @@ type Intrinsics = (
     intrinsic::Promise,
     intrinsic::Proxy,
 );
+
+/// Run at most one job so callers can check deadlines and promise state
+/// between jobs. A script can keep `Ctx::drain_jobs` busy indefinitely.
+fn run_one_job<'js>(ctx: &Ctx<'js>) -> Result<bool, Value<'js>> {
+    let mut job_ctx = std::ptr::null_mut();
+    // SAFETY: Context::with holds the runtime lock for the lifetime of
+    // `ctx`. QuickJS writes the job's borrowed context to `job_ctx`.
+    let status = unsafe { qjs::JS_ExecutePendingJob(qjs::JS_GetRuntime(ctx.as_raw().as_ptr()), &mut job_ctx) };
+    if status < 0 {
+        // An ordinary microtask exception belongs to that job. An
+        // uncatchable error (e.g. out of memory) can leave an awaited
+        // promise pending forever, so the host must end the call.
+        let error = ctx.catch();
+        if error.is_uncatchable_error() {
+            return Err(error);
+        }
+    }
+    Ok(status != 0)
+}
 
 /// The text of the exception `e` left in `ctx`: its message and stack.
 pub fn describe(ctx: &Ctx<'_>, e: rquickjs::Error) -> String {

@@ -27,7 +27,7 @@ log.workspace = true
 [dev-dependencies]
 tempfile = { workspace = true }
 qoi = "0.4"
-zstd = "0.13"
+zstd = "0.13.4"
 
 [lints]
 workspace = true

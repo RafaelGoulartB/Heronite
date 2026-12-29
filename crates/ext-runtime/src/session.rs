@@ -14,7 +14,7 @@ use rquickjs::module::WriteOptions;
 use rquickjs::promise::PromiseState;
 use rquickjs::{Context, Ctx, Function, Module, Object, Runtime, Value};
 
-use crate::{arrays, convert, describe, Intrinsics, Limits};
+use crate::{arrays, convert, describe, run_one_job, Intrinsics, Limits};
 
 const THREAD_STACK: usize = 8 * 1024 * 1024;
 
@@ -165,7 +165,7 @@ pub(crate) fn settle<'js, H: SessionHost>(host: &H, ctx: &Ctx<'js>, value: Value
                 if host.should_stop() {
                     return Err(CallError::Limit(Limit::Time, format!("ran longer than {:?}", host.time_limit())));
                 }
-                if !ctx.execute_pending_job() {
+                if !run_one_job(ctx).map_err(|e| host.error(ctx, ctx.throw(e)))? {
                     return Err(CallError::Limit(Limit::NeverSettled, "it waits for something that never comes".into()));
                 }
             }

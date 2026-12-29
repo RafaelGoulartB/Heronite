@@ -22,7 +22,7 @@ use heronite_package::net::{check as check_host_rules, scrub, shown, HostRule, R
 use parking_lot::Mutex;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::WebPkiServerVerifier;
-use rustls::crypto::{verify_tls12_signature, verify_tls13_signature};
+use rustls::crypto::CryptoProvider;
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme, StreamOwned};
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use serde::{Deserialize, Serialize};
@@ -1009,14 +1009,18 @@ struct PinningCertVerifier {
     observed_sha256: Arc<Mutex<Option<String>>>,
 }
 
+// Rustls deprecated ring because it lacks post-quantum key exchange.
+#[expect(deprecated, reason = "Keep ureq's TLS provider and native build requirements on Linux and Windows")]
+fn tls_provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 /// The usual check: Mozilla's roots, as bundled for ureq's own TLS.
 fn web_roots_verifier() -> Result<Arc<dyn ServerCertVerifier>, LocalHttpError> {
     static VERIFIER: OnceLock<Result<Arc<WebPkiServerVerifier>, String>> = OnceLock::new();
     let made = VERIFIER.get_or_init(|| {
         let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::new(rustls::crypto::ring::default_provider()))
-            .build()
-            .map_err(|e| e.to_string())
+        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), tls_provider()).build().map_err(|e| e.to_string())
     });
     match made {
         Ok(v) => Ok(v.clone()),
@@ -1051,7 +1055,7 @@ impl ServerCertVerifier for PinningCertVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        verify_tls12_signature(message, cert, dss, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
+        self.trusted.verify_tls12_signature(message, cert, dss)
     }
 
     fn verify_tls13_signature(
@@ -1060,11 +1064,11 @@ impl ServerCertVerifier for PinningCertVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        verify_tls13_signature(message, cert, dss, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
+        self.trusted.verify_tls13_signature(message, cert, dss)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
+        self.trusted.supported_verify_schemes()
     }
 }
 
@@ -1115,9 +1119,8 @@ struct PinningTlsConnector {
 
 impl PinningTlsConnector {
     fn new(expected_sha256: Option<String>, observed_sha256: Arc<Mutex<Option<String>>>) -> Result<Self, LocalHttpError> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let verifier = Arc::new(PinningCertVerifier { trusted: web_roots_verifier()?, expected_sha256, observed_sha256 });
-        let config = ClientConfig::builder_with_provider(provider)
+        let config = ClientConfig::builder_with_provider(tls_provider())
             .with_safe_default_protocol_versions()
             .map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?
             .dangerous()
@@ -1607,9 +1610,7 @@ mod tests {
         for der in roots {
             store.add(CertificateDer::from(der.to_vec())).unwrap();
         }
-        let trusted = WebPkiServerVerifier::builder_with_provider(Arc::new(store), Arc::new(rustls::crypto::ring::default_provider()))
-            .build()
-            .unwrap();
+        let trusted = WebPkiServerVerifier::builder_with_provider(Arc::new(store), tls_provider()).build().unwrap();
         PinningCertVerifier { trusted, expected_sha256: pin, observed_sha256: Arc::new(Mutex::new(None)) }
     }
 
