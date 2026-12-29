@@ -4,7 +4,8 @@
   "Browse PC Game Pass": "Explorar PC Game Pass",
   "Build Xodus": "Compilar Xodus",
   "Build Xodus Wine": "Compilar Wine de Xodus",
-  "Build the original client with Git, Rust 1.98+, protoc and WebKitGTK 4.1.": "Compila el cliente original con Git, Rust 1.98 o posterior, protoc y WebKitGTK 4.1.",
+  "Build the client with Git, Rust 1.98+, protoc and WebKitGTK 4.1.": "Compila el cliente con Git, Rust 1.98 o posterior, protoc y WebKitGTK 4.1.",
+  "Building Xodus Wine from source…": "Compilando Xodus Wine desde el código fuente…",
   "Building Xodus from source…": "Compilando Xodus desde el código fuente…",
   "Check that you own this game or have an active Game Pass subscription.": "Comprueba que tienes el juego o una suscripción activa a Game Pass.",
   "Choose games to add to your Collection.": "Elige los juegos que quieras añadir a tu Colección.",
@@ -32,6 +33,8 @@
   "The Collection already has every game installed from the Xbox app.": "La Colección ya tiene todos los juegos instalados desde la app de Xbox.",
   "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "No se encontró la app de Xbox en este PC. Consíguela en Microsoft Store para instalar juegos de PC Game Pass; los juegos que instalaste desde Microsoft Store aparecen aquí de todos modos.",
   "This game requires Xodus Wine or Proton.": "Este juego requiere Wine o Proton de Xodus.",
+  "Update Xodus": "Actualizar Xodus",
+  "Update Xodus to prevent keyring errors at sign-in. The new build uses a separate Xbox session.": "Actualiza Xodus para evitar errores del llavero al iniciar sesión. La nueva versión usa una sesión de Xbox independiente.",
   "Use an existing Xodus build in Settings or compile Wine with Clang. This can take hours.": "Elige una versión de Xodus en Ajustes o compila Wine con Clang. La compilación puede tardar horas.",
   "Wait for the Xbox operation to finish.": "Espera a que termine la operación de Xbox.",
   "Xbox app found": "App de Xbox encontrada",
@@ -40,6 +43,7 @@
   "Xbox sign-in failed. Try again.": "No se pudo iniciar sesión en Xbox. Vuelve a intentarlo.",
   "Xodus could not open the system keyring.": "Xodus no pudo abrir el depósito de claves del sistema.",
   "Xodus opens Microsoft sign-in and uses your system keyring.": "Xodus abre el inicio de sesión de Microsoft y usa el depósito de claves del sistema.",
+  "Xodus read an empty sign-in token from the system keyring.": "Xodus leyó un token de inicio de sesión vacío del llavero del sistema.",
   "{n} game installed": "{n} juego instalado",
   "{n} games installed": "{n} juegos instalados"
 }

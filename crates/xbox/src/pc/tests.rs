@@ -30,6 +30,41 @@ fn executable(path: &Path, body: &str) {
 }
 
 #[test]
+fn only_a_signed_out_managed_client_needs_the_keyring_update() {
+    use super::{client_setup, Component};
+
+    let temp = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(temp.path());
+    let tools = paths.tools_dir();
+    let bin = tools.join("xodus");
+    let revision = bin.join("REVISION");
+    let pinned = include_str!("install-xodus.sh").lines().find_map(|line| line.strip_prefix("client=")).unwrap();
+    assert_eq!(client_setup(&paths), Some(Component::Client));
+    executable(&bin.join("xodus-cli"), "exit 1");
+    executable(&bin.join("xodus-service"), "exit 1");
+    assert_eq!(client_setup(&paths), None, "leave a custom pair alone");
+    fs::write(&revision, format!("{pinned}\n")).unwrap();
+    assert_eq!(client_setup(&paths), Some(Component::Update), "no failed login required");
+
+    fs::create_dir_all(root(&paths)).unwrap();
+    let session = root(&paths).join(SIGNED_IN);
+    fs::write(&session, "").unwrap();
+    assert_eq!(client_setup(&paths), None);
+    fs::remove_file(session).unwrap();
+    assert_eq!(client_setup(&paths), Some(Component::Update));
+    fs::write(&revision, format!("{pinned}+keyring\n")).unwrap();
+    assert_eq!(client_setup(&paths), None, "fresh and updated builds already include the fix");
+
+    fs::write(&revision, pinned).unwrap();
+    fs::create_dir(tools.join("xodus-original")).unwrap();
+    assert_eq!(client_setup(&paths), None, "keep an existing backup");
+    fs::remove_dir(tools.join("xodus-original")).unwrap();
+    fs::rename(&bin, tools.join("custom")).unwrap();
+    symlink("custom", &bin).unwrap();
+    assert_eq!(client_setup(&paths), None, "do not replace linked clients");
+}
+
+#[test]
 fn a_game_pass_choice_is_remembered_separately_from_windows_and_the_account() {
     let temp = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(temp.path());

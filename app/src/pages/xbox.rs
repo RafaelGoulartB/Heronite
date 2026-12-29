@@ -119,7 +119,8 @@ impl XboxPage {
             self.pc.folder.update(cx, |f, cx| f.reload(cx));
             // Install brings a signed-out player back here, sometimes many rows below sign-in.
             if crate::console::active() && self.svc.read(cx).account.gamertag.is_none() {
-                let setup = self.svc.read(cx).missing == Some(heronite_xbox::pc::Component::Client);
+                use heronite_xbox::pc::Component;
+                let setup = matches!(self.svc.read(cx).missing, Some(Component::Client | Component::Update));
                 self.console_list.focus_id(&self.console_rows(cx), if setup { "setup" } else { "account" });
             }
         }

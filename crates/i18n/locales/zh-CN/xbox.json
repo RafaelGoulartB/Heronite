@@ -4,7 +4,8 @@
   "Browse PC Game Pass": "浏览 PC Game Pass",
   "Build Xodus": "编译 Xodus",
   "Build Xodus Wine": "编译 Xodus 版 Wine",
-  "Build the original client with Git, Rust 1.98+, protoc and WebKitGTK 4.1.": "使用 Git、Rust 1.98 或更高版本、protoc 和 WebKitGTK 4.1 编译原版客户端。",
+  "Build the client with Git, Rust 1.98+, protoc and WebKitGTK 4.1.": "使用 Git、Rust 1.98 或更高版本、protoc 和 WebKitGTK 4.1 编译客户端。",
+  "Building Xodus Wine from source…": "正在从源码编译 Xodus Wine…",
   "Building Xodus from source…": "正在从源码编译 Xodus…",
   "Check that you own this game or have an active Game Pass subscription.": "请确认你拥有此游戏或有效的 Game Pass 订阅。",
   "Choose games to add to your Collection.": "选择要添加到合集的游戏。",
@@ -32,6 +33,8 @@
   "The Collection already has every game installed from the Xbox app.": "合集中已包含从 Xbox 应用安装的所有游戏。",
   "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "本机未找到 Xbox 应用。请从 Microsoft Store 获取以安装 PC Game Pass 游戏；你从 Microsoft Store 安装的游戏仍会显示在这里。",
   "This game requires Xodus Wine or Proton.": "此游戏需要 Xodus 版 Wine 或 Proton。",
+  "Update Xodus": "更新 Xodus",
+  "Update Xodus to prevent keyring errors at sign-in. The new build uses a separate Xbox session.": "更新 Xodus 以避免登录时出现密钥环错误。新版本使用独立的 Xbox 会话。",
   "Use an existing Xodus build in Settings or compile Wine with Clang. This can take hours.": "在设置中选择已有的 Xodus 版本，或使用 Clang 编译 Wine。编译可能需要数小时。",
   "Wait for the Xbox operation to finish.": "请等待 Xbox 操作完成。",
   "Xbox app found": "已找到 Xbox 应用",
@@ -40,6 +43,7 @@
   "Xbox sign-in failed. Try again.": "Xbox 登录失败，请重试。",
   "Xodus could not open the system keyring.": "Xodus 无法打开系统密钥环。",
   "Xodus opens Microsoft sign-in and uses your system keyring.": "Xodus 将打开 Microsoft 登录窗口并使用系统密钥环。",
+  "Xodus read an empty sign-in token from the system keyring.": "Xodus 从系统密钥环中读取到了空的登录令牌。",
   "{n} game installed": "已安装 {n} 个游戏",
   "{n} games installed": "已安装 {n} 个游戏"
 }

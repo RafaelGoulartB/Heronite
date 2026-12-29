@@ -211,9 +211,6 @@ impl XboxPage {
 
     pub(super) fn result_line(&self, cx: &App) -> Option<(String, bool)> {
         let s = self.svc.read(cx);
-        if let Some(Err(error)) = &s.account.last {
-            return Some((error.clone(), true));
-        }
         match s.last.as_ref()? {
             Ok(r) if r.added == 0 => Some((tr!("Everything was already up to date.").into(), false)),
             Ok(r) => Some((trn!(r.added, "Added {n} game to the Collection.", "Added {n} games to the Collection."), false)),
@@ -225,10 +222,18 @@ impl XboxPage {
         let s = self.svc.read(cx);
         let component = s.missing?;
         if s.building.is_some() {
-            return Some((tr!("Building Xodus from source…"), tr!("Cancel")));
+            let text = match component {
+                Component::Wine => tr!("Building Xodus Wine from source…"),
+                _ => tr!("Building Xodus from source…"),
+            };
+            return Some((text, tr!("Cancel")));
         }
         Some(match component {
-            Component::Client => (tr!("Build the original client with Git, Rust 1.98+, protoc and WebKitGTK 4.1."), tr!("Build Xodus")),
+            Component::Client => (tr!("Build the client with Git, Rust 1.98+, protoc and WebKitGTK 4.1."), tr!("Build Xodus")),
+            Component::Update if s.account.signing_in => return None,
+            Component::Update => {
+                (tr!("Update Xodus to prevent keyring errors at sign-in. The new build uses a separate Xbox session."), tr!("Update Xodus"))
+            }
             Component::Wine => {
                 (tr!("Use an existing Xodus build in Settings or compile Wine with Clang. This can take hours."), tr!("Build Xodus Wine"))
             }
@@ -251,14 +256,15 @@ impl XboxPage {
     pub(super) fn desktop(&mut self, games: Div, window: &mut Window, cx: &mut Context<Self>) -> (&'static str, Div) {
         let s = self.svc.read(cx);
         let name = s.account.gamertag.as_deref().filter(|s| !s.is_empty()).unwrap_or("Xbox");
+        let update = s.missing == Some(Component::Update);
         let sign = action_button(
             "xbox-account",
-            if s.account.gamertag.is_some() { ButtonKind::Glass } else { ButtonKind::Primary },
+            if s.account.gamertag.is_some() || update { ButtonKind::Glass } else { ButtonKind::Primary },
             self.account_label(cx),
-            !s.busy(),
+            s.can_change_account(),
             cx.listener(|this, _, _, cx| this.run_action("account", cx)),
         )
-        .when(!s.busy(), tab_button);
+        .when(s.can_change_account(), tab_button);
         let detail = if s.account.gamertag.is_some() {
             tr!("Signed in to Xbox")
         } else {
@@ -269,9 +275,12 @@ impl XboxPage {
             account.push(row(name.to_string(), Some(detail), sign).into_any_element());
         }
         if let Some((text, label)) = self.setup_row(cx) {
-            let button =
-                action_button("xbox-setup", ButtonKind::Glass, label, true, cx.listener(|this, _, _, cx| this.run_action("setup", cx)));
+            let kind = if update && s.building.is_none() { ButtonKind::Primary } else { ButtonKind::Glass };
+            let button = action_button("xbox-setup", kind, label, true, cx.listener(|this, _, _, cx| this.run_action("setup", cx)));
             account.push(row("Xodus", Some(text), tab_button(button)).into_any_element());
+        }
+        if let Some(Err(error)) = &s.account.last {
+            account.push(methods::notice(error.clone(), methods::Tone::Warning).into_any_element());
         }
         let mut body = div().flex().flex_col().gap(px(16.)).child(card(account)).child(games);
         if self.reading.enabled(cx) {
@@ -375,19 +384,23 @@ impl XboxPage {
         let mut rows = self.reading.console_rows(cx);
         let notice = tr!("Microsoft does not officially support Xbox on Linux.");
         if s.missing != Some(Component::Client) {
-            rows.push(Row::action("account", self.account_label(cx)).icon(Icon::AccountCircle).desc(notice).enabled(!s.busy()));
-            if let Some(name) = &s.account.gamertag {
-                rows.push(Row::info("profile", tr!("Signed in to Xbox"), name.clone()));
-            } else {
-                rows.push(Row::info("profile", tr!("Xodus opens Microsoft sign-in and uses your system keyring."), ""));
-            }
-        } else {
+            rows.push(
+                Row::action("account", self.account_label(cx)).icon(Icon::AccountCircle).desc(notice).enabled(s.can_change_account()),
+            );
+        }
+        // Use the existing rows for errors so focus stays on the same game.
+        if let Some(Err(error)) = &s.account.last {
+            rows.push(Row::info("profile", error.clone(), ""));
+        } else if s.missing == Some(Component::Client) {
             rows.push(Row::info("profile", notice, ""));
+        } else if let Some(name) = &s.account.gamertag {
+            rows.push(Row::info("profile", tr!("Signed in to Xbox"), name.clone()));
+        } else {
+            rows.push(Row::info("profile", tr!("Xodus opens Microsoft sign-in and uses your system keyring."), ""));
         }
         if let Some((text, label)) = self.setup_row(cx) {
             rows.push(Row::action("setup", label).desc(text).icon(Icon::Download));
         }
-        // Inserting a status row above the catalogue moves focus to a different game.
         let status = self.result_line(cx).map(|(text, _)| text).unwrap_or_else(|| self.summary_line(cx));
         rows.push(Row::action("read", tr!("Refresh installed games")).desc(status).icon(Icon::Refresh).enabled(!s.busy() && enabled));
         rows.extend(self.pc.folder.read(cx).console_rows());

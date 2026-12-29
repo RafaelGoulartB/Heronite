@@ -4,7 +4,8 @@
   "Browse PC Game Pass": "PC Game Pass を見る",
   "Build Xodus": "Xodus をビルド",
   "Build Xodus Wine": "Xodus 版 Wine をビルド",
-  "Build the original client with Git, Rust 1.98+, protoc and WebKitGTK 4.1.": "Git、Rust 1.98 以降、protoc、WebKitGTK 4.1 でオリジナルのクライアントをビルドします。",
+  "Build the client with Git, Rust 1.98+, protoc and WebKitGTK 4.1.": "Git、Rust 1.98 以降、protoc、WebKitGTK 4.1 でクライアントをビルドします。",
+  "Building Xodus Wine from source…": "ソースから Xodus 版 Wine をビルド中…",
   "Building Xodus from source…": "ソースから Xodus をビルド中…",
   "Check that you own this game or have an active Game Pass subscription.": "このゲームを所有しているか、Game Pass のサブスクリプションが有効か確認してください。",
   "Choose games to add to your Collection.": "コレクションに追加するゲームを選んでください。",
@@ -32,6 +33,8 @@
   "The Collection already has every game installed from the Xbox app.": "コレクションには、Xbox アプリからインストールされたすべてのゲームがすでに追加されています。",
   "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "この PC で Xbox アプリが見つかりませんでした。PC Game Pass のゲームをインストールするには、Microsoft Store から入手してください。なお、Microsoft Store からインストールしたゲームはここに表示されます。",
   "This game requires Xodus Wine or Proton.": "このゲームには Xodus 版の Wine または Proton が必要です。",
+  "Update Xodus": "Xodus を更新",
+  "Update Xodus to prevent keyring errors at sign-in. The new build uses a separate Xbox session.": "サインイン時のキーリングのエラーを防ぐため、Xodus を更新してください。新しいビルドでは別の Xbox セッションを使用します。",
   "Use an existing Xodus build in Settings or compile Wine with Clang. This can take hours.": "設定で既存の Xodus 版を選ぶか、Clang で Wine をビルドします。ビルドには数時間かかる場合があります。",
   "Wait for the Xbox operation to finish.": "Xbox の処理が完了するまでお待ちください。",
   "Xbox app found": "Xbox アプリが見つかりました",
@@ -40,6 +43,7 @@
   "Xbox sign-in failed. Try again.": "Xbox へのサインインに失敗しました。もう一度お試しください。",
   "Xodus could not open the system keyring.": "Xodus がシステムのキーリングを開けませんでした。",
   "Xodus opens Microsoft sign-in and uses your system keyring.": "Xodus は Microsoft のサインイン画面を開き、システムのキーリングを使用します。",
+  "Xodus read an empty sign-in token from the system keyring.": "Xodus がシステムのキーリングから読み取ったサインイントークンが空でした。",
   "{n} game installed": "インストール済みゲーム {n} 本",
   "{n} games installed": "インストール済みゲーム {n} 本"
 }

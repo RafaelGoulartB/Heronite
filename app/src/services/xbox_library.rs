@@ -308,7 +308,7 @@ impl XboxLibrary {
         if self.account.debug || self.building.is_some() {
             return;
         }
-        self.missing = (!pc::client_ready(&self.paths)).then_some(pc::Component::Client);
+        self.missing = pc::client_setup(&self.paths);
         cx.notify();
         if self.missing.is_some() {
             return;
@@ -331,6 +331,9 @@ impl XboxLibrary {
         let Some(what) = self.missing else { return };
         if let Some(cancel) = &self.building {
             cancel.request();
+            return;
+        }
+        if what == pc::Component::Update && (self.account.signing_in || self.account.gamertag.is_some()) {
             return;
         }
         let paths = self.paths.clone();
@@ -362,8 +365,12 @@ impl XboxLibrary {
         cx.notify();
     }
 
+    pub fn can_change_account(&self) -> bool {
+        !self.busy() && !self.account.debug && !(self.building.is_some() && self.missing == Some(pc::Component::Update))
+    }
+
     pub fn change_account(&mut self, cx: &mut Context<Self>) {
-        if self.busy() || self.account.debug {
+        if !self.can_change_account() {
             return;
         }
         if super::session::xbox_running(cx) {
@@ -389,7 +396,10 @@ impl XboxLibrary {
             this.update(cx, |this, cx| {
                 this.account.signing_in = false;
                 match result {
-                    Ok(tag) => this.account.gamertag = tag,
+                    Ok(tag) => {
+                        this.account.gamertag = tag;
+                        this.check_setup(cx);
+                    }
                     Err(e) => this.account.last = Some(Err(e.to_string())),
                 }
                 cx.notify();

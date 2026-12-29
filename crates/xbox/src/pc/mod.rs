@@ -21,7 +21,7 @@ pub use catalog::{game_pass, store_games, Product};
 pub use heronite_launch::xbox::pc::client_ready;
 pub use install::{forget, install, uninstall};
 pub use library::{add, download_bytes, restore, sync};
-pub use setup::Component;
+pub use setup::{client_setup, Component};
 
 // A long-running transfer must keep the account it started with.
 static SESSION: RwLock<()> = RwLock::new(());
@@ -52,11 +52,17 @@ fn account(paths: &DataPaths, login: bool) -> Result<()> {
     let mut cancelled = false;
     let mut keyring = false;
     let mut fault = false;
+    let mut login_panic = false;
+    let mut empty_token = false;
     let mut status = |line: &str| {
         // Closing the window is a successful process exit in upstream Xodus.
         cancelled |= line.trim() == "Didn't log in";
         fault |= line.contains("User token exchange returned a fault");
         keyring |= line.contains("Unable to initialize credentials") || line.contains("Failed to init keychain");
+        // The pinned CLI unwraps get_device_sts_token before opening WebKit.
+        // A truncated HTTP response elsewhere is a different failure.
+        login_panic |= line.contains("panicked at crates/xodus-cli/src/commands/login.rs:14:");
+        empty_token |= line.contains(r#"Serde(Error("EOF while parsing a value", line: 1, column: 0))"#);
     };
     let result = Run::new()
         .timeout(Duration::from_secs(if login { 600 } else { 30 }))
@@ -64,6 +70,9 @@ fn account(paths: &DataPaths, login: bool) -> Result<()> {
         .no_capture()
         .run(&mut flatpak::host(cmd))?;
     ensure!(!keyring, "{}", tr!("Xodus could not open the system keyring."));
+    if login && login_panic && empty_token && result.code == Some(101) {
+        return Err(anyhow!(tr!("Xodus read an empty sign-in token from the system keyring.")));
+    }
     ensure!(!fault, "{}", tr!("Xbox sign-in failed. Try again."));
     ensure!(!cancelled, "{}", tr!("Xbox sign-in cancelled."));
     checked(&result, if login { tr!("Xbox sign-in failed. Try again.") } else { tr!("Could not sign out of Xbox.") })
@@ -122,6 +131,15 @@ fn only_a_completed_login_creates_a_session_and_failed_logout_preserves_it() {
     assert_eq!(sign_in(&paths).unwrap_err().to_string(), tr!("Xbox sign-in failed. Try again."));
     script("xodus-cli", "echo 'Unable to initialize credentials: private' >&2; exit 1");
     assert_eq!(sign_in(&paths).unwrap_err().to_string(), tr!("Xodus could not open the system keyring."));
+    let panic = r#"echo "thread 'main' panicked at crates/xodus-cli/src/commands/login.rs:14:47:" >&2
+echo 'private: Serde(Error("EOF while parsing a value", line: 1, column: 0))' >&2
+exit 101"#;
+    script("xodus-cli", panic);
+    let error = sign_in(&paths).unwrap_err();
+    assert_eq!(error.to_string(), tr!("Xodus read an empty sign-in token from the system keyring."));
+    assert!(!signed_in(&paths));
+    script("xodus-cli", &panic.replace("login.rs:14", "login.rs:40"));
+    assert_eq!(sign_in(&paths).unwrap_err().to_string(), tr!("Xbox sign-in failed. Try again."));
     script("xodus-cli", "test \"$1\" = login");
     assert_eq!(sign_in(&paths).unwrap(), "");
     assert!(sign_out(&paths).is_err());
