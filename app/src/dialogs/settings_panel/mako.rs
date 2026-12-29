@@ -12,12 +12,10 @@ use crate::theme;
 use crate::ui::controls::{action_button, row, ButtonKind};
 use crate::ui::open_external;
 
-/// What the panel knows of MAKO on this computer.
 #[derive(Default)]
 pub(super) struct MakoUi {
     /// The installed version: `None` while read, `Some(None)`: not installed.
     pub installed: Option<Option<String>>,
-    /// A release newer than the installed one.
     pub newer: Option<Release>,
     pub job: Job,
     /// The last download or check that failed, and why.
@@ -35,14 +33,12 @@ pub(super) enum Job {
     Installing,
 }
 
-/// The button of the status row.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum MakoAction {
     Install,
     Check,
 }
 
-/// The status row: what is going on and the one action that fits.
 pub(super) struct MakoStatus {
     pub title: String,
     pub detail: String,

@@ -32,7 +32,6 @@ pub(super) enum Confirm {
     RemoveSource { name: String, used: Vec<String> },
 }
 
-/// A long operation running in the background.
 pub(super) struct Busy {
     pub(super) line: String,
     /// Steps done and expected (`0` expected: unknown, no bar).
@@ -59,9 +58,7 @@ pub(super) struct ReshadeUi {
     pub(super) setup: bool,
     /// The executable and DLL name can be picked in it.
     pub(super) advanced: bool,
-    /// The full package list is open in it ("Choose packages…").
     pub(super) packages_open: bool,
-    /// The installed shaders are listed ("Manage").
     pub(super) manage_shaders: bool,
     /// The HDR (RenoDX) section is open: the mod, its details and the build
     /// with add-on support (closed: one line).
@@ -85,7 +82,6 @@ pub fn focus_reshade() {
     FOCUS.with(|f| f.set(true));
 }
 
-/// Takes the request of [`focus_reshade`].
 pub(super) fn take_focus() -> bool {
     FOCUS.with(|f| f.replace(false))
 }
@@ -100,11 +96,9 @@ struct GameRef {
     wine: bool,
 }
 
-/// Where ReShade goes for a game.
 pub(crate) struct Place {
     pub(crate) install_path: Option<String>,
     pub(crate) executable: Option<String>,
-    /// Wine or Proton runs it.
     pub(crate) wine: bool,
 }
 

@@ -15,7 +15,6 @@ pub(super) struct HostOptionsCatalog {
     pub smart_groups: Vec<(String, String)>,
 }
 
-/// Loads all `heronite:*` option lists from `paths`.
 pub(super) fn load_catalog(paths: &DataPaths) -> HostOptionsCatalog {
     let statuses = heronite_data::status::load_statuses(paths)
         .unwrap_or_else(|_| heronite_data::status::default_statuses())
@@ -81,7 +80,6 @@ pub(super) fn resolve_choices(
     out
 }
 
-/// Resolves `src` into `(stored_id, display_label)` pairs.
 pub(super) fn resolve_source(
     src: &OptionsSource,
     catalog: &HostOptionsCatalog,

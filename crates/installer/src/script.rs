@@ -1,5 +1,3 @@
-//! Reading a script file.
-
 use std::path::{Path, PathBuf};
 
 use heronite_i18n::tr;
@@ -41,7 +39,6 @@ pub struct Script {
 }
 
 impl Script {
-    /// The title the game gets in the Collection.
     pub fn title(&self) -> &str {
         if self.name.trim().is_empty() {
             &self.game_slug
@@ -96,7 +93,6 @@ pub fn slugify(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-/// Reads the scripts of the file at `path`.
 pub fn read_file(path: &Path) -> Result<Vec<Script>, String> {
     let bytes = std::fs::read(path).map_err(|e| tr!("Could not read {path}: {error}", path = path.display(), error = e))?;
     let text = String::from_utf8_lossy(&bytes);
@@ -104,7 +100,6 @@ pub fn read_file(path: &Path) -> Result<Vec<Script>, String> {
     parse(&text, path.parent(), &fallback)
 }
 
-/// Parses the text of a script file.
 pub fn parse(text: &str, script_dir: Option<&Path>, fallback_name: &str) -> Result<Vec<Script>, String> {
     let doc = load_yaml(text)?;
     let docs: Vec<Value> = match doc {

@@ -1,5 +1,3 @@
-//! The "Background" tab: the picture behind the Collection and how it shows.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::BackgroundSource;
@@ -15,7 +13,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, toggle, ButtonKind};
 use crate::ui::icon;
 
-/// Size the pictures of the menu are loaded at.
 const THUMB: (f32, f32) = (190., 116.);
 
 impl CollectionView {
@@ -178,13 +175,11 @@ impl CollectionView {
         self.images.get_or_request(&format!("lt:{name}").into(), || chain, w, h, variant, 150).map(ImageSource::Render)
     }
 
-    /// The selected game's art as the menu's small pictures show it.
     pub(super) fn art_thumb(&mut self, scale: f32) -> Option<ImageSource> {
         self.background_thumb(BackgroundSource::GameArt, scale)
     }
 }
 
-/// A picture with its name under it, ringed while `on`.
 fn picture_choice(id: impl Into<ElementId>, label: &'static str, picture: Div, on: bool) -> Stateful<Div> {
     div()
         .id(id)

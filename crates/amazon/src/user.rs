@@ -15,10 +15,8 @@ use crate::{library, updates};
 /// Query parameter of the redirect that carries the authorization code.
 pub const CODE_PARAM: &str = "openid.oa2.authorization_code";
 
-/// What the sign-in page and `nile register` need.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoginRequest {
-    /// Amazon's sign-in page.
     pub url: String,
     pub client_id: String,
     pub code_verifier: String,
@@ -28,7 +26,6 @@ pub struct LoginRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Account {
     pub user_id: String,
-    /// Given name.
     pub name: String,
 }
 
@@ -47,7 +44,6 @@ pub fn is_logged_in(paths: &DataPaths) -> bool {
     account(paths).is_some()
 }
 
-/// The signed-in user, from `current_user.json`.
 pub fn account(paths: &DataPaths) -> Option<Account> {
     current_user(nile_dir(paths))
 }

@@ -60,7 +60,6 @@ impl std::fmt::Display for SourceUnreachable {
 
 impl std::error::Error for SourceUnreachable {}
 
-/// The reason, when `err` is [`SentToReview`].
 pub fn is_sent_to_review(err: &anyhow::Error) -> Option<ReviewReason> {
     err.downcast_ref::<SentToReview>().map(|s| s.0)
 }

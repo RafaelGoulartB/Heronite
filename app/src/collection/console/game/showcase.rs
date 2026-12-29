@@ -10,7 +10,6 @@ use crate::console::list::{ListNav, Outcome};
 use crate::console::{hint, motion, Btn, Hint, Pad};
 
 impl CollectionView {
-    /// Options on the page: the sheet of the game's actions.
     pub(in crate::collection::console) fn open_showcase_options(&mut self) {
         self.console.game.showcase_more = Some(ListNav::default());
     }

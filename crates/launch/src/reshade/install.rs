@@ -14,7 +14,6 @@ use super::manifest::{self, join, Kind, Manifest};
 pub(crate) use crate::gfxmods::journal::Journal;
 use crate::net::{Cancel, Net};
 
-/// What the long operations need besides their arguments.
 pub struct Ops<'a> {
     pub paths: &'a DataPaths,
     pub net: &'a dyn Net,
@@ -22,7 +21,6 @@ pub struct Ops<'a> {
     pub progress: &'a dyn Fn(Step),
 }
 
-/// What an operation is doing, for the progress line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     Dll(String),
@@ -43,7 +41,6 @@ pub struct Request {
     pub target: Target,
     pub proxy: String,
     pub version: String,
-    /// The packages to install (the required one included).
     pub packages: Vec<Package>,
     pub preset: Option<PathBuf>,
     /// Add `d3dcompiler_47` (Wine/Proton with Direct3D 9 to 12).
@@ -62,7 +59,6 @@ pub(super) fn now() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-/// Installs ReShade for `req`.
 pub fn install(ops: &Ops, req: &Request, previous: Option<&Manifest>) -> Result<Manifest, String> {
     let dir = &req.target.dir;
     check_writable(dir)?;

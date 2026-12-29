@@ -7,7 +7,6 @@ use anyhow::{Context, Result};
 
 use crate::paths::{AppPaths, DataPaths};
 
-/// What a clear touched.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ClearReport {
     pub files: usize,
@@ -16,7 +15,6 @@ pub struct ClearReport {
 
 const CACHE_FILES: [&str; 4] = ["wikigameinfo", "legendary_library", "legendary_gameinfo", "legendary_install_info"];
 
-/// The files and folders [`clear_caches`] removes.
 pub fn cache_targets(data_paths: &DataPaths, app: &AppPaths) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = CACHE_FILES.iter().map(|f| data_paths.store_cache(f)).collect();
     out.push(app.thumbs_dir());

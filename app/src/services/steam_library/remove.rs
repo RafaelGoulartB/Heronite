@@ -13,7 +13,6 @@ use super::{save_wanted, SteamLibrary, SteamLibraryEvent};
 use crate::services::store_libraries::remove_sideload;
 pub use crate::services::store_libraries::Removal;
 
-/// The app names of the Steam entries Heronite added. Blocking.
 fn added(paths: &DataPaths) -> Result<Vec<String>, String> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).map_err(|e| format!("{e:#}"))?;
     Ok(steam_owned::added_entries(&metas))

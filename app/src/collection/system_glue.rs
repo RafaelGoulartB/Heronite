@@ -134,7 +134,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// A toast for a message from the desktop integration.
     pub fn system_toast(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
         self.show_toast(text, error, cx);
     }

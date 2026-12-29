@@ -78,7 +78,6 @@ impl SettingsPanel {
         PathBuf::from(self.text("winePrefix").trim().trim_end_matches('/'))
     }
 
-    /// "Control · /data/Games/Prefixes" for an entry of the menu.
     pub(super) fn prefix_label(p: &Prefix) -> String {
         let parent = p.path.parent().map(|d| d.display().to_string()).unwrap_or_default();
         if p.default {

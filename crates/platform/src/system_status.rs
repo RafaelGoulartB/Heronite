@@ -33,7 +33,6 @@ pub enum Network {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bluetooth {
-    /// Turned on, with nothing connected.
     On,
     Connected,
 }

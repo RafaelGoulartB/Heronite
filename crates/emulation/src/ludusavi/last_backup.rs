@@ -10,12 +10,10 @@ use heronite_data::DataPaths;
 
 use super::detect::{parse_config, yaml_get};
 
-/// The newest backup of a game.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LastBackup {
     /// Ludusavi's name for the game (`name:` of `mapping.yaml`, else the folder name).
     pub game_name: String,
-    /// The game's folder under the backup root.
     pub dir: PathBuf,
     /// Modified time of `mapping.yaml` (the folder when it is missing).
     pub at: SystemTime,

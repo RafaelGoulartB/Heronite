@@ -1,6 +1,3 @@
-//! Wine tools of the game settings (winecfg, winetricks, "run EXE on prefix"): ports of `callTool`,
-//! `runWineCommand` and `Winetricks.runWithArgs` (`backend/tools/index.ts`, `backend/launcher.ts`).
-
 use heronite_i18n::tr;
 use std::path::Path;
 
@@ -14,9 +11,7 @@ use crate::wine::{prepare, umu_path, valid_wine, WineEnv};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WineTool {
     Winecfg,
-    /// The winetricks GUI.
     Winetricks,
-    /// Runs this program inside the game's prefix.
     RunExe(String),
 }
 

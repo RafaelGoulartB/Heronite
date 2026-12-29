@@ -80,7 +80,6 @@ fn letters(kind: &str, taken: &[String]) -> String {
     pairs.clone().find(|p| !taken.contains(p)).or_else(|| pairs.clone().next()).unwrap_or_else(|| first.to_string())
 }
 
-/// The letters of the sources `kinds`, in their order.
 fn letters_of<'a>(kinds: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for kind in kinds {
@@ -91,12 +90,10 @@ fn letters_of<'a>(kinds: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 
 const SHEET: &str = "page-wine_manager";
 
-/// Where a build's row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Place {
     /// Among builds of every source: it says which one it comes from.
     Overview,
-    /// In the list of its source, by date.
     Source,
 }
 
@@ -138,8 +135,6 @@ impl WineManagerPage {
         crate::ui::scroll_of(SHEET, cx).set_offset(Point::default());
     }
 
-    /// The list: every installed build, the prefixes, then the sources the
-    /// builds come from.
     fn render_nav(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let rail = side_nav::compact(window);
         let heading = side_nav::heading(Icon::WineBar, tr!("Wine Manager"), None);
@@ -210,7 +205,6 @@ impl WineManagerPage {
         side_nav::nav("wine-nav", heading, items, selected, Some(defaults.into_any_element()), window, cx)
     }
 
-    /// What tells the source `kind` apart from the others of the list.
     pub(super) fn mark_of(&self, kind: &str) -> Mark {
         let all = letters_of(self.sources.iter().map(|s| s.kind()));
         // A source removed since: only its builds are left.
@@ -230,8 +224,6 @@ impl WineManagerPage {
         }
     }
 
-    /// What the list says of the source `kind`: what it is doing, then what
-    /// is installed from it.
     fn source_glance(&self, kind: &str) -> (Option<Dot>, String) {
         if !self.loaded {
             return (None, String::new());
@@ -396,7 +388,6 @@ impl WineManagerPage {
         )
     }
 
-    /// Under the recommended build: why it is the one to pick.
     fn recommended_note(&self, r: &WineVersionInfo) -> &'static str {
         match (r.version.ends_with("-latest"), self.auto_update_latest) {
             (true, true) => tr!("Follows the stable releases. Once installed, it updates by itself."),
@@ -406,8 +397,6 @@ impl WineManagerPage {
     }
 }
 
-/// A question inside a card, under what it is about: `title`, what a yes
-/// changes, then the way out and the way on.
 pub(super) fn question(title: impl Into<SharedString>, note: impl Into<SharedString>, keep: impl IntoElement, go: impl IntoElement) -> Div {
     div()
         .flex()

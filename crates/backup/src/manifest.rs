@@ -10,7 +10,6 @@ pub const MANIFEST_FILE: &str = "manifest.json";
 /// Version of the layout below; a newer one is refused by restore.
 pub const FORMAT: u32 = 2;
 
-/// Why a backup was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Reason {

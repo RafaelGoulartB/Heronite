@@ -147,7 +147,6 @@ impl Downloads {
         .detach();
     }
 
-    /// Queues an update for every installed Epic game that has one.
     pub fn update_all_epic(&mut self, cx: &mut Context<Self>) {
         let apps: Vec<String> = self.healthy_epic_updates().cloned().collect();
         for app in self.updatable(apps, cx) {
@@ -177,7 +176,6 @@ impl Downloads {
         store.available() && self.store(store).account.logged_in && enabled(store.source(), cx)
     }
 
-    /// Whether any store library refresh is currently running.
     pub fn is_refreshing_any(&self) -> bool {
         self.refreshing || self.itch_scanning || Store::ALL.into_iter().any(|s| self.store(s).refreshing)
     }

@@ -117,8 +117,6 @@ impl State {
 struct PendingPackage(PathBuf);
 impl Global for PendingPackage {}
 
-/// Shows the package at `path` in the installer the next time the section
-/// is shown.
 pub(super) fn request_package(path: PathBuf, cx: &mut App) {
     cx.set_global(PendingPackage(path));
 }
@@ -190,7 +188,6 @@ fn create(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPa
     .detach();
 }
 
-/// The Collection handed over its library: the pictures pick their games again.
 pub(super) fn library_changed(d: &mut SettingsPage) {
     let samples = d.storage.library_art().map(|(lib, art)| preview::samples(lib, art));
     if let (Some(s), Some(samples)) = (d.console_mode.as_mut(), samples) {
@@ -198,15 +195,12 @@ pub(super) fn library_changed(d: &mut SettingsPage) {
     }
 }
 
-/// The section left the screen: the pictures' textures are freed (they load
-/// again from the disk cache).
 pub(super) fn hidden(d: &mut SettingsPage, window: &mut Window) {
     if let Some(covers) = d.console_mode.as_mut().and_then(|s| s.covers.as_mut()) {
         covers.release(window);
     }
 }
 
-/// The statuses, categories (both kinds), platforms, stores and genres of the library.
 fn facts_of(paths: &DataPaths) -> Facts {
     let Ok(lib) = Library::load(paths) else { return Facts::default() };
     let extras = crate::collection::organize::system_extras(&lib);
@@ -273,8 +267,6 @@ impl Host for SettingsPage {
     }
 }
 
-/// Runs an outcome of a row (a click on the desktop, a press on the TV) and
-/// shows an error the way the other sections do.
 pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, cx: &mut Context<SettingsPage>) {
     if matches!(&outcome, Outcome::Changed(id, _) if matches!(id.as_ref(), "bg-animated" | "covers-animated")) {
         super::appearance::console_apply(d, outcome, window, cx);
@@ -295,7 +287,6 @@ pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, 
     cx.notify();
 }
 
-/// Turns the editor's picture to the screen the option `id` changes.
 pub(super) fn follow(s: &mut State, id: &str) {
     let tab = id.strip_prefix("tab.").and_then(|r| r.split('.').next()).and_then(|n| n.parse::<usize>().ok());
     s.screen = match (tab, id) {
@@ -308,8 +299,6 @@ pub(super) fn follow(s: &mut State, id: &str) {
     };
 }
 
-/// The editor is on screen: it lays itself out to the window's height, with
-/// its own scrolling parts.
 pub(super) fn is_studio(d: &SettingsPage) -> bool {
     d.console_mode.as_ref().is_some_and(|s| s.view == View::Editor)
 }
@@ -319,9 +308,6 @@ fn sync_error(d: &mut SettingsPage) {
         d.error = Some(text.into());
     }
 }
-
-// ---------------------------------------------------------------------------
-// Desktop.
 
 pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
     let Some(view) = d.console_mode.as_ref().map(|s| s.view) else {
@@ -336,8 +322,6 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
     SettingsPage::collection_section(body.into_any_element(), d.error.clone())
 }
 
-/// The cards of `cards` as the desktop draws them: the editors of the lists,
-/// the other options as rows.
 pub(super) fn cards(d: &mut SettingsPage, cards: &[Card], window: &mut Window, cx: &mut Context<SettingsPage>) -> (Div, usize) {
     let mut col = div().flex().flex_col().gap(px(12.));
     let mut hidden = 0;
@@ -374,14 +358,12 @@ pub(super) fn shows(r: &Row, theme: &heronite_data::console_theme::ConsoleTheme)
     theme_rows::applies(&r.id, theme) && r.id.as_ref() != "interface.accent_hex" && (own_picture || r.id.as_ref() != "background.image")
 }
 
-/// The window's room for the section's column (the page caps it at 880px).
 pub(super) fn column_width(window: &Window) -> f32 {
     room(window).clamp(480., 880.)
 }
 
 pub(super) const STUDIO_MAX_W: f32 = 1720.;
 
-/// The window's room for the editor's column.
 pub(super) fn studio_width(window: &Window) -> f32 {
     room(window).clamp(480., STUDIO_MAX_W)
 }
@@ -390,7 +372,6 @@ fn room(window: &Window) -> f32 {
     super::room(window)
 }
 
-/// The options of `card`, without the lists the editors draw.
 pub(super) fn card_rows(d: &SettingsPage, card: Card) -> Vec<Row> {
     let Some(s) = d.console_mode.as_ref() else { return Vec::new() };
     let mut rows = theme_rows::rows(card, &s.theme.ctx());
@@ -401,9 +382,6 @@ pub(super) fn card_rows(d: &SettingsPage, card: Card) -> Vec<Row> {
     rows.retain(|r| !listed(&r.id, "shelf.") && !listed(&r.id, "menu."));
     rows
 }
-
-// ---------------------------------------------------------------------------
-// Console mode.
 
 pub(super) fn console_rows(d: &SettingsPage) -> Vec<Row> {
     match d.console_mode.as_ref() {
@@ -437,8 +415,6 @@ fn tab_move(outcome: &Outcome) -> Option<TabMove> {
     }
 }
 
-/// After a tab moved or went away: its group keeps being open (or closed)
-/// under its new place, and the focus follows the tab.
 fn follow_tab(d: &mut SettingsPage, m: TabMove, before: usize, after: usize) {
     let key = |n: usize| SharedString::from(format!("tab.{n}"));
     let open = d.console.list.open_groups();
@@ -482,8 +458,6 @@ fn follow_tab(d: &mut SettingsPage, m: TabMove, before: usize, after: usize) {
     d.console.list.focus_id(&rows, &focus);
 }
 
-/// Each tab's rows (`tab.<n>.*`, under their "Tab n" heading) as a group:
-/// closed, it shows the tab's name, layout and games in one line.
 fn group_tabs(rows: Vec<Row>) -> Vec<Row> {
     let tab_of = |id: &str| id.strip_prefix("tab.").and_then(|r| r.split_once('.')).map(|(n, _)| n.to_string());
     let mut out: Vec<Row> = Vec::with_capacity(rows.len() + 4);
@@ -497,7 +471,6 @@ fn group_tabs(rows: Vec<Row>) -> Vec<Row> {
                     }
                     let parent = format!("tab.{n}");
                     let number = n.parse::<usize>().map_or(0, |i| i + 1);
-                    // "Tab 1 · Installed": the name is in the label, not the summary.
                     let label = match &r.value {
                         crate::console::list::Value::Text(name) if r.id.ends_with(".name") && !name.is_empty() => {
                             format!("{} \u{b7} {name}", tr!("Tab {n}", n = number))
@@ -531,7 +504,6 @@ fn group_tabs(rows: Vec<Row>) -> Vec<Row> {
     out
 }
 
-/// X, LT and the moving of a row; whether the press was used.
 pub(super) fn console_extra_pad(d: &mut SettingsPage, pad: Pad, cx: &mut Context<SettingsPage>) -> bool {
     let rows = console_rows(d);
     let focused = d.console.list.focused(&rows).map(|r| r.id.to_string());
@@ -556,7 +528,6 @@ pub(super) fn console_hints(d: &SettingsPage) -> Vec<Hint> {
     if s.theme.moving {
         return extra;
     }
-    // What the focused row takes (a tab's group opens with A), then X / LT.
     let mut h = d.console.list.hints(&rows);
     h.extend(extra);
     h

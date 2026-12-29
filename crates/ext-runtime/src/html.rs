@@ -18,7 +18,6 @@ const MAX_TAGS: usize = 200_000;
 const MAX_ALL: usize = 500;
 const MAX_NODES: usize = 20_000;
 
-/// The documents of the current call and the nodes handed to the script.
 #[derive(Default)]
 pub struct Docs {
     docs: Vec<Document>,

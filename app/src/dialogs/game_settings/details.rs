@@ -39,11 +39,9 @@ pub(super) struct Form {
     score: String,
     websites: String,
     notes: String,
-    /// The user's own fields, `(id, value)` in their order.
     pub(super) custom: Vec<(String, String)>,
 }
 
-/// What `game` has in every custom field.
 pub(super) fn custom_values(fields: &CustomFields, game: &str) -> Vec<(String, String)> {
     fields.fields.iter().map(|f| (f.id.clone(), fields.value(game, &f.id).to_owned())).collect()
 }
@@ -127,7 +125,6 @@ pub(super) struct Details {
     pub(super) websites: Entity<InputState>,
     pub(super) notes: Entity<TextareaState>,
     pub(super) tags: Vec<Entity<TagField>>,
-    /// The custom fields, by id.
     pub(super) custom: Vec<(String, Entity<TagField>)>,
     /// Time played (`store/timestamp.json` `totalPlayed`): hours and minutes.
     pub(super) hours: Entity<InputState>,
@@ -292,7 +289,6 @@ impl GameSettingsDialog {
         clamp_number(d.hours.read(cx).value().as_ref(), None) * 60 + clamp_number(d.minutes.read(cx).value().as_ref(), Some(59))
     }
 
-    /// The form or the time played differ from what is saved.
     pub(super) fn game_tab_dirty(&self, cx: &App) -> bool {
         self.read_form(cx) != self.initial || self.playtime(cx) != self.initial_playtime
     }
@@ -327,7 +323,6 @@ impl GameSettingsDialog {
         self.save_details(cx);
     }
 
-    /// The details differ from what the drawer opened with.
     pub(super) fn changed_since_open(&self, cx: &App) -> bool {
         self.read_form(cx) != self.opened.0 || self.playtime(cx) != self.opened.1
     }

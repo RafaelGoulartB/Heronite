@@ -56,28 +56,21 @@ pub use logic::{GameFacts, Section};
 pub use reshade::focus_reshade;
 pub(crate) use reshade::Place as ReshadePlace;
 
-/// What the settings are bound to.
 #[derive(Clone, Debug)]
 pub enum Target {
     Game(GameFacts),
     Defaults,
 }
 
-/// What the panel shows of its settings.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub enum View {
-    /// The category it is on.
     #[default]
     Section,
-    /// What differs from the defaults, in every category.
     Changed,
-    /// What a search finds, in every category.
     Search(String),
 }
 
 pub enum PanelEvent {
-    /// The panel asks its host for this category (a link to it, or a page
-    /// that opens there).
     Open(Section),
 }
 
@@ -85,20 +78,11 @@ impl EventEmitter<PanelEvent> for SettingsPanel {}
 
 #[derive(Clone, Copy)]
 enum Bind {
-    Str {
-        key: &'static str,
-        trim: bool,
-    },
-    Gamescope {
-        field: &'static str,
-        digits: bool,
-    },
-    /// Scratch input (a "new row" form), never saved by itself.
+    Str { key: &'static str, trim: bool },
+    Gamescope { field: &'static str, digits: bool },
     Scratch,
     SteamLine,
-    Fps {
-        key: &'static str,
-    },
+    Fps { key: &'static str },
 }
 
 const RESHADE_KEYS: &str = heronite_launch::reshade::KEY_ENABLED;
@@ -147,7 +131,6 @@ const INPUTS: &[(&str, Bind, &str)] = &[
     ("reshade.repo", Bind::Scratch, "https://github.com/…"),
 ];
 
-/// Outcome line shown under a category (tool started, sync result, errors).
 #[derive(Clone)]
 pub struct Notice {
     pub text: SharedString,
@@ -164,10 +147,8 @@ pub struct SavesState {
     pub gog: GogSaves,
 }
 
-/// The save folders of a GOG game (GOG's cloud saves).
 #[derive(Default)]
 pub struct GogSaves {
-    /// `None` until the first load ends.
     pub locations: Option<Result<Vec<heronite_gog::saves::SaveLocation>, String>>,
     pub loading: bool,
 }
@@ -177,91 +158,60 @@ pub struct SettingsPanel {
     pub(super) home: String,
     pub(super) target: Target,
     pub(super) section: Section,
-    /// The categories the host offers, in order.
     sections: Vec<Section>,
     view: View,
-    /// "More options" is open.
     more_open: bool,
-    /// Less used settings out of "More options" since the category was opened,
-    /// because they are changed.
     raised: HashSet<layout::Setting>,
-    /// The text fields no longer say what the settings hold.
     inputs_stale: bool,
-    /// Which global view the General section shows (Settings page).
     pub(super) global_view: GlobalView,
-    /// Effective values (defaults overlaid with the game's own).
     pub(super) settings: Settings,
-    /// `None` while the Wine list loads.
     pub(super) wine_list: Option<Vec<WineInstallation>>,
-    /// The prefixes on this machine, for the prefix menu (`None` while read).
     pub(super) prefix_list: Option<Vec<heronite_wine::prefixes::Prefix>>,
-    /// Id of the select whose menu is open.
     pub(super) open_select: Option<&'static str>,
-    /// The technical paths ("Show path") are spelled out.
     pub(super) show_paths: bool,
-    /// The path whose "Copy path" was just clicked (it says "Copied"), and
-    /// the wait before it reads "Copy path" again.
     pub(super) path_copied: Option<&'static str>,
     pub(super) path_copied_task: Option<Task<()>>,
     pub(super) inputs: HashMap<&'static str, Entity<InputState>>,
     pub(super) notice: Option<Notice>,
     confirm_reset: bool,
-    /// Name of the Wine tool running.
     pub(super) tool_busy: Option<&'static str>,
-    /// The programs the open "Run .exe in prefix" menu offers.
     pub(super) recent_exes: Vec<String>,
-    /// Whether the pointer is on a "Run .exe in prefix" button (a click there toggles its menu).
     pub(super) run_exe_hover: bool,
-    /// The prefix [`Self::recent_exes`] was read for (`None`: not read yet).
     pub(super) recent_exes_prefix: Option<String>,
     winetricks: Option<winetricks::WinetricksPage>,
-    /// An Epic game's other ways to start.
     pub(super) launch_options: Vec<heronite_launch::launch_option::LaunchOption>,
     host_rows: console::HostRows,
     console_list: crate::console::list::ListNav,
-    /// The row that had the focus, by place and id ([`Self::follow_row`]).
     console_at: Option<(usize, SharedString)>,
     console_layer: crate::console::Layer,
     console_active: bool,
-    /// Setting whose DXVK/VKD3D/NVAPI install or removal is running.
     pub(super) tool_toggle: Option<&'static str>,
-    /// The graphics cards and driver layers (`None` while looked at).
     pub(super) machine: Option<std::sync::Arc<heronite_launch::gpu::detect::Machine>>,
-    /// What the game's Proton offers Graphics and Performance: `(its bin, features)`.
     pub(super) proton_features: Option<(String, heronite_launch::gpu::detect::ProtonFeatures)>,
     pub(super) gamescope_installed: bool,
-    /// The settings opened or closed with their chevron ([`folds`]).
     folds: HashMap<&'static str, bool>,
     pub(super) mangohud_installed: bool,
-    /// Game defaults' MangoHud in Steam games (Also in Steam games).
     pub(super) steam_hud: steam_mangohud::SteamHud,
     pub(super) runtimes: (bool, bool),
-    /// Frame generation on this machine (`None` while looked for).
     pub(super) lsfg: Option<heronite_launch::lsfg::Install>,
     pub(super) lsfg_ui: Option<String>,
     mako: mako::MakoUi,
     fg_last: Option<heronite_launch::frame_gen::Method>,
     reshade: reshade::ReshadeUi,
-    /// The umu database, for the Game fixes section (`None` while read).
     pub(super) umu: Option<fixes::UmuData>,
-    /// Why the sandbox cannot run here (`None` while looked at; `Some(None)`: it can).
+    /// `None` while probing, `Some(None)` if supported, `Some(Some(reason))` if unsupported.
     pub(super) sandbox_host: Option<Option<String>>,
-    /// Detailed sandbox policy controls start collapsed for a simple first view.
     pub(super) sandbox_advanced_open: bool,
     pub(super) sandbox_path_open: Option<usize>,
     pub(super) sandbox_local: serde_json::Map<String, Value>,
-    /// The launch presets of every game.
     pub(super) presets: Vec<heronite_data::launch_presets::Preset>,
     pub(super) env_error: String,
-    /// The environment variables edited as text (`NAME=value` lines), while open.
     pub(super) env_text: Option<Entity<gpui_kit::base::input::TextareaState>>,
     pub(super) saves: SavesState,
     steam: Option<steam::SteamState>,
     protondb: protondb::ProtonDb,
-    /// Name of the Wine version new games get (marked in a game's menu).
     pub(super) global_wine: Option<String>,
-    /// What the target would have without its own values (the factory values
-    /// for the defaults themselves): the base of the changed marks.
+    /// Baseline values (defaults, or factory defaults for global) used to mark changed settings.
     inherited: Option<Settings>,
     preview: launch_preview::PreviewState,
     debounce: HashMap<&'static str, Task<()>>,
@@ -516,7 +466,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Shows category `section` (closing open menus).
     pub fn set_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         if self.section != section || self.view != View::Section {
             self.section = section;
@@ -530,7 +479,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Shows "Changed", the results of a search, or the category again.
     pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
         if self.view != view {
             if matches!(view, View::Search(_)) {
@@ -550,8 +498,6 @@ impl SettingsPanel {
         &self.view
     }
 
-    /// The categories the host offers (fewer than the game has: the sandbox of
-    /// a game that is not in it).
     pub fn set_sections(&mut self, sections: Vec<Section>) {
         self.sections = sections;
     }
@@ -583,12 +529,10 @@ impl SettingsPanel {
         }
     }
 
-    /// The store client that starts the game (`logic::RunKind::Client`).
     pub(super) fn client(&self) -> Option<heronite_data::clients::Client> {
         self.facts().and_then(|f| f.client)
     }
 
-    /// What a client's game can set, and where the rest is.
     pub(super) fn client_note(&self) -> Option<String> {
         let client = self.client()?.name();
         Some(tr!(
@@ -619,7 +563,6 @@ impl SettingsPanel {
         logic::wine_of(&self.settings)
     }
 
-    /// The `gamescope` object over Heroic's defaults.
     pub(super) fn gamescope(&self) -> serde_json::Map<String, Value> {
         let mut g = match json!({
             "enableUpscaling": false,
@@ -708,8 +651,7 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// [`set`](Self::set) for several keys, saved together (a Steam game's
-    /// launch options are rebuilt once).
+    /// Batched [`set`](Self::set) so a Steam game's launch options are rebuilt once.
     pub(super) fn set_all(&mut self, values: Vec<(&str, Value)>, cx: &mut Context<Self>) {
         let mut changed: Vec<(&str, Value)> = values.into_iter().filter(|(k, v)| self.settings.get(*k) != Some(v)).collect();
         if self.is_steam() {
@@ -818,7 +760,6 @@ impl SettingsPanel {
         self.debounce.insert(id, task);
     }
 
-    /// Saves the text of input `id` into its setting.
     pub(super) fn commit(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let Some((_, bind, _)) = INPUTS.iter().find(|(i, _, _)| *i == id) else { return };
         let raw = self.input_text(id, cx);
@@ -859,7 +800,6 @@ impl SettingsPanel {
         }
     }
 
-    /// The builds or the default one may have changed in the Wine Manager.
     pub fn refresh_wine(&mut self, cx: &mut Context<Self>) {
         self.load_wine_list(cx);
         if self.is_game() || self.writing || !self.queue.is_empty() {

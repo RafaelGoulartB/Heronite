@@ -202,7 +202,6 @@ impl CollectionView {
         )
     }
 
-    /// "Where I left off": its text, or a line to write it.
     fn journal_left_off(&mut self, data: &heronite_data::journal::GameJournal, cx: &mut Context<Self>) -> Div {
         let editing = self.journal.edit.as_ref().filter(|e| e.target == Target::LeftOff);
         let caption = div()
@@ -268,7 +267,6 @@ impl CollectionView {
             .child(body)
     }
 
-    /// A day with notes: its date, its notes, its screenshots.
     fn journal_day(
         &mut self,
         n: usize,
@@ -696,7 +694,6 @@ impl CollectionView {
     }
 }
 
-/// The time in the margin, then the text.
 fn margin_row(time: Div, body: impl IntoElement) -> Div {
     div()
         .flex()

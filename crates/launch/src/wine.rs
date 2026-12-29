@@ -1,6 +1,3 @@
-//! Windows programs: Wine/Proton/umu command assembly, ported from `runWineCommand`,
-//! `verifyWinePrefix` and `shutdownWine` in `backend/launcher.ts`.
-
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
 
@@ -59,7 +56,6 @@ pub fn valid_wine(w: &WineVersion, probe: &dyn Probe) -> bool {
     }
 }
 
-/// The error of [`prepare`] when no Wine/Proton can run the game.
 pub fn no_wine_message(name: &str) -> String {
     tr!("Wine version '{name}' is not valid and no valid default Wine/Proton is configured", name)
 }
@@ -190,7 +186,6 @@ impl WineEnv {
         !files.iter().all(|f| probe.exists(f))
     }
 
-    /// Commands creating the prefix when it is missing.
     pub(crate) fn prefix_creation(&self, env: &Env) -> Vec<Command> {
         let mut e = env.clone();
         e.insert("PROTON_VERB".into(), "run".into());

@@ -57,12 +57,10 @@ pub fn track_group(child: &Child) {
     sys::track_group(child);
 }
 
-/// Whether any process of the group `leader` started is left.
 pub fn group_alive(leader: u32) -> bool {
     leader > 1 && sys::group_alive(leader)
 }
 
-/// Sends `sig` to every process of the group of `leader`.
 pub fn signal_group(leader: u32, sig: Signal) {
     if leader > 1 {
         sys::signal_group(leader, sig);

@@ -57,7 +57,6 @@ pub fn record(paths: &DataPaths, prefix: &str, program: &str) -> Result<()> {
     })
 }
 
-/// Empties `prefix`'s list.
 pub fn clear(paths: &DataPaths, prefix: &str) -> Result<()> {
     json_store::update::<File, _>(&paths.prefix_programs(), |file| {
         file.prefixes.shift_remove(key(prefix));
@@ -84,7 +83,6 @@ mod tests {
         let list = recent(&p, "/pfx");
         assert_eq!(list.len(), MAX);
         assert_eq!(list[0], format!("/g/{}.exe", MAX + 1));
-        // Another prefix has its own list.
         assert!(recent(&p, "/other").is_empty());
     }
 

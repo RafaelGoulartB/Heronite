@@ -35,7 +35,6 @@ impl Drawn {
         self
     }
 
-    /// The theme's layout of `target`, if it has one.
     pub fn layout(&self, target: LayoutTarget) -> Option<Arc<LayoutTree>> {
         self.theme.layouts.get(target).cloned()
     }
@@ -46,7 +45,6 @@ impl Drawn {
     }
 }
 
-/// The theme's layout of `target` while one is drawn.
 pub(super) fn layout_of(target: LayoutTarget) -> Option<(Drawn, Arc<LayoutTree>)> {
     let drawn = Drawn::get()?;
     let tree = drawn.layout(target)?;
@@ -70,13 +68,9 @@ const MAX_CARD_PLANS: usize = 64;
 /// scrolled fast shows a few hundred covers.
 const MAX_CARD_GAMES: usize = 1024;
 
-/// What a card layout reads of the extensions, decided once per layout.
 struct CardExt {
-    /// The `<when>`s on extension values, evaluated with each cover's game's
-    /// values ([`heronite_themes::layout::MAX_CARD_EXT_CONDITIONS`] at most).
     conds: Vec<WhenExpr>,
-    /// The card flags those conditions read: only a change of these asks for
-    /// a game's signature again.
+    /// Card flags read by `conds`; only changes to these require recomputing a game's signature.
     cond_flags: u8,
 }
 
@@ -88,43 +82,29 @@ impl CardExt {
     }
 }
 
-/// A cover's game as a card layout that reads extension data sees it.
 struct GameCard {
-    /// Its extension data: the global part shared, its own values over it.
     data: Option<Arc<ExtThemeData>>,
-    /// The card flags (masked) the signature and the plan are for.
     flags: u8,
-    /// Which of the layout's extension conditions hold for it.
     sig: u16,
     plan: Arc<CardPlan>,
 }
 
-/// How often the cache did its work, for the tests.
 #[cfg(test)]
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CardPlanCounts {
-    /// Plans built.
     pub plans: usize,
-    /// Games whose extension data was read.
     pub games: usize,
-    /// Signatures evaluated.
     pub signatures: usize,
 }
 
-/// The card plans of the theme's `card.xml`: one per combination of the
-/// card flags it reads and, when it reads extension data, of its conditions
-/// on extension values that hold for the game.
 #[derive(Default)]
 pub(super) struct CardPlanCache {
-    /// The theme's epoch, the extensions' global data epoch, the hidden
-    /// parts' epoch, the scheme and the card geometry.
+    /// `(theme_epoch, ext_global_epoch, hidden_parts_epoch, scheme, card_w, vw, vh, grid, tile)`.
     key: Option<(u64, u64, u64, BaseScheme, u32, u32, u32, bool, u32)>,
-    /// The extensions' game data epoch the games were read at.
     game_epoch: u64,
     drawn: Option<Drawn>,
     tree: Option<Arc<LayoutTree>>,
     flag_mask: u8,
-    /// `Some` when the layout reads extension data: covers then read their game's.
     ext: Option<CardExt>,
     plans: HashMap<(u8, u16), Arc<CardPlan>>,
     games: HashMap<String, GameCard>,
@@ -156,8 +136,6 @@ impl CardPlanCache {
         true
     }
 
-    /// [`Self::sync`] with what it reads given: `epochs` are the theme's, the
-    /// extensions' global data's and the hidden parts'.
     #[allow(clippy::too_many_arguments, reason = "the layout, its epochs and the card geometry")]
     fn sync_with(
         &mut self,
@@ -174,8 +152,6 @@ impl CardPlanCache {
         if self.key != Some(key) {
             self.key = Some(key);
             self.flag_mask = tree.card_flag_mask();
-            // A layout that reads no extension data has one plan per flags, as
-            // before, and no game is looked up.
             self.ext = tree.uses_ext_data().then(|| CardExt::of(&tree));
             self.drawn = Some(drawn);
             self.tree = Some(tree);
@@ -183,14 +159,12 @@ impl CardPlanCache {
             self.games.clear();
             self.game_epoch = game_epoch;
         } else if self.game_epoch != game_epoch {
-            // A game's values changed: its data and signature are read again;
-            // the plans, made from signatures, stay.
+            // A game's values changed: re-read game data/signatures, keep signature-keyed plans.
             self.game_epoch = game_epoch;
             self.games.clear();
         }
     }
 
-    /// The plan of the cover of `game_key`, with what its texts and colours read.
     #[allow(clippy::too_many_arguments, reason = "the game, the card geometry and the per-game layout flags")]
     pub fn plan(
         &mut self,
@@ -213,8 +187,6 @@ impl CardPlanCache {
         self.plan_with(game_key, card_w, viewport, grid, fallback_radius, flags, &crate::services::extensions::game_theme_data)
     }
 
-    /// [`Self::plan`] with the card flags as bits and `game_data` giving a
-    /// game's extension data from the global data.
     #[allow(clippy::too_many_arguments, reason = "the game, the card geometry and the per-game layout flags")]
     fn plan_with(
         &mut self,
@@ -232,7 +204,6 @@ impl CardPlanCache {
             let plan = self.build(flags, 0, card_w, viewport, grid, fallback_radius)?;
             return Some((self.drawn.as_ref()?.clone(), plan));
         };
-        // A steady frame: one lookup.
         if let Some(g) = self.games.get(game_key).filter(|g| g.flags == flags) {
             return Some((Drawn { ext: g.data.clone(), ..drawn.clone() }, g.plan.clone()));
         }
@@ -266,15 +237,12 @@ impl CardPlanCache {
         Some((Drawn { ext: data, ..self.drawn.as_ref()?.clone() }, plan))
     }
 
-    /// The plan for `flags` and the signature `sig`, built when there is none.
     fn build(&mut self, flags: u8, sig: u16, card_w: f32, viewport: (f32, f32), grid: bool, fallback_radius: f32) -> Option<Arc<CardPlan>> {
         if let Some(plan) = self.plans.get(&(flags, sig)) {
             return Some(plan.clone());
         }
         let drawn = self.drawn.as_ref()?;
         let tree = self.tree.as_ref()?;
-        // The extensions' global values; the conditions on them that a cover
-        // reads for its game are the signature's.
         let ctx = card_ctx(drawn, viewport, card_w, grid, flags);
         let root = match &self.ext {
             Some(ext) => tree.evaluate_with_signature(&ctx, &ext.conds, sig),
@@ -307,8 +275,6 @@ impl CardPlanCache {
     }
 }
 
-/// What a card's `<when>` reads for the (masked) card `flags`, with the
-/// extensions' global values.
 fn card_ctx(drawn: &Drawn, viewport: (f32, f32), card_w: f32, grid: bool, flags: u8) -> EvalCtx<'_> {
     let mut ctx = drawn.eval_ctx(viewport, card_w);
     ctx.is_grid = grid;
@@ -444,10 +410,8 @@ pub(super) fn find_tab_for_widget(node: &LayoutNode, target: LayoutTarget, widge
     found
 }
 
-/// What an evaluated tree shows.
 #[derive(Default, Debug)]
 pub(super) struct Contents {
-    /// Widget ids, each once, in the order met.
     pub widgets: Vec<String>,
     pub images: Vec<ImageSourceSpec>,
 }
@@ -469,7 +433,6 @@ pub(super) fn collect(node: &LayoutNode, target: LayoutTarget, tabs: &HashMap<St
     collect_with(node, target, tabs, None)
 }
 
-/// Like [`collect`], skipping `<tabs>` whose widgets are all absent in `avail`.
 pub(super) fn collect_with(
     node: &LayoutNode,
     target: LayoutTarget,
@@ -517,7 +480,6 @@ fn collect_into(
     }
 }
 
-/// Whether `node` places the widget `id`, in any branch.
 fn places(node: &LayoutNode, id: &str) -> bool {
     let mut found = false;
     node.visit(&mut |n| {
@@ -551,13 +513,10 @@ fn children_mut(node: &mut LayoutNode) -> Vec<&mut LayoutNode> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct LibraryColumn {
-    /// The theme's width: the default.
     pub base: f32,
-    /// The narrowest it goes: the theme's `min-w`, at most `base`.
     pub min: f32,
-    /// The width drawn: the user's (dragged), else `base`.
     pub w: f32,
-    /// The library comes first, so its right edge is the one dragged.
+    /// Library comes first, so its right edge is dragged.
     pub right: bool,
 }
 
@@ -634,16 +593,14 @@ pub(super) fn grid_body(root: &mut LayoutNode) {
     }
 }
 
-/// The room a widget gets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Slot {
-    /// Its width, logical px (a guess: the layout is the engine's).
+    /// Estimated width in logical px (final layout belongs to GPUI).
     pub w: f32,
     pub title_size: Option<f32>,
     pub inline: bool,
     pub placed: bool,
     pub styled_box: bool,
-    /// It sits inside a `<glass>` ancestor (e.g. Frosted Glass's glass library rail).
     pub in_glass: bool,
 }
 
@@ -657,12 +614,10 @@ impl Slot {
     }
 }
 
-/// The width each widget of `node` (evaluated) gets in `width` px.
 pub(super) fn measure(node: &LayoutNode, width: f32, target: LayoutTarget, tabs: &HashMap<String, String>) -> HashMap<String, Slot> {
     measure_with(node, width, target, tabs, None)
 }
 
-/// Like [`measure`], resolving `<tabs>` against `avail`.
 pub(super) fn measure_with(
     node: &LayoutNode,
     width: f32,
@@ -675,7 +630,6 @@ pub(super) fn measure_with(
     out
 }
 
-/// What [`measure_into`] knows of a node's place.
 #[derive(Clone, Copy, Default)]
 struct Flow {
     /// A row may offer less than the parent's width. Percentages still refer to the parent.
@@ -729,7 +683,6 @@ fn has_box_chrome(style: &NodeStyle) -> bool {
         || b.left > 0.
 }
 
-/// The width `style` gives a box offered `avail` px.
 fn own_width(style: &NodeStyle, avail: f32, parent: f32) -> f32 {
     let resolve = |dim: Dim| match dim {
         Dim::Px(n) => Some(n),
@@ -753,7 +706,6 @@ fn own_width(style: &NodeStyle, avail: f32, parent: f32) -> f32 {
     w.max(0.)
 }
 
-/// The width inside `style`'s padding and borders.
 fn inner_width(style: &NodeStyle, w: f32) -> f32 {
     let (p, b) = (style.padding_edges(), style.border_edges());
     (w - p.left - p.right - b.left - b.right).max(0.)
@@ -769,7 +721,6 @@ fn measure_into(
     out: &mut HashMap<String, Slot>,
 ) {
     let Some(style) = node.style() else {
-        // `<spacer>` (nothing in it) and `<when>` (gone once evaluated).
         node.for_each_child(&mut |c| measure_into(c, avail, flow, target, tabs, avail_widgets, out));
         return;
     };
@@ -857,7 +808,6 @@ fn flex_of(node: &LayoutNode) -> Option<f32> {
     }
 }
 
-/// The colour of `c` with the theme's colours (and the extensions' for `$ext.*`).
 pub(super) fn solid(c: &ColorExpr, vars: &ColorVars, ext: Option<&ExtThemeData>) -> Hsla {
     theme::rgba8_to_hsla(c.solid_with_ext(vars, ext))
 }
@@ -866,8 +816,6 @@ fn is_ext_widget(id: &str) -> bool {
     id.starts_with("ext:") || id.starts_with("ext.")
 }
 
-/// Whether the view of `target` builds the extensions' widgets it shows
-/// (`build_ext_widgets`), so that a placed one it did not build stays out.
 fn builds_ext_widgets(target: LayoutTarget) -> bool {
     matches!(target, LayoutTarget::Focus | LayoutTarget::Drawer)
 }
@@ -991,19 +939,15 @@ fn render_cached_ext_widget(widget_id: &str, ext: Option<&ExtThemeData>) -> Opti
     Some(super::grid::ExtWidgetPart { title, source: None, body, actions: Vec::new() })
 }
 
-/// Turns `when`-free layout nodes into elements.
 pub(super) struct Renderer<'a> {
     pub theme: &'a ResolvedTheme,
     pub vars: ColorVars,
     pub target: LayoutTarget,
-    /// The open tab of each `<tabs>` (see [`tabs_key`]).
     pub tabs: &'a HashMap<String, String>,
-    /// A tab was clicked: its `<tabs>` key and the tab's id.
     pub on_tab: Option<Rc<dyn Fn(String, String, &mut Window, &mut App)>>,
     pub on_action: Option<super::theme_controls::OnAction>,
     pub values: Option<&'a heronite_themes::layout::Values>,
     pub scroll: Option<(ScrollHandle, Rc<dyn Fn(&mut Window, &mut App)>)>,
-    /// What the view drew for each widget; each is placed once.
     pub widgets: HashMap<&'a str, AnyElement>,
     pub images: HashMap<ImageSourceSpec, ImageSource>,
     pub cover_aspect: f32,
@@ -1015,10 +959,9 @@ pub(super) struct Renderer<'a> {
     next_id: usize,
     scroll_bound: bool,
     clip_radius: Option<f32>,
-    /// What `$tile` is instead of the theme's (a card: the Appearance corners).
+    /// Overrides the theme's `$tile` radius (cards follow Settings -> Appearance corners).
     pub tile_radius: Option<f32>,
     pub library_edge: Option<(AnyElement, LibraryColumn)>,
-    /// What `$ext.*` colours and `{ext.*}` texts read.
     pub ext: Option<Arc<ExtThemeData>>,
     pub ext_widgets: HashMap<String, super::grid::ExtWidgetPart>,
 }
@@ -1060,7 +1003,6 @@ impl<'a> Renderer<'a> {
         ElementId::Name(format!("tl-{}-{}-{kind}{}", self.target.as_str(), self.id_prefix, self.next_id).into())
     }
 
-    /// `node` (evaluated, see [`LayoutTree::evaluate`]) as an element.
     pub fn render(&mut self, node: &LayoutNode) -> AnyElement {
         self.render_opt(node).unwrap_or_else(|| div().into_any_element())
     }
@@ -1137,8 +1079,6 @@ impl<'a> Renderer<'a> {
                 let b = self.render_opt(second);
                 let edge = if places(node, "library.panel") && places(node, "focus.panel") { self.library_edge.take() } else { None };
                 let edge = edge.map(|(handle, col)| {
-                    // Over the column's inner edge, a little into it: the
-                    // split's padding, then the column's width.
                     let p = style.padding_edges();
                     let at = col.w - EDGE_IN;
                     let d = div().absolute().top_0().bottom_0().w(px(EDGE_W));
@@ -1188,7 +1128,6 @@ impl<'a> Renderer<'a> {
                             None if builds_ext_widgets(self.target) => return None,
                             None => render_cached_ext_widget(id, self.ext.as_deref())?,
                         };
-                        // Framed as the page's own sections, bare in a box of the theme's.
                         super::focus::with_bare_panels(has_box_chrome(style), || super::focus::ext_section(part))
                     }
                     None => return None,
@@ -1316,7 +1255,6 @@ impl<'a> Renderer<'a> {
                     .child(SharedString::from(value));
                 Some(self.styled(text, style).into_any_element())
             }
-            // Gone once evaluated; drawn as the column it stands for.
             LayoutNode::When { children, .. } => {
                 let kids = self.render_children(children);
                 if kids.is_empty() {
@@ -1443,7 +1381,6 @@ impl<'a> Renderer<'a> {
         )
     }
 
-    /// The radius `r` stands for, px.
     fn radius_px(&self, r: RadiusExpr) -> f32 {
         match r {
             RadiusExpr::Full => 9999.,
@@ -1452,7 +1389,6 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    /// `el` with `style` laid on it.
     fn styled<E: Styled + ParentElement>(&self, el: E, style: &NodeStyle) -> E {
         self.styled_with_radius(el, style, None)
     }
@@ -1584,7 +1520,6 @@ const EDGE_IN: f32 = 2.;
 const HERO_ASPECT: f32 = 3.1;
 const BANNER_H: f32 = 340.;
 
-/// `el` taking a share `f` of the room left.
 fn grow<E: Styled>(el: E, f: f32) -> E {
     let mut el = el;
     if (f - 1.).abs() < f32::EPSILON {
@@ -1667,7 +1602,6 @@ pub(super) fn page_frame(root: &mut LayoutNode) {
     }
 }
 
-/// A tab's label: the app's own, translated, or the theme's text.
 fn tab_label(label: &TabLabel, theme: &ResolvedTheme) -> SharedString {
     match label {
         TabLabel::Builtin(k) => match k.as_str() {
@@ -1720,7 +1654,6 @@ impl CollectionView {
         let id: SharedString = format!("l:{key}:{pw}x{ph}:ink{r:02x}{g:02x}{b:02x}").into();
         let variant = heronite_images::Variant::Logo { ink: [r, g, b] };
         let img = self.images.get_or_request(&id, || chain, pw, ph, variant, PICTURE_PRIORITY)?;
-        // The texture keeps the logo's shape inside the box.
         let size = img.size(0);
         let (iw, ih) = ((size.width.0 as f32 / scale).max(1.), (size.height.0 as f32 / scale).max(1.));
         let k = (w / iw).min(h / ih).min(1.);
@@ -1743,7 +1676,6 @@ impl CollectionView {
             .map(ImageSource::Render)
     }
 
-    /// What a click on a tab of the theme's layouts does: opens it.
     pub(super) fn theme_tab_picker(&self, cx: &mut Context<Self>) -> Rc<dyn Fn(String, String, &mut Window, &mut App)> {
         let weak = cx.entity().downgrade();
         Rc::new(move |group, tab, _, cx| {
@@ -2055,8 +1987,6 @@ muted = "#b0a090"
 accent = "#f2c464"
 "##;
 
-    /// A tier ribbon on extension `x`'s value, a flag on the installed one
-    /// and the game's hours in a text.
     const EXT_CARD: &str = r#"<stack>
         <widget id="card.cover"/>
         <when expr="ext.x.tier == 'gold'"><panel bg="$ext.x.tint"><text value="GOLD"/></panel></when>
@@ -2084,7 +2014,6 @@ accent = "#f2c464"
         }
     }
 
-    /// The games' own values, as the snapshot would give them.
     type Values = HashMap<String, BTreeMap<String, serde_json::Value>>;
 
     fn ask(cache: &mut CardPlanCache, values: &Values, key: &str, flags: u8) -> (Drawn, Arc<CardPlan>) {
@@ -2179,7 +2108,6 @@ accent = "#f2c464"
 
     #[test]
     fn covers_share_plans_by_flags_and_signature_and_a_steady_frame_recomputes_nothing() {
-        // 300 games in 2 signatures (gold or not) and 2 flag combinations.
         let mut values = Values::new();
         for i in 0..300 {
             let mut v = BTreeMap::from([("x.hours".to_owned(), json!(i))]);
@@ -2253,7 +2181,6 @@ accent = "#f2c464"
 
     #[test]
     fn the_plans_and_the_games_kept_are_bounded() {
-        // 8 conditions: up to 256 signatures.
         let whens: String = (0..8).map(|b| format!(r#"<when expr="ext.x.b{b}"><text value="{b}"/></when>"#)).collect();
         let xml = format!(r#"<stack><widget id="card.cover"/>{whens}</stack>"#);
         let mut values = Values::new();

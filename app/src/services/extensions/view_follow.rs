@@ -10,9 +10,7 @@ use serde_json::{json, Value};
 /// Where a category or a smart category is picked, kept to put it back.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewRefs {
-    /// Picked in the filter on screen.
     pub on_screen: bool,
-    /// The names of the saved views that pick it.
     pub views: Vec<String>,
     /// A category's colour and pin, as `categoryLooks` keeps them.
     pub look: Option<Value>,
@@ -38,22 +36,26 @@ impl ViewRefs {
     }
 }
 
-/// What the view state follows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewFollow {
-    /// As Manage categories renames one.
-    CategoryRenamed { from: String, to: String },
+    CategoryRenamed {
+        from: String,
+        to: String,
+    },
     /// As Manage categories removes one: its look goes, and it picks nothing.
     CategoryRemoved(String),
     /// A category deleted is back: where it was picked, and its look.
-    CategoryBack { name: String, refs: ViewRefs },
-    /// A smart category deleted: it picks nothing.
+    CategoryBack {
+        name: String,
+        refs: ViewRefs,
+    },
     SmartGroupRemoved(String),
-    /// A smart category deleted is back: where it was picked.
-    SmartGroupBack { id: String, refs: ViewRefs },
+    SmartGroupBack {
+        id: String,
+        refs: ViewRefs,
+    },
 }
 
-/// Where category `name` is picked in `ui`, and its look.
 pub fn category_refs(ui: &UiState, name: &str) -> ViewRefs {
     ViewRefs {
         on_screen: ui.categories.contains(name),
@@ -62,7 +64,6 @@ pub fn category_refs(ui: &UiState, name: &str) -> ViewRefs {
     }
 }
 
-/// Where smart category `id` is picked in `ui`.
 pub fn smart_group_refs(ui: &UiState, id: &str) -> ViewRefs {
     ViewRefs {
         on_screen: ui.smart_groups.contains(id),

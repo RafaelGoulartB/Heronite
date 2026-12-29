@@ -45,7 +45,6 @@ fn art(host: &AppLibraryHost, id: &str) -> Option<String> {
     Library::load(&host.paths).unwrap().get(&key).unwrap().game.art_square.clone()
 }
 
-/// What the worker does for `id`, its file written by hand in place of the server's.
 fn fetch_by_hand(host: &AppLibraryHost, id: &str) -> PathBuf {
     let w = wanted(&host.paths, |e| e == EXT).unwrap().into_iter().find(|w| w.app_name.ends_with(&meta(host, id).app_name)).unwrap();
     std::fs::create_dir_all(&w.dir).unwrap();

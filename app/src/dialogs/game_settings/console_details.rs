@@ -1,5 +1,3 @@
-//! Details in console mode: the game's pictures, texts and tags as rows.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -131,7 +129,6 @@ impl GameSettingsDialog {
         self.layer.open(&view, sub);
     }
 
-    /// A press on the row `id` of the details.
     pub(super) fn activate_detail(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
             "img-find" => self.console_find_pictures(window, cx),

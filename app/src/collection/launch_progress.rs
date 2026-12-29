@@ -8,7 +8,6 @@ use crate::services::widgets::busy_bar;
 use crate::theme;
 use crate::ui::icon;
 
-/// Where a launch is (from `LaunchEvent::Preparing`).
 #[derive(Clone, Debug)]
 pub(super) struct LaunchStep {
     pub message: SharedString,
@@ -23,7 +22,6 @@ impl LaunchStep {
         Self { message: tr!("Starting...").into(), cancellable: true, cancelling: false }
     }
 
-    /// What the step says, or that it is being cancelled.
     pub fn label(&self) -> SharedString {
         if self.cancelling {
             tr!("Cancelling...").into()
@@ -34,7 +32,6 @@ impl LaunchStep {
 }
 
 impl CollectionView {
-    /// The launch step of the game behind `key`, while it prepares.
     pub(super) fn launch_step(&self, key: &str) -> Option<&LaunchStep> {
         let app = &self.lib.as_ref()?.get(key)?.app_name;
         self.preparing.get(app)

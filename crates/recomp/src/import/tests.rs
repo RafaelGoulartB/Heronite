@@ -56,7 +56,6 @@ impl Launchers {
         it
     }
 
-    /// What RecompLauncher has on Party.
     fn party(&self, tag: &str, program: &str) {
         let game = json!({"id": "party", "name": "Party", "repo": "dev/party", "tag": tag, "path": self.root.join("Party"), "exe": program,
             "files": [program, "data.bin"], "installed_at": chrono::Utc::now().timestamp() + 5, "played_secs": 5400, "last_played": 1_790_007_200,

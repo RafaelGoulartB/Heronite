@@ -7,7 +7,6 @@ use crate::desktop::sanitize_filename;
 use crate::menu::{Roots, Written};
 use crate::GameId;
 
-/// `(Desktop file, Start menu file)` for a title.
 pub fn shortcut_files(roots: &Roots, title: &str) -> (Option<PathBuf>, PathBuf) {
     let name = format!("{}.lnk", sanitize_filename(title));
     (roots.desktop.as_ref().map(|d| d.join(&name)), roots.applications.join(name))
@@ -25,7 +24,6 @@ pub fn link(game: &GameId, exe: &Path, icon: Option<&Path>) -> Link {
     }
 }
 
-/// Adds the shortcuts (see [`crate::menu::add`]).
 pub fn add(roots: &Roots, game: &GameId, exe: &Path, icon: Option<&Path>, desktop: bool, menu: bool) -> Result<Written> {
     let (desktop_file, menu_file) = shortcut_files(roots, &game.title);
     let bytes = shortcut::encode(&link(game, exe, icon)).context("making the shortcut")?;
@@ -53,7 +51,6 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Removes both files when present; returns what was removed.
 pub fn remove(roots: &Roots, title: &str) -> Result<Vec<PathBuf>> {
     let (desktop_file, menu_file) = shortcut_files(roots, title);
     let mut removed = Vec::new();
@@ -66,7 +63,6 @@ pub fn remove(roots: &Roots, title: &str) -> Result<Vec<PathBuf>> {
     Ok(removed)
 }
 
-/// `shortcutsExists`: either file is there.
 pub fn exists(roots: &Roots, title: &str) -> bool {
     let (desktop_file, menu_file) = shortcut_files(roots, title);
     desktop_file.is_some_and(|f| f.exists()) || menu_file.exists()

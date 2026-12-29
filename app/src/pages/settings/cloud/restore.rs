@@ -12,7 +12,6 @@ use crate::theme;
 use crate::ui::controls::{action_button, button_sm, error_box, row, ButtonKind};
 use crate::ui::fields::{meta_text, select_field};
 
-/// When a backup was made, in words.
 fn made(b: &CloudBackup) -> String {
     b.made()
         .and_then(|t| t.and_local_timezone(chrono::Local).single())
@@ -30,7 +29,6 @@ fn picked(d: &SettingsPage, listed: &InCloud) -> Option<String> {
     d.cloud.restore_pc.clone().filter(|pc| pcs.contains(pc)).or_else(|| pcs.first().cloned())
 }
 
-/// What runs now, with its progress and Stop.
 fn progress(step: Step, percent: Option<u8>, cx: &mut Context<SettingsPage>) -> Div {
     let what = match step {
         Step::Backup => tr!("Bringing the backup…"),

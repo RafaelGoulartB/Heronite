@@ -1,5 +1,3 @@
-//! Command palette commands of the Statistics page (see `pages/commands.rs`).
-
 use chrono::Datelike;
 use gpui_kit::*;
 use heronite_data::stats::{Period, Span};

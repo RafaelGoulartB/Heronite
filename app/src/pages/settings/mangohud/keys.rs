@@ -1,5 +1,3 @@
-//! The fields that record MangoHud's own keys: a click, then the keys pressed together.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -9,18 +7,14 @@ use super::{edit, SettingsPage};
 use crate::ui::controls::row;
 use crate::ui::fields::hotkey_box;
 
-/// The parameters with a recording field, in the order they show.
 pub(super) const KEYS: [&str; 4] = ["toggle_hud", "toggle_hud_position", "toggle_logging", "reload_cfg"];
 
-/// What a key pressed in a field does.
 #[derive(Debug, PartialEq, Eq)]
 enum Press {
     Set(String),
-    /// Backspace or Delete alone: back to MangoHud's own keys.
     Clear,
     /// Esc or Tab: the keyboard leaves the field, which keeps its keys.
     Leave,
-    /// A key with no name MangoHud reads.
     Ignore,
 }
 

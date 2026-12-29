@@ -111,7 +111,6 @@ pub(super) struct Rename {
     pub input: Entity<InputState>,
 }
 
-/// The "⋯" menu of a mod, opened at the click.
 pub(super) struct RowMenu {
     pub id: String,
     pub at: Point<Pixels>,

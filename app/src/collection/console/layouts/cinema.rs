@@ -37,7 +37,6 @@ pub(super) const LOGO: (f32, f32) = (720., 210.);
 const LOGO_GAP: f32 = 8.;
 /// The name's quiet line in the logo's place (no logo).
 const NAME_LINE: f32 = 20.;
-/// Between the game's block and the buttons under it on the page.
 const BUTTONS_GAP: f32 = 16.;
 
 pub(super) fn page_head_h(logo_h: f32, button_h: f32) -> f32 {
@@ -55,7 +54,6 @@ const SETTLE: Duration = Duration::from_millis(400);
 /// How far a returning logo slides in, design px.
 const LOGO_SLIDE: f32 = -30.;
 
-/// The focus of a Cinema tab.
 pub(crate) struct Nav {
     index: usize,
     row: Glide,
@@ -67,7 +65,6 @@ pub(crate) struct Nav {
     wake: Option<Task<()>>,
     /// 0: the main row; else the shelf `level - 1` under it.
     level: usize,
-    /// The whole view, up and down; each shelf's row and focused column.
     view: Glide,
     glides: Vec<Glide>,
     cols: Vec<usize>,
@@ -122,7 +119,6 @@ fn row_offset(i: usize, tw: f32, side: f32, view: f32, current: f32) -> f32 {
     row_offset_with(i, tw, GAP, side, view, current)
 }
 
-/// One fact: a small label over its value, centred.
 fn fact(label: &str, value: Div) -> Div {
     div()
         .flex()
@@ -138,7 +134,6 @@ pub(super) fn label_caps(label: &str) -> Div {
     div().text_size(u(9.5)).font_weight(theme::W_BOLD).text_color(kit::ink(0.72)).whitespace_nowrap().child(kit::spaced_caps(label))
 }
 
-/// A thin rule of champagne between two facts.
 fn rule() -> Div {
     let gold: Hsla = theme::console_focus().into();
     div().flex_none().w(px(1.)).h(u(30.)).mx(u(20.)).bg(gold.opacity(0.35))

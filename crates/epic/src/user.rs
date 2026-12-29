@@ -1,4 +1,4 @@
-//! Epic account (port of `LegendaryUser`): `legendary auth`, and the `userInfo` kept in `store/config.json` (Heroic's `configStore` shape).
+//! Epic account (`legendary auth`) and `userInfo` in `store/config.json` (Heroic format).
 
 use anyhow::{bail, Result};
 use heronite_data::json_store;
@@ -31,7 +31,6 @@ fn user_json(data_paths: &DataPaths) -> std::path::PathBuf {
     data_paths.legendary_config_dir().join("user.json")
 }
 
-/// `LegendaryUser.isLoggedIn`.
 pub fn is_logged_in(data_paths: &DataPaths) -> bool {
     user_json(data_paths).exists()
 }
@@ -145,7 +144,6 @@ pub fn logout(data_paths: &DataPaths, legendary: &Legendary) -> Result<()> {
     Ok(())
 }
 
-/// `clearCache('legendary')`.
 pub fn clear_caches(data_paths: &DataPaths, legendary: &Legendary) {
     for store in [
         CacheStore::install_info(data_paths),

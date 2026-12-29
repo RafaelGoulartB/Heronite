@@ -49,7 +49,6 @@ fn parse_captured_cookies(raw: &str) -> Result<Vec<StoredCookie>, String> {
     Ok(out)
 }
 
-/// Outcome of running `heronite-epic-login --store ext` and storing the captured cookies into the extension's sealed [`CookieJarStore`].
 #[derive(Clone, Debug)]
 pub enum WebLoginOutcome {
     SignedIn { count: usize },
@@ -173,7 +172,6 @@ pub fn pick_prompt(directory: bool, grant_parent: bool) -> &'static str {
     }
 }
 
-/// Whether `pick_id` of `ext_id` grants the folder of the file picked.
 pub fn pick_grants_parent(svc: &Entity<ExtensionsService>, ext_id: &str, pick_id: &str, cx: &App) -> bool {
     svc.read(cx)
         .installed_ext(ext_id)

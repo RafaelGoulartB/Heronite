@@ -17,7 +17,6 @@ use crate::system::shortcuts::{image_opts, own_exe, render};
 const COVER_W: u32 = 600;
 const COVER_H: u32 = 800;
 
-/// The games that go to Sunshine, in library order.
 pub fn picked(lib: &Library, games: Games) -> impl Iterator<Item = &Arc<CollectionGame>> {
     lib.games.iter().filter(move |g| {
         g.installed
@@ -71,7 +70,6 @@ fn launch_line(exe: &Path, url: &str) -> String {
     format!("{} --no-gui {} {}", quoted(&exe.to_string_lossy()), crate::system::cli::HANDOFF, quoted(url))
 }
 
-/// The command that closes `game` when the stream's application ends.
 pub fn stop_cmd(exe: &Path, game: &CollectionGame) -> String {
     format!("{} {}", quoted(&exe.to_string_lossy()), quoted(&url("stop", game)))
 }

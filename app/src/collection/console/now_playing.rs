@@ -1,17 +1,3 @@
-//! "Now playing": once a game started from console mode runs and is in
-//! front, the launch screen stays as this screen, so coming back to console
-//! mode while the game runs lands on it: the game's art, still, under the
-//! shade, and a frosted card with its box cover, its logo (or name), what it
-//! is (developer · year · genres), "Playing now" with the session's time
-//! ticking and the total, and Back to game / Stop game / Back to console
-//! (← → and A, or a click; B is Back to console). Stop asks first. Back to
-//! console leaves the game running; Play on the game (its tile or page)
-//! brings this screen back, as does coming back from the game. It goes when
-//! the game ends (the "Session ended" card follows).
-//!
-//! `HERONITE_DEBUG_NOW_PLAYING=<app name or key>[:stop]` shows it for that
-//! game (nothing runs), `:stop` with "Stop …?" open.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -37,23 +23,18 @@ const CARD_MAX: f32 = 1000.;
 const CARD_PAD: f32 = 26.;
 const CARD_R: f32 = 22.;
 const CARD_GAP: f32 = 28.;
-/// The cover's width (2:3), and in a narrow card.
 const COVER_W: f32 = 190.;
 const COVER_W_NARROW: f32 = 130.;
 const LOGO_W: f32 = 460.;
 const LOGO_H: f32 = 120.;
-/// From this wide (design px) the card sits left of centre, else centred.
 const WIDE_FROM: f32 = 1500.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fit {
-    /// Centred (a narrow or 16:9 window); else left of centre.
     centred: bool,
     margin: f32,
-    /// The card's widest (it is as wide as its words need, up to this).
     card_max: f32,
     cover_w: f32,
-    /// The logo's box width (never wider than the words' column).
     logo_w: f32,
 }
 
@@ -68,7 +49,6 @@ fn fit(win_w: f32) -> Fit {
 
 static STARTED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
-/// Every launch event, from the hub.
 pub(crate) fn note(ev: &LaunchEvent) {
     let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
     let map = started.get_or_insert_with(HashMap::new);
@@ -83,7 +63,6 @@ pub(crate) fn note(ev: &LaunchEvent) {
     }
 }
 
-/// When `app_name` started running, if this run saw it.
 pub(super) fn started_at(app_name: &str) -> Option<Instant> {
     STARTED.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(app_name).copied()
 }
@@ -93,7 +72,6 @@ pub(super) fn session_secs(runtime: &crate::runtime::GameRuntime, app_name: &str
     counted.or_else(|| started_at(app_name).map(|t| t.elapsed())).map_or(0, |t| t.as_secs())
 }
 
-/// The session's time as a clock: "4:07", "1:02:33".
 fn clock(secs: u64) -> String {
     let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
     if h > 0 {
@@ -103,7 +81,6 @@ fn clock(secs: u64) -> String {
     }
 }
 
-/// "Remedy Entertainment · 2019 · Action, Adventure".
 fn about_line(g: &CollectionGame) -> String {
     let mut parts = Vec::new();
     if let Some(dev) = g.developers().into_iter().next() {
@@ -119,7 +96,6 @@ fn about_line(g: &CollectionGame) -> String {
     parts.join(" \u{b7} ")
 }
 
-/// The buttons, in order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Button {
     BackToGame,
@@ -136,17 +112,12 @@ fn buttons(can_focus: bool) -> Vec<Button> {
     b
 }
 
-/// What Now Playing keeps while it is up.
 #[derive(Default)]
 pub(super) struct NowPlaying {
-    /// The focused button (index in [`buttons`]).
     pub focus: usize,
     pub dismissed: bool,
-    /// The window had the focus at the last look.
     pub was_active: bool,
-    /// "Stop the game?" is open.
     pub confirm: Option<ListNav>,
-    /// The seconds shown, so the clock repaints once a second.
     pub shown_secs: u64,
 }
 
@@ -155,7 +126,6 @@ fn confirm_rows() -> Vec<Row> {
 }
 
 impl CollectionView {
-    /// A press on Now Playing.
     pub(super) fn now_playing_pad(&mut self, pad: Pad, cx: &mut Context<Self>) -> bool {
         let Some((app_name, pid, np)) = self.console.launch.playing_mut() else { return false };
         if np.dismissed {
@@ -224,7 +194,6 @@ impl CollectionView {
         true
     }
 
-    /// The blurred art the card is frosted with (small: it is blurred).
     fn now_playing_glass(&mut self, key: &SharedString, window: &Window) -> Option<Arc<RenderImage>> {
         let (w, h) = backdrop_size(window);
         let size = ((w / 6).max(1), (h / 6).max(1));
@@ -254,7 +223,6 @@ impl CollectionView {
         let white = |a: f32| theme::white_a(a);
         let name_or_logo: AnyElement = match logo {
             Some(src) => div().flex().items_end().child(logo_element(src, f.logo_w, LOGO_H, window)).into_any_element(),
-            // Wraps between words, two lines at most, in the column's width.
             None => div()
                 .w_full()
                 .font_family(kit::heading_font())
@@ -277,7 +245,6 @@ impl CollectionView {
             .child(div().text_size(u(15.)).text_color(white(0.45)).child("\u{b7}"))
             .child(div().text_size(u(15.)).text_color(white(0.62)).whitespace_nowrap().child(tr!("{total} total", total)));
         let list = buttons(can_focus);
-        // The buttons wrap to a second row rather than leave the card.
         let row = div().flex().flex_wrap().items_center().gap(u(12.)).children(list.iter().enumerate().map(|(i, b)| {
             let (ic, label) = match b {
                 Button::BackToGame => (Icon::PlayArrow, tr!("Back to game")),
@@ -313,7 +280,6 @@ impl CollectionView {
                     }),
                 )
         }));
-        // Top to bottom, no gap kept open: the name, what it is, playing, the buttons.
         let column = div()
             .flex()
             .flex_col()
@@ -323,8 +289,6 @@ impl CollectionView {
             .when(!about.is_empty(), |d| d.child(div().w_full().text_size(u(16.)).text_color(white(0.72)).truncate().child(about)))
             .child(div().mt(u(16.)).flex().flex_col().gap(u(18.)).child(playing).child(row));
         let cover_el = kit::cover_frame(cover, cover_w, cover_h, 12., |d| d.bg(white(0.08)).shadow(kit::shadow(0.5, 10., 30.)));
-        // Frosted: the art blurred, aligned with the window, clipped to the
-        // card's rounded corners, under a dark wash and a thin light edge.
         let frost = glass.map(|img_| {
             canvas(
                 |_, _, _| (),
@@ -362,7 +326,6 @@ impl CollectionView {
                 .inset_0()
                 .bg(linear_gradient(20., linear_color_stop(theme::black_a(0.7), 0.), linear_color_stop(theme::black_a(0.), 0.65)))
                 .into_any_element(),
-            // Left of centre on a wide window, centred on a narrower one.
             div()
                 .absolute()
                 .left(u(f.margin))
@@ -385,8 +348,7 @@ impl CollectionView {
         out
     }
 
-    /// `HERONITE_DEBUG_NOW_PLAYING=<app name or key>`: Now Playing for that
-    /// game, 47 minutes into a made-up session.
+    /// `HERONITE_DEBUG_NOW_PLAYING=<app name or key>[:stop]`: shows Now Playing for a fake 47m session (`:stop` opens the confirmation).
     pub(super) fn debug_now_playing(&mut self) {
         if self.console.launch.debug_np_done || self.lib.is_none() {
             return;

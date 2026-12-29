@@ -67,7 +67,6 @@ impl CoverFamily {
 }
 
 impl CoverAspect {
-    /// The family whose picture this aspect shows.
     pub fn family(self) -> CoverFamily {
         match self {
             Self::Steam | Self::Igdb | Self::Gog | Self::Dvd => CoverFamily::Tall,
@@ -78,7 +77,6 @@ impl CoverAspect {
 }
 
 impl TileShape {
-    /// The family a console tile of this shape draws.
     pub fn family(self) -> CoverFamily {
         match self {
             Self::Portrait => CoverFamily::Tall,
@@ -108,7 +106,6 @@ pub fn console_families(theme: &ConsoleTheme) -> Vec<CoverFamily> {
     out
 }
 
-/// What uses a family.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FamilyUser {
     DesktopCovers,
@@ -205,7 +202,6 @@ impl CoverFamilies {
         self.states.iter().filter(|s| s.kept()).map(|s| s.family).collect()
     }
 
-    /// The families some view draws.
     pub fn in_use(&self) -> Vec<CoverFamily> {
         self.states.iter().filter(|s| s.in_use()).map(|s| s.family).collect()
     }

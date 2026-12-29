@@ -6,18 +6,14 @@ use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use serde_json::Value;
 
-/// Heronite's: the key ([`key`]) of the screen picked for the main window.
 pub const KEY_OPEN_ON_SCREEN: &str = "heroniteOpenOnScreen";
 
-/// A screen the window can be put on, for the Settings menus.
 struct Choice {
-    /// What is saved under [`KEY_OPEN_ON_SCREEN`].
     key: String,
     /// "Screen 1 (main)", "Screen 2".
     label: String,
 }
 
-/// Whether the app can choose the window's screen.
 fn placeable() -> bool {
     cfg!(windows)
 }
@@ -62,7 +58,6 @@ impl Menu {
         Some(Self { names, selected, keys })
     }
 
-    /// The key to save for entry `i`.
     pub fn key(&self, i: usize) -> String {
         self.keys.get(i).cloned().unwrap_or_default()
     }

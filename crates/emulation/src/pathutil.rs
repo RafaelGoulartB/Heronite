@@ -1,11 +1,7 @@
-//! Node's `path` helpers of this system, so results match Heronite's
-//! (`resolve`, `join`, `extname`...) byte for byte: the POSIX ones on Linux,
-//! `path.win32` on Windows (`\` and `/` both separate, drive and share
-//! roots, `\` in what they give).
+//! Node `path`-compatible path helpers (POSIX on Linux, `path.win32` on Windows).
 
 use std::path::Path;
 
-/// `path.normalize` (POSIX).
 #[cfg(not(windows))]
 pub fn normalize(path: &str) -> String {
     if path.is_empty() {
@@ -41,7 +37,6 @@ pub fn normalize(path: &str) -> String {
     }
 }
 
-/// `path.normalize` (`path.win32`).
 #[cfg(windows)]
 pub fn normalize(path: &str) -> String {
     use std::path::Component;
@@ -76,7 +71,6 @@ pub fn normalize(path: &str) -> String {
     format!("{prefix}{}{joined}", if absolute { "\\" } else { "" })
 }
 
-/// `path.join(a, b)`.
 pub fn join(a: &str, b: &str) -> String {
     if a.is_empty() {
         return normalize(b);
@@ -91,24 +85,18 @@ pub fn join(a: &str, b: &str) -> String {
     }
 }
 
-/// `path.join(base, ...parts)`.
 pub fn join_all(base: &str, parts: &[&str]) -> String {
     parts.iter().fold(base.to_string(), |acc, p| join(&acc, p))
 }
 
-/// Whether `path` names a file in a folder rather than a bare command
-/// (`pcsx2-qt`, found on `$PATH`): it has a separator of this system.
 pub fn has_dir(path: &str) -> bool {
     path.chars().any(std::path::is_separator)
 }
 
-/// `path.isAbsolute` of this system (`/x`; `C:\x` or `\\server\share` on
-/// Windows).
 pub fn is_absolute(path: &str) -> bool {
     Path::new(path).is_absolute()
 }
 
-/// `path.resolve(p)` against the process working directory.
 pub fn resolve(path: &str) -> String {
     if is_absolute(path) {
         return resolve_abs(path);
@@ -117,7 +105,6 @@ pub fn resolve(path: &str) -> String {
     resolve_abs(&join(&cwd, path))
 }
 
-/// `path.resolve(base, p)`.
 pub fn resolve_from(base: &str, path: &str) -> String {
     if is_absolute(path) {
         return resolve_abs(path);
@@ -135,7 +122,6 @@ fn resolve_abs(path: &str) -> String {
 
 pub use heronite_launch::emulators::{node_basename as basename, node_dirname as dirname};
 
-/// `path.extname`.
 pub fn extname(path: &str) -> String {
     let base = basename(path);
     match base.rfind('.') {
@@ -144,25 +130,21 @@ pub fn extname(path: &str) -> String {
     }
 }
 
-/// Lower-cased extension without the dot.
 pub fn ext_lower(path: &str) -> String {
     extname(path).trim_start_matches('.').to_lowercase()
 }
 
-/// `normalizePath` of scan.ts / import-roms.ts: resolved, `/`-separated,
-/// no trailing slash, lower-cased.
+/// Resolved, `/`-separated, lowercased key without trailing slash.
 pub fn normalize_key(value: &str) -> String {
     resolve(value).replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
-/// Name without its extension (`basename(p, extname(p))`).
 pub fn base_no_ext(path: &str) -> String {
     let base = basename(path);
     let ext = extname(&base);
     base[..base.len() - ext.len()].to_string()
 }
 
-/// Non-empty values without repeats, in first-seen order (candidate lists).
 pub fn unique(values: impl IntoIterator<Item = Option<String>>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for v in values.into_iter().flatten() {

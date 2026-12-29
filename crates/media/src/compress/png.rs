@@ -11,7 +11,6 @@ const SRGB_GAMMA: i64 = 45455;
 const GAMMA_SLACK: i64 = 1000;
 const MAX_DECODED: usize = 16383 * 16383 * 4;
 
-/// What [`probe`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
     Convertible,
@@ -90,7 +89,6 @@ pub struct Decoded {
     pub alpha: bool,
     pub icc: Option<Vec<u8>>,
     pub exif: Option<Vec<u8>>,
-    /// `tEXt`, `zTXt` and `iTXt` chunks as (keyword, text).
     pub text: Vec<(String, String)>,
 }
 

@@ -25,9 +25,7 @@ pub(super) struct Density {
     pub(super) w: f32,
     pub(super) pad: f32,
     pub(super) gap: f32,
-    /// Between a section's title and its content.
     pub(super) head_gap: f32,
-    /// Height of the Presets select, the segments and the sort direction.
     pub(super) row_h: f32,
     pub(super) seg_px: f32,
     pub(super) text: f32,
@@ -62,7 +60,6 @@ impl Density {
         pill_h: 28.,
         pill_px: 10.,
     };
-    /// A window with no room for the names beside the controls.
     const NARROW: Density = Density {
         side: false,
         names_w: 0.,
@@ -78,18 +75,14 @@ impl Density {
     };
 }
 
-/// The controls' column, more where the sorts or the filters need it.
 const CONTROLS_W: f32 = 372.;
-/// Between the two columns.
 const COLUMN_GAP: f32 = 14.;
 /// Between a control and the round button after it.
 pub(super) const LINE_GAP: f32 = 8.;
-/// Between two pills.
 pub(super) const PILL_GAP: f32 = 7.;
 /// The icon of an option and the room after it.
 pub(super) const OPTION_ICON: f32 = 14.;
 pub(super) const OPTION_GAP: f32 = 6.;
-/// The arrow of an option with a list.
 pub(super) const CHEVRON: f32 = 16.;
 const NAME: f32 = 14.5;
 const NAME_ICON: f32 = 17.;
@@ -102,7 +95,6 @@ const NOTE: f32 = 11.5;
 /// Three lines of filters in the search box.
 const QUERY_MAX_H: f32 = 3. * 26. + 2. * 6. + 14.;
 
-/// The two columns of the menu, in the language in use.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Columns {
     names: f32,
@@ -146,7 +138,6 @@ impl Columns {
         }
     }
 
-    /// The menu with its names beside the controls.
     pub(super) fn width(self, pad: f32) -> f32 {
         self.names + COLUMN_GAP + self.controls + 2. * pad
     }
@@ -325,7 +316,6 @@ impl CollectionView {
         list
     }
 
-    /// X of the results: empties the box and goes back to the menu.
     fn vm_results_close(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("vm-results-close")
@@ -531,7 +521,6 @@ impl CollectionView {
         self.hung_list(HungList { id: "vm-views-list", w, below: d.row_h, right: false, foot: Some((foot, foot_h)) }, list, cx)
     }
 
-    /// One row per view: rename, store the current state, move, delete.
     fn vm_views_edit(&self, cx: &mut Context<Self>) -> Div {
         let len = self.ui.saved_views.len();
         let renaming = self.view_menu.renaming.as_ref().map(|(i, input, _)| (*i, input.clone()));
@@ -673,7 +662,6 @@ impl CollectionView {
     }
 }
 
-/// The look of the panel's pills and small buttons: a Glass button's.
 pub(super) fn control<E: Styled>(el: E) -> E {
     el.rounded_full().bg(theme::button_fill()).border_1().border_color(theme::button_border())
 }
@@ -738,7 +726,6 @@ pub(super) fn menu_line(d: Density, ic: Icon, name: impl Into<SharedString>, not
     }
 }
 
-/// The icon of an option: brighter with the option in use.
 pub(super) fn option_icon(ic: Icon, on: bool) -> Svg {
     icon(ic, px(OPTION_ICON), if on { theme::accent() } else { theme::text_muted() })
 }
@@ -751,7 +738,6 @@ pub(super) fn pills_line(d: Density) -> Div {
 /// About the height of a [`list_item`] and the gap after it.
 const LIST_ROW_H: f32 = 40.;
 
-/// A row of a list opened from the menu, as big as the menu's names.
 pub(super) fn list_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     menu_item(id, on).text_size(px(14.5))
 }
@@ -760,7 +746,6 @@ fn hint_text(text: &'static str) -> Div {
     div().text_size(px(13.)).text_color(theme::text_muted()).child(text)
 }
 
-/// Rounded name box of a view, followed by the caller's buttons.
 fn name_row(input: &Entity<gpui_kit::base::input::InputState>) -> Div {
     div().flex().items_center().gap(px(6.)).child(
         div()
@@ -805,7 +790,6 @@ fn pill_shape(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
         .text_size(px(d.text))
 }
 
-/// Pill of the Only and Filter by rows; `on` while it filters.
 pub(super) fn pill(id: impl Into<ElementId>, d: Density, on: bool) -> Stateful<Div> {
     let el = pill_shape(id, d).map(control);
     if on {
@@ -815,7 +799,6 @@ pub(super) fn pill(id: impl Into<ElementId>, d: Density, on: bool) -> Stateful<D
     }
 }
 
-/// A pill that adds something, quieter than the filters around it.
 pub(super) fn quiet_pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
     pill_shape(id, d)
         .border_color(theme::ink_a(0.08))

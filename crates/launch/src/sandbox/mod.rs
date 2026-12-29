@@ -1,5 +1,4 @@
-//! The sandbox (`heroniteSandbox`, a Heronite key of the game's settings): everything a game runs,
-//! and everything run in its Wine prefix, goes through bubblewrap (`bwrap`).
+//! Bubblewrap (`bwrap`) sandboxing for games and Wine prefixes (`heroniteSandbox`).
 
 pub mod filesystem;
 mod host;
@@ -21,29 +20,22 @@ pub use mounts::Mounts;
 pub(crate) use mounts::{clean, inside};
 
 pub const KEY: &str = "heroniteSandbox";
-/// Set inside the sandbox, so scripts and tools can tell.
 pub const ENV_INSIDE: &str = "HERONITE_SANDBOX";
-/// How long after its command starts a sandbox is looked for (see [`find_sandbox`]); past that it
-/// is taken as not there.
 pub const FOUND_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// What can be let through, one at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Exception {
-    /// Internet and the local network.
     Network,
-    /// Writing to the game's folder (read-only otherwise).
+    /// Read/write access to the game folder (read-only by default).
     GameFolder,
-    /// The folders of "Folders visible to Proton" (`heroniteSharedFolders`).
     SharedFolders,
-    /// Every device, not only the graphics card and the controllers.
+    /// Full `/dev` access beyond GPU and controllers.
     Devices,
 }
 
 impl Exception {
     pub const ALL: [Exception; 4] = [Exception::Network, Exception::GameFolder, Exception::SharedFolders, Exception::Devices];
 
-    /// Key inside the setting's object.
     pub fn key(self) -> &'static str {
         match self {
             Exception::Network => "network",
@@ -54,7 +46,6 @@ impl Exception {
     }
 }
 
-/// The setting: `{"enabled": true, "network": false, "gameFolder": false, ...}`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sandbox {
     pub enabled: bool,
@@ -62,7 +53,7 @@ pub struct Sandbox {
     pub game_folder: bool,
     pub shared_folders: bool,
     pub devices: bool,
-    /// Bind the host home read/write instead of the private game home.
+    /// Bind host `$HOME` read/write instead of the private game home.
     pub system_home: bool,
 }
 
@@ -130,16 +121,12 @@ pub fn enabled_override(global: &Map<String, Value>, local: &Map<String, Value>,
     Some(Value::Object(overrides))
 }
 
-/// Whose private home a sandbox gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner<'a> {
-    /// Programs in a Wine prefix: every game and tool of the prefix share it.
     Prefix(&'a str),
-    /// A Linux game (by app name).
     Game(&'a str),
 }
 
-/// The folder the sandbox shows as `$HOME` (see `DataPaths::sandbox_home_of_prefix`).
 pub fn private_home(paths: &DataPaths, owner: Owner) -> String {
     let dir = match owner {
         Owner::Prefix(prefix) => paths.sandbox_home_of_prefix(prefix),
@@ -148,19 +135,14 @@ pub fn private_home(paths: &DataPaths, owner: Owner) -> String {
     dir.to_string_lossy().into_owned()
 }
 
-/// What one sandboxed command needs besides the system.
 #[derive(Debug, Clone, Default)]
 pub struct Request<'a> {
-    /// The game's folder: read-only unless [`Exception::GameFolder`].
     pub folder: Option<&'a str>,
-    /// Other folders it reads (the program of "Run EXE", the programs alongside the game).
     pub read: Vec<String>,
-    /// The command's own variables (the frame generation DLL...).
     pub env: Option<&'a Env>,
 }
 
-/// Why the sandbox cannot run here, or `None` when it can (also used by the settings to show the
-/// state).
+/// Returns a user-facing reason if bubblewrap sandboxing cannot run here, or `None` when available.
 pub fn unavailable(probe: &dyn Probe) -> Option<String> {
     if heronite_platform::flatpak::active() {
         return Some(tr!("The sandbox does not run inside the Flatpak of Heronite, which keeps its games in its own sandbox. Turn it off for this game, or use the AppImage.").into());
@@ -177,7 +159,6 @@ pub fn unavailable(probe: &dyn Probe) -> Option<String> {
     }
 }
 
-/// The `sh -c` program that starts what follows it in the sandbox of `settings` (see [`wrap`]).
 pub fn prelude(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -198,8 +179,6 @@ pub fn prelude(
     script::prelude(probe, &bwrap, &settings.sandbox, &mounts).map(Some)
 }
 
-/// `cmd` started by `prelude` (from [`prelude`]): the program and its arguments become the
-/// prelude's own.
 pub fn wrap(cmd: Command, prelude: &[String]) -> Command {
     let Some((program, rest)) = prelude.split_first() else { return cmd };
     let mut args = rest.to_vec();
@@ -208,8 +187,6 @@ pub fn wrap(cmd: Command, prelude: &[String]) -> Command {
     Command { program: program.clone(), args, env: cmd.env, cwd: cmd.cwd }
 }
 
-/// [`wrap`] for a Wine command of the prefix of `settings` (the Wine tools, the first-launch setup,
-/// prefix creation); unchanged when the sandbox is off.
 pub fn wrap_in_prefix(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -225,10 +202,8 @@ pub fn wrap_in_prefix(
     }
 }
 
-/// The parts of a plan around its command, for a game in the sandbox (`prelude`; unchanged when
-/// `None`): prefix creation runs in it too; no `wineserver --wait` (the sandbox lasts until its
-/// last process ends) and no stop commands (they would start a sandbox of their own, with another
-/// wineserver: stopping the game's processes ends its sandbox).
+/// Wraps `pre_commands` in the sandbox and drops `wait_after_exit` / `stop.commands` (the sandbox
+/// stays alive until its last process exits, and stop commands would spawn a separate wineserver).
 pub fn confine(
     prelude: Option<&[String]>,
     pre_commands: Vec<Command>,
@@ -241,13 +216,10 @@ pub fn confine(
     }
 }
 
-/// Why umu does not run in the sandbox, so its games run Proton directly (and Linux games without
-/// the Steam runtime).
 pub fn without_umu() -> String {
     tr!("In the sandbox, Proton runs directly, without umu's Steam runtime container").into()
 }
 
-/// The command [`wrap`] put in the sandbox.
 pub fn inner(cmd: &Command) -> Option<Command> {
     if !is_wrapped(cmd) {
         return None;
@@ -256,8 +228,7 @@ pub fn inner(cmd: &Command) -> Option<Command> {
     Some(Command { program: program.clone(), args: args.to_vec(), env: cmd.env.clone(), cwd: cmd.cwd.clone() })
 }
 
-/// A command of the prefix's tools (from [`wrap`]) run in the sandbox that already runs in
-/// `prefix`, when one does: a second sandbox would start a second wineserver in the same prefix.
+/// Runs a prefix tool inside an already-running sandbox for `prefix` so it shares the same wineserver.
 pub fn into_running(cmd: Command, prefix: &str, file: Option<&str>) -> Result<Command, String> {
     // Linux programs start a sandbox of their own: no wineserver to share.
     if !cmd.env.contains_key("WINEPREFIX") {
@@ -271,7 +242,6 @@ pub fn into_running(cmd: Command, prefix: &str, file: Option<&str>) -> Result<Co
     Ok(join(&inner, pid))
 }
 
-/// Whether `cmd` was started by [`wrap`].
 pub fn is_wrapped(cmd: &Command) -> bool {
     script::starts_with_prelude(&cmd.program, &cmd.args)
 }

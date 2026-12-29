@@ -7,7 +7,6 @@ use heronite_launch::system_packages;
 use super::sources::{self, Channel, Download, Package, Sources};
 use super::system::{Family, Flathub, Os, System};
 
-/// A way to install an emulator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Method {
     /// The project's own build from its GitHub releases, kept in Heronite's data folder.
@@ -33,7 +32,6 @@ pub struct InstallOption {
     pub detail: String,
     /// What a user could type to do the same; for a download, the page of its releases.
     pub command: Option<String>,
-    /// Heronite can run it here.
     pub available: bool,
     /// Why it cannot (translated), when it cannot.
     pub unavailable: Option<String>,
@@ -44,7 +42,6 @@ pub struct InstallOption {
     pub(crate) action: Action,
 }
 
-/// What [`install`](super::install) does for an option.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Download(Download),
@@ -70,12 +67,9 @@ pub(crate) enum Action {
     },
 }
 
-/// Where the Flatpak is installed from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Remote {
-    /// The system's `flathub`.
     System,
-    /// The user's `flathub`.
     User,
     /// No `flathub` yet: added for the user first.
     AddForUser,
@@ -90,7 +84,6 @@ pub fn options(definition_id: &str, system: &System) -> Vec<InstallOption> {
     sources::sources(definition_id).map(|s| options_for(s, system)).unwrap_or_default()
 }
 
-/// [`options`] for explicit sources.
 pub fn options_for(sources: &Sources, system: &System) -> Vec<InstallOption> {
     let mut list: Vec<(InstallOption, bool)> = match system.os {
         Os::Linux => linux(sources, system),
@@ -222,7 +215,6 @@ fn unpack_problem(d: &Download, system: &System) -> Option<String> {
     (seven_zip && !system.seven_zip).then(|| tr!("Nothing on this computer can unpack a 7z archive: install 7-Zip.").to_string())
 }
 
-/// The page of the project's releases on GitHub.
 pub(crate) fn releases_page(d: &Download) -> String {
     match d.channel {
         Channel::Latest => format!("https://github.com/{}/releases/latest", d.repo),

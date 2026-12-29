@@ -21,7 +21,6 @@ impl Rgba8 {
         Self::rgb(r, g, b)
     }
 
-    /// Its `(r, g, b)`, alpha left out.
     pub const fn to_rgb(self) -> (u8, u8, u8) {
         (self.r, self.g, self.b)
     }
@@ -31,7 +30,6 @@ impl Rgba8 {
         Self { a: (self.a as f32 * alpha.clamp(0., 1.)).round() as u8, ..self }
     }
 
-    /// The same colour, opaque.
     pub const fn opaque(self) -> Self {
         Self { a: 255, ..self }
     }
@@ -66,7 +64,6 @@ pub fn parse_hex_rgba(s: &str) -> Option<Rgba8> {
 
 macro_rules! tokens {
     ($($(#[$meta:meta])* $variant:ident = $key:literal),+ $(,)?) => {
-        /// A stable public colour token a theme may set.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         #[repr(usize)]
         pub enum TokenId {
@@ -74,9 +71,7 @@ macro_rules! tokens {
         }
 
         impl TokenId {
-            /// Every token, in the order of their index.
             pub const ALL: &'static [TokenId] = &[$(TokenId::$variant),+];
-            /// How many tokens there are (the size of a table of them).
             pub const COUNT: usize = Self::ALL.len();
 
             /// Its name in `theme.toml` (`"play.fill"`).
@@ -86,12 +81,10 @@ macro_rules! tokens {
                 }
             }
 
-            /// The token named `s`, as `theme.toml` writes it.
             pub fn parse(s: &str) -> Option<Self> {
                 Self::ALL.iter().copied().find(|t| t.as_str() == s)
             }
 
-            /// Its place in a table of [`Self::COUNT`] values.
             pub fn index(self) -> usize {
                 self as usize
             }

@@ -87,14 +87,12 @@ pub fn buffer_seconds(opts: &Options) -> u32 {
     opts.seconds + opts.panel_margin
 }
 
-/// How the video is encoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Encoding {
     pub codec: Codec,
     pub vulkan: bool,
 }
 
-/// The cost of the options on a screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Estimate {
     pub width: u32,
@@ -134,7 +132,6 @@ pub fn estimate(opts: &Options, encoding: Encoding, screen_w: u32, screen_h: u32
     }
 }
 
-/// One recording, ready to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub screen: Screen,
@@ -198,7 +195,6 @@ impl Plan {
         }
     }
 
-    /// The arguments of `gpu-screen-recorder`.
     pub fn args(&self) -> Vec<OsString> {
         let mut a: Vec<OsString> = Vec::new();
         let mut push = |k: &str, v: OsString| {

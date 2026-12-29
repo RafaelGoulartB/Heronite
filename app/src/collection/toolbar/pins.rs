@@ -10,7 +10,6 @@ use crate::theme;
 use crate::ui::{icon, tooltip};
 
 impl CollectionView {
-    /// Each pinned category's segment width, in its order.
     pub(super) fn pin_widths(&self, window: &Window) -> Vec<f32> {
         self.pinned_categories()
             .iter()

@@ -57,7 +57,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// A click on an item: the cursor (and the keyboard) on it.
     pub(super) fn nav_clicked(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
         self.nav_cursor = Some(pick);
         window.focus(&self.nav_focus, cx);

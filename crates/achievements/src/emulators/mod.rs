@@ -18,12 +18,10 @@ use std::path::PathBuf;
 
 pub use paths::ConfigPaths;
 
-/// The RetroAchievements login to write.
 pub struct Login<'a> {
     pub username: &'a str,
     /// The Connect API token (not the Web API key).
     pub token: &'a str,
-    /// Hardcore (challenge) mode on.
     pub hardcore: bool,
 }
 
@@ -55,7 +53,6 @@ impl Emulator {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
-    /// The file now holds this login.
     SignedIn,
     /// The login was removed (or there was none).
     SignedOut,
@@ -67,7 +64,6 @@ pub enum State {
     Failed(String),
 }
 
-/// The outcome for one config file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
     pub emulator: Emulator,
@@ -81,7 +77,6 @@ pub fn apply(configs: &ConfigPaths, login: Option<&Login>) -> Vec<Status> {
     apply_to(configs, &Emulator::ALL, login)
 }
 
-/// Like `apply`, for the listed emulators only.
 pub fn apply_to(configs: &ConfigPaths, only: &[Emulator], login: Option<&Login>) -> Vec<Status> {
     run(configs, only, login, &procs::running(&configs.retroarch_programs), now(), &secret::machine_key, None)
 }

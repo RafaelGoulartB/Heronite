@@ -158,12 +158,10 @@ impl LudusaviSettings {
         }
     }
 
-    /// Whether a session of this game ends with a backup.
     pub fn auto_backup_for(&self, runner: &str, app_name: &str) -> bool {
         self.auto_backup_override(runner, app_name).unwrap_or(self.enabled)
     }
 
-    /// Whether automatic backups can run for at least one game.
     pub fn any_auto_backup(&self) -> bool {
         self.enabled || !self.auto_backup_on.is_empty()
     }
@@ -220,7 +218,6 @@ pub struct MetadataSettings {
     pub steam_tags: bool,
     #[serde(default)]
     pub steam_tag_limit: u32,
-    /// Ask HowLongToBeat for the times of the selected game.
     #[serde(default = "default_true")]
     pub how_long_to_beat: bool,
     #[serde(default)]

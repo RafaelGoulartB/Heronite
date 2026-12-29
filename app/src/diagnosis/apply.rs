@@ -13,7 +13,6 @@ use super::Report;
 /// How long the wineserver may take to end.
 const WINESERVER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Applies `fix` to the game of `report`.
 pub fn apply(
     paths: &DataPaths,
     report: &Report,

@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use super::core::Core;
 use super::{Button, PadCombo, PadKey, PadOpen};
 
-/// How often a connected controller is read.
 pub(super) const POLL: Duration = Duration::from_millis(8);
 /// The second half of a two-button trigger (Back + Start, L3 + R3) must go
 /// down this soon after the first for Guide; otherwise both are plain
@@ -43,7 +42,6 @@ const BUTTONS: [(u32, Button); 12] = [
 
 const MENU_BUTTONS: [(u32, Button); 2] = [(START, Button::Start), (BACK, Button::Select)];
 
-/// Every button the core hears, with its bit.
 fn mapped() -> impl Iterator<Item = (u32, Button)> {
     BUTTONS.into_iter().chain(MENU_BUTTONS)
 }
@@ -125,7 +123,6 @@ enum Combo {
 
 pub(super) struct Adapter {
     state: Snapshot,
-    /// [`trigger`].
     combo_mask: u32,
     down: u32,
     ignored: u32,
@@ -283,7 +280,6 @@ impl Failures {
         true
     }
 
-    /// Whether a connected controller now counts as gone.
     pub fn disconnects(&self) -> bool {
         self.count >= READ_FAILURES
     }

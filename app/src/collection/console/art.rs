@@ -14,7 +14,6 @@ use crate::images::logo_chain as to_chain;
 /// Request priority of a logo: above the covers around it, below the hero art.
 const LOGO_PRIORITY: i32 = 150;
 
-/// A game's logo chain and the library entry (`G`) it was built from.
 struct Entry<G> {
     game: Arc<G>,
     chain: Vec<ImageRef>,

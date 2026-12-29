@@ -9,7 +9,6 @@ use super::{Confirm, ModsDialog, ModsDialogEvent, Rename, RowMenu, View};
 use crate::ui::fields;
 
 impl ModsDialog {
-    /// Archives or folders dropped on the drawer, or picked.
     pub(super) fn install_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let key = self.key.clone();
         for p in paths {
@@ -19,7 +18,6 @@ impl ModsDialog {
         cx.notify();
     }
 
-    /// "Add from file…" (`folder` = false: archives) and "Add a folder…".
     pub(super) fn choose_mod(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = if folder { tr!("Add a folder as a mod") } else { tr!("Add a mod from a file") };
         fields::choose_path(window, cx, folder, prompt, |this, path, _, cx| this.install_paths(vec![PathBuf::from(path)], cx));

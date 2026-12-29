@@ -85,14 +85,10 @@ impl Moves {
     }
 }
 
-/// Turns "Animated backgrounds" or "Animated covers" on, as its switch in
-/// Settings does.
 pub fn turn_on(app: &AppPaths, what: Moving, cx: &mut App) {
     set(app, what, true, cx);
 }
 
-/// Turns "Animated backgrounds" or "Animated covers" on or off and saves it,
-/// as its switch in Settings does.
 pub fn set(app: &AppPaths, what: Moving, on: bool, cx: &mut App) {
     let mut a = theme::appearance();
     match what {
@@ -110,7 +106,6 @@ pub fn set(app: &AppPaths, what: Moving, on: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// "Animated" over the corner of a picture that moves.
 pub fn badge() -> Div {
     div()
         .absolute()
@@ -129,7 +124,6 @@ pub fn badge() -> Div {
         .child(tr!("Animated"))
 }
 
-/// A picture with [`badge`] over it when `animated`.
 pub fn marked(picture: impl IntoElement, animated: bool) -> Div {
     div().relative().child(picture).when(animated, |d| d.child(badge()))
 }

@@ -39,8 +39,6 @@ fn has_details(m: Option<&CollectionGameMetadata>) -> bool {
         || m.critic_score.is_some()
 }
 
-/// Counts the games with details in the library the page was handed, and
-/// those that need attention (both off the UI thread).
 pub(super) fn count(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let Some(lib) = d.storage.library() else { return };
     let games: Vec<BulkItem> = lib.games.iter().filter_map(|g| BulkItem::of(g)).collect();

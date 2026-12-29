@@ -16,7 +16,6 @@ const LAYER_DIRS: [&str; 5] = [
     "/usr/lib/extensions/vulkan/share/vulkan/implicit_layer.d",
 ];
 
-/// A variable of the session that changes what MangoHud reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Override {
     /// `MANGOHUD_CONFIG` without `read_cfg`: MangoHud reads no settings file at all.

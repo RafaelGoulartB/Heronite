@@ -1,6 +1,3 @@
-//! The facts of this computer that decide how an emulator can be installed on it, as data: the
-//! plan never looks at the machine, so tests and screenshots can ask what any system would offer.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -10,7 +7,6 @@ use heronite_launch::system_packages::{self, SystemFacts};
 
 pub use heronite_launch::system_packages::Family;
 
-/// The operating system.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Os {
     #[default]
@@ -18,76 +14,50 @@ pub enum Os {
     Windows,
 }
 
-/// Which Flatpak installation has the `flathub` remote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flathub {
-    /// The system's (the default of `flatpak install`).
     System,
-    /// Only the user's (`--user`).
     User,
 }
 
-/// Flatpak is installed (on the host, when Heronite runs in its own Flatpak).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlatpakFacts {
-    /// Where the `flathub` remote is; `None`: no installation has it yet.
     pub flathub: Option<Flathub>,
 }
 
-/// What this computer has, as far as installing an emulator goes. Build it by hand to see what
-/// another system would offer; [`System::detect`] reads the real one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct System {
     pub os: Os,
-    /// x86-64 programs run here: an x86-64 processor, or Windows on Arm (which emulates them).
     pub runs_x86_64: bool,
     pub family: Family,
-    /// The system's name (`PRETTY_NAME`, `Windows`).
     pub name: Option<String>,
     pub flatpak: Option<FlatpakFacts>,
-    /// Heronite runs inside its own Flatpak.
     pub in_flatpak: bool,
-    /// `pkexec`, which asks for the administrator password.
     pub pkexec: Option<String>,
-    /// The AUR helper on `PATH`: `yay` or `paru`.
     pub aur_helper: Option<String>,
-    /// What opens the user's terminal running the program that follows (`["kitty"]`,
-    /// `["gnome-terminal", "--"]`); `None`: no terminal was found.
     pub terminal: Option<Vec<String>>,
-    /// FUSE's `fusermount3` or `fusermount` is there, which an AppImage needs to start.
     pub fuse: bool,
-    /// The `winget` program.
     pub winget: Option<String>,
-    /// The `scoop` program (`scoop.cmd`).
     pub scoop: Option<String>,
-    /// Something here unpacks a 7z archive (7-Zip, `bsdtar`, Windows' `tar.exe`).
     pub seven_zip: bool,
 }
 
-/// What [`System::detect`] reads from the machine (replaced in tests).
 pub(crate) trait Look {
     fn os(&self) -> Os;
-    /// `std::env::consts::ARCH`.
     fn arch(&self) -> &str;
     fn in_flatpak(&self) -> bool;
-    /// A small text file; `None` when it cannot be read.
     fn read(&self, path: &str) -> Option<String>;
-    /// The path exists (a link that leads nowhere counts: Windows' app aliases are such links).
+    // Must treat broken links as existing (Windows app execution aliases).
     fn exists(&self, path: &str) -> bool;
-    /// `name` on `PATH` (`.exe`, `.cmd` and `.bat` too on Windows).
     fn which(&self, name: &str) -> Option<String>;
-    /// A variable of the environment, `None` when unset or empty.
     fn var(&self, key: &str) -> Option<String>;
-    /// What `flatpak remotes --columns=name,options` prints; `None` when it failed or took too long.
     fn flatpak_remotes(&self) -> Option<String>;
-    /// Windows' own `tar.exe` reads 7z archives: Windows 11's does, Windows 10's was built without
-    /// LZMA and fails on them.
+    // Windows 11 `tar.exe` links liblzma (supports 7z); Windows 10's does not.
     fn tar_reads_7z(&self) -> bool {
         false
     }
 }
 
-/// The real machine.
 struct RealLook;
 
 impl Look for RealLook {
@@ -128,7 +98,6 @@ impl Look for RealLook {
     }
 }
 
-/// The stdout of a short command that succeeded, waiting `limit` at most (it is killed then).
 pub(crate) fn quick_output(mut cmd: Command, limit: Duration) -> Option<String> {
     use std::io::Read;
     heronite_platform::process::new_helper_group(&mut cmd);
@@ -157,8 +126,7 @@ pub(crate) fn quick_output(mut cmd: Command, limit: Duration) -> Option<String> 
 }
 
 impl System {
-    /// Reads this computer's facts: a few small files, `PATH` lookups and, when Flatpak is there,
-    /// `flatpak remotes` (a few seconds at most). Blocking; never hangs.
+    /// Probes the current machine (blocking, bounded by command timeouts).
     pub fn detect() -> Self {
         Self::detect_with(&RealLook)
     }
@@ -236,9 +204,6 @@ fn windows(look: &dyn Look) -> System {
     }
 }
 
-/// Where `flathub` is in the output of `flatpak remotes --columns=name,options` (the system's
-/// installation first: it is the one `flatpak install` uses by default). Disabled remotes do not
-/// count.
 pub(crate) fn flathub_in(remotes: &str) -> Option<Flathub> {
     let mut found = None;
     for line in remotes.lines() {
@@ -259,8 +224,6 @@ pub(crate) fn flathub_in(remotes: &str) -> Option<Flathub> {
     found
 }
 
-/// How to open a terminal that runs a program: `xdg-terminal-exec` (the desktop's choice), then
-/// `$TERMINAL`, then the usual terminals, each with the flag it wants before the program.
 pub(crate) fn terminal_command(has: &dyn Fn(&str) -> bool, terminal_var: Option<&str>) -> Option<Vec<String>> {
     const KNOWN: &[(&str, &[&str])] = &[
         ("kitty", &[]),

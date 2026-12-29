@@ -222,7 +222,6 @@ impl FakePreview {
         }
     }
 
-    /// A search of `source` alone.
     pub(super) fn search(&self, source: &str, query: &str) -> SourceSearch {
         if source == "steam" {
             return self.search_steam(query);

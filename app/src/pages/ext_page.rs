@@ -52,8 +52,6 @@ impl ExtPage {
         ExtPage((pages.len() - 1) as u32)
     }
 
-    /// The page a `ext:<id>/<page>` route names, when an enabled extension
-    /// contributes it.
     pub fn from_route(route: &str) -> Option<ExtPage> {
         let (ext_id, page_id) = parse_route(route)?;
         for m in hui::cached_manifests() {

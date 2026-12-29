@@ -26,7 +26,6 @@ use render::{groups, Group};
 
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// What the tab knows once loaded.
 pub(crate) struct Loaded {
     tool: Tool,
     target: RestoreTarget,
@@ -398,7 +397,6 @@ impl SaveBackupsView {
         crate::services::session::is_running(cx, &self.game.app_name)
     }
 
-    /// Previews the restore of the selected backup.
     pub(crate) fn start_restore(&mut self, cx: &mut Context<Self>) {
         if self.busy() {
             return;
@@ -462,7 +460,6 @@ impl SaveBackupsView {
         }
     }
 
-    /// Restores the files picked in the preview.
     pub(crate) fn confirm_restore(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.stage, Stage::Plan(_)) {
             return;
@@ -554,7 +551,6 @@ impl SaveBackupsView {
         );
     }
 
-    /// Locks or unlocks a backup.
     pub(crate) fn toggle_lock(&mut self, key: BackupKey, cx: &mut Context<Self>) {
         if self.busy() {
             return;

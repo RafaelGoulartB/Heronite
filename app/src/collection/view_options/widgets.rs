@@ -1,5 +1,3 @@
-//! The menu's rows and controls.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -13,7 +11,6 @@ use crate::ui::controls::{seg_item, seg_track};
 use crate::ui::dropdown::{menu_item, menu_panel, press_catcher};
 use crate::ui::icon;
 
-/// Height of a button with a list.
 const BUTTON_H: f32 = 30.;
 
 /// The rows out of the way of a control in hand (about 150ms).
@@ -21,7 +18,6 @@ pub(super) const FADE: SpringConfig = SpringConfig::new(900., 60., 1.);
 
 pub(super) type Pick = Rc<dyn Fn(&mut CollectionView, &mut Window, &mut Context<CollectionView>)>;
 
-/// `el` fading out while `hidden`.
 pub(super) fn faded(id: impl Into<ElementId>, hidden: bool, el: Div) -> AnyElement {
     if !theme::animations() {
         return el.when(hidden, |d| d.opacity(0.)).into_any_element();
@@ -45,7 +41,6 @@ pub(super) fn over(text: &'static str, right: Option<String>) -> Div {
         .children(right.map(|r| div().text_size(px(12.5)).text_color(theme::text_muted()).child(r)))
 }
 
-/// A label on the left, its control on the right.
 pub(super) fn option_row(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
     div()
         .flex()
@@ -66,7 +61,6 @@ pub(super) fn note(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_muted()).child(text.into())
 }
 
-/// A small segmented control; `pick` runs with the value clicked.
 pub(super) fn segments<T: Copy + PartialEq + 'static>(
     id: &'static str,
     items: &[(T, &'static str)],
@@ -95,7 +89,6 @@ pub(super) fn segments<T: Copy + PartialEq + 'static>(
         .child(seg_track(SharedString::from(format!("{id}-track")), 30.).when(full, |d| d.w_full()).children(buttons))
 }
 
-/// A rounded chip, filled with the accent while `on`.
 pub(super) fn chip(on: bool) -> Div {
     div()
         .flex()
@@ -118,7 +111,6 @@ pub(super) fn switch_chip(on: bool) -> Div {
     chip(on).when(!on, |d| d.bg(theme::button_fill()).border_color(theme::button_border()).text_color(theme::text_primary()))
 }
 
-/// A tile of a choice shown by a picture.
 pub(super) fn tile(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -138,7 +130,6 @@ pub(super) fn tile(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         .text_color(if on { theme::text_bright() } else { theme::text_muted().into() })
 }
 
-/// A colour to pick, or `ic` on a faint fill; ringed while `on`.
 pub(super) fn dot(id: impl Into<ElementId>, colour: Option<(u8, u8, u8)>, ic: Option<Icon>, on: bool) -> Stateful<Div> {
     let ink = colour.is_none_or(heronite_data::appearance::is_light_colour);
     let inner = div()
@@ -177,7 +168,6 @@ pub(super) fn dot_divider() -> Div {
     div().w(px(1.)).h(px(18.)).mx(px(4.)).bg(theme::ink_a(0.14))
 }
 
-/// A link of the menu, with its icon.
 pub(super) fn link(id: &'static str, glyph: Icon, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
@@ -219,7 +209,6 @@ impl CollectionView {
         faded(SharedString::from(format!("{id}-row")), now.is_some() && now != held, row)
     }
 
-    /// The value picked in one of the menu's lists; a click opens the list.
     pub(super) fn look_select(
         &mut self,
         which: Dropdown,
@@ -266,7 +255,6 @@ impl CollectionView {
     }
 }
 
-/// The button of a list that shows its value.
 pub(super) fn select_button(id: &'static str, value: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)

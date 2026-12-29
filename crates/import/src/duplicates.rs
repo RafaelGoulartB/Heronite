@@ -15,15 +15,12 @@ pub enum Why {
     Prefix,
     /// Its executable is in the launcher's game folder (or prefix).
     Folder,
-    /// Same title.
     Title,
 }
 
-/// One side of a pair.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Side {
     pub app_name: String,
-    /// `CollectionGame.key`.
     pub key: String,
     pub title: String,
     pub minutes: u64,
@@ -33,7 +30,6 @@ pub struct Side {
 pub struct Duplicate {
     /// The game added here by hand.
     pub mine: Side,
-    /// The launcher's.
     pub theirs: Side,
     pub launcher: Launcher,
     pub why: Why,

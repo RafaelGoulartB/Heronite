@@ -50,7 +50,6 @@ pub fn is_mixer(id: &str) -> bool {
     id == SYSTEM || id == GAME || app_index(id).is_some()
 }
 
-/// A globe for browsers, a play arrow for the rest.
 fn app_icon(app: &audio::AppAudio) -> Icon {
     const BROWSERS: [&str; 10] = ["chrome", "chromium", "firefox", "zen", "brave", "vivaldi", "edge", "librewolf", "opera", "floorp"];
     let name = format!("{} {}", app.name.to_lowercase(), app.binary);
@@ -143,7 +142,6 @@ impl OverlayPanel {
         }
     }
 
-    /// The block, with up to `apps` other apps; `focus` is the focused mixer row, if one is.
     fn mixer_click(&mut self, id: &str, k: f32, cx: &mut Context<Self>) {
         let rows = self.rows();
         let Some(i) = rows.iter().position(|r| r.id.as_ref() == id) else { return };

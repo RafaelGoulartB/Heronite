@@ -28,7 +28,6 @@ const PROGRESS_W: f32 = 4. * 64. + 3. * 18.;
 const CARD_W: f32 = 540.;
 const CARD_ICON: f32 = 150.;
 
-/// An achievement ready to draw.
 struct Item<'a> {
     a: &'a Achievement,
     /// A secret kept hidden: the name and description are not shown.
@@ -65,7 +64,6 @@ fn ease(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// A round check, the unlocked mark.
 fn check(size: f32, colour: Hsla) -> Div {
     div().flex().flex_none().items_center().justify_center().size(u(size)).rounded_full().bg(colour).child(icon(
         Icon::Check,
@@ -215,7 +213,6 @@ fn status_line(a: &Achievement, size: f32, long: bool) -> Div {
     d.text_color(kit::ink(0.45)).child(tr!("Not unlocked"))
 }
 
-/// One row of the list.
 fn row(item: &Item, i: usize, focused: bool, alpha: f32) -> Div {
     let a = item.a;
     let text = div()
@@ -276,7 +273,6 @@ fn row(item: &Item, i: usize, focused: bool, alpha: f32) -> Div {
     }))
 }
 
-/// A filter pill; the current one in the focus colour.
 fn pill(label: String, current: bool) -> Div {
     let d = div().flex_none().px(u(16.)).py(u(6.)).rounded_full().text_size(u(13.5)).font_weight(theme::W_BOLD).cursor_pointer();
     if current {
@@ -300,7 +296,6 @@ fn message(ic: Icon, title: impl Into<SharedString>, body: Option<String>) -> Di
 }
 
 impl CollectionView {
-    /// The screen, full screen over the game's art.
     pub(in crate::collection::console) fn render_console_achievements(
         &mut self,
         window: &mut Window,
@@ -382,7 +377,6 @@ impl CollectionView {
                 }
                 right = Some(progress(set));
 
-                // The pills between LB and RB.
                 let counts = listing::counts(set);
                 let keys = look::glyphs() == Glyphs::Keyboard;
                 let mut pills = div().flex().items_center().gap(u(10.)).child(kit::clickable_glyph(Btn::LB, keys).on_pads([Pad::LB]));

@@ -48,7 +48,6 @@ fn is_new(added: &str) -> bool {
     (0..=NEW_DAYS).contains(&age)
 }
 
-/// `e` with its top and/or bottom corners rounded by `r`.
 fn round<E: Styled>(e: E, top: bool, bottom: bool, r: Pixels) -> E {
     let e = if top { e.rounded_tl(r).rounded_tr(r) } else { e };
     if bottom {
@@ -80,13 +79,11 @@ impl CollectionView {
         (!list.is_empty()).then_some((a.category_style, list))
     }
 
-    /// Design size of a cover tile with the theme's shape and size.
     pub(super) fn console_tile_size(&self) -> (f32, f32) {
         let t = look::theme();
         look::tile_size(t.tiles.shape, t.tiles.size, self.cover_aspect)
     }
 
-    /// A tall cover for a game page or a thumbnail, in design pixels.
     pub(super) fn console_cover(&mut self, key: &SharedString, w: f32, h: f32, priority: i32, window: &Window) -> Option<ImageSource> {
         let whole = look::theme().tiles.whole_covers();
         let k = kit::scale();
@@ -129,7 +126,6 @@ impl CollectionView {
         self.console_cover(key, w, h, priority, window).map(|s| look::cover_image(s, look::whole_covers()))
     }
 
-    /// A cover tile of the theme's shape.
     pub(super) fn console_tile(&mut self, key: &SharedString, w: f32, h: f32, focused: bool, load: bool, window: &Window) -> Div {
         self.console_tile_shaped(key, look::theme().tiles.shape, w, h, focused, load, window)
     }
@@ -257,7 +253,6 @@ impl CollectionView {
     }
 }
 
-/// What the art of a tile shows.
 #[derive(Clone)]
 struct TileArt {
     src: Option<ImageSource>,
@@ -271,7 +266,6 @@ struct TileArt {
     new: bool,
     copies: usize,
     title: String,
-    /// Round the art's top / bottom corners (no strip / bar on that side).
     top_r: bool,
     bottom_r: bool,
     width: Pixels,
@@ -286,7 +280,6 @@ struct TileArt {
 }
 
 impl TileArt {
-    /// The art with its badges, its corners `inner` rounded.
     fn view(&self, inner: Pixels) -> Div {
         let (top_r, bottom_r) = (self.top_r, self.bottom_r);
         let style = self.category_style;
@@ -408,7 +401,6 @@ impl TileArt {
     }
 }
 
-/// The colour an extension badge of `tone` is filled with.
 fn ext_tone_fill(tone: Tone) -> Rgba {
     match tone {
         Tone::Accent | Tone::Info => theme::accent(),
@@ -482,7 +474,6 @@ fn copies_badge_at(copies: usize, unit: f32) -> Div {
         .child(copies.to_string())
 }
 
-/// "New", flush with the art's top-right corner (`corner` rounds it).
 fn new_badge(corner: Pixels) -> Div {
     div()
         .absolute()
@@ -517,7 +508,6 @@ fn favourite_badge(under_new: bool) -> Div {
     heart().absolute().top(u(if under_new { 30. } else { 8. })).right(u(8.))
 }
 
-/// The heart's round badge.
 fn heart() -> Div {
     div().size(u(24.)).rounded_full().bg(theme::black_a(0.7)).flex().items_center().justify_center().child(crate::ui::icon(
         Icon::Favorite,
@@ -531,7 +521,6 @@ fn strip(h: f32, scale: f32) -> Div {
     div().flex_none().w_full().h(u(h) * scale).flex().items_center().justify_center().bg(theme::console_sidebar())
 }
 
-/// The store above the art (`Tiles::header`).
 fn store_strip(name: String, scale: f32, inner: Pixels) -> Div {
     round(strip(HEADER_H, scale), true, false, inner)
         .px(u(6.))
@@ -553,7 +542,6 @@ fn name_bar(title: &str, missing: bool, scale: f32, inner: Pixels) -> Div {
         .when(missing, |d| d.child(div().absolute().right(u(7.)).child(crate::ui::icon(Icon::Download, u(14.), theme::text_muted()))))
 }
 
-/// How much a focused tile grows (each side, share of its size) in `style`.
 fn focus_grow(style: FocusStyle) -> f32 {
     match style {
         FocusStyle::Lift => 0.07,

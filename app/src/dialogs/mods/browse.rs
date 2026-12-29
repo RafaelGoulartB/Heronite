@@ -85,7 +85,6 @@ impl Browse {
 }
 
 impl ModsDialog {
-    /// The sites this game can be searched on.
     pub(super) fn sources(v: &View) -> Vec<Source> {
         let mut s = Vec::new();
         if v.g.info.nexus_domain.is_some() {

@@ -21,7 +21,6 @@ pub(super) fn support_of(v: &View) -> Support {
     Support::of(info.known, info.profile.kind, info.native)
 }
 
-/// "Experimental", in the manager's header and in Settings → Mods.
 pub fn experimental_pill() -> Div {
     let c: Hsla = theme::warning().into();
     div()

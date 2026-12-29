@@ -16,7 +16,6 @@ fn title() -> &'static str {
     tr!("Ludusavi save backup")
 }
 
-/// What the dialog says when the backup finished.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Running,

@@ -32,9 +32,7 @@ pub struct Flip {
 #[derive(Clone, Copy)]
 struct Slide {
     epoch: u64,
-    /// Its place in the last frame.
     origin: Point<Pixels>,
-    /// How far from its place it started.
     from: Point<Pixels>,
     start: Instant,
 }

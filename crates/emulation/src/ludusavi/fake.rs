@@ -1,5 +1,3 @@
-//! A scripted [`CommandRunner`] for tests.
-
 use std::sync::Mutex;
 
 use super::runner::{CommandOutput, CommandRunner};

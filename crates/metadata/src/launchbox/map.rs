@@ -20,7 +20,6 @@ pub const MIN_VOTES: u32 = 5;
 /// The "Box art region" option's automatic value.
 pub const AUTO_REGION: &str = "auto";
 
-/// LaunchBox's regions people pick from, as the option's values.
 pub const REGIONS: &[&str] =
     &["North America", "Europe", "Japan", "World", "United Kingdom", "Germany", "France", "Spain", "Italy", "Brazil", "Korea", "Australia"];
 
@@ -87,7 +86,6 @@ pub fn box_front<'a>(game: &'a LbGame, order: &[String]) -> Option<&'a LbImage> 
     pick(&game.images, &[ImageKind::BoxFront, ImageKind::BoxFrontReconstructed], order)
 }
 
-/// LaunchBox's picture address of `file`.
 pub(crate) fn image_url(base: &str, file: &str) -> String {
     let path: Vec<String> = file.split('/').map(encode_uri_component).collect();
     format!("{}/{}", base.trim_end_matches('/'), path.join("/"))
@@ -120,12 +118,10 @@ fn split(list: Option<&str>) -> Vec<String> {
     unique_names12(list.unwrap_or("").split(';').map(|s| Some(s.trim())))
 }
 
-/// How the Collection names a LaunchBox platform.
 pub fn platform_name(lb: &str) -> String {
     platforms::from_database(Database::LaunchBox, lb).map_or_else(|| lb.to_owned(), |p| p.name.to_owned())
 }
 
-/// What the source fills for `game`, with box art of `regions`' order.
 pub fn record(
     app_name: &str,
     runner: &str,

@@ -11,7 +11,6 @@ pub(crate) fn steam_locator(paths: &DataPaths) -> SteamLocator {
     SteamLocator::detect(&GlobalSettings::load(paths), &SystemProbe)
 }
 
-/// What a folder row of the Details panel holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FolderKind {
     Install,
@@ -29,7 +28,6 @@ impl FolderKind {
     }
 }
 
-/// The folders of `game` that exist on this computer.
 pub(crate) fn game_folders(paths: &DataPaths, game: &CollectionGame) -> Vec<(FolderKind, PathBuf)> {
     let meta = game.meta.as_deref();
     if game.launch_kind.as_deref() == Some("emulator") {

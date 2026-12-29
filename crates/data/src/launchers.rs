@@ -97,7 +97,6 @@ pub const RUNS_FROM_KEY: &str = "heroniteLauncherRunsFrom";
 /// The game's own executable, when known even though the launcher still starts it.
 pub const PROGRAM_KEY: &str = "heroniteLauncherProgram";
 
-/// When a launcher's games were last brought in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastImport {

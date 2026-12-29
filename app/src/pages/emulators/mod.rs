@@ -1,5 +1,3 @@
-//! Emulators page: the one place to manage emulators.
-
 mod actions;
 mod console;
 mod debug;
@@ -50,7 +48,6 @@ pub struct EmulatorsPage {
     palette_pending: Option<String>,
     watch: Option<Task<()>>,
     selected: Option<String>,
-    /// The games of the emulator shown, or of all of them.
     shelf: Shelf,
     menu: Option<Menu>,
     search: Entity<InputState>,
@@ -61,7 +58,6 @@ pub struct EmulatorsPage {
 
 impl EventEmitter<PageEvent> for EmulatorsPage {}
 
-/// The notice for a finished scan of ROM folders.
 fn scan_notice(report: &AutoScanReport) -> Notice {
     let mut lines = vec![tr!(
         "Scanned {folders}: added {games}.",
@@ -112,7 +108,6 @@ impl EmulatorsPage {
         this
     }
 
-    /// The Collection shows or hides the page.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if !shown {
             self.watch = None;

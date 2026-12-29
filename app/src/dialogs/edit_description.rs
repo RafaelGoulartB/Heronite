@@ -24,7 +24,6 @@ pub struct EditDescriptionDialog {
     service: Arc<MetadataService>,
     game: Game,
     text: Entity<TextareaState>,
-    /// What it opened with.
     initial: String,
     saving: bool,
     /// Closing was asked for with changes not saved.

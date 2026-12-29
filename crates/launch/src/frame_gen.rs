@@ -19,7 +19,6 @@ pub enum Method {
 }
 
 impl Method {
-    /// The method of a game's settings.
     pub fn of(m: &Map<String, Value>) -> Self {
         let on = |key: &str| m.get(key) == Some(&Value::Bool(true));
         Self::pick(on(mako::KEY_ENABLED), on(lsfg::KEY_ENABLED))
@@ -56,7 +55,6 @@ pub(crate) struct Applied {
     pub notes: Vec<String>,
 }
 
-/// Adds the chosen method to a launch.
 pub(crate) fn apply(env: &mut Env, s: &GameSettings, ctx: &PlanContext, probe: &dyn Probe) -> Result<Applied, String> {
     match Method::of_settings(s) {
         Method::Off => Ok(Applied::default()),

@@ -50,7 +50,6 @@ pub struct ColumnDialog {
     search: String,
     all: ScrollHandle,
     shown: ScrollHandle,
-    /// Keyboard cursor, in the filtered results or the visible columns.
     cursor: Option<usize>,
     ordering: bool,
     _keys: Subscription,

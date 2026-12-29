@@ -37,12 +37,10 @@ pub const KEY_ANTICHEAT_ACK: &str = "heroniteReshadeAntiCheatAck";
 /// `auto` and the DLL names that can be picked (`d3d11` is the DirectX 11 alternative to `dxgi`).
 pub const API_CHOICES: [&str; 6] = ["auto", "dxgi", "d3d11", "d3d9", "opengl32", "ddraw"];
 
-/// The game's ReShade settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReShade {
     pub enabled: bool,
     pub target: String,
-    /// One of [`API_CHOICES`].
     pub api: String,
     pub anticheat_ack: Vec<String>,
 }
@@ -69,7 +67,6 @@ impl ReShade {
     }
 }
 
-/// ReShade as a [`GraphicsMod`].
 pub struct ReShadeMod;
 
 impl GraphicsMod for ReShadeMod {

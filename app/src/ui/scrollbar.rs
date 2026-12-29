@@ -25,7 +25,6 @@ fn scroll_for_thumb_top(thumb_top: f32, thumb: f32, max: f32, viewport: f32) -> 
     (thumb_top / room).clamp(0., 1.) * max
 }
 
-/// Marker for the active drag of a scrollbar (`id` tells scrollbars apart).
 struct ScrollbarDrag {
     id: &'static str,
 }
@@ -60,7 +59,6 @@ pub fn scrollbar_draggable(
     scrollbar(id, Axis::Vertical, offset, max, viewport, scroll_to, dragging)
 }
 
-/// Horizontal counterpart, over the bottom of the containing track.
 pub fn horizontal_scrollbar(
     id: &'static str,
     offset: Pixels,
@@ -93,7 +91,6 @@ fn scrollbar(
         })
     };
     let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
-    // Pointer-to-thumb-top distance while dragging.
     let grab = grab_cell(id);
     let scroll_to = Rc::new(scroll_to);
 

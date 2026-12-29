@@ -11,7 +11,6 @@
 //! screenshots (with `HERONITE_DISABLE_IDLE_JOBS`): `checking`, `off`, `missing`,
 //! `closed`, `opening`, `restarting`, `restart`, `blocked`, `failed`,
 //! `reading` or `connected`; `looking`, `none`, `ready` or `unplayable`.
-
 use heronite_platform::Feature;
 use std::time::Duration;
 
@@ -32,23 +31,19 @@ use crate::theme;
 use crate::ui::controls::{button, button_sm, icon_button_sm, kicker, ButtonKind};
 use crate::ui::icon;
 
-/// How often Steam is checked while the welcome shows.
 const STEAM_POLL: Duration = Duration::from_secs(4);
 const LEFT_W: f32 = 620.;
 const WIDE: f32 = 1180.;
 
 #[derive(Default)]
 pub(super) struct Welcome {
-    /// The Steam check of an empty Collection (stops once games come in).
     watch: Option<(Task<()>, Subscription)>,
-    /// Emulation set up by itself: `None` while it runs (or before).
     emulation: Option<Result<SetupReport, String>>,
     emulation_started: bool,
-    /// The first load failed: shown instead of the Collection.
     pub load_error: Option<String>,
 }
 
-/// `HERONITE_DEBUG_WELCOME`'s two parts.
+/// `HERONITE_DEBUG_WELCOME=<steam>[:<emulation>]` forces a welcome state for captures.
 fn debug_welcome() -> Option<(String, String)> {
     let v = crate::env::value("HERONITE_DEBUG_WELCOME")?;
     let (steam, emu) = v.split_once(':').unwrap_or((&v, "none"));
@@ -73,7 +68,6 @@ fn debug_steam(name: &str) -> SteamState {
     }
 }
 
-/// A sample of what emulation setup can find.
 fn debug_emulation(name: &str) -> Option<Result<SetupReport, String>> {
     let report = match name {
         "looking" => return None,
@@ -85,10 +79,7 @@ fn debug_emulation(name: &str) -> Option<Result<SetupReport, String>> {
 }
 
 impl CollectionView {
-    /// Checks Steam every few seconds while the Collection is empty and
-    /// reads its library as soon as it can (the service alone slows down
-    /// once it read the library), and sets emulation up once.
-    /// Off with `HERONITE_DISABLE_IDLE_JOBS`.
+    /// Polls Steam while empty and runs one-time emulation auto-setup; disabled by `HERONITE_DISABLE_IDLE_JOBS`.
     pub(super) fn start_welcome_watch(&mut self, cx: &mut Context<Self>) {
         if crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") {
             return;
@@ -232,7 +223,6 @@ impl CollectionView {
         }
     }
 
-    /// The Steam row's button and the note under it, for its state.
     fn steam_action(&self, cx: &mut Context<Self>) -> (Option<Stateful<Div>>, Option<(String, Rgba)>) {
         let state = Self::steam_state(cx);
         let error = crate::services::steam_library_started(cx).and_then(|s| s.read(cx).error.clone());
@@ -246,7 +236,6 @@ impl CollectionView {
                 button("welcome-steam-restart", ButtonKind::Primary, tr!("Restart Steam"))
                     .on_click(cx.listener(|_, _, _, cx| crate::services::steam_library(cx).update(cx, |s, cx| s.restart(cx)))),
             ),
-            // The Steam page says what to change in the other tool.
             SteamState::Failed | SteamState::NotAnswering | SteamState::Blocked | SteamState::PortTaken => Some(
                 button_sm("welcome-steam-page", ButtonKind::Ghost, tr!("Steam page"))
                     .on_click(cx.listener(|this, _, window, cx| this.navigate_own(Page::Steam, window, cx))),
@@ -266,7 +255,6 @@ impl CollectionView {
 
     fn welcome_left(&self, cx: &mut Context<Self>) -> Div {
         let (steam_button, steam_note) = self.steam_action(cx);
-        // A click opens the Steam page of the Stores.
         let steam = source_row(Icon::CloudSync, "Steam".into(), self.steam_status(cx), steam_button, steam_note, true)
             .id("welcome-steam")
             .cursor_pointer()
@@ -276,7 +264,6 @@ impl CollectionView {
             tile(id, Icon::Storefront, name, tr!("Log in").into(), tint)
                 .on_click(cx.listener(move |this, _, window, cx| this.navigate_own(page, window, cx)))
         };
-        // The stores this system has (`heronite_platform::features`).
         let stores = div()
             .flex()
             .gap(px(10.))

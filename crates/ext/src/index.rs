@@ -1,5 +1,3 @@
-//! `extensions/index.json`: a list of general extensions.
-
 use std::collections::BTreeMap;
 
 use heronite_package::id::{https_url, is_sha256, valid_id};
@@ -13,14 +11,11 @@ use crate::package::{MAX_ARCHIVE, MAX_SCRIPTS};
 use crate::permissions::RiskLevel;
 use crate::ExtError;
 
-/// The `type` of a list of general extensions.
 pub const INDEX_TYPE: &str = "extensions";
-/// The largest list read.
 pub const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2000;
 
-/// The risk an entry declares, shown before anything is downloaded (the
-/// installer shows the manifest's own summary once it has it).
+/// Pre-download risk summary; replaced by the manifest's summary once fetched.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RiskSummary {
     pub level: Option<RiskLevel>,
@@ -34,14 +29,12 @@ pub struct RiskSummaryItem {
     pub title: String,
 }
 
-/// Where an entry's files are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryFiles {
     Package(IndexFile),
     Files(BTreeMap<String, IndexFile>),
 }
 
-/// One extension of a list, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexEntry {
     pub id: String,
@@ -61,13 +54,11 @@ pub struct IndexEntry {
 }
 
 impl IndexEntry {
-    /// Whether this build can run it here: its contract and its systems.
     pub fn runs_here(&self) -> bool {
         self.api <= API_VERSION && (self.os.is_empty() || Os::current().is_some_and(|os| self.os.contains(&os)))
     }
 }
 
-/// A list, read and checked.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Index {
     pub name: Option<String>,
@@ -96,7 +87,6 @@ impl Index {
         self.alternatives.iter().filter(|e| e.id == entry.id && allowed(e)).max_by(|a, b| a.version.cmp_precedence(&b.version))
     }
 
-    /// The entry of `revoked` that revokes `version` of `id`.
     pub fn revocation(&self, id: &str, version: &str) -> Option<&RevokedEntry> {
         heronite_package::revocation::revoked(&self.revoked, id, version)
     }
@@ -151,7 +141,6 @@ fn invalid(msg: impl Into<String>) -> ExtError {
     ExtError::Index(msg.into())
 }
 
-/// Reads a list.
 pub fn parse(text: &str) -> Result<Index, ExtError> {
     if text.len() as u64 > MAX_INDEX_BYTES {
         return Err(invalid(format!("larger than {MAX_INDEX_BYTES} bytes")));

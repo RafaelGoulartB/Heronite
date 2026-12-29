@@ -132,7 +132,6 @@ pub(super) fn screen(t: &ConsoleTheme, which: Screen, w: f32, r: f32, art: &mut 
         .children(p.hint_bar())
 }
 
-/// `e` with its top and/or bottom corners rounded by `r`.
 fn round_sides<E: Styled>(e: E, top: bool, bottom: bool, r: Pixels) -> E {
     let e = if top { e.rounded_tl(r).rounded_tr(r) } else { e };
     if bottom {
@@ -268,7 +267,6 @@ impl<'a, 'b> Pic<'a, 'b> {
         }
     }
 
-    /// Text in the theme's colour, `size` canvas units (times the interface size).
     pub fn label(&self, text: impl Into<SharedString>, size: f32, color: impl Into<Hsla>) -> Div {
         div()
             .text_size(self.u(size * self.s))
@@ -278,12 +276,10 @@ impl<'a, 'b> Pic<'a, 'b> {
             .child(text.into())
     }
 
-    /// A heading in the theme's heading font.
     pub fn heading(&self, text: impl Into<SharedString>, size: f32) -> Div {
         self.label(text, size, self.text).font_family(self.head_font).font_weight(theme::W_BOLD)
     }
 
-    /// The name of game `i` as a heading, a bar when there is no library.
     pub fn game_name(&self, i: usize, size: f32, w: f32) -> Div {
         match self.title(i) {
             Some(t) => self.heading(t, size).max_w(self.u(w)),
@@ -291,13 +287,11 @@ impl<'a, 'b> Pic<'a, 'b> {
         }
     }
 
-    /// A rounded bar standing for a line of text.
     pub fn line(&self, w: f32, h: f32, a: f32) -> Div {
         let c = if self.light { Rgba { a: a * 0.6, ..self.text } } else { Rgba { a: a * 0.55, ..self.text } };
         div().flex_none().w(self.u(w * self.s)).h(self.u(h * self.s)).rounded(self.u(h)).bg(c)
     }
 
-    /// The corner radius of a cover `h` units tall.
     pub fn radius(&self, h: f32) -> f32 {
         match self.t.tiles.corners {
             Corners::Square => 1.5,
@@ -306,7 +300,6 @@ impl<'a, 'b> Pic<'a, 'b> {
         }
     }
 
-    /// Width over height of the theme's covers.
     pub fn aspect(&self, shape: TileShape) -> f32 {
         match shape {
             TileShape::Portrait => 0.72,
@@ -315,7 +308,6 @@ impl<'a, 'b> Pic<'a, 'b> {
         }
     }
 
-    /// The covers' size choice as a factor (the interface size included).
     pub fn size(&self) -> f32 {
         let f = match self.t.tiles.size {
             TileSize::Small => 0.84,
@@ -350,7 +342,6 @@ impl<'a, 'b> Pic<'a, 'b> {
         }
     }
 
-    /// Game `i`'s picture in a box `w` x `h` with corners `r`.
     pub fn picture_box(&mut self, i: usize, shape: Option<TileShape>, w: f32, h: f32, r: f32) -> Div {
         let whole = self.t.tiles.whole_covers() && (shape.is_some() || (self.n > 0 && self.art.samples[i % self.n].art.is_empty()));
         let src = self.image(i, shape, w, h, whole);
@@ -387,7 +378,6 @@ impl<'a, 'b> Pic<'a, 'b> {
         round_sides(frame, sides.0, sides.1, r).children(image)
     }
 
-    /// The background: the art the theme asks for, its blur and darkening.
     fn background(&mut self) -> Div {
         let bgd = &self.t.background;
         let (w, h) = (CANVAS_W, CANVAS_H);
@@ -473,12 +463,10 @@ impl<'a, 'b> Pic<'a, 'b> {
         div().absolute().top_0().bottom_0().left(self.u(-self.inset.0)).right(self.u(-self.inset.1)).rounded(px(self.frame_r))
     }
 
-    /// A layer over the whole picture, outside the stage.
     pub fn full(&self) -> Div {
         div().absolute().inset_0().rounded(px(self.frame_r))
     }
 
-    /// A scrim over the background on the side the layout puts its text.
     pub fn scrim_left(&self, a: f32) -> Div {
         self.cover_all().bg(linear_gradient(90., linear_color_stop(self.shade(a), 0.), linear_color_stop(self.shade(0.), 0.75)))
     }
@@ -487,7 +475,6 @@ impl<'a, 'b> Pic<'a, 'b> {
         self.cover_all().bg(linear_gradient(180., linear_color_stop(self.shade(0.), 0.35), linear_color_stop(self.shade(a), 1.)))
     }
 
-    /// Where the content may start (under the top bar).
     pub fn top(&self) -> f32 {
         if self.t.interface.tab_bar == TabBar::Bottom {
             34.

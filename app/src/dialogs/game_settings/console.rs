@@ -20,7 +20,6 @@ use crate::theme;
 const RUN_AS: [(&str, &str); 3] =
     [("auto", n_!("Automatic (from the file)")), ("linux", n_!("Linux native")), ("windows", n_!("Windows (Wine / Proton)"))];
 
-/// A stop of the column.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Stop {
     Details,
@@ -104,7 +103,6 @@ impl GameSettingsDialog {
         }
     }
 
-    /// Shows stop `to`.
     fn console_go(&mut self, to: Stop, window: &mut Window, cx: &mut Context<Self>) {
         self.console_nav = Some(to);
         self.console_list.reset();
@@ -286,7 +284,6 @@ impl GameSettingsDialog {
         div().absolute().inset_0().bg(theme::console_bg()).child(screen).children(self.layer.view()).into_any_element()
     }
 
-    /// The game's cover in a rounded box `w` wide.
     fn console_cover(cover: Option<ImageSource>, w: f32) -> Div {
         kit::cover_frame(cover, w, w * 150. / 110., 12., |d| d.bg(theme::white_a(0.08)).shadow(kit::shadow(0.6, 10., 30.)))
     }
@@ -306,8 +303,6 @@ impl GameSettingsDialog {
         (!self.error.is_empty()).then(|| kit::body_text(self.error.clone()).text_color(theme::danger_text()))
     }
 
-    /// The settings: the game and its categories in a column, the rows of the
-    /// one shown beside it.
     fn console_settings(&mut self, hero: Option<ImageSource>, cover: Option<ImageSource>, cx: &mut Context<Self>) -> Div {
         let stop = self.console_stop(cx);
         let stops = self.console_stops(cx);
@@ -497,7 +492,6 @@ impl GameSettingsDialog {
         true
     }
 
-    /// The presses of the rows beside the column.
     fn console_content_pad(&mut self, stop: Stop, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if pad == Pad::B && stop == Stop::Category(Section::Start) && self.close_action_editor(cx) {
             return true;

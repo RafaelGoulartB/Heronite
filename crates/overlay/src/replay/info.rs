@@ -7,7 +7,6 @@ use heronite_data::replay_prefs::{Codec, Encoder};
 /// says where the file went.
 pub const MIN_VERSION: (u32, u32, u32) = (6, 0, 0);
 
-/// A monitor it can record, in physical pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
     pub name: String,
@@ -81,7 +80,6 @@ impl Info {
         std::iter::once(wanted).chain(Codec::ALL.iter().copied()).find(|c| self.encodes(*c))
     }
 
-    /// Whether the card also encodes `codec` through Vulkan video.
     pub fn encodes_vulkan(&self, codec: Codec) -> bool {
         self.codecs.iter().any(|c| c.strip_suffix("_vulkan") == Some(codec.as_str()))
     }

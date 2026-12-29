@@ -8,7 +8,6 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 #[cfg(unix)]
 use signal_hook::iterator::Signals;
 
-/// Set by the hub when its graceful quit starts.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
 /// The quit has begun (called by the hub): the next signal ends the process.

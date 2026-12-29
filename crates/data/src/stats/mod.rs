@@ -142,7 +142,6 @@ impl Period {
     }
 }
 
-/// One game's sessions, as the library holds them.
 pub struct GameInput<'a> {
     pub sessions: &'a [LocalGameSession],
     pub lifetime_minutes: u64,
@@ -187,7 +186,6 @@ impl History {
         self.lifetime_secs.len()
     }
 
-    /// Recorded sessions of every game.
     pub fn session_count(&self) -> usize {
         self.sessions.len()
     }
@@ -202,7 +200,6 @@ impl History {
         self.recorded.get(game).copied().unwrap_or(0.).max(self.lifetime_secs.get(game).copied().unwrap_or(0.))
     }
 
-    /// Day of the last recorded session of `game`.
     pub fn last_day(&self, game: usize) -> Option<NaiveDate> {
         let i = *self.by_game.get(game)?.last()?;
         Some(self.sessions[i as usize].start.date())
@@ -232,7 +229,6 @@ impl History {
         &self.sessions[from..to]
     }
 
-    /// Sessions that started in `p`.
     pub fn sessions_in(&self, p: Period) -> &[Played] {
         self.sessions_between(p.start, p.end)
     }
@@ -259,7 +255,6 @@ pub fn history_in<'a, Tz: TimeZone>(games: impl IntoIterator<Item = GameInput<'a
             let Some(start) = parse_local(&s.started_at, tz) else { continue };
             first = Some(first.map_or(start.date(), |f| f.min(start.date())));
             h.sessions.push(Played { game, start, secs });
-            // Cut at each hour boundary.
             let (mut at, mut left) = (start, secs);
             while left > 0. {
                 let into_hour = (at.minute() * 60 + at.second()) as f64 + at.nanosecond() as f64 / 1e9;
@@ -346,7 +341,6 @@ pub struct Stats {
 }
 
 impl Stats {
-    /// Chart colour slot of `game`, if it has one.
     pub fn series_of(&self, game: usize) -> Option<usize> {
         self.series.iter().position(|&g| g == game)
     }
@@ -427,7 +421,6 @@ fn buckets_for(p: Period, today: NaiveDate) -> Vec<(NaiveDate, NaiveDate)> {
     out
 }
 
-/// Everything the page shows for `period`, as of `today`.
 pub fn compute(h: &History, period: Period, today: NaiveDate) -> Stats {
     let period = if period.span == Span::All {
         let start = h.since.unwrap_or(today).min(today);

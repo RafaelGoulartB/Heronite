@@ -27,14 +27,12 @@ pub(super) const FIRST: usize = 48;
 const MORE: usize = 96;
 /// A list shorter than this is found at a glance: no search above it.
 const SEARCH_FROM: usize = 12;
-/// The narrowest cover of the grid; they grow to fill the row.
 const TILE_MIN: f32 = 106.;
 /// The width covers are asked for: the grid's widest, so that resizing the
 /// window loads nothing again.
 const TILE_ART: f32 = 136.;
 const GAP: f32 = 16.;
 
-/// A listed game as the library has it.
 pub(super) struct Known {
     pub key: String,
     title: String,
@@ -42,7 +40,6 @@ pub(super) struct Known {
     chain: Vec<ImageRef>,
 }
 
-/// A game of a list on screen.
 #[derive(Debug, PartialEq)]
 pub(super) struct Listed {
     pub app: String,
@@ -71,7 +68,6 @@ fn listed<'a>(
     out
 }
 
-/// What the library has for the apps `wanted`, the hidden games included.
 fn read_known(ctx: &PageCtx, wanted: HashSet<String>) -> HashMap<String, Known> {
     let lib = match Library::load_with(&ctx.data_paths, true) {
         Ok(lib) => Arc::new(lib),
@@ -184,7 +180,6 @@ impl SettingsPage {
         div().flex().flex_1().min_w(px(180.)).max_w(px(340.)).child(search_box(input))
     }
 
-    /// A list as covers under its search and the button that empties it.
     pub(super) fn render_covers(&mut self, which: List, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let list = if which == List::Hidden { &self.library.hidden } else { &self.library.favourites };
         let n = self.library.entries(which).len();
@@ -350,7 +345,6 @@ impl SettingsPage {
             .into_any_element()
     }
 
-    /// The games the tray menu lists, as small covers.
     pub(super) fn recent_strip(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         const W: f32 = 74.;
         let l = &self.library;
@@ -385,7 +379,6 @@ impl SettingsPage {
     }
 }
 
-/// An empty list: an icon over what fills it.
 fn nothing(ic: Icon, text: &'static str) -> Div {
     div()
         .flex()

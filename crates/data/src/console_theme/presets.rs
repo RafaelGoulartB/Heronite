@@ -5,12 +5,10 @@ use super::*;
 /// The id of the theme a new install uses (and "Reset" goes back to).
 pub const DEFAULT: &str = "minimal";
 
-/// The theme a new install uses.
 pub fn default_theme() -> ConsoleTheme {
     minimal()
 }
 
-/// Classic's ☰ menu (Customize included).
 pub fn default_menu() -> Vec<MenuItemSpec> {
     [
         "collection",
@@ -82,7 +80,6 @@ fn from_classic(id: &str, name: &str, description: &str, edit: impl FnOnce(&mut 
     t
 }
 
-/// The champagne-gold of [`cinema`]'s focus.
 pub const CINEMA_GOLD: &str = "#e8cf9a";
 
 pub fn cinema() -> ConsoleTheme {

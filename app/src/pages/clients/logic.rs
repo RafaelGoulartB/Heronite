@@ -76,7 +76,6 @@ pub(super) fn main_action(client: Client, st: &ClientState) -> Main {
     }
 }
 
-/// What the setup is doing, for the line under the client's name.
 pub(super) fn step_text(client: Client, progress: &Progress, cancelling: bool) -> String {
     if cancelling {
         return tr!("Cancelling\u{2026}").to_string();
@@ -105,7 +104,6 @@ pub(super) fn step_percent(progress: &Progress) -> Option<f32> {
     }
 }
 
-/// The account card's title and the line under it.
 pub(super) fn account_lines(client: Client, account: &Account) -> (String, Option<String>) {
     match account {
         Account::SignedIn(Some(name)) => (tr!("Signed in as {name}", name = name), None),
@@ -147,7 +145,6 @@ pub(super) fn shows_games_folder(st: &ClientState) -> bool {
 
 pub(super) use crate::ui::tilde;
 
-/// The folder the client's program is in, once it is installed.
 pub(super) fn program_folder(st: &ClientState) -> Option<&Path> {
     st.status.as_ref()?.exe.as_deref()?.parent()
 }
@@ -174,7 +171,6 @@ pub(super) fn shortcut_switches(st: &ClientState) -> (bool, bool) {
     (can(sc.desktop) && (sc.has_desktop || sc.desktop), can(sc.menu))
 }
 
-/// The lines under the Desktop and the menu switches.
 pub(super) fn shortcut_lines(client: Client, sc: &Shortcuts) -> (String, String) {
     let desktop = if sc.has_desktop {
         tr!("An icon on your Desktop that opens {client}.", client = client.name())
@@ -194,7 +190,6 @@ pub(super) fn shortcut_change(id: &str, now: &Shortcuts) -> (Option<bool>, Optio
     }
 }
 
-/// The line about the client's anti-cheat and the like, in the About card.
 pub(super) fn client_note(client: Client) -> &'static str {
     match client {
         Client::BattleNet => tr!("Call of Duty uses the Ricochet anti-cheat, which does not run on Linux."),

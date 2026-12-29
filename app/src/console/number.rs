@@ -53,7 +53,6 @@ impl NumSpec {
         }
     }
 
-    /// `v` inside the bounds.
     pub fn clamp(&self, v: f64) -> f64 {
         let v = self.min.map_or(v, |lo| v.max(lo));
         self.max.map_or(v, |hi| v.min(hi))
@@ -89,7 +88,6 @@ impl NumSpec {
         }
     }
 
-    /// The row `id` showing `value`.
     pub fn row(&self, id: impl Into<SharedString>, label: impl Into<SharedString>, value: f64) -> Row {
         match self.shape() {
             Shape::Stepper => {

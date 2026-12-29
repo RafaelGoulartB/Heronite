@@ -147,7 +147,6 @@ fn tagged(title: &str, groups: &[&str]) -> String {
     groups.iter().fold(title.to_owned(), |name, group| format!("{name} ({group})"))
 }
 
-/// One name to ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attempt {
     /// The file name, without `.png`, as the collection spells it.

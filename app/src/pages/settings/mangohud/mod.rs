@@ -30,7 +30,6 @@ use crate::ui::colour_picker::ColourPicker;
 use crate::ui::controls::caption;
 use crate::ui::fields::meta_text;
 
-/// The settings tabs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Tab {
     Shows,
@@ -60,9 +59,7 @@ impl Tab {
     }
 }
 
-/// What this computer has, looked up when the section shows.
 pub(super) struct Found {
-    /// The `mangohud` program.
     mangohud: Option<String>,
     install: Install,
     /// A small 3D program MangoHud can be tried on (`vkcube`, `glxgears`).
@@ -94,12 +91,9 @@ pub struct State {
     error: Option<SharedString>,
     tab: Tab,
     preview_open: bool,
-    /// The open menu of a select field.
     open_select: Option<&'static str>,
-    /// The colour whose picker is open.
     picker: Option<(&'static str, Entity<ColourPicker>)>,
     sliders: Vec<(&'static str, Entity<SliderState>)>,
-    /// The fields that record MangoHud's keys.
     keys: [(&'static str, FocusHandle); 4],
     log_folder: Entity<InputState>,
     /// Why the log folder was not written.
@@ -227,7 +221,6 @@ fn latest_backup(path: &std::path::Path) -> Option<PathBuf> {
     conf::backup_paths(path).into_iter().max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
 }
 
-/// Looks for MangoHud, what installs it and what can try it (off the UI thread).
 fn look_around(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     if d.mangohud.looking {
         return;
@@ -276,7 +269,6 @@ fn find(dir: &std::path::Path) -> Found {
     }
 }
 
-/// The focused game's art behind the preview, sharp.
 fn load_art(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let (chain, opts) = d.appearance.art();
     if chain.is_empty() || d.mangohud.art.is_some() {
@@ -295,7 +287,6 @@ fn load_art(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     }));
 }
 
-/// Moves the sliders and fields to the file's values.
 fn sync_controls(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(conf) = d.mangohud.conf.clone() else { return };
     for (key, state) in &d.mangohud.sliders {
@@ -386,7 +377,6 @@ fn steam_games_follow(paths: &heronite_data::DataPaths) {
     }
 }
 
-/// Turns the switch `key` on or off.
 pub(super) fn set_on(d: &mut SettingsPage, key: &str, on: bool, cx: &mut Context<SettingsPage>) {
     let key = key.to_string();
     edit(d, cx, |c| {
@@ -437,7 +427,6 @@ fn reset(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPag
     .detach();
 }
 
-/// The search picked one of the section's settings: its tab shows.
 pub fn reveal(d: &mut SettingsPage, label: &str) {
     let tab = if look::LABELS.contains(&label) {
         Tab::Look
@@ -506,14 +495,12 @@ fn preview_pinned(window: &Window) -> bool {
     f32::from(crate::ui::content_size(window).height) >= PIN_PREVIEW_FROM && preview::beside(super::column_w(window))
 }
 
-/// Under the section's title, above what scrolls: the preview (when the window has room for it) and the tabs.
 pub fn header(d: &SettingsPage, window: &Window, cx: &mut Context<SettingsPage>) -> Option<Div> {
     let conf = d.mangohud.conf.as_ref()?;
     let preview = preview_pinned(window).then(|| preview_card(d, conf, window, cx));
     Some(div().flex().flex_col().gap(px(12.)).children(preview).child(tabs(d).render(cx)))
 }
 
-/// The sketch of the HUD and the presets, under a line that folds them.
 fn preview_card(d: &SettingsPage, conf: &Conf, window: &Window, cx: &mut Context<SettingsPage>) -> Div {
     let open = d.mangohud.preview_open;
     let toggle = div()

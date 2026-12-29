@@ -32,7 +32,6 @@ pub fn request_pick(
     svc.update(cx, |_, cx| cx.emit(ExtensionsEvent::Changed));
 }
 
-/// The requests waiting for `surface_id`.
 pub(super) fn take(surface_id: ActiveSurfaceId, cx: &mut App) -> Vec<PickRequest> {
     let Some(queue) = cx.try_global::<Queue>() else { return Vec::new() };
     if queue.0.iter().all(|r| r.surface_id != surface_id) {

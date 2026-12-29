@@ -330,7 +330,6 @@ impl ThemesDialog {
         cx.notify();
     }
 
-    /// "Link folder…": picks a local theme folder to develop and live-reload.
     pub(super) fn pick_dev_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         choose_path(window, cx, true, tr!("Choose a theme folder (the one with its theme.toml)"), |d: &mut Self, p, _, cx| {
             d.service.update(cx, |s, cx| s.link_dev_folder(Some(PathBuf::from(p)), cx));
@@ -479,8 +478,6 @@ impl ThemesDialog {
         // The card above shows the version and has Remove in its menu; this
         // line says where it came from.
         let line = if origin_text.is_empty() { tr!("Version {version}", version = resolved.version.to_string()) } else { origin_text };
-        // The theme's name, where it came from and what can be done with it
-        // (update, reload, remove) head its options.
         let header = div()
             .flex()
             .items_center()

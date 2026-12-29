@@ -42,7 +42,6 @@ pub(crate) fn parse_date(text: &str) -> Option<DateTime<Utc>> {
         .map(|d| d.with_timezone(&Utc))
 }
 
-/// The set out of the endpoint's answer.
 pub fn parse(product_id: &str, doc: &Value) -> Option<AchievementSet> {
     let items: Vec<Item> = serde_json::from_value(doc.get("items")?.clone()).ok()?;
     let achievements = items

@@ -1,6 +1,3 @@
-//! The Graphics tab (VSync and texture filtering MangoHud forces on games) and the Keys and logs
-//! tab (MangoHud's own keys while playing, and its benchmark logs).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -14,7 +11,6 @@ use crate::ui::fields::{choose_path, meta_text, path_field, select_field};
 pub(super) const GRAPHICS_LABELS: &[&str] =
     &["VSync in Vulkan games", "VSync in OpenGL games", "Texture filtering", "Anisotropic filtering"];
 
-/// The settings of the Keys and logs tab the search finds.
 pub(super) const KEYS_LABELS: &[&str] =
     &["Show or hide the HUD", "Move the HUD", "Start or stop a log", "Read the settings again", "Log folder", "Log length"];
 

@@ -1,17 +1,3 @@
-//! Animated covers (Settings → Appearance → "Animated covers"): the covers on
-//! screen that are an animated picture or a video play, wherever the Collection
-//! and console mode draw a cover large enough. What to play is found and
-//! converted off the UI thread (`heronite_media::live_cover`), one cover at a
-//! time. Each player decodes on the graphics card where possible, and
-//! releases ffmpeg after one pass for small loops (`cover_player.rs`).
-//!
-//! One clock serves them all: whatever number of covers move, the window is
-//! drawn once per [`TICK`]. A cover that leaves the screen ends; while a game
-//! runs, GameMode is on, a trailer plays or the window is not to be seen (on
-//! another workspace, minimized), all of them slow down to a stop, end their
-//! ffmpeg, and later go on from there. A window in view without the focus
-//! plays on.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,13 +45,10 @@ impl Key {
     }
 }
 
-/// What a cover's sources are, as far as is known.
 enum Known {
     Asking,
     Still,
-    /// It moves, and is to be converted.
     Raw(PathBuf, Motion),
-    /// The video that plays.
     Ready(Converted),
 }
 
@@ -73,15 +56,12 @@ struct Cover {
     size: (u32, u32),
     playing_size: (u32, u32),
     since: Instant,
-    /// The last draw it was in.
     draw: u64,
     player: Option<CoverPlayer>,
-    /// The newest frame, waiting for the next draw.
     slot: Slot,
     ended: Arc<AtomicBool>,
     frame: Option<Arc<RenderImage>>,
     still: Arc<RenderImage>,
-    /// The frame of the video it stopped on.
     at: u32,
 }
 
@@ -117,17 +97,12 @@ pub(super) struct LiveCovers {
     #[cfg(target_os = "linux")]
     watch: Option<Task<()>>,
     clock: Option<Task<()>>,
-    /// Counts the draws, to tell which covers are on screen.
     draw: u64,
-    /// The window is in view, focused or not.
     visible: bool,
-    /// GameMode is on: a game runs, whoever started it.
     gamemode: bool,
     pub(super) wants_ffmpeg: bool,
     old_frames: Vec<Arc<RenderImage>>,
-    /// When a frame first asked for a draw that has not happened yet.
     draw_asked: Option<Instant>,
-    /// Wakes the clock; `ticking` while it runs.
     wake: Option<UnboundedSender<()>>,
     ticking: bool,
     visibility: Option<Subscription>,
@@ -200,8 +175,6 @@ impl LiveCovers {
 }
 
 impl CollectionView {
-    /// Before each draw: the newest frames become textures, those they replace
-    /// leave the graphics card.
     pub(super) fn sync_live_covers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let live = &mut self.live_covers;
         if !on() {
@@ -260,8 +233,6 @@ impl CollectionView {
         result
     }
 
-    /// The picture to draw for the cover texture `id`, loaded as `still`: its
-    /// newest frame if it plays. `chain` gives its sources.
     pub(super) fn live_cover(
         &mut self,
         id: &SharedString,
@@ -339,14 +310,12 @@ impl CollectionView {
         }));
     }
 
-    /// One tick of the clock; `false` when there is nothing to come back for.
     fn tick_live_covers(&mut self, cx: &mut Context<Self>) -> bool {
         let ffmpeg = self.live.ffmpeg.map(|f| f && !super::ffmpeg_pill::debug_no_ffmpeg());
         let quiet = self.playing.is_empty() && !self.media_playing();
         let live = &mut self.live_covers;
         let mut players = Vec::new();
 
-        // What left the screen, and what could not be played.
         let (draw, old_frames, known) = (live.draw, &mut live.old_frames, &mut live.known);
         live.covers.retain(|key, c| {
             if c.ended.swap(false, Ordering::SeqCst) {
@@ -397,7 +366,6 @@ impl CollectionView {
             for player in live.covers.values().filter_map(|c| c.player.as_ref()) {
                 player.set_moving(true);
             }
-            // Those on screen longest first.
             let mut waiting: Vec<(Instant, Key)> = live
                 .covers
                 .iter()
@@ -461,7 +429,6 @@ impl CollectionView {
         ticking
     }
 
-    /// Which of these covers move (their files' first bytes).
     fn look_at_covers(&mut self, asked: Vec<(u64, Vec<ImageRef>)>, cx: &mut Context<Self>) {
         let cache = self.data_paths.images_cache_dir();
         // Again while not found: it may have been installed since.

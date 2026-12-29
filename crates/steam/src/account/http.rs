@@ -8,7 +8,6 @@ use anyhow::{anyhow, Result};
 pub struct Request {
     pub method: &'static str,
     pub url: String,
-    /// Form fields of a POST.
     pub form: Vec<(&'static str, String)>,
 }
 
@@ -22,7 +21,6 @@ impl Request {
     }
 }
 
-/// An answer, whatever its status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
@@ -35,7 +33,6 @@ pub trait Http: Send + Sync {
     fn send(&self, req: Request) -> Result<Response>;
 }
 
-/// The network, through ureq.
 pub struct Net {
     agent: ureq::Agent,
 }

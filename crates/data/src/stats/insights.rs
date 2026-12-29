@@ -13,7 +13,6 @@ pub enum Fact {
         last: NaiveDate,
         back: NaiveDate,
     },
-    /// The period's longest session, `ratio` times the average one.
     Longest {
         game: usize,
         secs: f64,
@@ -88,7 +87,6 @@ impl Fact {
         }
     }
 
-    /// The game the fact is about, if one.
     pub fn game(&self) -> Option<usize> {
         match self {
             Fact::Return { game, .. } | Fact::Longest { game, .. } | Fact::Rising { game, .. } => Some(*game),

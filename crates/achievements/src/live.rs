@@ -38,7 +38,6 @@ pub const NETWORK_POLL: Duration = Duration::from_secs(30);
 /// failing (offline, a server error): the wait doubles up to it.
 pub const NETWORK_POLL_MAX: Duration = Duration::from_secs(300);
 
-/// The sources the options let a live check read.
 pub fn sources(prefs: &Prefs) -> Vec<Source> {
     let mut out = Vec::new();
     if prefs.game_files {
@@ -65,7 +64,6 @@ pub fn wanted(prefs: &Prefs) -> bool {
     (prefs.overlay_notices || prefs.notify || capture) && !sources(prefs).is_empty()
 }
 
-/// The sources of a game a live check reads.
 pub fn sources_of(prefs: &Prefs, targets: &[SourceTarget]) -> Vec<Source> {
     let allowed = sources(prefs);
     targets.iter().map(SourceTarget::source).filter(|s| allowed.contains(s)).collect()
@@ -168,7 +166,6 @@ pub struct Failures {
 }
 
 impl Failures {
-    /// The problems of a live read of `read`: the ones to report now.
     pub fn after_read(&mut self, read: &[Source], problems: &[(Source, Problem)]) -> Vec<(Source, String)> {
         let mut out = Vec::new();
         for source in read {

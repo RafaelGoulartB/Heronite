@@ -13,7 +13,6 @@ use crate::fsutil::remove_any;
 use crate::model::{ModList, FORMAT};
 use crate::paths::{GameDirs, ModsRoot};
 
-/// The list of a game.
 pub fn load(dirs: &GameDirs) -> ModList {
     let path = dirs.list_file();
     let bytes = match fs::read(&path) {

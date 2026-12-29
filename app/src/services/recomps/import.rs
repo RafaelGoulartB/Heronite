@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use super::{Recomps, RecompsEvent, CHECK_EVERY};
 
-/// Brings `found` in, ready to play. Blocking.
 fn bring(paths: &DataPaths, found: &Found) -> anyhow::Result<Imported> {
     let game = import::import(paths, found)?;
     if let Some(prefix) = game.wine.as_ref().filter(|_| game.added) {
@@ -76,7 +75,6 @@ impl Recomps {
         self.importing
     }
 
-    /// Brings in the found ones with these [`Found::key`]s.
     pub fn import(&mut self, keys: &[String], cx: &mut Context<Self>) {
         // One that is being downloaded too comes from there.
         let free = |f: &&Found| !self.job_of(&f.recomp).is_some_and(|j| j.running());

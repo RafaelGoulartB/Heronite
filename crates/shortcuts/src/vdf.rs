@@ -177,7 +177,6 @@ impl Reader<'_> {
     }
 }
 
-/// Parses a binary VDF file.
 pub fn parse(data: &[u8]) -> Result<Document> {
     let mut r = Reader { data, pos: 0 };
     let mut root = Vec::new();

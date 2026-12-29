@@ -1,10 +1,8 @@
-//! Locations of this app's data.
-
 use std::path::{Path, PathBuf};
 
-/// Folder name of this app under the XDG base directories.
+/// Folder name under XDG base directories.
 pub const APP_DIR: &str = "heronite";
-/// Folder name of this app in the user's own folders (Pictures).
+/// Folder name in user directories (e.g. Pictures).
 pub const APP_TITLE: &str = "Heronite";
 
 fn file_name_safe(s: &str) -> String {
@@ -54,46 +52,37 @@ impl DataPaths {
         self.root.join(rel)
     }
 
-    // Overlay (Collection) sidecar stores.
     pub fn local_library(&self) -> PathBuf {
         self.j("local_library")
     }
-    /// Copies of the files a save restore replaced (Ludusavi restore undo).
+    /// Backups of files replaced by a Ludusavi save restore (for undo).
     pub fn save_restore_undo(&self) -> PathBuf {
         self.j("save-restore-undo")
     }
     pub fn local_meta(&self) -> PathBuf {
         self.j("local_library/library.json")
     }
-    /// Which other launchers' games are imported (`launchers::ImportPrefs`).
     pub fn launcher_imports(&self) -> PathBuf {
         self.j("local_library/launcher-imports.json")
     }
-    /// External origins of imported store installs (`install_origins`).
     pub fn install_origins(&self) -> PathBuf {
         self.j("local_library/install-origins.json")
     }
-    /// Last seen mount points of installed games (`install_health::MountCache`).
     pub fn install_mounts(&self) -> PathBuf {
         self.j("local_library/install-mounts.json")
     }
-    /// The store clients' games synced into the Collection (`clients::ClientPrefs`).
     pub fn clients(&self) -> PathBuf {
         self.j("local_library/clients.json")
     }
-    /// The Xbox app's games synced into the Collection (`xbox::XboxPrefs`).
     pub fn xbox(&self) -> PathBuf {
         self.j("local_library/xbox.json")
     }
-    /// The software tools the user added (`software`).
     pub fn software(&self) -> PathBuf {
         self.j("local_library/software.json")
     }
-    /// Games of a store or launcher taken out of the Collection (`removed_games`).
     pub fn removed_games(&self) -> PathBuf {
         self.j("local_library/removed-games.json")
     }
-    /// Programs hidden from "Add games from a folder" (`scan_hidden`).
     pub fn scan_hidden(&self) -> PathBuf {
         self.j("local_library/scan-hidden.json")
     }
@@ -109,7 +98,6 @@ impl DataPaths {
     pub fn metadata(&self) -> PathBuf {
         self.j("local_library/metadata.json")
     }
-    /// Renamed, merged and removed names of the library fields (`field_names`).
     pub fn field_names(&self) -> PathBuf {
         self.j("local_library/names.json")
     }
@@ -125,47 +113,32 @@ impl DataPaths {
     pub fn metadata_art_dir(&self) -> PathBuf {
         self.j("local_library/metadata-art")
     }
-    /// The pictures of `metadata-art` the last bulk metadata job replaced,
-    /// kept for its Undo until the next job starts.
+    /// Previous `metadata-art` images kept for Undo until the next bulk job starts.
     pub fn metadata_undo_dir(&self) -> PathBuf {
         self.j("local_library/metadata-undo")
     }
-    /// The games whose metadata waits for the user to pick the match
-    /// (`heronite_metadata::review`). Safe to delete.
+    /// Pending match-review queue; safe to delete.
     pub fn metadata_review(&self) -> PathBuf {
         self.j("local_library/metadata-review.json")
     }
-    /// `extensions/metadata/`: installed metadata extensions
-    /// (`heronite-metadata-ext`), a folder per extension id with its files
-    /// and `install.json`. Other kinds of extensions get a folder of their
-    /// own beside `metadata/`.
     pub fn metadata_extensions_dir(&self) -> PathBuf {
         self.j("extensions/metadata")
     }
-    /// `extensions/themes/`: installed desktop themes, a folder per theme id
-    /// with its files (`heronite-package` installs and replaces them whole).
     pub fn theme_extensions_dir(&self) -> PathBuf {
         self.j("extensions/themes")
     }
-    /// `extensions/console-themes/`: installed console mode themes, a folder
-    /// per theme id with its files, installed and replaced whole like the
-    /// desktop themes. Backed up with the settings.
     pub fn console_theme_extensions_dir(&self) -> PathBuf {
         self.j("extensions/console-themes")
     }
-    /// `extensions/general/`: installed general extensions, one folder per id.
     pub fn general_extensions_dir(&self) -> PathBuf {
         self.j("extensions/general")
     }
-    /// `local_library/extensions/`: per-library extension data stored with the
-    /// Collection.
     pub fn general_extensions_local_dir(&self) -> PathBuf {
         self.j("local_library/extensions")
     }
     pub fn emulators(&self) -> PathBuf {
         self.j("local_library/emulators.json")
     }
-    /// The recomps Heronite downloaded (`heronite_recomp::installed`).
     pub fn recomps(&self) -> PathBuf {
         self.j("local_library/recomps.json")
     }
@@ -178,7 +151,6 @@ impl DataPaths {
     pub fn ratings(&self) -> PathBuf {
         self.j("local_library/ratings.json")
     }
-    /// The user's own fields and their values ([`crate::custom_fields`]).
     pub fn custom_fields(&self) -> PathBuf {
         self.j("local_library/custom-fields.json")
     }
@@ -188,39 +160,31 @@ impl DataPaths {
     pub fn added(&self) -> PathBuf {
         self.j("local_library/added.json")
     }
-    /// Groups of games defined by rules ([`crate::smart_groups`]).
     pub fn smart_groups(&self) -> PathBuf {
         self.j("local_library/groups.json")
     }
-    /// When each game's status changed ([`crate::status_history`]).
     pub fn status_history(&self) -> PathBuf {
         self.j("local_library/status-history.json")
     }
-    /// Copies of one game from several stores ([`crate::copies`]).
     pub fn copies(&self) -> PathBuf {
         self.j("local_library/copies.json")
     }
-    /// The actions users add to their games ([`crate::game_actions`]).
     pub fn game_actions(&self) -> PathBuf {
         self.j("local_library/actions.json")
     }
-    /// The programs run in each Wine prefix ([`crate::prefix_programs`]).
     pub fn prefix_programs(&self) -> PathBuf {
         self.j("local_library/prefix-programs.json")
     }
-    /// The local copy of every game's achievements (`heronite_achievements::store`).
     pub fn achievements_dir(&self) -> PathBuf {
         self.j("local_library/achievements")
     }
-    /// The RetroAchievements account and the optional Steam Web API key.
     pub fn achievement_accounts(&self) -> PathBuf {
         self.j("local_library/achievement-accounts.json")
     }
-    /// What the library sync last published and took in (`heronite_sync::ledger`).
     pub fn sync_ledger(&self) -> PathBuf {
         self.j("local_library/sync-ledger.json")
     }
-    /// The Collection's files as they were before the last sync changed them.
+    /// Snapshot of Collection files taken before the last sync modified them.
     pub fn sync_before_dir(&self) -> PathBuf {
         self.j("local_library/sync-before")
     }
@@ -238,30 +202,26 @@ impl DataPaths {
     pub fn nile_library(&self) -> PathBuf {
         self.j("store_cache/nile_library.json")
     }
-    /// itch.io's games as the Collection shows them (`heronite_itch::library`).
     pub fn itch_library(&self) -> PathBuf {
         self.j("store_cache/itch_library.json")
     }
-    /// The account's itch.io collections and the games in them, as last read.
     pub fn itch_collections(&self) -> PathBuf {
         self.j("store_cache/itch_collections.json")
     }
-    /// The Steam library as the client last showed it (`steam_owned`).
     pub fn steam_owned(&self) -> PathBuf {
         self.j("store_cache/steam_library.json")
     }
-    /// The DLC of the account's Steam games (`steam_dlc`).
     pub fn steam_dlc(&self) -> PathBuf {
         self.j("store_cache/steam_dlc.json")
     }
     pub fn timestamps(&self) -> PathBuf {
         self.j("store/timestamp.json")
     }
-    /// The electron-store style config (`settings`, `games`, `userInfo`...).
+    /// Electron-store style config (`settings`, `games`, `userInfo`, ...).
     pub fn store_config(&self) -> PathBuf {
         self.j("store/config.json")
     }
-    /// The global settings (`defaultSettings`, 2-space JSON).
+    /// Global settings (`defaultSettings`, 2-space JSON).
     pub fn global_config(&self) -> PathBuf {
         self.j("config.json")
     }
@@ -271,47 +231,31 @@ impl DataPaths {
     pub fn wine_downloader_info(&self) -> PathBuf {
         self.j("store/wine-downloader-info.json")
     }
-    /// When each Wine Manager source was last checked and GitHub's API budget.
     pub fn wine_release_checks(&self) -> PathBuf {
         self.j("store/wine-release-checks.json")
     }
-    /// Custom GitHub Proton sources added in the Wine Manager.
     pub fn wine_sources(&self) -> PathBuf {
         self.j("store/wine-sources.json")
     }
-    /// `store_cache/<name>.json`.
     pub fn store_cache(&self, name: &str) -> PathBuf {
         self.j("store_cache").join(format!("{name}.json"))
     }
-    /// `store_cache/sources/<id>/`: what a metadata source downloads (a
-    /// database it is asked from). A cache: backups leave it out and nothing
-    /// syncs it between PCs.
+    /// Downloaded metadata source cache (excluded from backups and sync).
     pub fn source_cache_dir(&self, id: &str) -> PathBuf {
         self.j("store_cache").join("sources").join(id)
     }
-    /// `store_cache/extensions/metadata/`: the last good copy of each list of
-    /// metadata extensions (`heronite-metadata-ext`), and the files of an
-    /// entry while it is checked before installing. A cache.
     pub fn extension_lists_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/metadata")
     }
-    /// `store_cache/extensions/themes/`: the last good copy of each list of
-    /// desktop themes, and a theme's package while it is checked before
-    /// installing. A cache.
     pub fn theme_lists_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/themes")
     }
-    /// `store_cache/extensions/console-themes/`: the last good copy of each
-    /// list of console themes, and their previews. A cache.
     pub fn console_theme_lists_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/console-themes")
     }
-    /// `store_cache/extensions/general/`: cached general extension lists and
-    /// package downloads while checked before installing. A cache.
     pub fn general_extensions_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/general")
     }
-    /// `gog_store/<name>.json`.
     pub fn gog_store(&self, name: &str) -> PathBuf {
         self.j("gog_store").join(format!("{name}.json"))
     }
@@ -331,30 +275,24 @@ impl DataPaths {
     pub fn gog_auth(&self) -> PathBuf {
         self.j("gog_store/auth.json")
     }
-    /// `GOGDL_CONFIG_PATH`: gogdl keeps its manifests and support files in
-    /// `heroic_gogdl/` under it.
+    /// `GOGDL_CONFIG_PATH`: gogdl writes `heroic_gogdl/` beneath this directory.
     pub fn gogdl_config_dir(&self) -> PathBuf {
         self.j("gogdlConfig")
     }
-    /// GOG's shared redistributables (`gogdl redist`).
     pub fn gog_redist_dir(&self) -> PathBuf {
         self.j("tools/redist/gog")
     }
-    /// The installers of the stores some Epic games need (the EA app,
-    /// Ubisoft Connect), downloaded once.
     pub fn legendary_redist_dir(&self) -> PathBuf {
         self.tools_dir().join("redist").join("legendary")
     }
-    /// `NILE_CONFIG_PATH`: nile keeps its files in `nile/` under it.
+    /// `NILE_CONFIG_PATH`: nile writes `nile/` beneath this directory.
     pub fn nile_config_dir(&self) -> PathBuf {
         self.j("nile_config")
     }
-    /// butler's own database (`--dbpath`): the itch.io account, the owned
-    /// games' keys and what it installed.
+    /// butler's SQLite database (`--dbpath`).
     pub fn itch_db(&self) -> PathBuf {
         self.j("itch_config/butler.db")
     }
-    /// `nile_store/<name>.json`.
     pub fn nile_store(&self, name: &str) -> PathBuf {
         self.j("nile_store").join(format!("{name}.json"))
     }
@@ -364,16 +302,14 @@ impl DataPaths {
     pub fn game_overrides(&self) -> PathBuf {
         self.j("store/game-overrides.json")
     }
-    /// `{appId}.{lang}.json` (Steam language name, e.g. `english`).
+    /// `steam_language` is a Steam language name, e.g. `english`.
     pub fn steam_details(&self, steam_app_id: &str, steam_language: &str) -> PathBuf {
         self.j("local_library/steam-details").join(format!("{steam_app_id}.{steam_language}.json"))
     }
-    /// Cached Steam hero: `local_library/heroes/{appId}.jpg`.
     pub fn steam_hero(&self, steam_app_id: &str) -> PathBuf {
         self.j("local_library/heroes").join(format!("{steam_app_id}.jpg"))
     }
-    /// Steam store tags per app and tag names per language
-    /// ([`crate::steam_tags`]).
+
     pub fn steam_tags(&self) -> PathBuf {
         self.j("store_cache/steam_tags.json")
     }
@@ -383,8 +319,7 @@ impl DataPaths {
     pub fn wiki_game_info(&self) -> PathBuf {
         self.j("store_cache/wikigameinfo.json")
     }
-    /// HowLongToBeat matches the user picked (or "not on HowLongToBeat"),
-    /// by cache key; never expires, unlike `wikigameinfo.json`.
+    /// User-picked HowLongToBeat overrides; never expires, unlike `wikigameinfo.json`.
     pub fn hltb_overrides(&self) -> PathBuf {
         self.j("local_library/hltb_overrides.json")
     }
@@ -397,42 +332,34 @@ impl DataPaths {
     pub fn tools_dir(&self) -> PathBuf {
         self.j("tools")
     }
-    /// The home folder the sandbox gives the programs of the Wine prefix
-    /// `prefix` (`heronite_launch::sandbox`): `sandbox/prefix-<name>-<hash>`.
     pub fn sandbox_home_of_prefix(&self, prefix: &str) -> PathBuf {
         let prefix = prefix.trim_end_matches('/');
         let name = prefix.rsplit('/').next().unwrap_or("prefix");
         self.j("sandbox").join(format!("prefix-{}-{:08x}", file_name_safe(name), fnv32(prefix)))
     }
-    /// The home folder the sandbox gives a Linux game: `sandbox/game-<app>-<hash>`
-    /// (the hash: two app names can give the same safe name).
+    /// Includes a hash because distinct app names can sanitize to the same safe name.
     pub fn sandbox_home_of_game(&self, app_name: &str) -> PathBuf {
         self.j("sandbox").join(format!("game-{}-{:08x}", file_name_safe(app_name), fnv32(app_name)))
     }
-    /// The legendary binary this app runs (copied in by `migrate`, or
-    /// downloaded): `tools/bin/legendary`, `legendary.exe` on Windows.
     pub fn legendary_bin(&self) -> PathBuf {
         self.tools_dir().join("bin").join(format!("legendary{}", std::env::consts::EXE_SUFFIX))
     }
     pub fn known_fixes(&self) -> PathBuf {
         self.j("known_fixes.json")
     }
-    /// Icons of the `.desktop` shortcuts (`<appName>.(jpg|png)`).
     pub fn icons_dir(&self) -> PathBuf {
         self.j("icons")
     }
-    /// Launcher, runner and game logs.
     pub fn logs_dir(&self) -> PathBuf {
         self.j("logs")
     }
-    /// Copy of areweanticheatyet.com.
+    /// Cached copy of areweanticheatyet.com.
     pub fn anticheat(&self) -> PathBuf {
         self.j("areweanticheatyet.json")
     }
 
-    /// The screenshots folder used while none is chosen (see
-    /// `heronite_platform::dirs::screenshots`). Only for the real data
-    /// folder: fixtures and copies never point into the user's Pictures.
+    /// Only returned for the default data folder so fixtures and copies never
+    /// point into the user's Pictures directory.
     pub fn default_screenshots(&self) -> Option<PathBuf> {
         self.is_default().then(|| heronite_platform::dirs::screenshots(APP_TITLE)).flatten()
     }
@@ -470,10 +397,8 @@ impl AppPaths {
         let cache = heronite_platform::dirs::cache(APP_DIR).unwrap_or_else(|| PathBuf::from(".").join(APP_DIR));
         Self { config, cache }
     }
-    /// The app state that belongs to a data folder: the real one for the
-    /// default folder, otherwise (fixtures, `HERONITE_DATA_DIR`, tests) a
-    /// sibling `<folder>.heronite/` so state that points into a copy
-    /// never leaks into the real config.
+    /// Uses the real config/cache for the default data folder; otherwise uses
+    /// a sibling `<folder>.heronite/` so fixtures and copies stay isolated.
     pub fn for_data(data_paths: &DataPaths) -> Self {
         if data_paths.is_default() {
             return Self::detect();
@@ -485,130 +410,97 @@ impl AppPaths {
     pub fn ui_state(&self) -> PathBuf {
         self.config.join("ui-state.json")
     }
-    /// The PIN that guards hidden games (see `heronite_data::hidden_lock`).
     pub fn hidden_lock(&self) -> PathBuf {
         self.config.join("hidden-lock.json")
     }
-    /// The getting-started checklist (see `heronite_data::onboarding`).
     pub fn onboarding(&self) -> PathBuf {
         self.config.join("onboarding.json")
     }
-    /// Appearance settings specific to this app (see `heronite_data::appearance`).
     pub fn appearance(&self) -> PathBuf {
         self.config.join("appearance.json")
     }
-    /// The desktop theme being switched to, written before it is applied
-    /// and removed once it is: found at start, the switch did not finish
-    /// (the app falls back to the built-in look). Never backed up.
+    /// Sentinel written before applying a desktop theme and removed after;
+    /// if present at startup, the app falls back to the built-in theme. Never backed up.
     pub fn theme_activating(&self) -> PathBuf {
         self.config.join("theme-activating.json")
     }
-    /// Written as the app starts and removed once it has stayed up or quit:
-    /// found at start, the previous start failed (the app's start guard
-    /// turns the extensions off for the run). Never backed up.
+    /// Sentinel written at startup and removed once stable or on exit; if present
+    /// at next startup, extensions are disabled for that run. Never backed up.
     pub fn start_guard(&self) -> PathBuf {
         self.config.join("start-guard.json")
     }
-    /// The picture of Settings → Appearance → Background → "Your own
-    /// picture", copied here so it survives the original moving.
+    /// Copied custom background image so it survives the original moving.
     pub fn custom_background(&self) -> PathBuf {
         self.config.join("background-image")
     }
-    /// The picture behind the Collection while no game is selected
-    /// (`HomeBackground::Custom`).
     pub fn home_background(&self) -> PathBuf {
         self.config.join("home-background-image")
     }
-    /// The graphics card of this app's windows (see `heronite_data::interface_gpu`).
     pub fn interface_gpu(&self) -> PathBuf {
         self.config.join("interface-gpu.json")
     }
-    /// Screenshot options specific to this app (see `heronite_data::screenshot_prefs`).
     pub fn screenshot_prefs(&self) -> PathBuf {
         self.config.join("screenshots.json")
     }
-    /// Console mode's theme and options (see `heronite_data::console_theme`).
     pub fn console_prefs(&self) -> PathBuf {
         self.config.join("console.json")
     }
-    /// Settings → Achievements options (see `heronite_achievements::prefs`).
     pub fn achievement_prefs(&self) -> PathBuf {
         self.config.join("achievements.json")
     }
-    /// The user's saved console themes, one JSON file each.
     pub fn console_themes_dir(&self) -> PathBuf {
         self.config.join("console-themes")
     }
-    /// In-game overlay options (see `heronite_data::overlay_prefs`).
     pub fn overlay_prefs(&self) -> PathBuf {
         self.config.join("overlay.json")
     }
-    /// Where emulator downloads go (see `heronite_emulation::install::prefs`).
     pub fn emulator_install_prefs(&self) -> PathBuf {
         self.config.join("emulator-installs.json")
     }
-    /// Replay buffer options (see `heronite_data::replay_prefs`).
     pub fn replay_prefs(&self) -> PathBuf {
         self.config.join("replay.json")
     }
-    /// Quick launcher options (see `heronite_data::quick_launch_prefs`).
     pub fn quick_launch_prefs(&self) -> PathBuf {
         self.config.join("quick-launch.json")
     }
-    /// What runs when Heronite or a game opens or closes (see `heronite_data::hooks`).
     pub fn hooks(&self) -> PathBuf {
         self.config.join("hooks.json")
     }
-    /// The scripts Heronite made for the user's hooks.
     pub fn hooks_dir(&self) -> PathBuf {
         self.config.join("hooks")
     }
-    /// Settings → Integrations → Sunshine (see `heronite_sunshine::prefs`).
     pub fn sunshine_prefs(&self) -> PathBuf {
         self.config.join("sunshine.json")
     }
-    /// The covers Sunshine shows for Heronite's entries: Sunshine reads them
-    /// from here, so they must outlive a cache clean-up (rendered again
-    /// when missing).
+    /// Stored under config (not cache) so Sunshine cover images survive cache cleanup.
     pub fn sunshine_covers_dir(&self) -> PathBuf {
         self.config.join("sunshine-covers")
     }
-    /// Update switches and the last update check (see `heronite_update::prefs`).
     pub fn update_state(&self) -> PathBuf {
         self.config.join("update.json")
     }
-    /// Journal of an Epic install move in progress (see `heronite_epic::moves`).
     pub fn epic_move_journal(&self) -> PathBuf {
         self.config.join("epic-move.json")
     }
     pub fn thumbs_dir(&self) -> PathBuf {
         self.cache.join("thumbs")
     }
-    /// Animated covers converted to small videos the graphics card decodes
-    /// (`heronite_media::live_cover`); made again when missing.
     pub fn live_covers_dir(&self) -> PathBuf {
         self.cache.join("live-covers")
     }
-    /// The stores' trailers and screenshots lists, and the start of some
-    /// trailers (`heronite_metadata::store_media`): deleted when the "Store
-    /// media" section is turned off.
     pub fn store_media_dir(&self) -> PathBuf {
         self.cache.join("store-media")
     }
-    /// Settings → Sync of this PC: where the library syncs and this PC's id
-    /// (see `heronite_sync::prefs`).
     pub fn sync_prefs(&self) -> PathBuf {
         self.config.join("sync.json")
     }
-    /// rclone's settings for the sync: the cloud account's token (0600).
+    /// rclone config holding the cloud sync token (0600).
     pub fn rclone_conf(&self) -> PathBuf {
         self.config.join("rclone.conf")
     }
-    /// What went up to the cloud account last (`heronite_sync::sent`).
     pub fn cloud_sent(&self) -> PathBuf {
         self.config.join("cloud-sent.json")
     }
-    /// The other PCs' files, as last downloaded from a cloud account.
     pub fn sync_mirror_dir(&self) -> PathBuf {
         self.cache.join("sync")
     }

@@ -1,5 +1,3 @@
-//! The recorder process while a game runs.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -28,7 +26,6 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// never takes the next one's away.
 static NEXT_SOCKET: AtomicU64 = AtomicU64::new(1);
 
-/// How gpu-screen-recorder is installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Program {
     Native(PathBuf),
@@ -244,7 +241,6 @@ impl Shared {
     }
 }
 
-/// A running recorder.
 pub struct Recorder {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
@@ -283,7 +279,6 @@ impl Recorder {
         Err("no active replay buffer".into())
     }
 
-    /// Ends it and waits for it.
     pub fn stop(mut self) {
         self.end();
     }

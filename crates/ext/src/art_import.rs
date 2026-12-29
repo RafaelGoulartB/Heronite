@@ -1,12 +1,3 @@
-//! `games.setArt`: the pictures an extension gives games (a library the user
-//! moves from another program keeps its covers, backgrounds and logos in a
-//! folder the user picked). A picture comes only from a file inside a folder
-//! or file granted to the extension (`{ handle, rel }`, checked as
-//! `files.readBytes` checks it); Heronite reads it itself, checks it is a
-//! picture it shows, and copies it into its own art store. A malformed call
-//! is refused whole (`game "<key>": <why>`); a file that is missing, not a
-//! picture, too large or too big in pixels is only left out of its game.
-
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
@@ -18,42 +9,31 @@ use crate::library_host::ArtOutcome;
 use crate::manifest::shown;
 use crate::permissions::HandleId;
 
-/// The most games one call may name.
 pub const MAX_GAMES: usize = 100;
-/// The largest file a picture may be.
 pub const MAX_PICTURE_BYTES: u64 = 8 * 1024 * 1024;
-/// The kinds of picture a game keeps, as the game's metadata names them: the
-/// tall cover, the square and wide covers, the background and the logo.
 pub const KINDS: [&str; 5] = ["cover", "coverSquare", "coverWide", "hero", "logo"];
 const MAX_LABEL: usize = 120;
-/// What the user sees in the extension's undo history when the call names nothing.
 pub const DEFAULT_LABEL: &str = "Imported pictures";
 
-/// What a call asks of one game's kind of picture: a file of a grant, or
-/// `None` to take back the picture this extension gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestedPicture {
     pub kind: &'static str,
+    /// `None` removes the picture previously set by this extension.
     pub source: Option<(HandleId, String)>,
 }
 
-/// What a call asks of one game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestedGame {
     pub key: String,
-    /// In the order of [`KINDS`].
     pub pictures: Vec<RequestedPicture>,
 }
 
-/// What a call asks: the games with their pictures, and the undo entry's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub games: Vec<RequestedGame>,
     pub label: String,
 }
 
-/// Reads `{ games: [{ key, cover?, coverSquare?, coverWide?, hero?, logo? }], label? }`,
-/// each picture `{ handle, rel }` or `null`.
 pub fn request_of(args: &Value) -> Result<Request, String> {
     let shape = "games.setArt takes { games: [{ key, cover?, coverSquare?, coverWide?, hero?, logo? }, ...], label? }";
     let args = args.as_object().ok_or(shape)?;
@@ -78,7 +58,6 @@ pub fn request_of(args: &Value) -> Result<Request, String> {
     Ok(Request { games, label })
 }
 
-/// One game's `{ key, <kind>: { handle, rel } | null, ... }`.
 fn game_of(game: &Map<String, Value>) -> Result<RequestedGame, String> {
     let key = match game.get("key") {
         Some(Value::String(k)) if !k.trim().is_empty() => k.clone(),
@@ -104,9 +83,6 @@ fn game_of(game: &Map<String, Value>) -> Result<RequestedGame, String> {
     Ok(RequestedGame { key, pictures })
 }
 
-/// A picture's `{ handle, rel }`: a handle the extension was granted, and the
-/// file inside it (`rel` may be left out for a handle of one file). The path
-/// is checked as every `files.*` call checks it.
 fn source_of(file: &Map<String, Value>) -> Result<(HandleId, String), String> {
     if let Some(other) = file.keys().find(|k| *k != "handle" && *k != "rel") {
         return Err(format!("\"{}\" is not part of a picture's {{ handle, rel }}", shown(other)));
@@ -124,23 +100,17 @@ fn source_of(file: &Map<String, Value>) -> Result<(HandleId, String), String> {
     Ok((handle, rel))
 }
 
-/// The call's answer: `{ games: [{ key, set, removed, skipped: [{ kind, why }] }] }`.
 pub fn answer(outcomes: &[ArtOutcome]) -> Value {
     json!({ "games": outcomes })
 }
 
-/// A file inside a grant that a picture is read from. Only the confined
-/// filesystem broker makes one ([`crate::fs_broker::ConfinedFsBroker::picture_file`]),
-/// after checking the path as `files.readBytes` checks it.
+/// Confined file handle constructed only by [`crate::fs_broker::ConfinedFsBroker::picture_file`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PictureFile {
     path: PathBuf,
-    /// How the extension named it (`covers/abc.png`), for a reason it was left out.
     shown: String,
 }
 
-/// A picture read from a [`PictureFile`]: its bytes, its type by its content
-/// (`png`, `jpg`, `webp`, `gif`) and its size in pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
     pub bytes: Vec<u8>,
@@ -154,15 +124,11 @@ impl PictureFile {
         Self { path, shown }
     }
 
-    /// How the extension named the file.
     pub fn shown(&self) -> &str {
         &self.shown
     }
 
-    /// Reads the picture: a regular file (a link is not followed) of at most
-    /// [`MAX_PICTURE_BYTES`], a PNG, JPEG, WebP or GIF by its first bytes (as
-    /// a store's fetched cover is), with no more pixels than Heronite's image
-    /// loader decodes. The error says why, for the extension.
+    /// Reads and validates a regular PNG/JPEG/WebP/GIF file without following symlinks.
     pub fn read(&self) -> Result<Picture, String> {
         let file = crate::fs_broker::open_picture(&self.path).map_err(|e| match e.raw_os_error() {
             Some(code) if is_link_error(code) => format!("{} is a symbolic link, which Heronite does not follow", self.shown),
@@ -195,14 +161,12 @@ impl PictureFile {
         Ok(Picture { bytes, ext, width, height })
     }
 
-    /// Whether the file is (still) there, as a regular file.
     pub fn exists(&self) -> bool {
         fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_file())
     }
 }
 
-/// `ELOOP` (and `EMLINK` on the BSDs): what an open that does not follow
-/// links fails with on one.
+// ELOOP (Linux 40, macOS/FreeBSD 62) and EMLINK (FreeBSD 31) returned by O_NOFOLLOW on symlinks.
 fn is_link_error(code: i32) -> bool {
     cfg!(unix) && (code == 40 || (cfg!(any(target_os = "macos", target_os = "freebsd")) && (code == 62 || code == 31)))
 }
@@ -332,7 +296,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// A real PNG of `w`×`h`.
     pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
         let mut out = Vec::new();
         image::RgbaImage::from_pixel(w, h, image::Rgba([200, 0, 200, 255]))

@@ -27,12 +27,10 @@ pub struct HostEnv {
     /// The extension's id (log lines, thread names).
     pub id: String,
     pub http: Http,
-    /// The manifest's `[network] hosts`.
     pub hosts: Arc<Vec<HostRule>>,
     /// Shared by every call of the extension.
     pub rate: Arc<RateLimiter>,
     pub limits: Limits,
-    /// Its own options' values (`ctx.settings.get`).
     pub settings: Arc<serde_json::Map<String, serde_json::Value>>,
     /// Heroic language code of the interface (`pt-BR`), `ctx.language`.
     pub language: String,
@@ -83,7 +81,6 @@ impl Host {
         self.stopped.set(true);
     }
 
-    /// A request got no answer for `why`; it threw an error with `message`.
     pub(super) fn set_unreachable(&self, why: String, message: String) {
         self.unreachable.replace(Some((why, message)));
     }

@@ -196,7 +196,6 @@ impl CollectionView {
         }
     }
 
-    /// The look with `tabs` at their defaults.
     pub(super) fn reset_state(&self, tabs: &[LookTab]) -> LookState {
         let mut s = self.look_state();
         for tab in tabs {

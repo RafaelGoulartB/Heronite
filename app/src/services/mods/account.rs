@@ -10,7 +10,6 @@ use super::jobs::{Change, Msg, Outcome};
 use super::{Job, JobStage, ModsEvent, ModsService};
 
 impl ModsService {
-    /// Reads `nexus.json` at start.
     pub(super) fn read_account(&mut self, cx: &mut Context<Self>) {
         let root = self.root.clone();
         cx.spawn(async move |this, cx| {

@@ -35,7 +35,6 @@ fn ease_in_out(t: f32) -> f32 {
     bez((lo + hi) / 2., 0., 1.)
 }
 
-/// One picture of the cross-fade.
 struct Layer {
     key: SharedString,
     img: Arc<RenderImage>,
@@ -71,7 +70,6 @@ impl ArtLayers {
             self.layers = vec![Layer { key: key.clone(), img, from: 1., start: None }];
             return;
         }
-        // Everything stops where it is.
         for l in &mut self.layers {
             l.from = l.opacity(now);
             l.start = None;
@@ -126,7 +124,6 @@ pub(crate) enum Scrim {
     Page,
 }
 
-/// The console background colour at alpha `a`.
 fn backing(a: f32) -> Rgba {
     let mut c = theme::console_bg();
     c.a = a;
@@ -223,7 +220,6 @@ pub(super) fn backdrop_id(owner: Option<&str>, tag: &str, (pw, ph): (u32, u32), 
     .into()
 }
 
-/// Whether `id` is one of the textures of [`backdrop_id`].
 pub(super) fn is_backdrop_id(id: &str) -> bool {
     id.starts_with("s:console-bg:") || (id.starts_with("s:") && id.ends_with(":console"))
 }
@@ -236,7 +232,6 @@ enum Pick {
 }
 
 impl CollectionView {
-    /// The texture behind the screen for `key`, sized to the window.
     fn backdrop_image(&mut self, key: &SharedString, window: &Window) -> Option<Arc<RenderImage>> {
         let theme = look::theme();
         let size = backdrop_size(window);
@@ -362,7 +357,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// The whole background layer: art (or colour), darkening, shading.
     pub(super) fn render_console_backdrop(&mut self, scrim: Scrim, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = look::theme();
         let layers = self.console_art(scrim != Scrim::Page, window, cx);

@@ -16,15 +16,12 @@ use crate::reshade::manifest::{self, Kind, Manifest};
 
 const SOURCE: &str = "RenoDX: ";
 
-/// The manifest source of a RenoDX mod.
 pub fn source(id: &str) -> String {
     format!("{SOURCE}{id}")
 }
 
-/// The RenoDX mod installed for a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
-    /// The catalog id it was installed from.
     pub id: String,
     /// The add-on's file, relative to ReShade's folder.
     pub file: String,

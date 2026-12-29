@@ -76,7 +76,6 @@ fn parent(path: &str) -> Option<String> {
     (at > 0).then(|| path[..at].to_string())
 }
 
-/// Names the game's folder in a plan that starts the game itself.
 pub(crate) fn attach(plan: &mut LaunchPlan, probe: &dyn Probe, game: &GameInfo) {
     let Some(process) = plan.process_mut() else { return };
     // Something else starts the game (legendary only names it): the hand-off says how it is found.

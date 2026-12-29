@@ -14,14 +14,10 @@ pub use ext_data::{
 };
 pub use parser::parse_layout;
 
-/// The deepest a layout may nest.
 pub const MAX_DEPTH: usize = 24;
-/// The most elements a layout may have.
 pub const MAX_NODES: usize = 256;
-/// The largest layout file read.
 pub const MAX_LAYOUT_BYTES: usize = 64 * 1024;
 
-/// What a layout lays out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum LayoutTarget {
     Shell,
@@ -48,17 +44,14 @@ impl LayoutTarget {
         Self::ALL.into_iter().find(|t| t.as_str() == s)
     }
 
-    /// `layouts/<target>.xml`.
     pub fn file_name(self) -> String {
         format!("layouts/{}.xml", self.as_str())
     }
 
-    /// The target of the package path `rel`, when it is a layout's.
     pub fn of_path(rel: &str) -> Option<Self> {
         Self::parse(rel.strip_prefix("layouts/")?.strip_suffix(".xml")?)
     }
 
-    /// The widgets a layout of this target may place.
     pub fn widgets(self) -> &'static [&'static str] {
         match self {
             Self::Shell => SHELL_WIDGETS,
@@ -168,7 +161,6 @@ pub const DRAWER_WIDGETS: &[&str] = &[
 pub const TAB_LABELS: &[&str] =
     &["overview", "screenshots", "achievements", "timeline", "related", "details", "media", "links", "hltb", "dlc"];
 
-/// Where a picture comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ImageSourceSpec {
     GameHero,
@@ -193,7 +185,6 @@ impl ImageSourceSpec {
     }
 }
 
-/// How a picture fills its box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum ImageFit {
     #[default]
@@ -201,14 +192,13 @@ pub enum ImageFit {
     Contain,
 }
 
-/// A tab's label: one of the app's (translated) or the theme's own text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TabLabel {
     Builtin(String),
     Text(String),
 }
 
-/// The style attributes every element takes. Sizes are logical px.
+/// Sizes are logical px.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct NodeStyle {
     pub flex: Option<f32>,
@@ -246,11 +236,9 @@ pub struct NodeStyle {
     pub opacity: Option<f32>,
     pub clip: Option<bool>,
     pub shadow: Option<ShadowLevel>,
-    /// Optional font size on the game title widget.
     pub title_size: Option<f32>,
 }
 
-/// Four sides: top, right, bottom, left.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Edges {
     pub top: f32,
@@ -264,14 +252,12 @@ impl NodeStyle {
         [self.width, self.height, self.min_w, self.max_w, self.min_h, self.max_h].into_iter().any(|d| matches!(d, Some(Dim::Fraction(_))))
     }
 
-    /// The padding of each side: `pt` over `py` over `padding`, and so on.
     pub fn padding_edges(&self) -> Edges {
         let all = self.padding.unwrap_or(0.);
         let (x, y) = (self.px.unwrap_or(all), self.py.unwrap_or(all));
         Edges { top: self.pt.unwrap_or(y), right: self.pr.unwrap_or(x), bottom: self.pb.unwrap_or(y), left: self.pl.unwrap_or(x) }
     }
 
-    /// The border width of each side: `border-top` over `border`.
     pub fn border_edges(&self) -> Edges {
         let all = self.border.unwrap_or(0.);
         Edges {
@@ -282,20 +268,16 @@ impl NodeStyle {
         }
     }
 
-    /// The offsets of an element placed absolutely (inside a `<stack>`):
-    /// each side as set, `inset` for the sides not set.
+    /// Absolute offsets `[top, right, bottom, left]` inside a `<stack>`, falling back to `inset`.
     pub fn position(&self) -> [Option<f32>; 4] {
         [self.top.or(self.inset), self.right.or(self.inset), self.bottom.or(self.inset), self.left.or(self.inset)]
     }
 
-    /// Whether it is placed absolutely: any of `top`, `right`, `bottom`,
-    /// `left` or `inset` is set.
     pub fn is_positioned(&self) -> bool {
         self.position().iter().any(Option::is_some)
     }
 }
 
-/// One tab of a `<tabs>`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TabNode {
     /// `[a-z0-9_-]`, unique among its tabs.
@@ -305,7 +287,6 @@ pub struct TabNode {
     pub children: Vec<LayoutNode>,
 }
 
-/// An element of a layout.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LayoutNode {
     Row {
@@ -382,7 +363,6 @@ pub enum LayoutNode {
 }
 
 impl LayoutNode {
-    /// The XML tag it is written as.
     pub fn tag(&self) -> &'static str {
         match self {
             Self::Row { .. } => "row",
@@ -459,26 +439,21 @@ impl LayoutNode {
         }
     }
 
-    /// Its children, every branch included (a split's two, every tab's).
     pub fn children(&self) -> Vec<&LayoutNode> {
         let mut out = Vec::new();
         self.for_each_child(&mut |c| out.push(c));
         out
     }
 
-    /// Calls `f` on it and everything under it, every branch included.
     pub fn visit<'a>(&'a self, f: &mut impl FnMut(&'a LayoutNode)) {
         f(self);
         self.for_each_child(&mut |c| c.visit(f));
     }
 
-    /// It with each `<when>` replaced by its children when it holds in
-    /// `ctx` and left out when not: what is drawn now.
     pub fn evaluate(&self, ctx: &EvalCtx) -> LayoutNode {
         self.evaluate_by(&|expr| expr.eval(ctx))
     }
 
-    /// Like [`Self::evaluate`], with `holds` saying whether each `<when>` holds.
     pub fn evaluate_by(&self, holds: &dyn Fn(&WhenExpr) -> bool) -> LayoutNode {
         let list = |children: &[LayoutNode]| evaluate_list(children, holds);
         match self {
@@ -555,7 +530,6 @@ pub fn ext_signature(conds: &[WhenExpr], ctx: &EvalCtx) -> u16 {
     conds.iter().take(MAX_CARD_EXT_CONDITIONS).enumerate().fold(0u16, |sig, (i, c)| if c.eval(ctx) { sig | (1 << i) } else { sig })
 }
 
-/// A layout, read and checked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutTree {
     pub target: LayoutTarget,
@@ -600,7 +574,6 @@ impl LayoutTree {
         uses
     }
 
-    /// Every widget it places, in any branch.
     pub fn widgets(&self) -> BTreeSet<&str> {
         let mut out = BTreeSet::new();
         self.root.visit(&mut |n| {
@@ -611,7 +584,6 @@ impl LayoutTree {
         out
     }
 
-    /// The theme's pictures it shows (`theme:images/...`), each once.
     pub fn theme_images(&self) -> BTreeSet<&str> {
         let mut out = BTreeSet::new();
         self.root.visit(&mut |n| {
@@ -622,7 +594,7 @@ impl LayoutTree {
         out
     }
 
-    /// How many elements it has (tabs and conditions included).
+    /// Total element count, including tabs and `<when>` nodes.
     pub fn node_count(&self) -> usize {
         let mut n = 0;
         self.root.visit(&mut |node| {
@@ -634,7 +606,6 @@ impl LayoutTree {
         n
     }
 
-    /// What is drawn in `ctx` ([`LayoutNode::evaluate`]).
     pub fn evaluate(&self, ctx: &EvalCtx) -> LayoutNode {
         self.root.evaluate(ctx)
     }
@@ -652,8 +623,6 @@ impl LayoutTree {
         mask
     }
 
-    /// Whether anything in it reads extension data (a `<when>` on `ext.*`, a
-    /// `{ext.*}` text or a `$ext.*` colour).
     pub fn uses_ext_data(&self) -> bool {
         let mut used = false;
         self.root.visit(&mut |node| used |= node.reads_ext());
@@ -684,14 +653,12 @@ impl LayoutTree {
         })
     }
 
-    /// Whether this layout places the widget `id` somewhere.
     pub fn has_widget(&self, id: &str) -> bool {
         let mut found = false;
         self.root.visit(&mut |node| found |= matches!(node, LayoutNode::Widget { id: placed, .. } if placed == id));
         found
     }
 
-    /// Whether any condition in this layout reads `var`.
     pub fn reads_var(&self, var: &WhenVar) -> bool {
         let mut found = false;
         self.root.visit(&mut |node| {
@@ -702,7 +669,6 @@ impl LayoutTree {
         found
     }
 
-    /// Whether this layout references `game.logo` or `game.has_logo`.
     pub fn uses_logo(&self) -> bool {
         let mut used = false;
         self.root.visit(&mut |node| match node {

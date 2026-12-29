@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use super::{Account, Downloads, DownloadsEvent, Store, StoreState};
 
-/// A store's files as read in the background.
 struct Local {
     account: Option<Account>,
     owned: usize,
@@ -67,7 +66,6 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
     }
 }
 
-/// Library refresh + update check, over the network.
 fn refresh_blocking(paths: &DataPaths, store: Store) -> anyhow::Result<Local> {
     // Sign-in can finish after the user switched off reading.
     if !store.source().enabled(paths) {
@@ -131,7 +129,6 @@ fn ended(result: anyhow::Result<()>, cancel: &Cancel, message: &str) -> OpResult
     }
 }
 
-/// The library entry of a game of any store (Epic, GOG, Amazon, itch.io).
 pub fn any_library_entry(paths: &DataPaths, app_name: &str) -> Option<Value> {
     super::library_entry(paths, app_name)
         .or_else(|| heronite_gog::library::game_info(paths, app_name))
@@ -171,7 +168,6 @@ impl Downloads {
         st.pinned = local.pinned.into_iter().collect();
     }
 
-    /// Account, counts and known updates of `store` from its files.
     pub(in crate::services) fn store_reload_local(&mut self, store: Store, cx: &mut Context<Self>) {
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
@@ -507,7 +503,6 @@ impl Downloads {
         .detach();
     }
 
-    /// Queues an update for every game of `store` that has one.
     pub fn store_update_all(&mut self, store: Store, cx: &mut Context<Self>) {
         let apps: Vec<String> = self.healthy_store_updates(store).cloned().collect();
         self.queue_updates_of(apps, cx);
@@ -559,7 +554,6 @@ impl Downloads {
         );
     }
 
-    /// Uninstall; optionally removes the Wine prefix and the game settings.
     pub fn store_uninstall(&mut self, store: Store, app_name: &str, remove_prefix: bool, remove_settings: bool, cx: &mut Context<Self>) {
         let app = app_name.to_string();
         self.run_task_then(
@@ -618,7 +612,6 @@ impl Downloads {
         );
     }
 
-    /// Moves the install folder into `new_parent`.
     pub fn store_move(&mut self, store: Store, app_name: &str, new_parent: &str, cx: &mut Context<Self>) {
         if self.files_in_use(app_name, cx) {
             return;

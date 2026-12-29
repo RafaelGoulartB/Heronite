@@ -48,7 +48,6 @@ impl CollectionView {
         }
     }
 
-    /// "Restart the computer?" / "Shut down the computer?" / "Log out?".
     fn confirm_power(&mut self, action: PowerAction, cx: &mut Context<Self>) {
         let (title, yes, icon) = match action {
             PowerAction::Reboot => (tr!("Restart the computer?"), tr!("Restart"), Icon::PowerSettingsNew),

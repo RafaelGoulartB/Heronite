@@ -93,7 +93,6 @@ fn steamgriddb_takes_no_other_games_pictures_and_can_be_searched_pinned_and_unli
     assert!(preview.candidates.iter().all(|c| c.source != SGDB));
     assert_eq!(pictures_asked(&server), 0);
 
-    // The Metadata dialog's search lists what SteamGridDB finds, to pick from.
     let only = [SGDB.to_owned()];
     let found = svc.search_sources("UNI", Some(&only));
     assert_eq!(found.asked, only);

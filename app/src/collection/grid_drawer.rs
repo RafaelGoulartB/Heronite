@@ -460,7 +460,6 @@ impl CollectionView {
             )
     }
 
-    /// The selected game's hero art, sharp, cut to the drawer's top.
     pub(super) fn drawer_art(&mut self, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
         let id = drawer_art_id(key, pw, ph);
@@ -473,7 +472,6 @@ impl CollectionView {
         sessions.map_or_else(|| "—".into(), |n| SharedString::from(n.to_string()))
     }
 
-    /// Played, last played and sessions, as three tiles.
     pub(super) fn play_stats(&mut self, vm: &FocusVm) -> Div {
         let sessions = self.drawer_sessions(&vm.key);
         let last = vm.last_played.clone().unwrap_or_else(|| tr!("Never").into());
@@ -486,7 +484,6 @@ impl CollectionView {
     }
 }
 
-/// The texture id of a game's hero art at a physical size.
 pub(super) fn drawer_art_id(key: &SharedString, pw: u32, ph: u32) -> SharedString {
     format!("d:{key}:{pw}x{ph}").into()
 }

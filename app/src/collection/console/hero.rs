@@ -18,7 +18,6 @@ use crate::ui::icon;
 #[derive(Clone, Copy)]
 pub(crate) struct HeroSize {
     pub title: f32,
-    /// Box the logo is fitted in.
     pub logo: (f32, f32),
     pub max_w: f32,
     /// Overview characters (0 = none).
@@ -143,7 +142,6 @@ pub(crate) fn played_line(g: &CollectionGame, last: Option<&str>, long: bool) ->
     [Some(when), played_time(g)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
 }
 
-/// A card's surface: a soft dark panel with a thin edge.
 pub(crate) fn card_surface() -> Div {
     div().bg(kit::shade(0.35)).border_1().border_color(kit::ink(0.08))
 }
@@ -152,7 +150,6 @@ pub(crate) fn card_surface() -> Div {
 #[derive(Clone, Copy)]
 pub(crate) struct PillSize {
     pub height: f32,
-    /// Side padding of a button with a label.
     pub pad: f32,
     pub text: f32,
     pub icon: f32,
@@ -202,7 +199,6 @@ impl CollectionView {
         self.organize().origin(g).to_owned().into()
     }
 
-    /// The game's status: its name and colour.
     pub(super) fn console_status(&self, g: &CollectionGame) -> Option<(String, Rgba)> {
         let s = self.lib.as_ref()?.statuses.iter().find(|s| s.id == g.status_id)?;
         Some((heronite_data::status::status_label(&s.name).to_string(), theme::status_color_of(s)))
@@ -220,7 +216,6 @@ impl CollectionView {
             .children(self.console_status_badge(g))
     }
 
-    /// The game's status pill.
     pub(super) fn console_status_badge(&self, g: &CollectionGame) -> Option<Div> {
         self.console_status(g).map(|(name, colour)| kit::badge(name, colour))
     }

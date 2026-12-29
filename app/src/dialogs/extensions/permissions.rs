@@ -13,7 +13,6 @@ use crate::ui::icon;
 /// What a source asks before it is installed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Asks {
-    /// As a manifest writes them.
     pub hosts: Vec<String>,
     pub image_hosts: Vec<String>,
     pub adult: bool,
@@ -50,7 +49,6 @@ pub enum Mark {
     Settings,
 }
 
-/// One line of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub mark: Mark,
@@ -107,7 +105,6 @@ fn mark_icon(m: Mark) -> Icon {
     }
 }
 
-/// "What it is allowed to do" and its lines.
 pub fn block(a: &Asks) -> Div {
     let mut col = div().flex().flex_col().gap(px(8.)).child(field_label(tr!("What it is allowed to do")));
     for l in lines(a) {

@@ -6,7 +6,6 @@ pub const GAME_CONFIG: &str = "MicrosoftGame.config";
 pub const XBOX_SERVICES: &str = "xboxservices.config";
 pub const MANIFEST: &str = "AppxManifest.xml";
 
-/// What `MicrosoftGame.config` names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GameConfig {
     /// `ShellVisuals/@DefaultDisplayName`, when it is plain text.
@@ -19,7 +18,6 @@ pub struct GameConfig {
     pub title_id: Option<String>,
 }
 
-/// What `AppxManifest.xml` names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Manifest {
     /// `Properties/DisplayName`, else the first shown application's `VisualElements/@DisplayName`, when it is plain text.

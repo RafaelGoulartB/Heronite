@@ -14,7 +14,6 @@ use crate::console::list::Row;
 use crate::console::number::{NumSpec, Shape};
 use crate::icons::Icon;
 
-/// The settings being edited: what the page shows and Save writes.
 pub(super) struct Draft {
     pub ext_id: String,
     pub schema: SettingsSchema,
@@ -29,7 +28,6 @@ pub(super) struct Draft {
     pub dirty: bool,
 }
 
-/// What pressing a row of the page does.
 #[derive(Clone, Debug)]
 pub(super) enum Bind {
     Text {
@@ -96,7 +94,6 @@ struct Out<'a> {
     draft: &'a Draft,
     snapshot: &'a ExtSnapshot,
     grants: &'a [GrantEntry],
-    /// The action of the button whose command is running.
     running: Option<&'a str>,
     rows: Vec<Row>,
     binds: HashMap<String, Bind>,

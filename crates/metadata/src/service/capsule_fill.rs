@@ -23,7 +23,6 @@ const GAP: Duration = Duration::from_secs(1);
 
 /// A game whose record does not say yet what the store lists for its app.
 struct Game {
-    /// Its key in the metadata file.
     key: String,
     steam_id: String,
     app_name: String,
@@ -35,7 +34,6 @@ struct Game {
     known: Option<Value>,
 }
 
-/// A picture for a field that had a guessed address.
 struct Replacement {
     url: String,
     /// The source it is from; `None`: Steam, as before.
@@ -146,7 +144,6 @@ impl MetadataService {
             return Ok(0);
         }
 
-        // What goes in the place of each guessed picture, by metadata key and field.
         let mut right: HashMap<(&str, &str), Replacement> = HashMap::new();
         // Those nobody could answer for now: asked again in the next pass.
         let mut open: HashSet<(&str, &str)> = HashSet::new();

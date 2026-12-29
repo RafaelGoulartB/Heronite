@@ -43,7 +43,6 @@ pub fn init(cx: &mut App, paths: DataPaths, runtime: Arc<GameRuntime>) {
     apply(cx);
 }
 
-/// Follows the setting, now that it may have changed.
 pub fn apply(cx: &mut App) {
     if !cx.has_global::<Service>() {
         return;

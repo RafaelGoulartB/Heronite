@@ -35,7 +35,6 @@ const POLL_WATCHED: Duration = Duration::from_secs(15);
 const OPENING: Duration = Duration::from_secs(90);
 
 pub enum ClientsEvent {
-    /// A client's games were brought into the Collection.
     Synced(Client, Report),
     /// A client was forgotten: this many of its entries left the Collection.
     Removed(usize),
@@ -48,7 +47,6 @@ pub enum Progress {
     Step(Step),
 }
 
-/// What a client is doing for the user right now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Activity {
     #[default]
@@ -344,7 +342,6 @@ impl Clients {
         self.refresh(&[client], on, cx);
     }
 
-    /// Brings the client's installed games into the Collection now.
     pub fn sync(&mut self, client: Client, cx: &mut Context<Self>) {
         if self.frozen == Some(client) || !crate::services::store_libraries::enabled(Source::Client(client), cx) {
             return;
@@ -387,7 +384,6 @@ impl Clients {
         self.refresh(&[client], true, cx);
     }
 
-    /// The user took `app_name` (a game of `client`) out of the Collection.
     pub fn note_removed(&mut self, client: Client, app_name: &str, cx: &mut Context<Self>) {
         let st = self.state_mut(client);
         if st.removed.insert(app_name.to_string()) {

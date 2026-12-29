@@ -44,7 +44,6 @@ impl Deployment {
     }
 }
 
-/// Mods in effect.
 #[derive(Debug)]
 pub struct Applied {
     /// Variables to add to the game's environment (`WINEDLLOVERRIDES`; none

@@ -57,7 +57,6 @@ pub(super) fn soft_pill(id: &'static str, open: bool) -> Stateful<Div> {
         .hover(move |s| s.bg(tint(0.12)))
 }
 
-/// The pill's popover: why, and the restart.
 fn steam_popover(notice: SteamNotice, cx: &mut Context<CollectionView>) -> AnyElement {
     let act = |f: fn(&mut SteamLibrary, &mut Context<SteamLibrary>)| {
         let view = cx.entity().downgrade();

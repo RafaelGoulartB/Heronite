@@ -116,7 +116,6 @@ fn sandbox_reason(profile: &str, writable: &[String]) -> Option<String> {
     Some(format!("{profile} will not load: the game's sandbox can change files in {dir}"))
 }
 
-/// Adds the game's profiles to the programs that run alongside it.
 pub fn attach(process: &mut ProcessPlan, probe: &dyn Probe, game: &GameInfo, settings: &GameSettings) {
     let plans = match plans(probe, &settings.antimicrox) {
         Ok(plans) => plans,

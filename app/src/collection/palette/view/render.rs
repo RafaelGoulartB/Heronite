@@ -22,7 +22,6 @@ impl PaletteView {
         self.mode == Mode::Launcher || f32::from(crate::ui::content_bounds(window).size.width) >= PANEL_W + PANE_W + 48.
     }
 
-    /// What Enter does on the selected item, for the footer.
     fn enter_label(&self) -> &'static str {
         let Some(e) = self.selected_entry() else { return tr!("open") };
         if self.game.is_some() && self.mode == Mode::InApp {

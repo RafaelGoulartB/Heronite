@@ -18,7 +18,6 @@ pub fn active_effects(text: &str) -> Vec<String> {
     out
 }
 
-/// How a preset's effects map to the catalog.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Needs {
     /// Packages that bring at least one effect, in catalog order.

@@ -31,15 +31,13 @@ use crate::runtime::{GameRuntime, SessionInfo};
 
 /// Time for the compositor to take the panel off screen before a capture.
 const HIDE_BEFORE_CAPTURE: Duration = Duration::from_millis(300);
-/// Size of an achievement's icon in its notice (design px).
 const ICON_PX: f32 = 44.;
-/// An achievement's notice waits this long at most for its icon.
+/// Max wait for an achievement icon before showing the notice without it.
 const ICON_WAIT: Duration = Duration::from_millis(1500);
-/// Windows: how long after the panel opens it checks that it still has the foreground ([`heronite_platform::overlay_window::FocusReturn::hold`]).
+/// Delay after opening on Windows before re-asserting foreground (`FocusReturn::hold`).
 #[cfg(windows)]
 const FOREGROUND_CHECK: Duration = Duration::from_millis(250);
 
-/// A game launched by the app that is running.
 #[derive(Clone, Debug)]
 pub struct RunningGame {
     pub app_name: String,
@@ -56,26 +54,22 @@ pub enum HotkeyState {
     Failed(String),
 }
 
-/// What the panel shows about the game it is open over.
 #[derive(Clone, Debug)]
 pub struct GameNow {
     pub game: RunningGame,
     pub info: Option<SessionInfo>,
-    /// How its FPS limit can change now, and what it is now.
     pub fps: Option<LiveNow>,
 }
 
-/// A running game's limiter that changes while it runs, as it is now.
 #[derive(Clone, Debug)]
 pub struct LiveNow {
     pub live: LiveFps,
-    /// `0` = none.
+    /// `0` = no limit.
     pub limit: u32,
-    /// MangoHud's HUD shows; `None` when it cannot be shown or hidden from here (gamescope).
+    /// `None` when HUD visibility cannot be toggled here (gamescope).
     pub hud: Option<bool>,
 }
 
-/// What the panel changed in a running game's limiter (kept for its session).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveChange {
     pub limit: u32,
@@ -88,10 +82,9 @@ impl GameNow {
     }
 }
 
-/// Whether the panel is open, for the thread that watches which window has the focus ([`panel_open`]).
 static PANEL_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Whether the in-game overlay's panel is open: it takes the focus from the game, and is still the game being played.
+/// True while the overlay panel is open (focus-tracking still counts this as active play).
 pub fn panel_open() -> bool {
     PANEL_OPEN.load(Ordering::Relaxed)
 }
@@ -100,66 +93,48 @@ pub struct OverlayService {
     data_paths: DataPaths,
     runtime: Arc<GameRuntime>,
     prefs: OverlayPrefs,
-    /// Oldest first; the panel is about the last one.
+    /// Oldest first; the panel targets the last entry.
     games: Vec<RunningGame>,
     watcher: Option<Watcher>,
-    /// SDL's events for the watcher (controllers XInput does not list): ends
-    /// with it.
     #[cfg(windows)]
     sdl_feed: Option<crate::console::input::PadThread>,
     controllers: Vec<Controller>,
     panel: Option<WindowHandle<OverlayPanel>>,
     #[cfg(windows)]
     focus_return: Option<heronite_platform::overlay_window::FocusReturn>,
-    /// When the panel opened (a replay saved from it cuts that time off).
     panel_opened: Option<Instant>,
     notice: Option<toast::NoticeWindow>,
-    /// Achievement notices waiting for the screen.
     achievement_queue: toast::Queue,
-    /// Achievement notices the overlay could not show, told on the desktop together (`toast::fall_back`).
     lost: Vec<toast::Notice>,
-    /// The number of the last notice window shown (its timer ends only that one).
     notice_generation: u64,
-    /// `false` once the compositor refused a layer-shell surface.
     layer_shell: bool,
-    /// Debug: draw the panel in a normal window (`HERONITE_DEBUG_OVERLAY=window`).
     debug_window: bool,
-    /// `HERONITE_DEBUG_OVERLAY_FPS`: a limiter the debug game pretends to have.
     debug_live_fps: Option<LiveFps>,
-    /// FPS limits (and MangoHud's HUD) set from the panel, by game, while it runs.
     live_changes: HashMap<String, LiveChange>,
-    /// MangoHud config files of the user's the panel showed or hid the HUD in, by game (see `heronite_overlay::mangohud`): restored when it ends.
+    /// User MangoHud config files edited per game; restored when the game exits.
     hud_files: HashMap<String, Vec<std::path::PathBuf>>,
-    /// The keyboard shortcut registered (and its accelerator) while a game runs.
     hotkey: Option<(String, GlobalHotkey)>,
     hotkey_state: HotkeyState,
-    /// Bumped per registration, so a late answer of an old one is ignored.
     hotkey_epoch: u64,
 }
 
 struct OverlayGlobal(Entity<OverlayService>);
 impl Global for OverlayGlobal {}
 
-/// [`pad_open`], as an index of [`PadOpen::ALL`] (`u8::MAX`: not loaded yet).
+/// Index into [`PadOpen::ALL`], or `u8::MAX` before load.
 static PAD_OPEN: AtomicU8 = AtomicU8::new(u8::MAX);
 
-/// What opens the overlay from a controller (the setting, resolved for this
-/// system), for the labels and `console::summon`.
 pub fn pad_open() -> PadOpen {
     PadOpen::ALL.get(usize::from(PAD_OPEN.load(Ordering::Relaxed))).copied().unwrap_or_else(PadOpen::default_here)
 }
 
-/// [`pad_combo`], as [`PadKey::ALL`] bits.
 static PAD_COMBO: AtomicU16 = AtomicU16::new(0);
 
-/// The buttons of [`PadOpen::Custom`] (saved even while another is chosen).
 pub fn pad_combo() -> PadCombo {
     let bits = PAD_COMBO.load(Ordering::Relaxed);
     PadKey::ALL.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0).fold(PadCombo::EMPTY, |c, (_, k)| c.with(*k))
 }
 
-/// A custom combination is being recorded (Settings): the desktop
-/// controller lets the buttons alone meanwhile.
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
 pub fn recording() -> bool {
@@ -170,14 +145,10 @@ pub fn set_recording(on: bool) {
     RECORDING.store(on, Ordering::Relaxed);
 }
 
-/// The overlay opens with a custom combination that has `key`: the desktop
-/// controller leaves that button to it.
 pub fn pad_uses(key: PadKey) -> bool {
     pad_open() == PadOpen::Custom && pad_combo().contains(key)
 }
 
-/// Console mode's hold setting with the same buttons as the overlay's
-/// controller button, if one has them.
 pub fn pad_as_console_button() -> Option<heronite_data::console_theme::ConsoleButton> {
     use heronite_data::console_theme::ConsoleButton;
     match pad_open() {
@@ -198,7 +169,6 @@ pub fn pad_as_console_button() -> Option<heronite_data::console_theme::ConsoleBu
     }
 }
 
-/// Keeps [`pad_open`] and [`pad_combo`]; `true` when either changed.
 fn remember_pad_open(prefs: &OverlayPrefs) -> bool {
     let pad = prefs.pad();
     let index = PadOpen::ALL.iter().position(|p| *p == pad).unwrap_or_default() as u8;
@@ -208,15 +178,13 @@ fn remember_pad_open(prefs: &OverlayPrefs) -> bool {
     open_changed || combo_changed
 }
 
-/// Creates the service (once). Called by the hub with the shared runtime.
 pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
     if cx.has_global::<OverlayGlobal>() {
         return;
     }
-    // A tiny file in the app's config folder.
     let prefs = OverlayPrefs::load(&AppPaths::for_data(&data_paths));
     remember_pad_open(&prefs);
-    // A HUD hidden before the app crashed shows again in every game.
+    // Restore any MangoHud config modified before a previous crash.
     let record = mangohud_record(&data_paths);
     cx.background_spawn(async move { heronite_overlay::mangohud::restore_recorded(&record) }).detach();
     let entity = cx.new(|_| OverlayService {
@@ -246,12 +214,10 @@ pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
         hotkey_epoch: 0,
     });
     cx.set_global(OverlayGlobal(entity.clone()));
-    // Without a game it is ready from the start.
     entity.update(cx, |s, cx| s.sync_watcher(cx));
     debug::start(&entity, cx);
 }
 
-/// Whether this desktop can draw the overlay over games: it needs Wayland's layer-shell, which GNOME does not have.
 pub fn desktop_status() -> (String, bool) {
     if cfg!(windows) {
         return (tr!("Supported over windowed and borderless games. Exclusive fullscreen is not supported.").into(), true);
@@ -266,12 +232,11 @@ pub fn desktop_status() -> (String, bool) {
     (tr!("Supported (Wayland with layer-shell, like Hyprland, KDE Plasma and Sway).").into(), true)
 }
 
-/// The list of MangoHud config files of the user's that hold a block of ours.
 pub fn mangohud_record(data_paths: &DataPaths) -> std::path::PathBuf {
     AppPaths::for_data(data_paths).config.join("mangohud-overlay-files")
 }
 
-/// The app is quitting: the list of MangoHud config files to restore, for the caller to restore off the UI thread (`heronite_overlay::mangohud::restore_recorded`).
+/// Clears tracked MangoHud edits and returns the record file for off-UI-thread restoration on exit.
 pub fn take_mangohud_record(cx: &mut App) -> Option<std::path::PathBuf> {
     let service = get(cx)?;
     Some(service.update(cx, |s, _| {
@@ -284,7 +249,6 @@ pub fn get(cx: &App) -> Option<Entity<OverlayService>> {
     cx.try_global::<OverlayGlobal>().map(|g| g.0.clone())
 }
 
-/// The notice window `id` could not show (`OverlayService::notice_window_failed`).
 // Only Windows' native notices fail after they open.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn notice_window_failed(id: WindowId, cx: &mut App) {
@@ -293,7 +257,7 @@ fn notice_window_failed(id: WindowId, cx: &mut App) {
     }
 }
 
-/// The app is quitting: the keyboard shortcut, for the caller to drop off the UI thread (that removes it from the desktop; a Hyprland bind would otherwise outlive the app).
+/// Takes the active global hotkey for off-UI-thread drop on exit (otherwise Hyprland binds outlive the app).
 pub fn take_hotkey(cx: &mut App) -> Option<GlobalHotkey> {
     let service = get(cx)?;
     service.update(cx, |s, _| {
@@ -353,17 +317,14 @@ impl OverlayService {
         }
     }
 
-    /// The process of [`current`](Self::current)'s game, once known: the overlay shows on its window's monitor.
     fn game_pid(&self) -> Option<u32> {
         self.games.last().and_then(|g| g.pid)
     }
 
-    /// The game the panel is about: the one started last.
     pub fn current(&self) -> Option<GameNow> {
         let game = self.games.last()?.clone();
         let info = self.runtime.session_info(&game.app_name);
         let live = self.debug_live_fps.clone().or_else(|| self.runtime.live_fps(&game.app_name));
-        // gamescope's limit is set with xprop.
         let live = live.filter(|l| !l.is_gamescope() || heronite_overlay::gamescope::available());
         let fps = live.map(|l| match self.live_changes.get(&game.app_name) {
             Some(c) => LiveNow { limit: c.limit, hud: c.hud, live: l },
@@ -372,7 +333,6 @@ impl OverlayService {
         Some(GameNow { game, info, fps })
     }
 
-    /// The panel showed or hid MangoHud's HUD through the user's config `files` (restored when the game ends).
     pub fn hud_edited(&mut self, app_name: &str, files: Vec<std::path::PathBuf>) {
         let list = self.hud_files.entry(app_name.to_string()).or_default();
         for f in files {
@@ -382,7 +342,7 @@ impl OverlayService {
         }
     }
 
-    /// A HUD change through the user's config `files` finished: when the game ended meanwhile, they are restored again (its end came first).
+    /// Re-restores MangoHud config files if the game exited before the edit completed.
     pub fn hud_settled(&mut self, app_name: &str, files: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
         if self.games.iter().any(|g| g.app_name == app_name) {
             return;
@@ -392,36 +352,30 @@ impl OverlayService {
         cx.background_spawn(async move { heronite_overlay::mangohud::restore_files(&files, &record) }).detach();
     }
 
-    /// The panel changed the running game's FPS limit or MangoHud's HUD (kept for this session).
     pub fn live_changed(&mut self, app_name: &str, change: LiveChange) {
         self.live_changes.insert(app_name.to_string(), change);
     }
 
-    /// What the watcher does with Guide follows the games and `console::summon`'s options.
     fn send_options(&self) {
         if let Some(w) = &self.watcher {
             w.set_options(options(&self.prefs, self.games.is_empty()));
         }
     }
 
-    /// `console::summon`'s options changed.
     pub fn summon_changed(cx: &mut App) {
         if let Some(g) = cx.try_global::<OverlayGlobal>() {
             g.0.read(cx).send_options();
         }
     }
 
-    /// Whether the Guide button is the overlay's now (its input thread runs: a game runs, or it may open without one).
     pub fn listening(cx: &App) -> bool {
         cx.try_global::<OverlayGlobal>().is_some_and(|g| g.0.read(cx).watcher.is_some())
     }
 
-    /// Whether it can open now: on, and a game runs (or it may open without).
     fn active(&self) -> bool {
         self.prefs.enabled && (!self.games.is_empty() || self.prefs.without_game)
     }
 
-    /// The input thread runs, and the keyboard shortcut is registered, while it can open.
     fn sync_watcher(&mut self, cx: &mut Context<Self>) {
         self.sync_hotkey(cx);
         let wanted = self.active();
@@ -545,7 +499,6 @@ impl OverlayService {
         cx.notify();
     }
 
-    /// The keyboard shortcut: opens the panel (taking the keyboard) or closes it.
     fn toggle_from_keyboard(&mut self, cx: &mut Context<Self>) {
         if self.panel.is_some() {
             self.close_panel(cx);
@@ -597,7 +550,6 @@ impl OverlayService {
         self.open_panel_with(false, cx);
     }
 
-    /// `keyboard`: opened from the keyboard, the panel takes it while open.
     fn open_panel_with(&mut self, keyboard: bool, cx: &mut Context<Self>) {
         if self.panel.is_some() {
             return;
@@ -692,7 +644,6 @@ impl OverlayService {
         }
     }
 
-    /// Closes the panel (and gives the controllers back to the game).
     pub fn close_panel(&mut self, cx: &mut Context<Self>) {
         self.release_input();
         self.panel_opened = None;
@@ -719,7 +670,6 @@ impl OverlayService {
         }
     }
 
-    /// Captures the screen: the panel goes away first so it is not in the picture.
     pub fn screenshot(&mut self, cx: &mut Context<Self>) {
         let was_open = self.panel.is_some();
         self.close_panel(cx);
@@ -749,7 +699,6 @@ impl OverlayService {
         .detach();
     }
 
-    /// One volume step up (`1`) or down (`-1`) of the default output.
     fn step_volume(&mut self, dir: i8, cx: &mut Context<Self>) {
         let delta = i32::from(dir) * i32::from(self.prefs.volume_step);
         cx.spawn(async move |this, cx| {
@@ -763,12 +712,10 @@ impl OverlayService {
         .detach();
     }
 
-    /// Whether notices can be drawn (a layer-shell surface, or the debug window).
     fn can_notify(&self) -> bool {
         self.layer_shell || self.debug_window
     }
 
-    /// Shows a short notice in a corner of the screen (replacing the one shown).
     fn notify(&mut self, notice: Notice, cx: &mut Context<Self>) {
         if !self.can_notify() {
             log::info!("overlay notice: {}", notice.title);
@@ -777,7 +724,7 @@ impl OverlayService {
         self.show_notice(notice, !self.debug_window, cx);
     }
 
-    /// Shows a new achievement over the game, after the ones already waiting, with the lines of `fields` its source gives. It needs only a surface over the game, not the overlay turned on (its panel, shortcuts and controller grab).
+    /// Shows an achievement toast even when the overlay panel itself is disabled.
     pub fn show_achievement(&mut self, unlock: Unlock, fields: NoticeFields, cx: &mut Context<Self>) -> bool {
         if !self.can_notify() {
             return false;
@@ -825,13 +772,11 @@ impl OverlayService {
         }
     }
 
-    /// Brings the main window up (the game keeps running).
     pub fn show_launcher(&mut self, cx: &mut Context<Self>) {
         self.close_panel(cx);
         crate::system::show_main_window(cx);
     }
 
-    /// A game's status changed here: the Collection reloads.
     pub fn library_changed(&self, cx: &mut Context<Self>) {
         if let Some(session) = crate::services::session::get(cx) {
             session.update(cx, |_, cx| cx.emit(crate::services::session::SessionEvent::LibraryChanged));
@@ -839,8 +784,7 @@ impl OverlayService {
     }
 }
 
-/// Hands SDL's controller events to `watcher` (PlayStation, Switch and other
-/// controllers XInput does not list) until the returned thread is dropped.
+/// Feeds SDL controller events (non-XInput pads) to `watcher` until dropped.
 #[cfg(windows)]
 fn start_sdl_feed(watcher: &Watcher, cx: &mut Context<OverlayService>) -> Option<crate::console::input::PadThread> {
     let (thread, mut rx) = crate::console::input::start_raw()?;
@@ -856,7 +800,6 @@ fn start_sdl_feed(watcher: &Watcher, cx: &mut Context<OverlayService>) -> Option
     Some(thread)
 }
 
-/// `idle`: no game runs (Guide held may enter console mode then).
 fn options(prefs: &OverlayPrefs, idle: bool) -> Options {
     Options {
         open: prefs.pad(),

@@ -25,7 +25,6 @@ struct Listener {
     greeted: bool,
 }
 
-/// Where a listener's events go.
 enum Out {
     /// Through a [`Translator`], as console mode and the desktop read them.
     Msgs(UnboundedSender<PadMsg>, Translator),

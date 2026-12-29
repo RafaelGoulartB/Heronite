@@ -125,7 +125,6 @@ impl ExtensionSettingsPanel {
     }
 }
 
-/// The icon of what a permission is about.
 pub(crate) fn area_icon(area: Area) -> Icon {
     match area {
         Area::Files => Icon::Folder,
@@ -183,8 +182,6 @@ pub(crate) fn render_attention(items: &[&MergedItem], note: Option<String>) -> O
     )
 }
 
-/// One thing the extension can access (or adds): its area's icon, what it
-/// is in plain words, and why the author asks for it.
 pub(crate) fn render_permission_row(m: &MergedItem) -> Div {
     let item = &m.item;
     let sensitive = item.level == RiskLevel::High;
@@ -223,12 +220,10 @@ pub(crate) fn render_permission_row(m: &MergedItem) -> Div {
     )
 }
 
-/// `items` merged, as rows for a card.
 pub(crate) fn permission_rows(items: &[&MergedItem]) -> Vec<AnyElement> {
     items.iter().map(|m| render_permission_row(m).into_any_element()).collect()
 }
 
-/// A plain [`PermissionItem`] list merged (what a list's entry declares).
 pub(crate) fn merge_items(items: &[PermissionItem]) -> Vec<MergedItem> {
     merged(items)
 }

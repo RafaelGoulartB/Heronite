@@ -1,5 +1,3 @@
-//! Naming and deleting one backup.
-
 use std::fs;
 use std::path::Path;
 
@@ -84,7 +82,6 @@ fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
-/// Deletes a backup from the game's folder under a backup root.
 pub fn delete_backup(game_dir: &Path, backup_id: &str) -> Result<(), String> {
     let Some(_guard) = InFlight::acquire() else {
         return Err(tr!("Ludusavi is busy with another backup or restore. Try again in a moment.").into());

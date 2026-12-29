@@ -54,13 +54,11 @@ fn print_lists(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot) -> u64 {
     h.finish()
 }
 
-/// What [`ExtViews`](super::ExtViews) were last gathered from.
 #[derive(Default)]
 pub(in crate::collection) struct BuiltFrom {
     /// The running extensions' manifests (as pointers), the generation of
     /// the user's switches and the library (as a pointer).
     inputs: (Vec<usize>, u64, usize),
-    /// Each of [`SCOPES`]: its epoch and fingerprint as last read.
     scopes: [(u64, u64); 3],
 }
 

@@ -17,9 +17,7 @@ use heronite_software::{icons, Games, Program};
 const ICON: u32 = 64;
 
 pub enum SoftwareEvent {
-    /// The tools listed in the Collection changed.
     LibraryChanged,
-    /// What to tell the user, and whether it is an error.
     Toast(String, bool),
 }
 
@@ -38,7 +36,6 @@ pub struct Software {
 
 impl EventEmitter<SoftwareEvent> for Software {}
 
-/// The file as a change left it.
 struct Applied {
     /// Changes run one at a time, but end on the UI thread in any order: the
     /// highest is the newest.
@@ -231,7 +228,6 @@ impl Software {
         );
     }
 
-    /// Changes the name of the tool `id` and how it starts.
     pub fn edit(&mut self, id: String, name: String, launch: Launch, cx: &mut Context<Self>) {
         let moved = self.file.tool(&id).is_some_and(|t| t.launch.target != launch.target);
         let tool = id.clone();
@@ -280,7 +276,6 @@ impl Software {
         cx.notify();
     }
 
-    /// Opens the tool `id`.
     pub fn open(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(tool) = self.file.tool(id).cloned() else { return };
         cx.emit(SoftwareEvent::Toast(tr!("Opening {title}\u{2026}", title = &tool.name), false));

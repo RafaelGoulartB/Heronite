@@ -11,7 +11,6 @@ use heronite_data::DataPaths;
 
 use crate::log_writer::{old_path, GameLogType, LogPaths};
 
-/// What a log belongs to.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LogSource {
     /// This app (`heronite-rs-<date>.log`).
@@ -130,11 +129,9 @@ fn read_dir_files(dir: &Path) -> Vec<PathBuf> {
     }
 }
 
-/// The end of a file as text.
 #[derive(Clone, Debug, Default)]
 pub struct Tail {
     pub text: String,
-    /// File size when read.
     pub total: u64,
     /// Bytes of the file not included (before `text`).
     pub skipped: u64,

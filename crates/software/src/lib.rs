@@ -14,7 +14,6 @@ use heronite_data::fuzzy::fold;
 use heronite_data::software::{canonical_path, Launch};
 use heronite_data::Library;
 
-/// A program found on the computer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Program {
     /// The id its tool gets when added ([`Launch::id`]).
@@ -29,7 +28,6 @@ pub struct Program {
     pub gaming: bool,
 }
 
-/// A menu entry as it was read.
 #[derive(Clone, Debug, Default)]
 struct Candidate {
     name: String,

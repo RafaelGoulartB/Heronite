@@ -11,7 +11,6 @@ use crate::net::Net;
 const RELEASES_URL: &str = "https://api.github.com/repos/eugeniosegala/MAKO/releases?per_page=30";
 const TAG_PREFIX: &str = "render-v";
 
-/// A MAKO Renderer release with its Linux archive.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     /// `5.5.0`.
@@ -24,7 +23,6 @@ pub struct Release {
     pub size: u64,
     /// Lowercase hex; `None` when GitHub gave no digest.
     pub sha256: Option<String>,
-    /// The release's page, with its notes.
     pub notes_url: String,
 }
 

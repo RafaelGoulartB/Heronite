@@ -20,14 +20,12 @@ const MAX_SLIDES: usize = 60;
 
 pub(super) struct Idle {
     mode: IdleMode,
-    /// Games whose art is shown, in a shuffled order.
     order: Vec<SharedString>,
     at: usize,
     /// Pictures asked for so far, and the turn of the one on screen (the
     /// clock moves with each one, even when the same game shows again).
     turns: usize,
     shown: usize,
-    /// How long each picture stays.
     slide: Duration,
     /// The art on screen (and the one before it, under the fade).
     cur: Option<(SharedString, Arc<RenderImage>)>,
@@ -87,7 +85,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The games of `games` that have art, shuffled.
     fn idle_order(&self, games: IdleGames) -> Vec<SharedString> {
         let mut keys: Vec<SharedString> = self
             .console_games(games.as_str())
@@ -111,7 +108,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The idle layer, drawn over everything while it shows.
     pub(in super::super) fn render_idle(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let idle = self.console.controls.idle.as_ref()?;
         let (mode, key) = (idle.mode, idle.order.get(idle.at).cloned());

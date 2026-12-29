@@ -33,7 +33,6 @@ struct Running {
     alive: Arc<AtomicBool>,
 }
 
-/// One game's use of the shared Comet, given back with [`stop`].
 #[must_use]
 pub(super) struct CometUse {
     id: u64,

@@ -69,7 +69,6 @@ pub fn resolve(content_root: &Path, rel: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Reads the installer of `content_root` (the folder [`find`] gave).
 pub fn load(content_root: &Path) -> Result<Installer, String> {
     let fomod =
         child_named(content_root, "fomod").filter(|f| f.is_dir()).ok_or_else(|| tr!("This mod has no FOMOD installer").to_string())?;

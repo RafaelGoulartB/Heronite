@@ -194,7 +194,6 @@ impl LibrarySync {
     }
 }
 
-/// Runs one upload (blocking): finds what it needs in the settings.
 fn run_job(
     data: &heronite_data::DataPaths,
     app: &heronite_data::AppPaths,

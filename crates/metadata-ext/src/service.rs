@@ -1,6 +1,3 @@
-//! The entry points the app calls, on the `MetadataService` it already has: load what is installed
-//! (at startup), inspect a package before the user confirms.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,7 +12,6 @@ use crate::source::{BrokenExtension, ScriptSource};
 use crate::store;
 use crate::ExtensionError;
 
-/// What the installer shows before anything is installed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackageInfo {
     pub id: String,
@@ -24,50 +20,35 @@ pub struct PackageInfo {
     pub author: String,
     pub homepage: Option<String>,
     pub kind: SourceKind,
-    /// The manifest's `description` (the "about" line), as written.
     pub description: String,
-    /// The fields it fills (`ALL_FIELDS` ids).
     pub provides: Vec<String>,
-    /// Who it is for.
     pub applies_to: AppliesTo,
     pub asked: Asked,
     pub game_kind: Option<GameKind>,
-    /// `[ids] example`, checked against its pattern, in upper case: what
-    /// the installer says it recognises ("Recognises codes like …").
+    /// `[ids] example`, checked against its pattern, in upper case.
     pub id_example: Option<String>,
-    /// The hosts it will contact (`*.example.org` = its subdomains,
-    /// `http://` = without encryption too).
+    /// Hosts it will contact (`*.example.org` = subdomains, `http://` = unencrypted too).
     pub hosts: Vec<String>,
-    /// Further hosts its pictures come from.
     pub image_hosts: Vec<String>,
-    /// Its rate (`2/s`, `30/min`).
+    /// Rate limit (e.g. `2/s`, `30/min`).
     pub rate: String,
-    /// The settings it asks for.
     pub settings: Vec<SourceOption>,
     pub adult: bool,
     pub sha256: String,
     pub has_icon: bool,
     pub readme: Option<String>,
-    /// Keys of the manifest left out, for the details.
     pub warnings: Vec<String>,
-    /// The version installed now, if one is.
     pub installed: Option<String>,
-    /// Who made the version installed now, or the one removed while what
-    /// the user set for it was kept. `None` with `author_changed`: an
-    /// installed version whose manifest no longer reads.
+    /// Author of the installed version (or the one removed with settings kept).
+    /// `None` with `author_changed`: installed manifest could not be read.
     pub installed_author: Option<String>,
-    /// That author is not this package's (the name is the author's own
-    /// word: nothing proves who wrote either), or is unknown.
+    /// Author differs from this package's (self-declared, unverified) or is unknown.
     pub author_changed: bool,
-    /// Hosts (and picture hosts) it connects to that the version installed,
-    /// or removed with its settings kept, did not.
+    /// Hosts (and image hosts) not present in the installed/kept version.
     pub new_hosts: Vec<String>,
-    /// Values are saved for its settings (keys included), which it would
-    /// read once installed.
+    /// Saved setting values exist for this extension and would be readable once installed.
     pub saved_settings: bool,
-    /// What installing it would do.
     pub action: InstallAction,
-    /// Its descriptor, as Settings will list it.
     pub descriptor: SourceDescriptor,
 }
 
@@ -86,13 +67,10 @@ impl PackageInfo {
     }
 }
 
-/// What the user approved in the installer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Approval {
-    /// [`PackageInfo::sha256`] of the package shown: another package found
-    /// at the path is refused ([`ExtensionError::Changed`]).
+    /// [`PackageInfo::sha256`] shown to the user; a changed package fails with [`ExtensionError::Changed`].
     pub sha256: String,
-    /// Keep the values saved for its settings.
     pub keep_settings: bool,
 }
 
@@ -104,7 +82,6 @@ pub enum InstallAction {
     Downgrade,
 }
 
-/// What [`ExtensionsExt::install_extension`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InstallOutcome {
     Installed(InstalledExtension),
@@ -112,7 +89,6 @@ pub enum InstallOutcome {
     NeedsConfirmation { installed: String, offered: String, downgrade: bool },
 }
 
-/// The state of an installed extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionState {
     Loaded,
@@ -120,11 +96,10 @@ pub enum ExtensionState {
     LoadFailed(String),
 }
 
-/// An installed extension, as the list of them shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstalledExtension {
     pub id: String,
-    /// The manifest's, or the id when it cannot be read.
+    /// Manifest name, or `id` when unreadable.
     pub name: String,
     pub version: String,
     pub author: String,
@@ -132,11 +107,9 @@ pub struct InstalledExtension {
     /// ISO 8601 (UTC).
     pub installed_at: String,
     pub from: String,
-    /// The list it was installed from (its address); none for a file.
+    /// List URL it was installed from; `None` for a local file.
     pub list: Option<String>,
-    /// Where its script may send requests, as the manifest writes them.
     pub hosts: Vec<String>,
-    /// Further hosts its pictures may come from.
     pub image_hosts: Vec<String>,
     pub sha256: String,
     pub state: ExtensionState,
@@ -215,7 +188,6 @@ fn info(service: &MetadataService, pkg: &Package) -> PackageInfo {
     }
 }
 
-/// Extension entry points of the metadata service.
 pub trait ExtensionsExt {
     fn load_extensions(&self) -> Vec<InstalledExtension>;
 
@@ -348,10 +320,6 @@ impl ExtensionsExt for MetadataService {
     }
 }
 
-/// Installs the package at `path` (see [`ExtensionsExt::install_extension`]),
-/// recording `from` and the `list` it comes from (a list's address).
-/// With `approval`, only the package the user approved, keeping its saved
-/// settings as they chose.
 pub(crate) fn install(
     service: &MetadataService,
     path: &Path,

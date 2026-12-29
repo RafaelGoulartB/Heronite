@@ -1,34 +1,17 @@
-//! The library's structure an extension organises: the names it gives a
-//! category, a smart category or a status, and the rule of a smart category,
-//! checked before anything is written. A name is one line of text as a
-//! surface's (no control or invisible characters); a rule is the JSON
-//! Heronite keeps for a smart category (`smart-groups.json`), read whole by
-//! its own type and within the limits below. What depends on the library
-//! (a name taken, a reserved one) is checked by the app.
-
 use heronite_data::smart_groups::{Cond, Field, Op, Rule, ValueKind};
 use serde_json::Value;
 
 use crate::library_host::NewSmartGroup;
 use crate::manifest::shown;
 
-/// The longest name of a category or a smart category.
 pub const MAX_NAME: usize = 64;
-/// The longest name of a status (it shows on a pill).
 pub const MAX_STATUS_NAME: usize = 40;
-/// How deep `all`, `any` and `not` may nest in a rule (the editor's own
-/// shape, conditions minus exceptions, is 3).
 pub const MAX_RULE_DEPTH: usize = 6;
-/// The most conditions a rule may hold.
 pub const MAX_RULE_CONDITIONS: usize = 50;
-/// The most names an `in` condition may list.
 pub const MAX_RULE_NAMES: usize = 100;
-/// The longest name an `in` condition may list.
 pub const MAX_RULE_NAME: usize = 120;
 const MAX_LABEL: usize = 120;
 
-/// The text `key` of `args`, required: trimmed, one line of at most `max`
-/// characters with no control or invisible characters.
 pub fn name_of(args: &Value, key: &str, max: usize) -> Result<String, String> {
     match args.get(key) {
         Some(Value::String(s)) => {
@@ -41,7 +24,6 @@ pub fn name_of(args: &Value, key: &str, max: usize) -> Result<String, String> {
     }
 }
 
-/// The undo entry's name: `label` when the call gives one, else `default`.
 pub fn label_of(args: &Value, default: impl FnOnce() -> String) -> Result<String, String> {
     match args.get("label") {
         None | Some(Value::Null) => Ok(default()),
@@ -50,7 +32,6 @@ pub fn label_of(args: &Value, default: impl FnOnce() -> String) -> Result<String
     }
 }
 
-/// `games.createSmartGroup`'s `{ name, rule, pinned? }`.
 pub fn smart_group_of(args: &Value) -> Result<NewSmartGroup, String> {
     if !args.is_object() {
         return Err("games.createSmartGroup takes { name, rule, pinned? }".into());
@@ -64,9 +45,6 @@ pub fn smart_group_of(args: &Value) -> Result<NewSmartGroup, String> {
     Ok(NewSmartGroup { name, rule, pinned })
 }
 
-/// A smart category's rule as Heronite keeps it, read whole: every part is
-/// a list (`{ all }`, `{ any }`), an exception (`{ not }`) or a condition
-/// (`{ field, op, value }`) Heronite knows, with nothing left out.
 pub fn rule_of(value: &Value) -> Result<Rule, String> {
     let rule = Rule::from_value(value);
     let mut conditions = 0;
@@ -121,7 +99,6 @@ fn check_cond(cond: &Cond, raw: &Value, at: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Why `raw` is not a part of a rule Heronite reads.
 fn unknown(raw: &Value, at: &str) -> String {
     let Some(obj) = raw.as_object() else {
         return format!("{at}: a rule is an object: {{ all }}, {{ any }}, {{ not }} or {{ field, op, value }}");

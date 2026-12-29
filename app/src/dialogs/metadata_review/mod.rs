@@ -20,13 +20,11 @@ use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::new_input;
 use crate::ui::heading::empty_state;
 
-/// A game of the review, as the Collection hands it over.
 #[derive(Clone, Debug)]
 pub struct ReviewGame {
     pub item: BulkItem,
     /// `runner:appName`, the key of the queue.
     pub key: String,
-    /// It waits in the queue (its proposals are read from there).
     pub queued: bool,
     pub cover: Vec<ImageRef>,
     /// Where it comes from, as the Collection words it ("PlayStation ·

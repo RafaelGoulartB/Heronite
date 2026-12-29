@@ -55,12 +55,10 @@ pub fn ext_menu_entry(name: &str) -> Option<ExtMenuEntry> {
     ext_menu_entries().into_iter().find(|e| e.ext_id == ext_id && e.item_id == item_id)
 }
 
-/// The label of a menu entry of a theme, for the theme editor.
 pub fn ext_menu_item_label(item: &str) -> Option<String> {
     ext_menu_entry(item).map(|e| e.label)
 }
 
-/// A shelf's display label for `"ext:<id>.<shelf>"`.
 pub fn ext_shelf_label(kind: &str) -> Option<String> {
     let (ext_id, shelf_id) = parse_ext_ref(kind)?;
     let manifests = cached_manifests();
@@ -72,7 +70,6 @@ pub fn ext_shelf_label(kind: &str) -> Option<String> {
         .or_else(|| Some(format!("{ext_id} \u{b7} {shelf_id}")))
 }
 
-/// Every enabled extension's console shelf as `(kind, label)`.
 pub fn ext_console_shelves() -> Vec<(String, String)> {
     let mut out = Vec::new();
     for m in cached_manifests() {

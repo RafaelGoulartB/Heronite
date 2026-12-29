@@ -46,7 +46,6 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    /// `on_event` runs on the input thread.
     pub fn start(opts: Options, on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Self> {
         let (tx, rx) = channel();
         std::thread::Builder::new().name("overlay-input".into()).spawn(move || run(options(opts), rx, on_event))?;
@@ -178,7 +177,6 @@ fn sdl_state(state: &mut Snapshot, ev: &SdlEvent) -> bool {
     true
 }
 
-/// A change of controller `dev`, as the core hears it.
 fn feed(core: &mut Core, dev: usize, change: Change, now: Instant) -> Vec<Event> {
     // Grab requests belong to evdev only; XInput cannot apply them.
     match change {
@@ -193,7 +191,6 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
     let started = Instant::now();
     let mut core = Core::new(opts);
     let mut pads: [Option<Adapter>; SLOTS] = std::array::from_fn(|_| None);
-    // By SDL's id.
     let mut sdl: BTreeMap<u32, SdlPad> = BTreeMap::new();
     let mut next_scan = [Instant::now(); SLOTS];
     let mut failures: [Failures; SLOTS] = std::array::from_fn(|_| Failures::default());

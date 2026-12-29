@@ -3,11 +3,9 @@ pub enum Icon {
     Add,
     AccessTime,
     Extension,
-    /// Six dots: a row that can be dragged.
     DragIndicator,
     MoreHoriz,
     ArrowDownward,
-    /// → ("Back to game").
     ArrowForward,
     ArrowUpward,
     Cancel,
@@ -26,10 +24,8 @@ pub enum Icon {
     FormatItalic,
     FormatUnderlined,
     Strikethrough,
-    /// A heading in a text.
     Title,
     FormatListBulleted,
-    /// The user's own fields.
     ListAlt,
     ExpandMore,
     ExpandLess,
@@ -71,7 +67,6 @@ pub enum Icon {
     AccountCircle,
     GridView,
     ViewSidebar,
-    /// Covers side by side (the Focus list as covers).
     ViewCovers,
     ViewList,
     Sort,
@@ -94,7 +89,6 @@ pub enum Icon {
     Wifi2Bar,
     Lan,
     Language,
-    /// Dice: "Pick a random game".
     Casino,
     Memory,
     BarChart,
@@ -110,7 +104,6 @@ pub enum Icon {
     Palette,
     Animation,
     PhotoCamera,
-    /// A replay (a saved video of the game).
     Videocam,
     Inbox,
     Event,
@@ -133,12 +126,9 @@ pub enum Icon {
     Battery1Bar,
     Battery3Bar,
     Battery5Bar,
-    /// A speech bubble with lines (the game's journal).
     Notes,
-    /// "Where I left off" in the journal.
     Bookmark,
     BookmarkBorder,
-    /// "Find art": looks up the art by itself.
     AutoAwesome,
     PushPin,
     PushPinOutlined,

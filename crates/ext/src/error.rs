@@ -1,9 +1,5 @@
-//! Why something about a general extension failed.
-
 use std::time::Duration;
 
-/// A problem with a general extension: its package, its manifest, where it
-/// is installed, a list, or its process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtError {
     Manifest(String),

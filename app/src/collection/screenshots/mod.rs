@@ -53,9 +53,7 @@ struct Textures {
 
 pub(super) struct Full {
     pub path: PathBuf,
-    /// Source size in pixels.
     pub src: (u32, u32),
-    /// Decoded texture size in pixels.
     pub size: (u32, u32),
     pub img: Arc<RenderImage>,
 }
@@ -67,13 +65,11 @@ pub(super) struct Drag {
 }
 
 pub(super) struct Shots {
-    // what is listed
     pub game: Option<SharedString>,
     pub folder: String,
     pub items: Vec<Screenshot>,
     pub epoch: u64,
     listing: Option<Task<()>>,
-    // workers
     started: bool,
     tx: Option<UnboundedSender<Msg>>,
     queue: Option<Arc<Queue>>,
@@ -83,11 +79,9 @@ pub(super) struct Shots {
     /// Length of the replays whose poster is made, in seconds.
     seconds: HashMap<PathBuf, f64>,
     evicted: Vec<Arc<RenderImage>>,
-    // gallery
     pub gallery: bool,
     pub gallery_count: usize,
     pub gallery_scroll: ScrollHandle,
-    // viewer
     pub view: Option<usize>,
     pub zoom: f32,
     pub pan: (f32, f32),
@@ -235,7 +229,6 @@ impl Shots {
         self.drag = None;
     }
 
-    /// Forget the listed game (selection or folder changed).
     fn reset(&mut self) {
         self.items.clear();
         self.gallery = false;

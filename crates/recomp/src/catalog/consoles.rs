@@ -45,16 +45,13 @@ const CONSOLES: [(&str, &str, &str, &[&str]); 39] = [
     ("pc", "PC", "PC", &[]),
 ];
 
-/// Every other id.
 pub const OTHER: &str = "other";
 
-/// The id of the console a catalogue calls `id`.
 pub fn canonical(id: &str) -> &'static str {
     let id = id.trim().to_ascii_lowercase();
     CONSOLES.iter().find(|(own, _, _, others)| *own == id || others.contains(&id.as_str())).map_or(OTHER, |(own, ..)| own)
 }
 
-/// The name of the console `id` ([`canonical`]).
 pub fn console_name(id: &str) -> &'static str {
     CONSOLES.iter().find(|(own, ..)| *own == id).map_or_else(|| tr!("Other"), |(_, name, ..)| name)
 }

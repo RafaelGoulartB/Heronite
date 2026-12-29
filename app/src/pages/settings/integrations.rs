@@ -1,5 +1,3 @@
-//! Settings → Integrations: Sunshine, or its fork Apollo.
-
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -53,7 +51,6 @@ fn set(cx: &mut Context<SettingsPage>, change: impl FnOnce(&mut heronite_sunshin
     service::get(cx).update(cx, |s, cx| s.set_prefs(change, cx));
 }
 
-/// The pill next to the name, and the line under the form.
 fn status_parts(status: &Status, enabled: bool, host: &str) -> (SharedString, Rgba, Option<(String, bool)>) {
     let off = (SharedString::from(tr!("Off")), theme::text_dim(), None);
     if !enabled {

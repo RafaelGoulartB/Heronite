@@ -1,5 +1,3 @@
-//! Everything a period shows, computed off the UI thread.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -103,7 +101,6 @@ impl Job {
     }
 }
 
-/// Genres, stores, beaten games and screenshots of the period.
 pub(super) fn derive(st: &Stats, lib: &Library, shots: Option<&HashMap<usize, Vec<Shot>>>) -> Derived {
     let slug_of: HashMap<&str, &str> = lib.statuses.iter().map(|s| (s.id.as_str(), s.slug.as_str())).collect();
     let mut genres: HashMap<String, f64> = HashMap::new();
@@ -147,7 +144,6 @@ fn in_days(list: &[Shot], start: NaiveDate, end: NaiveDate) -> &[Shot] {
     &list[from..to]
 }
 
-/// The beaten games and the screenshots of each bucket.
 fn month_extras(st: &Stats, facts: &GameFacts, shots: Option<&HashMap<usize, Vec<Shot>>>) -> Vec<MonthExtra> {
     st.buckets
         .iter()

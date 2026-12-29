@@ -45,7 +45,6 @@ impl Collection {
         Self { vendor, product, usage_page, usage, input_len, output_len, feature_len, ..Default::default() }
     }
 
-    /// The device path, for logs.
     pub fn path(&self) -> String {
         String::from_utf16_lossy(self.path.strip_suffix(&[0]).unwrap_or(&self.path))
     }
@@ -57,7 +56,6 @@ impl Collection {
     }
 }
 
-/// Every HID collection present.
 pub fn collections() -> io::Result<Vec<Collection>> {
     Ok(paths()?.into_iter().filter_map(describe).collect())
 }
@@ -165,7 +163,6 @@ fn open(path: &[u16], access: u32, flags: u32) -> io::Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
-/// An opened collection.
 pub struct Device {
     handle: OwnedHandle,
     event: OwnedHandle,
@@ -174,7 +171,6 @@ pub struct Device {
 }
 
 impl Device {
-    /// Opens `collection` to read and write reports.
     pub fn open(collection: &Collection) -> io::Result<Self> {
         Self::with(collection, GENERIC_READ | GENERIC_WRITE)
     }

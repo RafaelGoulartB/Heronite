@@ -1,5 +1,3 @@
-//! `ModuleConfig.xml` and `info.xml` to [`Installer`].
-
 use std::path::Path;
 
 use roxmltree::{Document, Node, ParsingOptions};
@@ -90,8 +88,6 @@ impl Reader<'_> {
         installer
     }
 
-    /// Fills `info` from `info.xml`'s `Name`, `Author`, `Version`, `Website`
-    /// and `Description`.
     pub fn info_xml(&self, doc: &Document, info: &mut Info) {
         for n in doc.root_element().children().filter(|c| c.is_element()) {
             let slot = match n.tag_name().name().to_ascii_lowercase().as_str() {

@@ -9,7 +9,6 @@ use crate::fs::allocated_bytes;
 #[cfg(unix)]
 use crate::fs::hard_link_id;
 
-/// An entry of a folder with the space it takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SizedEntry {
     pub path: PathBuf,
@@ -232,7 +231,6 @@ mod win {
                 fs.len() as u32,
             )
         };
-        // No medium (an empty card reader).
         if ok == 0 {
             return None;
         }

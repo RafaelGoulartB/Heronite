@@ -17,12 +17,10 @@ use heronite_data::paths::DataPaths;
 use crate::model::{Achievement, AchievementSet, GameAchievements, Progress, Source};
 use crate::store;
 
-/// The extension that imported the game's achievements, when one did.
 pub fn owner(game: &GameAchievements) -> Option<&str> {
     game.set(Source::Extension).map(|s| s.external_id.as_str())
 }
 
-/// The set `ext_id` imports, read at `now`.
 pub fn set_of(ext_id: &str, achievements: Vec<Achievement>, now: DateTime<Utc>) -> AchievementSet {
     AchievementSet {
         source: Source::Extension,
@@ -36,38 +34,25 @@ pub fn set_of(ext_id: &str, achievements: Vec<Achievement>, now: DateTime<Utc>) 
     }
 }
 
-/// What [`replace`] did to a game.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Replaced {
-    /// The set is the new one (none, for an empty list); `before` is the one
-    /// the extension had given before, if any.
     Done { before: Option<Box<AchievementSet>> },
-    /// The extension had imported these achievements already (or none, and
-    /// the list is empty): nothing was written.
     Same,
 }
 
-/// What [`replace`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReplacedAll {
-    /// What it did to each game, in the order given.
     Done(Vec<Replaced>),
-    /// Another extension imported the achievements of the game at `index`:
-    /// nothing was written.
     Owned { index: usize, by: String },
 }
 
-/// A game's achievements for [`replace`].
 pub struct Import<'a> {
     pub game: store::GameRef<'a>,
     pub achievements: Vec<Achievement>,
 }
 
-/// Puts each game's achievements in place of what `ext_id` imported for it
-/// before (an empty list removes them), all or none: refused when another
-/// extension imported the achievements of one of the games. A game whose
-/// achievements are the ones `ext_id` imported already is left as it is
-/// (the time of the import aside). The index is written once.
+/// Atomically replaces `ext_id`'s imported sets (empty list removes); fails the
+/// whole batch if any target game is owned by another extension.
 pub fn replace(paths: &DataPaths, ext_id: &str, imports: Vec<Import<'_>>) -> Result<ReplacedAll> {
     let games: Vec<store::GameRef<'_>> = imports.iter().map(|i| i.game).collect();
     store::update_all(paths, &games, |copies| {
@@ -95,43 +80,37 @@ pub fn replace(paths: &DataPaths, ext_id: &str, imports: Vec<Import<'_>>) -> Res
     })
 }
 
-/// One change to an achievement of an imported set, while the game is played
-/// (`games.updateAchievements`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Update {
     pub id: String,
-    /// `Some(true)` unlocks it; `Some(false)` says it is still locked, which
-    /// is refused for one that is unlocked.
+    /// `Some(false)` is rejected if the achievement is already unlocked.
     pub unlocked: Option<bool>,
-    /// When it was unlocked (else the time of the update).
     pub unlocked_at: Option<DateTime<Utc>>,
-    /// Its progress now, in place of what it had.
     pub progress: Option<Progress>,
 }
 
-/// What [`update`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Updated {
-    /// The changes are written: `unlocked` the achievements that went from
-    /// locked to unlocked, as they are now; `shown` whether the imported set
-    /// is the one the game shows (its own sources have none); `changed`
-    /// whether anything changed at all (else nothing was written).
-    Done { unlocked: Vec<Achievement>, shown: bool, changed: bool },
-    /// Nothing changed: the game has no imported set.
+    /// `shown` is true when `Source::Extension` is the game's primary set.
+    Done {
+        unlocked: Vec<Achievement>,
+        shown: bool,
+        changed: bool,
+    },
     NoSet,
-    /// Nothing changed: another extension imported the game's achievements.
-    Owned { by: String },
-    /// Nothing changed: the imported set has no achievement `id`.
-    Unknown { id: String },
-    /// Nothing changed: `id` is unlocked, and an unlock is not taken back.
-    Relock { id: String },
+    Owned {
+        by: String,
+    },
+    Unknown {
+        id: String,
+    },
+    Relock {
+        id: String,
+    },
 }
 
-/// Applies `updates` to the set `ext_id` imported for the game, all or none:
-/// an id the set does not have, a set of another extension's (or none), or
-/// an unlocked achievement said to be locked changes nothing. An unlock
-/// without a time is dated `now`, and each new unlock is noticed `now` (news,
-/// not history); unlocking one that is unlocked changes nothing.
+/// Applies `updates` atomically to `ext_id`'s imported set, stamping `noticed_at = now`
+/// on new unlocks so they count as live notifications rather than history.
 pub fn update(
     paths: &DataPaths,
     runner: &str,
@@ -175,9 +154,7 @@ pub fn update(
     Ok(updated)
 }
 
-/// Undoes an import of `ext_id`: the game gets `before` back (none: no
-/// imported set). False, and nothing changes, when another extension's set
-/// is there now.
+/// Reverts an import owned by `ext_id`; returns `false` without writing if owned by another extension.
 pub fn restore(
     paths: &DataPaths,
     runner: &str,
@@ -197,8 +174,6 @@ pub fn restore(
     Ok(done)
 }
 
-/// The user removes the game's imported achievements, whichever extension
-/// brought them; gives the set removed.
 pub fn remove(paths: &DataPaths, runner: &str, app_name: &str, order: &[Source]) -> Result<Option<AchievementSet>> {
     Ok(store::update(paths, runner, app_name, order, take)?.1)
 }

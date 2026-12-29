@@ -175,7 +175,6 @@ const PLAIN: u8 = 0;
 const BOLD: u8 = 1;
 const ACCENT: u8 = 2;
 
-/// One paragraph with bold and accent runs (it wraps as a whole).
 fn rich(parts: Vec<(String, u8)>) -> StyledText {
     let mut text = String::new();
     let mut runs = Vec::new();
@@ -192,7 +191,6 @@ fn rich(parts: Vec<(String, u8)>) -> StyledText {
     StyledText::new(text).with_highlights(runs)
 }
 
-/// A translated sentence with `**bold**` and `~~accent~~` runs.
 pub(super) fn marked(text: impl AsRef<str>) -> StyledText {
     let text = text.as_ref();
     let bytes = text.as_bytes();
@@ -272,7 +270,6 @@ impl StatsPage {
         }
     }
 
-    /// Controller / keys while the review is open.
     pub(super) fn review_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         match key {
             "up" | "down" => return self.step_moment(key == "down", cx),
@@ -1110,7 +1107,6 @@ impl StatsPage {
         div().relative().size_full().child(left).child(right).into_any_element()
     }
 
-    /// Tall record card of the records slide.
     fn record_card(
         &mut self,
         game: Option<usize>,

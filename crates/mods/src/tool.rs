@@ -58,7 +58,6 @@ pub fn fusermount() -> Option<PathBuf> {
     ["fusermount3", "fusermount"].iter().find_map(|n| on_path(n, path.as_deref()))
 }
 
-/// What this machine has for applying mods.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Support {
     pub overlay: Option<PathBuf>,

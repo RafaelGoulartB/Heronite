@@ -68,7 +68,6 @@ fn call(http: &Http, base: &str, params: &[(&str, &str)], secrets: &[&str], big:
     Ok(doc)
 }
 
-/// The site said no to the username, password or token.
 #[derive(Debug)]
 pub struct Rejected(pub String);
 
@@ -85,13 +84,11 @@ pub fn is_rejected(err: &anyhow::Error) -> bool {
     err.downcast_ref::<Rejected>().is_some()
 }
 
-/// A signed-in account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     /// As the site writes it (its capitals).
     pub username: String,
     pub token: String,
-    /// Hardcore points.
     pub points: u32,
     pub softcore_points: u32,
 }

@@ -13,7 +13,6 @@ use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
-/// A file's row: its name and note, then `right`.
 fn file_row(name: String, note: String, pill: Option<Div>, right: Div) -> Div {
     div()
         .flex()

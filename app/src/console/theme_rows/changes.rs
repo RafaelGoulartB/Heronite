@@ -7,7 +7,6 @@ fn with_theme(prefs: &ConsolePrefs, base: &ConsoleTheme) -> ConsolePrefs {
     ConsolePrefs { theme: base.clone(), ..prefs.clone() }
 }
 
-/// Whether the option `id` (a plain option or the focus colour) differs from `base`.
 pub fn differs(id: &str, prefs: &ConsolePrefs, base: &ConsoleTheme) -> bool {
     if id == "interface.accent" {
         return prefs.theme.interface.accent != base.interface.accent;
@@ -22,7 +21,6 @@ pub fn differs(id: &str, prefs: &ConsolePrefs, base: &ConsoleTheme) -> bool {
     }
 }
 
-/// The command that puts the option `id` back as `base` has it.
 pub fn reset_command(id: &str, prefs: &ConsolePrefs, base: &ConsoleTheme) -> Option<Command> {
     if id == "interface.accent" {
         return Some(Command::new("interface.accent_hex", Arg::Text(base.interface.accent.clone())));
@@ -193,7 +191,6 @@ impl ColourSet {
     }
 }
 
-/// `colors.<role>` of `t`, parsed.
 fn colour_of(t: &ConsoleTheme, role: &str) -> Option<Rgb> {
     let c = &t.colors;
     parse_hex(match role {
@@ -235,7 +232,6 @@ pub fn make_readable(t: &mut ConsoleTheme) {
     }
 }
 
-/// Whether `s` is a focus colour a theme can have.
 #[cfg(test)]
 pub fn is_accent(s: &str) -> bool {
     heronite_data::console_theme::ACCENT_NAMES.contains(&s) || parse_hex(s).is_some()

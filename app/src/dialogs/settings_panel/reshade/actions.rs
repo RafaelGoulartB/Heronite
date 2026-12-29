@@ -431,8 +431,6 @@ impl SettingsPanel {
         self.load_reshade(false, cx);
     }
 
-    /// "Choose…" / "Other program…": any program of the game, picked in a
-    /// file dialog.
     pub(super) fn browse_reshade_exe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         choose_path(window, cx, false, tr!("Choose the program that draws the game (.exe)"), |this: &mut Self, path, _, cx| {
             let path = PathBuf::from(path);
@@ -445,7 +443,6 @@ impl SettingsPanel {
         });
     }
 
-    /// "Change…": the executable ReShade is for.
     pub(super) fn pick_reshade_exe(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) {
         let v = path.map(|p| Value::String(p.to_string_lossy().into_owned())).unwrap_or(Value::String(String::new()));
         self.set(reshade::KEY_TARGET, v, cx);

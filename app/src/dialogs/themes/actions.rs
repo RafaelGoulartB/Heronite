@@ -41,13 +41,10 @@ fn preview_of(pkg: &ThemePackage) -> Option<image::RgbaImage> {
 type Read = (ThemeInfo, Extras, Option<image::RgbaImage>);
 
 impl ThemesDialog {
-    /// The installer of `path`, reading it off the UI thread.
     pub(super) fn open_file(&mut self, path: PathBuf, return_to: Option<Tab>, cx: &mut Context<Self>) {
         self.open_package(Package::File(package_path(&path)), return_to, cx);
     }
 
-    /// The installer of a file or a theme taken from a repository, reading
-    /// it off the UI thread.
     pub(super) fn open_package(&mut self, from: Package, return_to: Option<Tab>, cx: &mut Context<Self>) {
         let Some(path) = from.path().cloned() else { return };
         self.face = Face::Confirm(Box::new(Confirm {
@@ -86,7 +83,6 @@ impl ThemesDialog {
         cx.notify();
     }
 
-    /// "Install from a file…": the file chooser, then the installer.
     pub(super) fn pick_file(&mut self, return_to: Option<Tab>, window: &mut Window, cx: &mut Context<Self>) {
         choose_path(
             window,
@@ -99,7 +95,6 @@ impl ThemesDialog {
         );
     }
 
-    /// Downloads and checks `offer`'s package, then shows the installer.
     pub(super) fn prepare(&mut self, offer: &ThemeOffer, cx: &mut Context<Self>) {
         if self.preparing.is_some() {
             return;
@@ -270,7 +265,6 @@ impl ThemesDialog {
         self.service.update(cx, |s, cx| s.refresh_lists(true, cx));
     }
 
-    /// Adds the list typed in "Lists…" and reads it.
     pub(super) fn add_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let url = self.list_input.read(cx).value().trim().to_string();
         if url.is_empty() {

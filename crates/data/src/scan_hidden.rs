@@ -27,7 +27,6 @@ pub fn path_key(path: &str) -> String {
     }
 }
 
-/// The hidden programs' full paths.
 pub fn load(paths: &DataPaths) -> Vec<String> {
     json_store::read::<HiddenFile>(&paths.scan_hidden()).map(|f| f.programs).unwrap_or_default()
 }

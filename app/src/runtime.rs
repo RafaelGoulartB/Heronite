@@ -40,7 +40,6 @@ pub struct SessionInfo {
     pub rom: Option<String>,
     /// The game's selected ROM in the overlay meta (fallback for `rom`).
     pub selected_rom: Option<String>,
-    /// The store client the game is started through (Battle.net...).
     pub client: Option<heronite_data::clients::Client>,
     /// GOG Galaxy started the GOG game: Galaxy sends the play session to GOG itself.
     pub galaxy: bool,
@@ -110,7 +109,6 @@ impl GameRuntime {
         (Self { launcher, paths, sessions: Mutex::new(HashMap::new()) }, frx)
     }
 
-    /// Pid of a running game's process, once known.
     pub fn pid_of(&self, app_name: &str) -> Option<u32> {
         self.launcher.pid_of(app_name)
     }
@@ -120,17 +118,14 @@ impl GameRuntime {
         self.launcher.played(app_name)
     }
 
-    /// Names of the games with a running session.
     pub fn running_apps(&self) -> Vec<String> {
         self.launcher.running_apps()
     }
 
-    /// The running (or just started) session of a game.
     pub fn session_info(&self, app_name: &str) -> Option<SessionInfo> {
         self.sessions.lock().ok()?.get(app_name).cloned()
     }
 
-    /// How a running game's FPS limit can change, if it can.
     pub fn live_fps(&self, app_name: &str) -> Option<heronite_launch::live_fps::LiveFps> {
         self.launcher.live_fps(app_name)
     }
@@ -225,7 +220,6 @@ impl GameRuntime {
         self.sessions.lock().ok()?.remove(app_name)
     }
 
-    /// Builds the plan (reads GamesConfig etc.) and starts the game.
     pub fn play(&self, game: &CollectionGame) -> Result<(), String> {
         self.play_emulated(game, None).map(|_| ())
     }
@@ -373,7 +367,6 @@ impl GameRuntime {
         self.start(game, steam_plan(&PlanContext::load(&self.paths), game, app_id)).map(|_| ())
     }
 
-    /// Opens Steam's install of the game's Steam copy.
     pub fn install_with_steam(&self, app_id: &str) -> Result<(), String> {
         open_steam_client_uri(
             &SystemSpawner::default(),
@@ -716,7 +709,6 @@ pub(crate) fn spawn_detached(c: &heronite_launch::Command) -> Result<(), String>
 /// Windows' "The requested operation requires elevation": the program's manifest asks for administrator rights, which starting it as a process does not ask the user for (a double click does).
 const ELEVATION_REQUIRED: i32 = 740;
 
-/// Starts one of a game's actions ([`spawn_detached`]).
 fn start_action(c: &heronite_launch::Command) -> Result<(), String> {
     match start_detached(c) {
         Err(e) if e.raw_os_error() == Some(ELEVATION_REQUIRED) => {

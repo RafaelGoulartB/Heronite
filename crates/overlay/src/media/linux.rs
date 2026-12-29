@@ -153,7 +153,6 @@ fn data_art(data: &str, dir: &Path) -> Option<Art> {
     Some(Art::File(file))
 }
 
-/// Sends `action` to the player. Blocking.
 pub fn control(player: &Player, action: Action) -> Result<(), String> {
     let method = match action {
         Action::PlayPause => "PlayPause",

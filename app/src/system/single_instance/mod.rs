@@ -12,29 +12,21 @@ use super::cli::{ExtUri, LaunchRequest};
 
 mod transport;
 
-/// What a second invocation asks the running instance to do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Message {
     pub launch: Option<LaunchRequest>,
     /// An `nxm://` / `ror2mm://` link (see [`super::cli::is_mod_link`]).
     pub mod_link: Option<String>,
-    /// `--open-client` on the second invocation.
     pub open_client: Option<Client>,
-    /// A game to close (`heronite://stop`).
     pub stop: Option<LaunchRequest>,
-    /// Capture the running game (`heronite://screenshot`).
     pub screenshot: bool,
-    /// Open or close the quick launcher (`heronite://quick-launch`).
     pub quick_launch: bool,
-    /// An address for a general extension (`heronite://ext/...`).
     pub ext_uri: Option<ExtUri>,
     /// itch.io's short-lived OAuth callback code and anti-CSRF state.
     pub itch_oauth: Option<heronite_itch::user::OAuthCallback>,
     /// The second invocation's `XDG_ACTIVATION_TOKEN` (Wayland), which lets the quick launcher it opens take the focus (GNOME refuses it a window opened without one).
     pub activation_token: Option<String>,
-    /// `--no-gui` on the second invocation.
     pub no_gui: bool,
-    /// `--console` / `--fullscreen` on the second invocation.
     pub console: bool,
     pub fullscreen: bool,
 }
@@ -146,7 +138,6 @@ impl Message {
     }
 }
 
-/// `s` with every byte but unreserved ones percent-encoded.
 fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
@@ -168,7 +159,6 @@ pub fn socket_path_in(runtime_dir: &Path, data_root: &Path) -> PathBuf {
     runtime_dir.join(format!("heronite-rs-{}.sock", digest(data_root)))
 }
 
-/// Socket path for the current user and data folder.
 pub fn socket_path(data_root: &Path) -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -178,7 +168,6 @@ pub fn socket_path(data_root: &Path) -> PathBuf {
     socket_path_in(&dir, data_root)
 }
 
-/// Result of trying to reach a running instance.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Forward {
     Delivered,
@@ -188,7 +177,6 @@ pub enum Forward {
     Unresponsive(String),
 }
 
-/// How long a second invocation waits for the running instance.
 #[derive(Debug, Clone, Copy)]
 pub struct Timeouts {
     pub write: Duration,
@@ -201,7 +189,6 @@ impl Default for Timeouts {
     }
 }
 
-/// Sends `msg` to the instance listening on `socket`.
 pub fn forward(socket: &Path, msg: &Message) -> std::io::Result<Forward> {
     forward_with(socket, msg, Timeouts::default())
 }
@@ -274,7 +261,6 @@ pub fn close_active() {
 }
 
 impl Server {
-    /// Same as [`close_active`] for this server.
     pub fn close(&self) {
         self.socket.close();
     }

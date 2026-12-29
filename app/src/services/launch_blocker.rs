@@ -5,7 +5,6 @@ use heronite_data::install_health::{InstallPresence, MissingReason};
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
-/// What stands between a game and its launch.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Blocker {
     Queued,
@@ -21,7 +20,6 @@ pub enum Blocker {
 }
 
 impl Blocker {
-    /// A download or an operation owns the game's files.
     pub fn is_busy(&self) -> bool {
         matches!(self, Blocker::Queued | Blocker::Busy(_))
     }

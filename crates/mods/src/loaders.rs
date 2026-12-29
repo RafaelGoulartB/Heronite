@@ -11,7 +11,6 @@ use crate::paths::GameDirs;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Loader {
     pub name: &'static str,
-    /// The executable that starts the game with the loader.
     pub file: &'static str,
     /// The executable Steam starts (the part of its command to replace in the
     /// launch options); `None` when there is no such one-line replacement.
@@ -31,7 +30,6 @@ pub const LOADERS: &[Loader] = &[
     Loader { name: "SMAPI", file: "StardewModdingAPI.exe", steam_replaces: Some("Stardew Valley.exe"), needs_arguments: false },
 ];
 
-/// A loader an enabled mod brings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub loader: &'static Loader,
@@ -73,7 +71,6 @@ pub fn target_exe(game_dir: &Path, rel: &str, relative: bool) -> String {
     }
 }
 
-/// Whether the `targetExe` `current` names the loader at `rel`.
 pub fn is_target(current: &str, game_dir: &Path, rel: &str) -> bool {
     let current = current.trim().replace('\\', "/").to_lowercase();
     let rel = rel.to_lowercase();

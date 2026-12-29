@@ -47,7 +47,6 @@ pub struct DownloadsPage {
     layer: crate::console::Layer,
 }
 
-/// The drive the queue downloads to.
 struct Drive {
     /// The folder, the queue's length and how far its first element was.
     of: (String, usize, u32),
@@ -166,7 +165,6 @@ struct Overview {
     speed: f64,
     current_eta: Option<u64>,
     starts: Vec<Option<u64>>,
-    /// The keys of the games with an update to queue.
     updates: Vec<String>,
 }
 
@@ -214,7 +212,6 @@ impl Overview {
     }
 }
 
-/// The games of the page as the Collection has them now.
 struct Games {
     /// `None` while it loads.
     lib: Option<Arc<Library>>,
@@ -272,7 +269,6 @@ fn shown_updates(svc: &Downloads, lib: Option<&Library>) -> Vec<String> {
     keys
 }
 
-/// The app name in a Collection's key.
 fn app_of(key: &str) -> String {
     key.split_once('_').map_or(key, |(_, app)| app).to_owned()
 }
@@ -316,7 +312,6 @@ impl DownloadsPage {
         div().flex().flex_none().items_center().gap(px(8.)).children(check).child(settings).into_any_element()
     }
 
-    /// What downloads, and the games it is about.
     fn read(&self, cx: &mut Context<Self>) -> (Overview, Games) {
         let lib = GameArt::library(cx);
         let o = Overview::read(self.svc.read(cx), lib.as_deref());
@@ -377,7 +372,6 @@ impl DownloadsPage {
     }
 }
 
-/// Goes to a section of the Settings.
 fn open_settings(section: super::settings::Section, cx: &mut Context<DownloadsPage>) {
     super::settings::request_section(section, cx);
     cx.emit(PageEvent::Navigate(super::Page::Settings));

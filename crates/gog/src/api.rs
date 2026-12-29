@@ -38,7 +38,6 @@ fn etag_of(resp: &ureq::http::Response<ureq::Body>) -> Option<String> {
     resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_string)
 }
 
-/// GET with the body read as text.
 pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Response> {
     let mut resp = send(url, headers)?;
     let status = resp.status().as_u16();
@@ -53,12 +52,10 @@ pub fn head_like(url: &str, headers: &[(&str, &str)]) -> Result<(u16, Option<Str
     Ok((resp.status().as_u16(), etag_of(&resp)))
 }
 
-/// `Authorization` header value.
 pub fn bearer(token: &str) -> String {
     format!("Bearer {token}")
 }
 
-/// Bearer GET expecting a JSON body on success.
 pub fn get_json(url: &str, token: &str) -> Result<serde_json::Value> {
     let auth = bearer(token);
     let resp = get(url, &[("Authorization", &auth)])?;
@@ -92,7 +89,6 @@ pub fn post_json(url: &str, token: &str, body: &serde_json::Value) -> Result<Res
     Ok(Response { status, etag, body })
 }
 
-/// Percent-encodes a query value.
 pub fn percent_encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for b in text.bytes() {
@@ -105,7 +101,6 @@ pub fn percent_encode(text: &str) -> String {
     out
 }
 
-/// `f` over `items` on up to `workers` threads, results in item order.
 pub fn parallel_map<T: Sync, R: Send>(items: &[T], workers: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<Option<R>>> = Mutex::new(items.iter().map(|_| None).collect());

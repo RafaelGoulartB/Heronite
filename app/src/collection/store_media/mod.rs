@@ -1,28 +1,3 @@
-//! "Store media" in the focus panel and the grid's drawer: the focused
-//! game's trailers and screenshots from its store page (Steam, for a game
-//! with a Steam app id, or, while Steam's "Find games not on Steam by name"
-//! is on, a PC game named exactly as a Steam game), in one stage with a
-//! strip of thumbnails under it. The sources are asked in the order of the
-//! "Store media" metadata field (Steam first by default), and only the first
-//! with anything to show is shown: Steam's trailers and screenshots, else the
-//! screenshots IGDB, the game's GOG or Amazon store, LaunchBox or libretro
-//! have for the game its record matched (`MetadataService::store_media`).
-//! Settings → Metadata switches a source off for it and orders them.
-//! Off until turned on in Settings → Appearance → Game sections.
-//!
-//! Nothing is kept but what the user allows (`heronite_metadata::store_media`):
-//! the lists for a few days, and the first seconds of the trailers of the
-//! installed games they visit, within the video cache's size. A trailer
-//! streams when played, through ffmpeg (`heronite_media::stream`), at 480p,
-//! with sound on Linux and Windows. On Windows, ffmpeg is downloaded into the data folder
-//! the first time a trailer is played without one
-//! (`heronite_launch::ffmpeg_install`). It stops when its game is no longer focused, when
-//! the section is not drawn (another page, the drawer closed, the section
-//! turned off), and when a game starts. Turning the section off deletes
-//! everything it kept (`clear_kept`).
-//!
-//! Debug: `HERONITE_DEBUG_MEDIA=play|paused|paused-sound|pick:<n>` (see `media_debug`).
-
 mod view;
 
 use std::collections::HashSet;
@@ -50,62 +25,49 @@ use super::CollectionView;
 use crate::dialogs::metadata_wizard::{hub, HubGlobal};
 
 impl StoreMediaUi {
-    /// Whether the focused game currently has ready store media to show.
     pub(in crate::collection) fn has_ready(&self) -> bool {
         matches!(self.list, List::Ready(_))
     }
 }
 
-/// Frames of a playing trailer, and their size (480p, the stream's).
 const FPS: u32 = 30;
 const FRAME_W: u32 = 854;
 const FRAME_H: u32 = 480;
 const UNSEEN: Duration = Duration::from_millis(1500);
 const LIST_DELAY: Duration = Duration::from_millis(250);
-/// A trailer's start is kept only for a game looked at this long.
 const KEEP_AFTER: Duration = Duration::from_secs(3);
-/// Loudness of a trailer once its sound is turned on, until the user moves it.
 const DEFAULT_VOLUME: f32 = 0.5;
 
-/// The focused game's list.
 #[derive(Clone, Default)]
 enum List {
     #[default]
     None,
     Loading,
     Ready(Arc<Media>),
-    /// The store has none, or could not be reached.
     Missing,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum PlayState {
-    /// Getting the playlists, or waiting for the first frame.
     Loading,
-    /// Downloading ffmpeg (Windows) before it can play.
     Downloading,
     Playing,
     Paused,
     Failed(SharedString),
 }
 
-/// The trailer on the stage.
 struct Player {
     video: usize,
-    /// Its streams, `None` while paused or before it starts.
     stream: Option<Stream>,
     state: PlayState,
     frame: Option<Arc<RenderImage>>,
     slot: Arc<Mutex<Option<Decoded>>>,
-    /// Seconds into the trailer where the stream started.
     start: f64,
-    /// Frames the stream decoded since then (its clock).
     count: Arc<AtomicU64>,
-    /// Length in seconds; 0 until the playlist is read.
+    /// Length in seconds (`0.` until the playlist is read).
     seconds: f64,
     playable: Option<cache::Playable>,
     sound: bool,
-    /// Tells the stream's events apart from an earlier stream's.
     generation: u64,
 }
 
@@ -122,38 +84,27 @@ impl Player {
 
 #[derive(Default)]
 pub(super) struct StoreMediaUi {
-    /// The game whose media are shown, and the Steam app id they come from.
     game: Option<SharedString>,
     app_id: Option<String>,
-    /// What the sources were asked about the game (`None` before the list is asked).
     asked: Option<MediaGame>,
     list: List,
-    /// The item on the stage: the videos first, then the screenshots.
     pick: usize,
     strip: ScrollHandle,
     player: Option<Player>,
     autoplay: bool,
-    /// The section was drawn since the last frame (else a trailer stops).
     drawn: bool,
-    /// Textures of frames shown before, dropped on the next frame.
     old_frames: Vec<Arc<RenderImage>>,
     generation: u64,
-    /// Trailers whose start was kept (or asked) this session.
     kept: HashSet<String>,
     was_shown: Option<bool>,
-    /// What the list on screen keeps: videos, screenshots or both.
     kinds: StoreMediaKinds,
-    /// When a frame first asked for a draw that has not happened yet.
     draw_asked: Option<Instant>,
-    /// ffmpeg's sound output was looked for off the UI thread.
     warmed: bool,
-    /// ffmpeg is being downloaded (`media_get_ffmpeg`).
     getting_ffmpeg: bool,
     games_running: usize,
     bar: Rc<std::cell::Cell<Bounds<Pixels>>>,
-    /// Where the volume bar is, for its clicks and drags.
     volume_bar: Rc<std::cell::Cell<Bounds<Pixels>>>,
-    /// The trailers' loudness (`0.0..=1.0`) this session; `None` = [`DEFAULT_VOLUME`].
+    /// Session loudness (`0.0..=1.0`); `None` = [`DEFAULT_VOLUME`].
     volume: Option<f32>,
 }
 
@@ -179,7 +130,6 @@ impl StoreMediaUi {
     }
 }
 
-/// `<cache>/store-media`.
 fn root(app: &heronite_data::AppPaths) -> PathBuf {
     app.store_media_dir()
 }
@@ -197,13 +147,11 @@ pub(crate) fn clear_kept(app: &heronite_data::AppPaths, images_cache: &Path) {
     }
 }
 
-/// Trims the kept trailers to `limit_mb` (all of them for 0).
 pub(crate) fn trim_kept(app: &heronite_data::AppPaths, limit_mb: u32) {
     cache::trim(&root(app), u64::from(limit_mb) << 20, None);
 }
 
 impl CollectionView {
-    /// A trailer is playing (an animated background waits for it).
     pub(super) fn media_playing(&self) -> bool {
         self.media.player.as_ref().is_some_and(|p| p.stream.is_some())
     }
@@ -340,7 +288,6 @@ impl CollectionView {
         }
     }
 
-    /// The sources the user said the focused game is not on (any copy's record).
     fn media_not_on(&self, key: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for g in self.with_copies(key) {
@@ -353,11 +300,9 @@ impl CollectionView {
         out
     }
 
-    /// What the sources are asked about the game `key` for `kinds`.
     fn media_game(&self, key: &str, kinds: StoreMediaKinds) -> MediaGame {
         MediaGame {
             steam: self.media_target(key),
-            // The other sources have screenshots only.
             others: if kinds.screenshots() { self.media_shots_game(key) } else { ShotsGame::default() },
             videos: kinds.videos(),
             screenshots: kinds.screenshots(),
@@ -365,14 +310,11 @@ impl CollectionView {
         }
     }
 
-    /// The Collection was read again: the focused game's media are asked again when what its
-    /// sources are asked changed (unlinked from Steam, linked to another game, a copy added or
-    /// taken out), so the trailers of the game it was mistaken for do not stay (#606).
+    /// Resets cached media on library reload if the focused game's source query changed (e.g. unlinked/relinked).
     pub(super) fn store_media_reloaded(&mut self) {
         let Some(key) = self.media.game.clone() else { return };
         let Some(asked) = &self.media.asked else { return };
         if self.lib.as_ref().is_none_or(|l| l.get(&key).is_none()) || self.media_game(&key, self.media.kinds) != *asked {
-            // The next frame's sync finds no game shown and asks again.
             self.media.reset();
         }
     }
@@ -521,7 +463,6 @@ impl CollectionView {
         }
     }
 
-    /// Puts item `i` (videos, then screenshots) on the stage.
     pub(super) fn media_pick(&mut self, i: usize, cx: &mut Context<Self>) {
         if self.media.pick != i {
             self.media.stop();
@@ -559,7 +500,7 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Plays at `fraction` (0..=1) of the trailer on the stage.
+    /// Seeks to `fraction` (`0.0..=1.0`) of the active trailer.
     pub(super) fn media_seek(&mut self, fraction: f32, cx: &mut Context<Self>) {
         let Some(p) = self.media.player.as_ref() else { return };
         if p.seconds <= 0. {
@@ -580,7 +521,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Sets the trailers' loudness, at once on the one playing.
     pub(super) fn media_set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
         let volume = volume.clamp(0., 1.);
         self.media.volume = Some(volume);
@@ -707,7 +647,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Runs ffmpeg on `playable`.
     fn media_stream(&mut self, playable: cache::Playable, at: f64, sound: bool, generation: u64, cx: &mut Context<Self>) {
         let volume = self.media.volume();
         let Some(p) = self.media.player.as_mut() else { return };

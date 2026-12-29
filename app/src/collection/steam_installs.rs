@@ -12,7 +12,6 @@ use crate::services::steam_watch::{steam_folders, SteamWatch, QUIET};
 const RECHECK_COOLDOWN: Duration = Duration::from_secs(30);
 
 impl CollectionView {
-    /// Starts the watch on Steam's libraries (one of the idle jobs).
     pub(super) fn watch_steam_installs(&mut self, cx: &mut Context<Self>) {
         let paths = self.data_paths.clone();
         let (watch, mut changed) = SteamWatch::start(move || steam_folders(&steam_locator(&paths)), QUIET);

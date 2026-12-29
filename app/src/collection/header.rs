@@ -31,7 +31,6 @@ pub(super) enum Menu {
     Metadata,
     /// Keyboard focus on the Collection switch or the table's column picker.
     Switch(super::view_mode::SwitchTarget),
-    /// Options for the active view.
     Display,
     /// The Software tab's tools (`nav_tabs.rs`); opens on click only.
     Software,
@@ -188,7 +187,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The PIN dialog of hidden games, in `mode`.
     pub(in crate::collection) fn open_hidden_pin(&mut self, mode: crate::dialogs::hidden_pin::PinMode, cx: &mut Context<Self>) {
         use crate::dialogs::hidden_pin::{HiddenPinDialog, PinDone};
         let app = self.app_paths.clone();
@@ -232,7 +230,6 @@ impl CollectionView {
         self.filters_on() > 0 || self.ui.show_hidden
     }
 
-    /// The View button and its menu (show / sort / group / filter).
     fn view_dropdown(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.open_menu == Some(Menu::View);
         let view_btn =
@@ -642,7 +639,6 @@ fn filter_chip(id: impl Into<ElementId>, kind: Option<&'static str>, value: &str
 }
 
 impl CollectionView {
-    /// Opens the Settings page on `section`.
     pub(super) fn open_settings_section(&mut self, section: crate::pages::settings::Section, window: &mut Window, cx: &mut Context<Self>) {
         crate::pages::settings::request_section(section, cx);
         self.navigate(crate::pages::Page::Settings, window, cx);

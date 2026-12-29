@@ -39,7 +39,6 @@ pub struct EmulatorConfirmDialog {
 
 impl EventEmitter<DialogEvent> for EmulatorConfirmDialog {}
 
-/// Text of the emulator removal confirmation.
 pub fn remove_emulator_message(name: &str, games: usize, folders: usize) -> String {
     let mut text = tr!("Remove {name}?", name);
     if folders > 0 {

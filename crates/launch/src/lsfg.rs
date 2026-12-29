@@ -12,7 +12,6 @@ use crate::probe::Probe;
 use crate::settings::GlobalSettings;
 use crate::steam::SteamLocator;
 
-/// On/off.
 pub const KEY_ENABLED: &str = "heroniteLsfg";
 /// Frames shown per real frame, [`MULTIPLIERS`].
 pub const KEY_MULTIPLIER: &str = "heroniteLsfgMultiplier";
@@ -32,11 +31,9 @@ pub const FLOW_SCALES: [u32; 16] = [25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 
 pub const DEFAULT_MULTIPLIER: u32 = 2;
 pub const DEFAULT_FLOW_SCALE: u32 = 100;
 
-/// Steam app id of Lossless Scaling.
 pub const STEAM_APP_ID: &str = "993090";
 pub const WEBSITE: &str = "https://lsfg-vk.dev";
 
-/// The game's frame generation settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lsfg {
     pub enabled: bool,
@@ -86,7 +83,6 @@ pub enum Layer {
     V2,
 }
 
-/// What this machine has for frame generation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Install {
     /// `None`: lsfg-vk is not installed.
@@ -171,7 +167,6 @@ pub fn profile_names(text: &str) -> Vec<String> {
     list.iter().filter_map(|p| p.get("name")?.as_str()).filter(|n| !n.is_empty()).map(str::to_string).collect()
 }
 
-/// The variables for `s` with `layer`.
 pub fn env_for(s: &Lsfg, layer: Layer, dll: Option<&str>, use_profile: bool) -> Env {
     let mut env = Env::new();
     let mut set = |k: &str, v: String| {
@@ -211,7 +206,6 @@ pub fn env_for(s: &Lsfg, layer: Layer, dll: Option<&str>, use_profile: bool) -> 
     env
 }
 
-/// Adds the frame generation variables of a launch to `env` when the game turns it on.
 pub fn apply(env: &mut Env, s: &Lsfg, global: &GlobalSettings, probe: &dyn Probe) -> Result<(), String> {
     if !s.enabled {
         return Ok(());

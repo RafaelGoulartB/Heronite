@@ -48,7 +48,6 @@ pub struct Downloads {
     progress: HashMap<String, Progress>,
     /// Download speeds (MiB/s) of the running element's last reports, oldest first, for the Downloads page's chart: `(app name, samples)`.
     speed: (String, VecDeque<f32>),
-    /// Pauses the queue while the connection is down.
     offline: connectivity::OfflineWatch,
     updates: HashSet<String>,
     /// `HERONITE_DEBUG_FAKE_UPDATE=<appName>`: shows an update for screenshots.
@@ -71,7 +70,6 @@ pub struct Downloads {
     pub logging_in: bool,
     /// An Epic logout runs: the account going away is not an expired sign-in.
     pub(super) logging_out: bool,
-    /// Last problem of login / refresh, for the Epic page.
     pub last_error: Option<String>,
     eos: EosStatus,
     eos_games: HashMap<String, EosEntry>,
@@ -85,11 +83,8 @@ pub struct Downloads {
     ext_told: ext::Told,
     /// The queue as the extensions see it, kept while one observes it.
     ext_view: Option<heronite_ext::downloads::DownloadQueue>,
-    /// The extension whose pause holds the queue now.
     ext_pause: ext::ExtPause,
-    /// Games of the Amazon Games app are being brought in (`amazon_app`).
     amazon_app_importing: bool,
-    /// GOG Galaxy's games are being looked for (`gog_galaxy`).
     gog_galaxy_importing: bool,
     itch_scanning: bool,
     itch_rescan: Option<itch_app::Scan>,
@@ -250,7 +245,6 @@ impl Downloads {
         keys
     }
 
-    /// App names of every game with an update waiting (any store).
     pub fn update_apps(&self) -> HashSet<String> {
         let mut all: HashSet<String> = self
             .healthy_epic_updates()
@@ -270,7 +264,6 @@ impl Downloads {
             || (self.itch.updates.contains(app_name) && self.is_healthy("itch", app_name))
     }
 
-    /// Epic's updates only (the Epic page).
     pub fn epic_updates_count(&self) -> usize {
         let n = self.healthy_epic_updates().count();
         let fake = self.fake_update.as_ref().is_some_and(|a| !(self.updates.contains(a) && self.is_healthy("legendary", a)));
@@ -281,7 +274,6 @@ impl Downloads {
         self.busy.get(app_name)
     }
 
-    /// App names currently busy or waiting in the download queue.
     pub fn active_app_names(&self) -> std::collections::BTreeSet<String> {
         self.busy.keys().chain(self.snapshot.queue.iter().map(|e| &e.params.app_name)).cloned().collect()
     }

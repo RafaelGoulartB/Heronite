@@ -1,6 +1,5 @@
 use crate::library::CollectionGame;
 
-/// What a link is about, which gives its icon and name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum LinkKind {
     // Stores, first.
@@ -20,7 +19,6 @@ pub enum LinkKind {
     GameJolt,
     /// A site with no icon of its own (the game's official site, usually).
     Website,
-    // About the game.
     PcGamingWiki,
     SteamDb,
     ProtonDb,
@@ -28,12 +26,10 @@ pub enum LinkKind {
     Metacritic,
     Wikipedia,
     Fandom,
-    // Its mods.
     NexusMods,
     CurseForge,
     GameBanana,
     Thunderstore,
-    // Its communities.
     YouTube,
     Twitch,
     Discord,
@@ -88,7 +84,6 @@ impl LinkKind {
     }
 }
 
-/// One link of the row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GameLink {
     pub kind: LinkKind,

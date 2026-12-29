@@ -43,7 +43,6 @@ fn desktop_of(current: &str) -> Desktop {
     }
 }
 
-/// `key` in `[section]` of an INI file such as `kdeglobals`.
 #[cfg(any(test, target_os = "linux"))]
 fn ini_value<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
     let mut inside = false;
@@ -61,7 +60,6 @@ fn ini_value<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
     None
 }
 
-/// KDE's `r,g,b` (or `r,g,b,a`).
 #[cfg(any(test, target_os = "linux"))]
 fn kde_colour(v: &str) -> Option<Rgb> {
     let mut parts = v.split(',').map(|p| p.trim().parse::<u8>().ok());
@@ -78,7 +76,6 @@ fn kde(text: &str) -> DesktopColours {
     DesktopColours { accent: Some(accent), window_dark: window.filter(|_| light.is_none()), window_light: light }
 }
 
-/// GNOME's named accent (`gsettings`' `'blue'`) in libadwaita's colours.
 #[cfg(any(test, target_os = "linux"))]
 fn gnome_named(name: &str) -> Option<Rgb> {
     Some(match name.trim().trim_matches('\'') {

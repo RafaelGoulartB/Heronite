@@ -11,7 +11,6 @@ pub fn text_within(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Opt
     Ok((c.len() <= max).then(|| engine_text(&c)))
 }
 
-/// The text of `c` as Rust text.
 pub fn engine_text(c: &rquickjs::CString<'_>) -> String {
     // SAFETY: `c` holds `c.len()` bytes at `c.as_ptr()` while it lives.
     let mut rest = unsafe { std::slice::from_raw_parts(c.as_ptr().cast::<u8>(), c.len()) };
@@ -40,7 +39,6 @@ const MAX_DEPTH: usize = 32;
 const MAX_VALUES: usize = 100_000;
 const MAX_TEXT: usize = 8 * 1024 * 1024;
 
-/// `value` made in `ctx` by the engine's own `JSON.parse`.
 pub fn from_json<'js>(ctx: &Ctx<'js>, value: &serde_json::Value) -> rquickjs::Result<Value<'js>> {
     ctx.json_parse(serde_json::to_string(value).unwrap_or_else(|_| "null".into()))
 }

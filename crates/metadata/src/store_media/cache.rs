@@ -19,7 +19,6 @@ pub const MAX_HEIGHT: u32 = 480;
 const USED: &str = ".used";
 const IN_PROGRESS: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// What the player opens for a trailer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Playable {
     /// A playlist address, or the path of a local playlist when some of it

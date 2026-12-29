@@ -27,7 +27,6 @@ impl OverlayService {
         }
     }
 
-    /// Saves the replay of the running game and marks it in its journal.
     pub fn save_replay(&mut self, cx: &mut Context<Self>) {
         if !Self::replay_panel(cx).is_some_and(|r| r.on) {
             return;

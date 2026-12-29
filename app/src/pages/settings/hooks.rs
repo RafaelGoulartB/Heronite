@@ -43,12 +43,10 @@ fn about(hook: Hook) -> &'static str {
     }
 }
 
-/// What a row says of its hook.
 struct Shown {
     hook: Hook,
     path: Option<String>,
     problem: Option<String>,
-    /// Made here: it opens in a text editor.
     editable: bool,
 }
 

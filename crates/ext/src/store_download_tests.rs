@@ -16,7 +16,6 @@ use crate::store_sync::DownloadAuth;
 
 const TOKEN: &str = "s3cret-token-value";
 
-/// What a route of the fake server answers.
 #[derive(Clone)]
 enum Answer {
     File(Vec<u8>),
@@ -221,7 +220,6 @@ impl Rig {
         self.dir.path().join("roms")
     }
 
-    /// Every file under the ROM folder, `/`-separated.
     fn files(&self) -> Vec<String> {
         fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -537,7 +535,6 @@ fn cover(url: &str, auth: Option<DownloadAuth>) -> StoreCover {
     StoreCover { url: url.into(), auth }
 }
 
-/// Every file of `dir`, by name.
 fn names(dir: &Path) -> Vec<String> {
     let mut out: Vec<String> =
         std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();

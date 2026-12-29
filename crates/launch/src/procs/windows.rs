@@ -1,5 +1,3 @@
-//! [`Procs`] from a process snapshot (`heronite_platform::process`).
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,12 +14,10 @@ pub fn boot_ticks_now() -> u64 {
     (since_1970 + EPOCH_1601_MS).saturating_sub(1000)
 }
 
-/// How long ago a process with this [`Procs::start_ticks`] started.
 pub fn ticks_age(ticks: u64) -> std::time::Duration {
     std::time::Duration::from_millis((boot_ticks_now() + 1000).saturating_sub(ticks))
 }
 
-/// The [`Procs::start_ticks`] of a process that started `ago`.
 pub fn ticks_ago(ago: std::time::Duration) -> u64 {
     boot_ticks_now().saturating_sub(ago.as_millis() as u64)
 }

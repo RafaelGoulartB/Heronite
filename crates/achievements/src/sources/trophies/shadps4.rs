@@ -68,7 +68,6 @@ pub fn game_comm_ids(roms: &[PathBuf]) -> Vec<String> {
     out
 }
 
-/// Where a game's trophies are.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Found {
     /// `<user>/trophy/<id>` and the console user's copy with the unlocks

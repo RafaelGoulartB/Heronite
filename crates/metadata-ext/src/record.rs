@@ -67,7 +67,6 @@ fn picture(v: Option<&Value>, rules: &[HostRule]) -> Option<String> {
     net::check(s, rules).ok().map(|u| heronite_images::public::marked(u.as_str()))
 }
 
-/// A game a script found, as the host judged it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hit {
     pub id: String,
@@ -96,7 +95,6 @@ impl Hit {
 /// `game.ids` and `game.hashes`.
 pub struct GameKeys<'a> {
     pub title: &'a str,
-    /// The release year the game's record has, if any.
     pub year: Option<i32>,
     pub ids: &'a Map<String, Value>,
     pub hashes: &'a Map<String, Value>,
@@ -182,7 +180,6 @@ pub fn hits(value: &Value, game: &GameKeys<'_>, pictures: &[HostRule]) -> Vec<Hi
 #[derive(Debug, Clone)]
 pub struct Fetched {
     pub metadata: CollectionGameMetadata,
-    /// Picture fields flagged adult.
     pub adult: Vec<String>,
 }
 

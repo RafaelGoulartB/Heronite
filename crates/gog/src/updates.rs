@@ -1,5 +1,3 @@
-//! Which installed games have a newer build.
-
 use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::DataPaths;

@@ -1,7 +1,3 @@
-//! The achievements of one game as every source is turned into: what the
-//! focus panel, the Timeline and the "All achievements" dialog draw, and
-//! what the local copy (`store`) keeps.
-
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
@@ -16,20 +12,14 @@ pub enum Source {
     Epic,
     #[serde(rename = "retroachievements")]
     RetroAchievements,
-    /// Files a game keeps next to it (a Steam API emulator's), with a Steam
-    /// app id.
+    /// Local files alongside the game (e.g. Steam API emulator).
     Local,
-    /// The trophies RPCS3 keeps of a PlayStation 3 game.
     Rpcs3,
-    /// The trophies shadPS4 keeps of a PlayStation 4 game.
     #[serde(rename = "shadps4")]
     ShadPs4,
-    /// The achievements Xenia keeps of an Xbox 360 game (its profile's GPD).
     Xenia,
-    /// Achievements an extension brought for the game (`games.setAchievements`:
-    /// from a program the user moves from, a tracker site). Never read from a
-    /// store nor sent to one. It supplies the default totals only if the
-    /// game's own sources are empty ([`crate::imported`]).
+    /// Extension-imported achievements (`games.setAchievements`); never refreshed or uploaded,
+    /// and used as default totals only when the game's own sources are empty ([`crate::imported`]).
     Extension,
 }
 
@@ -61,13 +51,11 @@ impl Source {
         }
     }
 
-    /// Whether this source reads names and descriptions in the interface language.
     pub fn is_localized(self) -> bool {
         matches!(self, Source::Steam | Source::Gog | Source::Epic | Source::Local | Source::ShadPs4)
     }
 
-    /// Whether a refresh reads this source: every one but what an extension
-    /// imported, which only its extension (or the user removing it) changes.
+    /// False for [`Source::Extension`], which refreshes never touch.
     pub fn is_read(self) -> bool {
         self != Source::Extension
     }
@@ -83,7 +71,7 @@ pub enum Grade {
 }
 
 impl Grade {
-    /// From a trophy file's `ttype` (`P`, `G`, `S`, `B`).
+    /// Parses a PlayStation trophy `ttype` (`P`, `G`, `S`, `B`).
     pub fn from_ttype(ttype: &str) -> Option<Grade> {
         match ttype.trim().chars().next()?.to_ascii_uppercase() {
             'P' => Some(Grade::Platinum),
@@ -103,7 +91,6 @@ pub enum Kind {
     Missable,
 }
 
-/// Progress towards a counted achievement ("64 of 100 headshots").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
     pub current: u32,
@@ -124,52 +111,40 @@ impl Progress {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Achievement {
-    /// The source's own id (Steam's API name, GOG's key, RetroAchievements'
-    /// number): what a refresh matches on.
+    /// Source-specific stable ID matched across refreshes.
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub description: String,
-    /// A secret achievement: its name and description are spoilers until it
-    /// is unlocked.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     #[serde(default)]
     pub icon: String,
-    /// Icon of the locked achievement; empty when the source has none (the
-    /// unlocked one is drawn greyed out).
     #[serde(default)]
     pub icon_locked: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub unlocked: bool,
-    /// When it was unlocked, when the source says (`None` while locked, and
-    /// for the few unlocks a source gives no time for).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unlocked_at: Option<DateTime<Utc>>,
-    /// RetroAchievements: unlocked in hardcore mode.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hardcore: bool,
-    /// Share of the players that have it, `0.0..=100.0`; `None` = unknown.
+    /// Unlock percentage, `0.0..=100.0`; `None` = unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rarity: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<Kind>,
-    /// PlayStation trophies: Platinum, Gold, Silver or Bronze.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grade: Option<Grade>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
-    /// When this app first saw it unlocked (`None` for what came with the
-    /// first read of the game: history, not news).
+    /// When Heronite first observed the unlock (`None` for pre-existing unlocks on initial fetch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noticed_at: Option<DateTime<Utc>>,
-    /// The [`AchievementGroup::id`] it belongs to; `None` when the source
-    /// gives no groups (or none for it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
-    /// Fields written by a newer Heronite, kept through refreshes.
+    /// Unknown fields preserved across refreshes.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -179,7 +154,6 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl Achievement {
-    /// The icon to draw: the locked one while locked, when there is one.
     pub fn icon_now(&self) -> &str {
         if !self.unlocked && !self.icon_locked.is_empty() {
             &self.icon_locked
@@ -188,48 +162,34 @@ impl Achievement {
         }
     }
 
-    /// Whether the name and description must stay hidden.
     pub fn is_secret(&self) -> bool {
         self.hidden && !self.unlocked
     }
 }
 
-/// A collection the game's developer put some of its achievements in:
-/// Steam's Achievement Sets (base game or DLC).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AchievementGroup {
-    /// The source's id of the group (Steam's group id): stable across
-    /// renames and languages, what membership and refreshes match on.
     pub id: String,
-    /// In the interface language; empty when the source names it not
-    /// (Steam's default group).
     #[serde(default)]
     pub name: String,
-    /// The source's order key; ties keep the source's order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<i64>,
-    /// Steam: the DLC the group's achievements need, `Some(0)` for the base
-    /// game, `None` when the source does not say.
+    /// Steam DLC app ID (`Some(0)` = base game, `None` = unspecified).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dlc_app_id: Option<u32>,
-    /// Retired by the developer (seasonal achievements).
     #[serde(default, skip_serializing_if = "is_false")]
     pub archived: bool,
-    /// Fields written by a newer Heronite, kept through refreshes.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
 
 impl AchievementGroup {
-    /// A DLC group, as far as the source says.
     pub fn is_dlc(&self) -> bool {
         self.dlc_app_id.is_some_and(|id| id != 0)
     }
 }
 
-/// The achievements of a group (or of none, `group: None`) and its counts:
-/// unlocked out of listed, not Steam's own "set complete" status.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section<'a> {
     pub group: Option<&'a AchievementGroup>,
@@ -254,25 +214,16 @@ impl Section<'_> {
 #[serde(rename_all = "camelCase")]
 pub struct AchievementSet {
     pub source: Source,
-    /// The game at the source: Steam app id, GOG product id, Epic sandbox
-    /// (namespace), RetroAchievements game id; for [`Source::Extension`], the
-    /// id of the extension that imported the set.
+    /// Source-specific game ID (or extension ID for [`Source::Extension`]).
     pub external_id: String,
-    /// The game's name at the source, when it differs from ours (a ROM
-    /// matched on RetroAchievements).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub fetched_at: DateTime<Utc>,
-    /// Interface language this set was fetched in (`None` for older copies
-    /// or unlocalized sources).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     pub achievements: Vec<Achievement>,
-    /// The developer's groups, in display order; empty when the source has
-    /// none or gives none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<AchievementGroup>,
-    /// Fields written by a newer Heronite, kept through refreshes.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -283,9 +234,8 @@ impl AchievementSet {
         self.groups.iter().find(|g| g.id == id)
     }
 
-    /// The achievements by group, in the groups' order, the ones in no
-    /// known group last; empty (a flat list) unless at least two known
-    /// groups have achievements.
+    /// Groups achievements in `self.groups` order with ungrouped last; returns empty
+    /// (flat list) unless at least two known groups are non-empty.
     pub fn sections(&self) -> Vec<Section<'_>> {
         let mut sections: Vec<Section> = self.groups.iter().map(|g| Section { group: Some(g), achievements: Vec::new() }).collect();
         let mut other = Section { group: None, achievements: Vec::new() };
@@ -317,8 +267,7 @@ impl AchievementSet {
         !self.achievements.is_empty() && self.unlocked() == self.total()
     }
 
-    /// Points of the unlocked achievements and of all of them; `None` when
-    /// the source has no points.
+    /// `(unlocked_points, total_points)`, or `None` if no achievement carries points.
     pub fn points(&self) -> Option<(u32, u32)> {
         if self.achievements.iter().all(|a| a.points.is_none()) {
             return None;
@@ -332,15 +281,14 @@ impl AchievementSet {
         self.achievements.iter().filter_map(|a| a.unlocked_at).max()
     }
 
-    /// Unlocked achievements, the latest first (those without a time last).
+    /// Unlocked achievements, newest first (`unlocked_at == None` last).
     pub fn recent(&self) -> Vec<&Achievement> {
         let mut v: Vec<&Achievement> = self.achievements.iter().filter(|a| a.unlocked).collect();
         v.sort_by_key(|a| std::cmp::Reverse(a.unlocked_at));
         v
     }
 
-    /// Locked achievements closest to being unlocked: the most advanced
-    /// counted ones, then the most common.
+    /// Locked non-hidden achievements ordered by progress fraction, then rarity.
     pub fn up_next(&self) -> Vec<&Achievement> {
         let mut v: Vec<&Achievement> = self.achievements.iter().filter(|a| !a.unlocked && !a.hidden).collect();
         let progress = |a: &Achievement| a.progress.filter(|p| p.current > 0).map_or(-1., |p| p.fraction());
@@ -348,7 +296,7 @@ impl AchievementSet {
         v
     }
 
-    /// Unlocked achievements rarer than this share of players count as rare.
+    /// Rarity percentage threshold below which an achievement counts as rare.
     pub const RARE_BELOW: f32 = 15.;
 
     pub fn rare_unlocked(&self) -> usize {
@@ -356,40 +304,28 @@ impl AchievementSet {
     }
 }
 
-/// Everything kept about one game: one set per source it has achievements
-/// on (a game owned on GOG and on Steam has two).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GameAchievements {
     pub sets: Vec<AchievementSet>,
-    /// The RetroAchievements game picked by hand for a ROM whose hash
-    /// matches no set.
     pub retro_game_id: Option<u32>,
-    /// When a source last said the game has no achievements there (so it is
-    /// not asked again at every start).
+    /// Negative-cache timestamps for sources that reported no achievements.
     pub empty_at: BTreeMap<Source, DateTime<Utc>>,
-    /// Where its game files are, chosen by hand.
     pub local: Option<LocalPin>,
-    /// What a newer Heronite wrote that this one does not know.
     pub unknown: Unknown,
 }
 
-/// The game-files source of one game, set by hand in the dialog.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalPin {
-    /// The folder with the game's achievement files (or its emulator's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<std::path::PathBuf>,
-    /// The Steam app id, typed by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
-    /// Not read for this game.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
 }
 
-/// Parts of a game's copy written by a newer Heronite (a set from a source
-/// this version does not know, a new field).
+/// Forward-compatibility bag preserving sets and fields written by newer versions.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Unknown {
     sets: Vec<Value>,
@@ -506,12 +442,11 @@ impl GameAchievements {
         self.sets.iter().find(|s| s.source == source)
     }
 
-    /// The set to show: the first, in `order`, that has achievements.
     pub fn primary(&self, order: &[Source]) -> Option<&AchievementSet> {
         order.iter().filter_map(|s| self.set(*s)).find(|s| !s.achievements.is_empty())
     }
 
-    /// When `source` was last read with an answer (a set, or "none").
+    /// Latest timestamp of either a fetched set or a negative-cache entry for `source`.
     pub fn checked_at(&self, source: Source) -> Option<DateTime<Utc>> {
         let set = self.set(source).map(|s| s.fetched_at);
         let none = self.empty_at.get(&source).copied();

@@ -20,7 +20,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// The panel's focus.
 pub(super) struct CustomizeNav {
     group: usize,
     list: ListNav,
@@ -104,7 +103,6 @@ impl Host for CollectionView {
 const PANEL_W: f32 = 470.;
 /// Width of the ‹ / › beside the groups when some are out of view.
 const MORE_W: f32 = 18.;
-/// Between the items of the groups' strip (LB, ‹, the groups, ›, RB).
 const STRIP_GAP: f32 = 10.;
 /// The least room between two groups' names.
 const LABEL_GAP: f32 = 18.;

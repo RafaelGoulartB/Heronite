@@ -117,7 +117,6 @@ pub fn set_default_output(name: &str) {
     pactl(&["set-default-sink", name]);
 }
 
-/// Makes `name` (a source of [`AudioState::inputs`]) the microphone.
 pub fn set_default_input(name: &str) {
     pactl(&["set-default-source", name]);
 }

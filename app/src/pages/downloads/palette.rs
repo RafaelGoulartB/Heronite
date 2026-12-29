@@ -1,5 +1,3 @@
-//! Command palette commands of the Downloads page (see `pages/commands.rs`).
-
 use gpui_kit::*;
 use heronite_epic::manager::DmState;
 use heronite_epic::queue::DmElement;

@@ -23,7 +23,6 @@ pub struct EngineContext {
     /// Emulator binary on the host; `None` for Flatpak installs.
     pub executable: Option<String>,
     pub flatpak_id: Option<String>,
-    /// RetroArch core of the game's profile.
     pub core_path: Option<String>,
 }
 
@@ -90,7 +89,6 @@ impl Engine {
         !matches!(self, Engine::RetroArch | Engine::Mgba)
     }
 
-    /// Directories that hold state files for these keys / this ROM.
     pub fn state_dirs(self, env: &HostEnv, ctx: &EngineContext, rom: &str, keys: &[String]) -> Vec<String> {
         match self {
             Engine::Pcsx2 => pcsx2_data_dirs(env, ctx)
@@ -146,7 +144,6 @@ impl Engine {
         }
     }
 
-    /// Keys the emulator uses in state file names for this ROM.
     pub fn rom_keys(self, env: &HostEnv, ctx: &EngineContext, rom: &str) -> Vec<String> {
         let rom_path = Path::new(rom);
         match self {
@@ -220,7 +217,6 @@ impl Engine {
         }
     }
 
-    /// Arguments that boot into this state.
     pub fn load_args(
         self,
         env: &HostEnv,

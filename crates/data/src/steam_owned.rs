@@ -45,7 +45,6 @@ pub struct SteamOwnedFile {
     pub extra: Extra,
 }
 
-/// Where the Steam library was read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SteamSource {
@@ -79,7 +78,6 @@ pub struct SteamOwnedGame {
     pub extra: Extra,
 }
 
-/// A game the Steam Family shares, as the client last showed it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FamilyShare {
@@ -129,7 +127,6 @@ impl SteamOwnedFile {
         self.family.iter().find(|g| g.app_id == app_id && g.share.is_some())
     }
 
-    /// The game, owned or shared.
     pub fn owned_or_shared(&self, app_id: &str) -> Option<&SteamOwnedGame> {
         self.get(app_id).or_else(|| self.shared(app_id))
     }
@@ -141,7 +138,6 @@ pub fn title_key(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// One Collection entry, as the twin search sees it.
 #[derive(Debug, Clone)]
 pub struct Candidate<'a> {
     pub key: &'a str,
@@ -152,7 +148,6 @@ pub struct Candidate<'a> {
     pub steam_entry: Option<&'a str>,
     /// Emulated and browser games never join Steam games.
     pub joinable: bool,
-    /// The year the entry's game came out, when its record knows it.
     pub year: Option<i32>,
 }
 

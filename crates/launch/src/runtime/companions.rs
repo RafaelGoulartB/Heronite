@@ -139,7 +139,6 @@ impl<'a> Companions<'a> {
         self.waiting.iter().map(|(at, _)| at.saturating_duration_since(now)).min()
     }
 
-    /// Starts the programs whose time has come.
     pub(super) fn start_due(&mut self, shared: &Shared, probe: &dyn Probe, log: &Arc<GameLog>, status: &dyn Fn(Notice)) {
         self.reap();
         let now = Instant::now();

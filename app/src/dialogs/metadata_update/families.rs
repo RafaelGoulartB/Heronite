@@ -36,7 +36,6 @@ pub fn console_theme_changed(before: &ConsoleTheme, after: &ConsoleTheme) {
 }
 
 impl MetadataHub {
-    /// Listens to [`started_using`] for as long as the hub lives.
     pub(super) fn listen_families(cx: &mut Context<Self>) {
         let (tx, mut rx): (_, UnboundedReceiver<CoverFamily>) = unbounded();
         *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);

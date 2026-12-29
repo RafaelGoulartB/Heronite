@@ -23,7 +23,6 @@ fn follow_group(group: usize, old: &[SmartGroup], new: &[SmartGroup]) -> usize {
 }
 
 impl CollectionView {
-    /// What the rules read, from what the Collection has loaded.
     pub(super) fn group_facts<'a>(&'a self, statuses: &'a [CompletionStatus]) -> Facts<'a> {
         Facts {
             organize: heronite_data::organize::Organize {
@@ -68,7 +67,6 @@ impl CollectionView {
         keys
     }
 
-    /// Games of the library in `group`.
     pub(super) fn group_count(&self, group: &SmartGroup) -> usize {
         self.group_members(group).len()
     }
@@ -166,7 +164,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// "Save as smart group…": the editor on a new group of the current filters.
     pub(super) fn save_filters_as_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rule = Rule::from_view(&self.ui.view_filters());
         self.open_group_editor(None, Some(rule), window, cx);

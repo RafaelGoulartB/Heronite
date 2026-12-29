@@ -11,7 +11,6 @@ pub fn html_image_size(w: u32, h: u32, column: f32) -> (f32, f32) {
     (w * scale, h * scale)
 }
 
-/// A description as it is being written, `column` wide.
 pub fn description_preview(text: &str, column: f32) -> Div {
     use heronite_data::rich_text;
     if rich_text::is_html(text) {

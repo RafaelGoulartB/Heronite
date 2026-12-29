@@ -2,7 +2,6 @@ const TIER_EXACT: i32 = 1000;
 const TIER_PREFIX: i32 = 900;
 /// A word of the text starts with the token.
 pub const TIER_WORD: i32 = 800;
-/// The token appears inside a word.
 pub const TIER_SUBSTR: i32 = 600;
 const TIER_FUZZY: i32 = 100;
 
@@ -46,7 +45,6 @@ fn fold_into(s: &str, out: &mut String) {
     }
 }
 
-/// Folded copy of `s`.
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     fold_into(s, &mut out);
@@ -120,12 +118,10 @@ fn fuzzy(token: &str, text: &str) -> Option<i32> {
     best.map(|s| (TIER_FUZZY + s).clamp(1, TIER_SUBSTR - 101))
 }
 
-/// Splits a folded query into tokens (no allocation besides the vector).
 pub fn tokens(folded: &str) -> Vec<&str> {
     folded.split_whitespace().collect()
 }
 
-/// Searchable fields of an entry, all folded.
 pub struct Haystack<'a> {
     pub title: &'a str,
     pub alt: &'a str,

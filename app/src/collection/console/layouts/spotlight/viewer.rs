@@ -25,7 +25,6 @@ pub(super) fn store_image(view: &mut CollectionView, url: &str, w: u32, h: u32, 
     view.images.get_or_request(&id, chain, w, h, Variant::Cover, priority).map(ImageSource::Render)
 }
 
-/// A spinner while a picture loads.
 fn spinner(id: &'static str) -> AnyElement {
     crate::ui::icon(Icon::FaSpinner, u(28.), theme::white_a(0.7))
         .with_animation(id, Animation::new(std::time::Duration::from_secs(1)).repeat().with_max_fps(30.), |s, t| {
@@ -40,7 +39,6 @@ fn layer_hints(hints: &[Hint]) -> Div {
 }
 
 impl CollectionView {
-    /// Store screenshot `i` of `urls` over the whole window.
     pub(super) fn spotlight_viewer(&mut self, urls: &[String], i: usize, window: &Window) -> AnyElement {
         let size = crate::ui::content_size(window);
         let dpr = window.scale_factor();
@@ -77,7 +75,6 @@ impl CollectionView {
         kit::window_layer(window, motion::fade_in("spot-viewer", layer, 180))
     }
 
-    /// About this game's whole text in a sheet over the whole window.
     pub(super) fn spotlight_about_sheet(&self, title: &str, text: &str, scroll: &Glide, window: &Window) -> AnyElement {
         let paragraphs = text
             .split('\n')

@@ -12,9 +12,7 @@ use crate::tokens::{parse_hex_rgba, Rgba8, TokenId};
 use crate::translations::ThemeTranslations;
 use crate::ThemeError;
 
-/// The theme contract this build speaks.
 pub const API_VERSION: u32 = 2;
-/// The only kind of theme there is.
 pub const KIND: &str = "desktop";
 
 pub const MAX_NAME: usize = 40;
@@ -28,10 +26,8 @@ pub const MAX_OPTIONS: usize = 16;
 pub const MAX_CHOICES: usize = 12;
 pub const MAX_OPTION_LABEL: usize = 60;
 pub const MAX_ICONS: usize = 64;
-/// The most font files a theme may bring, all its fonts together.
 pub const MAX_FONT_FILES: usize = 4;
 
-/// The light or the dark side of a theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub enum BaseScheme {
     #[default]
@@ -62,7 +58,6 @@ impl BaseScheme {
     }
 }
 
-/// The colours of one scheme: six required, the rest derived when left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThemePalette {
     pub page: Rgba8,
@@ -81,8 +76,6 @@ pub struct ThemePalette {
     pub danger: Option<Rgba8>,
 }
 
-/// Some colours of a scheme, laid over a [`ThemePalette`] (a variant's, an
-/// option's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct PartialThemePalette {
     pub page: Option<Rgba8>,
@@ -101,7 +94,6 @@ pub struct PartialThemePalette {
     pub danger: Option<Rgba8>,
 }
 
-/// The colours a palette must name.
 pub const PALETTE_REQUIRED: [&str; 6] = ["page", "panel", "lift", "text", "muted", "accent"];
 
 impl PartialThemePalette {
@@ -129,7 +121,6 @@ impl PartialThemePalette {
         *self == Self::default()
     }
 
-    /// As a full palette, when it names the six required colours.
     pub fn complete(&self) -> Option<ThemePalette> {
         Some(ThemePalette {
             page: self.page?,
@@ -151,7 +142,6 @@ impl PartialThemePalette {
 }
 
 impl ThemePalette {
-    /// This palette with what `patch` names laid over it.
     pub fn patched(&self, patch: &PartialThemePalette) -> ThemePalette {
         let or = |p: Option<Rgba8>, c: Option<Rgba8>| p.or(c);
         ThemePalette {
@@ -172,7 +162,6 @@ impl ThemePalette {
         }
     }
 
-    /// The colour named `key` (`page`, `on_accent`...), when it is set.
     pub fn get(&self, key: &str) -> Option<Rgba8> {
         Some(match key {
             "page" => self.page,
@@ -194,7 +183,6 @@ impl ThemePalette {
     }
 }
 
-/// One value per scheme (a palette, a variant's or an option's colours).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SchemeMap<T> {
     pub dark: Option<T>,
@@ -227,43 +215,36 @@ impl<T> SchemeMap<T> {
     }
 }
 
-/// `[glass]`: the frosted panels.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct GlassConfig {
     pub tint_dark: Option<Rgba8>,
     pub tint_light: Option<Rgba8>,
-    /// 0..=0.5.
+    /// `0..=0.5`.
     pub border_alpha: Option<f32>,
-    /// 0..=0.5.
+    /// `0..=0.5`.
     pub highlight_alpha: Option<f32>,
-    /// 0..=0.9.
+    /// `0..=0.9`.
     pub shadow_alpha: Option<f32>,
-    /// How much darker (positive) or lighter the art behind the glass is,
-    /// -0.2..=0.3.
+    /// `-0.2..=0.3` (positive dims art behind glass).
     pub art_dim_bias: Option<f32>,
-    /// Tint opacity for layout glass at the default interface opacity.
+    /// `0.25..=1.0`, tint opacity for layout glass at default interface opacity.
     pub layout_opacity: Option<f32>,
 }
 
-/// `[geometry]`.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct GeometryConfig {
-    /// Every radius of the interface times this, 0..=1.5 (0: square).
+    /// `0..=1.5` (`0` = square).
     pub radius_scale: Option<f32>,
-    /// Corner radius of buttons, search and segmented controls, in logical px.
+    /// `0..=24` logical px.
     pub control_radius: Option<f32>,
 }
 
-/// One font family a theme brings: its name (as the font files' own name
-/// table says it) and its files (`fonts/...ttf` or `.otf`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FontSpec {
     pub family: String,
     pub files: Vec<String>,
 }
 
-/// `[fonts]`: the interface's text (`ui`), titles (`display`) and figures
-/// (`mono`).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct FontsConfig {
     pub ui: Option<FontSpec>,
@@ -272,7 +253,6 @@ pub struct FontsConfig {
 }
 
 impl FontsConfig {
-    /// `(role, spec)` of each font set.
     pub fn specs(&self) -> Vec<(&'static str, &FontSpec)> {
         [("ui", &self.ui), ("display", &self.display), ("mono", &self.mono)]
             .into_iter()
@@ -280,7 +260,6 @@ impl FontsConfig {
             .collect()
     }
 
-    /// Every font file named, each once.
     pub fn files(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
         for (_, spec) in self.specs() {
@@ -294,23 +273,20 @@ impl FontsConfig {
     }
 }
 
-/// `[background]`: the window's picture (`image`), the home page's
-/// (`home`), the vignette over them and the gradient drawn without one.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct BackgroundConfig {
-    /// `images/...`.
+    /// Relative asset path under `images/`.
     pub image: Option<String>,
-    /// `images/...`.
+    /// Relative asset path under `images/`.
     pub home: Option<String>,
-    /// 0..=1.
+    /// `0..=1`.
     pub vignette: Option<f32>,
-    /// Degrees, 0..=360.
+    /// Degrees, `0..=360`.
     pub gradient_angle: Option<f32>,
-    /// 2 to 4 colours, or none.
+    /// 2 to 4 stops, or empty.
     pub gradient_stops: Vec<Rgba8>,
 }
 
-/// `[look]`: how covers look, as Settings → Appearance would set it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct LookPreset {
     pub cover_corners: Option<Corners>,
@@ -321,30 +297,23 @@ pub struct LookPreset {
     pub cover_badges: Option<bool>,
 }
 
-/// `[start]`: the view a theme opens in when it is turned on. It is set
-/// once, then the user's own choices stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct StartView {
-    /// The Collection mode, independent of the layout inside Focus.
     pub mode: Option<CollectionMode>,
-    /// `list`: the Focus list as `"rows"` (`true`) or `"covers"` (`false`).
+    /// `true` = rows, `false` = covers in Focus list.
     pub rows: Option<bool>,
 }
 
-/// `[grid]`: optional grid column, gap and drawer policy suggested by a theme.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ThemeGridConfig {
-    /// Fixed column count, `2..=16`, when set.
+    /// `2..=16`.
     pub columns: Option<u8>,
-    /// `"tight"`, `"normal"`, or `"loose"`.
     pub gap: Option<String>,
-    /// `"reflow"`, `"overlay"` or `"bar"`.
     pub drawer: Option<String>,
-    /// Maximum width in logical pixels for the expanded bottom bar.
+    /// `480..=1600` logical px.
     pub expanded_width: Option<u16>,
 }
 
-/// `[extensions]`: extension compatibility and widget auto-placement settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeExtensionsConfig {
     pub supports: Vec<String>,
@@ -357,21 +326,12 @@ impl Default for ThemeExtensionsConfig {
     }
 }
 
-/// `[interface]`: how the theme changes Heronite's own interface, beyond
-/// its looks. Applies while the theme is active, whatever its variant and
-/// options, and whether or not it has `layouts/`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThemeInterface {
-    /// `hide`: the parts it hides, each once, in the manifest's order.
     pub hide: Vec<UiPart>,
-    /// `tabs`: the pages of Heronite it puts in the header as tabs, each
-    /// once, in the manifest's order (after the Collection's, which the app
-    /// adds).
     pub tabs: Vec<Route>,
 }
 
-/// What a variant or an option's state changes: colours of a scheme and
-/// tokens.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ThemePatch {
     pub palette: SchemeMap<PartialThemePalette>,
@@ -384,7 +344,6 @@ impl ThemePatch {
     }
 }
 
-/// `[[variants]]`: another set of colours of the same theme.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VariantSpec {
     pub id: String,
@@ -392,7 +351,6 @@ pub struct VariantSpec {
     pub patch: ThemePatch,
 }
 
-/// One choice of a [`OptionSpec::Select`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectChoice {
     pub id: String,
@@ -400,8 +358,6 @@ pub struct SelectChoice {
     pub patch: Option<ThemePatch>,
 }
 
-/// `[[options]]`: a switch or a choice the user sets; its value is seen by
-/// the layouts (`option.<id>`) and may change colours and tokens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OptionSpec {
     Switch { id: String, label: String, default: bool, on: Option<Box<ThemePatch>>, off: Option<Box<ThemePatch>> },
@@ -421,7 +377,6 @@ impl OptionSpec {
         }
     }
 
-    /// `"switch"` or `"select"`.
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::Switch { .. } => "switch",
@@ -436,9 +391,6 @@ impl OptionSpec {
         }
     }
 
-    /// The value in effect when the user saved `saved`: it when it is one
-    /// this option takes (a boolean for a switch, a choice's id), else the
-    /// default.
     pub fn value_of(&self, saved: Option<&Json>) -> Json {
         match (self, saved) {
             (Self::Switch { .. }, Some(Json::Bool(b))) => Json::Bool(*b),
@@ -447,7 +399,6 @@ impl OptionSpec {
         }
     }
 
-    /// What `value` (see [`Self::value_of`]) changes.
     pub fn patch_for(&self, value: &Json) -> Option<&ThemePatch> {
         match self {
             Self::Switch { on, off, .. } => {
@@ -462,7 +413,6 @@ impl OptionSpec {
     }
 }
 
-/// `theme.toml`, read and checked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeManifest {
     pub id: String,
@@ -475,9 +425,7 @@ pub struct ThemeManifest {
     pub homepage: Option<String>,
     pub description: String,
     pub tags: Vec<String>,
-    /// The scheme shown first.
     pub base: BaseScheme,
-    /// The schemes it has a palette for (`base` among them).
     pub schemes: Vec<BaseScheme>,
     pub palette: SchemeMap<ThemePalette>,
     pub glass: GlassConfig,
@@ -485,7 +433,7 @@ pub struct ThemeManifest {
     pub fonts: FontsConfig,
     pub tokens: BTreeMap<TokenId, Rgba8>,
     pub background: BackgroundConfig,
-    /// Icon name (snake_case) → `icons/<file>.svg`.
+    /// Icon name (`snake_case`) -> `icons/<file>.svg`.
     pub icons: BTreeMap<String, String>,
     pub look: LookPreset,
     pub start: StartView,
@@ -498,7 +446,6 @@ pub struct ThemeManifest {
 }
 
 impl ThemeManifest {
-    /// Reads `theme.toml`; the keys left out are logged.
     pub fn parse(text: &str) -> Result<Self, ThemeError> {
         let (manifest, warnings) = Self::parse_with_warnings(text)?;
         for w in &warnings {
@@ -507,7 +454,6 @@ impl ThemeManifest {
         Ok(manifest)
     }
 
-    /// Reads `theme.toml`, and says what was left out (unknown keys).
     pub fn parse_with_warnings(text: &str) -> Result<(Self, Vec<String>), ThemeError> {
         let table: Table = text.parse().map_err(|e: toml::de::Error| bad(e.message().to_owned()))?;
         let mut r = Reader { warnings: Vec::new() };
@@ -527,26 +473,21 @@ impl ThemeManifest {
         self.options.iter().find(|o| o.id() == id)
     }
 
-    /// Whether this build can use it.
     pub fn supported(&self) -> bool {
         self.api <= API_VERSION && self.kind == KIND
     }
 }
 
-/// Whether `id` names an option: snake_case, a letter first, 1 to 40
-/// characters.
 pub fn valid_option_id(id: &str) -> bool {
     (1..=40).contains(&id.len())
         && id.as_bytes()[0].is_ascii_lowercase()
         && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// Whether `name` is an icon's name: snake_case, a letter first.
 pub fn valid_icon_name(name: &str) -> bool {
     valid_option_id(name)
 }
 
-/// Whether `tag` is a short lowercase word (`[a-z0-9-]`, dashes between).
 pub fn valid_tag(tag: &str) -> bool {
     (1..=MAX_TAG).contains(&tag.len())
         && tag.split('-').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
@@ -1275,11 +1216,9 @@ impl Reader {
     }
 }
 
-/// The extensions of a picture a theme may bring.
 pub const IMAGE_EXTENSIONS: &[&str] = &["webp", "png", "jpg", "jpeg"];
 
-/// Whether `rel` is one plain file (`[A-Za-z0-9_.-]`, not hidden) right
-/// under `dir` (`icons/`), with one of `extensions` (lowercase).
+/// True if `rel` is a plain non-hidden filename directly under `dir` with an allowed extension.
 pub fn asset_path(rel: &str, dir: &str, extensions: &[&str]) -> bool {
     let Some(name) = rel.strip_prefix(dir) else { return false };
     let Some((stem, ext)) = name.rsplit_once('.') else { return false };

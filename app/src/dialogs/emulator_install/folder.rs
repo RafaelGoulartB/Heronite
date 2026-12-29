@@ -32,7 +32,6 @@ pub(super) fn stays_hint() -> &'static str {
 }
 
 impl EmulatorInstallDialog {
-    /// The downloads folder line is shown.
     pub(super) fn shows_downloads(&self) -> bool {
         offers_download(&self.options)
     }

@@ -76,7 +76,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The icons and names of a day's unlocks, under its screenshots.
     pub(super) fn achievements_line(
         &mut self,
         day_i: usize,

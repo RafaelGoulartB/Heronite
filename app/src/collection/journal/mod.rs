@@ -16,7 +16,6 @@ use super::{CollectionView, ToastAction};
 
 const DAYS: usize = 8;
 
-/// What the open text area writes.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Target {
     Entry(String),
@@ -32,7 +31,6 @@ pub(super) struct Edit {
 
 #[derive(Default)]
 pub(super) struct JournalUi {
-    /// Game the journal belongs to (or is loading for).
     key: Option<SharedString>,
     pub data: Option<Arc<GameJournal>>,
     /// Resolved on the worker. Entries stay readable when their file is gone.
@@ -54,7 +52,6 @@ impl JournalUi {
         entry.clip.is_some() && (!entry.is_achievement() || self.media.contains_key(&entry.id))
     }
 
-    /// Whether it is the journal of `key`.
     pub fn is_for(&self, key: &SharedString) -> bool {
         self.key.as_ref() == Some(key)
     }
@@ -137,14 +134,12 @@ impl CollectionView {
         .detach();
     }
 
-    /// A new note or achievement capture was added to the journal of `key`.
     pub(super) fn journal_changed(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.journal.key.as_deref() == Some(key) {
             self.load_journal(cx);
         }
     }
 
-    /// The days of the Journal: the timeline's and those with notes.
     pub(super) fn journal_days(&mut self, key: &SharedString) -> Option<(Arc<Vec<TimelineDay>>, Arc<Vec<JournalDay>>)> {
         let timeline = self.timeline_days(key)?;
         let data = self.journal.data.clone()?;
@@ -209,7 +204,6 @@ impl CollectionView {
         }
     }
 
-    /// Saves the open text area and closes it.
     pub(super) fn journal_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.journal.edit.take() else { return };
         window.focus(&self.focus_handle, cx);
@@ -259,7 +253,6 @@ impl CollectionView {
         self.toast_action = Some(ToastAction::RestoreNote(key.to_string(), Box::new(entry)));
     }
 
-    /// Puts a deleted note back.
     pub(super) fn journal_restore(&mut self, key: String, entry: Entry, cx: &mut Context<Self>) {
         if self.journal.key.as_deref() == Some(key.as_str()) {
             if let Some(data) = self.journal.data.clone() {
@@ -284,7 +277,6 @@ impl CollectionView {
         self.toast_action = Some(ToastAction::RestoreLeftOff(key.to_string(), Box::new(left)));
     }
 
-    /// Puts back a cleared "Where I left off".
     pub(super) fn journal_restore_left_off(&mut self, key: String, left: journal::LeftOff, cx: &mut Context<Self>) {
         if self.journal.key.as_deref() == Some(key.as_str()) {
             if let Some(data) = self.journal.data.clone() {

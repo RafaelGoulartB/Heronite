@@ -85,7 +85,6 @@ impl UserWaits {
     }
 }
 
-/// A question waited on ([`UserWaits::open`]).
 pub(super) struct OpenWait<'a> {
     waits: &'a UserWaits,
     id: u64,
@@ -134,7 +133,6 @@ pub(super) fn with_extension(path: PathBuf, filters: &[String]) -> PathBuf {
 }
 
 impl ExtensionsService {
-    /// Shows the platform's folder or file chooser for `req` and answers `reply`.
     pub(super) fn pick_path(&mut self, req: PickRequest, reply: Reply<Result<Option<PathBuf>, String>>, cx: &mut Context<Self>) {
         let directory = req.kind == PickKind::Folder;
         // A parent grant always says so: the script's title cannot hide it.
@@ -165,7 +163,6 @@ impl ExtensionsService {
         .detach();
     }
 
-    /// Shows the platform's save dialog for `req` and answers `reply`.
     pub(super) fn save_as(&mut self, req: SaveAsRequest, reply: Reply<Result<Option<PathBuf>, String>>, cx: &mut Context<Self>) {
         let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
         let name = plain_file_name(&req.suggested_name);

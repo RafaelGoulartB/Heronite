@@ -1,5 +1,3 @@
-//! Web image search for the art picker: port of `local-library/web-images.ts`.
-
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
@@ -41,7 +39,6 @@ fn map_images(rows: impl IntoIterator<Item = (String, String, u32, u32)>) -> Vec
     out
 }
 
-/// Parses the body of DuckDuckGo's `i.js`.
 pub fn parse_ddg_images(body: &Value) -> Vec<WebImage> {
     let rows = body.get("results").and_then(Value::as_array).into_iter().flatten().map(|r| {
         (
@@ -54,7 +51,6 @@ pub fn parse_ddg_images(body: &Value) -> Vec<WebImage> {
     map_images(rows.collect::<Vec<_>>())
 }
 
-/// `parseGoogleHtml` (the regex Playnite uses on the image results page).
 pub fn parse_google_html(html: &str) -> Vec<WebImage> {
     let flat = html.replace("\r\n", "").replace(['\r', '\n'], "");
     let rx = re!(r#"\["(https://encrypted-[^,]+?)",\d+,\d+\],\["(http.+?)",(\d+),(\d+)\]"#);
@@ -95,7 +91,6 @@ pub fn parse_bing_html(html: &str) -> Vec<WebImage> {
     map_images(rows)
 }
 
-/// The `vqd` token in a DuckDuckGo page.
 pub fn extract_vqd(html: &str) -> Option<String> {
     let patterns = [r#"vqd="([\d-]+)""#, r#"vqd=([\d-]+)&"#, r#"vqd='([\d-]+)'"#, r#"vqd=([\d-]+)"#];
     for p in patterns {
@@ -258,13 +253,8 @@ fn fetch_web_images(http: &Http, query: &str, transparent: bool, shape: Option<S
 
 static SEARCH_LOCK: Mutex<()> = Mutex::new(());
 
-/// `searchCollectionWebImages`: images for `query`, favouring pictures of
-/// `family`'s shape: each engine's aspect filter for the square and wide
-/// covers (none for the tall one, whose search is as it always was). A
-/// shaped search that finds nothing is tried once without the shape. With
-/// `transparent`, a failed search is retried once without the filter.
-/// Errors read "Could not search images. Try another term.", like
-/// Heronite's.
+/// Searches DDG/Bing/Google with optional aspect-shape and transparency filters,
+/// retrying without shape on empty results and without transparency on failure.
 pub fn search_web_images_shaped(http: &Http, query: &str, transparent: bool, family: Option<CoverFamily>) -> Result<Vec<WebImage>> {
     let query = re!(r"\s+").replace_all(query, " ").trim().to_owned();
     if query.is_empty() {
@@ -287,7 +277,6 @@ pub fn search_web_images_shaped(http: &Http, query: &str, transparent: bool, fam
     })
 }
 
-/// The queries the image picker offers for a game.
 pub fn cover_query(title: &str) -> String {
     format!("\"{title}\" cover")
 }
@@ -300,9 +289,7 @@ pub fn logo_query(title: &str) -> String {
     format!("\"{title}\" logo")
 }
 
-/// The game's title in a query of the picker: the quoted part of
-/// `"Portal 2" cover`, else the query without a last "cover", "wallpaper" or
-/// "logo".
+/// Extracts the game title from a picker query (quoted substring, or stripped of trailing art keywords).
 pub fn title_of_query(query: &str) -> String {
     let q = query.trim();
     if let Some((_, rest)) = q.split_once('"') {

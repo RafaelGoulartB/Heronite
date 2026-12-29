@@ -32,11 +32,9 @@ pub enum JobState {
         progress: Option<Progress>,
         cancel: Arc<AtomicBool>,
     },
-    /// What went wrong (translated).
     Failed(String),
 }
 
-/// The download of a recomp, or of its next version.
 #[derive(Clone, Debug)]
 pub struct Job {
     pub recomp: Recomp,
@@ -62,7 +60,6 @@ impl Job {
 }
 
 pub enum RecompsEvent {
-    /// A recomp is there, or its new version (`updated`).
     Installed {
         name: String,
         updated: bool,
@@ -90,9 +87,7 @@ pub struct Recomps {
     shown: bool,
     loading: bool,
     installed: Vec<Installed>,
-    /// The next version of the installed ones, by their game's `app_name`.
     updates: BTreeMap<String, (Recomp, Build)>,
-    /// By the recomp's key.
     jobs: BTreeMap<String, Job>,
     /// Like the catalogue, only while the page is shown.
     found: Vec<Found>,
@@ -161,7 +156,6 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-/// "Ship of Harkinian has a new version."
 pub fn new_versions_line(names: &[String]) -> String {
     match names {
         [name] => tr!("{name} has a new version.", name),
@@ -174,7 +168,6 @@ pub fn wine() -> bool {
     !cfg!(windows) && heronite_platform::supported(heronite_platform::Feature::Wine)
 }
 
-/// Where the next recomp is installed.
 fn install_dir(paths: &DataPaths) -> PathBuf {
     let home = crate::env::home().unwrap_or_default();
     PathBuf::from(store_folders::install_dir(&game_config::load_global(paths, &home), store_folders::RECOMPS, &home))
@@ -224,27 +217,22 @@ impl Recomps {
         &self.installed
     }
 
-    /// The installed recomp that is `recomp`.
     pub fn installed_of(&self, recomp: &Recomp) -> Option<&Installed> {
         self.installed.iter().find(|i| recomp.is(&i.from))
     }
 
-    /// The next version of the installed recomp whose game is `app_name`.
     pub fn update_of(&self, app_name: &str) -> Option<&(Recomp, Build)> {
         self.updates.get(app_name)
     }
 
-    /// How many installed recomps have a new version.
     pub fn update_count(&self) -> usize {
         self.updates.len()
     }
 
-    /// The download of `recomp`, running or failed.
     pub fn job_of(&self, recomp: &Recomp) -> Option<&Job> {
         recomp.refs.iter().find_map(|r| self.jobs.get(&r.key()))
     }
 
-    /// The game `app_name` is a recomp whose next version is being downloaded.
     pub fn downloading(&self, app_name: &str) -> bool {
         self.running().any(|j| self.installed_of(&j.recomp).is_some_and(|i| i.app_name == app_name))
     }
@@ -435,7 +423,6 @@ impl Recomps {
         cx.notify();
     }
 
-    /// Downloads the next version of the installed recomp whose game is `app_name`.
     pub fn update(&mut self, app_name: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let Some((recomp, build)) = self.updates.get(app_name).cloned() else { return Ok(()) };
         self.install(&recomp, &build, cx)
@@ -461,7 +448,6 @@ impl Recomps {
         }
     }
 
-    /// Forgets the failed download of `recomp`.
     pub fn dismiss(&mut self, recomp: &Recomp, cx: &mut Context<Self>) {
         for r in &recomp.refs {
             if self.jobs.get(&r.key()).is_some_and(|j| !j.running()) {

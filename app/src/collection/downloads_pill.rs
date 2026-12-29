@@ -50,7 +50,6 @@ impl CollectionView {
     pub(super) fn downloads_pill(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         // Never starts the service: nothing to show before it runs.
         crate::services::try_downloads(cx)?;
-        // Repaints the header on its progress.
         let svc = self.epic_service(cx);
         let s = svc.read(cx);
         let snap = s.snapshot();
@@ -194,7 +193,6 @@ pub(super) fn ring(percent: f32, color: Hsla, glyph: Option<Icon>) -> Div {
         .children(glyph.map(|g| icon(g, px(12.), color)))
 }
 
-/// `title` cut to [`TITLE_CHARS`] characters with an ellipsis.
 fn clip_title(title: &str) -> String {
     if title.chars().count() <= TITLE_CHARS {
         return title.to_string();

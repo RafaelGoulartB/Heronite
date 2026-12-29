@@ -61,7 +61,6 @@ pub enum Axis {
     RightTrigger,
 }
 
-/// An open controller, as [`Event::Added`] and [`Controllers::pads`] tell it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PadInfo {
     /// SDL's id: unique while the process runs, the `pad` of the other events.
@@ -73,7 +72,6 @@ pub struct PadInfo {
     pub xbox: bool,
 }
 
-/// What [`Controllers::poll`] reports; `pad` is [`PadInfo::pad`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Added(PadInfo),

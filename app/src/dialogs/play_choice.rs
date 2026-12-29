@@ -14,7 +14,6 @@ use crate::ui::controls::{button, kbd, ButtonKind};
 use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::icon;
 
-/// One way to start the game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     /// The action's id; `None`: the game's own Play.
@@ -23,7 +22,6 @@ pub struct Choice {
     /// What it starts ("Steam", "mGBA", "mkrecomp.exe").
     pub note: String,
     pub icon: Icon,
-    /// What the Play button starts.
     pub main: bool,
 }
 

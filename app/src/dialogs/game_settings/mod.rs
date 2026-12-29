@@ -46,7 +46,6 @@ use launch::LaunchState;
 use sessions::SessionsState;
 use tracking::TrackingState;
 
-/// What the drawer shows: the game's details, or a category of its settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Details,
@@ -94,7 +93,6 @@ pub struct GameSettingsDialog {
     metadata: Option<Arc<CollectionGameMetadata>>,
     title: String,
     tab: Tab,
-    /// The menu's search.
     search: Entity<InputState>,
     art: CollectionGameArt,
     hero_moves: crate::dialogs::animated_art::Moves,
@@ -418,7 +416,6 @@ impl Render for GameSettingsDialog {
         if details {
             right = right.children(self.save_status(cx));
         }
-        // The category's changed settings back to the game defaults.
         let changed_panel = self.panel.clone().filter(|p| {
             let p = p.read(cx);
             let own = self.tab.category().is_some_and(|s| p.offers(s));

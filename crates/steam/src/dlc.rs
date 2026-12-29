@@ -1,5 +1,3 @@
-//! The DLC the account owns, read from the running client.
-
 use std::collections::BTreeMap;
 
 use anyhow::{bail, Result};

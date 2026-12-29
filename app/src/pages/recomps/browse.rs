@@ -1,5 +1,3 @@
-//! The catalogue: the search, the filters and a grid of covers.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::fuzzy::fold;
@@ -22,12 +20,10 @@ const TILE_MIN: f32 = 132.;
 /// The width a cover is asked for: the widest it gets, so resizing the window loads nothing again.
 const TILE_ART: f32 = 176.;
 const GAP: f32 = 16.;
-/// The two lines under a cover.
 const TEXT_H: f32 = 48.;
 /// What is above the grid is at most this tall: rows this far up are drawn too.
 const ABOVE: f32 = 420.;
 
-/// Height of a cover `w` wide.
 fn cover_h(w: f32) -> f32 {
     (w * 1.5).round()
 }
@@ -51,7 +47,6 @@ pub(super) fn poster(src: Option<ImageSource>, name: &str, w: f32) -> Div {
     }
 }
 
-/// A word over a cover.
 fn badge(text: impl Into<SharedString>, strong: bool) -> Div {
     div()
         .px(px(8.))
@@ -150,7 +145,6 @@ impl RecompsPage {
         div().flex().flex_col().children(why).child(div().flex().mt(px(14.)).child(retry))
     }
 
-    /// The search, with a button that empties it once something is typed.
     fn render_search(&self, cx: &mut Context<Self>) -> Div {
         if self.search.read(cx).value().is_empty() {
             return search_box(&self.search);
@@ -320,7 +314,6 @@ impl RecompsPage {
             .child(div().text_size(px(12.)).line_height(px(17.)).truncate().text_color(theme::text_muted()).child(line))
     }
 
-    /// What can be done with a recomp right from its cover: install it, update it or play it.
     fn tile_button(&self, r: &Recomp, installed: Option<&Installed>, has_update: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = format!("recomp-do-{}", r.key());
         Some(
@@ -359,7 +352,6 @@ impl RecompsPage {
         )
     }
 
-    /// The way back from a recomp to the list, where it was left.
     pub(super) fn render_back(&self, cx: &mut Context<Self>) -> Div {
         div().flex().child(
             div()

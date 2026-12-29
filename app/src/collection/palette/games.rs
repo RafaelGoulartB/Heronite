@@ -6,7 +6,6 @@ use heronite_data::Library;
 use super::super::data::played_ago;
 use super::sources::{game_entry, Entry, GameCard, GameRow};
 
-/// Every game of `lib`, by title.
 pub(crate) fn library_entries(lib: &Library, playing: &dyn Fn(&str) -> bool) -> Vec<Entry> {
     let mut games: Vec<_> = lib.games.iter().collect();
     games.sort_by(|a, b| heronite_data::organize::title_order(a, b).then(a.key.cmp(&b.key)));

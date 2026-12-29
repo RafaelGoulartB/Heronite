@@ -110,7 +110,6 @@ pub struct LayoutStyle {
     pub padding: u16,
     pub max_width: Option<u16>,
     pub min_height: Option<u16>,
-    /// Flex sizing of this layout in its parent.
     pub grow: u16,
     pub basis: Option<u16>,
     pub background: LayoutBackground,

@@ -23,74 +23,51 @@ use crate::{client, files, options, read_only_message, wrap, Access, Steam};
 
 /// The variable the line sets: MangoHud reads that file instead of the user's.
 const CONFIGFILE: &str = "MANGOHUD_CONFIGFILE";
-/// MangoHud's Vulkan layer for Flatpak apps, which gives Steam's Flatpak the `mangohud` command.
 const FLATPAK_LAYER: &str = "org.freedesktop.Platform.VulkanLayer.MangoHud";
-/// The same for gamescope.
 const FLATPAK_GAMESCOPE: &str = "org.freedesktop.Platform.VulkanLayer.gamescope";
 
-/// What a Flatpak Steam needs before its games can run MangoHud.
 pub fn flatpak_needs_mangohud() -> &'static str {
     tr!("Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud")
 }
 
-/// The same for gamescope.
 pub fn flatpak_needs_gamescope() -> &'static str {
     tr!("Steam's Flatpak runs its games in its own sandbox, which needs gamescope's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.gamescope")
 }
 
-/// A Steam game whose launch options are changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Game {
     pub app_id: String,
     pub name: String,
 }
 
-/// What a change did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Summary {
-    /// MangoHud on (or off).
     pub on: bool,
-    /// Games whose launch options changed.
     pub changed: usize,
-    /// Games that already had it so.
     pub already: usize,
-    /// Games with a MangoHud of their own, left as they are (names).
+    /// Games left untouched because they already configure MangoHud themselves.
     pub own: Vec<String>,
-    /// Games left alone: their launch options use shell syntax, or hold more than Heronite would
-    /// keep as it is (names).
+    /// Games left untouched because their launch options cannot be round-tripped safely.
     pub skipped: Vec<String>,
-    /// Games Steam said nothing about, tried again later (names).
     pub unknown: Vec<String>,
-    /// Games Steam did not take the change for, tried again later (names).
     pub failed: Vec<String>,
-    /// What stopped the change part of the way.
     pub error: Option<String>,
 }
 
-/// What following Game defaults does to one game's launch options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
-    /// Nothing to do.
     Same,
-    /// The new line.
     Line(String),
-    /// A MangoHud of its own: left as it is.
     Own,
-    /// Left alone (shell syntax, or more would change than MangoHud).
     Skip,
 }
 
-/// What Heronite did in the Steam games: kept between runs, so only new games are read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
-    /// Following Game defaults (MangoHud on in the games) when `done` was made.
     on: bool,
-    /// The settings file the line names.
     file: String,
-    /// Games already seen while on: new ones are the rest.
     done: Vec<String>,
-    /// Games Heronite put the line in: turned off, it goes from them.
     marked: Vec<String>,
 }
 
@@ -98,8 +75,6 @@ fn record_path(paths: &DataPaths) -> PathBuf {
     paths.store_cache("steam_mangohud")
 }
 
-/// The games of the Steam library as Heronite last read it (owned and shared; the client lists
-/// only games). Until it is read, the installed apps that are not Proton, runtimes or other tools.
 pub fn library_games(paths: &DataPaths, locator: &SteamLocator) -> Vec<Game> {
     let owned = SteamOwnedFile::read(paths);
     let found: Vec<(String, String)> = if owned.known() {
@@ -116,8 +91,6 @@ pub fn library_games(paths: &DataPaths, locator: &SteamLocator) -> Vec<Game> {
         .collect()
 }
 
-/// Puts the line in `line` (`on`) or takes it out. `file` is the settings file of Steam games,
-/// `wrap` the path of [`crate::wrap`]'s script.
 pub fn edit(line: &str, on: bool, file: &str, wrap: &str, probe: &dyn Probe) -> Edit {
     let parsed = options::parse(line);
     if !parsed.editable {
@@ -173,8 +146,6 @@ fn words(line: &str) -> Vec<&str> {
     line.split_whitespace().collect()
 }
 
-/// [`edit`] for each game whose launch options Steam gave (`current`, by app id); `None` for one it
-/// did not.
 pub fn plan(
     games: &[Game],
     current: &HashMap<String, String>,
@@ -187,18 +158,15 @@ pub fn plan(
 }
 
 impl Steam {
-    /// Whether MangoHud is there for the games this Steam starts, which may not be where Heronite
-    /// runs (either can be a Flatpak); `None` when Heronite cannot tell.
+    /// `None` when availability cannot be determined (e.g. host Flatpak from inside a sandbox, Snap, Windows).
     pub fn has_mangohud(&self, probe: &dyn Probe) -> Option<bool> {
         self.has_program(probe, "mangohud", FLATPAK_LAYER)
     }
 
-    /// [`has_mangohud`](Self::has_mangohud) for gamescope.
     pub fn has_gamescope(&self, probe: &dyn Probe) -> Option<bool> {
         self.has_program(probe, "gamescope", FLATPAK_GAMESCOPE)
     }
 
-    /// `layer` is the Flatpak extension that gives Steam's Flatpak `program`.
     fn has_program(&self, probe: &dyn Probe, program: &str, layer: &str) -> Option<bool> {
         let sandboxed = heronite_platform::flatpak::active();
         match kind_of_root(&self.effective_root()) {
@@ -223,11 +191,7 @@ impl Steam {
         }
     }
 
-    /// Brings the Steam games in line with Game defaults' MangoHud: `hidden` is what
-    /// [`heronite_launch::mangohud::steam::wanted`] gives (`None`: not in Steam games). Writes the
-    /// settings file of Steam games, then changes the games not seen yet (all of them when this
-    /// changed). `None` when no game had to be read. Blocking (the client may take seconds for each
-    /// few games).
+    /// Syncs Steam games' launch options with MangoHud defaults (`hidden: None` turns it off); blocking.
     pub fn sync_mangohud(&self, paths: &DataPaths, hidden: Option<bool>) -> Result<Option<(Access, Summary)>, String> {
         // One at a time: each one reads what the last one did.
         static SYNCING: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -307,7 +271,6 @@ impl Steam {
         Ok(Some((access, summary)))
     }
 
-    /// Changes `games`: the summary, and the games that have the line now (on).
     fn change(
         &self,
         access: Access,

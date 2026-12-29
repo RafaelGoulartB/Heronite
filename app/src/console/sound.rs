@@ -147,7 +147,6 @@ struct Request {
 #[cfg(not(windows))]
 const PRESS_WINDOW: Duration = Duration::from_millis(100);
 
-/// Plays the sounds from a worker thread, one for the whole app.
 struct Player {
     tx: Sender<Request>,
     last: [Option<Instant>; 4],
@@ -181,7 +180,6 @@ fn send(cache: &Path, sound: Sound, settings: Settings, preview: bool) {
     p.get_or_insert_with(|| Player::new(cache.join("console-sounds"))).send(sound, settings, preview);
 }
 
-/// Plays `sound` for a press.
 pub fn play(cache: &Path, sound: Sound, settings: Settings) {
     send(cache, sound, settings, false);
 }
@@ -191,7 +189,6 @@ pub fn preview(cache: &Path, sound: Sound, settings: Settings) {
     send(cache, sound, settings, true);
 }
 
-/// What plays the files on Linux: a player process per sound.
 #[cfg(not(windows))]
 struct Output {
     player: PathBuf,

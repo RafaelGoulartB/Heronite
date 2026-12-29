@@ -1,6 +1,5 @@
 use super::*;
 
-/// A theme operation that reads or writes files (run by [`host`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoreOp {
     Save,
@@ -14,7 +13,6 @@ pub enum StoreOp {
     },
     /// Renames the saved theme in use (its file only: unsaved changes stay unsaved).
     Rename(String),
-    /// Overwrite the saved theme in use under this name and author.
     SaveDetails {
         name: String,
         author: String,
@@ -26,7 +24,6 @@ pub enum StoreOp {
     Import,
 }
 
-/// What a press on an action / text row asks the host for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Nothing,
@@ -98,7 +95,6 @@ fn flat_index(id: &str, prefix: &str) -> Option<usize> {
     id.strip_prefix(prefix)?.parse().ok()
 }
 
-/// What A on `id` does.
 pub fn activate(id: &str, cx: &Ctx) -> Step {
     let p = cx.prefs;
     let press = || Step::Run(Command::new(id, Arg::Press));
@@ -154,7 +150,6 @@ pub fn activate(id: &str, cx: &Ctx) -> Step {
     }
 }
 
-/// Whether the row can be moved with X and ↑ ↓.
 pub fn movable(id: &str) -> bool {
     flat_index(id, "shelf.").is_some() || flat_index(id, "menu.").is_some()
 }

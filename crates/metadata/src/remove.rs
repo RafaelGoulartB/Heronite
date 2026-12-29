@@ -1,6 +1,3 @@
-//! "Remove from Collection" (port of `local-library/remove.ts` plus the renderer part of
-//! `CollectionCard.handleRemoveFromCollection`).
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
@@ -17,11 +14,8 @@ use crate::images::remove_metadata_art;
 use crate::review;
 use crate::store::delete_game_metadata;
 
-/// Message of the refusal for stores other than the Local Collection.
-/// English; shown through [`tr`].
 pub const ONLY_LOCAL_MESSAGE: &str = n_!("Only Local Collection games can be removed from here");
 
-/// Where the shortcuts live (`app.getPath('desktop')` and `$HOME`).
 #[derive(Debug, Clone)]
 pub struct ShortcutDirs {
     pub desktop: PathBuf,
@@ -29,13 +23,10 @@ pub struct ShortcutDirs {
 }
 
 impl ShortcutDirs {
-    /// `$HOME/.local/share/applications` and the XDG desktop directory.
     pub fn for_home(home: &Path) -> Self {
         Self { desktop: desktop_dir(home), applications: home.join(".local/share/applications") }
     }
 
-    /// No shortcut directories: leaves shortcuts alone (the caller removes
-    /// them some other way).
     pub fn none() -> Self {
         Self { desktop: PathBuf::new(), applications: PathBuf::new() }
     }
@@ -47,7 +38,6 @@ impl ShortcutDirs {
         }
     }
 
-    /// `shortcutFiles(title)` on Linux: `[desktopFile, menuFile]`.
     pub fn files(&self, title: &str) -> Option<[PathBuf; 2]> {
         if self.desktop.as_os_str().is_empty() || self.applications.as_os_str().is_empty() {
             return None;
@@ -80,13 +70,10 @@ fn parse_desktop_dir(text: &str, home: &Path) -> Option<PathBuf> {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RemoveOutcome {
-    /// The game had an entry in `sideload_apps/library.json`.
     pub was_in_library: bool,
-    /// Shortcut files that existed and were deleted.
     pub removed_shortcuts: Vec<PathBuf>,
 }
 
-/// `removeCollectionGame` + the renderer follow-up (hidden, favourites).
 pub fn remove_collection_game(paths: &DataPaths, shortcuts: &ShortcutDirs, app_name: &str, runner: &str) -> Result<RemoveOutcome> {
     if runner != "sideload" {
         bail!(tr(ONLY_LOCAL_MESSAGE).to_string());

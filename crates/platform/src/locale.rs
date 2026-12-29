@@ -1,5 +1,3 @@
-//! The system's regional settings.
-
 /// Short date in the user's regional settings (strftime or Windows syntax).
 pub fn date_pattern() -> Option<String> {
     imp::date_pattern()

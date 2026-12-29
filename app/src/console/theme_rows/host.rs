@@ -200,7 +200,6 @@ fn covers_notice<H: Host>(before: &ConsoleTheme, after: &ConsoleTheme, cx: &mut 
 }
 
 impl ThemeState {
-    /// Empties Undo and Redo (another theme is in use, or it was saved).
     pub fn forget_steps(&mut self) {
         self.undo.clear();
         self.redo.clear();
@@ -247,7 +246,6 @@ pub fn undo<H: Host>(h: &mut H, back: bool, cx: &mut Context<H>) {
     cx.notify();
 }
 
-/// What came out of a row list: a changed value or an activated row.
 pub fn on_outcome<H: Host>(h: &mut H, outcome: Outcome, window: &mut Window, cx: &mut Context<H>) {
     match outcome {
         Outcome::Changed(id, value) => {
@@ -301,7 +299,6 @@ fn do_step<H: Host>(h: &mut H, step: Step, window: &mut Window, cx: &mut Context
     }
 }
 
-/// A text typed for the row `id`.
 pub fn text_done<H: Host>(h: &mut H, id: &str, text: String, window: &mut Window, cx: &mut Context<H>) {
     match id {
         "theme.save-as" => {
@@ -559,7 +556,6 @@ fn import_from<H: Host>(h: &mut H, path: PathBuf, cx: &mut Context<H>) {
     .detach();
 }
 
-/// How a press that only some rows take went.
 pub enum Extra {
     /// Not for this layer: the list handles it.
     Pass,
@@ -611,12 +607,10 @@ pub fn extra_hints(st: &ThemeState, focused: Option<&str>) -> Vec<Hint> {
     h
 }
 
-/// A button of an editor: the action row `id`.
 pub fn run_press<H: Host>(h: &mut H, id: &str, cx: &mut Context<H>) {
     change(h, &Command::new(id, Arg::Press), cx);
 }
 
-/// A button of an editor: moves the shelf or menu item `id`.
 pub fn run_move<H: Host>(h: &mut H, id: &str, dir: i32, cx: &mut Context<H>) {
     change(h, &Command::new(id, Arg::Move(dir)), cx);
 }

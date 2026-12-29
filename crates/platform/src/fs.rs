@@ -5,7 +5,6 @@ use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Sets the Unix permission bits of `path` to `mode`.
 pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -205,7 +204,6 @@ pub fn c_path(path: &Path) -> Option<std::ffi::CString> {
     }
 }
 
-/// Renames `from` over `to`, replacing it.
 pub fn rename_replacing(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
@@ -228,7 +226,6 @@ pub fn rename_replacing(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// Makes `link` a symbolic link to `original`.
 pub fn symlink(original: &Path, link: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -244,7 +241,6 @@ pub fn symlink(original: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Whether the user may create files in the folder `dir`.
 pub fn writable_dir(dir: &Path) -> bool {
     #[cfg(unix)]
     {

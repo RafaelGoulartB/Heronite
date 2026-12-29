@@ -6,7 +6,6 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
 };
 
-/// One hardware adapter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Adapter {
     pub name: String,

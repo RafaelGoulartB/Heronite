@@ -53,13 +53,11 @@ impl HostRule {
         }
     }
 
-    /// As written in a manifest.
     pub fn text(&self) -> String {
         format!("{}{}{}", if self.http { "http://" } else { "" }, if self.subdomains { "*." } else { "" }, self.host)
     }
 }
 
-/// Why an address was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Denied {
     NotAnAddress,

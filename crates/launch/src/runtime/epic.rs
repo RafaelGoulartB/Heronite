@@ -16,9 +16,7 @@ use crate::log_writer::GameLog;
 use crate::plan::{Command, Handoff};
 use crate::prepare::Notice;
 
-/// What legendary said starts the game.
 pub(super) enum Asked {
-    /// The game's program and its path.
     Game(Command, String),
     /// The EA app or Ubisoft Connect, from its link: the session follows the game's folder.
     Client(Command, Box<Handoff>),

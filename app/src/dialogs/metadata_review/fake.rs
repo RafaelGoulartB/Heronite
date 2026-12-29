@@ -66,7 +66,6 @@ impl FakeReview {
                             hit("lutris", "game", t, 1997, Some(MatchedBy::ExactTitle)),
                         ],
                     ),
-                    // A visual novel of the same name, with its original title.
                     MatchChoice {
                         alt_title: Some("ビジュアルノベル版".into()),
                         ..choice(

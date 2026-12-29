@@ -59,7 +59,6 @@ pub fn reveal(d: &mut SettingsPage, label: &str) {
     retro::reveal(d, label);
 }
 
-/// Reads the account's points and the emulators' state when the section shows.
 pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     retro::shown(d, cx);
     cx.spawn(async move |this, cx| {

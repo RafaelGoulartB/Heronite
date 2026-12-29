@@ -130,7 +130,6 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
-    /// The window was opened or closed: the Show/Hide row changes.
     pub fn set_window_open(&self, open: bool) {
         self.window_open.store(open, Ordering::Relaxed);
         self.refresh();

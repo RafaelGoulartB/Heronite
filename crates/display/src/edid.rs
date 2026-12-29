@@ -20,7 +20,6 @@ pub fn pnp_vendor_from_windows(raw: u16) -> String {
     pnp_vendor(raw.swap_bytes())
 }
 
-/// What a raw EDID block says about the monitor.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EdidInfo {
     pub vendor: String,

@@ -175,7 +175,6 @@ fn achievement(entry: &Entry, app_id: &str, unlocks: Option<&Unlocks>, rarity: &
     }
 }
 
-/// A set of `source` from a Steam schema and what is unlocked.
 pub(crate) fn build(
     source: Source,
     app_id: &str,

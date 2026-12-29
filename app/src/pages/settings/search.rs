@@ -602,7 +602,6 @@ pub struct Setting {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pick {
     Section(Section),
-    /// A category of Game defaults (its lines in the list).
     Defaults(Tab),
     Setting(Section, Setting),
 }
@@ -624,7 +623,6 @@ impl Hit {
     }
 }
 
-/// Every indexed setting of `section`.
 fn settings_of(section: Section) -> Vec<Setting> {
     if section == Section::GameDefaults {
         return DEFAULTS_INDEX
@@ -657,7 +655,6 @@ fn settings_of(section: Section) -> Vec<Setting> {
     settings
 }
 
-/// How well `section` itself matches.
 fn section_score(tokens: &[&str], s: Section) -> Option<i32> {
     let group = Section::GROUPS.iter().find(|(_, list)| list.contains(&s.home())).map_or("", |(g, _)| tr(g));
     let title = fuzzy::fold(s.label());

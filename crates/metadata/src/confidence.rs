@@ -79,7 +79,6 @@ pub fn same_game(a_title: &str, a_year: Option<i32>, b_title: &str, b_year: Opti
     years_agree && same_title(a_title, b_title)
 }
 
-/// A game a source found, as the rule sees it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Guess<'a> {
     /// `None` (older data): not said, taken as sure.
@@ -105,7 +104,6 @@ impl Guess<'_> {
     }
 }
 
-/// What to do with a game's candidates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     Save(Vec<usize>),

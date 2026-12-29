@@ -51,7 +51,6 @@ impl EventEmitter<SyncEvent> for LibrarySync {}
 struct SyncGlobal(Entity<LibrarySync>);
 impl Global for SyncGlobal {}
 
-/// Starts the service and its timer (once, at start).
 pub fn init(cx: &mut App, data_paths: DataPaths) {
     if cx.has_global::<SyncGlobal>() {
         return;
@@ -156,7 +155,6 @@ pub fn shutdown(cx: &mut App) {
     }
 }
 
-/// A backup of the data folder was made at `path`.
 pub fn backup_made(path: std::path::PathBuf, cx: &mut App) {
     if let Some(svc) = get(cx) {
         svc.update(cx, |s, cx| s.upload(Job::Backup(path), false, cx));
@@ -232,7 +230,6 @@ impl LibrarySync {
         .detach();
     }
 
-    /// Connects `provider` (a browser sign-in, or `server`'s login) and syncs once it works.
     pub fn connect(&mut self, provider: Provider, server: Server, cx: &mut Context<Self>) {
         if self.connecting.is_some() {
             return;
@@ -299,7 +296,6 @@ impl LibrarySync {
         cx.notify();
     }
 
-    /// Signs this PC out of the connected account.
     pub fn disconnect(&mut self, cx: &mut Context<Self>) {
         let (data, app) = (self.data_paths.clone(), self.app_paths.clone());
         cx.spawn(async move |this, cx| {

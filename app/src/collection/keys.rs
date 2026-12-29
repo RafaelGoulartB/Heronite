@@ -8,7 +8,6 @@ use super::CollectionView;
 /// Rows a Page Up / Down moves when the list has not been laid out yet.
 const PAGE_ROWS: i32 = 4;
 
-/// A move of the list's keys.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Nav {
     /// Cards across (wrapping to the next row) and rows down.

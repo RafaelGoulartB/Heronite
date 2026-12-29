@@ -188,7 +188,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Esc / arrows while the gallery or viewer is open.
     pub(super) fn shots_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         if !self.shots.is_open() {
             return false;
@@ -327,7 +326,6 @@ impl CollectionView {
         Some(deferred(overlay).with_priority(VIEWER_LAYER).into_any_element())
     }
 
-    /// The full-resolution image at its zoom and pan, once decoded.
     fn viewer_image(&self, path: &std::path::Path, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let (fit, zoom, pan) = (self.shots.fit, self.shots.zoom, self.shots.pan);
         self.shots.full.as_ref().filter(|f| f.path.as_path() == path).map(|f| {
@@ -374,7 +372,6 @@ impl CollectionView {
         })
     }
 
-    /// Delete, fit and close buttons (top right).
     fn viewer_tools(&self, i: usize, cx: &mut Context<Self>) -> Div {
         let fit = self.shots.fit;
         div()
@@ -418,7 +415,6 @@ impl CollectionView {
             })))
     }
 
-    /// Previous / next arrow, vertically centred.
     fn viewer_nav(id: &'static str, ic: Icon, left: bool, delta: isize, cx: &mut Context<Self>) -> Stateful<Div> {
         let b =
             icon_button(id, ic, 46., 0.72, 0.92).absolute().top(relative(0.5)).mt(px(-23.)).on_click(cx.listener(move |this, _, _, cx| {
@@ -447,7 +443,6 @@ impl CollectionView {
         )
     }
 
-    /// "Move to the trash?" confirmation over the viewer.
     fn delete_confirm(name: &str, cx: &mut Context<Self>) -> AnyElement {
         let footer = div()
             .flex()

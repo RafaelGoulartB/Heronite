@@ -43,7 +43,6 @@ pub use types::{
     StopOptions, SystemInfoFn, CHECKPOINT_INTERVAL, FAILED_LAUNCH_WINDOW,
 };
 
-/// Tracks running games.
 #[derive(Clone)]
 pub struct Launcher {
     shared: Arc<Shared>,
@@ -164,7 +163,6 @@ impl Launcher {
         v
     }
 
-    /// Pid of the tracked process, once known.
     pub fn pid_of(&self, app_name: &str) -> Option<u32> {
         let s = self.shared.sessions.lock().unwrap();
         s.get(app_name).map(|c| c.pid.load(Ordering::SeqCst)).filter(|p| *p != 0)

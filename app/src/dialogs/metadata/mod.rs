@@ -276,7 +276,6 @@ impl MetadataDialog {
         crate::dialogs::art_images::logo_picture(src).w(px(w)).h(px(h)).rounded(px(4.)).p(px(4.))
     }
 
-    /// Where the game is from and when its metadata was last updated.
     fn origin_line(&self) -> String {
         let updated = self.current().and_then(|m| m.fetched_at.as_deref()).and_then(ago);
         [Some(self.origin.clone()).filter(|o| !o.is_empty()), updated.map(|when| tr!("last updated {when}", when))]

@@ -8,7 +8,6 @@ pub(crate) enum Zone {
     #[default]
     Row,
     Actions,
-    /// The store's screenshots (else the user's).
     Media,
     Shots,
     About,
@@ -18,7 +17,6 @@ pub(crate) enum Zone {
 }
 
 impl Zone {
-    /// For `HERONITE_DEBUG_SPOTLIGHT`.
     pub(super) fn parse(s: &str) -> Option<(Zone, Option<Mid>)> {
         Some(match s {
             "row" => (Zone::Row, None),
@@ -35,35 +33,30 @@ impl Zone {
         })
     }
 
-    /// A section of the left column.
     fn is_left(self) -> bool {
         matches!(self, Zone::Media | Zone::Shots | Zone::About | Zone::Cards | Zone::Related)
     }
 }
 
-/// The focus inside the sidebar, top to bottom.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub(crate) enum Mid {
     #[default]
     Ach,
-    /// A link button under Details (`Nav::link`).
     Link,
     Hltb,
 }
 
-/// What the How Long To Beat card under Details shows.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub(super) enum HltbCard {
-    /// Not asked yet (or the section is off): no card.
     #[default]
     None,
-    /// Asked, and HowLongToBeat has no times for the game.
     Missing,
-    /// The times; `note`: how it was matched shows under them; `link`: its page.
-    Times { note: bool, link: Option<String> },
+    Times {
+        note: bool,
+        link: Option<String>,
+    },
 }
 
-/// What a link button under Details does.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum Link {
     Folder,
@@ -74,23 +67,20 @@ pub(super) const HEAD_GAP: f32 = 24.;
 pub(super) const PEEK_SHOWS: f32 = 150.;
 const NO_LOGO_GAP: f32 = 48.;
 
-/// The sizes the page is laid out with, design px.
+/// Layout metrics in design px.
 pub(super) const SIDE: f32 = 46.;
-/// The widest the page's column gets (a very wide window keeps the art on the right).
 const MAX_W: f32 = 1640.;
 pub(super) const TILE_W: f32 = 300.;
 pub(super) const TILE_H: f32 = 169.;
 pub(super) const STRIP_GAP: f32 = 16.;
 pub(super) const SHOT_W: f32 = 240.;
-/// The padding of the screenshots' card, design px.
 pub(super) const SHOTS_PAD: f32 = 12.;
 pub(super) const SHOT_H: f32 = 135.;
 pub(super) const COVER_W: f32 = 128.;
 pub(super) const COLUMN_W: f32 = 430.;
 pub(super) const COLUMN_GAP: f32 = 64.;
-/// How far a glass panel reaches out around its section, design px.
 pub(super) const GLASS_PAD: f32 = 18.;
-/// A page narrower than this (design px) puts the sidebar under the left column.
+/// Pages narrower than this (design px) stack the sidebar under the left column.
 pub(super) const STACK_BELOW: f32 = 1000.;
 pub(super) const ACH_H: f32 = 78.;
 pub(super) const DETAIL_H: f32 = 29.;
@@ -98,15 +88,12 @@ pub(super) const LINK_H: f32 = 32.;
 pub(super) const LINE_H: f32 = 21.;
 pub(super) const ABOUT_SIZE: f32 = 13.5;
 pub(super) const MORE_H: f32 = 30.;
-/// The How Long To Beat card with its times (and the note under them), and without.
 pub(super) const HLTB_H: f32 = 96.;
 pub(super) const HLTB_NOTE_H: f32 = 20.;
 pub(super) const HLTB_MISSING_H: f32 = 46.;
 pub(super) const COLUMN_STEP: f32 = 26.;
-/// The most lines About this game shows (Read more opens the rest).
 const ABOUT_LINES: usize = 9;
 const SECTION_GAP: f32 = 46.;
-/// The logo's box by the theme's size.
 pub(super) fn logo_h(size: heronite_data::console_theme::Size3) -> f32 {
     use heronite_data::console_theme::Size3;
     match size {
@@ -126,15 +113,11 @@ const RISEN_TOP: f32 = 36.;
 #[derive(Clone, Default, Debug)]
 pub(super) struct Shape {
     pub key: SharedString,
-    /// Tiles of the media strip, and whether they are the user's screenshots.
     pub media: usize,
     pub media_shots: bool,
-    /// The store screenshots' full pictures (the viewer's).
     pub store: Vec<String>,
-    /// About this game has text, and more than fits (Read more).
     pub about: bool,
     pub about_more: bool,
-    /// About's lines shown.
     pub about_lines: usize,
     pub ach: bool,
     pub ach_wait: bool,
@@ -145,7 +128,7 @@ pub(super) struct Shape {
     pub shots: usize,
     pub shots_shown: usize,
     pub related: Vec<SharedString>,
-    /// On the console home: the body's height, design px.
+    /// Console home body height in design px (0 on the game page).
     pub pin: f32,
     pub chips: bool,
     pub head: f32,
@@ -159,7 +142,6 @@ pub(super) struct Geo {
     pub buttons: f32,
     pub facts: f32,
     pub chips: f32,
-    /// The left column's sections.
     pub media: f32,
     pub shots: f32,
     pub about: f32,
@@ -172,19 +154,15 @@ pub(super) struct Geo {
     pub links: f32,
     pub hltb: f32,
     pub end: f32,
-    /// The page's width, and its left column's.
     pub width: f32,
     pub left: f32,
-    /// The sidebar is under the left column (a narrow page).
     pub stacked: bool,
 }
 
-/// The page's width in a view `view` design px wide.
 pub(super) fn page_width(view: f32) -> f32 {
     (view - 2. * SIDE).clamp(600., MAX_W)
 }
 
-/// Whether a page `width` wide puts the sidebar under the left column.
 pub(super) fn stacks(width: f32) -> bool {
     width < STACK_BELOW
 }
@@ -197,7 +175,6 @@ pub(super) fn left_width(width: f32) -> f32 {
     }
 }
 
-/// How many screenshots the card has room for in a column `width` wide.
 pub(super) fn shots_room(width: f32) -> usize {
     (((width - 2. * SHOTS_PAD + STRIP_GAP) / (SHOT_W + STRIP_GAP)).floor() as usize).max(1)
 }
@@ -237,7 +214,6 @@ impl Shape {
         g.media = top;
         g.side = top;
         self.shots_shown = self.shots.min(shots_room(left));
-        // The left column, one section under the other.
         let mut y = top;
         let mut first = true;
         let mut place = |h: f32| {
@@ -266,7 +242,6 @@ impl Shape {
             g.related = place(TITLE_H + cover_h);
         }
         let left_end = if first { top } else { y };
-        // The sidebar, from the same top (under the left column when stacked).
         let mut sy = if stacked { left_end + SECTION_GAP } else { top };
         if stacked {
             g.side = sy;
@@ -317,12 +292,10 @@ impl Shape {
         .find_map(|(z, has)| has.then_some(z))
     }
 
-    /// Whether the sidebar has anything to show (Achievements, Details, How Long To Beat).
     pub fn has_side(&self) -> bool {
         self.ach || self.details > 0 || !self.links.is_empty() || self.hltb != HltbCard::None
     }
 
-    /// Whether the sidebar has `m` to focus.
     pub fn mid_has(&self, m: Mid) -> bool {
         match m {
             Mid::Ach => self.ach,
@@ -331,12 +304,10 @@ impl Shape {
         }
     }
 
-    /// The sidebar's targets, top to bottom.
     fn side_items(&self) -> Vec<Mid> {
         [Mid::Ach, Mid::Link, Mid::Hltb].into_iter().filter(|m| self.mid_has(*m)).collect()
     }
 
-    /// The left column's sections that take the focus, top to bottom.
     fn left_zones(&self) -> Vec<Zone> {
         [Zone::Media, Zone::Shots, Zone::About, Zone::Cards, Zone::Related].into_iter().filter(|z| self.has(*z)).collect()
     }
@@ -353,7 +324,6 @@ impl Shape {
         }
     }
 
-    /// The zones the focus can be in.
     pub fn zones(&self) -> Vec<Zone> {
         let mut z = vec![Zone::Row, Zone::Actions];
         z.extend(self.left_zones());
@@ -363,7 +333,6 @@ impl Shape {
         z
     }
 
-    /// How many the zone has along it (← →).
     pub fn count(&self, zone: Zone) -> usize {
         match zone {
             Zone::Media => self.media,
@@ -408,13 +377,11 @@ impl Shape {
         }
     }
 
-    /// The left section whose top is nearest to `y`, design px.
     fn left_near(&self, y: f32) -> Option<Zone> {
         let top = |z: Zone| self.top(z, Mid::Ach);
         self.left_zones().into_iter().min_by(|a, b| (top(*a) - y).abs().total_cmp(&(top(*b) - y).abs()))
     }
 
-    /// The sidebar's target nearest to `y`.
     fn side_near(&self, y: f32) -> Option<Mid> {
         self.side_items().into_iter().min_by(|a, b| (self.top(Zone::Side, *a) - y).abs().total_cmp(&(self.top(Zone::Side, *b) - y).abs()))
     }
@@ -465,10 +432,8 @@ impl Shape {
     }
 }
 
-/// Where a press takes the page's focus.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Move {
-    /// To a zone (the sidebar's target and link with it).
     To(Zone, Mid, usize),
     Along(usize),
     Stay,

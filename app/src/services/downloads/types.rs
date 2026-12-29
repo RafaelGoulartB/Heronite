@@ -50,7 +50,6 @@ pub enum Store {
 impl Store {
     pub const ALL: [Store; 3] = [Store::Gog, Store::Amazon, Store::Itch];
 
-    /// The part of the app it is (`heronite_platform::features`).
     pub fn feature(self) -> heronite_platform::Feature {
         match self {
             Store::Gog => heronite_platform::Feature::GogStore,
@@ -90,13 +89,11 @@ impl Store {
         self.source().name()
     }
 
-    /// Its key in `heronite_data::store_folders`.
     pub fn folder_key(self) -> &'static str {
         self.source().id()
     }
 }
 
-/// Account, library counts and updates of a [`Store`].
 #[derive(Clone, Debug, Default)]
 pub struct StoreState {
     pub account: Account,
@@ -107,7 +104,6 @@ pub struct StoreState {
     pub pinned: HashSet<String>,
     pub refreshing: bool,
     pub logging_in: bool,
-    /// Last problem of login / refresh, for the store's page.
     pub last_error: Option<String>,
 }
 
@@ -118,7 +114,6 @@ pub enum QueueState {
     Waiting,
 }
 
-/// What the install dialog (or an update) asks the queue for.
 #[derive(Clone, Debug)]
 pub struct InstallRequest {
     pub game_info: Value,
@@ -135,16 +130,13 @@ pub struct InstallRequest {
     pub ignore_free_space: bool,
     /// GOG: an older build to install instead of the latest.
     pub build: Option<String>,
-    /// itch.io: the file to install.
     pub upload: Option<i64>,
 }
 
 #[derive(Clone, Debug)]
 pub enum DownloadsEvent {
-    /// The Epic library file or the install state changed.
     LibraryChanged,
     Toast(String, bool),
-    /// Text for a message dialog (cloud saves output).
     Message {
         title: String,
         text: String,
@@ -155,19 +147,16 @@ pub enum DownloadsEvent {
     },
 }
 
-/// The EOS Overlay as the Epic page shows it.
 #[derive(Clone, Debug, Default)]
 pub struct EosStatus {
     pub installed: bool,
     pub version: String,
     pub latest: String,
-    /// "Check for updates" is running.
     pub checking: bool,
     /// Windows: whether the overlay is on, for every game at once (`None` until read, and on Linux, where it is per prefix).
     pub enabled: Option<bool>,
 }
 
-/// Whether the overlay is on for the prefix of one game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EosGame {
     Loading,

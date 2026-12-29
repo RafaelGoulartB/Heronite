@@ -10,7 +10,6 @@ use crate::stats::MIN_SESSION_SECS;
 /// A screenshot up to this long after a session ended still belongs to it.
 pub const SHOT_GRACE_SECS: i64 = 600;
 
-/// One day of the timeline.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimelineDay {
     pub date: NaiveDate,

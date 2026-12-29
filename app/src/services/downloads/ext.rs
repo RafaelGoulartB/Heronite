@@ -196,7 +196,6 @@ pub(super) fn queue_of(snapshot: &Snapshot, progress: &HashMap<String, Progress>
 }
 
 impl Downloads {
-    /// The queue as the extensions see it now.
     pub fn ext_queue(&self) -> DownloadQueue {
         DownloadQueue { paused_by: self.ext_pause.by().map(str::to_owned), ..queue_of(&self.snapshot, &self.progress) }
     }
@@ -223,7 +222,6 @@ impl Downloads {
         extensions::downloads_changed(cx, view.clone(), tell);
     }
 
-    /// The extension that paused the queue, while its pause holds.
     pub fn paused_by_extension(&self) -> Option<&str> {
         self.ext_pause.by()
     }

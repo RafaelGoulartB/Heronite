@@ -33,7 +33,6 @@ pub struct Hold {
 }
 
 impl Hold {
-    /// Starts holding for `title`'s game.
     pub fn new(title: &str) -> io::Result<Hold> {
         #[cfg(windows)]
         {

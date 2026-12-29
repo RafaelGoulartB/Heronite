@@ -4,7 +4,6 @@ use heronite_themes::lists::{host_of, is_local, ListError, Origin};
 use heronite_themes::repo::{RepoAddress, RepoError};
 use heronite_themes::{BaseScheme, LayoutTarget, ThemeError, HERONITE_THEMES_LIST};
 
-/// What went wrong with a theme package, in a sentence.
 pub fn error(e: &ThemeError) -> String {
     match e {
         ThemeError::NotAPackage(_) => tr!("This is not a theme. Choose its .heronite-theme file, or the theme.toml in its folder.").into(),
@@ -54,7 +53,6 @@ pub fn list_error(e: &ListError) -> String {
     }
 }
 
-/// The technical words of a list's error worth showing (a list's mistake).
 pub fn list_detail(e: &ListError) -> Option<String> {
     match e {
         ListError::Invalid(IndexError::Invalid(m)) | ListError::NoFile(m) => Some(m.clone()),
@@ -95,7 +93,6 @@ pub fn repo_error(e: &RepoError) -> String {
     }
 }
 
-/// The engine's words under [`repo_error`], for the theme's author.
 pub fn repo_detail(e: &RepoError) -> Option<String> {
     match e {
         RepoError::Theme(e) => detail(e),
@@ -137,7 +134,6 @@ pub fn guarantee(o: &Origin) -> String {
     }
 }
 
-/// Whether the origin deserves the caution colour.
 pub fn cautious(o: &Origin) -> bool {
     !matches!(o, Origin::Heronite | Origin::Local(_))
 }
@@ -160,7 +156,6 @@ pub fn scheme(s: BaseScheme) -> &'static str {
     }
 }
 
-/// A part of the app a layout replaces.
 pub fn layout(t: LayoutTarget) -> &'static str {
     match t {
         LayoutTarget::Shell => tr!("Window layout"),

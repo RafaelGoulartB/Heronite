@@ -23,7 +23,6 @@ impl DetectEmulatorsDialog {
         self.scanning || self.folder_scanning.is_some() || self.adding
     }
 
-    /// Opens the console browser; the folder picked is searched for emulators.
     pub fn console_pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         open_browser(&mut self.layer, tr!("Folder with emulators"), PickKind::Folder, None, window, cx, |this: &mut Self, p, _, cx| {
             this.scan_folder(p.display().to_string(), cx);

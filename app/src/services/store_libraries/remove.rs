@@ -21,7 +21,6 @@ fn launches<'a>(words: impl IntoIterator<Item = &'a str>, runner: &str, gone: &H
     matches!(words.as_slice(), [.., "--launch", r, app] if *r == runner && gone.contains(*app))
 }
 
-/// Whether the shortcut file starts one of the `gone` games.
 fn starts_one(file: &Path, runner: &str, gone: &HashSet<String>) -> bool {
     match file.extension().and_then(|e| e.to_str()) {
         Some("desktop") => fs::read_to_string(file).is_ok_and(|text| {

@@ -12,12 +12,10 @@ use crate::butler::{Butler, Daemon};
 use crate::db::{self, Account};
 use crate::library;
 
-/// Where the user makes an API key.
 pub const KEYS_URL: &str = "https://itch.io/user/settings/api-keys";
 
 /// Heronite's OAuth application on itch.io. The ID is public: the sign-in uses PKCE and no client secret.
 const OAUTH_CLIENT_ID: &str = "a8d12b6b60c9cc3f2cca90ccd516ccfc";
-/// The address registered for that application.
 const OAUTH_REDIRECT_URI: &str = "heronite://itch-auth";
 const OAUTH_REQUEST_LIFETIME: Duration = Duration::from_secs(15 * 60);
 /// Read-only scopes for account, owned games, collections and downloads.
@@ -129,7 +127,6 @@ pub fn is_logged_in(paths: &DataPaths) -> bool {
     db::account(paths).is_some()
 }
 
-/// The signed-in account.
 pub fn account(paths: &DataPaths) -> Option<Account> {
     db::account(paths)
 }

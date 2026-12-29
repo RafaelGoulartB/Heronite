@@ -1,8 +1,3 @@
-//! Save states per emulator engine (port of `emulation/save-states.ts`,
-//! `save-state-engines.ts`): where the files live, how a ROM maps to the file
-//! names, thumbnails as raw image bytes, and the one-shot launch arguments
-//! that boot into a chosen state.
-
 mod engine;
 pub(crate) mod layouts;
 mod listing;

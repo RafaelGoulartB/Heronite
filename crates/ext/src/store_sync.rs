@@ -1,6 +1,3 @@
-//! Store-plugin (library extension) sync types, deterministic app naming, and
-//! removed-game tombstone persistence.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -12,7 +9,6 @@ use serde_json::Value;
 
 use crate::ExtError;
 
-/// Filename storing tombstoned store game IDs inside an extension's data directory.
 pub const REMOVED_STORE_GAMES_FILE: &str = "removed.json";
 
 const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -33,14 +29,12 @@ fn fnv1a_64(parts: &[&[u8]]) -> u64 {
     hash
 }
 
-/// Deterministic, cross-platform `app_name` for an extension-owned store game.
 pub fn ext_store_app_name(store: &str, store_game_id: &str) -> String {
     let store_norm = store.trim().to_ascii_lowercase();
     let hash = fnv1a_64(&[store_norm.as_bytes(), store_game_id.as_bytes()]);
     format!("ext-{store_norm}-{hash:016x}")
 }
 
-/// How an extension-provided store game is launched.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum StoreLaunchKind {
@@ -54,16 +48,12 @@ pub enum StoreLaunchKind {
     Uri {
         uri: String,
     },
-    /// A ROM one of the user's emulators starts (`emulators.list` gives the ids).
     Emulator {
         emulator_id: String,
         profile_id: String,
-        /// A folder the user granted to the extension.
         handle_id: String,
-        /// The ROM's path inside that folder, `/`-separated; it may not be there yet.
         rom_path: String,
-        /// Where the ROM is: set by the broker once it checked `rom_path` stays
-        /// inside the granted folder, never read from the extension.
+        /// Populated by the broker after confining `rom_path`; never deserialized from guest input.
         #[serde(skip)]
         rom_file: Option<PathBuf>,
     },
@@ -74,19 +64,13 @@ pub enum StoreLaunchKind {
     None,
 }
 
-/// How an uninstalled store game can be installed by Heronite. Only
-/// `download` is carried out; the other kinds are read and kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum InstallPlan {
-    /// One file Heronite downloads from the extension's server: the ROM of the
-    /// entry's `emulator` launch (where it goes is not in the plan).
     Download {
         url: String,
-        /// 64 hexadecimal digits: the file is checked against it before it takes the ROM's place.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sha256: Option<String>,
-        /// Bytes: for the progress and the free-space check when the server sends no length.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         size: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,7 +93,6 @@ pub enum InstallPlan {
 }
 
 impl InstallPlan {
-    /// The plan's `kind`, as the extension writes it.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Download { .. } => "download",
@@ -120,17 +103,14 @@ impl InstallPlan {
     }
 }
 
-/// The header of a `download` plan (or a [`StoreCover`]) that carries one of
-/// the extension's secrets: only its name is in the plan, Heronite reads the
-/// value from the keyring when the download starts.
+/// References a keyring secret by name for download/cover auth headers (never embeds the value).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DownloadAuth {
-    /// The name of the secret (`secrets.set`, or a `secret` setting).
     pub secret: String,
-    /// `Authorization` when absent.
+    /// Defaults to `Authorization`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<String>,
-    /// Written before the value, with a space (`Bearer`); the value alone when absent.
+    /// Optional prefix before the secret value (e.g. `Bearer`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheme: Option<String>,
 }
@@ -140,7 +120,6 @@ impl DownloadAuth {
         self.header.as_deref().unwrap_or("Authorization")
     }
 
-    /// The header's value for the secret `value`.
     pub fn header_value(&self, value: &str) -> String {
         match self.scheme.as_deref() {
             Some(scheme) => format!("{scheme} {value}"),
@@ -149,10 +128,6 @@ impl DownloadAuth {
     }
 }
 
-/// Checks the `installPlan` of `entry` as `store.sync` takes it: a kind the
-/// manifest's `[library] install` lists, and for `download` an entry whose
-/// launch is `emulator` (the file is its ROM) and a plan whose address,
-/// checksum and header are well formed. Whys are for the extension's developer.
 pub fn check_install_plan(entry: &StoreGameEntry, listed: &[crate::manifest::InstallMethod]) -> Result<(), String> {
     use crate::manifest::InstallMethod;
     let Some(plan) = &entry.install_plan else { return Ok(()) };
@@ -177,9 +152,6 @@ pub fn check_install_plan(entry: &StoreGameEntry, listed: &[crate::manifest::Ins
     Ok(())
 }
 
-/// The fields of a `download` plan: `url` an http(s) address with no
-/// credentials, `sha256` 64 hexadecimal digits, `auth` a secret's name and a
-/// header extensions may set.
 pub fn check_download_fields(url: &str, sha256: Option<&str>, auth: Option<&DownloadAuth>) -> Result<(), String> {
     check_url(url)?;
     if let Some(sum) = sha256 {
@@ -190,19 +162,16 @@ pub fn check_download_fields(url: &str, sha256: Option<&str>, auth: Option<&Down
     auth.map_or(Ok(()), check_auth)
 }
 
-/// The fields of a [`StoreCover`], checked as a `download` plan's.
 pub fn check_cover_fields(cover: &StoreCover) -> Result<(), String> {
     check_url(&cover.url)?;
     cover.auth.as_ref().map_or(Ok(()), check_auth)
 }
 
-/// Checks the `cover` of `entry` as `store.sync` takes it. Whys are for the extension's developer.
 pub fn check_cover(entry: &StoreGameEntry) -> Result<(), String> {
     let Some(cover) = &entry.cover else { return Ok(()) };
     check_cover_fields(cover).map_err(|why| format!("game \"{}\": cover: {why}", crate::manifest::shown(&entry.store_game_id)))
 }
 
-/// An http(s) address with no credentials.
 fn check_url(url: &str) -> Result<(), String> {
     let shown = heronite_package::net::shown;
     let parsed = url::Url::parse(url.trim()).map_err(|_| format!("url \"{}\" is not an address", shown(url)))?;
@@ -215,7 +184,6 @@ fn check_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A secret's name and a header extensions may set.
 fn check_auth(auth: &DownloadAuth) -> Result<(), String> {
     let name = &auth.secret;
     if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
@@ -236,14 +204,10 @@ fn check_auth(auth: &DownloadAuth) -> Result<(), String> {
     Ok(())
 }
 
-/// A character of an HTTP token (a header's name, an auth scheme).
 fn is_token_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
 }
 
-/// A game's cover on the extension's own server: Heronite fetches it itself,
-/// after the sync, through the extension's brokers, with the header `auth`
-/// names (as a `download` plan's), and keeps it in the extension's data folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreCover {
     pub url: String,
@@ -251,7 +215,6 @@ pub struct StoreCover {
     pub auth: Option<DownloadAuth>,
 }
 
-/// One game entry reported by a store extension during sync.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoreGameEntry {
@@ -263,21 +226,14 @@ pub struct StoreGameEntry {
     pub install_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playtime_mins: Option<u64>,
-    /// When the store last saw the game played: read as RFC 3339, kept in the
-    /// library's own form (UTC, milliseconds: `2026-11-07T12:00:00.000Z`).
-    /// One that is not a date and time, or is more than a day ahead, is
-    /// ignored ([`ignored_last_played`] says so), the entry still taken.
+    /// RFC 3339 normalized to UTC millis; invalid or >24h future values deserialize as `None`.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "last_played")]
     pub last_played: Option<String>,
-    /// A public `https://` picture the app's image loader fetches (no token).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_url: Option<String>,
-    /// A picture Heronite fetches from the extension's own server; used in
-    /// place of `cover_url` when both are given.
+    /// Takes precedence over `cover_url` when both are provided.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<StoreCover>,
-    /// `windows`, `linux` or `browser` for an `exec` game; one of the app's
-    /// platform ids (`sony_playstation4`) for a game Heronite does not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
     #[serde(default)]
@@ -289,18 +245,14 @@ pub struct StoreGameEntry {
 }
 
 impl StoreGameEntry {
-    /// Deterministic `ext-<store>-<hex16>` app name for this entry.
     pub fn app_name(&self, store: &str) -> String {
         ext_store_app_name(store, &self.store_game_id)
     }
 }
 
-/// A day of leeway for a store whose clock runs ahead: a date later than that
-/// would stay the game's last play until it is really played past it.
+// 24h clock-skew leeway; dates further ahead would stick as last_played until surpassed.
 const MAX_FUTURE_SECS: i64 = 24 * 60 * 60;
 
-/// `lastPlayed` of a [`StoreGameEntry`] as the library keeps it (a date and
-/// time that is not in the future, in UTC), or why it is not one.
 fn last_played_of(value: &Value) -> Result<Option<String>, String> {
     let text = match value {
         Value::Null => return Ok(None),
@@ -322,20 +274,16 @@ fn last_played_of(value: &Value) -> Result<Option<String>, String> {
     Ok(Some(at.to_rfc3339_opts(SecondsFormat::Millis, true)))
 }
 
-/// A `lastPlayed` that is not one is ignored: the rest of its entry is taken.
 fn last_played<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(last_played_of(&Value::deserialize(d)?).unwrap_or(None))
 }
 
-/// The `lastPlayed` values of `games` (the list a `store.sync` call gives)
-/// that are ignored: how many, and why the first one is.
 pub(crate) fn ignored_last_played(games: &Value) -> Option<(usize, String)> {
     let mut why = games.as_array()?.iter().filter_map(|g| last_played_of(g.get("lastPlayed")?).err());
     let first = why.next()?;
     Some((1 + why.count(), first))
 }
 
-/// Summary of what a `sync_store_games` call applied.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoreSyncReport {
@@ -343,28 +291,22 @@ pub struct StoreSyncReport {
     pub updated: usize,
     pub skipped_removed: usize,
     pub removed: usize,
-    /// `emulator` games written as not playable: the user has no such emulator or profile.
     #[serde(default)]
     pub not_playable: Vec<NotPlayable>,
-    /// The `storeGameId`s of `emulator` games given as `installed` whose ROM is not in
-    /// the folder: written as not installed.
     #[serde(default)]
     pub missing_rom: Vec<String>,
 }
 
-/// An entry of [`StoreSyncReport::not_playable`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotPlayable {
     pub store_game_id: String,
-    /// What the user does not have: `emulator` or `profile`.
+    /// `"emulator"` or `"profile"`.
     pub missing: String,
-    /// The same in a sentence, for a log.
     pub message: String,
 }
 
-/// Persisted set of user-removed store game IDs (`<data_dir>/removed.json`) so
-/// explicitly deleted store games do not reappear on subsequent syncs.
+/// Tombstones (`<data_dir>/removed.json`) keeping user-deleted store games from reappearing on sync.
 pub struct RemovedStoreGames {
     file: PathBuf,
     ids: Mutex<BTreeSet<String>>,
@@ -537,7 +479,6 @@ mod tests {
             .ends_with("auth.scheme \"Bearer x\" is not one word such as Bearer"));
         // The old fields are gone: a plan without `url` does not parse.
         assert!(entry(rom.clone(), serde_json::json!({ "kind": "download", "urls": ["http://a/b"] })).is_err());
-        // No plan, nothing to check.
         assert_eq!(check_install_plan(&entry(rom, Value::Null).unwrap(), &[]), Ok(()));
     }
 

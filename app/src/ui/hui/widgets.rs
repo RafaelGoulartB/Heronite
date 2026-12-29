@@ -23,7 +23,6 @@ enum Entry {
         surface: ActiveSurfaceId,
         view: Entity<HuiSurfaceView>,
         game: Option<String>,
-        /// The game it will be started for when the focus rests.
         wanted: Option<String>,
         follow: Option<Task<()>>,
         /// It has had a frame (a surface that closes before its first one is not opened again at once: see [`widget_view`]).
@@ -101,7 +100,6 @@ pub fn widget_props(target: WidgetTarget, game_key: Option<&str>) -> Value {
     json!({ "target": target.text(), "gameKey": game_key })
 }
 
-/// What a widget has to draw (see [`widget_view`]).
 pub enum WidgetShown {
     /// Its surface's frame, live, and the icon buttons of its title (none: empty).
     Live { body: AnyElement, actions: Vec<AnyElement> },
@@ -111,7 +109,6 @@ pub enum WidgetShown {
     Pending,
 }
 
-/// The widget `widget_id` of `ext_id`, live: its surface `surface_name` for `game_key`.
 #[allow(clippy::too_many_arguments)]
 pub fn widget_view(
     ext_id: &str,

@@ -11,15 +11,12 @@ const EA_MACHINE: &str = "ProgramData/EA Desktop/machine.ini";
 const EA_USER_SETTINGS: &str = "AppData/Local/Electronic Arts/EA Desktop";
 const EA_KEY: &str = "machine.downloadinplacedir";
 const EA_USER_KEY: &str = "user.downloadinplacedir";
-/// Where the EA app installs games by default.
 const EA_DEFAULT: &str = r"C:\Program Files\EA Games\";
 
 const UBISOFT_SETTINGS: &str = "AppData/Local/Ubisoft Game Launcher/settings.yaml";
 const UBISOFT_KEY: &str = "game_installation_path";
-/// Where Ubisoft Connect installs games by default.
 const UBISOFT_DEFAULT: &str = "C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/";
 
-/// The games folder chosen for `client`, when one is.
 pub fn of(paths: &DataPaths, client: Client, home: &str) -> Option<PathBuf> {
     let global = game_config::load_global(paths, home);
     store_folders::own(&global, client.id(), home).map(PathBuf::from)
@@ -127,7 +124,6 @@ fn same(a: &str, b: &str) -> bool {
     norm(a) == norm(b)
 }
 
-/// The line ending of `text` (`\r\n` when it has one).
 fn eol(text: &str) -> &'static str {
     if text.contains("\r\n") {
         "\r\n"
@@ -196,7 +192,6 @@ fn yaml_value(v: &str) -> String {
     }
 }
 
-/// `text` with `misc: game_installation_path:` set to `value`.
 fn yaml_misc_set(text: &str, value: &str) -> String {
     let nl = eol(text);
     let line = format!("  {UBISOFT_KEY}: {}", yaml_value(value));

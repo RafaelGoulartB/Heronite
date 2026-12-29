@@ -30,7 +30,6 @@ type Intrinsics = (
     intrinsic::Proxy,
 );
 
-/// The text of the exception `e` left in `ctx`: its message and stack.
 pub fn describe(ctx: &Ctx<'_>, e: rquickjs::Error) -> String {
     if !matches!(e, rquickjs::Error::Exception) {
         return e.to_string();
@@ -59,7 +58,6 @@ pub(crate) fn exception_text(v: &Value<'_>) -> String {
     out.chars().take(2000).collect()
 }
 
-/// Throws a `TypeError` with `message`.
 pub fn type_error(ctx: &Ctx<'_>, message: &str) -> rquickjs::Error {
     Exception::throw_type(ctx, message)
 }

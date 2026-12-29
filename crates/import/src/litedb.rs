@@ -23,7 +23,6 @@ const SALT_AT: usize = PASSWORD_AT + 20;
 const COLLECTIONS_AT: usize = SALT_AT + 16;
 const RECOVERY_AT: usize = PAGE_SIZE - 1;
 
-/// A BSON value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Bson {
     Double(f64),
@@ -45,7 +44,6 @@ pub enum Bson {
     MaxValue,
 }
 
-/// A BSON document: its fields in order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Document(pub Vec<(String, Bson)>);
 
@@ -160,7 +158,6 @@ impl<'a> Pages<'a> {
         self.0.len() as u32
     }
 
-    /// Page `id` if it is one of the file's and of `kind`.
     fn get(&self, id: u32, kind: u8) -> Option<&'a [u8]> {
         let p = *self.0.get(usize::try_from(id).ok()?)?;
         (u32_at(p, 0) == id && p[4] == kind).then_some(p)

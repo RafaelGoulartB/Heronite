@@ -1,6 +1,4 @@
-//! Keeping `known_fixes.json` up to date (port of `known_fixes/utils.ts`): Heroic compares the MD5
-//! of the local file with `knownFixesSha` of its releases-info document and downloads the latest
-//! file from the `known-fixes` repository when they differ.
+//! Updates `known_fixes.json` when its MD5 differs from Heroic's published `knownFixesSha`.
 
 use std::fs;
 use std::path::Path;

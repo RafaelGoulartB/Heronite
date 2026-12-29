@@ -9,7 +9,6 @@ use crate::sources::{self, local, Ctx, Fetch};
 use crate::store;
 use crate::target::{order_of, SourceTarget};
 
-/// Why a source gave nothing this time.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
     NeedsAccount,
@@ -23,13 +22,11 @@ pub struct Outcome {
     /// Unlocked since the last refresh, by source.
     pub new_unlocks: Vec<(Source, Achievement)>,
     pub problems: Vec<(Source, Problem)>,
-    /// The copy changed (and was written).
     pub changed: bool,
     /// Local diagnostics are kept in memory only.
     pub local: Option<local::Report>,
 }
 
-/// A running game's session, for a read made during it.
 #[derive(Debug, Clone, Copy)]
 pub struct Session<'a> {
     /// The sources its live check reads: their reads use `merge_live`.
@@ -43,7 +40,6 @@ impl Session<'_> {
     }
 }
 
-/// Reads every target of a game and updates its copy.
 pub fn refresh(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget]) -> Outcome {
     read_sources(ctx, runner, app_name, targets, Read::All)
 }
@@ -258,7 +254,6 @@ fn apply_sources(now: &mut GameAchievements, read: &GameAchievements, written: &
     now.empty_at.extend(read.empty_at.iter().filter(|(s, _)| written.contains(s)).map(|(&s, &at)| (s, at)));
 }
 
-/// Pins (or unpins) the RetroAchievements game of a ROM.
 pub fn pin_retro_game(ctx: &Ctx, runner: &str, app_name: &str, game_id: Option<u32>, order: &[Source]) -> anyhow::Result<()> {
     store::update(ctx.paths, runner, app_name, order, |game| {
         if game.retro_game_id == game_id {

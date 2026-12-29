@@ -81,7 +81,6 @@ fn parse_definitions(doc: &Value) -> Result<Option<Vec<Definition>>, String> {
     Ok((!defs.is_empty()).then_some(defs))
 }
 
-/// What the account earned, by achievement name.
 fn parse_progress(doc: &Value) -> Result<HashMap<String, Earned>, String> {
     let records = data(doc)?.pointer("/PlayerAchievement/playerAchievementGameRecordsBySandbox/records").and_then(Value::as_array);
     let mut earned: HashMap<String, Earned> = HashMap::new();

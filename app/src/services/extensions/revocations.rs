@@ -20,7 +20,6 @@ pub(super) fn merge_revoked(previous: &[RevokedEntry], copies: &[ListCopy]) -> V
     out
 }
 
-/// Why `version` of `id` is revoked by `list`, in one line.
 pub(super) fn reason_of(list: &[RevokedEntry], id: &str, version: &str) -> Option<String> {
     let entry = revoked(list, id, version)?;
     let reason = heronite_package::id::one_line(&entry.reason);

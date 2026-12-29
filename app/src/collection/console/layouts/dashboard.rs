@@ -41,7 +41,6 @@ enum Shortcut {
     Stores,
 }
 
-/// A tile of the mosaic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum Id {
     #[default]
@@ -213,7 +212,6 @@ fn daily_pick<'a>(keys: impl Iterator<Item = &'a str>, day: u64) -> Option<usize
 struct Cells {
     w: f32,
     h: f32,
-    /// The mosaic's top-left corner.
     x: f32,
     y: f32,
 }
@@ -238,13 +236,11 @@ impl Cells {
         Self { w, h, x: SIDE + spare(width, w, COLS), y: TOP + spare(height, h, ROWS) }
     }
 
-    /// (left, top, width, height) of a tile.
     fn place(&self, r: Rect) -> (f32, f32, f32, f32) {
         (self.x + r.x * (self.w + GAP), self.y + r.y * (self.h + GAP), r.w * self.w + (r.w - 1.) * GAP, r.h * self.h + (r.h - 1.) * GAP)
     }
 }
 
-/// The download in progress.
 struct Download {
     title: String,
     percent: Option<f64>,
@@ -256,7 +252,6 @@ fn kicker_with(icon: Option<Icon>, text: &str) -> Div {
     div().flex().items_center().gap(u(6.)).children(icon.map(|i| crate::ui::icon(i, u(14.), theme::text_muted()))).child(kit::kicker(text))
 }
 
-/// A widget's base: a soft panel with padding.
 fn panel() -> Div {
     div().relative().size_full().p(u(16.)).rounded(u(look::tile_radius())).overflow_hidden().bg(kit::ink(0.08)).flex().flex_col().gap(u(6.))
 }
@@ -301,7 +296,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// The mosaic for the tab's games and the theme's widgets.
     fn dashboard_tiles(&mut self, tab: usize, spec: &TabSpec) -> Vec<Tile<SharedString>> {
         let Some(lib) = self.lib.clone() else { return Vec::new() };
         let widgets = look::theme().layouts.dashboard.clone();
@@ -692,7 +686,6 @@ fn dash_week(week: Option<[f64; 7]>, h: f32) -> Div {
         .child(bars)
 }
 
-/// The download in progress, its bar and the queue.
 fn dash_downloads(download: Option<&Download>, w: f32) -> Div {
     let tile = panel().child(kicker_with(Some(Icon::Download), tr!("Downloads")));
     let Some(d) = download else {

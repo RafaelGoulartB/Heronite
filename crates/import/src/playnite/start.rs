@@ -59,7 +59,6 @@ fn resolved(path: &str) -> bool {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Emulator {
     pub name: String,
-    /// Its folder (`InstallDir`).
     pub dir: Option<PathBuf>,
     config: Option<String>,
     custom: Vec<Custom>,

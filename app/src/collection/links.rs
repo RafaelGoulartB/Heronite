@@ -90,7 +90,6 @@ pub(crate) fn link_name(link: &GameLink) -> String {
 }
 
 impl CollectionView {
-    /// "Links of …": the game's links, to add and remove its own.
     pub(super) fn open_game_links(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         let copies = self.with_copies(key);

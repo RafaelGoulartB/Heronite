@@ -1,17 +1,10 @@
-//! Heronite's download queue as extensions see it (`downloads.list` and the
-//! `downloads.changed` event, `[permissions.downloads] observe`): what the
-//! host hands over, and what each extension is told of it.
-
 use heronite_package::net::scrub;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// The most finished downloads `downloads.list` gives (the newest).
 pub const MAX_FINISHED: usize = 20;
-/// The most characters of a failed download's `error`.
 pub const MAX_ERROR: usize = 200;
 
-/// Whether the queue works, waits or has nothing to do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QueueState {
@@ -21,7 +14,6 @@ pub enum QueueState {
     Paused,
 }
 
-/// What a queued download does to its game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadKind {
@@ -29,39 +21,31 @@ pub enum DownloadKind {
     Update,
 }
 
-/// How a download of the history ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadOutcome {
     Done,
     Error,
-    /// Cancelled ("Stop" on the Downloads page).
     Aborted,
-    /// Left paused in the history by an older queue file.
     Paused,
-    /// The history does not say.
     Unknown,
 }
 
-/// The download that runs now (or waits first in a paused queue).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadCurrent {
-    /// The game's library key (`<runner>_<app name>`).
     pub key: String,
     pub kind: DownloadKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// 0 to 100.
+    /// `0.0..=100.0`.
     pub percent: f64,
     pub downloaded_bytes: u64,
-    /// 0 while the queue does not run.
     pub speed_bytes: u64,
-    /// `None` when unknown, or while the queue does not run.
+    /// `None` when unknown or paused.
     pub eta_secs: Option<u64>,
 }
 
-/// A download of the queue, the running one first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDownload {
@@ -73,7 +57,6 @@ pub struct QueuedDownload {
     pub added_at: String,
 }
 
-/// A download of the history.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinishedDownload {
@@ -84,13 +67,10 @@ pub struct FinishedDownload {
     pub status: DownloadOutcome,
     /// RFC 3339.
     pub ended_at: String,
-    /// Why it failed (only for [`DownloadOutcome::Error`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
-/// The queue as the host hands it over (`downloads.list`): every game, with
-/// its title; [`Self::seen_by`] makes what one extension is told.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadQueue {
@@ -99,18 +79,13 @@ pub struct DownloadQueue {
     pub queue: Vec<QueuedDownload>,
     /// Newest first.
     pub finished: Vec<FinishedDownload>,
-    /// The extension whose `downloads.pause` holds the queue paused now (not
-    /// the user's pause, nor the one for a lost connection). Never told to
-    /// an extension: each learns only whether the pause is its own.
+    /// Extension that paused the queue via `downloads.pause`; never serialized to extensions.
     #[serde(skip)]
     pub paused_by: Option<String>,
 }
 
 impl DownloadQueue {
-    /// What an extension is told: titles only when it may read the games
-    /// (`titles`), nothing of a game `hidden` to it (the running one is then
-    /// `null`, the state still says it runs), the newest [`MAX_FINISHED`]
-    /// of the history, and a failure's reason on one short line.
+    /// Projects the queue for an extension: strips titles unless `titles`, filters hidden games, and caps history at [`MAX_FINISHED`].
     pub fn seen_by(&self, titles: bool, hidden: &dyn Fn(&str) -> bool) -> DownloadQueue {
         let title = |t: &Option<String>| t.clone().filter(|_| titles);
         DownloadQueue {
@@ -132,12 +107,10 @@ impl DownloadQueue {
         }
     }
 
-    /// The queue is paused by `ext_id`'s own `downloads.pause`.
     pub fn paused_by(&self, ext_id: &str) -> bool {
         self.state == QueueState::Paused && self.paused_by.as_deref() == Some(ext_id)
     }
 
-    /// What `downloads.changed` carries of it.
     pub fn change(&self) -> DownloadsChange {
         DownloadsChange { state: self.state, current: self.current.clone(), queue: self.queue.iter().map(|q| q.key.clone()).collect() }
     }
@@ -147,25 +120,19 @@ fn seen_current(current: Option<&DownloadCurrent>, titles: bool, hidden: &dyn Fn
     current.filter(|c| !hidden(&c.key)).map(|c| DownloadCurrent { title: c.title.clone().filter(|_| titles), ..c.clone() })
 }
 
-/// A failure's reason as an extension is told it: its first line, without
-/// what looks like a secret, at most [`MAX_ERROR`] characters.
 pub fn error_line(error: &str) -> String {
     let first = error.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     heronite_package::id::one_line(&scrub(first)).chars().take(MAX_ERROR).collect()
 }
 
-/// `downloads.changed`, as the host emits it: the keys of the whole queue,
-/// so each extension is told the ones it may see ([`Self::seen_by`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DownloadsChange {
     pub state: QueueState,
     pub current: Option<DownloadCurrent>,
-    /// The queue's game keys, the running one first.
     pub queue: Vec<String>,
 }
 
 impl DownloadsChange {
-    /// As [`DownloadQueue::seen_by`].
     pub fn seen_by(&self, titles: bool, hidden: &dyn Fn(&str) -> bool) -> DownloadsChange {
         DownloadsChange {
             state: self.state,
@@ -174,7 +141,6 @@ impl DownloadsChange {
         }
     }
 
-    /// `{ state, current, queued }`.
     pub fn payload(&self) -> Value {
         json!({ "state": self.state, "current": self.current, "queued": self.queue.len() })
     }

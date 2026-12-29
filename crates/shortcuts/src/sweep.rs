@@ -7,10 +7,8 @@ use heronite_data::{game_config, json_store, AppPaths, DataPaths};
 use crate::menu::Roots;
 use crate::steam::{clean_steam_path, steam_root};
 
-/// Everything [`sweep_stale_temps_at_startup`] looks at.
 #[derive(Debug, Clone, Default)]
 pub struct Targets {
-    /// Folders holding our JSON stores.
     pub json_dirs: Vec<PathBuf>,
     /// Desktop and menu folders (application menu, Start menu).
     pub shortcut_dirs: Vec<PathBuf>,

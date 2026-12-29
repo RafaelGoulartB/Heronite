@@ -31,11 +31,9 @@ pub struct ExtQuestionDialog {
     reply: Reply<Result<QuestionAnswer, String>>,
     /// Answered (Enter reaches both the field and the dialog): later answers do nothing.
     answered: bool,
-    /// `ui.prompt`'s field on the desktop.
     input: Option<Entity<InputState>>,
     /// `ui.prompt`'s text in console mode (typed on the on-screen keyboard).
     typed: String,
-    /// The highlighted item of `ui.choose`.
     focus: usize,
     list_scroll: ScrollHandle,
     console_list: ListNav,
@@ -107,7 +105,6 @@ impl ExtQuestionDialog {
         cx.emit(DialogEvent::Close);
     }
 
-    /// The confirm button, Enter: yes, the text, or the highlighted item.
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let answer = match &self.question.kind {
             QuestionKind::Confirm { .. } => QuestionAnswer::Confirmed,

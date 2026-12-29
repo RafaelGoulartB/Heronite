@@ -5,10 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-/// The file Flatpak puts at the root of every sandbox.
 const INFO_FILE: &str = "/.flatpak-info";
 
-/// What `/.flatpak-info` says about this sandbox.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Info {
     id: String,
@@ -39,7 +37,6 @@ fn parse_info(text: &str) -> Info {
     info
 }
 
-/// Whether this process runs inside a Flatpak sandbox.
 pub fn active() -> bool {
     info().is_some()
 }
@@ -103,7 +100,6 @@ fn launcher_of(id: &str, app_path: &Path) -> Option<PathBuf> {
     if id.is_empty() {
         return None;
     }
-    // The installation is the folder above `app/<id>`.
     let mut installation = app_path;
     loop {
         let parent = installation.parent()?;
@@ -114,7 +110,6 @@ fn launcher_of(id: &str, app_path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Shows a desktop notification through the Notification portal.
 #[cfg(target_os = "linux")]
 pub fn notify(title: &str, body: &str) -> Result<(), String> {
     use ashpd::desktop::notification::{Notification, NotificationProxy};

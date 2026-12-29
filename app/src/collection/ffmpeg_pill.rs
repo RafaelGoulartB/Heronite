@@ -1,15 +1,3 @@
-//! The ffmpeg pill of the Collection's header, next to the Steam pill: with
-//! Settings → Appearance → "Animated backgrounds" (or "Animated covers") on, a
-//! background (or a cover) that moves is shown and ffmpeg, which plays it, is
-//! missing (it then stays still). A faint wash of the warning colour, as the Steam pill; hovering
-//! it says the setting is why, and how to fix it: install ffmpeg (Windows:
-//! downloaded here, `heronite_launch::ffmpeg_install`, a ring while it
-//! comes; elsewhere from the system's packages, then "Check again") or turn
-//! the setting off. It goes once ffmpeg is there or the setting is off.
-//!
-//! `HERONITE_DEBUG_NO_FFMPEG=1` acts as if ffmpeg were missing (`download`:
-//! and could be downloaded, as on Windows) for captures.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::ffmpeg::Tool;
@@ -26,18 +14,16 @@ use crate::ui::dropdown::Align;
 use crate::ui::heading::{popover_panel, popover_title};
 use crate::ui::icon;
 
-/// Whether ffmpeg is downloaded here when it is missing (Windows).
 fn can_download() -> bool {
     heronite_launch::ffmpeg_install::can_download() || crate::env::value("HERONITE_DEBUG_NO_FFMPEG").as_deref() == Some("download")
 }
 
-/// `HERONITE_DEBUG_NO_FFMPEG`: ffmpeg counts as missing.
+/// `HERONITE_DEBUG_NO_FFMPEG=1` simulates missing ffmpeg (`download` also simulates in-app download).
 pub(super) fn debug_no_ffmpeg() -> bool {
     crate::env::flag("HERONITE_DEBUG_NO_FFMPEG")
 }
 
 impl CollectionView {
-    /// Something that moves is shown, and ffmpeg, which plays it, is missing.
     pub(super) fn wants_ffmpeg(&self) -> bool {
         self.live.wants_ffmpeg || self.live_covers.wants_ffmpeg
     }
@@ -63,7 +49,6 @@ impl CollectionView {
         Some(self.hover_dropdown(Menu::Ffmpeg, pill, Align::Right, |this, cx| this.ffmpeg_popover(cx), cx))
     }
 
-    /// Why, and the two ways out: install ffmpeg or turn the setting off.
     fn ffmpeg_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let title = |text: &str| popover_title(text.to_string());
         let detail = |text: &str| help_text(text.to_string());
@@ -127,7 +112,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// Downloads ffmpeg (Windows), then plays the background.
     fn live_install_ffmpeg(&mut self, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.live.getting_ffmpeg, true) {
             return;
@@ -157,7 +141,6 @@ impl CollectionView {
                     Err(e) => {
                         log::warn!("ffmpeg download: {e}");
                         this.live.ffmpeg_error = Some(tr!("Could not install it: {error}", error = e));
-                        // Said where it was asked for, without another hover.
                         this.reopen_ffmpeg_pill();
                     }
                 }
@@ -168,7 +151,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Looks for ffmpeg again (installed from the system's packages since).
     fn live_check_ffmpeg(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let found = cx
@@ -183,7 +165,6 @@ impl CollectionView {
                     this.images.clear_failed();
                 }
                 this.live.ffmpeg_error = (!found).then(|| tr!("ffmpeg is still not found.").to_string());
-                // The answer, where it was asked for.
                 if !found {
                     this.reopen_ffmpeg_pill();
                 }
@@ -205,7 +186,6 @@ impl CollectionView {
         }
     }
 
-    /// Turns off what needs ffmpeg: "Animated backgrounds", "Animated covers".
     fn live_turn_off(&mut self, cx: &mut Context<Self>) {
         self.live.ffmpeg_error = None;
         use crate::dialogs::animated_art::{set, Moving};

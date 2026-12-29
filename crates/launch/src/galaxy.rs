@@ -14,7 +14,6 @@ use crate::settings::GameSettings;
 use crate::store_tools::COMET;
 use crate::wine_tools::wine_command;
 
-/// The port the SDK connects to.
 pub const PORT: u16 = 9977;
 /// The Windows service the SDK looks for.
 pub const SERVICE_NAME: &str = "GalaxyCommunication";
@@ -46,12 +45,10 @@ pub const LOGIN_LIMIT: Duration = Duration::from_secs(30);
 /// without Comet, and the download goes on for the next launch.
 pub const DOWNLOAD_LIMIT: Duration = Duration::from_secs(60);
 
-/// The GOG account Comet signs in with.
 #[derive(Clone, PartialEq, Eq)]
 pub struct GalaxyLogin {
     pub access_token: String,
     pub refresh_token: String,
-    /// The Galaxy user id (`galaxyUserId`).
     pub user_id: String,
     pub username: String,
 }
@@ -96,7 +93,6 @@ pub fn port_taken() -> bool {
     std::net::TcpListener::bind(("127.0.0.1", PORT)).is_err()
 }
 
-/// Waits up to `wait` for the port to be free.
 pub fn wait_for_port(wait: Duration, cancel: Cancel) -> bool {
     let until = Instant::now() + wait;
     loop {

@@ -51,7 +51,6 @@ enum Button {
 }
 
 impl Button {
-    /// The row of the game's actions the button stands for.
     fn row(self) -> Option<&'static str> {
         match self {
             Button::Primary => Some("primary"),
@@ -85,7 +84,6 @@ const PAGE_X: f32 = 56.;
 const COVER_GAP: f32 = 20.;
 const OVERVIEW_LINES: usize = 3;
 
-/// The buttons the row has for these actions.
 fn buttons(rows: &[Row]) -> Vec<Button> {
     let has = |id: &str| rows.iter().any(|r| r.id.as_ref() == id);
     // No main row: its Play or Install is hidden.
@@ -131,7 +129,6 @@ pub(super) fn detail_facts(f: &FocusVm) -> Vec<(SharedString, String)> {
     head.into_iter().flatten().chain(f.details.iter().map(|d| (d.label.clone(), detail_text(&d.value)))).collect()
 }
 
-/// The facts as label / value lines, split into `columns` columns.
 pub(super) fn facts_table(rows: &[(SharedString, String)], columns: usize) -> Div {
     let per = rows.len().div_ceil(columns.max(1)).max(1);
     div().flex().gap(u(40.)).children(rows.chunks(per).map(|chunk| {
@@ -161,7 +158,6 @@ pub(super) fn hltb_line(f: &FocusVm) -> Option<Div> {
     )
 }
 
-/// A small card: a caption over a value.
 pub(super) fn stat_card(label: &str, value: impl Into<SharedString>) -> Div {
     card_surface()
         .flex()
@@ -174,7 +170,6 @@ pub(super) fn stat_card(label: &str, value: impl Into<SharedString>) -> Div {
         .child(div().text_size(u(22.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(value.into()))
 }
 
-/// The notes of a journal card: its date and text.
 pub(super) fn note_card(date: &str, text: &str) -> Div {
     card_surface()
         .flex()
@@ -189,7 +184,6 @@ pub(super) fn note_card(date: &str, text: &str) -> Div {
 }
 
 impl CollectionView {
-    /// How many screenshots of `key` are listed.
     pub(super) fn game_shot_count(&self, key: &SharedString) -> usize {
         if self.shots.game.as_ref() == Some(key) {
             self.shots.items.len()
@@ -237,14 +231,12 @@ impl CollectionView {
             .children(src.map(|s| img(s).size_full().rounded(u(9.)).object_fit(ObjectFit::Cover)))
     }
 
-    /// Opens screenshot `i` full screen.
     pub(in crate::collection::console) fn shot_open(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.shots_open_view(i, window, cx);
         // Decoded for the whole window, drawn by `shot_viewer`.
         self.shots.fit = true;
     }
 
-    /// The open screenshot over the page.
     pub(in crate::collection::console) fn shot_viewer(&self) -> Option<AnyElement> {
         let i = self.shots.view?;
         let path = &self.shots.items.get(i)?.path;
@@ -306,7 +298,6 @@ impl CollectionView {
         true
     }
 
-    /// Hints while a screenshot is open.
     pub(in crate::collection::console) fn shot_viewer_hints(&self) -> Option<Vec<Hint>> {
         self.shots.view.map(|_| vec![hint(Btn::LeftRight, tr!("Browse")), hint(Btn::B, tr!("Close"))])
     }
@@ -539,7 +530,6 @@ impl CollectionView {
     }
 }
 
-/// One button of the row, from the game's action rows.
 fn hero_button(b: Button, rows: &[Row], g: &CollectionGame, focused: bool) -> Div {
     let row = b.row().and_then(|id| rows.iter().find(|r| r.id.as_ref() == id));
     let (ic, label, tint): (Icon, Option<SharedString>, Option<Rgba>) = match b {

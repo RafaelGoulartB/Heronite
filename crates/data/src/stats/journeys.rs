@@ -36,7 +36,6 @@ impl Lane {
         self.first_ever.is_some_and(|f| f < period.start)
     }
 
-    /// Hours per week with play.
     pub fn hours_per_week(&self) -> f64 {
         self.secs / 3600. / self.weeks.max(1) as f64
     }
@@ -54,7 +53,6 @@ pub struct Journeys {
 }
 
 impl Journeys {
-    /// The step of [`Journeys::parallel`] in days.
     pub fn step(span: Span) -> i64 {
         if matches!(span, Span::Week | Span::Month) {
             1
@@ -63,7 +61,6 @@ impl Journeys {
         }
     }
 
-    /// The busiest week (or day) and its count.
     pub fn peak(&self) -> Option<(NaiveDate, usize)> {
         self.parallel.iter().copied().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).filter(|p| p.1 > 0)
     }
@@ -73,7 +70,6 @@ fn monday(d: NaiveDate) -> NaiveDate {
     d - Duration::days(d.weekday().num_days_from_monday() as i64)
 }
 
-/// The journeys of `period`, as of `today`.
 pub fn journeys(h: &History, period: Period, today: NaiveDate) -> Journeys {
     let period = if period.span == Span::All {
         Period { span: Span::All, start: h.since.unwrap_or(today).min(today), end: today + Duration::days(1) }

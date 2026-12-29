@@ -8,7 +8,6 @@ use heronite_data::steam_roots::{self, SteamKind};
 use crate::probe::Probe;
 use crate::steam::{find_steam_binary, FLATPAK_STEAM_ID};
 
-/// A kind of Steam client that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunningSteam {
     /// Steam's own install, at this folder (`steam.sh` in it).
@@ -58,7 +57,6 @@ pub fn has_running_steam(processes: &[ProcessInfo]) -> bool {
         .any(|p| in_flatpak_steam(&p.cgroup) || in_snap_steam(&p.cgroup) || p.exe.as_deref().and_then(native_root).is_some())
 }
 
-/// Whether a Steam client installed as `kind` is among `processes`.
 pub fn has_running_kind(processes: &[ProcessInfo], kind: SteamKind) -> bool {
     processes.iter().filter(|p| p.comm == "steam").any(|p| match steam_roots::kind_of_cgroup(&p.cgroup) {
         SteamKind::Native => kind == SteamKind::Native && p.exe.as_deref().and_then(native_root).is_some(),
@@ -138,7 +136,6 @@ pub fn launcher_for(steam: &RunningSteam, probe: &dyn Probe) -> Option<Vec<Strin
     }
 }
 
-/// What kind of Steam install `root` is (Flatpak, Snap, or native).
 pub fn kind_of_root(root: &Path) -> RunningSteam {
     match steam_roots::kind_of_root(root) {
         SteamKind::Flatpak => RunningSteam::Flatpak,

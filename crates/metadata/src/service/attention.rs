@@ -20,9 +20,7 @@ use crate::types::{ArtKind, BulkItem};
 /// in the set's order). A game may have several reasons.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attention {
-    /// How many games were classified.
     pub games: usize,
-    /// Waiting in the review queue.
     pub to_review: IndexSet<String>,
     /// No record, or one without a value in any field.
     pub no_details: IndexSet<String>,
@@ -122,8 +120,6 @@ impl MetadataService {
         Ok(classify(games, &records, &review::load(&self.paths), &art, &CoverFamilies::load(&self.paths).in_use()))
     }
 
-    /// The games of `games` that need attention, for any reason, in their
-    /// order.
     pub fn needs_attention(&self, games: &[BulkItem]) -> Result<Vec<BulkItem>> {
         let all = self.attention(games)?.all();
         Ok(games.iter().filter(|g| all.contains(&metadata_key(as_runner(&g.runner), &g.app_name))).cloned().collect())

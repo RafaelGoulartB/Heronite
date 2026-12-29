@@ -13,7 +13,6 @@ pub(super) fn on() -> bool {
     theme::appearance().whole_covers()
 }
 
-/// The texture variant and id suffix of a cover drawn whole (`whole`) or cropped.
 pub(crate) fn variant(whole: bool) -> (Variant, &'static str) {
     if whole {
         (Variant::Fit { ink: None }, ID_SUFFIX)

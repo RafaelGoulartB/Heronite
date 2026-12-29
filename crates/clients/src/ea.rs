@@ -41,13 +41,11 @@ fn registered_exe(place: &Place) -> Option<PathBuf> {
     })
 }
 
-/// A folder that may hold a game, and what the Uninstall key of the game called it.
 struct Candidate {
     folder: PathBuf,
     display_name: Option<String>,
 }
 
-/// The games the EA app has installed in `place`.
 pub fn games(place: &Place) -> Vec<ClientGame> {
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut found: Vec<Candidate> = Vec::new();
@@ -109,7 +107,6 @@ fn library_roots(place: &Place) -> Vec<PathBuf> {
     roots
 }
 
-/// `user_<id>.ini` files of a user's EA app settings.
 fn user_inis(user: &User) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(user.path(USER_SETTINGS)) else { return Vec::new() };
     let mut out: Vec<PathBuf> = rd
@@ -124,7 +121,6 @@ fn user_inis(user: &User) -> Vec<PathBuf> {
     out
 }
 
-/// The game in `candidate`'s folder, when the EA app installed one there.
 fn game(candidate: &Candidate) -> Option<ClientGame> {
     let data = join_ci(&candidate.folder, "__Installer/installerdata.xml");
     let installer = parse_installer(&read_text(&data)?);
@@ -185,7 +181,6 @@ fn title_of(xml: &str) -> Option<String> {
     locales.iter().filter(|e| english(e)).find_map(title).or_else(|| locales.iter().find_map(title))
 }
 
-/// Whether the EA app is signed in.
 pub fn account(place: &Place) -> Account {
     let mut out = Account::Unknown;
     for user in place.users() {

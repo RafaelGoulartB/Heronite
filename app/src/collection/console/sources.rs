@@ -15,7 +15,6 @@ use crate::console::ext_surface::{ext_shelf_game_keys, ext_shelf_surface};
 use crate::console::theme_rows;
 use crate::ui::hui::cached_snapshot;
 
-/// One row of covers.
 #[derive(Clone)]
 pub(crate) struct Shelf {
     pub title: SharedString,
@@ -52,7 +51,6 @@ fn status_is(lib: &Library, g: &CollectionGame, slug: &str) -> bool {
     g.status_id == slug || lib.statuses.iter().any(|s| s.id == g.status_id && s.slug == slug)
 }
 
-/// The name of the status `value` (its slug or id) in the library.
 fn status_name(lib: &Library, value: &str) -> String {
     lib.statuses
         .iter()
@@ -68,7 +66,6 @@ fn day_number(date: &str) -> Option<i64> {
 
 use chrono::Datelike as _;
 
-/// Today, as a [`day_number`].
 fn today() -> i64 {
     i64::from(chrono::Local::now().date_naive().num_days_from_ce())
 }
@@ -177,7 +174,6 @@ impl CollectionView {
         }
     }
 
-    /// `g` is in the smart category `id`.
     fn in_smart(&self, id: &str, g: &CollectionGame) -> bool {
         self.smart_groups.get(id).is_some_and(|s| self.group_members(s).contains(&g.key))
     }

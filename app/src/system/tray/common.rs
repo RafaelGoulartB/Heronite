@@ -62,7 +62,6 @@ pub fn click_cmd(exit_to_tray: bool) -> TrayCmd {
     }
 }
 
-/// The label of the Show/Hide row and what it asks for.
 pub fn show_hide(window_open: bool, exit_to_tray: bool) -> (&'static str, TrayCmd) {
     if window_open && exit_to_tray {
         (tr!("Hide"), TrayCmd::Toggle)

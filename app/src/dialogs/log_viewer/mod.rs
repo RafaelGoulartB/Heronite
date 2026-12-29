@@ -22,7 +22,6 @@ const FIRST_VIEW_BYTES: u64 = 512 * 1024;
 /// externally).
 pub const MAX_VIEW_BYTES: u64 = 32 * 1024 * 1024;
 
-/// Which logs the pane offers.
 #[derive(Clone, Debug)]
 pub enum Scope {
     All,
@@ -127,7 +126,6 @@ impl LogViewer {
         this
     }
 
-    /// Re-reads which logs exist and the selected one.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.reload_entries(cx);
     }

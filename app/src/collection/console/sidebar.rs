@@ -30,7 +30,6 @@ pub(super) enum Item {
     Desktop,
     /// Suspend, restart, shut down, keep running in tray, quit (`power.rs`).
     Power,
-    /// The installed extensions: their commands and settings.
     Extensions,
     /// An item an extension contributes (`sidebar` actions and `nav_pages`).
     Ext(ExtMenuEntry),
@@ -75,7 +74,6 @@ impl Item {
 }
 
 impl Item {
-    /// A `MenuItemSpec::item` name.
     pub fn parse(name: &str) -> Option<Item> {
         Some(match name {
             "collection" => Item::Go(Page::Collection),
@@ -187,16 +185,13 @@ pub(super) fn rail_inset() -> Option<(Side, Pixels)> {
 
 const GRID_COLS: usize = 4;
 
-/// What a press does to the menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Move {
-    /// The focus goes to this item (an index in `items`).
     To(usize),
     Close,
     Keep,
 }
 
-/// The press `pad` with the focus on `cur`.
 fn navigate(style: MenuStyle, side: Side, items: &[Item], cur: usize, pad: Pad) -> Move {
     if matches!(pad, Pad::B | Pad::Start) {
         return Move::Close;
@@ -226,7 +221,6 @@ fn navigate(style: MenuStyle, side: Side, items: &[Item], cur: usize, pad: Pad) 
 }
 
 impl CollectionView {
-    /// The menu: the theme's items and what extensions add.
     fn menu_items(&self, cx: &App) -> Vec<Item> {
         // Off for this run: the Extensions screen still lists them, to turn one off for the next start.
         let show = crate::services::extensions::extensions_started(cx).is_some_and(|s| {
@@ -308,7 +302,6 @@ impl CollectionView {
         })
     }
 
-    /// The mouse over item `i` of the open menu: it takes the focus.
     fn console_menu_hover(&self, i: usize) -> impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static {
         self.cover_hover(move |this| {
             let moved = this.console.sidebar.is_some_and(|f| f != i);
@@ -393,7 +386,6 @@ impl CollectionView {
         list
     }
 
-    /// A full-height panel on the theme's side, over the dimmed screen.
     fn render_menu_sidebar(&self, items: &[Item], focused: usize, side: Side, downloads: Option<String>) -> AnyElement {
         // The items fit 800 design px; a larger interface scale leaves fewer,
         // so the list scrolls and keeps the focused item in view.
@@ -423,7 +415,6 @@ impl CollectionView {
             .eats_clicks()
             .child(list);
         let panel = if right { panel.right_0().border_l_1() } else { panel.left_0().border_r_1() };
-        // A click on the dimmed screen closes the menu.
         div()
             .absolute()
             .inset_0()
@@ -482,7 +473,6 @@ impl CollectionView {
         div().absolute().inset_0().child(scrim).child(panel).into_any_element()
     }
 
-    /// Big icon tiles, four to a row, centred over a strong dim.
     fn render_menu_grid(&self, items: &[Item], focused: usize, downloads: Option<String>) -> AnyElement {
         let tiles: Vec<(usize, Item)> = items.iter().cloned().enumerate().filter(|(_, i)| *i != Item::Separator).collect();
         let mut rows = div().flex().flex_col().gap(u(16.));
@@ -532,7 +522,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// A row of round icons at the bottom with the focused item's name above it.
     fn render_menu_dock(&self, items: &[Item], focused: usize, downloads: Option<String>) -> AnyElement {
         let dock = div()
             .flex()
@@ -605,7 +594,6 @@ impl CollectionView {
     }
 }
 
-/// The count on the Downloads item.
 fn menu_badge(item: &Item, downloads: &Option<String>) -> Option<Div> {
     match item {
         Item::Go(Page::Downloads) => downloads.clone().map(|b| kit::badge(b, theme::console_btn_a())),

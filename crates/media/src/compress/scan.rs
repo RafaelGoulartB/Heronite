@@ -51,7 +51,6 @@ fn is_png(name: &str) -> bool {
     Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))
 }
 
-/// Space used by the captures folder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FolderUsage {
     /// Every file below the root (apparent sizes).

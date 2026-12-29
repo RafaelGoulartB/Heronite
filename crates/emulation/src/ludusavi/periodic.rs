@@ -10,7 +10,6 @@ use heronite_data::settings;
 
 use super::backup::{backup_for_game, BackupReason, LudusaviBackupResult, LudusaviEnv, LudusaviGame};
 
-/// The backups of one running game.
 pub struct PeriodicBackups {
     stop: Arc<Stop>,
     thread: Option<JoinHandle<()>>,
@@ -85,7 +84,6 @@ impl Drop for PeriodicBackups {
     }
 }
 
-/// What one periodic backup did.
 #[derive(Debug, Default, PartialEq)]
 pub struct PeriodicTick {
     /// `None` when no backup was tried (turned off since the game started).

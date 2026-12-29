@@ -7,7 +7,6 @@ use heronite_i18n::tr;
 
 use crate::icons::Icon;
 
-/// The line under a card's cover (`data::caption`).
 #[derive(Clone)]
 pub(super) struct Caption {
     pub icon: Icon,
@@ -24,7 +23,6 @@ pub(super) struct Caption {
 pub(super) struct CardVm {
     pub key: SharedString,
     pub title: SharedString,
-    /// The playtime, or the value the list is sorted by.
     pub caption: Caption,
     pub installed: bool,
     pub playing: bool,
@@ -118,7 +116,6 @@ impl GroupFold {
     }
 }
 
-/// Rows of the virtual list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ListItem {
     Header { group: usize },
@@ -204,7 +201,6 @@ pub(super) enum DetailValue {
     },
     /// The names of the game's DLC; the row opens all of them.
     Dlc(Vec<SharedString>),
-    /// One of the user's own fields.
     Custom {
         id: String,
         value: SharedString,
@@ -311,7 +307,6 @@ pub(super) struct DetailRow {
     pub field: DetailField,
     pub label: SharedString,
     pub value: DetailValue,
-    /// Border-top separator (`.is-split`).
     pub split: bool,
 }
 
@@ -336,17 +331,14 @@ pub(super) struct HltbVm {
     pub extra: Option<f32>,
     pub complete: Option<f32>,
     pub played_hours: f32,
-    /// The game's page on HowLongToBeat.
     pub link: Option<SharedString>,
     /// HowLongToBeat's name for it, when not the game's.
     pub name: Option<SharedString>,
     /// Matched by a similar name only.
     pub close: bool,
-    /// Picked by the user.
     pub manual: bool,
 }
 
-/// A game of "Related games": its cover, title and a line about it.
 #[derive(Clone)]
 pub(super) struct RelatedGameVm {
     pub key: SharedString,
@@ -371,10 +363,8 @@ pub(super) struct StatusVm {
     pub color: Rgba,
 }
 
-/// The age rating of the facts card (`heronite_data::age_rating`).
 #[derive(Clone)]
 pub(super) struct AgeVm {
-    /// "ESRB".
     pub board: SharedString,
     /// "T", "12", "MA 15+".
     pub badge: SharedString,
@@ -415,9 +405,7 @@ pub(super) struct FocusVm {
     pub score_source: Option<SharedString>,
     /// "Library" of the facts card: Steam, Epic, GOG...
     pub library: SharedString,
-    /// The console or computer an emulated game runs on.
     pub system: Option<SharedString>,
-    /// The emulator that starts it.
     pub emulator: Option<SharedString>,
     pub install_size: Option<SharedString>,
     pub installed: bool,

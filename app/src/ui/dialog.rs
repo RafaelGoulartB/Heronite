@@ -9,14 +9,10 @@ use crate::theme;
 use crate::ui::controls::{close_button, help_text, panel_button, section_title};
 use crate::ui::{glass, heading, icon, with_scrollbar};
 
-/// Element id of the round X of dialog `id`.
 pub fn close_id(id: &str) -> SharedString {
     SharedString::from(format!("{id}-close"))
 }
 
-/// What a dialog is about and its size. Every dialog says it the same way:
-/// its icon and title, [`lead`](Self::lead) under them, and its
-/// [`bar`](Self::bar) of tabs, over a line; the body scrolls under it.
 pub struct DialogProps {
     id: SharedString,
     icon: Icon,
@@ -29,51 +25,41 @@ pub struct DialogProps {
 }
 
 impl DialogProps {
-    /// `width`: of the card, in px.
     pub fn new(id: impl Into<SharedString>, icon: Icon, title: impl Into<SharedString>, width: f32) -> Self {
         Self { id: id.into(), icon, title: title.into(), lead: SharedString::default(), bar: None, width, height: None, priority: 30 }
     }
 
-    /// What the dialog is for, in a sentence or two; not what is asked or
-    /// what happened, which the body says.
     pub fn lead(mut self, text: impl Into<SharedString>) -> Self {
         self.lead = text.into();
         self
     }
 
-    /// The tabs of the dialog's views, always in sight.
     pub fn bar(mut self, tabs: impl IntoElement) -> Self {
         self.bar = Some(tabs.into_any_element());
         self
     }
 
-    /// The height of the body, for a dialog that keeps its size.
     pub fn height(mut self, height: impl Into<Option<f32>>) -> Self {
         self.height = height.into();
         self
     }
 
-    /// For a dialog over something drawn later than the dialogs are.
+    /// Raise above deferred overlays drawn at the default dialog priority (30).
     pub fn priority(mut self, priority: usize) -> Self {
         self.priority = priority;
         self
     }
 }
 
-/// Room on each side of a dialog's content.
 pub const PAD: f32 = 28.;
-/// What a dialog takes above and under a body as tall as its content: the
-/// title, the footer and their lines, without a lead or a bar.
+/// Vertical height consumed by a dialog's title, footer, and borders (excluding lead and tab bar).
 pub const CHROME_H: f32 = 170.;
-/// More of it for one line of a lead.
 pub const LEAD_H: f32 = 22.;
 
-/// The title of a dialog about one game: what it is, then the game.
 pub fn title_of(what: &str, game: &str) -> SharedString {
     format!("{what} \u{b7} {game}").into()
 }
 
-/// Wraps `body` and `footer` into the modal.
 pub fn dialog(
     props: DialogProps,
     body: AnyElement,
@@ -83,7 +69,6 @@ pub fn dialog(
     build(props, None, body, footer, None, on_close)
 }
 
-/// [`dialog`] whose body shows a draggable scrollbar while it overflows.
 pub fn dialog_scrolled(
     props: DialogProps,
     scroll: &ScrollHandle,
@@ -94,7 +79,6 @@ pub fn dialog_scrolled(
     build(props, Some(scroll), body, footer, None, on_close)
 }
 
-/// [`dialog_scrolled`] with a round back arrow before the title: a dialog showing a step of another one (`on_back` returns to it).
 pub fn dialog_scrolled_with_back(
     props: DialogProps,
     scroll: &ScrollHandle,
@@ -199,14 +183,11 @@ fn build(
     .into_any_element()
 }
 
-/// The part of a dialog under its header: it scrolls, with a bar, when the
-/// window is too short for it.
 #[derive(IntoElement)]
 struct DialogBody {
     id: SharedString,
     body: AnyElement,
     height: Option<f32>,
-    /// The dialog's own handle; else one that lasts while it is open.
     scroll: Option<ScrollHandle>,
 }
 
@@ -228,12 +209,10 @@ impl RenderOnce for DialogBody {
 
 pub struct DrawerProps {
     pub id: SharedString,
-    /// Drawer width in px (game settings: 560).
     pub width: f32,
 }
 
 thread_local! {
-    /// The scroll of each drawer's body, by drawer id (see [`reveal_in_drawer`]).
     static DRAWER_SCROLLS: std::cell::RefCell<std::collections::HashMap<SharedString, ScrollHandle>> = Default::default();
 }
 
@@ -241,7 +220,7 @@ fn drawer_scroll(id: &SharedString) -> ScrollHandle {
     DRAWER_SCROLLS.with(|s| s.borrow_mut().entry(id.clone()).or_insert_with(ScrollHandle::new).clone())
 }
 
-/// Scrolls the drawer showing `target` (window coordinates, as laid out now) so all of it is in view, its top first when it is taller than the drawer, or (`top`) with its top near the drawer's.
+/// Scrolls the drawer containing `target` (window coordinates) so it is visible; aligns to top when `top_first` is true.
 pub fn reveal_in_drawer(target: Bounds<Pixels>, top_first: bool) {
     const MARGIN: f32 = 12.;
     let handles: Vec<ScrollHandle> = DRAWER_SCROLLS.with(|s| s.borrow().values().cloned().collect());
@@ -266,13 +245,10 @@ pub fn reveal_in_drawer(target: Bounds<Pixels>, top_first: bool) {
     h.set_offset(point(offset.x, (offset.y - delta).clamp(-max, px(0.))));
 }
 
-/// Puts the body of drawer `id` back at its top (another of its pages shows).
 pub fn drawer_to_top(id: &str) {
     drawer_scroll(&SharedString::from(id.to_string())).set_offset(point(px(0.), px(0.)));
 }
 
-/// The head of a drawer: `mark` (an icon, or the cover of the game it is
-/// about), `title`, `lead` under it, and `actions` before the close button.
 pub fn drawer_header(
     mark: impl IntoElement,
     title: impl Into<SharedString>,
@@ -304,12 +280,10 @@ pub fn drawer_header(
         .child(div().flex().flex_none().self_start().items_center().gap(px(8.)).children(actions).child(close))
 }
 
-/// The tabs of a drawer, under its [`drawer_header`].
 pub fn drawer_bar(tabs: impl IntoElement) -> Div {
     div().px(px(20.)).pb(px(14.)).child(tabs)
 }
 
-/// The mark of a [`drawer_header`] that is about no single game.
 pub fn drawer_icon(ic: Icon) -> Div {
     div().flex().items_center().justify_center().size(px(40.)).rounded(px(12.)).bg(theme::accent_tint()).child(icon(
         ic,
@@ -318,7 +292,6 @@ pub fn drawer_icon(ic: Icon) -> Div {
     ))
 }
 
-/// Right-hand glass drawer (inset 10px, radius 24) over a dark veil.
 pub fn drawer(
     props: DrawerProps,
     header: AnyElement,
@@ -329,8 +302,6 @@ pub fn drawer(
     drawer_with_menu(props, header, None, None, body, footer, on_close)
 }
 
-/// [`drawer`] with `menu` in a column on the left of its body, which scrolls on its own, and
-/// `edge` over its left border (what drags its width).
 pub fn drawer_with_menu(
     props: DrawerProps,
     header: AnyElement,
@@ -417,36 +388,27 @@ pub fn drawer_with_menu(
     .into_any_element()
 }
 
-// --------------------------------------------------------------------------- The add-on dialogs (Themes, Extensions, Get more sources) share one look: one width, one height whatever their tab shows (switching tabs or dialogs never makes them jump), and a "Make your own …" link beside their tabs.
-
-/// Their width (narrower windows take 96 % of theirs).
 pub const ADDONS_DIALOG_WIDTH: f32 = 1060.;
-/// Their tabs, in the header.
 const ADDONS_BAR: f32 = 52.;
-/// What a tab's search row (field and filters) takes above its list.
 const ADDONS_SEARCH_ROW: f32 = 58.;
 
-/// The height a tab's list gets in a window `vh` tall.
 pub fn addons_list_height(vh: f32) -> f32 {
     (vh * 0.95 - CHROME_H - LEAD_H - ADDONS_BAR - ADDONS_SEARCH_ROW).clamp(240., 580.)
 }
 
-/// A tab's whole area: always as tall as a list with its search row above, so a short tab (a few installed themes) keeps the dialog's size.
+/// Keeps every add-on dialog tab the same height so switching tabs does not jump.
 pub fn addons_tab_area(vh: f32, content: impl IntoElement) -> Div {
     div().h(px(addons_area_height(vh))).min_h_0().flex().flex_col().overflow_hidden().child(content)
 }
 
-/// The height of [`addons_tab_area`].
 pub fn addons_area_height(vh: f32) -> f32 {
     addons_list_height(vh) + ADDONS_SEARCH_ROW
 }
 
-/// The row of tabs (and "Make your own …") in the header: one height in every add-on dialog, with tabs or without.
 pub fn addons_top_row() -> Div {
     div().h(px(40.)).pr(px(8.)).flex_none().flex().items_center().gap(px(12.))
 }
 
-/// "Make your own …": a quiet link to an author's guide, beside the tabs.
 pub fn make_your_own(id: &'static str, label: &str, url: &'static str, tip: &str) -> Stateful<Div> {
     let ink = theme::text_dim();
     div()

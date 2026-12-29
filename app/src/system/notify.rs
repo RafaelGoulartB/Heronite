@@ -45,7 +45,6 @@ mod windows {
         format!(r"Software\Classes\AppUserModelId\{APP_ID}")
     }
 
-    /// Whether this app's id is registered (by this copy, or an installed one).
     pub(super) fn registered() -> bool {
         string(Hive::CurrentUser, &key(), "DisplayName").is_some_and(|n| !n.is_empty())
     }

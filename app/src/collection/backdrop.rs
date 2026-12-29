@@ -12,13 +12,11 @@ use crate::theme;
 /// How long a new picture takes to cover the one before it.
 pub(super) const CROSS_FADE: Duration = Duration::from_millis(500);
 
-/// The picture behind the Collection, ready to draw.
 pub(super) struct StageArt {
     /// Names the fade: another picture fades in, another look of the same
     /// one (a blur, a window size) takes its place at once.
     pub picture: SharedString,
     pub image: ImageSource,
-    /// The picture it fades in over, while it does.
     pub before: Option<ImageSource>,
 }
 

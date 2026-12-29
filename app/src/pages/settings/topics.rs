@@ -69,7 +69,6 @@ impl Topic {
     }
 }
 
-/// A tab of the header: a section of the item on screen, or one of its topics.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Place {
     pub section: Section,
@@ -106,12 +105,10 @@ impl SettingsPage {
         true
     }
 
-    /// The header's tabs, when the item on screen has more than one place.
     pub(super) fn topic_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         Some(self.places()?.render(cx))
     }
 
-    /// Opens `place`, as a click on its tab does.
     pub(super) fn open_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         self.select(place.section, window, cx);
         self.topic = place.topic;

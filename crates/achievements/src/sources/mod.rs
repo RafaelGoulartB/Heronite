@@ -1,5 +1,3 @@
-//! One module per source.
-
 pub mod comet;
 pub mod epic;
 pub mod gog;
@@ -15,7 +13,6 @@ use crate::accounts::Accounts;
 use crate::model::AchievementSet;
 use crate::target::SourceTarget;
 
-/// What every source may need.
 pub struct Ctx<'a> {
     pub paths: &'a DataPaths,
     pub http: &'a Http,
@@ -25,11 +22,9 @@ pub struct Ctx<'a> {
     pub lang: &'a str,
 }
 
-/// The answer of a source about one game.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fetch {
     Set(AchievementSet),
-    /// The game has no achievements there.
     None,
     /// The source needs an account the user has not given (a store sign-in,
     /// the RetroAchievements account).

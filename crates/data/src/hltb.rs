@@ -15,7 +15,7 @@ pub enum HltbTime {
     Completionist,
 }
 
-/// `HeroicHowLongToBeatEntry`, hours.
+/// HowLongToBeat duration estimates in hours.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HltbEntry {
@@ -43,18 +43,17 @@ impl HltbEntry {
         self.main_story > 0.0 || self.main_extra > 0.0
     }
 
-    /// Matched by a similar name only, worth a look.
+    /// Matched by a similar name only.
     pub fn is_close_match(&self) -> bool {
         self.match_kind.as_deref() == Some("close")
     }
 
-    /// Picked by the user.
     pub fn is_manual_match(&self) -> bool {
         self.match_kind.as_deref() == Some("manual")
     }
 }
 
-/// `formatHours` of `CollectionHowLongToBeat.tsx` (`—` for zero).
+/// Formats hours as `Xh Ym` (`—` for zero or NaN).
 pub fn format_hours(value: f64) -> String {
     if value <= 0.0 || value.is_nan() {
         return "—".into();
@@ -68,7 +67,6 @@ pub fn format_hours(value: f64) -> String {
     }
 }
 
-/// The parts of a cached `WikiInfo` the Collection reads.
 #[derive(Debug, Clone, Default)]
 pub struct WikiEntry {
     pub hltb: Option<HltbEntry>,
@@ -156,7 +154,6 @@ impl WikiCache {
         })
     }
 
-    /// Just the HowLongToBeat part, shown only when it has times.
     pub fn hltb(&self, title: &str, store_title: &str) -> Option<HltbEntry> {
         self.lookup(title, store_title)?.hltb.filter(HltbEntry::is_displayable)
     }

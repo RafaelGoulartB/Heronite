@@ -17,14 +17,12 @@ use crate::gfxmods::catalog::{self as mods, Found};
 use crate::gfxmods::renodx;
 use crate::net::Net;
 
-/// The game, as the settings know it.
 pub struct Facts<'a> {
     pub game_id: &'a str,
     pub title: &'a str,
     pub steam_app_id: Option<&'a str>,
     pub install_path: Option<&'a str>,
     pub executable: Option<&'a str>,
-    /// `targetExe` of the game's settings.
     pub target_exe: &'a str,
     pub settings: &'a ReShade,
     pub env_options: &'a [(String, String)],
@@ -57,7 +55,6 @@ pub enum State {
     Installed,
 }
 
-/// A package or extra source in the installed list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRow {
     /// Package name, folder or address ([`ADOPTED`] for adopted files).
@@ -77,7 +74,6 @@ pub struct Overview {
     /// The game's executable when it is a launcher and `exe` was picked next to it.
     pub launcher: Option<PathBuf>,
     pub target: Option<Target>,
-    /// What `Compatibility.ini` says about the executable.
     pub compat: Option<Compat>,
     /// Executables that import a graphics API, for "Change…".
     pub candidates: Vec<PathBuf>,
@@ -92,13 +88,10 @@ pub struct Overview {
     /// The installed preset's effects: what they need, what is missing.
     pub preset_needs: Option<Needs>,
     pub sources: Vec<SourceRow>,
-    /// Other games whose ReShade is in the same folder.
     pub sharing: Vec<String>,
     /// DLL names the user's `WINEDLLOVERRIDES` already sets.
     pub user_overrides: Vec<String>,
-    /// The RenoDX mod Heronite's catalog has for the game.
     pub renodx: Option<Found>,
-    /// The RenoDX mod installed, when there is one.
     pub renodx_installed: Option<renodx::Installed>,
 }
 

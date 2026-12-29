@@ -20,8 +20,6 @@ impl ThemesDialog {
         cx.notify();
     }
 
-    /// Downloads the repository typed and takes its theme out, then shows
-    /// the installer.
     pub(super) fn fetch_repo(&mut self, cx: &mut Context<Self>) {
         let input = self.repo_input.read(cx).value().trim().to_string();
         if input.is_empty() || self.repo_fetching {

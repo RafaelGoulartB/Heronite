@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 
 use crate::CompatTool;
 
-/// What the client has for one game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientApp {
     pub launch_options: String,

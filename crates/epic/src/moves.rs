@@ -27,7 +27,6 @@ pub enum Phase {
 #[serde(rename_all = "camelCase")]
 pub struct MoveJournal {
     pub app_name: String,
-    /// The install folder being emptied.
     pub source: String,
     /// `<new_parent>/<name of source>`.
     pub destination: String,
@@ -35,7 +34,6 @@ pub struct MoveJournal {
     pub phase: Phase,
 }
 
-/// What an interrupted move needs, from the state of both folders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     /// Nothing was moved (the source is complete, the destination has no files): drop the journal.
@@ -44,7 +42,6 @@ pub enum Decision {
     FinishCopy,
     /// Only the destination has files: record the new path.
     Record,
-    /// Neither folder has files.
     Lost,
 }
 
@@ -91,7 +88,6 @@ fn clear_journal(file: &Path) {
     }
 }
 
-/// The interrupted move to finish, if any.
 pub fn pending_move(data_paths: &DataPaths) -> Option<MoveJournal> {
     let file = journal_path(data_paths);
     let journal = read_journal(&file)?;
@@ -149,7 +145,6 @@ fn remove_empty_tree(dir: &Path) {
     let _ = fs::remove_dir(dir);
 }
 
-/// Reads the state of both folders.
 pub fn decide(j: &MoveJournal) -> Decision {
     match (has_files(Path::new(&j.source)), has_files(Path::new(&j.destination))) {
         (true, false) => Decision::NeverStarted,
@@ -230,7 +225,6 @@ pub fn move_install_with(
     run_copy_and_record(data_paths, legendary, tools, &journal, merge)
 }
 
-/// The copy phase and what follows it.
 fn run_copy_and_record(data_paths: &DataPaths, legendary: &Legendary, tools: &Tools, j: &MoveJournal, merge: bool) -> OpResult {
     let (source, destination) = (Path::new(&j.source), Path::new(&j.destination));
     if let Err(message) = move_dir(tools, source, destination, merge) {
@@ -273,7 +267,6 @@ fn finish_move(data_paths: &DataPaths, legendary: &Legendary, j: &MoveJournal) -
     }
 }
 
-/// Finishes the move an earlier run was interrupted in.
 pub fn resume_interrupted_move(data_paths: &DataPaths, legendary: &Legendary) -> Option<OpResult> {
     resume_interrupted_move_with(data_paths, legendary, &Tools::detect())
 }

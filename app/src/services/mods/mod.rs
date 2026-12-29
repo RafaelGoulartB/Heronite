@@ -29,7 +29,6 @@ use heronite_mods::overwrite::Written;
 use heronite_mods::tool::Support;
 use heronite_mods::{GameLinks, ModList, ModsRoot, Progress};
 
-/// What the manager shows about one game, resolved off the UI thread.
 #[derive(Clone, Debug)]
 pub struct GameModInfo {
     pub title: String,
@@ -57,7 +56,6 @@ pub struct LoaderCard {
     pub name: &'static str,
     /// Its executable's name (`skse64_loader.exe`).
     pub file: String,
-    /// Where it is, relative to the game's folder.
     pub rel: String,
     pub mod_name: String,
     /// Needs arguments besides the executable (ModEngine 2).
@@ -83,7 +81,6 @@ pub struct GameMods {
     pub conflicts: Option<Arc<Conflicts>>,
     /// What the game wrote and deleted while modded (`overwrite/`).
     pub overwrite: Written,
-    /// Loaders of the enabled mods and whether the game starts through them.
     pub loaders: Vec<LoaderCard>,
     /// Steam game whose enabled mods need `WINEDLLOVERRIDES` that its Steam launch options do not have yet: the value to add (`winhttp=n,b`).
     pub steam_overrides_missing: Option<String>,
@@ -95,7 +92,6 @@ pub enum JobStage {
     Tool,
     Downloading,
     Extracting,
-    /// The FOMOD installer waits for the user ([`ModsService::fomod`]).
     NeedsChoices,
     Installing,
     Done,
@@ -103,16 +99,13 @@ pub enum JobStage {
     Cancelled,
 }
 
-/// A download or install, shown in the manager (and as a notice when it ends).
 #[derive(Clone, Debug)]
 pub struct Job {
     pub id: u64,
     pub game_key: String,
-    /// The mod's name as known so far (file name until the site answers).
     pub name: String,
     pub stage: JobStage,
     pub progress: Progress,
-    /// Translated reason when `Failed`.
     pub error: Option<String>,
     /// `Done`, but the mod will likely not work: the translated reason.
     pub warning: Option<String>,
@@ -120,7 +113,6 @@ pub struct Job {
     pub dependencies: usize,
 }
 
-/// A FOMOD installer waiting for the user's choices.
 #[derive(Clone)]
 pub struct FomodRequest {
     pub job_id: u64,
@@ -132,7 +124,6 @@ pub struct FomodRequest {
 #[derive(Clone, Debug)]
 pub struct LinkRequest {
     pub id: u64,
-    /// The game's name on the site ("Skyrim Special Edition"), if known.
     pub site_game: Option<String>,
     /// Installed games that may be it (best first); may be empty.
     pub candidates: Vec<String>,
@@ -154,13 +145,9 @@ pub enum ModsEvent {
         game_key: String,
     },
     Jobs,
-    /// A FOMOD installer waits ([`ModsService::fomod`]).
     Fomod,
-    /// A link needs its game picked ([`ModsService::link_request`]).
     PickGame,
-    /// The Nexus account or the link handlers changed.
     Account,
-    /// Show the manager of this game (a link was accepted for it).
     OpenManager {
         game_key: String,
     },
@@ -263,8 +250,6 @@ impl ModsService {
         this
     }
 
-    // ---- Reading (cheap, for render) ----
-
     pub fn root(&self) -> &ModsRoot {
         &self.root
     }
@@ -313,8 +298,6 @@ impl ModsService {
         self.handlers
     }
 
-    // ---- Loading ----
-
     /// Loads (or reloads) the game's list, resolves its folder, prefix and links, then computes conflicts and the overwrite size; emits `Changed` as each part lands.
     pub fn load(&mut self, game: &CollectionGame, cx: &mut Context<Self>) {
         self.load_game(game, cx);
@@ -324,8 +307,6 @@ impl ModsService {
     pub fn load_counts(&mut self, cx: &mut Context<Self>) {
         self.read_counts(cx);
     }
-
-    // ---- Adding mods ----
 
     /// An archive or a folder the user picked or dropped.
     pub fn install_path(&mut self, game_key: &str, path: PathBuf, cx: &mut Context<Self>) {
@@ -365,12 +346,9 @@ impl ModsService {
         self.cancel(job_id, cx);
     }
 
-    /// Removes a finished or failed job from the list.
     pub fn dismiss_job(&mut self, job_id: u64, cx: &mut Context<Self>) {
         self.dismiss(job_id, cx);
     }
-
-    // ---- Managing ----
 
     /// "Play with mods".
     pub fn set_active(&mut self, game_key: &str, on: bool, cx: &mut Context<Self>) {
@@ -381,7 +359,6 @@ impl ModsService {
         self.edit_enabled(game_key, mod_id, on, cx);
     }
 
-    /// Moves a mod to `to_index` of the load order.
     pub fn move_mod(&mut self, game_key: &str, mod_id: &str, to_index: usize, cx: &mut Context<Self>) {
         self.edit_move(game_key, mod_id, to_index, cx);
     }
@@ -399,7 +376,6 @@ impl ModsService {
         self.start_reinstall(game_key, mod_id, cx);
     }
 
-    /// Downloads and installs the newer version in place of the mod.
     pub fn update(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
         self.start_update(game_key, mod_id, cx);
     }
@@ -438,12 +414,9 @@ impl ModsService {
         self.turn_overwrite_into_mod(game_key, name, cx);
     }
 
-    /// Removes every mod of the game and its folder under the mods root.
     pub fn forget_game(&mut self, game_key: &str, cx: &mut Context<Self>) {
         self.forget(game_key, cx);
     }
-
-    // ---- Account and links ----
 
     /// Checks the key with Nexus Mods and keeps it when valid; `Account` event either way, the error as a `Notice`.
     pub fn set_api_key(&mut self, key: String, cx: &mut Context<Self>) {

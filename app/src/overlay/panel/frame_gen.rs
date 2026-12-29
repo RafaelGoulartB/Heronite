@@ -33,13 +33,14 @@ const SAVE: &str = "fg-save";
 /// A Steam game whose launch options give MAKO settings it reads once: writes them again, the way they are now.
 const UPGRADE: &str = "fg-upgrade";
 
-/// MAKO in the running game.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FrameGen {
     /// It read its settings once: nothing changes until it starts again.
     Fixed,
-    /// It follows `file`.
-    Live { file: PathBuf, now: Mako },
+    Live {
+        file: PathBuf,
+        now: Mako,
+    },
 }
 
 /// The settings kept for the game's next start.
@@ -84,9 +85,7 @@ fn of_file(file: PathBuf) -> FrameGen {
     }
 }
 
-/// Where a game's settings are saved.
 enum Owner {
-    /// Its launch options in Steam.
     Steam(String),
     Heronite(String),
 }
@@ -118,7 +117,6 @@ fn save(paths: &DataPaths, owner: &Owner, m: Option<&Mako>) -> Result<(), String
     }
 }
 
-/// `choices` with `current` among them.
 fn steps(choices: &[u32], current: u32) -> Vec<u32> {
     let mut v = choices.to_vec();
     if !v.contains(&current) {
@@ -256,7 +254,6 @@ impl OverlayPanel {
         }
     }
 
-    /// What the tab says when there is nothing to change.
     pub(super) fn render_frame_gen_note(&self) -> Option<Div> {
         let (title, text) = match self.data.frame_gen.as_ref()? {
             FrameGen::Live { .. } => return None,

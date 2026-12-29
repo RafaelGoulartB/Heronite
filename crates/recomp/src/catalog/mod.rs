@@ -1,6 +1,3 @@
-//! The catalogues' recomps as one list. Each catalogue is read whole now and then and kept in the
-//! cache folder, reduced to what Heronite shows and installs; a project both list is one recomp.
-
 pub mod consoles;
 mod quiver;
 mod recomplauncher;
@@ -16,10 +13,8 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use quiver::release_files;
 
-/// A list is read again once it is this old.
 pub const FRESH: Duration = Duration::from_secs(6 * 3600);
 
-/// A catalogue of recomps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
@@ -60,7 +55,6 @@ impl Source {
     }
 }
 
-/// A system a build is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Os {
@@ -79,26 +73,20 @@ impl Os {
     }
 }
 
-/// A recomp as one catalogue names it: what an installed one is found again by.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Ref {
     pub source: Source,
     pub id: String,
 }
 
-/// Where a build's file is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum File {
-    /// The catalogue names the file and its checksum, and had it checked for viruses.
     Known { name: String, url: String, sha256: String },
-    /// Quiver has the files of the release of the app with this slug.
     Quiver { slug: String },
-    /// GitHub has the release: its file is the one that fits `pattern`.
     GitHub { tag: String, pattern: String },
 }
 
-/// The newest version of a recomp for a system, from one catalogue.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Build {
     pub source: Source,
@@ -110,40 +98,27 @@ pub struct Build {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Recomp {
-    /// How the catalogues name it: never empty.
     pub refs: Vec<Ref>,
     pub name: String,
-    /// The game it was made from.
     pub game: String,
-    /// [`consoles::canonical`].
     pub console: String,
-    /// What the catalogue says of it, in English.
     pub about: String,
     pub developer: String,
-    /// The project's page (`https://github.com/owner/name`).
     pub repo: String,
-    /// Its page in each catalogue.
     pub pages: Vec<(Source, String)>,
-    /// Addresses of its pictures: a 2:3 cover and a wide one. Empty without one.
     pub cover: String,
     pub hero: String,
-    /// What it adds to the game ("Widescreen", "Mods"), in English.
     pub features: Vec<String>,
-    /// When its newest version came out, in seconds since 1970; 0: unknown.
+    /// Release timestamp in Unix seconds (`0` = unknown).
     pub released: i64,
-    /// Players the catalogue counted, then the players who recommend it: the most popular first.
     pub players: u32,
     pub recommended: u32,
-    /// The project ended: no more versions.
     pub ended: bool,
-    /// Every build Heronite can install, each catalogue's: an installed one is updated from its own.
     pub builds: Vec<Build>,
-    /// The programs its developer or a catalogue says start it, for every system.
     pub programs: Vec<String>,
 }
 
 impl Recomp {
-    /// Its first name in the catalogues ("recomplauncher:shipwright"), for lists and element ids.
     pub fn key(&self) -> String {
         self.refs.first().map(Ref::key).unwrap_or_default()
     }
@@ -152,8 +127,7 @@ impl Recomp {
         self.refs.contains(r)
     }
 
-    /// The builds to choose from on this system: its own first, then the Windows ones Wine runs.
-    /// GitHub is asked itself only when no catalogue has the file.
+    /// Candidate builds for this OS (plus Windows builds when `wine` is enabled), preferring catalog-hosted files over GitHub queries.
     pub fn builds_here(&self, wine: bool) -> impl Iterator<Item = &Build> {
         let asks = |b: &Build| matches!(b.file, File::GitHub { .. });
         let of = move |os: Os| {
@@ -163,12 +137,10 @@ impl Recomp {
         of(Os::THIS).chain(of(Os::Windows).filter(move |_| Os::THIS != Os::Windows && wine))
     }
 
-    /// `github.com/owner/name` in lower case: the same project in every catalogue.
     fn project(&self) -> String {
         self.repo.trim_start_matches("https://").trim_end_matches('/').to_ascii_lowercase()
     }
 
-    /// Takes in what another catalogue has on the same project.
     fn take_in(&mut self, other: Recomp) {
         self.refs.extend(other.refs);
         self.pages.extend(other.pages);
@@ -206,15 +178,13 @@ impl Ref {
     }
 }
 
-/// The recomps of every catalogue, the most popular first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
     pub recomps: Vec<Recomp>,
 }
 
 impl Catalog {
-    /// Puts the catalogues' lists together (in the order of [`Source::ALL`]). A project with
-    /// several entries in one of them is left as it is: which is which is not known.
+    // Only merges across catalogues when `project()` is unique in both lists.
     fn merged(lists: Vec<Vec<Recomp>>) -> Self {
         let mut recomps: Vec<Recomp> = Vec::new();
         for list in lists {
@@ -248,25 +218,21 @@ impl Catalog {
         self.recomps.iter().find(|x| x.is(r))
     }
 
-    /// The recomp of the project at `repo` ([`Recomp::repo`]), when it is the only one of it.
     pub(crate) fn of_project(&self, repo: &str) -> Option<&Recomp> {
         let project = Recomp { repo: repo.into(), ..Default::default() }.project();
         let mut all = self.recomps.iter().filter(|x| !project.is_empty() && x.project() == project);
         all.next().filter(|_| all.next().is_none())
     }
 
-    /// The recomp with this [`Recomp::key`].
     pub fn by_key(&self, key: &str) -> Option<&Recomp> {
         self.recomps.iter().find(|x| x.refs.iter().any(|r| r.key() == key))
     }
 }
 
-/// What the cache has of one catalogue.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Cached {
     format: u32,
-    /// Seconds since 1970.
     read_at: i64,
     recomps: Vec<Recomp>,
 }
@@ -282,17 +248,13 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-/// What [`load`] found.
 #[derive(Clone, Debug, Default)]
 pub struct Loaded {
     pub catalog: Catalog,
-    /// The catalogues that could not be read now, and why (translated). Their recomps are the ones
-    /// read before, if any.
     pub problems: Vec<(Source, String)>,
 }
 
-/// The recomps, from the cache while it is not older than `max_age` and else from the catalogues.
-/// One that cannot be reached does not take the other's recomps away.
+/// Loads all catalogs from cache (if within `max_age`) or network, falling back to stale cache per source on failure.
 pub fn load(net: &dyn Net, app: &AppPaths, max_age: Duration) -> Loaded {
     let read = |source: Source| {
         let path = source.cache(app);

@@ -110,7 +110,6 @@ fn executable(game: &CollectionGame, settings: &GameSettings) -> Option<PathBuf>
     heronite_launch::reshade::detect::game_exe(install.install_path.as_deref(), install.executable.as_deref(), &settings.target_exe)
 }
 
-/// The Protons on this computer that can run games.
 fn protons(paths: &DataPaths) -> Vec<heronite_wine::WineInstallation> {
     heronite_wine::list_installations(paths).into_iter().filter(|w| w.kind == "proton" && heronite_wine::default::usable(w)).collect()
 }

@@ -13,23 +13,19 @@ use crate::ui::controls::{action_button, button, button_sm, card, tick, ButtonKi
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::heading::empty_state;
 
-/// A game and the ROMs that look like its versions.
 pub struct VersionsRow {
     pub title: SharedString,
     pub system: Option<SharedString>,
     pub names: Vec<SharedString>,
-    /// Collection keys of the ROMs.
     pub keys: Vec<String>,
 }
 
-/// What the user decided, for the Collection to save.
 pub enum VersionsChoice {
     Merge(Vec<Vec<String>>),
     Apart(Vec<String>),
 }
 
 pub struct MergeVersionsDialog {
-    /// Each with whether it is picked.
     rows: Vec<(VersionsRow, bool)>,
     scroll: ScrollHandle,
 }

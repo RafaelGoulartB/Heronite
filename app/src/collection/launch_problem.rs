@@ -10,7 +10,6 @@ use super::{CollectionView, ToastAction};
 use crate::diagnosis::{Ended, Report};
 use crate::dialogs::launch_problem::{Actions, LaunchProblemDialog};
 
-/// How long the toast that offers the dialog stays.
 const TOAST_SECS: u64 = 12;
 
 impl CollectionView {
@@ -137,7 +136,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The game of `key` plays or is starting.
     pub(super) fn is_running(&self, key: &str) -> bool {
         let app = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| g.app_name.as_str());
         app.is_some_and(|a| self.playing.contains_key(a) || self.preparing.contains_key(a))

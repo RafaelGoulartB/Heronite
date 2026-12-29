@@ -7,7 +7,6 @@ use heronite_i18n::tr;
 use crate::plan::{Command, Handoff, LaunchPlan, ProcessPlan};
 use crate::probe::Probe;
 
-/// The plan of a game the Xbox app installed.
 pub(crate) fn build(probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta) -> LaunchPlan {
     if !cfg!(windows) {
         return LaunchPlan::Unavailable(tr!("Microsoft Store games run on Windows only").into());

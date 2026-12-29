@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use super::deps::Dependency;
 
-/// A loaded FOMOD installer.
 #[derive(Debug, Clone, Default)]
 pub struct Installer {
     pub info: Info,
@@ -25,7 +24,6 @@ pub struct Info {
     pub version: String,
     pub website: String,
     pub description: String,
-    /// The `moduleImage`, found in the archive.
     pub image: Option<PathBuf>,
 }
 
@@ -53,7 +51,6 @@ pub enum GroupKind {
     SelectAny,
 }
 
-/// An option of a group.
 #[derive(Debug, Clone)]
 pub struct Plugin {
     pub name: String,
@@ -65,7 +62,6 @@ pub struct Plugin {
     pub kind: TypeDescriptor,
 }
 
-/// How an option presents itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PluginType {
     Required,
@@ -85,7 +81,6 @@ pub enum TypeDescriptor {
     },
 }
 
-/// A `file` or `folder` to copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileItem {
     /// Relative to the content root, `/` separated, as written.

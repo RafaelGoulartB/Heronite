@@ -51,7 +51,6 @@ pub(super) fn content(p: &mut Pic) -> Div {
     }
 }
 
-/// What floats over the whole picture: the Sheet's window and the dim behind it.
 pub(super) fn sheet(p: &mut Pic) -> Option<Div> {
     if p.t.game_page != GamePage::Sheet {
         return None;
@@ -102,13 +101,10 @@ impl Pic<'_, '_> {
         }])
     }
 
-    /// A soft card over the art (the Classic page's right side).
     fn card(&self) -> Div {
         div().rounded(self.u(10.)).bg(Rgba { a: 0.07, ..self.text }).border_1().border_color(Rgba { a: 0.06, ..self.text })
     }
 
-    /// One action of the list: an icon, its name and its value; the focused
-    /// one on the focus colour with the theme's text on it.
     fn action(&self, ic: Icon, name: &'static str, val: Val, focused: bool) -> Div {
         let (fg, mute) = if focused { (self.focus_text, self.focus_text) } else { (self.text, self.muted) };
         let value = match val {
@@ -146,8 +142,6 @@ impl Pic<'_, '_> {
             .children(value)
     }
 
-    /// The game's actions: Play (focused), Status, Favourite (on) and Game
-    /// settings, and the Sheet's "Full page" when `full_page`.
     fn actions(&self, full_page: bool) -> Div {
         let mut list = div()
             .flex()
@@ -163,7 +157,6 @@ impl Pic<'_, '_> {
         list
     }
 
-    /// A round button of the Hero page: an icon, and a name for the wide ones.
     fn pill(&self, ic: Icon, name: Option<&'static str>, focused: bool) -> Div {
         let (fg, fill) = if focused { (self.focus_text, self.accent) } else { (self.text, Rgba { a: 0.14, ..self.text }) };
         div()
@@ -182,7 +175,6 @@ impl Pic<'_, '_> {
             .children(name.map(|n| self.label(n, 8.5, fg).font_weight(W_BOLD)))
     }
 
-    /// The page's tabs: LB, the names, RB; the active one under a bar in the focus colour.
     fn page_tabs(&self, names: &[&'static str], active: usize) -> Div {
         let grey = Rgba { a: 0.5, ..self.text };
         let mut row = div().flex().items_center().gap(self.u(12.)).child(self.glyph("LB", grey));
@@ -202,8 +194,6 @@ impl Pic<'_, '_> {
     }
 }
 
-/// The game large over its art, the actions on the left and a card with the
-/// numbers, the description and the facts on the right.
 fn classic(p: &mut Pic, layer: Div) -> Div {
     let cover = page_cover(p, 62., 90., 6., Some((0.6, 5., 14.)));
     let head = div().flex().items_end().gap(p.u(14.)).child(cover).child(
@@ -268,8 +258,6 @@ fn classic(p: &mut Pic, layer: Div) -> Div {
     layer.child(p.at(23., 30., head)).child(p.at(23., y, list)).child(p.at(323., y, card))
 }
 
-/// The art full screen with the name, the facts, a row of buttons and the
-/// page's tabs under them.
 fn hero(p: &mut Pic, layer: Div) -> Div {
     let logo = p.t.hero.title == HeroTitle::Logo;
     let buttons = div()
@@ -304,8 +292,6 @@ fn hero(p: &mut Pic, layer: Div) -> Div {
     layer.child(page)
 }
 
-/// A bar with the small cover, the name, the page's tabs and the clock; Play
-/// shows the big cover and the actions.
 fn tabs(p: &mut Pic, layer: Div) -> Div {
     let small = page_cover(p, 15., 22., 3., None);
     let clock = (p.t.interface.clock == Clock::On).then(|| heronite_data::sessions::time_text(21, 30));

@@ -24,7 +24,6 @@ pub fn marked(url: &str) -> String {
     format!("{base}#{EXTENSION_MARK}")
 }
 
-/// Whether `url` came from an extension ([`marked`]).
 pub fn is_extension_url(url: &str) -> bool {
     url.rsplit_once('#').is_some_and(|(_, f)| f == EXTENSION_MARK)
 }

@@ -23,10 +23,8 @@ use heronite_wine::{
 use super::{PageCtx, PageEvent};
 use crate::ui::fields;
 
-/// What the page shows beside its list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum View {
-    /// Every installed build, whatever its source.
     Overview,
     Prefixes,
     /// The builds of `WineManagerPage::source` (what console mode shows
@@ -54,7 +52,6 @@ pub struct WineManagerPage {
     usage_seq: u64,
     /// The library `usage` and the prefixes were read with.
     usage_lib: Weak<Library>,
-    /// The menu of the default build is open.
     default_open: bool,
     round: Option<Round>,
     add_source: add_source::AddSourceState,
@@ -192,7 +189,6 @@ impl WineManagerPage {
         this
     }
 
-    /// The Collection shows or hides the page.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown == shown {
             return;
@@ -211,7 +207,6 @@ impl WineManagerPage {
         }
     }
 
-    /// Polls the manager (progress, finished jobs).
     fn start_poll(&mut self, cx: &mut Context<Self>) {
         self.poll_task = Some(cx.spawn(async move |this, cx| loop {
             let Ok((busy, shown)) = this.update(cx, |this, cx| {
@@ -287,7 +282,6 @@ impl WineManagerPage {
         .detach();
     }
 
-    /// Shows `source` and checks it for new releases.
     fn select_source(&mut self, source: Source) {
         self.source = source.clone();
         self.show(View::Source);

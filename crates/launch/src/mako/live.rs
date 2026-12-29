@@ -28,7 +28,6 @@ pub fn launcher_in(dir: &Path) -> PathBuf {
     dir.join("bin/mako-launch")
 }
 
-/// Where the settings files of the running games are.
 fn folder(dir: &Path) -> PathBuf {
     dir.join("live")
 }

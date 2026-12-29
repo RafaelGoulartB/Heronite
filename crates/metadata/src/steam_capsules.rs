@@ -14,15 +14,12 @@ pub const BATCH: usize = 50;
 /// Where the store's asset paths (`asset_url_format`) are.
 const ASSET_ROOT: &str = "https://shared.akamai.steamstatic.com/store_item_assets/";
 
-/// Where one picture of an app is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Picture {
     /// The store did not say (it no longer lists the app, or did not answer).
     #[default]
     Unknown,
-    /// At the app's plain CDN path.
     Plain,
-    /// At this address.
     At(String),
     /// The app has none.
     Missing,
@@ -38,7 +35,6 @@ impl Picture {
     }
 }
 
-/// The pictures the store lists for an app.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listed {
     pub cover: Picture,

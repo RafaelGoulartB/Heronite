@@ -12,7 +12,6 @@ use heronite_i18n::tr;
 use super::{stage, CollectionView};
 use crate::images::ArtChains;
 
-/// Everything loaded from disk off the UI thread.
 struct Loaded {
     lib: Library,
     wiki: WikiCache,
@@ -68,7 +67,6 @@ pub fn discard_preload() {
     PRELOAD.with(|p| p.borrow_mut().take());
 }
 
-/// The preload, when it was made for these paths and this filter.
 fn take_preload(data_paths: &DataPaths, include_hidden: bool) -> Option<Task<anyhow::Result<Loaded>>> {
     let p = PRELOAD.with(|p| p.borrow_mut().take())?;
     (p.root == data_paths.root && p.include_hidden == include_hidden).then_some(p.task)

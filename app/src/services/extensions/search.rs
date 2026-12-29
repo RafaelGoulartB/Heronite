@@ -18,7 +18,6 @@ use heronite_ext::search::{self, SearchAnswer};
 
 use super::{disabled_error, ExtensionsService};
 
-/// One extension's searches: whether a call runs, and the query that waits.
 #[derive(Default)]
 pub(super) struct SearchQueue {
     running: bool,

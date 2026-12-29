@@ -10,7 +10,6 @@ use heronite_i18n::tr;
 
 use crate::plan::LaunchPlan;
 
-/// The plan of a tool listed in the Collection.
 pub(crate) fn plan(meta: &LocalGameMeta) -> LaunchPlan {
     match Launch::of(meta).filter(|l| !l.is_empty()) {
         Some(launch) => LaunchPlan::Software(launch),

@@ -52,7 +52,6 @@ impl CollectionView {
         }
     }
 
-    /// Opens the panel with the search field focused.
     pub(super) fn open_console_filters(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.console.filters = Some(FiltersNav::default());
         cx.notify();
@@ -138,7 +137,6 @@ impl CollectionView {
         true
     }
 
-    /// The on-screen keyboard over the panel for the search.
     fn filters_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let osk = cx.new(|_| Osk::new(tr!("Search games"), &self.console.search));
         let sub = cx.subscribe_in(&osk, window, |this, _, ev: &OskEvent, _, cx| {

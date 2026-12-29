@@ -11,7 +11,6 @@ use host::Host;
 
 use crate::ExtensionError;
 
-/// A compiled `source.js`.
 #[derive(Clone)]
 pub struct Script(heronite_ext_runtime::Script);
 

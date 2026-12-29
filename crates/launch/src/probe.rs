@@ -44,7 +44,6 @@ pub trait Probe: Send + Sync {
     }
 }
 
-/// The real machine.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemProbe;
 
@@ -174,7 +173,6 @@ fn is_executable_file(p: &Path) -> bool {
     std::fs::metadata(p).is_ok_and(|m| heronite_platform::fs::is_executable(p, &m))
 }
 
-/// In-memory machine for tests (also handy for the app's own tests).
 #[derive(Debug, Default, Clone)]
 pub struct FakeProbe {
     pub paths: HashSet<String>,
@@ -222,7 +220,6 @@ impl FakeProbe {
         self.steam_roots = roots;
         self
     }
-    /// A working bubblewrap at `/usr/bin/bwrap` of `version`.
     pub fn with_bwrap(mut self, version: (u32, u32, u32)) -> Self {
         self.bwrap = Some(crate::sandbox::Bwrap { path: "/usr/bin/bwrap".into(), version, error: None, overlay: true });
         self

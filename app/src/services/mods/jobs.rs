@@ -49,32 +49,12 @@ pub(super) enum Outcome {
 }
 
 pub(super) enum Msg {
-    Update {
-        job: u64,
-        change: Change,
-    },
-    Fomod {
-        request: FomodRequest,
-        answer: mpsc::Sender<Answer>,
-    },
-    ListChanged {
-        game_key: String,
-    },
-    /// An installed mod was checked against the game's folders.
-    Checked {
-        game_key: String,
-        mod_id: String,
-        misplaced: bool,
-    },
-    Finished {
-        job: u64,
-        outcome: Outcome,
-    },
-    Notice {
-        game_key: String,
-        message: String,
-        error: bool,
-    },
+    Update { job: u64, change: Change },
+    Fomod { request: FomodRequest, answer: mpsc::Sender<Answer> },
+    ListChanged { game_key: String },
+    Checked { game_key: String, mod_id: String, misplaced: bool },
+    Finished { job: u64, outcome: Outcome },
+    Notice { game_key: String, message: String, error: bool },
 }
 
 /// The channel the threads report on, and what the service keeps per job.
@@ -163,7 +143,6 @@ impl JobEnv {
         }
     }
 
-    /// Waits for the turn to install into this game (`Waiting` meanwhile).
     pub fn install_turn(&self) -> Option<MutexGuard<'_, ()>> {
         let mut shown = false;
         loop {
@@ -181,7 +160,6 @@ impl JobEnv {
         }
     }
 
-    /// Waits for the user's answer to a FOMOD installer.
     pub fn ask_fomod(&self, request: FomodRequest) -> Option<Answer> {
         let (tx, rx) = mpsc::channel();
         self.send(Msg::Fomod { request, answer: tx });
@@ -359,7 +337,6 @@ impl ModsService {
         id
     }
 
-    /// Starts `run` on a thread of its own as a new job of the game.
     pub(super) fn start_job(
         &mut self,
         game_key: &str,
@@ -455,7 +432,6 @@ impl ModsService {
         }
     }
 
-    /// Takes the job's installer off the screen (or out of the line) and shows the next one.
     fn drop_fomod_of(&mut self, job_id: u64, cx: &mut Context<Self>) {
         self.work.fomods.retain(|(r, _)| r.job_id != job_id);
         if self.fomod.as_ref().is_some_and(|f| f.job_id == job_id) {
@@ -473,7 +449,6 @@ fn misplaced_line(name: &str) -> String {
     )
 }
 
-/// "SkyUI installed for Skyrim Special Edition", with the dependencies that came along.
 fn installed_line(name: &str, game: &str, updated: bool, dependencies: usize) -> String {
     match (updated, dependencies) {
         (true, _) => tr!("{name} updated for {game}", name = name, game = game),

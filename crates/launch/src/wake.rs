@@ -10,7 +10,6 @@ pub struct Wake {
 }
 
 impl Wake {
-    /// Wakes every waiter.
     pub fn notify(&self) {
         let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         self.cv.notify_all();

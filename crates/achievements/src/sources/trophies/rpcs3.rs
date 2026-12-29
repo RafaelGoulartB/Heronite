@@ -117,7 +117,6 @@ fn locate(trophy_dirs: &[PathBuf], target: &TrophyTarget) -> Option<PathBuf> {
     found.into_iter().max_by_key(last)
 }
 
-/// One trophy's record in `TROPUSR.DAT`: unlocked, and when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unlock {
     pub unlocked: bool,
@@ -177,7 +176,6 @@ pub fn parse_tropusr(b: &[u8]) -> Result<HashMap<u32, Unlock>, String> {
     Ok(out)
 }
 
-/// The set of a trophy folder.
 pub fn read(dir: &Path, game_title: &str) -> Fetch {
     let conf: TrophyConf = match read_capped(&dir.join("TROPCONF.SFM"), MAX_XML).and_then(|b| psxml::parse(&b)) {
         Ok(c) => c,

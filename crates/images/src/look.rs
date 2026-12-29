@@ -14,14 +14,12 @@ const SMALL_W: u32 = 640;
 struct Copy {
     w: u32,
     h: u32,
-    /// Pixels of the copy per pixel of the target.
     scale: f32,
     rgba: Vec<u8>,
 }
 
 /// A background picture, cut to its target and not blurred yet.
 pub struct BackdropSource {
-    /// From the smallest to the sharpest.
     copies: Vec<Copy>,
 }
 

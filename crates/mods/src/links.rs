@@ -153,13 +153,10 @@ fn community_named(list: &[thunderstore::Community], title: &str) -> Option<Stri
     list.iter().find(|c| normalize_title(&c.name) == key).map(|c| c.identifier.clone())
 }
 
-/// A community's look on the site.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommunityInfo {
     pub name: String,
-    /// Square icon URL.
     pub icon: Option<String>,
-    /// Portrait cover image URL.
     pub cover: Option<String>,
 }
 

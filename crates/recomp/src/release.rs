@@ -1,5 +1,3 @@
-//! The file a build is downloaded from.
-
 use heronite_emulation::install::release::Release;
 use heronite_i18n::tr;
 use heronite_launch::net::{Net, RATE_LIMITED};

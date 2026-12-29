@@ -14,7 +14,6 @@ use heronite_launch::SystemProbe;
 use super::*;
 use crate::services::extensions::library_host::AppLibraryHost;
 
-/// A data folder with the emulator `fake` (profiles `snes` and `snes-fast`) and a ROM folder holding `Here.sfc`.
 struct Rig {
     _dir: tempfile::TempDir,
     host: AppLibraryHost,

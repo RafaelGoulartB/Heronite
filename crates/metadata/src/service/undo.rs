@@ -1,5 +1,3 @@
-//! Undo of the last bulk job.
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,5 +1,3 @@
-//! [`Procs`] from `/proc`.
-
 use std::collections::HashMap;
 
 use heronite_data::steam_roots::{self, SteamKind};
@@ -98,13 +96,11 @@ pub fn boot_ticks_now() -> u64 {
     (ts.tv_sec as u64).saturating_sub(1) * hz + ts.tv_nsec as u64 * hz / 1_000_000_000
 }
 
-/// How long ago a process with this [`Procs::start_ticks`] started.
 pub fn ticks_age(ticks: u64) -> std::time::Duration {
     let hz = clock_ticks_per_second();
     std::time::Duration::from_millis((boot_ticks_now() + hz).saturating_sub(ticks) * 1000 / hz)
 }
 
-/// The [`Procs::start_ticks`] of a process that started `ago`.
 pub fn ticks_ago(ago: std::time::Duration) -> u64 {
     boot_ticks_now().saturating_sub(ago.as_millis() as u64 * clock_ticks_per_second() / 1000)
 }
@@ -133,7 +129,6 @@ pub fn processes_matching(pattern: &str, since: u64) -> Vec<u32> {
     out
 }
 
-/// `/proc` on Linux.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemProcs;
 
@@ -425,7 +420,6 @@ fn pid_namespace(pid: u32) -> Option<std::path::PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/ns/pid")).ok()
 }
 
-/// This user's Flatpak Steam client process (`steam` in the Flatpak's cgroup).
 fn flatpak_steam_client() -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions and cannot fail.

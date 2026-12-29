@@ -1,5 +1,3 @@
-//! Why a game closed right after starting, and what fixes it.
-
 mod dlls;
 mod log;
 pub mod pe;
@@ -16,14 +14,10 @@ use crate::tools::Tool;
 pub use dlls::verb_for_dll;
 pub use system::{max_map_count_script, Distro, System, MAX_MAP_COUNT, SYSCTL_FILE};
 
-/// How the run started the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunKind {
-    /// A Windows program through plain Wine.
     Wine,
-    /// A Windows program through Proton (directly or through umu).
     Proton,
-    /// A Linux program.
     Native,
 }
 
@@ -33,112 +27,72 @@ impl RunKind {
     }
 }
 
-/// What AreWeAntiCheatYet says of the game's anti-cheat on Linux.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AntiCheatStatus {
-    /// `Supported` / `Running`: works with the anti-cheat runtime.
     Works,
-    /// `Broken` / `Planned`: does not work for now.
     Broken,
-    /// `Denied`: the developer keeps Linux players out.
     Denied,
 }
 
-/// A problem the analysis recognises.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
-    /// DLLs the game needs are missing from the prefix, as written in the log (`MSVCP140.dll`).
     MissingDlls { dlls: Vec<String>, verbs: Vec<String> },
-    /// The game runs on .NET and Wine Mono could not run it.
     DotNet,
-    /// A DirectX 12 game through plain Wine without VKD3D-Proton.
     Dx12WithoutVkd3d,
-    /// A DirectX 9-11 game through plain Wine without DXVK whose log shows Wine's own Direct3D
-    /// failing.
     Direct3dWithoutDxvk,
-    /// The game uses an anti-cheat (`names`, as AreWeAntiCheatYet writes them).
     AntiCheat { names: Vec<String>, status: AntiCheatStatus },
-    /// Vulkan could not start: no driver, or none for 32-bit programs.
     Vulkan,
-    /// Wine ran out of file descriptors (esync with a low limit).
     TooManyOpenFiles,
-    /// `vm.max_map_count` is below what many games need.
     MaxMapCount { current: u64 },
-    /// Linux libraries the game (or Wine) needs are not installed.
     MissingLibs { libs: Vec<String>, bits32: bool },
-    /// Wine cannot find the game's executable.
     ExecutableMissing,
-    /// A wineserver of another Wine version still runs on the prefix.
     Wineserver,
-    /// The game crashed, and the log says no more than that.
     Crash,
-    /// The launch log is off for this game, so the cause cannot be read.
     LogsOff,
 }
 
-/// A change that solves a [`Problem`], applied by the app.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fix {
-    /// Installs these winetricks components (`winetricks -q`) in the prefix.
     Winetricks(Vec<String>),
-    /// Changes these keys of the game's settings (`GamesConfig/<app>.json`).
     Settings(Vec<(&'static str, Value)>),
-    /// Runs the game with the best Proton on this computer (the newest GE-Proton first), then
-    /// changes these keys too.
     UseProton(Vec<(&'static str, Value)>),
-    /// Runs the game with another Proton than the one it has.
     OtherProton,
-    /// Ends the wineserver left on the prefix.
     StopWineserver,
-    /// Raises `vm.max_map_count` to [`MAX_MAP_COUNT`] now and for good (through polkit,
-    /// [`max_map_count_script`]).
     RaiseMaxMapCount,
-    /// A command for the user to run in a terminal (installing packages).
     Terminal(String),
-    /// Verifies and repairs the game's files through its store.
     Repair,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {
     pub problem: Problem,
-    /// The log lines (or facts) that show it, as written, at most a few.
     pub evidence: Vec<String>,
-    /// The fixes, the one to offer first at the front.
     pub fixes: Vec<Fix>,
-    /// The cause is known: shown by the log or by the game's data, not merely likely (a crash alone
-    /// never says its cause).
+    /// True when directly evidenced by logs or game data rather than inferred.
     pub sure: bool,
 }
 
 impl Finding {
-    /// A known cause with a fix: worth opening the dialog for by itself.
     pub fn actionable(&self) -> bool {
         self.sure && !self.fixes.is_empty()
     }
 }
 
-/// What [`diagnose`] reads.
 pub struct Inputs<'a> {
-    /// The run's launch log (or its end).
     pub log: Option<&'a str>,
     pub kind: RunKind,
     pub settings: &'a GameSettings,
-    /// DLLs the game's executable imports, lowercase (empty: unknown).
+    /// Lowercase DLL names imported by the game executable (empty if unknown).
     pub imports: &'a [String],
-    /// winetricks components already in the prefix.
     pub winetricks: &'a [String],
     pub anticheat: Option<&'a AntiCheatInfo>,
     pub system: &'a System,
-    /// The run ended badly (a non-zero exit code or a signal).
     pub failed: bool,
-    /// The game's store can verify its files.
     pub can_repair: bool,
 }
 
 const EVIDENCE: usize = 4;
 
-/// The problems of a run, most likely cause first.
 pub fn diagnose(i: &Inputs<'_>) -> Vec<Finding> {
     let out = i.log.map(log::game_output).unwrap_or_default();
     let logs_off = i.log.is_some_and(log::is_disabled);
@@ -177,8 +131,6 @@ pub fn diagnose(i: &Inputs<'_>) -> Vec<Finding> {
     found
 }
 
-/// Whether the dialog should open by itself after a failed start: only for a known cause with a
-/// fix.
 pub fn opens_by_itself(findings: &[Finding]) -> bool {
     findings.iter().any(Finding::actionable)
 }

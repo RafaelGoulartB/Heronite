@@ -24,7 +24,6 @@ pub use crate::moves::{move_install, relocate};
 
 const DEFAULT_LANGUAGE: &str = "en-US";
 
-/// Installs and updates for the download queue.
 pub struct GogJob {
     pub paths: DataPaths,
     pub gogdl: Gogdl,
@@ -87,7 +86,6 @@ fn prepare_transfer(gogdl: &Gogdl, app_name: &str, platform: &str) {
     }
 }
 
-/// Why a finished run failed, for the user.
 fn failure(out: &Output) -> anyhow::Error {
     if out.stdout.contains("Not enough disk space") {
         return anyhow!(tr!("Not enough disk space"));
@@ -275,7 +273,6 @@ pub fn repair(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, cancel: &Cancel,
     Ok(())
 }
 
-/// Deletes the game's files and gogdl's records.
 pub fn uninstall(paths: &DataPaths, app_name: &str) -> Result<Option<String>> {
     if let Some(entry) = installed::get(paths, app_name) {
         if entry.from_galaxy() {

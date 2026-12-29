@@ -15,18 +15,15 @@ use super::parts::help;
 use super::SettingsPanel;
 use crate::theme;
 
-/// The last change of the Steam games from here.
 #[derive(Default)]
 pub struct SteamHud {
     /// Bumped by each change of the defaults: a moment later, only the last one runs.
     gen: u64,
-    /// Putting MangoHud in the Steam games (or taking it out).
     running: Option<bool>,
     /// How the last change ended (`Ok(None)`: no game had to change).
     result: Option<Result<Option<Summary>, String>>,
 }
 
-/// What Game defaults ask of Steam games ([`heronite_launch::mangohud::steam::wanted`]).
 fn wanted(panel: &SettingsPanel) -> Option<bool> {
     (panel.flag(KEY, false) && panel.flag("showMangohud", false)).then(|| panel.flag(KEY_MANGOHUD_HIDDEN, false))
 }
@@ -37,7 +34,6 @@ impl SettingsPanel {
         cfg!(target_os = "linux") && !self.is_game()
     }
 
-    /// `key` changed: the Steam games follow, a moment later.
     pub(super) fn steam_mangohud_changed(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.steam_mangohud_offered() || !matches!(key, KEY | "showMangohud" | KEY_MANGOHUD_HIDDEN) {
             return;
@@ -77,7 +73,6 @@ impl SettingsPanel {
         .detach();
     }
 
-    /// The row under MangoHud's, in Game defaults.
     pub(super) fn steam_mangohud_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let detail = tr!("Steam starts its games with its own launch options: Heronite puts MangoHud in them once. Then whether it starts hidden follows these defaults, and its look Settings → MangoHud. Games with a MangoHud of their own keep it.");
         let row = self.toggle_row("mangohud-steam", KEY, false, tr!("Also in Steam games"), Some(detail), disabled, cx);
@@ -116,7 +111,6 @@ fn names(list: &[String]) -> String {
     out
 }
 
-/// What the last change did.
 fn outcome(s: &Summary) -> Vec<Div> {
     let mut out = Vec::new();
     if s.changed > 0 {

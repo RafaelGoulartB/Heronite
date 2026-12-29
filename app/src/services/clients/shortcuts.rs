@@ -71,7 +71,6 @@ fn write_icon(paths: &DataPaths, client: Client, exe: &Path) -> Option<PathBuf> 
     }
 }
 
-/// The `.desktop` text of `client`'s shortcut.
 fn entry(client: Client, own_exe: &Path, icon: Option<&Path>) -> String {
     let exec = format!("{} --open-client {}", desktop::quote_exec_arg(&own_exe.to_string_lossy()), client.id());
     desktop::desktop_file_text(client.name(), &exec, icon.map(|p| p.to_string_lossy()).as_deref())
@@ -114,7 +113,6 @@ pub(super) fn remove_all(paths: &DataPaths, client: Client) {
 }
 
 impl Clients {
-    /// Adds or removes the shortcuts of `client` (see [`set`]).
     pub fn set_shortcuts(&mut self, client: Client, desktop: Option<bool>, menu: Option<bool>, cx: &mut Context<Self>) {
         let st = self.state(client);
         let adds = desktop == Some(true) || menu == Some(true);

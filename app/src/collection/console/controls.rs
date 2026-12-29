@@ -17,7 +17,6 @@ pub(super) struct ControlsState {
     last_press: Instant,
     /// `HERONITE_DEBUG_IDLE_SECS`: the quiet time before the idle screen, in place of the one chosen.
     debug_after: Option<Duration>,
-    /// Where the mouse was last seen.
     pointer: Option<Point<Pixels>>,
     idle: Option<idle::Idle>,
     idle_task: Option<Task<()>>,
@@ -46,7 +45,6 @@ impl CollectionView {
         self.ui.console_auto = prefs.auto_console;
     }
 
-    /// Console mode just started, its theme installed.
     pub(super) fn console_controls_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.console.controls.last_press = Instant::now();
         // `HERONITE_DEBUG_IDLE_SECS=<n>`: the idle screen after `n` seconds of

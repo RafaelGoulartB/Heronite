@@ -9,11 +9,9 @@ use regex_syntax::hir::{ErrorKind, Hir, HirKind, Look};
 pub const MAX_MATCH_LEN: usize = 64;
 /// The shortest text a pattern may match, in bytes.
 pub const MIN_MATCH_LEN: usize = 4;
-/// The longest pattern, in characters.
 pub const MAX_PATTERN_LEN: usize = 200;
 const MAX_PREFIXES: usize = 16;
 
-/// A checked id pattern.
 #[derive(Debug, Clone)]
 pub struct IdPattern {
     regex: Regex,
@@ -62,7 +60,6 @@ impl IdPattern {
         Ok(Self { regex })
     }
 
-    /// The pattern as written.
     pub fn as_str(&self) -> &str {
         self.regex.as_str()
     }

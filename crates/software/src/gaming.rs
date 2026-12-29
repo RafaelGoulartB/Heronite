@@ -6,7 +6,6 @@ use heronite_data::fuzzy::fold;
 /// Lowercase, as the start of the program's name ("mumu player" is also
 /// "MuMu Player 12").
 const NAMES: &[&str] = &[
-    // Recording and streaming.
     "obs",
     "obs studio",
     "streamlabs",
@@ -16,12 +15,10 @@ const NAMES: &[&str] = &[
     "medal",
     "gpu screen recorder",
     "twitch studio",
-    // Voice and chat.
     "discord",
     "vesktop",
     "teamspeak",
     "mumble",
-    // Android emulators.
     "ldplayer",
     "mumu player",
     "mumuplayer",
@@ -31,7 +28,6 @@ const NAMES: &[&str] = &[
     "noxplayer",
     "gameloop",
     "waydroid",
-    // Mods and trainers.
     "vortex",
     "mod organizer",
     "nexus mods app",
@@ -45,7 +41,6 @@ const NAMES: &[&str] = &[
     "plitch",
     "bethini",
     "loot",
-    // Controllers and peripherals.
     "antimicrox",
     "joytokey",
     "rewasd",
@@ -68,7 +63,6 @@ const NAMES: &[&str] = &[
     "icue",
     "corsair icue",
     "armoury crate",
-    // Hardware, frame rate and upscaling.
     "msi afterburner",
     "rivatuner",
     "nvidia app",
@@ -82,13 +76,11 @@ const NAMES: &[&str] = &[
     "lact",
     "goverlay",
     "mangojuice",
-    // Playing from another device.
     "moonlight",
     "sunshine",
     "parsec",
     "geforce now",
     "chiaki",
-    // Launchers and their helpers.
     "steam",
     "epic games launcher",
     "gog galaxy",

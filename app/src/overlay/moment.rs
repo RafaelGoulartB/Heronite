@@ -15,7 +15,6 @@ pub(super) fn may_write(paths: &DataPaths) -> bool {
 }
 
 impl OverlayService {
-    /// Marks this moment of the running game in its journal.
     pub fn mark_moment(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.current().and_then(|g| g.info.map(|i| journal::collection_key(&i.runner, &g.game.app_name))) else {
             self.notify(Notice::text(Icon::Flag, tr!("No game to mark a moment in"), true), cx);

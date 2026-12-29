@@ -5,7 +5,6 @@ use std::fmt;
 
 use heronite_i18n::tr;
 
-/// The saved sign-in was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionExpired;
 

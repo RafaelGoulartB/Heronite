@@ -1,5 +1,3 @@
-//! How the page gets its data.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -42,7 +40,6 @@ fn build_history(lib: &Library) -> History {
     }))
 }
 
-/// Screenshots of each game that has sessions.
 fn list_shots(folder: &Path, games: Vec<(usize, GameQuery)>) -> HashMap<usize, Vec<Shot>> {
     let mut out = HashMap::new();
     let mut taken = std::collections::HashSet::new();
@@ -67,7 +64,6 @@ fn list_shots(folder: &Path, games: Vec<(usize, GameQuery)>) -> HashMap<usize, V
 }
 
 impl StatsPage {
-    /// The Collection's library and its on-demand art chains.
     pub fn set_library(&mut self, lib: Arc<Library>, art: crate::images::ArtChains, cx: &mut Context<Self>) {
         let same = |l: &Option<Arc<Library>>| l.as_ref().is_some_and(|l| Arc::ptr_eq(l, &lib));
         if same(&self.lib) || same(&self.loading) {

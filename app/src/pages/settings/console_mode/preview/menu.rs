@@ -57,8 +57,6 @@ fn icon_of(item: &str) -> Icon {
 }
 
 impl Pic<'_, '_> {
-    /// The row of `item`: an icon and its name; the focused one on the focus
-    /// colour with its text colour.
     fn menu_row(&self, item: &str, focused: bool, h: f32) -> Div {
         let (fg, ic) = if focused { (self.focus_text, self.focus_text) } else { (self.text, self.muted) };
         div()
@@ -96,7 +94,6 @@ impl Pic<'_, '_> {
         list
     }
 
-    /// A solid card on the theme's panel colour.
     fn menu_surface(&self) -> Div {
         div().bg(self.sidebar).border_1().border_color(Rgba { a: 0.1, ..self.text })
     }

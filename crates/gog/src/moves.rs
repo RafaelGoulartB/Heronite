@@ -1,5 +1,3 @@
-//! Moving an installed game to another folder.
-
 use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};

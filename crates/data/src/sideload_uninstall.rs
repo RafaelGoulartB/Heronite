@@ -33,18 +33,15 @@ pub struct UninstallPlan {
     pub prefix: Option<Target>,
 }
 
-/// What the uninstall deleted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UninstallOutcome {
     pub files_removed: Option<PathBuf>,
     pub prefix_removed: Option<PathBuf>,
 }
 
-/// Inputs of [`plan`] / [`uninstall`].
 pub struct UninstallInput<'a> {
     pub app_name: &'a str,
     pub home: &'a str,
-    /// The game's install folder (from its executable / `folder_name`).
     pub folder: Option<&'a Path>,
     /// The game runs through Wine/Proton (only then the prefix is offered).
     pub windows: bool,

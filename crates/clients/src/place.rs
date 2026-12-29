@@ -9,16 +9,13 @@ use crate::files;
 use crate::reg::RegKey;
 use crate::winpath::join_ci;
 
-/// Where a client lives (see the module docs).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     /// The Wine prefix the client was set up in: its `drive_c`, the users of `drive_c/users` and its `system.reg`.
     Prefix(PathBuf),
-    /// This PC, where the client runs as it is.
     Machine(Machine),
 }
 
-/// This PC's folders and registry, as the clients' paths name them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Machine {
     drive: Folders,
@@ -29,7 +26,6 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// The folders and registry of the PC this runs on.
     pub fn this_pc() -> Self {
         Self { drive: machine_drive(|k| std::env::var(k).ok()), user: machine_user(), registry: None }
     }
@@ -49,7 +45,6 @@ impl From<&Path> for Place {
 
 /// A Windows user's folder of a [`Place`], where the clients keep their settings and sign-in.
 pub(crate) enum User<'a> {
-    /// `drive_c/users/<name>` of a prefix.
     InPrefix(PathBuf),
     Machine(&'a Folders),
 }
@@ -65,12 +60,10 @@ impl User<'_> {
 }
 
 impl Place {
-    /// This PC.
     pub fn machine() -> Self {
         Place::Machine(Machine::this_pc())
     }
 
-    /// The prefix, when the client lives in one.
     pub fn prefix(&self) -> Option<&Path> {
         match self {
             Place::Prefix(p) => Some(p),
@@ -170,7 +163,6 @@ fn native_keys(base: Option<&str>, under: &[&str]) -> Vec<RegKey> {
     out
 }
 
-/// No registry here.
 #[cfg(not(windows))]
 fn native_keys(_base: Option<&str>, _under: &[&str]) -> Vec<RegKey> {
     Vec::new()

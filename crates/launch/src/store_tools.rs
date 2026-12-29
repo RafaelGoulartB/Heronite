@@ -13,7 +13,6 @@ use crate::nixos::MARKER as NIXOS_MARKER;
 use crate::plan::PlanContext;
 use crate::probe::Probe;
 
-/// One downloadable tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreTool {
     /// Binary name in `<data>/tools/bin` (plus `.exe` on Windows) and on `PATH`.
@@ -28,7 +27,6 @@ pub struct StoreTool {
     assets: &'static [(&'static str, &'static str, &'static str, &'static str)],
 }
 
-/// Epic's client.
 pub const LEGENDARY: StoreTool = StoreTool {
     name: "legendary",
     env: "HERONITE_LEGENDARY_BIN",
@@ -60,7 +58,6 @@ pub const GOGDL: StoreTool = StoreTool {
     ],
 };
 
-/// The Amazon Games client.
 pub const NILE: StoreTool = StoreTool {
     name: "nile",
     env: "HERONITE_NILE_BIN",

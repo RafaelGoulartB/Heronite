@@ -14,14 +14,11 @@ use super::super::titles::emulator_names;
 use super::super::{parse_json, LudusaviEnv, LudusaviGame};
 use super::Tool;
 
-/// Why a folder is in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
     /// Where the backups go (this app's or Ludusavi's backup folder).
     Backups,
-    /// Added in Settings → Saves.
     Extra,
-    /// Picked for this game only.
     Picked,
 }
 
@@ -31,7 +28,6 @@ pub struct BackupSource {
     pub kind: SourceKind,
 }
 
-/// One backup of `ludusavi backups --api`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupEntry {
     /// What `restore --backup` takes (`backup-20261011T182941Z.zip`, `.`).
@@ -48,7 +44,6 @@ pub struct BackupEntry {
     pub bytes: Option<u64>,
 }
 
-/// The backups of a game in one folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameBackups {
     pub source: BackupSource,
@@ -153,7 +148,6 @@ pub fn parse_backups(payload: &Value, game: &str) -> Vec<BackupEntry> {
     out
 }
 
-/// The backups of `game` in every source.
 pub fn list_backups(env: &LudusaviEnv, tool: &Tool, game: &LudusaviGame, picked: Option<&Path>) -> Vec<GameBackups> {
     let home = env.probe.home();
     let sources = restore_sources(&tool.settings, tool.detected.as_ref(), &home, picked);

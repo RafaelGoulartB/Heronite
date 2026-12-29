@@ -184,7 +184,6 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|t| !t.is_empty())
 }
 
-/// Platform id → name, from the emulator catalog.
 pub(crate) fn system_names() -> HashMap<String, String> {
     heronite_emulation::catalog::emulator_definitions()
         .iter()

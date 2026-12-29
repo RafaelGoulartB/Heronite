@@ -39,7 +39,6 @@ const OUT_MS: u64 = 300;
 const LOGO_W: f32 = 900.;
 const LOGO_H: f32 = 340.;
 
-/// What the desktop says about the game's window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Probe {
     Unknown,
@@ -104,7 +103,6 @@ fn name_size(chars: usize) -> f32 {
     }
 }
 
-/// The darkening over the art.
 fn shade_alpha(shade: LaunchShade) -> f32 {
     match shade {
         LaunchShade::None => 0.,
@@ -113,12 +111,10 @@ fn shade_alpha(shade: LaunchShade) -> f32 {
     }
 }
 
-/// Sine ease-out.
 fn sine_out(t: f32) -> f32 {
     (t.clamp(0., 1.) * std::f32::consts::FRAC_PI_2).sin()
 }
 
-/// Quintic ease-out.
 fn quint_out(t: f32) -> f32 {
     1. - (1. - t.clamp(0., 1.)).powi(5)
 }
@@ -137,7 +133,6 @@ fn leave_at(ms: f32) -> (f32, f32) {
     (black, 1. - out)
 }
 
-/// The screen over console mode for one launch.
 pub(super) struct Cover {
     key: SharedString,
     app_name: String,
@@ -158,7 +153,6 @@ pub(super) struct Cover {
     playing: Option<super::now_playing::NowPlaying>,
 }
 
-/// Console mode's launch screen.
 pub(super) struct LaunchUi {
     /// When console mode started (replayed launch events come right after).
     born: Instant,
@@ -210,7 +204,6 @@ impl LaunchUi {
     }
 }
 
-/// What a tick asks the loop to do next.
 enum Next {
     Stop,
     Wait,
@@ -378,7 +371,6 @@ impl CollectionView {
             game_window: c.probe,
             failed_for: c.failed.as_ref().map(|(_, t)| t.elapsed()),
         };
-        // Repaints the step as it changes.
         cx.notify();
         match decide(facts) {
             Verdict::Stay => match c.pid {

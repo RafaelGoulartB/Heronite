@@ -55,7 +55,6 @@ pub fn strip_overrides(value: &str, dlls: &[&str]) -> String {
         .join(";")
 }
 
-/// The names of `dlls` that the user's `WINEDLLOVERRIDES` sets.
 pub fn user_overrides(env_options: &[(String, String)], dlls: &[&str]) -> Vec<String> {
     let Some((_, v)) = env_options.iter().find(|(k, _)| k.eq_ignore_ascii_case("WINEDLLOVERRIDES")) else { return Vec::new() };
     let named: Vec<String> = override_names(v).into_iter().map(|(n, _)| n).collect();

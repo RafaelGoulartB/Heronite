@@ -1,6 +1,3 @@
-//! IGDB provider: port of `metadata/igdb.ts` (Twitch OAuth client-credentials token cache,
-//! Apicalypse queries, one request at a time at least 280 ms apart).
-
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
@@ -66,8 +63,7 @@ pub struct RatingDescription {
     #[serde(default)]
     pub description: Option<String>,
 }
-/// An `age_ratings` row (IGDB's 2025 shape: board and category are
-/// references; the old `category` / `rating` enums are gone).
+/// IGDB's 2025 `age_ratings` shape (referenced organization/rating_category objects).
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct IgdbAgeRating {
     #[serde(default)]
@@ -78,7 +74,6 @@ pub struct IgdbAgeRating {
     pub rating_content_descriptions: Vec<RatingDescription>,
 }
 
-/// One `games` row of the v4 API.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct IgdbGame {
     pub id: i64,
@@ -127,8 +122,7 @@ pub struct IgdbGame {
     pub external_games: Vec<External>,
     #[serde(default)]
     pub age_ratings: Vec<IgdbAgeRating>,
-    /// The game an edition ("Deluxe Edition", "GOTY") is of: IGDB rates
-    /// only that one.
+    /// Base game for editions ("Deluxe", "GOTY"); IGDB attaches age ratings only there.
     #[serde(default)]
     pub version_parent: Option<RatedGame>,
 }
@@ -156,7 +150,6 @@ const GAME_FIELDS: &str = concat!(
 
 const AGE_FIELDS: &str = age_fields!();
 
-/// The boards' ratings of an IGDB row, else of the game it is an edition of.
 pub fn age_ratings(game: &IgdbGame) -> Vec<AgeRating> {
     let own = rated(&game.age_ratings);
     match &game.version_parent {
@@ -177,13 +170,11 @@ fn rated(rows: &[IgdbAgeRating]) -> Vec<AgeRating> {
     age_rating::merge([found.as_slice()])
 }
 
-/// `igdbImageUrl`.
 pub fn igdb_image_url(image_id: Option<&str>, size: &str) -> Option<String> {
     let id = image_id.filter(|i| !i.is_empty())?;
     Some(format!("https://images.igdb.com/igdb/image/upload/t_{size}/{id}.jpg"))
 }
 
-/// `escapeApicalypse`.
 pub fn escape_apicalypse(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -199,7 +190,6 @@ fn year_from_unix(value: Option<f64>) -> Option<i32> {
     chrono::DateTime::from_timestamp(v as i64, 0).map(|d| d.year())
 }
 
-/// `mapGame`: IGDB row to a metadata candidate.
 pub fn map_game(app_name: &str, runner: &str, game: &IgdbGame) -> CollectionGameMetadata {
     let companies = |pred: fn(&Company) -> bool| {
         unique_names12(game.involved_companies.iter().filter(|c| pred(c)).map(|c| c.company.as_ref().and_then(|n| n.name.as_deref())))
@@ -264,7 +254,6 @@ pub struct Igdb {
     queue: Mutex<Option<Instant>>,
 }
 
-/// Twitch Client ID / Secret.
 #[derive(Debug, Clone, Default)]
 pub struct IgdbCredentials {
     pub client_id: String,
@@ -361,7 +350,7 @@ impl Igdb {
         }
     }
 
-    /// `queryGames` / `enqueue`: serialized, >= 280 ms between calls.
+    /// Serialized IGDB query enforcing at least [`MIN_GAP`] between calls.
     pub fn query_games(&self, http: &Http, creds: &IgdbCredentials, body: &str) -> Result<Vec<IgdbGame>> {
         let mut last = self.queue.lock();
         if let Some(at) = *last {
@@ -380,7 +369,6 @@ impl Igdb {
         })
     }
 
-    /// `testIgdbCredentials`.
     pub fn test_credentials(&self, http: &Http, creds: &IgdbCredentials) -> IgdbCredentialTest {
         if !creds.configured() {
             return IgdbCredentialTest { ok: false, error: Some("Add a Twitch Client ID and Client Secret first.".into()) };
@@ -395,7 +383,6 @@ impl Igdb {
         }
     }
 
-    /// `searchIgdbGames`: up to 8 hits for the title queries.
     pub fn search(&self, http: &Http, creds: &IgdbCredentials, title: &str) -> Vec<MetadataSearchHit> {
         let rows = match self.search_rows(http, creds, title) {
             Lookup::Found(rows) => rows,
@@ -414,7 +401,6 @@ impl Igdb {
             .collect()
     }
 
-    /// The same search as hits of the review: with the platforms and cover.
     pub fn search_hits(&self, http: &Http, creds: &IgdbCredentials, title: &str) -> Lookup<Vec<SourceHit>> {
         self.search_rows(http, creds, title).map(|rows| {
             rows.into_iter()
@@ -478,7 +464,6 @@ impl Igdb {
         }
     }
 
-    /// The game of IGDB id `id` only (no other way of finding it).
     pub fn fetch_id(&self, http: &Http, creds: &IgdbCredentials, app_name: &str, runner: &str, id: i64) -> Lookup<CollectionGameMetadata> {
         if !creds.configured() {
             return Lookup::Skipped;
@@ -498,8 +483,7 @@ impl Igdb {
         Ok(self.query_games(http, creds, &body)?.into_iter().next())
     }
 
-    /// The age ratings of up to [`RATINGS_BATCH`] games at once, by IGDB id
-    /// (games IGDB rated for no board are left out).
+    /// Fetches age ratings for up to [`RATINGS_BATCH`] IGDB IDs; unrated games are omitted.
     pub fn age_ratings_by_id(&self, http: &Http, creds: &IgdbCredentials, ids: &[i64]) -> Result<Vec<(i64, Vec<AgeRating>)>> {
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -532,7 +516,7 @@ impl Igdb {
         Ok(None)
     }
 
-    /// `fetchIgdbMetadata`: by IGDB id, else Steam app id, else title.
+    /// Fetches by IGDB ID, then Steam app ID, then title.
     pub fn fetch(
         &self,
         http: &Http,

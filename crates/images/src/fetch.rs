@@ -25,7 +25,6 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     s
 }
 
-/// Path of the shared-cache entry for `url` under `cache_root`.
 pub fn cache_path(cache_root: &Path, url: &str) -> PathBuf {
     cache_root.join(url_digest(url))
 }

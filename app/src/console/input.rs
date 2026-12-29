@@ -45,7 +45,6 @@ const STICK_DEAD: f32 = 0.18;
 /// [`PadMsg::Stick`] goes out when a stick moved this much: a few dozen messages for a whole sweep, not one per reading.
 const STICK_STEP: f32 = 1. / 32.;
 
-/// A controller button by its position, whatever reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PadButton {
     South,
@@ -105,7 +104,6 @@ pub(super) enum RawEvent {
 
 #[derive(Default)]
 pub struct Repeater {
-    /// The held direction and when it fires next.
     held: Option<(Pad, Instant)>,
     /// Where each stick points now (`Some` while past the threshold).
     left: Option<Pad>,
@@ -177,7 +175,6 @@ impl Repeater {
         self.held.map(|(_, at)| at.saturating_duration_since(now))
     }
 
-    /// The repeat due at `now`, if any.
     pub fn tick(&mut self, now: Instant) -> Option<Pad> {
         let (pad, at) = self.held?;
         if now < at {
@@ -231,7 +228,6 @@ fn stick_out(x: f32, y: f32) -> (f32, f32) {
     (step(x), step(y))
 }
 
-/// What a [`Translator`] sends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Mode {
     #[default]
@@ -257,17 +253,14 @@ pub(super) struct Translator {
     /// A hat d-pad (gilrs), which presses as the d-pad's buttons do.
     hx: f32,
     hy: f32,
-    /// The last [`PadMsg::Stick`] of each stick (left, right).
     sent: [(f32, f32); 2],
 }
 
 impl Translator {
-    /// For [`start_buttons`].
     pub fn buttons() -> Self {
         Self { mode: Mode::Buttons, ..Self::default() }
     }
 
-    /// For [`start_desktop`].
     pub fn desktop() -> Self {
         Self { mode: Mode::Desktop, ..Self::default() }
     }
@@ -370,7 +363,6 @@ impl Translator {
         self.rep.wait(now)
     }
 
-    /// The repeat due at `now`, if any.
     pub fn tick(&mut self, now: Instant) -> Option<PadMsg> {
         self.rep.tick(now).map(PadMsg::Press)
     }

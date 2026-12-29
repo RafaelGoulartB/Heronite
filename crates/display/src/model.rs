@@ -42,7 +42,6 @@ impl fmt::Display for Refresh {
     }
 }
 
-/// One display mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub struct Mode {
     pub width: u32,
@@ -112,7 +111,6 @@ pub fn real_serial(s: &str) -> Option<String> {
     (!placeholder).then(|| s.to_string())
 }
 
-/// An on/off feature of a monitor (HDR, VRR) as far as the desktop says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Feature {
     pub supported: bool,
@@ -133,7 +131,6 @@ pub struct Monitor {
     /// KDE's output priority (1 = the main display).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
-    /// Top-left corner on the desktop.
     pub position: (i32, i32),
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<Mode>,
@@ -145,7 +142,6 @@ pub struct Monitor {
     pub hdr: Option<Feature>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vrr: Option<Feature>,
-    /// A laptop panel.
     pub builtin: bool,
     /// A display that exists only in software (Sunshine/Apollo's virtual
     /// display, Parsec, Virtual Desktop). Their ids are less stable.
@@ -153,7 +149,6 @@ pub struct Monitor {
     pub virtual_display: bool,
 }
 
-/// Which tool or API read the state, and later applies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Backend {
@@ -191,14 +186,12 @@ pub struct Capabilities {
     pub primary: PrimarySupport,
     /// HDR can be switched (on at least one monitor that supports it).
     pub hdr: bool,
-    /// VRR can be switched.
     pub vrr: bool,
     /// Refresh rates are exact fractions rather than rounded floats.
     pub exact_refresh: bool,
 }
 
 impl Capabilities {
-    /// What `backend` can do, given the monitors it reported.
     pub fn of(backend: Backend, monitors: &[Monitor]) -> Capabilities {
         let any = |f: fn(&Monitor) -> Option<Feature>| monitors.iter().any(|m| f(m).is_some_and(|x| x.supported));
         let hdr = any(|m| m.hdr);
@@ -215,7 +208,6 @@ impl Capabilities {
     }
 }
 
-/// Everything one probe found.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Snapshot {
     pub backend: Backend,

@@ -1,13 +1,4 @@
-//! A store extension's `download` install plan as a job of the download queue
-//! ([`crate::services::downloads`]): Install queues it, the queue's worker runs
-//! it ([`run_job`]) through [`heronite_ext::store_download`], and Uninstall
-//! removes the file ([`remove_rom`]).
-//!
-//! The queued element names the game only (its app name, title and cover): the
-//! job reads the plan from the library overlay when it runs, and the token the
-//! plan names from the keyring, on the queue's thread. Neither the address nor
-//! the token is ever in `download-manager.json`, the overlay keeps the secret's
-//! name only, and no message says its value.
+//! Store extension `download` install plans as download-queue jobs. The plan and keyring token are read at run time, never stored in `download-manager.json`.
 
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -27,22 +18,17 @@ use serde_json::{json, Value};
 use super::library_write::INSTALL_PLAN_KEY;
 use super::store_emulated::EXT_LAUNCH_KEY;
 
-/// The runner of a store extension's games, and so of their queue elements.
 pub const RUNNER: &str = "sideload";
 
-/// Whether the extensions run, as the queue's worker sees it.
 #[derive(Clone)]
 enum Extensions {
-    /// Not read yet (the app is starting).
     Starting,
-    /// Off for this run.
     Off,
     Running(Arc<ExtManager>),
 }
 
 static EXTENSIONS: RwLock<Extensions> = RwLock::new(Extensions::Starting);
 
-/// The installed extensions were read (`manager` `None`: they are off for this run).
 pub(super) fn set_manager(manager: Option<Arc<ExtManager>>) {
     *EXTENSIONS.write().unwrap_or_else(|e| e.into_inner()) = match manager {
         Some(m) => Extensions::Running(m),
@@ -50,7 +36,6 @@ pub(super) fn set_manager(manager: Option<Arc<ExtManager>>) {
     };
 }
 
-/// The extensions, when they run.
 pub(super) fn running_manager() -> Option<Arc<ExtManager>> {
     match EXTENSIONS.read().unwrap_or_else(|e| e.into_inner()).clone() {
         Extensions::Running(m) => Some(m),
@@ -61,7 +46,6 @@ pub(super) fn running_manager() -> Option<Arc<ExtManager>> {
 /// How long a job that resumed at start waits for the extensions to be read.
 const START_WAIT: Duration = Duration::from_secs(90);
 
-/// What a store game's `download` plan needs, from its overlay entry.
 struct RomPlan {
     ext_id: String,
     store: String,
@@ -143,7 +127,6 @@ pub fn queue_element(game: &CollectionGame) -> Option<InstallParams> {
     })
 }
 
-/// The store a queue element of [`RUNNER`] downloads from (the Downloads page's line).
 pub fn store_of(el: &DmElement) -> Option<String> {
     el.params.game_info.get("store_label").and_then(Value::as_str).map(str::to_owned)
 }
@@ -151,7 +134,6 @@ pub fn store_of(el: &DmElement) -> Option<String> {
 /// Why a download failed, in a sentence for the user (`Err`), or that it was stopped (`Ok`).
 type Outcome = Result<(), Option<String>>;
 
-/// Runs the queued download of a store game (on the queue's thread).
 pub fn run_job(paths: &DataPaths, el: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
     match download(paths, el, cancel, on_progress) {
         Ok(()) => JobResult::done(),

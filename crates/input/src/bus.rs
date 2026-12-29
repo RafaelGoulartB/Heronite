@@ -79,7 +79,6 @@ impl Bus {
         self.check(device)?;
         Ok(self.proxy(&device.path, PAD)?.call("Stop", &())?)
     }
-    /// Takes away the controller it emulates.
     pub fn unplug(&self, device: &Device) -> Result<()> {
         self.check(device)?;
         let rest: Vec<&String> = device.targets.iter().filter(|t| auxiliary(t)).collect();

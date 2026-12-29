@@ -1,5 +1,4 @@
-//! Runtimes downloaded from Lutris into `<data>/tools/runtimes`: umu, the EAC and the BattlEye
-//! runtimes (port of `backend/wine/runtimes`).
+//! Downloads Lutris runtimes (umu, EAC, BattlEye) into `<data>/tools/runtimes`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -149,7 +148,6 @@ pub fn download(paths: &DataPaths, net: &dyn Net, runtime: Runtime, cancel: Canc
     })
 }
 
-/// Where umu's script lives once downloaded.
 pub fn umu_script(paths: &DataPaths) -> PathBuf {
     runtimes_dir(paths).join("umu/umu_run.py")
 }

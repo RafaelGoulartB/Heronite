@@ -4,7 +4,6 @@ use gpui_kit::*;
 use crate::services::update::notes;
 use crate::theme;
 
-/// The notes, one element per line.
 pub fn list(markdown: &str, paragraphs: bool) -> Div {
     let mut col = div().flex().flex_col().gap(px(4.)).py(px(12.));
     let mut after_list = false;

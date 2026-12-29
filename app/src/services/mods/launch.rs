@@ -11,7 +11,6 @@ use heronite_mods::{deployment, install, store, ModsRoot, Progress};
 
 use super::facts;
 
-/// What the launcher asks for the mods of a game it starts.
 pub struct ModsLaunch {
     paths: DataPaths,
 }

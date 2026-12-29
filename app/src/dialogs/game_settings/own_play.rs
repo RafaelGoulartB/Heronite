@@ -16,7 +16,6 @@ use crate::ui::fields::{input_box, labeled};
 use crate::ui::icon;
 
 impl GameSettingsDialog {
-    /// The editor of the game's own way is open.
     pub(super) fn own_open(&self) -> bool {
         self.launch.as_ref().map_or(self.actions.own_open, |l| l.open)
     }
@@ -29,7 +28,6 @@ impl GameSettingsDialog {
         }
     }
 
-    /// Opens its editor (an action's closes).
     pub(super) fn open_own(&mut self, cx: &mut Context<Self>) {
         if self.launch.is_some() {
             self.open_play(cx);
@@ -41,7 +39,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// Closes its editor, back to what is saved.
     pub(super) fn close_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_play(window, cx);
         self.actions.own_open = false;
@@ -49,12 +46,10 @@ impl GameSettingsDialog {
         self.actions.own_name.update(cx, |s, cx| s.set_value(saved, window, cx));
     }
 
-    /// The name typed differs from the saved one.
     pub(super) fn own_name_changed(&self, cx: &App) -> bool {
         Editor::text(&self.actions.own_name, cx) != self.actions.play.name.trim()
     }
 
-    /// Saves its name and, for a local game, its program.
     pub(super) fn save_own(&mut self, cx: &mut Context<Self>) {
         if self.own_name_changed(cx) {
             let play = PlaySetup { name: Editor::text(&self.actions.own_name, cx), ..self.actions.play.clone() };

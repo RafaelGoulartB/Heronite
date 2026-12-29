@@ -20,34 +20,26 @@ use heronite_data::proc::{guard, spawn, Run};
 use heronite_images::animation::{frames, Motion};
 use sha2::{Digest, Sha256};
 
-/// Frames a second of a converted cover, and of how it plays.
 pub const FPS: u32 = 30;
-/// The longest a cover plays before it starts again.
 const MAX_SECONDS: u32 = 60;
-/// The largest side of a converted cover, px.
 const MAX_SIDE: u32 = 960;
-/// Part of each converted file's name: raised when the conversion changes.
+// Bump to invalidate cached conversions when encoding settings change.
 const VERSION: u32 = 1;
 const EXT: &str = "mkv";
 
-/// ffmpeg's encoders tried in turn (some builds have no x264), with the
-/// options that make a sharp file quickly.
+// Fallback to VP9 for ffmpeg builds without libx264.
 const ENCODERS: [&[&str]; 2] = [
     &["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-threads", "4"],
     &["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-row-mt", "1", "-crf", "26", "-b:v", "0", "-threads", "4"],
 ];
 
-/// A cover ready to play.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Converted {
     pub video: PathBuf,
-    /// How many frames it has, [`FPS`] a second.
     pub frames: u32,
 }
 
-/// The video that plays for the animated file `source`, converted into `dir`
-/// unless it already is. Blocking: a few seconds the first time.
-/// A cancelled conversion is discarded, never published as a partial loop.
+/// Converts `source` into `dir` if not already cached (blocking); discards partial output on cancel.
 pub fn prepare(source: &Path, motion: Motion, dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Converted, String> {
     if cancelled() {
         return Err("cancelled".into());
@@ -91,7 +83,6 @@ pub fn prepare(source: &Path, motion: Motion, dir: &Path, cancelled: &dyn Fn() -
     Ok(Converted { video: dest, frames })
 }
 
-/// Counted without decoding them.
 fn count_frames(video: &Path) -> Result<u32, String> {
     let mut cmd = command(Tool::Ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "error", "-i"]).arg(video).args(["-map", "0:v:0", "-c", "copy", "-progress", "pipe:1"]);
@@ -100,13 +91,10 @@ fn count_frames(video: &Path) -> Result<u32, String> {
     frames.filter(|n| *n > 0).ok_or_else(|| "the converted cover has no frames".into())
 }
 
-/// Deletes the converted covers least recently used until they take at most
-/// `max_bytes`.
 pub fn evict(dir: &Path, max_bytes: u64) -> std::io::Result<heronite_images::EvictStats> {
     heronite_images::evict_oldest(dir, max_bytes, |name| name.ends_with(EXT))
 }
 
-/// Named by the file and its state, so a cover replaced in place converts again.
 fn file_name(source: &Path) -> Result<String, String> {
     let meta = std::fs::metadata(source).map_err(|e| format!("{}: {e}", source.display()))?;
     let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
@@ -123,6 +111,7 @@ fn convert(source: &Path, motion: Motion, encoder: &[&str], dest: &Path, cancell
         let out = Run::new().poll(cancelled).run(&mut cmd).map_err(|e| format!("ffmpeg: {e}"))?;
         return finish(out.success(), &out.stderr);
     }
+    // Decoded via `image` because older ffmpeg builds cannot read animated WebP.
     let mut frames = frames(source, motion).map_err(|e| e.to_string())?.map_while(|f| match f {
         Ok(f) => Some(f),
         // A file cut short plays what there is of it.
@@ -150,7 +139,6 @@ fn convert(source: &Path, motion: Motion, encoder: &[&str], dest: &Path, cancell
     finish(out.status.success(), &out.stderr).and(sent)
 }
 
-/// Writes `frames` at [`FPS`], each as often as its delay asks for.
 fn send(
     mut pipe: ChildStdin,
     frames: impl Iterator<Item = image::Frame>,
@@ -180,8 +168,7 @@ fn send(
     pipe.flush()
 }
 
-/// How long a frame shows: as browsers do, one that asks for next to nothing
-/// (10 ms or less) gets a tenth of a second.
+// Match browser behaviour: delays <= 10 ms become 100 ms.
 fn delay(d: image::Delay) -> Duration {
     let d = Duration::from(d);
     if d <= Duration::from_millis(10) {
@@ -246,8 +233,6 @@ mod tests {
         assert_eq!(px.into_raw(), [0, 0, 0, 255, 200, 100, 50, 255, 100, 50, 25, 255]);
     }
 
-    /// An animated picture becomes a video of its colours that loops, through
-    /// whatever decodes here (the graphics card, else software).
     #[test]
     fn an_animated_picture_converts_once_and_plays_in_a_loop() {
         if heronite_data::ffmpeg::find(Tool::Ffmpeg).is_none() {

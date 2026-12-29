@@ -65,7 +65,6 @@ impl CollectionView {
         self.art.has_stage(key)
     }
 
-    /// Another game's art and another screenshot than the ones on screen.
     fn home_pick(&mut self) {
         let keys = self.art.stage_keys();
         self.home.art_pool = self.art.game_count();

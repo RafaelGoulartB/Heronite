@@ -85,7 +85,6 @@ impl EmulatorInstallDialog {
         rows
     }
 
-    /// Opens the console browser at the downloads folder; the folder picked becomes it.
     fn console_pick_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let start = self.installs.read(cx).downloads().folder.clone();
         // A folder not made yet (the default before the first download) opens at its parent.

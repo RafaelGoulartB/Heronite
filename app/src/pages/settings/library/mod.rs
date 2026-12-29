@@ -57,7 +57,6 @@ fn read_snapshot(data_paths: &DataPaths, app: &AppPaths, home: &str) -> Snapshot
     }
 }
 
-/// The scales a rating is given in, as Settings names them.
 fn scale_names() -> [(Scale, &'static str); 2] {
     Scale::ALL.map(|scale| match scale {
         Scale::Stars => (scale, tr!("Stars")),
@@ -78,7 +77,6 @@ fn listed_favourites(mut favourites: Entries, hidden: &Entries, show_hidden: boo
     favourites
 }
 
-/// A list of games the section shows and can empty.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 enum List {
     Hidden,
@@ -107,17 +105,14 @@ pub(super) fn debug_ask(p: &mut SettingsPage, which: &str) -> bool {
 
 pub(super) struct State {
     snap: Snapshot,
-    /// The lists were read, or are being read, once.
     asked: bool,
     open_select: bool,
     busy: bool,
     /// The writes waiting for the one that runs.
     queue: VecDeque<Job>,
     notice: Option<(SharedString, bool)>,
-    /// The list just emptied, for "Undo".
     undo: Option<(List, Entries)>,
     confirm: Option<List>,
-    /// What the library says of the listed games, by app name.
     known: HashMap<String, Known>,
     looked_up: HashSet<String>,
     /// The games taken out of a list since its tab opened: they stay in
@@ -125,7 +120,6 @@ pub(super) struct State {
     taken_out: Vec<(List, String, String)>,
     favourites: Vec<Listed>,
     hidden: Vec<Listed>,
-    /// The hidden game under the pointer.
     peek: Option<String>,
     search: Option<(Entity<InputState>, Subscription)>,
     query: String,
@@ -169,12 +163,10 @@ impl State {
         state
     }
 
-    /// Drops the question about clearing a list; true when there was one.
     pub(super) fn dismiss(&mut self) -> bool {
         self.confirm.take().is_some()
     }
 
-    /// The name of a list's tab with how many games it has.
     pub(super) fn tab_label(&self, topic: Topic) -> Option<SharedString> {
         match topic {
             Topic::Favourites if !self.snap.favourites.is_empty() => {
@@ -216,7 +208,6 @@ impl State {
         }
     }
 
-    /// Re-reads the lists off the UI thread.
     pub(super) fn reload(&mut self, ctx: &PageCtx, cx: &mut Context<SettingsPage>) {
         self.asked = true;
         let (data_paths, app) = (ctx.data_paths.clone(), ctx.app.clone());
@@ -332,7 +323,6 @@ impl SettingsPage {
         }
     }
 
-    /// Puts the games of the list just emptied back in it.
     fn library_undo(&mut self, cx: &mut Context<Self>) {
         let Some((which, games)) = self.library.undo.take() else { return };
         let games: Vec<(String, String, bool)> = games.into_iter().map(|(app, title)| (app, title, true)).collect();
@@ -368,7 +358,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// The PIN switch: sets a PIN, or asks for it to turn it off.
     pub(super) fn toggle_hidden_pin(&mut self, cx: &mut Context<Self>) {
         use crate::dialogs::hidden_pin::PinMode;
         cx.emit(PageEvent::HiddenPin(if self.library.snap.pin { PinMode::Remove } else { PinMode::Set }));
@@ -427,7 +416,6 @@ fn names(list: &[(String, String)]) -> String {
     out.join(", ")
 }
 
-/// Console mode rows of the section.
 pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     let s = &p.library.snap;
@@ -500,7 +488,6 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     rows
 }
 
-/// Under "Removed games": how many there are to bring back.
 fn removed_summary(n: usize) -> String {
     if n == 0 {
         tr!("None: games of a store or launcher you remove from the Collection show here").to_string()

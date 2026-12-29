@@ -8,7 +8,6 @@ use heronite_data::cover_family::CoverFamily;
 use heronite_data::AppPaths;
 use heronite_images::{Decoded, ImageError, Loader, LoaderConfig, Opts, Request, RequestKey, Variant};
 
-/// A finished load: texture id, request generation, result.
 pub type Loaded = (SharedString, u64, Result<Arc<Decoded>, ImageError>);
 
 /// Converts the data layer's chain (which ends with the bundled placeholder marker) to the loader's.
@@ -121,7 +120,6 @@ impl ArtChains {
 /// File Steam keeps a game's logo in, inside its library cache folder.
 const STEAM_LOGO_FILE: &str = "logo.png";
 
-/// The loader's chain of a game's logo sources.
 pub fn logo_chain(sources: &[heronite_data::console_art::LogoSource]) -> Vec<heronite_images::ImageRef> {
     use heronite_data::console_art::LogoSource;
     sources
@@ -150,7 +148,6 @@ fn chain_hash(chain: &[heronite_images::ImageRef]) -> u64 {
     h.finish()
 }
 
-/// A texture of a [`KEEP_LATEST`] kind.
 fn kept_by_count(id: &str) -> bool {
     KEEP_LATEST.iter().any(|(prefix, _)| id.starts_with(prefix))
 }
@@ -358,7 +355,6 @@ impl ImageStore {
         self.forget_matching(|id| id.starts_with(prefix));
     }
 
-    /// [`forget_prefix`](Self::forget_prefix) for the ids `hit` says yes to.
     pub fn forget_matching(&mut self, hit: impl Fn(&str) -> bool) {
         let ids: Vec<SharedString> = self.ready.keys().filter(|k| hit(k)).cloned().collect();
         for id in ids {
@@ -372,7 +368,6 @@ impl ImageStore {
         self.invalidate_matching(|k| prefixes.iter().any(|p| k.starts_with(p.as_str())));
     }
 
-    /// [`invalidate`](Self::invalidate) for the ids `hit` says yes to.
     fn invalidate_matching(&mut self, hit: impl Fn(&str) -> bool) {
         let hit = |k: &SharedString| hit(k.as_ref());
         let ids: Vec<SharedString> = self.ready.keys().filter(|k| hit(k)).cloned().collect();
@@ -419,7 +414,6 @@ impl ImageStore {
         !next.is_empty() && (!self.is_failed(id) || self.source(id) != Some(chain_hash(&next)))
     }
 
-    /// Every source of `id` failed: there is no image to wait for.
     pub fn is_failed(&self, id: &SharedString) -> bool {
         self.failed.contains(id)
     }

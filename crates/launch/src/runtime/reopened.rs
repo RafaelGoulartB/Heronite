@@ -1,7 +1,3 @@
-//! A game that goes on once the processes Heronite started are gone: its launcher started it apart
-//! and closed, its store's client started it again, or another launcher was asked for it
-//! ([`crate::plan::Handoff`]).
-
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -16,46 +12,35 @@ use crate::procs::{signal_tree, Procs, Sig};
 use crate::trail::Trail;
 use heronite_data::game_actions::TrackBy;
 
-/// Marks everything a launch starts, whatever group or session it moves to (Linux, where the
-/// environment of a process can be read).
+/// Environment variable tagging every process descended from a launch (Linux).
 pub const SESSION_VAR: &str = "HERONITE_SESSION";
 
-/// While the game runs, how often other processes of it are looked for.
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
-/// A value of [`SESSION_VAR`] of its own for each launch.
 pub(super) fn session_mark(since: u64) -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     format!("{}-{since}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// How the game's processes are told from the others.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct Rules {
-    /// Where the game another launcher was asked for runs: whatever is there is the game.
     #[serde(skip_serializing_if = "Option::is_none")]
     asked_prefix: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     asked_folder: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     asked_package: Option<String>,
-    /// The game's own folder ([`ProcessPlan::game_folder`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     folder: Option<String>,
-    /// The program or folder the user chose: that alone is the game.
     #[serde(skip_serializing_if = "Option::is_none")]
     chosen: Option<String>,
-    /// The user's choice too: the first process alone is the game.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     only_started: bool,
-    /// The launch's [`SESSION_VAR`].
     #[serde(skip_serializing_if = "Option::is_none")]
     session: Option<String>,
-    /// File names (lowercase) of the programs Heronite runs alongside the game.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     companions: Vec<String>,
-    /// A program of the folder older than this ([`Procs::start_ticks`]) was open before the game.
     since: u64,
 }
 
@@ -86,7 +71,6 @@ impl Rules {
         }
     }
 
-    /// Whether the game can be told from other programs without another launcher asked for it.
     pub(super) fn tell_the_game(&self) -> bool {
         self.folder.is_some() || self.session.is_some() || self.chosen.is_some()
     }
@@ -100,23 +84,18 @@ impl Rules {
         self.only_started
     }
 
-    /// Whether the user said what the game is: nothing else is waited for.
     pub(super) fn by_user(&self) -> bool {
         self.only_started || self.chosen.is_some()
     }
 
-    /// What runs of the program or folder the user chose.
     pub(super) fn chosen_pids(&self, procs: &dyn Procs) -> Vec<u32> {
         self.chosen().map(|target| chosen_pids(procs, std::path::Path::new(target), &self.companions)).unwrap_or_default()
     }
 
-    /// The program or folder the user chose.
     pub(super) fn chosen(&self) -> Option<&str> {
         self.chosen.as_deref()
     }
 
-    /// `after`: the game was played, and only what goes on with these processes of it is the game
-    /// again, among those told by its folder alone.
     fn look(&self, shared: &Shared, app_name: &str, asked: bool, after: Option<(&Trail, Option<Instant>)>) -> Vec<u32> {
         let procs = &*shared.procs;
         if self.chosen.is_some() {
@@ -155,7 +134,6 @@ impl Rules {
 
 pub(super) type Sessions = std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<Control>>>;
 
-/// The processes of the other games that run.
 pub(super) struct OtherGames(BTreeSet<u32>);
 
 impl OtherGames {
@@ -163,7 +141,6 @@ impl OtherGames {
         Self::but(sessions, |name, _| name == app_name)
     }
 
-    /// Of every session but those `ours` tells.
     pub(super) fn but(sessions: &Sessions, ours: impl Fn(&str, &Control) -> bool) -> Self {
         let sessions = sessions.lock().unwrap();
         let others = sessions.iter().filter(|(name, control)| !ours(name, control));
@@ -175,8 +152,6 @@ impl OtherGames {
     }
 }
 
-/// Whether what is left of the group `leader` started is no game: a store's client it opened, a
-/// browser, a crash reporter.
 pub(super) fn only_bystanders_left(procs: &dyn Procs, leader: u32) -> bool {
     let left = procs.group_pids(leader);
     !left.is_empty() && left.iter().all(|pid| is_bystander(procs, *pid))
@@ -184,25 +159,19 @@ pub(super) fn only_bystanders_left(procs: &dyn Procs, leader: u32) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Followed {
-    /// Tracking was aborted meanwhile.
     Aborted,
-    /// The game ran and is gone, or a stop ended it.
     Ended,
-    /// The game never showed up: given up, or stopped, after this long.
     Unseen(Duration),
 }
 
-/// The game's processes found so far.
 #[derive(Default)]
 struct Running {
     list: Vec<(u32, u64)>,
-    /// Those that ended too.
     trail: Trail,
     last_look: Option<Instant>,
 }
 
 impl Running {
-    /// Forgets those that ended and, now and then, looks for others.
     fn refresh(&mut self, shared: &Shared, control: &Control, rules: &Rules, (app_name, asked): (&str, bool)) {
         let procs = &*shared.procs;
         self.list.retain(|(pid, ticks)| procs.is_alive(*pid) && procs.start_ticks(*pid) == Some(*ticks));
@@ -223,7 +192,6 @@ impl Running {
         self.list.iter().map(|(pid, _)| *pid).collect()
     }
 
-    /// The game runs: its time counts, and its process is the session's.
     fn show(&self, shared: &Shared, control: &Control, log: &GameLog, seen: &mut bool) {
         let Some((first, _)) = self.list.first() else { return };
         if !std::mem::replace(seen, true) {
@@ -238,8 +206,6 @@ impl Running {
     }
 }
 
-/// The program or folder the user chose, followed while what the launch started runs too: the
-/// session is that program's, however long the launcher stays open.
 pub(super) struct Chosen<'a> {
     app_name: &'a str,
     rules: &'a Rules,
@@ -248,13 +214,11 @@ pub(super) struct Chosen<'a> {
 }
 
 impl<'a> Chosen<'a> {
-    /// `None` when the user chose none.
     pub(super) fn new(app_name: &'a str, rules: &'a Rules) -> Option<Self> {
         rules.chosen.as_ref()?;
         Some(Self { app_name, rules, running: Running::default(), seen: false })
     }
 
-    /// Looks at it; true once it ran and is gone.
     pub(super) fn poll(&mut self, shared: &Shared, control: &Control, log: &GameLog) -> bool {
         self.running.refresh(shared, control, self.rules, (self.app_name, false));
         let mut changed = control.set_found_pids(&self.running.pids());
@@ -278,36 +242,25 @@ impl<'a> Chosen<'a> {
     }
 }
 
-/// What to follow: the game may take `wait` to show up; `known` runs already (a session picked up
-/// again).
 pub(super) struct Wanted<'a> {
     pub(super) app_name: &'a str,
     pub(super) rules: &'a Rules,
-    /// Another launcher took the request for the game.
     pub(super) asked: bool,
     pub(super) wait: Duration,
     pub(super) known: Vec<(u32, u64)>,
-    /// The process Heronite started, which ended.
     pub(super) first: Option<(u32, u64)>,
-    /// The game ran before.
     pub(super) seen: bool,
-    /// What the launch started, when it still runs: the wait only begins after it.
     pub(super) group: Option<(u32, u64)>,
 }
 
-/// A game still starts its programs for this long.
 const STARTING: Duration = Duration::from_secs(30);
 
-/// Whether a program of the game's folder has to go on with the game ([`Trail`]) to be it: once what
-/// ran so far ran for longer than a launcher does, or, while it still runs, once it started.
 pub(super) fn tells_others(shared: &Shared, control: &Control, runs: bool) -> bool {
     let (ran, away) = control.times();
     let launcher = shared.cfg.steam.pre_launcher;
     ran.saturating_sub(away) >= if runs { launcher.min(STARTING) } else { launcher }
 }
 
-/// Follows the game until it is gone. The time without it is not play time: the session's clock
-/// stands still.
 pub(super) fn follow(shared: &Shared, control: &Control, log: &GameLog, wanted: Wanted) -> Followed {
     let Wanted { app_name, rules, asked, wait, known, first, seen, group } = wanted;
     let procs = &*shared.procs;

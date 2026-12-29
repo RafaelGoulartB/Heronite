@@ -23,7 +23,6 @@ pub struct SteamDlcFile {
 pub struct SteamDlc {
     pub app_id: String,
     pub name: String,
-    /// Its own files are on the disk.
     #[serde(default)]
     pub installed: bool,
     /// Ticked in Steam's Properties → DLC.
@@ -35,7 +34,6 @@ pub struct SteamDlc {
     /// When the account got it, Unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_at: Option<i64>,
-    /// File name of its store picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<String>,
 }

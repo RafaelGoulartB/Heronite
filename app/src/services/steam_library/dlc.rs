@@ -38,7 +38,6 @@ fn read(paths: &DataPaths, app_ids: &[String]) -> anyhow::Result<bool> {
 }
 
 impl SteamLibrary {
-    /// Reads the DLC of every game of the library, quietly.
     pub(super) fn read_all_dlc(&mut self, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.dlc_reading, true) {
             return;

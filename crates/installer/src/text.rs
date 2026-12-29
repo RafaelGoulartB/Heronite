@@ -19,7 +19,6 @@ pub fn get_str(map: &Map<String, Value>, key: &str) -> Option<String> {
     map.get(key).and_then(scalar)
 }
 
-/// `get_str` that treats an empty value as missing.
 pub fn get_nonempty(map: &Map<String, Value>, key: &str) -> Option<String> {
     get_str(map, key).filter(|s| !s.trim().is_empty())
 }

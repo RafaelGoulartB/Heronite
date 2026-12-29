@@ -79,15 +79,11 @@ pub enum Btn {
     Y,
     LB,
     RB,
-    /// "LB RB" pair.
     Bumpers,
     LT,
     Start,
-    /// "◀ ▶".
     LeftRight,
-    /// "◀" alone.
     Left,
-    /// "▶" alone.
     Right,
 }
 
@@ -111,14 +107,12 @@ impl Hint {
         self
     }
 
-    /// With `text` as a small second line under the label.
     pub fn sub(mut self, text: impl Into<SharedString>) -> Self {
         self.sub = Some(text.into());
         self
     }
 }
 
-/// A view that takes controller presses in console mode.
 pub trait PadTarget: Sized + 'static {
     /// Handles `pad`; `false` lets the shell use it (B on a top screen opens the menu, ...).
     fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool;
@@ -153,7 +147,6 @@ impl PadHook {
     }
 }
 
-/// An overlay entity (keyboard, picker, confirm sheet) with its pad hook.
 #[derive(Clone)]
 pub struct Overlay {
     pub view: AnyView,
@@ -201,7 +194,6 @@ impl Layer {
         self.overlay.as_ref().map(|o| o.hook.hints(cx))
     }
 
-    /// The overlay to draw over the owner (nothing under it takes clicks).
     pub fn view(&self) -> Option<AnyElement> {
         self.overlay.as_ref().map(|o| div().absolute().inset_0().occlude().child(o.view.clone()).into_any_element())
     }

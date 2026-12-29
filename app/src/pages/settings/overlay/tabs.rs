@@ -22,12 +22,9 @@ const SKETCH_W: f32 = 268.;
 const LIST_MIN_W: f32 = 400.;
 /// Height of the sketch: the tab with the most rows, so it does not jump from one to another.
 const SKETCH_H: f32 = 408.;
-/// Rows of the sketch are this tall.
 const LINE_H: f32 = 34.;
 
-/// The panel's sketch and the rows that slide.
 pub struct State {
-    /// The tab the sketch shows.
     shown: Tab,
     places: Places,
     epoch: u64,
@@ -50,7 +47,6 @@ fn tabs(d: &SettingsPage) -> Vec<(PanelTab, bool)> {
     d.overlay.prefs.tabs.iter().filter(|(t, _)| Tab::from(*t).available()).collect()
 }
 
-/// What a tab is for, in a line.
 fn about(tab: Tab) -> &'static str {
     match tab {
         Tab::Home => tr!("Volume, music, capture, frame rate and quitting the game. Always first."),
@@ -63,7 +59,6 @@ fn about(tab: Tab) -> &'static str {
     }
 }
 
-/// Puts `tab` in the `to`-th place of the tabs listed.
 fn move_tab(d: &mut SettingsPage, tab: PanelTab, to: usize, cx: &mut Context<SettingsPage>) {
     let Some((other, _)) = tabs(d).get(to).copied() else { return };
     d.overlay.panel.epoch += 1;
@@ -75,7 +70,6 @@ fn show_tab(d: &mut SettingsPage, tab: PanelTab, on: bool, cx: &mut Context<Sett
     update(d, cx, |p| p.tabs.show(tab, on));
 }
 
-/// A tab in the list: its icon, name and what it is for; `end` are its controls.
 fn line(id: String, tab: Tab, on: bool, picked: bool, handle: Icon, end: Div, cx: &mut Context<SettingsPage>) -> Stateful<Div> {
     let tint: Hsla = if on { theme::accent().into() } else { theme::text_dim().into() };
     let mark = div()
@@ -173,7 +167,6 @@ fn list(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     col
 }
 
-/// The end of a row of the sketch.
 enum End {
     Level(f32),
     Switch(bool),
@@ -217,7 +210,6 @@ fn sketch_line(ic: Icon, label: &str, end: End, focused: bool) -> Div {
         .child(div().flex_none().child(end))
 }
 
-/// Made-up rows of `tab`, as the panel has them.
 fn sketch_rows(tab: Tab) -> Vec<(Icon, &'static str, End)> {
     let value = |t: &str| End::Value(t.to_string());
     match tab {
@@ -267,7 +259,6 @@ fn sketch_rows(tab: Tab) -> Vec<(Icon, &'static str, End)> {
     }
 }
 
-/// What goes under the rows: the latest captures, the achievements.
 fn sketch_extra(tab: Tab) -> Option<Div> {
     let bar = |w: f32, a: f32| div().h(px(5.)).w(px(w)).rounded_full().bg(white().opacity(a));
     match tab {
@@ -309,7 +300,6 @@ fn sketch_extra(tab: Tab) -> Option<Div> {
     }
 }
 
-/// The panel with the tabs chosen; a click on one shows what it has.
 fn sketch(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let shown = d.overlay.panel.shown;
     let on = std::iter::once(Tab::Home).chain(tabs(d).into_iter().filter(|(_, on)| *on).map(|(t, _)| t.into()));
@@ -392,7 +382,6 @@ fn sketch(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         .child(panel)
 }
 
-/// The card of the tabs: the list, and the sketch beside it where there is room.
 pub(super) fn content(d: &SettingsPage, window: &Window, cx: &mut Context<SettingsPage>) -> Div {
     let beside = column_w(window) >= SKETCH_W + LIST_MIN_W + 50.;
     let list = list(d, cx);

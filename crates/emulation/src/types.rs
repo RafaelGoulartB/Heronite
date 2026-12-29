@@ -1,6 +1,3 @@
-//! Data shapes shared with the UI (camelCase, same as
-//! `common/types/local-library.ts`).
-
 use heronite_data::models::{Extra, LocalGameRom};
 use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 use serde::{Deserialize, Serialize};
@@ -34,7 +31,6 @@ pub struct RomScanner {
     pub merge_related_files: bool,
     #[serde(default)]
     pub auto_scan_on_refresh: bool,
-    /// Optional Steam ROM Manager-style glob pattern overriding the profile's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rom_glob: Option<String>,
     #[serde(flatten)]

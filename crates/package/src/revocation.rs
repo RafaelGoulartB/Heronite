@@ -2,11 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::sha256_hex;
 
-/// One entry of a list's `revoked` array.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RevokedEntry {
-    /// The extension's id.
     pub id: String,
     /// The versions revoked, exactly as the manifests write them; empty =
     /// every version.
@@ -18,7 +16,6 @@ pub struct RevokedEntry {
 }
 
 impl RevokedEntry {
-    /// Whether this entry revokes `version` of extension `id`.
     pub fn covers(&self, id: &str, version: &str) -> bool {
         self.id == id && (self.versions.is_empty() || self.versions.iter().any(|v| v == version))
     }

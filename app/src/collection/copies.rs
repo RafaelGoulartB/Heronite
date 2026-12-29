@@ -232,7 +232,6 @@ impl CollectionView {
         self.after_copies_change(res, None, cx);
     }
 
-    /// "Link as copies" on the selected games.
     pub(super) fn link_selected_copies(&mut self, cx: &mut Context<Self>) {
         self.context_menu = None;
         self.sel.pop = None;

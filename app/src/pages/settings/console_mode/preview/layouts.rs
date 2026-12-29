@@ -1,5 +1,3 @@
-//! The content of a picture, by the layout of its tab.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
@@ -17,7 +15,6 @@ use crate::console::theme_rows;
 use crate::icons::Icon;
 use crate::theme::{W_BOLD, W_REGULAR};
 
-/// The layout of the tab shown, drawn over the background.
 pub(super) fn content(p: &mut Pic) -> Div {
     let layout = p.t.tabs.get(p.tab).map(|t| t.layout).unwrap_or_default();
     let layer = div().absolute().inset_0();
@@ -34,12 +31,10 @@ pub(super) fn content(p: &mut Pic) -> Div {
 }
 
 impl Pic<'_, '_> {
-    /// `child` placed at `x`, `y`.
     pub(super) fn at(&self, x: f32, y: f32, child: impl IntoElement) -> Div {
         div().absolute().left(self.u(x)).top(self.u(y)).child(child)
     }
 
-    /// The focused game's facts: a line of text bars or chips, as the theme says.
     pub(super) fn facts(&self) -> Div {
         let mut row = div().flex().items_center().gap(self.u(5.));
         match self.t.hero.fact_style {
@@ -82,7 +77,6 @@ impl Pic<'_, '_> {
         col
     }
 
-    /// The title of shelf `n` of the theme (the ones switched on).
     fn shelf_heading(&self, n: usize) -> Div {
         let spec = self.t.shelves.iter().filter(|s| s.on).nth(n);
         let name = spec.map(|s| theme_rows::shelf_title(s, |k| k.to_string())).unwrap_or_default();
@@ -94,8 +88,6 @@ impl Pic<'_, '_> {
         }
     }
 
-    /// The stats panel at the right edge: time played, last played, size,
-    /// score and genre as an icon and a line each.
     fn stats(&self) -> Div {
         let mut col = div()
             .flex()

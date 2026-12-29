@@ -26,7 +26,6 @@ use crate::ui::{icon, tooltip};
 
 pub(super) use layout::GAP;
 
-/// The track and its segments.
 const TRACK_PAD: f32 = 3.;
 const SEG_GAP: f32 = 2.;
 const SEG_H: f32 = 26.;
@@ -81,7 +80,6 @@ pub(super) struct Shown {
 pub(super) struct State {
     pub width: Rc<Cell<Option<f32>>>,
     visible: usize,
-    /// The pointer is over the View button or its arrow.
     view_hovered: bool,
     /// How far the arrow is out (0 to 1), as last laid out next to `width`.
     toggle_out: Rc<Cell<f32>>,
@@ -124,7 +122,6 @@ fn segment_width(label: Option<f32>) -> f32 {
     label.map_or(ICON_SEG, |text| SEG_PAD + ICON + ICON_GAP + text + CARET_SLOT)
 }
 
-/// This render's segment widths, from what they show now.
 pub(super) struct Widths {
     sort: f32,
     install: f32,
@@ -132,7 +129,6 @@ pub(super) struct Widths {
     fold: Option<GroupFold>,
     preset: f32,
     presets: bool,
-    /// The pinned categories' segments, in their order.
     pins: Vec<f32>,
 }
 
@@ -200,7 +196,6 @@ fn idle() -> Hsla {
     theme::ink_a(0.68)
 }
 
-/// A segment of the track.
 fn segment(id: impl Into<ElementId>, width: f32, filter: bool, open: bool) -> Stateful<Div> {
     let hover = if filter { theme::accent_alpha(0.24).into() } else { theme::ink_a(0.08) };
     div()

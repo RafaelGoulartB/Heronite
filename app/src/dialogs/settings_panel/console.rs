@@ -50,16 +50,12 @@ pub(super) enum Act {
     Do(Run),
     Sandbox(Option<heronite_launch::sandbox::Exception>),
     SandboxSystemHome,
-    /// A row of the host's: it does what the row says.
     Host,
 }
 
-/// Rows of the host's drawn before the panel's own (Play and the actions,
-/// before what the Start category sets).
 #[derive(Default)]
 pub struct HostRows {
     rows: Vec<Row>,
-    /// They take the whole list (one of the host's editors).
     alone: bool,
     outcome: Option<Outcome>,
 }
@@ -79,14 +75,12 @@ impl Item {
         self
     }
 
-    /// Makes the row a sub-setting of the row `parent` (`t:<key>`, `c:<id>`...).
     pub(super) fn under(mut self, parent: &str) -> Self {
         self.row = self.row.child_of(parent.to_string());
         self
     }
 }
 
-/// The items of `list` after the first made sub-settings of the first.
 pub(super) fn grouped(mut list: Vec<Item>) -> Vec<Item> {
     let Some(parent) = list.first().map(|i| i.row.id.to_string()) else { return list };
     for i in list.iter_mut().skip(1) {
@@ -95,8 +89,6 @@ pub(super) fn grouped(mut list: Vec<Item>) -> Vec<Item> {
     list
 }
 
-/// Adds the rows of a block to `list`, with a space before the ones that have
-/// no caption.
 fn apart(list: &mut Vec<Item>, block: Vec<Item>) {
     if !list.is_empty() && block.first().is_some_and(|i| i.row.value != RowValue::Header) {
         list.push(SettingsPanel::c_header(""));
@@ -104,19 +96,15 @@ fn apart(list: &mut Vec<Item>, block: Vec<Item>) {
     list.extend(block);
 }
 
-/// Whether a caption `title` over `rows` would only repeat their one row.
 fn only_row(rows: &[Item], title: &str) -> bool {
     rows.first().is_some_and(|i| i.row.label.as_ref() == title) && rows.iter().skip(1).all(|i| i.row.parent.is_some())
 }
 
-/// What a closed "Tools" group of a prefix says.
 pub(super) fn prefix_tools_summary() -> String {
     format!("Winecfg, Winetricks, {}", tr!("Run .exe in prefix"))
 }
 
 impl SettingsPanel {
-    /// MangoHud: off, on, or on and hidden at start (the desktop row's eye
-    /// button).
     pub(super) fn c_mangohud(&self, disabled: bool) -> Item {
         use heronite_launch::fps_limit::KEY_MANGOHUD_HIDDEN;
         let index = match (self.flag("showMangohud", false), self.flag(KEY_MANGOHUD_HIDDEN, false)) {
@@ -215,7 +203,6 @@ impl SettingsPanel {
         v
     }
 
-    /// "Reset this category", the last row: A asks, A again resets.
     fn c_reset(&self) -> Item {
         let reset = Self::c_do("reset-tab", tr!("Reset this category"), Icon::Replay, true, |this, _, cx| {
             if this.confirm_reset {
@@ -236,7 +223,6 @@ impl SettingsPanel {
         item(row, act)
     }
 
-    /// Who starts the game, where its settings go.
     fn c_notes(&self) -> Vec<Item> {
         let mut v = Vec::new();
         if let (Some(client), Some(note)) = (self.client(), self.client_note()) {
@@ -253,8 +239,6 @@ impl SettingsPanel {
         self.is_steam() || (self.steam_line_only() && self.section == Section::Start)
     }
 
-    /// The rows of the category shown: its blocks, then "More options" with
-    /// the less used ones.
     fn c_category(&self, cx: &App) -> Vec<Item> {
         let mut v = Vec::new();
         let (main, more) = self.folded_blocks(self.section);
@@ -278,7 +262,6 @@ impl SettingsPanel {
         v
     }
 
-    /// "Changed": what differs from the defaults, by category.
     fn c_changed(&self, cx: &App) -> Vec<Item> {
         let mut v = Vec::new();
         let mut last = None;
@@ -297,13 +280,12 @@ impl SettingsPanel {
         v
     }
 
-    /// Draws `rows` before those of the category shown; `alone`: in their place.
+    /// Prepends `rows` to the active category, or replaces it when `alone` is true.
     pub fn set_host_rows(&mut self, rows: Vec<Row>, alone: bool) {
         self.host_rows.rows = rows;
         self.host_rows.alone = alone;
     }
 
-    /// What the last press did on one of the host's rows.
     pub fn take_host_outcome(&mut self) -> Option<Outcome> {
         self.host_rows.outcome.take()
     }
@@ -320,7 +302,6 @@ impl SettingsPanel {
         header.into_iter().chain(rows).collect()
     }
 
-    /// The folders Proton sees, in Game defaults: a group, A on one removes it.
     fn c_shared_folders(&self) -> Vec<Item> {
         let list = heronite_launch::shared_folders::parse(self.settings.get(heronite_launch::shared_folders::KEY));
         let summary = if list.is_empty() { tr!("None").to_string() } else { list.join(", ") };
@@ -353,9 +334,6 @@ impl SettingsPanel {
         }
     }
 
-    /// The rows of category `section` (the global panel: of its `view`) as
-    /// console mode draws them, the less used ones too, without showing them
-    /// (Settings' Search).
     pub fn console_rows_of(&self, section: Section, view: GlobalView, cx: &App) -> Vec<Row> {
         let items = match section {
             Section::General => self.c_global(view, cx),
@@ -364,8 +342,6 @@ impl SettingsPanel {
         items.into_iter().map(|i| i.row).collect()
     }
 
-    /// Focuses the row `id` of the category shown (a Search result), opening
-    /// "More options" when it is in there.
     pub fn console_focus_row(&mut self, id: &str, cx: &App) {
         let rows = |this: &Self| -> Vec<Row> { this.console_items(cx).into_iter().map(|i| i.row).collect() };
         let shown = rows(self);
@@ -376,12 +352,10 @@ impl SettingsPanel {
         }
     }
 
-    /// Draws the rows as cards (Settings) or on the focus pill.
     pub fn set_console_style(&mut self, style: crate::console::list::RowStyle) {
         self.console_list.set_style(style);
     }
 
-    /// The Wine version and what ProtonDB suggests.
     fn c_wine(&self, cx: &App) -> Vec<Item> {
         let wine = self.wine_version();
         let mut v = Vec::new();
@@ -431,7 +405,6 @@ impl SettingsPanel {
         v
     }
 
-    /// The prefix: which one, its folder, then its tools.
     fn c_prefix(&self, cx: &App) -> Vec<Item> {
         let mut v = Vec::new();
         if !self.is_game() {
@@ -501,7 +474,6 @@ impl SettingsPanel {
     }
 
     fn c_pairs(&self, t: PairTable) -> Vec<Item> {
-        // A group: its list, Add (and typing several) inside.
         let list = pairs(self.settings.get(t.setting), t.k1, t.k2);
         let summary =
             if list.is_empty() { tr!("None").to_string() } else { list.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>().join(", ") };
@@ -775,7 +747,6 @@ impl SettingsPanel {
         let app_paths = heronite_data::AppPaths::for_data(&self.paths);
         let (choices, names, selected) = super::general::language_options(&app_paths);
         let (formats, format_names, format_selected) = super::general::time_format_options(&app_paths);
-        // What this system has, as on the desktop (`general.rs`).
         let wine = supported(Feature::Wine);
         let stores = heronite_platform::features::any_store();
         let mut v = vec![
@@ -811,7 +782,6 @@ impl SettingsPanel {
         }
         if supported(Feature::Autostart) {
             v.extend([Self::c_header(tr!("Startup")), self.c_toggle("startWithSystem", false, tr!("Start with the system"), None, false)]);
-            // Starting minimized belongs to starting with the system, as on the desktop.
             v.push(self.c_toggle("startInTray", false, tr!("Start minimized"), None, no_tray || !with_system).under("t:startWithSystem"));
         }
         if supported(Feature::Tray) {
@@ -842,7 +812,6 @@ impl SettingsPanel {
             Self::c_header(tr!("When a game starts and ends")),
             self.c_toggle(KEY_MINIMIZE_ON_LAUNCH, false, tr!("Minimize when a game starts"), None, false),
         ]);
-        // Bringing the window back belongs to minimizing it.
         v.push(
             self.c_toggle(KEY_RESTORE_AFTER_GAME, false, tr!("Show Heronite again when the game ends"), None, false)
                 .under("t:minimizeOnLaunch"),
@@ -880,7 +849,6 @@ impl SettingsPanel {
                 this.commit("steamLaunchCommand", cx);
             }));
         }
-        // Only where the desktop can say which window has the focus.
         if heronite_overlay::game_window::tells_focus() {
             v.push(self.c_toggle(
                 KEY_FOCUS_ONLY,
@@ -937,7 +905,6 @@ impl SettingsPanel {
                 false,
             ),
         ]);
-        // The other builds: a group, their list inside.
         let paths = self.custom_paths();
         let summary = if paths.is_empty() { tr!("None").to_string() } else { paths.join(", ") };
         v.push(item(Row::group("g:wine-paths", tr!("Custom Wine / Proton paths")).summary(summary).always_folds(), Act::None));
@@ -994,8 +961,6 @@ impl SettingsPanel {
         ])
         .collect()
     }
-
-    // ------------------------------------------------------------- editors
 
     fn console_osk(
         &mut self,
@@ -1096,15 +1061,12 @@ impl SettingsPanel {
         self.console_layer.open(&sheet, sub);
     }
 
-    /// The rows in a scroll area, plus the open keyboard / picker over the
-    /// whole window.
     pub fn render_console(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.raise_changed();
         self.note_steam_attention();
         let rows: Vec<Row> = self.console_items(cx).into_iter().map(|i| i.row).collect();
         self.follow_row(&rows);
         let active = !self.console_layer.is_open() && self.console_active;
-        // Beside the host's own rows (Settings' sections), → gives them the focus.
         let entry = (!self.console_layer.is_open()).then_some(&[crate::console::Pad::Right][..]);
         let list = self.console_list.render_entered(SharedString::from(format!("console-hs-{:?}", self.section)), &rows, active, entry);
         div()
@@ -1116,24 +1078,19 @@ impl SettingsPanel {
             .into_any_element()
     }
 
-    /// There are rows above and under what shows.
     pub fn console_more(&self) -> (bool, bool) {
         self.console_list.more()
     }
 
-    /// A keyboard, a picker or a menu of the panel's is open.
     pub fn console_busy(&self) -> bool {
         self.console_layer.is_open()
     }
 
-    /// Whether the panel's rows have the focus (the host may focus its own
-    /// rows, like the Settings section list).
     pub fn set_console_active(&mut self, on: bool) {
         self.console_active = on;
     }
 
-    /// Keeps the focus on its row when others came or went by themselves
-    /// (Steam read again), not by a press.
+    /// Keeps focus on the same row when items shift asynchronously (e.g. Steam reload).
     fn follow_row(&mut self, rows: &[Row]) {
         if let Some((at, id)) = self.console_at.take() {
             if self.console_list.at() == at && rows.get(at).is_none_or(|r| r.id != id) {
@@ -1175,7 +1132,6 @@ impl PadTarget for SettingsPanel {
         self.follow_row(&rows);
         let act = |id: &SharedString| items.iter().find(|i| &i.row.id == id).map(|i| i.act.clone()).unwrap_or(Act::None);
         if pad == Pad::X {
-            // Clears a path / text row.
             if let Some(Act::Path(input, ..) | Act::Text(input, _)) = self.console_list.focused(&rows).map(|r| act(&r.id)) {
                 self.set_input(input, "", window, cx);
                 self.commit(input, cx);
@@ -1185,7 +1141,6 @@ impl PadTarget for SettingsPanel {
             return false;
         }
         if pad == Pad::Y {
-            // Resets the focused setting when it differs from the defaults.
             let group = self.console_list.focused(&rows).and_then(|r| self.console_changed(&r.id));
             if let Some(g) = group {
                 self.reset(&[g], cx);
@@ -1244,7 +1199,6 @@ impl PadTarget for SettingsPanel {
         if let Some(h) = self.console_layer.hints(cx) {
             return h;
         }
-        // What the focused row takes: A or ◀ ▶, X on a text or a path, Y once changed.
         let items = self.console_items(cx);
         let rows: Vec<Row> = items.iter().map(|i| i.row.clone()).collect();
         let Some(row) = self.console_list.focused(&rows) else { return Vec::new() };

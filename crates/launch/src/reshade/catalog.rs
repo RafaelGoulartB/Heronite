@@ -7,7 +7,6 @@ use super::ini::{list, Ini};
 pub const PACKAGES_URL: &str = "https://raw.githubusercontent.com/crosire/reshade-shaders/list/EffectPackages.ini";
 pub const COMPATIBILITY_URL: &str = "https://raw.githubusercontent.com/crosire/reshade-shaders/list/Compatibility.ini";
 
-/// A shader package of `EffectPackages.ini`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
     /// `PackageName`: also how the manifest names it.
@@ -17,14 +16,11 @@ pub struct Package {
     /// backslashes (`.\reshade-shaders\Shaders`).
     pub install_path: String,
     pub texture_install_path: String,
-    /// A zip of the repository.
     pub download_url: String,
     pub repository_url: String,
-    /// File names of the effects it brings.
     pub effect_files: Vec<String>,
     /// Effect files of the zip that are left out.
     pub deny_effect_files: Vec<String>,
-    /// Ticked by default.
     pub enabled: bool,
     /// Always installed ("Standard effects").
     pub required: bool,

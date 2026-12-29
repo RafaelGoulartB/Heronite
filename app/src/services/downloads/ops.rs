@@ -13,7 +13,6 @@ use serde_json::Value;
 
 use super::{Busy, Downloads, DownloadsEvent};
 
-/// The busy key of [`Downloads::import_from_launcher`].
 pub const LAUNCHER_IMPORT: &str = "epic-games-launcher";
 
 enum OpMsg {
@@ -150,7 +149,6 @@ impl Downloads {
         .detach();
     }
 
-    /// Verify and repair (`legendary repair`).
     pub fn verify(&mut self, app_name: &str, cx: &mut Context<Self>) {
         if self.files_in_use(app_name, cx) {
             return;

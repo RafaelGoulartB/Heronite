@@ -114,7 +114,6 @@ fn status(u: &Updater, cx: &App) -> Status {
 
 const PACKAGE_NO_AUTO: &str = n_!("Packages ask for your password, so Heronite installs them only when you click Update.");
 
-/// Why "Install updates automatically" is off for a package.
 fn package_no_auto(u: &Updater) -> &'static str {
     match u.package() {
         Some(Package::Aur) => tr!("AUR packages are updated by your AUR helper, not by Heronite."),
@@ -273,7 +272,6 @@ impl SettingsPage {
     }
 }
 
-/// Console mode rows of the same card.
 pub(super) fn console_rows(cx: &App) -> Vec<Row> {
     let Some(updater) = update::get(cx) else { return Vec::new() };
     let u = updater.read(cx);
@@ -337,7 +335,6 @@ pub(super) fn console_apply(outcome: &Outcome, cx: &mut App) -> bool {
     true
 }
 
-/// Command palette: check, update, restart (shown on this section).
 pub(super) fn palette_commands(cx: &App) -> Vec<crate::pages::commands::PageCommand> {
     use crate::icons::Icon;
     use crate::pages::commands::PageCommand;
@@ -379,7 +376,6 @@ pub(super) fn palette_commands(cx: &App) -> Vec<crate::pages::commands::PageComm
     v
 }
 
-/// Runs a command of [`palette_commands`]; `false` for other ids.
 pub(super) fn run_palette(id: &str, cx: &mut App) -> bool {
     let Some(updater) = update::get(cx) else { return false };
     let action = match id {

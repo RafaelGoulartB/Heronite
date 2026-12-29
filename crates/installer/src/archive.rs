@@ -14,7 +14,6 @@ pub enum Format {
     SevenZip,
     Rar,
     Gzip,
-    /// Inno Setup installer (GOG's offline installers).
     Inno,
     /// A Windows program that may be an Inno Setup or self-extracting archive.
     Exe,
@@ -88,7 +87,6 @@ pub fn guess(path: &Path) -> Format {
     }
 }
 
-/// The format from the file name alone.
 pub fn by_name(name: &str) -> Option<Format> {
     let n = name.to_ascii_lowercase();
     let ends = |exts: &[&str]| exts.iter().any(|e| n.ends_with(e));
@@ -113,7 +111,6 @@ pub fn by_name(name: &str) -> Option<Format> {
     })
 }
 
-/// Extracts `archive` into `dest`.
 pub fn extract(archive: &Path, dest: &Path, format: Option<Format>, merge_single: bool, io: &Io) -> Result<(), String> {
     let format = format.unwrap_or_else(|| guess(archive));
     if !archive.is_file() {
@@ -134,7 +131,6 @@ fn nanos() -> u32 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0)
 }
 
-/// Moves what was extracted into `tmp` to `dest`.
 fn place(tmp: &Path, dest: &Path, merge_single: bool, io: &Io) -> Result<(), String> {
     let entries: Vec<PathBuf> = fs::read_dir(tmp).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).collect();
     let root = match entries.as_slice() {

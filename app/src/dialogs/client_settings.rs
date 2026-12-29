@@ -42,7 +42,6 @@ impl ClientSettingsDialog {
         let panel = cx.new(|cx| {
             let mut p = SettingsPanel::new(data_paths, Target::Game(facts), SECTIONS[0], window, cx);
             p.set_sections(SECTIONS.to_vec());
-            // Console mode draws its rows as settings cards.
             p.set_console_style(crate::console::list::RowStyle::Card);
             p
         });

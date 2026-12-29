@@ -1,11 +1,8 @@
-//! Parsing legendary's download progress (port of `onInstallOrUpdateOutput`).
-
 use std::sync::OnceLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-/// What the UI shows for the running operation.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
     /// 0..=100.
@@ -47,7 +44,6 @@ impl ProgressParser {
         Self { total_bytes: total_download_bytes.filter(|b| *b > 0.), ..Default::default() }
     }
 
-    /// Feeds one output line.
     pub fn feed(&mut self, line: &str) -> Option<Progress> {
         static SIZE: OnceLock<Regex> = OnceLock::new();
         static ETA: OnceLock<Regex> = OnceLock::new();
@@ -122,7 +118,6 @@ impl ToolProgressParser {
         Self::default()
     }
 
-    /// Feeds one output line.
     pub fn feed(&mut self, line: &str) -> Option<Progress> {
         static PERC: OnceLock<Regex> = OnceLock::new();
         static ETA: OnceLock<Regex> = OnceLock::new();

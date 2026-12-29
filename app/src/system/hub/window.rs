@@ -10,7 +10,6 @@ use super::{hub, Hub, MainWindow};
 use crate::collection::CollectionView;
 use crate::system::screens;
 
-/// The window's size when it opens, and its smallest one.
 const OPEN_SIZE: (f32, f32) = (1600., 1000.);
 const MIN_SIZE: (f32, f32) = (640., 480.);
 
@@ -36,7 +35,6 @@ const ON_SCREEN: f32 = 48.;
 /// How long the window's placement rests before it is written (a drag or a resize sends many).
 const PLACEMENT_SAVE_DELAY: Duration = Duration::from_millis(500);
 
-/// The main window's latest placement and the timer that writes it.
 #[derive(Default)]
 pub(super) struct PlacementSave {
     latest: Option<WindowPlacement>,
@@ -69,7 +67,6 @@ fn restored_bounds(saved: &WindowPlacement, zoom: f32, min: Size<Pixels>, screen
     Some((i, Bounds { origin: point(px(x), px(y)), size: size(px(w), px(h)) }))
 }
 
-/// `size` centred on `screen` (its visible bounds), shrunk to fit it.
 fn centered_on(screen: Bounds<Pixels>, size: Size<Pixels>) -> Bounds<Pixels> {
     let size = size.min(&screen.size);
     let origin = point(screen.origin.x + (screen.size.width - size.width) / 2., screen.origin.y + (screen.size.height - size.height) / 2.);
@@ -246,7 +243,6 @@ fn open_main_window(cx: &mut App, started: Instant, fullscreen: bool) -> Option<
     }
 }
 
-/// Opens the main window, or brings the open one to the front.
 pub fn show_window(cx: &mut App) -> Option<WeakEntity<CollectionView>> {
     show_window_for(cx, false)
 }
@@ -408,7 +404,6 @@ pub fn summon_console(cx: &mut App) {
     let _ = existed;
 }
 
-/// Console mode is on and its window has the focus.
 pub fn console_in_front(cx: &mut App) -> bool {
     if !crate::console::active() {
         return false;

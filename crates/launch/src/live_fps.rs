@@ -16,7 +16,6 @@ const OURS: &str = "# Heronite: the game's FPS limit, changed by the in-game ove
 
 static WRITE: Mutex<()> = Mutex::new(());
 
-/// How a running game's limit can change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LiveFps {

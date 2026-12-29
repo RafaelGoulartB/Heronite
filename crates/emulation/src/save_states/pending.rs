@@ -1,5 +1,3 @@
-//! The one-shot launch arguments that boot into a chosen state.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -12,7 +10,6 @@ use crate::sysfiles::HostEnv;
 
 pub const PENDING_TTL: Duration = Duration::from_secs(60);
 
-/// Extra emulator arguments that boot into a state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchStateArgs {
     pub args: Vec<String>,
@@ -63,8 +60,7 @@ impl PendingLaunchStates {
         self.inner.lock().unwrap().insert(app_name.into(), (args, rom_path.into(), Instant::now() + self.ttl));
     }
 
-    /// `takePendingLaunchState`: consumes the entry (even when it does not
-    /// apply, so it never leaks into a later launch).
+    /// Always consumes the entry even on mismatch so it cannot leak into a later launch.
     pub fn take(&self, app_name: &str, rom_path: Option<&str>) -> Option<LaunchStateArgs> {
         let (args, rom, expires) = self.inner.lock().unwrap().remove(app_name)?;
         if expires < Instant::now() {
@@ -77,7 +73,6 @@ impl PendingLaunchStates {
     }
 }
 
-/// `setPendingLaunchState`.
 pub fn set_pending_launch_state(
     paths: &DataPaths,
     env: &HostEnv,

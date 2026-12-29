@@ -7,7 +7,6 @@ const FILE_NAME: &str = "app.heronite.Heronite.desktop";
 /// The entry of the versions up to 1.0, named after their app id: removed when the entry is written or turned off, so Heronite never starts twice.
 const OLD_FILE_NAME: &str = "com.heronite.rs.desktop";
 
-/// The `Run` key of the user and the value that starts Heronite.
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const RUN_VALUE: &str = "Heronite";
@@ -71,7 +70,6 @@ fn run_command(exe: &Path) -> String {
     format!("\"{}\" --autostart", exe.display())
 }
 
-/// Writes (`on`) or removes the `Run` value under `key`.
 #[cfg(windows)]
 fn apply_in_key(key: &str, exe: &Path, on: bool) -> std::io::Result<()> {
     use heronite_platform::registry::{delete_value, set_string, string, Hive};

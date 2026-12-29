@@ -93,7 +93,6 @@ impl ScanRomsDialog {
                         // The next quick add starts on "Detect automatically".
                         this.custom_system = SystemSelection::Auto;
                         this.custom_system_open = false;
-                        // Select it as soon as the state is reloaded.
                         this.initial = ScanInitial {
                             emulator_id: Some(e.id.clone()),
                             profile_id: e.profiles.first().map(|p| p.id.clone()),

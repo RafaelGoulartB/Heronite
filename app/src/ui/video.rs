@@ -140,7 +140,6 @@ impl VideoPlayer {
         cx.notify();
     }
 
-    /// Stops it now (nothing more is told).
     pub fn stop(&mut self) {
         self.state = State::Done;
         self.stream = None;

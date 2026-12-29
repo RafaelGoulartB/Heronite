@@ -91,7 +91,6 @@ impl DetectEmulatorsDialog {
         this
     }
 
-    /// Opens the folder chooser; the folder picked is searched for emulators.
     pub fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         choose_path(window, cx, true, tr!("Folder with emulators"), |this: &mut Self, p, _, cx| this.scan_folder(p, cx));
     }

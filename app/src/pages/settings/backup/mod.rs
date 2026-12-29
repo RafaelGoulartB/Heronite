@@ -60,7 +60,6 @@ impl State {
     }
 }
 
-/// The section came on screen: sizes and the list of backups.
 pub(super) fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let (data, app) = (d.ctx.data_paths.clone(), d.ctx.app.clone());
     cx.spawn(async move |this, cx| {
@@ -134,7 +133,6 @@ fn left_label(left: Left) -> &'static str {
     }
 }
 
-/// Writes the backup settings through `heronite_data`.
 fn persist(d: &mut SettingsPage, patch: BackupPatch, cx: &mut Context<SettingsPage>) {
     let folder_changed = patch.folder.as_ref().is_some_and(|f| f.trim() != d.settings.backup.folder);
     let res = settings::save_backup_settings(&d.ctx.data_paths, patch);

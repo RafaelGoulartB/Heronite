@@ -134,7 +134,6 @@ impl CollectionView {
     }
 }
 
-/// The drop target while a file is over it.
 fn lit<S: Styled>(s: S) -> S {
     s.opacity(1.).bg(theme::accent_alpha(0.12)).border_2().border_color(theme::accent_alpha(0.7))
 }

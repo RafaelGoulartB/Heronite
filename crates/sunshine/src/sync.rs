@@ -5,7 +5,6 @@ use serde_json::Value;
 use crate::api::{Client, Error, Place};
 use crate::entry::{marker, Entry};
 
-/// What a sync changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Report {
     pub added: usize,

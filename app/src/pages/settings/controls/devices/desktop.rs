@@ -38,7 +38,6 @@ fn act(id: &'static str, text: impl Into<SharedString>, action: Action, primary:
     button_sm(id, if primary { Primary } else { Glass }, text).on_click(cx.listener(move |d, _, _, cx| run(d, action.clone(), cx)))
 }
 
-/// The way in, on the Controller page.
 pub(crate) fn card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let s = &d.controls.devices;
     let desc = if let Some(dev) = s.device() {
@@ -310,7 +309,6 @@ fn install(plan: &Plan, cx: &mut Context<SettingsPage>) -> Div {
     }
 }
 
-/// Bluetooth or cable, and the battery.
 fn link(s: &State, id: &str, bluetooth: bool) -> Div {
     let mut row = div()
         .flex()

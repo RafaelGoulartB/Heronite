@@ -13,7 +13,6 @@ use crate::dialogs::hltb_match::HltbMatchDialog;
 use crate::dialogs::metadata_wizard::{hub, HubGlobal};
 
 impl CollectionView {
-    /// What HowLongToBeat is asked about the selected game.
     fn hltb_query(&self) -> Option<HltbQuery> {
         let vm = self.focus.as_ref()?;
         let game = self.lib.as_ref()?.get(&vm.key).filter(|g| !g.is_software())?;
@@ -105,7 +104,6 @@ impl CollectionView {
         }
     }
 
-    /// "Change match…" of the selected game.
     pub(super) fn open_hltb_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(query) = self.hltb_query() else { return };
         if !cx.has_global::<HubGlobal>() {

@@ -22,7 +22,6 @@ use crate::ui::heading::empty_state;
 /// The wait before a value typed is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(700);
 
-/// The game whose values the dialog also edits.
 pub struct OfGame {
     pub key: SharedString,
     pub title: SharedString,
@@ -53,12 +52,10 @@ pub struct CustomFieldsDialog {
     rows: Vec<Row>,
     new_name: Entity<InputState>,
     error: Option<SharedString>,
-    /// The field "Remove" was pressed on.
     confirm: Option<String>,
 }
 
 impl Row {
-    /// Its name once what was sent is saved.
     fn name(&self) -> &str {
         self.sent.as_deref().unwrap_or(&self.field.name)
     }
@@ -124,7 +121,6 @@ impl CustomFieldsDialog {
         .detach();
     }
 
-    /// The fields as last saved.
     pub fn fields(&self) -> &CustomFields {
         &self.fields
     }

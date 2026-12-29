@@ -8,7 +8,6 @@ use crate::pages::Page;
 use crate::services::recomps::{self, RecompsEvent};
 
 impl CollectionView {
-    /// Hears of the recomps installed and of their new versions.
     pub(super) fn watch_recomps(&mut self, cx: &mut Context<Self>) {
         if !Page::Recomps.available() {
             return;
@@ -45,7 +44,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Downloads the next version of the recomp that is the game `key`.
     pub(super) fn update_recomp(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         let result = recomps::get(cx).update(cx, |s, cx| s.update(&game.app_name, cx));

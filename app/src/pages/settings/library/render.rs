@@ -42,7 +42,6 @@ impl SettingsPage {
         Some(div().flex().items_center().gap(px(14.)).pt(px(14.)).child(notice_line(text, error).mt_0()).children(undo))
     }
 
-    /// "Show hidden games", the PIN switch and, with a PIN, "Change the PIN".
     fn render_show_hidden(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
         let pin = toggle_row(
             "lib-hidden-pin",
@@ -79,7 +78,6 @@ impl SettingsPage {
         card([Some(show), Some(pin), change].into_iter().flatten())
     }
 
-    /// The scale the user rates in.
     fn render_ratings(&self, cx: &mut Context<Self>) -> Div {
         let scale = tabs("lib-rating-scale", &super::scale_names(), ratings::scale(), {
             let weak = cx.entity().downgrade();
@@ -119,7 +117,6 @@ impl SettingsPage {
         div().flex().flex_col().gap(px(18.)).child(self.render_show_hidden(snap, cx)).child(list)
     }
 
-    /// Card with the "Recent games to show" select and "Clear recent".
     fn render_recent(&self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
         let options: Vec<(SharedString, bool)> = (1..=10).map(|n| (SharedString::from(n.to_string()), n == snap.max_recent)).collect();
         let select = select_field(
@@ -148,7 +145,6 @@ impl SettingsPage {
         card([Some(many.into_any_element()), strip, Some(self.recent_clear_row(snap, cx))].into_iter().flatten())
     }
 
-    /// The row that opens "Removed games", with how many there are.
     fn render_removed(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
         let open = action_button(
             "lib-restore-removed",
@@ -160,7 +156,6 @@ impl SettingsPage {
         card([row(tr!("Games removed from the Collection"), Some(&removed_summary(snap.removed)), open).into_any_element()])
     }
 
-    /// "Clear recent games" with its count, or the question that replaces it.
     fn recent_clear_row(&self, snap: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
         let n = snap.recent.len();
         if self.library.confirm == Some(List::Recent) && n > 0 {
@@ -179,7 +174,6 @@ impl SettingsPage {
         .into_any_element()
     }
 
-    /// The button that opens the question for `which`.
     fn clear_button(&self, which: List, id: &'static str, label: &'static str, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         action_button(
             id,
@@ -194,7 +188,6 @@ impl SettingsPage {
         .into_any_element()
     }
 
-    /// A card with the question for `which` under a list's caption.
     pub(super) fn confirm_card(
         &self,
         id: &'static str,
@@ -239,7 +232,6 @@ fn confirm_row(id: &'static str, text: String, yes: &'static str, which: List, b
     row(text, None, buttons).into_any_element()
 }
 
-/// What a write did, or why it failed: a line above or under the cards.
 pub(in super::super) fn notice_line(text: SharedString, error: bool) -> Div {
     let color = if error { theme::danger() } else { theme::success() };
     div()

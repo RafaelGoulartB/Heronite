@@ -10,14 +10,11 @@ use crate::release::{Release, WindowsAsset};
 /// This copy was installed by the Windows setup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installer {
-    /// This program, read at start.
     pub exe: PathBuf,
 }
 
 impl Installer {
-    /// The marker the setup writes next to the program.
     pub const MARKER: &'static str = "package-format";
-    /// Its content.
     pub const FORMAT: &'static str = "windows-installer";
 
     /// The installed copy `exe` belongs to, if the setup installed it.

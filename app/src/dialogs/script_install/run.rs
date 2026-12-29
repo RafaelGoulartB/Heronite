@@ -284,7 +284,6 @@ impl ScriptInstallDialog {
         }
     }
 
-    /// `(title, body, footer)` of the install.
     pub(super) fn run_view(&mut self, cx: &mut Context<Self>) -> (String, Div, Div) {
         let Some(s) = self.service.read(cx).run().map(Snapshot::of) else { return (String::new(), div(), div()) };
         let heading = match &s.end {

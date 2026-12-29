@@ -21,7 +21,6 @@ fn record(tag: &str, files: Option<Vec<String>>, program: Option<&str>) -> Recor
     }
 }
 
-/// Installs an archive of `files` in `dir`, as a download does.
 fn install(dir: &Path, tag: &str, files: &[(&str, &str)], old_program: Option<&str>, program: &str) {
     let fresh = dir.join(APP_NEW);
     write(&fresh, files);
@@ -30,7 +29,6 @@ fn install(dir: &Path, tag: &str, files: &[(&str, &str)], old_program: Option<&s
     write_record(dir, &Record { sums, ..record(tag, Some(placed), Some(program)) }).unwrap();
 }
 
-/// Every file in `dir` with its text, but the record.
 fn contents(dir: &Path) -> Vec<(String, String)> {
     let files = list(dir).unwrap().into_iter().filter(|f| f != RECORD);
     files.map(|f| (f.clone(), fs::read_to_string(dir.join(f)).unwrap())).collect()

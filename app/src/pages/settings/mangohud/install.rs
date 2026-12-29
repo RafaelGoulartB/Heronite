@@ -1,6 +1,3 @@
-//! The top of the section (MangoHud is installed and can be tried, or how to install it on this
-//! system) and the card of the settings file at its bottom.
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,12 +15,10 @@ use crate::ui::icon;
 
 const GUIDE: &str = "https://github.com/flightlessmango/MangoHud#installation";
 
-/// An installation started from the section.
 #[derive(Default)]
 pub(super) struct Progress {
     expanded: bool,
     running: bool,
-    /// The last line the package manager printed.
     line: Option<String>,
     result: Option<Result<(), String>>,
 }

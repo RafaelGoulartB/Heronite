@@ -73,7 +73,6 @@ pub fn note_playtime_edit(paths: &DataPaths, app_name: &str, minutes: u64) -> Re
     note_playtime_edits(paths, [(app_name, minutes)])
 }
 
-/// [`note_playtime_edit`] for several games, in one write.
 pub fn note_playtime_edits<'a>(paths: &DataPaths, edits: impl IntoIterator<Item = (&'a str, u64)>) -> Result<()> {
     let edits: Vec<(&str, u64)> = edits.into_iter().collect();
     if edits.is_empty() {
@@ -106,7 +105,6 @@ pub fn later(ours: Option<String>, theirs: Option<String>) -> Option<String> {
     }
 }
 
-/// When the games were last brought in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastSync {

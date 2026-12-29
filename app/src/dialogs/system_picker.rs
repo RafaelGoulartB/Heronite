@@ -7,7 +7,6 @@ use heronite_metadata::platforms::{by_id, by_name, normalize, PLATFORMS};
 use crate::collection::organize::system_names;
 use crate::ui::fields::SelectOption;
 
-/// A system of the picker's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemOption {
     pub id: &'static str,
@@ -99,7 +98,6 @@ fn is_other(text: &str) -> bool {
     text.trim().eq_ignore_ascii_case("other")
 }
 
-/// The System a profile is set to.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SystemSelection {
     #[default]
@@ -166,7 +164,6 @@ impl SystemSelection {
         profile.platform_name = Some(name);
     }
 
-    /// How the closed picker reads.
     pub fn label(&self) -> String {
         match self {
             Self::Auto => tr!("Detect automatically").to_owned(),
@@ -213,8 +210,6 @@ pub fn pick(index: usize, search: &str, name: &str) -> (SystemSelection, Option<
     }
 }
 
-/// The index of `selection` in [`build_select_options`] (and in
-/// [`choice_labels`]).
 pub fn index_of(selection: &SystemSelection) -> usize {
     match selection {
         SystemSelection::Auto => 0,
@@ -232,7 +227,6 @@ pub fn choice_labels() -> Vec<SharedString> {
     labels
 }
 
-/// The index of "Custom…" in [`build_select_options`].
 pub fn custom_index() -> usize {
     PLATFORMS.len() + 1
 }

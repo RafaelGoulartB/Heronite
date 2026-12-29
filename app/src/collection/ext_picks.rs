@@ -1,14 +1,3 @@
-//! Which of the user's picks of the extensions' collections, filters and
-//! sort orders stay saved (`ext_views.rs` gathers what applies now).
-//!
-//! A pick goes, on screen and in the saved views as a deleted smart group's
-//! does, only once what it names is really gone: the extension is removed,
-//! its manifest no longer has the collection, filter, value or sort order,
-//! or the user switched it off in Settings. While extensions are off for the
-//! run (safe mode, after a failed start) or still being read, and while the
-//! extension is turned off or stopped after errors, its picks stay saved:
-//! they apply nothing meanwhile and apply again once it runs.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -22,24 +11,17 @@ use super::ext_views::is_ext_id;
 use super::CollectionView;
 use crate::ui::hui::{self, contribution_slot, Contribution};
 
-/// What the installed extensions contribute, running or not, less what the
-/// user switched off.
 #[derive(Default)]
 pub(super) struct Contributed {
     collections: HashSet<String>,
-    /// Each filter, with the values a pick of it may hold (`None`: any, as a
-    /// status's texts change as it publishes).
+    /// Allowed values per filter (`None` = any value allowed).
     filters: HashMap<String, Option<Vec<String>>>,
     sorts: HashSet<String>,
-    /// `ext:<extension id>.` of the installed extensions whose manifest does
-    /// not read (damaged, changed on disk): what they contribute is unknown,
-    /// so their picks stay.
+    /// `ext:<id>.` prefixes whose manifest failed to parse; keep their picks intact.
     unread: Vec<String>,
 }
 
 impl Contributed {
-    /// From the installed extensions (id and manifest, `None` when it does
-    /// not read) and the user's switches.
     pub fn of<'a>(installed: impl IntoIterator<Item = (&'a str, Option<&'a Manifest>)>, prefs: &BTreeMap<String, ExtSlotPrefs>) -> Self {
         let on = |kind: Contribution, ext: &str, local: &str| {
             let (slot, id) = contribution_slot(kind, ext, local);
@@ -73,7 +55,6 @@ impl Contributed {
         self.unread.iter().any(|prefix| id.starts_with(prefix.as_str()))
     }
 
-    /// The extension's collection `id` may stay picked.
     pub fn keeps_collection(&self, id: &str) -> bool {
         self.collections.contains(id) || self.unread(id)
     }
@@ -91,9 +72,6 @@ impl Contributed {
     }
 }
 
-/// Drops from `ui` (and its saved views) the extensions' picks `known` does
-/// not have: a collection, a filter or a value of it, a sort order. True when
-/// one went.
 pub(super) fn prune_picks(ui: &mut UiState, known: &Contributed) -> bool {
     let collections = ui.prune_smart_groups(|id| !is_ext_id(id) || known.keeps_collection(id));
     let rest = ui.prune_ext(|id, value| known.keeps_filter(id, value), |id| known.keeps_sort(id));
@@ -101,9 +79,6 @@ pub(super) fn prune_picks(ui: &mut UiState, known: &Contributed) -> bool {
 }
 
 impl CollectionView {
-    /// Reads again what the installed extensions contribute when they or the
-    /// user's switches changed (one check a frame, from `render`), and drops
-    /// the picks of what is gone.
     pub(super) fn sync_ext_picks(&mut self, cx: &mut Context<Self>) {
         let Some(service) = crate::services::extensions::extensions_started(cx) else { return };
         let service = service.read(cx);
@@ -130,18 +105,13 @@ impl CollectionView {
         }
     }
 
-    /// The filters on screen: [`UiState::active_filters`] less the picks of
-    /// extensions that do not run now (kept for later, they filter nothing
-    /// and show no chip), so the View button and the list do not read as
-    /// filtered for them.
+    /// Active filter count excluding picks from extensions not currently running.
     pub(super) fn filters_on(&self) -> usize {
         let idle_groups = self.ui.smart_groups.iter().filter(|id| is_ext_id(id) && self.ext_views.collection(id).is_none()).count();
         let idle_filters = self.ui.ext_filters.keys().filter(|id| self.ext_views.filter(id).is_none()).count();
         self.ui.active_filters().saturating_sub(idle_groups + idle_filters)
     }
 
-    /// The smart group (or extension's collection) `id` may stay picked:
-    /// one that exists, or an extension's not known to be gone.
     pub(super) fn keeps_group_pick(&self, id: &str) -> bool {
         if is_ext_id(id) {
             self.ext_contributed.as_ref().is_none_or(|known| known.keeps_collection(id))
@@ -167,7 +137,6 @@ mod tests {
         contribution_slot(kind, EXT, local).1
     }
 
-    /// Every kind of pick of the test extension, and a smart group.
     fn picked() -> UiState {
         let mut ui = UiState::default();
         ui.toggle_smart_group(&id(Contribution::Collection, "plan"));

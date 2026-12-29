@@ -4,7 +4,6 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
-/// What a backup holds, chosen in Settings → Backups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Part {
@@ -31,13 +30,11 @@ impl Part {
         Part::ALL.into_iter().find(|p| p.key() == key)
     }
 
-    /// The parts a backup with `exclude` (from the settings) holds.
     pub fn included(exclude: &[String]) -> Vec<Part> {
         Part::ALL.into_iter().filter(|p| *p == Part::Collection || !exclude.iter().any(|e| e == p.key())).collect()
     }
 }
 
-/// Why a file is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Left {
     Tools,
@@ -177,7 +174,6 @@ pub fn classify_data(rel: &str) -> Class {
     Class::In(Part::Collection)
 }
 
-/// Class of `rel` (relative to the app state folder).
 pub fn classify_config(rel: &str) -> Class {
     if under(rel, "logs") {
         return Class::Out(Left::Logs);
@@ -204,7 +200,6 @@ pub fn classify(side: Side, rel: &str) -> Class {
     }
 }
 
-/// A regular file found by [`walk`].
 #[derive(Clone, Debug)]
 pub struct Found {
     /// Relative to the walked root, `/`-separated.

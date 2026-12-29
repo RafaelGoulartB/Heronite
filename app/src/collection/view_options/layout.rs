@@ -1,5 +1,3 @@
-//! The "Layout" tab: the list and the details of the active view.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;

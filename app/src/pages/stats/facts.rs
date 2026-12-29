@@ -103,7 +103,6 @@ impl GameFacts {
         !self.slug.is_empty()
     }
 
-    /// Library index of the game with `key`.
     pub fn index_of(&self, key: &str) -> Option<usize> {
         self.index.get(key).copied()
     }
@@ -130,12 +129,10 @@ impl GameFacts {
         in_period(&self.abandoned_days, p)
     }
 
-    /// Games whose status is one of `slugs`.
     pub fn with(&self, slugs: &[&str]) -> Vec<usize> {
         (0..self.slug.len()).filter(|g| slugs.contains(&self.slug(*g))).collect()
     }
 
-    /// How many games have the status `id`.
     pub fn in_status(&self, id: &str) -> usize {
         self.per_status.get(id).copied().unwrap_or(0)
     }

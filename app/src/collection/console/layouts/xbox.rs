@@ -17,22 +17,17 @@ use crate::theme;
 
 const GAP: f32 = 18.;
 const SIDE: f32 = 56.;
-/// Room around a row of tiles for the lifted one and its ring.
 const PAD: f32 = 14.;
 const CAPTION: f32 = 32.;
-/// Games in the row of tiles (before "My games").
 const RECENT: usize = 12;
 const SMALL: f32 = 0.8;
 const FLOOR: f32 = 140.;
 
 pub(crate) struct Nav {
-    /// `None`: the row of tiles; `Some(g)`: shelf `g` under it.
+    /// `None` = recent row; `Some(g)` = shelf `g` below it.
     group: Option<usize>,
-    /// Focused tile of the row (the last is "My games").
     col: usize,
-    /// Focused tile of each shelf, and the glide of each.
     lines: super::ShelfLines,
-    /// The focus is on "My games" (for the hints).
     mine: bool,
     row: Glide,
     screen: Glide,
@@ -51,25 +46,21 @@ impl Default for Nav {
     }
 }
 
-/// Sizes of the screen, design px.
 struct Metrics {
     sq: f32,
     wide: f32,
     small: (f32, f32),
     body: f32,
-    /// Top of the row's tiles when the screen is at rest.
     row_top: f32,
     home: f32,
     shelf: f32,
 }
 
 impl Metrics {
-    /// How far the screen is scrolled when shelf `g` is focused.
     fn offset(&self, g: usize) -> f32 {
         self.home + g as f32 * self.shelf + CAPTION + PAD - self.row_top
     }
 
-    /// Left edge and width of tile `i` of the row.
     fn tile_span(&self, i: usize) -> (f32, f32) {
         if i == 0 {
             (SIDE, self.wide)
@@ -129,10 +120,8 @@ impl CollectionView {
         let off_x = -f32::from(row.handle().offset().x) / scale;
         let off_y = -f32::from(screen.handle().offset().y) / scale;
         let at = group.map_or(0, |g| g + 1);
-        // Clicks go like ↑ ↓ between the row (level 0) and the shelves, ← → along them.
         let levels: Vec<usize> = std::iter::once(col).chain(cols.iter().copied()).collect();
 
-        // The row of tiles.
         let home_in_sight = off_y < m.home;
         let mut tiles = div()
             .id(("xbox-row", tab))
@@ -162,7 +151,6 @@ impl CollectionView {
         let tiles = tiles.child(row.driver());
         let home = div().flex_none().relative().h(u(m.home)).child(tiles);
 
-        // The shelves.
         let mut screen_col = div()
             .id(("xbox-screen", tab))
             .absolute()
@@ -205,7 +193,6 @@ impl CollectionView {
         // Room for the last shelf to rise to the row's place.
         let screen_col = screen_col.child(div().flex_none().h(u(m.body))).child(screen.driver());
 
-        // Name and facts above the row; they stay while the screen glides.
         let info = self.xbox_info(focused.as_ref(), mine, games.len(), window);
         let info = div()
             .absolute()
@@ -220,7 +207,6 @@ impl CollectionView {
         div().relative().size_full().child(screen_col).child(info).into_any_element()
     }
 
-    /// The last tile of the row: the way into the whole library.
     fn xbox_mine_tile(&self, on: bool, sq: f32, total: usize) -> Div {
         let content = div()
             .relative()
@@ -238,7 +224,6 @@ impl CollectionView {
         div().flex_none().relative().w(u(sq)).h(u(sq)).child(focus_frame("xbox-mine", on, sq, sq, content))
     }
 
-    /// The focused game's name (or logo) and a small line about it.
     fn xbox_info(&mut self, key: Option<&SharedString>, mine: bool, total: usize, window: &Window) -> AnyElement {
         let size = HeroSize { title: 44., logo: (440., 110.), ..HeroSize::default() };
         let (id, name, line) = if mine {
@@ -259,7 +244,6 @@ impl CollectionView {
             .gap(u(10.))
             .child(name)
             .children(line.map(|l| div().text_size(u(17.)).text_color(theme::text_muted()).child(l)));
-        // A new game slides in a little, never from blank.
         motion::enter_from(SharedString::from(id), info, 300, 14., 0., 0.25)
     }
 
@@ -311,7 +295,6 @@ impl CollectionView {
                 }
             }
             (Pad::Y, _) => self.open_console_filters(window, cx),
-            // Up from the row, Down from the last shelf: nowhere to go.
             (Pad::Up | Pad::Down, _) => {}
             _ => return false,
         }

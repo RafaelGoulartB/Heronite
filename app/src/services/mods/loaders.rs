@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use super::{LoaderCard, LoaderStart, ModsEvent, ModsService};
 
-/// The key of the alternative executable in a game's settings.
 const KEY: &str = "targetExe";
 
 /// Epic's legendary takes the executable as a path inside the game's folder.

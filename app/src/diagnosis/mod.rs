@@ -37,9 +37,7 @@ pub struct Report {
     pub findings: Vec<Finding>,
     pub has_log: bool,
     pub steam_app_id: Option<String>,
-    /// The Proton [`Fix::UseProton`] switches to.
     pub best_proton: Option<String>,
-    /// The Proton [`Fix::OtherProton`] switches to.
     pub other_proton: Option<String>,
 }
 

@@ -6,7 +6,6 @@ use heronite_data::console_theme::{
     parse_hex, Clock, ConfirmButton, ConsoleFont, ConsoleTheme, ControllerPrefs, Corners, Glyphs, Motion, TileShape, TileSize,
 };
 
-/// The theme in use with its colours resolved (once, when it is installed).
 #[derive(Clone)]
 struct Installed {
     theme: Arc<ConsoleTheme>,
@@ -24,9 +23,7 @@ static THEME: RwLock<Option<Installed>> = RwLock::new(None);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 /// Colour of the focused game's cover, for the `game` focus colour.
 static GAME_ACCENT: RwLock<Option<(u8, u8, u8)>> = RwLock::new(None);
-/// The connected controller's family, for `Glyphs::Auto`.
 static CONTROLLER: RwLock<Option<Glyphs>> = RwLock::new(None);
-/// The controller's options (`ConsolePrefs::controller`).
 static CONTROLS: RwLock<ControllerPrefs> =
     RwLock::new(ControllerPrefs { glyphs: Glyphs::Auto, confirm: ConfirmButton::Auto, desktop: true });
 
@@ -40,7 +37,6 @@ pub fn theme() -> Arc<ConsoleTheme> {
     THEME.read().unwrap_or_else(|e| e.into_inner()).as_ref().unwrap_or_else(|| classic()).theme.clone()
 }
 
-/// Installs `theme` (normalized), resolving its colours.
 pub fn set(theme: ConsoleTheme) {
     *THEME.write().unwrap_or_else(|e| e.into_inner()) = Some(Installed::new(theme.normalized()));
     EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -100,7 +96,6 @@ pub fn controllers_found(list: &[heronite_overlay::input::Controller]) {
     }
 }
 
-/// The family of the controller in use, when one is known.
 pub fn controller_family() -> Option<Glyphs> {
     *CONTROLLER.read().unwrap_or_else(|e| e.into_inner())
 }
@@ -180,7 +175,6 @@ const LIGHT: LightDefaults = LightDefaults { text: INK, muted: 0x58606e, panel: 
 /// A theme's colours, resolved when it is installed so drawing only copies them (`None`: the built-in colour of `theme::color` stays).
 #[derive(Clone, Copy)]
 pub struct Palette {
-    /// The theme's background is a light colour: the console is drawn light (dark text, white panels, the art washed out).
     pub light: bool,
     background: Option<Rgba>,
     panel: Option<Rgba>,
@@ -223,7 +217,6 @@ impl Palette {
     }
 }
 
-/// The resolved colours of the theme in use.
 pub fn palette() -> Palette {
     THEME.read().unwrap_or_else(|e| e.into_inner()).as_ref().unwrap_or_else(|| classic()).palette
 }
@@ -233,7 +226,6 @@ pub fn light() -> bool {
     palette().light
 }
 
-/// The focus colour (the light pill, the ring around covers).
 pub fn focus() -> Rgba {
     let p = palette();
     if p.game_focus {

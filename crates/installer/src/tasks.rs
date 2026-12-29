@@ -56,7 +56,6 @@ pub fn reg_value(kind: &str, value: Option<&str>) -> Result<String, String> {
     })
 }
 
-/// `HKEY_CURRENT_USER/Software/Wine` -> `HKEY_CURRENT_USER\Software\Wine`.
 fn reg_path(path: &str) -> String {
     path.trim().replace('/', "\\")
 }
@@ -279,7 +278,6 @@ impl State<'_> {
     }
 }
 
-/// The `wineVersion` value of a game's settings, as stored.
 pub fn wine_name(version: &Value) -> String {
     version.get("name").and_then(Value::as_str).unwrap_or("").to_string()
 }

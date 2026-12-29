@@ -13,7 +13,6 @@ use crate::fsutil::remove_any;
 const BACKUP_SUFFIX: &str = ".heronite-backup";
 const NEW_SUFFIX: &str = ".heronite-new";
 
-/// Puts the user's file back when dropped.
 #[derive(Debug)]
 pub(crate) struct Swap {
     file: PathBuf,
@@ -48,7 +47,6 @@ impl Swap {
         Ok(())
     }
 
-    /// `file` now holds `content`.
     pub(crate) fn replace(file: &Path, original: Option<&[u8]>, content: &[u8]) -> Result<Swap, String> {
         let mut swap = Swap {
             file: file.to_path_buf(),

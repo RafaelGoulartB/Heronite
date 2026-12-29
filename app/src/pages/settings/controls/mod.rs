@@ -94,8 +94,6 @@ pub(super) enum Show {
     Console,
 }
 
-/// Where the overlay's controller button is on the pictured pad, and its
-/// other half.
 fn open_parts() -> (pad::Part, Option<pad::Part>) {
     match crate::overlay::pad_open() {
         PadOpen::Sticks => (pad::Part::LStick, Some(pad::Part::RStick)),
@@ -109,7 +107,6 @@ fn open_parts() -> (pad::Part, Option<pad::Part>) {
     }
 }
 
-/// Where a button of a custom combination is on the pictured pad.
 fn key_part(key: PadKey) -> pad::Part {
     match key {
         PadKey::LB => pad::Part::LB,
@@ -343,7 +340,6 @@ fn face_names(style: Glyphs) -> String {
     }
 }
 
-/// The face button that confirms, and its name ("A", "✕"...).
 fn confirm_face() -> (Face, &'static str) {
     let east = look::confirm_east();
     let face = if east { Face::East } else { Face::South };
@@ -370,7 +366,6 @@ fn change_controller(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, chang
     cx.notify();
 }
 
-/// The Controller page.
 pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
     follow_search(d);
     #[cfg(target_os = "linux")]
@@ -389,7 +384,6 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
         .into_any_element()
 }
 
-/// A setting found by the Settings search shows on its tab.
 fn follow_search(d: &mut SettingsPage) {
     let Some((text, generation)) = crate::ui::find::target() else { return };
     if generation == d.controls.found {
@@ -476,7 +470,6 @@ fn device_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         .child(div().border_t_1().border_color(theme::row_separator()).child(desktop))
 }
 
-/// A controller family's name.
 fn family_name(g: Glyphs) -> &'static str {
     match g {
         Glyphs::PlayStation => tr!("PlayStation"),
@@ -487,7 +480,6 @@ fn family_name(g: Glyphs) -> &'static str {
     }
 }
 
-/// "Buttons drawn as": `Auto` with what it resolves to.
 fn glyphs_label(g: Glyphs) -> String {
     match g {
         Glyphs::Auto => tr!("Automatic ({glyphs})", glyphs = family_name(look::glyphs())),
@@ -495,7 +487,6 @@ fn glyphs_label(g: Glyphs) -> String {
     }
 }
 
-/// "Confirm button": the button and, when automatic, that it is.
 fn confirm_label(c: ConfirmButton) -> &'static str {
     match (c, look::confirm_east()) {
         (ConfirmButton::Auto, true) => tr!("Automatic (east)"),
@@ -505,7 +496,6 @@ fn confirm_label(c: ConfirmButton) -> &'static str {
     }
 }
 
-/// The menu of "Buttons drawn as": each style with its face buttons.
 fn glyphs_popover(current: Glyphs, cx: &mut Context<SettingsPage>) -> Div {
     let mut list = div().mt(px(10.)).flex().flex_col().gap(px(2.));
     for (i, g) in Glyphs::ALL.iter().copied().enumerate() {
@@ -529,8 +519,6 @@ fn glyphs_popover(current: Glyphs, cx: &mut Context<SettingsPage>) -> Div {
     table::popover(tr!("Buttons drawn as"), None).child(list)
 }
 
-/// A chip of the confirm button (its glyph; `words` adds what it is) whose
-/// popover picks it.
 fn confirm_chip(d: &SettingsPage, id: &'static str, words: bool, cx: &mut Context<SettingsPage>) -> AnyElement {
     let edit = Edit::Confirm(id);
     let c = look::controls();
@@ -547,8 +535,6 @@ fn confirm_chip(d: &SettingsPage, id: &'static str, words: bool, cx: &mut Contex
     table::with_popover(d, chip, pop, cx)
 }
 
-/// The menu of the confirm button: automatic, south or east, each with its
-/// glyph.
 fn confirm_menu(cx: &mut Context<SettingsPage>) -> Div {
     let current = look::controls().confirm;
     let style = look::pad_glyphs();
@@ -640,7 +626,6 @@ fn show_hint(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     )
 }
 
-/// Picks `part` on the drawing and in the table, or lets it go.
 fn toggle_selected(d: &mut SettingsPage, part: pad::Part, _window: &mut Window, cx: &mut Context<SettingsPage>) {
     #[cfg(target_os = "linux")]
     if d.controls.devices.open {

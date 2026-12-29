@@ -1,5 +1,3 @@
-//! Full emulator catalog (port of `emulation/catalog.ts`).
-
 use std::sync::OnceLock;
 
 use heronite_launch::emulators as launch_catalog;
@@ -493,23 +491,21 @@ fn build() -> Vec<EmulatorDefinition> {
         .collect()
 }
 
-/// `EMULATOR_DEFINITIONS` (including the `custom` pseudo emulator).
+/// Includes the `custom` pseudo-emulator.
 pub fn emulator_definitions() -> &'static [EmulatorDefinition] {
     static DEFS: OnceLock<Vec<EmulatorDefinition>> = OnceLock::new();
     DEFS.get_or_init(build)
 }
 
-/// `getEmulatorDefinition`.
 pub fn emulator_definition(id: &str) -> Option<&'static EmulatorDefinition> {
     emulator_definitions().iter().find(|d| d.id == id)
 }
 
-/// `getDefinitionProfile`.
 pub fn definition_profile(definition_id: &str, profile_id: &str) -> Option<&'static EmulatorDefinitionProfile> {
     emulator_definition(definition_id)?.profiles.iter().find(|p| p.id == profile_id)
 }
 
-/// `guessDefinitionId`: which catalog emulator a free-form name refers to.
+/// Maps a free-form emulator name to its catalog definition ID (or `"custom"`).
 pub fn guess_definition_id(name: Option<&str>) -> String {
     let normalized: String = name.unwrap_or("").to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     if normalized.is_empty() {

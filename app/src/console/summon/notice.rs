@@ -10,14 +10,21 @@ use crate::services::widgets::progress_ring;
 use crate::theme;
 use crate::ui::icon;
 
-/// What the notice says.
 #[derive(Clone, Debug)]
 pub enum Shown {
     /// A controller connected ("Ask"): hold `button` before `until`.
-    Asking { name: String, button: String, until: Instant, total: Duration },
+    Asking {
+        name: String,
+        button: String,
+        until: Instant,
+        total: Duration,
+    },
     /// The button is held since `since`; `name`: the controller asked about.
-    Holding { since: Instant, total: Duration, name: Option<String> },
-    /// Held long enough: the window is on its way.
+    Holding {
+        since: Instant,
+        total: Duration,
+        name: Option<String>,
+    },
     Opening,
 }
 

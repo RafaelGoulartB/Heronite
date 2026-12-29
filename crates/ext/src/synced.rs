@@ -2,7 +2,6 @@
 //! on disk (`<data_dir>/synced.json`) so it survives a restart, and so what
 //! came from another PC (`heronite-sync`) is not lost: published data is
 //! otherwise memory only ([`crate::data_store::ExtDataStore`]).
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -13,10 +12,8 @@ use serde_json::Value;
 
 use crate::ExtError;
 
-/// The file inside the extension's data folder.
 pub const SYNCED_FILE: &str = "synced.json";
 
-/// The synced values of one extension.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SyncedData {
     #[serde(default)]
@@ -25,7 +22,7 @@ pub struct SyncedData {
     pub games: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
-/// `<data_dir>/synced.json`, read once and rewritten atomically on change.
+/// Persists `sync = true` published data in `<data_dir>/synced.json` atomically.
 pub struct SyncedStore {
     file: PathBuf,
     data: Mutex<SyncedData>,
@@ -38,7 +35,6 @@ impl SyncedStore {
         Self { file, data: Mutex::new(data) }
     }
 
-    /// A copy of everything kept.
     pub fn snapshot(&self) -> SyncedData {
         self.data.lock().clone()
     }
@@ -52,20 +48,15 @@ impl SyncedStore {
         Ok(())
     }
 
-    /// Keeps global `key` as `value` (`null` forgets it).
     pub fn set_global(&self, key: &str, value: &Value) -> Result<(), ExtError> {
         self.apply(&[(key, value)], &[], &[])
     }
 
-    /// Keeps `key` of game `game_key` as `value` (`null` forgets it).
     pub fn set_game(&self, game_key: &str, key: &str, value: &Value) -> Result<(), ExtError> {
         self.apply(&[], &[(game_key, key, value)], &[])
     }
 
-    /// Keeps the global values `global` and the game values `games` (`null`
-    /// forgets one), and forgets each key of `replace` for every game `games`
-    /// does not give it: one save for all of it, none when nothing changed.
-    /// When the save fails, what is kept stays as it was.
+    /// Applies updates atomically, rolling back in-memory state if disk write fails.
     pub fn apply(&self, global: &[(&str, &Value)], games: &[(&str, &str, &Value)], replace: &[&str]) -> Result<(), ExtError> {
         let mut data = self.data.lock();
         let mut undo: Vec<Undo> = Vec::new();
@@ -118,14 +109,11 @@ impl SyncedStore {
     }
 }
 
-/// A value as it was before a change, to put back when the save fails.
 enum Undo {
     Global(String, Option<Value>),
     Game(String, String, Option<Value>),
 }
 
-/// Sets (`null` removes) `key` of game `game_key`, dropping a game left
-/// empty; answers what was there.
 fn put_game(data: &mut SyncedData, game_key: &str, key: &str, value: &Value) -> Option<Value> {
     if value.is_null() {
         let map = data.games.get_mut(game_key)?;

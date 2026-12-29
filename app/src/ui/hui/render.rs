@@ -29,25 +29,21 @@ pub struct ScalePreview {
     pub tone: Tone,
 }
 
-/// Callbacks emitted by interactive HUI nodes back to the surface host.
 #[derive(Clone)]
 pub struct HuiCallbacks {
     pub preview: Option<ScalePreview>,
     pub hover_scale: Rc<dyn Fn(&ScalePreview, bool, &mut App)>,
     /// Sends a structured JSON message to `onSurface(phase = "update")`.
     pub send: Rc<dyn Fn(Value, &mut Window, &mut App)>,
-    /// Local tab selection change for a `HuiNode::Tabs` (node id, tab id).
     pub pick_tab: Rc<dyn Fn(String, String, &mut Window, &mut App)>,
     /// Opening a disclosure stays local to this surface.
     pub set_disclosure: Rc<dyn Fn(String, bool, &mut App)>,
-    /// Toggles an inline `HuiNode::Select` popup (node id).
     pub toggle_select: Rc<dyn Fn(String, &mut Window, &mut App)>,
     pub pick_path: Rc<dyn Fn(PickRequest, &mut Window, &mut App)>,
     /// Requests confirmation before firing a `Button` with `confirm: Some(...)`.
     pub request_confirm: Rc<dyn Fn(String, String, String, &mut Window, &mut App)>,
 }
 
-/// A folder or file pick a node asks for.
 #[derive(Clone, Debug)]
 pub struct PickRequest {
     pub pick_id: String,
@@ -63,13 +59,11 @@ pub struct RenderState<'a> {
     pub open_selects: &'a HashSet<String>,
     pub busy: bool,
     pub cb: Option<HuiCallbacks>,
-    /// The pictures of the frame that are ready (see `pictures::collect`).
     pub pictures: &'a FramePictures,
     /// The players of the frame's `video` nodes, by node id (the view that hosts the surface keeps them; none: a placeholder).
     pub videos: &'a HashMap<String, AnyView>,
 }
 
-/// Renders `nodes` inside a vertical flex column with semantic `gap`.
 pub fn render_nodes(nodes: &[HuiNode], gap: Gap, st: &RenderState<'_>) -> AnyElement {
     div().flex().flex_col().min_w_0().w_full().gap(gap_px(gap)).children(nodes.iter().map(|n| render_node(n, st))).into_any_element()
 }
@@ -114,7 +108,6 @@ pub(super) fn scale_color(tone: Tone) -> Hsla {
 /// Total renderer for a single [`HuiNode`] (never panics).
 pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
     match node {
-        // -- Layout --
         HuiNode::Layout { id, style, background_image, children } => {
             render_layout::layout(id, style, background_image.as_ref(), children, st)
         }
@@ -192,7 +185,6 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             div().h(px(h)).w(px(h)).flex_none().into_any_element()
         }
 
-        // -- Content --
         HuiNode::Text { id, text, tone, size, bold } => {
             let (fg, _, _) = tone_colors(*tone);
             let px_size = size_text_px(*size);
@@ -389,7 +381,6 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 .into_any_element()
         }
 
-        // -- Collections --
         HuiNode::List { id, items } => render_collections::render_list(id, items, st),
         HuiNode::Table { id, columns, rows } => render_collections::render_table(id, columns, rows, st),
         HuiNode::GameGrid { id, game_keys, on_select } => render_collections::render_game_grid(id, game_keys, on_select.as_deref(), st),
@@ -397,7 +388,6 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
         HuiNode::Chart { id, kind, title, series } => render_collections::render_chart(id, *kind, title.as_deref(), series),
         HuiNode::Diff { id, items } => render_collections::render_diff(id, items),
 
-        // -- Inputs --
         HuiNode::TextInput { .. }
         | HuiNode::Search { .. }
         | HuiNode::Number { .. }

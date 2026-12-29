@@ -8,12 +8,10 @@ use crate::GameId;
 
 pub use heronite_data::text::sanitize_filename;
 
-/// `(desktop file, application-menu file)` for a title.
 pub fn shortcut_files(roots: &Roots, title: &str) -> (Option<PathBuf>, PathBuf) {
     files_named(roots, &sanitize_filename(title))
 }
 
-/// `(desktop file, application-menu file)` named `<stem>.desktop`.
 pub fn files_named(roots: &Roots, stem: &str) -> (Option<PathBuf>, PathBuf) {
     let name = format!("{stem}.desktop");
     (roots.desktop.as_ref().map(|d| d.join(&name)), roots.applications.join(name))
@@ -92,13 +90,10 @@ fn write_file(path: &Path, text: &str, mode: u32) -> Result<()> {
     Ok(())
 }
 
-/// Removes both files when present; returns what was removed.
 pub fn remove(roots: &Roots, title: &str) -> Result<Vec<PathBuf>> {
     remove_named(roots, &sanitize_filename(title), true, true)
 }
 
-/// Removes `<stem>.desktop` from the Desktop and/or the application menu
-/// when there; returns what was removed.
 pub fn remove_named(roots: &Roots, stem: &str, desktop: bool, menu: bool) -> Result<Vec<PathBuf>> {
     let (desktop_file, menu_file) = files_named(roots, stem);
     let mut removed = Vec::new();
@@ -115,7 +110,6 @@ pub fn remove_named(roots: &Roots, stem: &str, desktop: bool, menu: bool) -> Res
     Ok(removed)
 }
 
-/// `shortcutsExists`: either file is there.
 pub fn exists(roots: &Roots, title: &str) -> bool {
     let (desktop_file, menu_file) = shortcut_files(roots, title);
     desktop_file.is_some_and(|f| f.exists()) || menu_file.exists()

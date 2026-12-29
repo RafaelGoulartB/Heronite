@@ -4,7 +4,6 @@ use heronite_i18n::tr;
 
 use crate::theme;
 
-/// What a key pressed in a shortcut field does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HotkeyPress {
     Set(String),
@@ -45,7 +44,6 @@ pub fn works_alone(key: &str) -> bool {
     f_key || matches!(k.as_str(), "printscreen" | "pause" | "scrolllock")
 }
 
-/// What a shortcut field says when a key needs a modifier.
 pub fn needs_modifier_text(key: &str) -> String {
     let logo = if cfg!(windows) { "Win" } else { "Super" };
     tr!("{key} needs Ctrl, Alt or {logo} with it; only the F keys, Print Screen and Pause work alone or with just Shift.", key, logo)

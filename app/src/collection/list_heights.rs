@@ -6,13 +6,11 @@ use super::{list, list_row, CollectionView};
 /// Height of the padding after the last item (2rem).
 pub(super) const END_H: f32 = 32.;
 
-/// How the rows are laid out, for their heights.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct RowLayout {
     /// The Focus list's one game per row (`focusList`).
     pub focus_rows: bool,
     pub columns: usize,
-    /// Space between two rows of covers.
     pub gap_y: f32,
 }
 
@@ -26,7 +24,6 @@ pub(super) fn row_padding(l: RowLayout, start: usize, len: usize) -> (f32, f32) 
     }
 }
 
-/// Height of `item` when a row's cards (or game row) are `core` tall.
 fn item_height(l: RowLayout, item: ListItem, groups: &[GroupVm], core: f32) -> f32 {
     match item {
         ListItem::Header { .. } => list::GROUP_HEADER_H,
@@ -46,7 +43,6 @@ pub(super) fn average_height(l: RowLayout, items: &[ListItem], groups: &[GroupVm
     items.iter().map(|it| item_height(l, *it, groups, core)).sum::<f32>() / items.len() as f32
 }
 
-/// The cards' (or game row's) height in a drawn row `measured` tall.
 fn core_of(l: RowLayout, item: ListItem, groups: &[GroupVm], measured: f32) -> Option<f32> {
     let ListItem::Row { group, start } = item else { return None };
     let (top, bottom) = row_padding(l, start, groups.get(group)?.cards.len());
@@ -68,7 +64,6 @@ struct Fit {
     layout: RowLayout,
 }
 
-/// What the list knows of its rows' height.
 #[derive(Default)]
 pub(super) struct RowHeights {
     core: Option<f32>,
@@ -95,7 +90,6 @@ impl CollectionView {
         }
     }
 
-    /// Padding above and below the row of `group` that starts at its game `start`.
     pub(super) fn row_padding(&self, group: usize, start: usize) -> (f32, f32) {
         row_padding(self.row_layout(), start, self.groups.get(group).map_or(0, |g| g.cards.len()))
     }

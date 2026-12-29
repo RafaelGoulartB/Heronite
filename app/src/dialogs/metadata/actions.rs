@@ -175,12 +175,10 @@ impl MetadataDialog {
         }
     }
 
-    /// Whether `field` is emptied on Apply.
     pub(super) fn cleared(&self, field: &str) -> bool {
         self.pick(field) == CLEAR
     }
 
-    /// Empties `field` on Apply, or takes that back.
     pub(super) fn toggle_clear(&mut self, field: &str) {
         let pick = if self.cleared(field) { self.default_pick(field) } else { CLEAR.to_owned() };
         self.set_pick(field, &pick);
@@ -254,7 +252,6 @@ impl MetadataDialog {
         self.busy.is_none() && (self.has_fetch() || !self.locks.is_empty() || !self.unlinks.is_empty() || !self.cleared_fields().is_empty())
     }
 
-    /// Saves what is on screen and closes.
     pub(super) fn apply(&mut self, cx: &mut Context<Self>) {
         if !self.can_apply() {
             return;

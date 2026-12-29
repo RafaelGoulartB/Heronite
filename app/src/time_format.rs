@@ -10,7 +10,6 @@ pub fn init(app_paths: &AppPaths) {
     apply(time_format::load(app_paths));
 }
 
-/// Saves `format` and redraws every time with it.
 pub fn choose(app_paths: &AppPaths, format: TimeFormat, cx: &mut App) {
     if let Err(e) = time_format::save(app_paths, format) {
         log::warn!("could not save the time format: {e:#}");

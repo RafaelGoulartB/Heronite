@@ -1,6 +1,3 @@
-//! Epic games through the `legendary` CLI (port of Heroic's `LegendaryGame.launch` and
-//! `getWineFlags`).
-
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
 use serde_json::Value;
@@ -53,7 +50,6 @@ pub fn known_fixes_steps(ctx: &PlanContext, store: &str, app_name: &str) -> (Vec
     (list("winetricks"), list("runInPrefix"))
 }
 
-/// The umu id cached for `<runner>_<appName>`.
 pub(crate) fn cached_umu_id(ctx: &PlanContext, runner: &str, app_name: &str) -> Option<String> {
     ctx.umu_ids.as_ref()?.get(format!("{runner}_{app_name}"))?.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }

@@ -125,7 +125,6 @@ impl SealedFileStore {
         Self { dir }
     }
 
-    /// Default per-user directory (`<heronite data>/secrets`).
     pub fn default_store() -> io::Result<Self> {
         let dir = crate::dirs::data("heronite")
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "could not locate Heronite data directory"))?
@@ -133,7 +132,6 @@ impl SealedFileStore {
         Ok(Self { dir })
     }
 
-    /// Stores `value` sealed under `(service, key)`, replacing any prior entry.
     pub fn store(&self, service: &str, key: &str, value: &[u8]) -> io::Result<()> {
         self.store_with(service, key, value, protect)
     }
@@ -320,8 +318,6 @@ mod keyring_imp {
     }
 }
 
-/// Stores `value` under `(service, key)` in the OS secret store, replacing any
-/// existing secret for that pair.
 pub fn store_secret(service: &str, key: &str, value: &[u8]) -> io::Result<()> {
     keyring_imp::store_secret(service, key, value)
 }

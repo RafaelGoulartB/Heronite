@@ -50,9 +50,7 @@ pub fn looks_misplaced(mod_dir: &Path, game_dir: &Path, profile: &Profile) -> bo
     !top.iter().any(fits)
 }
 
-/// What goes where.
 pub enum Plan {
-    /// [`layout::auto`] decides.
     Auto,
     /// The FOMOD wizard's result: sources relative to [`Staged::fomod`],
     /// destinations relative to the mod root of the game (`Data`).

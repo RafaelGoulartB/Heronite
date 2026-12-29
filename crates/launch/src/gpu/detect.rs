@@ -1,7 +1,3 @@
-//! What this computer has for the GPU settings: its graphics cards (from sysfs, named by
-//! `vulkaninfo` when it is installed, else by `pci.ids`), the driver layers some settings need, and
-//! what a Proton build offers.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -9,20 +5,14 @@ use std::time::{Duration, Instant};
 use super::{Vendor, AMD, INTEL, NVIDIA};
 use crate::probe::Probe;
 
-/// One graphics card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
-    /// PCI address, like `0000:01:00.0`.
     pub slot: String,
     pub vendor_id: u16,
     pub device_id: u16,
-    /// Like `NVIDIA GeForce RTX 5070`.
     pub name: String,
-    /// The kernel driver (`nvidia`, `amdgpu`, `i915`, `xe`, `nouveau`...).
     pub driver: String,
-    /// The card the firmware started the screens on (`boot_vga`).
     pub primary: bool,
-    /// From Vulkan; `None`: unknown.
     pub integrated: Option<bool>,
 }
 
@@ -31,7 +21,7 @@ impl Card {
         Vendor::of_pci(self.vendor_id)
     }
 
-    /// Whether NVIDIA lists Smooth Motion for it: GeForce RTX 40 and newer.
+    /// GeForce RTX 40 series and newer.
     pub fn smooth_motion_capable(&self) -> Option<bool> {
         let series = rtx_series(&self.name)?;
         Some(series >= 40)
@@ -48,33 +38,24 @@ fn rtx_series(name: &str) -> Option<u32> {
     }
 }
 
-/// The cards and the layers of this computer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Machine {
-    /// Primary card first, then by PCI address.
+    /// Primary card first, then sorted by PCI slot.
     pub cards: Vec<Card>,
-    /// The NVIDIA driver's present layer, which has Smooth Motion (575+).
     pub smooth_motion: bool,
-    /// Mesa's Anti-Lag layer.
     pub anti_lag: bool,
-    /// Version of the loaded `nvidia` kernel module, like `580.82.07`.
     pub nvidia_driver: Option<String>,
-    /// Windows: the cards behind each GPU preference.
     pub preference_cards: PreferenceCards,
 }
 
-/// The cards Windows gives a program set to "Power saving" and to "High performance" (the first
-/// adapter of DXGI's order for each).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PreferenceCards {
     pub power_saving: Option<String>,
     pub high_performance: Option<String>,
-    /// How many hardware adapters there are.
     pub count: usize,
 }
 
 impl PreferenceCards {
-    /// Asks DXGI (nothing elsewhere than on Windows).
     pub fn detect() -> Self {
         #[cfg(windows)]
         {
@@ -89,7 +70,6 @@ impl PreferenceCards {
         Self::default()
     }
 
-    /// Both choices draw on the same card (one card, or Windows sees no difference between them).
     pub fn same(&self) -> bool {
         self.count < 2 || self.power_saving == self.high_performance
     }
@@ -151,7 +131,6 @@ impl Machine {
     }
 }
 
-/// The ids of the card at a PCI address, read at launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CardIds {
     pub vendor_id: u16,
@@ -159,7 +138,6 @@ pub struct CardIds {
     pub primary: bool,
 }
 
-/// The card at `slot` (`None`: no display card there).
 pub fn card_at(slot: &str, probe: &dyn Probe) -> Option<CardIds> {
     let read = |file: &str| {
         probe.read_head(&format!("/sys/bus/pci/devices/{slot}/{file}"), 32).map(|b| String::from_utf8_lossy(&b).trim().to_string())
@@ -168,7 +146,6 @@ pub fn card_at(slot: &str, probe: &dyn Probe) -> Option<CardIds> {
     Some(CardIds { vendor_id: hex("vendor")?, device_id: hex("device")?, primary: read("boot_vga").as_deref() == Some("1") })
 }
 
-/// The card the screens start on (`boot_vga`), or the only display card.
 pub fn primary_card(probe: &dyn Probe) -> Option<CardIds> {
     let root = "/sys/bus/pci/devices";
     let display: Vec<CardIds> = probe
@@ -201,7 +178,6 @@ fn drm_slots() -> Vec<String> {
 
 const PCI_IDS: [&str; 3] = ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids"];
 
-/// A device's name in `pci.ids` (`GB205 [GeForce RTX 5070]`).
 pub fn pci_name(ids: &str, vendor: u16, device: u16) -> Option<String> {
     let vendor_line = format!("{vendor:04x}  ");
     let device_line = format!("\t{device:04x}  ");
@@ -224,8 +200,6 @@ pub fn pci_name(ids: &str, vendor: u16, device: u16) -> Option<String> {
     None
 }
 
-/// The name shown for a card: Vulkan's (without the driver's tag), else the marketing name of
-/// `pci.ids`, with the maker in front.
 pub fn display_name(vendor: u16, device: u16, pci: Option<&str>, vulkan: Option<&str>) -> String {
     let brand = match vendor {
         NVIDIA => "NVIDIA",
@@ -260,7 +234,6 @@ fn clean_vulkan_name(name: &str) -> String {
     n.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A device of `vulkaninfo --summary`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VulkanDevice {
     pub vendor_id: u16,
@@ -301,7 +274,6 @@ fn vulkan_devices() -> Vec<VulkanDevice> {
     reader.join().map(|t| parse_vulkan_summary(&t)).unwrap_or_default()
 }
 
-/// The `GPU<n>:` blocks of `vulkaninfo --summary`.
 pub fn parse_vulkan_summary(text: &str) -> Vec<VulkanDevice> {
     let mut out = Vec::new();
     let mut cur: Option<(Option<u16>, Option<u16>, String, Option<bool>)> = None;
@@ -338,17 +310,13 @@ pub fn parse_vulkan_summary(text: &str) -> Vec<VulkanDevice> {
     out
 }
 
-/// What a Proton build offers the GPU settings, read from its `proton` script.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProtonFeatures {
-    /// `PROTON_DLSS_UPGRADE`, `PROTON_FSR4_UPGRADE`, `PROTON_XESS_UPGRADE` (GE-Proton,
-    /// Proton-CachyOS).
     pub upgrades: bool,
-    /// dxvk-nvapi's Vulkan Reflex layer (`DXVK_NVAPI_VKREFLEX`).
     pub reflex: bool,
 }
 
-/// `bin`: the Proton's `proton` script (a Wine install's `bin`).
+/// Detects supported GPU env toggles from a Proton build's `proton` script.
 pub fn proton_features(bin: &str, probe: &dyn Probe) -> ProtonFeatures {
     let Some(bytes) = probe.read_head(bin, 1 << 20) else { return ProtonFeatures::default() };
     let text = String::from_utf8_lossy(&bytes);

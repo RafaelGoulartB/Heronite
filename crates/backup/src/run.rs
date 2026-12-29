@@ -12,14 +12,12 @@ use crate::manifest::{Reason, Summary};
 use crate::snapshot;
 use crate::Error;
 
-/// What [`run`] did.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
     pub ran: bool,
     pub skipped: Option<Skipped>,
     pub path: Option<PathBuf>,
     pub summary: Option<Summary>,
-    /// Old backups the retention removed.
     pub pruned: usize,
     /// Already in the user's language.
     pub error: Option<String>,
@@ -48,7 +46,6 @@ impl Drop for Lock {
     }
 }
 
-/// Whether a backup is being made now.
 pub fn is_running() -> bool {
     RUNNING.load(Ordering::SeqCst)
 }

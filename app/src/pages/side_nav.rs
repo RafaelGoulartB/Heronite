@@ -32,7 +32,6 @@ pub fn content_width(window: &Window) -> f32 {
     (f32::from(crate::ui::content_size(window).width) - 24. - 2. * padding(window) - side - 2.).min(BODY_MAX)
 }
 
-/// Room beside a column `max` wide, on each side of it; `list`: there is one.
 fn margin(window: &Window, max: f32, list: bool) -> f32 {
     let side = match list {
         false => 0.,
@@ -134,7 +133,6 @@ pub fn item(
     .children(d.map(dot))
 }
 
-/// The item that adds one more to the list: a dashed "+" in the accent.
 pub fn add_item(rail: bool, id: impl Into<ElementId>, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Stateful<Div> {
     let title = title.into();
     if rail {
@@ -166,7 +164,6 @@ pub fn add_item(rail: bool, id: impl Into<ElementId>, title: impl Into<SharedStr
         )
 }
 
-/// The list's title: an icon, the name, and `trailing` on the right.
 pub fn heading(ic: Icon, title: impl Into<SharedString>, trailing: Option<AnyElement>) -> Div {
     div()
         .flex()
@@ -187,13 +184,10 @@ pub fn heading(ic: Icon, title: impl Into<SharedString>, trailing: Option<AnyEle
         .children(trailing)
 }
 
-/// A group's caption in the list, with how many it holds on the right.
 pub fn group(label: &'static str, count: Option<usize>) -> Div {
     heading::group_label(label).flex_none().px(px(10.)).pt(px(12.)).pb(px(6.)).children(count.map(|n| div().child(n.to_string())))
 }
 
-/// A dashed link under the list to another page: an icon, its name, a line
-/// on what is there, and the "opens elsewhere" arrow.
 pub fn link(
     rail: bool,
     id: impl Into<ElementId>,
@@ -350,12 +344,9 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     )
 }
 
-/// Where a [`popover`] opens from the button it belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opens {
-    /// Under it, their right edges in line.
     Under,
-    /// Beside it, to the right.
     Beside,
 }
 

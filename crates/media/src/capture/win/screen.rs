@@ -38,23 +38,19 @@ use super::pixels::{self, Format, Frame, Rgb};
 mod window;
 pub use window::game_png;
 
-/// How a capture was made (for the logs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Duplication,
     Gdi,
 }
 
-/// A captured monitor.
 pub struct Shot {
     pub image: Rgb,
-    /// The `HMONITOR` captured (the on-screen notice goes there).
     pub monitor: isize,
     pub method: Method,
 }
 
-/// The thread is per-monitor DPI aware while this lives: physical pixels
-/// everywhere, whatever the scale of each monitor.
+/// Guard enabling per-monitor DPI awareness (physical pixels) for the current thread.
 pub struct PerMonitorDpi(DPI_AWARENESS_CONTEXT);
 
 impl PerMonitorDpi {
@@ -73,7 +69,6 @@ impl Drop for PerMonitorDpi {
     }
 }
 
-/// Captures the monitor the game is on (see the module docs).
 pub fn capture_game_monitor() -> Result<Shot, String> {
     let _dpi = PerMonitorDpi::enter();
     capture_monitor(game_monitor())
@@ -92,9 +87,6 @@ fn capture_monitor(monitor: HMONITOR) -> Result<Shot, String> {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// The monitor
 
 fn game_monitor() -> HMONITOR {
     let own = std::process::id();
@@ -174,9 +166,6 @@ fn is_shell(hwnd: HWND) -> bool {
     let class = String::from_utf16_lossy(&name[..n]);
     matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
-
-// ---------------------------------------------------------------------------
-// Desktop Duplication
 
 fn find_output(monitor: HMONITOR) -> Result<(IDXGIAdapter1, IDXGIOutput, DXGI_OUTPUT_DESC), String> {
     // SAFETY: plain DXGI enumeration.
@@ -389,9 +378,6 @@ fn sdr_white_level(gdi_name: &[u16; 32]) -> Option<f32> {
     }
     None
 }
-
-// ---------------------------------------------------------------------------
-// GDI
 
 fn gdi(monitor: HMONITOR) -> Result<Rgb, String> {
     let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };

@@ -290,7 +290,6 @@ impl SettingsPage {
     }
 }
 
-/// `name (integrated)`.
 fn card_label(c: &Card) -> String {
     match c.integrated {
         Some(true) => format!("{} ({})", c.name, tr!("integrated")),
@@ -426,7 +425,6 @@ impl SettingsPage {
     }
 }
 
-/// Console mode rows of "Folders and cache".
 pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     use crate::icons::Icon;

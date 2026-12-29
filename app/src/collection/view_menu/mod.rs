@@ -40,12 +40,10 @@ pub(super) struct ViewMenu {
     pointer: Point<Pixels>,
     /// The placeholder is the one for a box with tokens.
     with_tokens: bool,
-    /// Name box of "Save view", while it is open.
     naming: Option<(Entity<InputState>, Subscription)>,
     /// The name typed matches a saved view: the next Save replaces it.
     replacing: bool,
     select_open: bool,
-    /// The Views section lists the views to rename, update, move or delete.
     editing: bool,
     more: Option<organize::More>,
     /// "Ages up to" was picked in Filter by's "More" (it also shows while it filters).
@@ -54,7 +52,6 @@ pub(super) struct ViewMenu {
     /// from, measured while it is open (`CollectionView::hung_list`).
     more_fits: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     more_scroll: ScrollHandle,
-    /// The scroll of the menu's lines or of the results.
     body_scroll: ScrollHandle,
     /// The scroll of the filters in the search box, and how many it had: the
     /// box shows its end, where one types, when that changes.
@@ -62,13 +59,11 @@ pub(super) struct ViewMenu {
     tokens_seen: std::cell::Cell<usize>,
     /// The result the arrow keys went to is to be brought into view.
     reveal: std::rc::Rc<std::cell::Cell<bool>>,
-    /// Name box of the view being renamed (its index).
     renaming: Option<(usize, Entity<InputState>, Subscription)>,
     /// Height the menu may take below the header, in logical px.
     room: f32,
     /// Small window: a denser panel (see `render::Density`).
     compact: bool,
-    /// Room for the names of the controls beside them.
     side: bool,
     columns: render::Columns,
     /// `HERONITE_DEBUG_DROPDOWN=view:<text>`: typed on the next frame.
@@ -151,12 +146,10 @@ impl ViewMenu {
         self.focused || !self.query.is_empty() || self.naming.is_some() || self.editing || self.list_open()
     }
 
-    /// The presets' list or a "More" list is open over the menu.
     fn list_open(&self) -> bool {
         self.select_open || self.more.is_some()
     }
 
-    /// Lights result `n`, wherever the pointer is.
     fn set_highlight(&mut self, n: usize, window: &Window) {
         self.highlight = n;
         self.pointer = window.mouse_position();
@@ -175,7 +168,6 @@ impl ViewMenu {
 }
 
 impl CollectionView {
-    /// Every value of each kind, with counts over the whole library.
     fn view_sections(&self) -> Vec<Section> {
         let Some(lib) = self.lib.as_deref() else { return Vec::new() };
         let ui = &self.ui;
@@ -323,7 +315,6 @@ impl CollectionView {
         out
     }
 
-    /// The search box's results, kind by kind (empty while nothing is typed).
     fn view_results(&self) -> Vec<choices::Found> {
         if self.view_menu.query.trim().is_empty() {
             return Vec::new();
@@ -406,7 +397,6 @@ impl CollectionView {
         out
     }
 
-    /// Switches one filter on or off.
     pub(in crate::collection) fn apply_pick(&mut self, pick: &Pick, cx: &mut Context<Self>) {
         match pick {
             Pick::Show(f) => {
@@ -461,7 +451,6 @@ impl CollectionView {
         }
     }
 
-    /// Puts `text` in the search box and gives it the keyboard.
     fn set_view_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.view_menu.input.update(cx, |s, cx| {
             s.set_value(text.to_string(), window, cx);

@@ -46,7 +46,6 @@ pub(super) const KINDS: &[ActionKind] =
     if cfg!(windows) { &[ActionKind::Program, ActionKind::Open] } else { &[ActionKind::Program, ActionKind::Command, ActionKind::Open] };
 
 impl GameSettingsDialog {
-    /// Opens the editor on `id`, or on a new action.
     pub(super) fn edit_action(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let current = id.as_ref().and_then(|id| self.actions.list.iter().find(|a| &a.id == id)).cloned().unwrap_or_default();
         // A command brought from Linux is edited into a program on Windows.
@@ -291,7 +290,6 @@ impl GameSettingsDialog {
     }
 }
 
-/// A quiet text button: an undo arrow and the label, underlined on hover.
 fn restore_link(label: String, enabled: bool, cx: &mut Context<GameSettingsDialog>) -> Stateful<Div> {
     let link = div()
         .id("gs-action-restore")
@@ -337,7 +335,6 @@ fn template_text(english: &'static str) -> &'static str {
     }
 }
 
-/// The target field's label for `kind`.
 fn target_label(kind: ActionKind) -> &'static str {
     match kind {
         ActionKind::Program => tr!("Program"),

@@ -78,14 +78,12 @@ pub fn sync_local(paths: &DataPaths) -> Result<()> {
     })
 }
 
-/// [`sync_local`] with a failure only logged.
 pub(crate) fn sync_logged(paths: &DataPaths) {
     if let Err(err) = sync_local(paths) {
         log::warn!("updating the Amazon library: {err:#}");
     }
 }
 
-/// The entitlements of nile's `library.json`.
 fn entitlements(paths: &DataPaths) -> Vec<Value> {
     match json_store::read_value(&paths.nile_config_dir().join("nile").join("library.json")) {
         Ok(Value::Array(list)) => list,
@@ -166,7 +164,6 @@ pub(crate) fn to_game_info(entry: &Value, installed: Option<&Installed>) -> Opti
     }))
 }
 
-/// The `install` object of an installed game's `GameInfo`.
 fn install_fields(i: &Installed) -> Value {
     json!({
         "install_path": i.path,
@@ -186,7 +183,6 @@ fn cached(paths: &DataPaths) -> Vec<Value> {
     }
 }
 
-/// The `GameInfo` of one game.
 pub fn game_info(paths: &DataPaths, app_name: &str) -> Option<Value> {
     cached(paths).into_iter().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name))
 }
@@ -202,7 +198,6 @@ pub fn stats(paths: &DataPaths) -> Stats {
     Stats { owned: games.len(), installed: games.iter().filter(|g| is_installed(g)).count() }
 }
 
-/// Games that can be installed.
 pub fn not_installed(paths: &DataPaths) -> Vec<Value> {
     cached(paths).into_iter().filter(|g| !is_installed(g)).collect()
 }

@@ -12,14 +12,12 @@ use super::fake::Fake;
 use crate::dialogs::metadata_wizard::{HubEvent, MetadataHub};
 use crate::services::addon_updates::{due, Read};
 
-/// What the Collection is asked to open.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SourcesRequest {
     Gallery { pick: Option<String> },
     File(PathBuf),
 }
 
-/// The installed extensions and the lists, as last read.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub installed: Vec<InstalledExtension>,
@@ -29,10 +27,8 @@ pub struct Snapshot {
     pub updates: Vec<Available>,
 }
 
-/// An entry of the lists as the gallery shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
-    /// The list that offers it.
     pub list: String,
     pub builtin: bool,
     pub entry: IndexEntry,
@@ -80,7 +76,6 @@ impl Snapshot {
         self.updates.iter().find(|u| u.id == id)
     }
 
-    /// Where installed extension `id` came from.
     pub fn origin(&self, lists: &Lists, id: &str) -> Origin {
         let list = self.installed(id).and_then(|e| e.list.as_deref());
         lists::origin_among(lists, &self.in_use, list)
@@ -132,7 +127,6 @@ pub struct ExtensionsState {
     /// An extension just installed: Settings → Metadata opens its row and
     /// scrolls to it once it is listed.
     pub reveal: Option<String>,
-    /// The lists are being read from the network.
     pub reading: bool,
     pub fake: Option<Fake>,
     /// The app's own list when it is the mirror of heronite-addons next to
@@ -193,7 +187,6 @@ fn checkout_index() -> Option<PathBuf> {
 }
 
 impl ExtensionsState {
-    /// The app's own list as [`own_list`] picks it.
     pub fn from_env() -> Self {
         let fake = Fake::from_env();
         let checkout = checkout_index();
@@ -214,7 +207,6 @@ impl ExtensionsState {
         }
     }
 
-    /// Whether the list known by `url` is this repository's own.
     pub fn is_checkout(&self, url: &str) -> bool {
         self.checkout.as_deref() == Some(url)
     }
@@ -290,7 +282,6 @@ impl MetadataHub {
         cx.notify();
     }
 
-    /// Asks the Collection for "Get more sources" or a file's installer.
     pub fn request_sources(&mut self, request: SourcesRequest, cx: &mut Context<Self>) {
         cx.emit(HubEvent::OpenSources(request));
     }

@@ -76,7 +76,6 @@ impl Source {
         matches!(self, Source::Custom(_))
     }
 
-    /// Short description shown under the source name in the Wine Manager.
     pub fn explanation(&self) -> String {
         match self {
             Source::Builtin(r) => r.explanation().to_owned(),
@@ -90,7 +89,6 @@ impl Source {
         }
     }
 
-    /// Parses the GitHub releases JSON for this source.
     pub fn parse_releases(&self, json: &str) -> Result<Vec<WineVersionInfo>> {
         parse_releases_for_source(self, json, ARM)
     }
@@ -215,12 +213,10 @@ impl Repository {
         LIST.get_or_init(|| OFFERED.into_iter().filter(|r| !ARM || r.spec().arm64.is_some()).collect())
     }
 
-    /// `owner/name` on GitHub.
     pub fn github(self) -> &'static str {
         self.spec().github
     }
 
-    /// GitHub releases endpoint.
     pub fn api_url(self) -> String {
         format!("https://api.github.com/repos/{}/releases", self.github())
     }
@@ -234,7 +230,6 @@ impl Repository {
         SPECS.iter().find(|s| s.kind == kind).map(|s| s.repo)
     }
 
-    /// What the source is, under its name.
     pub fn explanation(self) -> &'static str {
         match self {
             Repository::ProtonGe => {

@@ -45,10 +45,8 @@ impl fmt::Display for SignedOut {
 
 impl std::error::Error for SignedOut {}
 
-/// What a sync of the account did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Synced {
-    /// Titles the account has played.
     pub titles: usize,
     pub applied: Applied,
 }
@@ -80,7 +78,6 @@ pub fn sync(paths: &DataPaths, http: &dyn Http, client_id: &str, installed: &[St
     Ok(Synced { titles: titles.len(), applied })
 }
 
-/// The account's titles, with the minutes Xbox network counted.
 fn read_titles(http: &dyn Http, xsts: &auth::Xsts, installed: &[String]) -> Result<Vec<titlehub::Title>> {
     let mut titles = titlehub::history(http, xsts)?;
     let missing: Vec<String> = installed

@@ -3,7 +3,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The places a backup is put back into.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RestoreTarget {
     /// The active prefix (the folder holding `drive_c`): Steam's
@@ -13,11 +12,9 @@ pub struct RestoreTarget {
     pub user: Option<String>,
     /// The game's install folder (saves kept next to the game).
     pub install_dir: Option<PathBuf>,
-    /// Steam's `userdata` folder, for Steam games.
     pub steam_userdata: Option<PathBuf>,
     /// Windows: this user's folder (`C:\Users\<name>`).
     pub user_home: Option<PathBuf>,
-    /// The game runs through Wine / Proton.
     pub needs_prefix: bool,
 }
 

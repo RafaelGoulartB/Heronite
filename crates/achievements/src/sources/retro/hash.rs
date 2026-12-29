@@ -13,7 +13,6 @@ extern "C" {
 
 const MAX_CANDIDATES: usize = 12;
 
-/// A hash and the RA console it was computed for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub console: u32,

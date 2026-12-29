@@ -1,7 +1,4 @@
-//! Installing packages with the system's package manager: the family of the distribution (from
-//! `os-release`), the command a user types and the one Heronite runs as administrator through
-//! `pkexec`, and a runner that streams what the package manager prints and explains how it ended.
-//! Used by MangoHud's installer and the emulator installer.
+//! Distro detection and `pkexec` package installation runner (used by MangoHud and emulator installers).
 
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
@@ -13,49 +10,32 @@ use heronite_i18n::tr;
 use crate::diagnose::Distro;
 use crate::probe::Probe;
 
-/// The family of the system, as far as installing packages goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Family {
-    /// pacman (Arch, CachyOS, Manjaro, EndeavourOS...).
     Arch,
-    /// apt (Debian, Ubuntu, Mint, Pop!_OS...).
     Debian,
-    /// dnf (Fedora, Nobara...).
     Fedora,
-    /// zypper (openSUSE).
     Suse,
-    /// xbps (Void Linux).
     Void,
-    /// eopkg (Solus).
     Solus,
-    /// Portage: compiled, so only by hand.
     Gentoo,
-    /// NixOS: the system's configuration lists its packages.
     Nix,
-    /// Booted from an image (Fedora Silverblue and Kinoite, Bazzite, Bluefin...): `rpm-ostree`
-    /// layers a package and it shows after a restart.
+    /// Image-based / ostree (`rpm-ostree`; packages apply after reboot).
     Atomic,
-    /// SteamOS: a read-only image.
     SteamOs,
-    /// Heronite runs as a Flatpak.
     Flatpak,
     #[default]
     Unknown,
 }
 
-/// What [`family`] and the installers read from this computer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemFacts {
     pub os_release: String,
-    /// `/run/ostree-booted` exists.
     pub image_based: bool,
-    /// Heronite runs inside its Flatpak.
     pub flatpak: bool,
-    /// `pkexec`, which asks for the administrator password.
     pub pkexec: Option<String>,
 }
 
-/// Reads the [`SystemFacts`] of this computer (a few small files).
 pub fn read_facts(probe: &dyn Probe) -> SystemFacts {
     let mut os_release = read_text(probe, "/etc/os-release");
     if os_release.is_empty() {
@@ -72,18 +52,14 @@ pub fn read_facts(probe: &dyn Probe) -> SystemFacts {
     }
 }
 
-/// A small text file, empty when it cannot be read.
 pub fn read_text(probe: &dyn Probe, path: &str) -> String {
     probe.read_head(path, 1 << 16).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
-/// The system's name (`PRETTY_NAME`, else `NAME`).
 pub fn pretty_name(os_release: &str) -> Option<String> {
     os_value(os_release, "PRETTY_NAME").or_else(|| os_value(os_release, "NAME"))
 }
 
-/// The family of the system: Heronite's Flatpak, SteamOS and image-based systems first, then by
-/// `ID` and `ID_LIKE`.
 pub fn family(f: &SystemFacts) -> Family {
     if f.flatpak {
         return Family::Flatpak;
@@ -117,7 +93,6 @@ pub fn family(f: &SystemFacts) -> Family {
     }
 }
 
-/// A `KEY=value` of `os-release`, quotes removed; `None` when missing or empty.
 pub fn os_value(os_release: &str, key: &str) -> Option<String> {
     os_release
         .lines()
@@ -126,8 +101,6 @@ pub fn os_value(os_release: &str, key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// What a user types to install `packages` with the package manager of `family`; `None` for the
-/// families without one that installs packages this way.
 pub fn typed_command(family: Family, packages: &[&str]) -> Option<String> {
     let list = packages.join(" ");
     match family {
@@ -141,8 +114,7 @@ pub fn typed_command(family: Family, packages: &[&str]) -> Option<String> {
     }
 }
 
-/// What runs as root (after `pkexec`) to install `packages` without questions: the desktop asks
-/// for the password instead. `None` for the families without such a package manager.
+/// Non-interactive argv to pass after `pkexec` for `family`.
 pub fn admin_argv(family: Family, packages: &[&str]) -> Option<Vec<String>> {
     let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<String>>();
     let list = packages.join(" ");
@@ -159,19 +131,14 @@ pub fn admin_argv(family: Family, packages: &[&str]) -> Option<Vec<String>> {
     }
 }
 
-/// How a run of [`run`] did not succeed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// `cancel` said stop: the program was killed.
     Cancelled,
-    /// It could not start or ended badly; translated, for the user.
     Failed(String),
 }
 
-/// Runs `cmd` and waits (blocking): `Ok` once it ended with status 0 or one of `ok_codes`.
-/// `line` hears what it prints on stdout, a line at a time; `needs_admin`: it is `pkexec`, whose
-/// own codes (126, 127) say the password was not given. `cancel` is polled while it runs: when it
-/// says stop, the program and its group are killed.
+/// Runs `cmd` (blocking), streaming stdout lines to `line` and killing the process group if `cancel` triggers.
+/// `needs_admin` enables `pkexec` exit-code (126/127) diagnostics.
 pub fn run(
     mut cmd: Command,
     needs_admin: bool,

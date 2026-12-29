@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-/// A mounted filesystem.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mount {
     pub point: PathBuf,
@@ -11,14 +10,12 @@ pub struct Mount {
     pub label: String,
 }
 
-/// A disk (one device) and its space.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Disk {
     /// The shortest mount point of the device (`/` before `/home`).
     pub mount: PathBuf,
     pub fs: String,
     pub source: String,
-    /// See [`Mount::label`].
     pub label: String,
     pub total: u64,
     /// Free for an ordinary user (`f_bavail`).

@@ -9,7 +9,6 @@ use crate::release::Release;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Prefs {
-    /// Look for a new version at start and every few hours.
     pub auto_check: bool,
     /// Download and swap in a new version as soon as it is found (it runs
     /// from the next start).
@@ -20,7 +19,6 @@ pub struct Prefs {
     pub last_check: Option<u64>,
     /// ETag of the last answer (conditional requests).
     pub etag: Option<String>,
-    /// The latest release the last answer described.
     pub latest: Option<Release>,
     /// The version this app installed, until it first starts (then its
     /// "What's new" opens once).

@@ -45,7 +45,6 @@ fn background(cx: &mut App, work: impl FnOnce() + Send + 'static) {
     .detach();
 }
 
-/// Opens the launcher, or closes it when it is open (its shortcut).
 pub fn toggle(cx: &mut App) {
     toggle_with(cx, None);
 }

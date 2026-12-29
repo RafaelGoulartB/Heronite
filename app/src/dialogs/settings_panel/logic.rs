@@ -8,9 +8,6 @@ use serde_json::{json, Value};
 
 use crate::icons::Icon;
 
-/// Categories of the game settings, by what the user wants to change (the
-/// General one only exists for the global settings). What each holds is
-/// `layout::blocks`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section {
     General,
@@ -52,27 +49,18 @@ impl Section {
     }
 }
 
-/// How a game runs, which decides the tabs it gets.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RunKind {
     Wine,
     Native,
     Steam,
     SteamDirect,
-    /// A store client starts it in the client's prefix, with the client's
-    /// Wine (Linux): the game sets only how its client starts
-    /// (`heronite_launch::client_game`).
     Client,
     None,
 }
 
 impl RunKind {
-    /// Whether ReShade can go into the game (`Some`), and whether Wine or
-    /// Proton runs it (`true`: the game needs `WINEDLLOVERRIDES`). A Steam
-    /// game on Linux may be its Linux build: the files say, once read
-    /// (`heronite_launch::reshade::steam`); under Proton the override goes in
-    /// its launch options. Emulated games have none: ReShade goes next to a
-    /// program, and the emulator's is every game's it runs.
+    /// `Some(needs_wine_dll_overrides)` if ReShade applies to this run kind; `None` otherwise.
     pub fn reshade(self) -> Option<bool> {
         match self {
             RunKind::Wine => Some(true),
@@ -83,7 +71,6 @@ impl RunKind {
     }
 }
 
-/// What the settings need to know about one game.
 #[derive(Clone, Debug)]
 pub struct GameFacts {
     pub app_name: String,
@@ -91,19 +78,13 @@ pub struct GameFacts {
     pub runner: String,
     pub run_kind: RunKind,
     pub cloud_saves: bool,
-    /// Steam's app id of a [`RunKind::Steam`] game, or of a
-    /// [`RunKind::SteamDirect`] one whose launch options show ([`steam_line`]).
     pub steam_app_id: Option<String>,
-    /// The Steam id ProtonDB knows the game by (its own or the metadata's).
     pub protondb_id: Option<String>,
-    /// The game itself, to show how it starts.
     pub game: Option<Game>,
-    /// The store client of a [`RunKind::Client`] game.
     pub client: Option<heronite_data::clients::Client>,
 }
 
-/// How Heronite starts an installed game by itself, not through Steam or a
-/// store client. Reads the first bytes of the program of a sideloaded game.
+/// Reads the executable header for sideloaded games to determine how Heronite launches them.
 pub fn own_run_kind(game: &Game) -> RunKind {
     let g = &game.game;
     let platform = g.install.platform.clone().unwrap_or_default().to_ascii_lowercase();
@@ -151,8 +132,7 @@ pub fn own_run_kind(game: &Game) -> RunKind {
 }
 
 impl GameFacts {
-    /// Reads what is needed from a Collection game. Touches the disk lightly
-    /// (the first bytes of the executable of sideloaded games).
+    /// Reads executable headers lightly for sideloaded games.
     pub fn of(game: &Game) -> Self {
         let g = &game.game;
         let launch_kind = game.launch_kind.as_deref().unwrap_or("");
@@ -204,12 +184,10 @@ impl GameFacts {
         self.runner == "sideload" || self.runner == "zoom"
     }
 
-    /// Tabs shown for this game, in Heroic's order (`GamesSettings`).
     pub fn sections(&self) -> Vec<Section> {
         sections_for(self.run_kind, &self.runner, self.cloud_saves)
     }
 
-    /// The category the game settings open on (Heroic's `getStartingTab`).
     pub fn start_section(&self) -> Option<Section> {
         match self.run_kind {
             RunKind::Wine | RunKind::Steam => Some(Section::Compatibility),
@@ -221,8 +199,6 @@ impl GameFacts {
     }
 }
 
-/// Whether the launch extras exist here (`heronite_platform::Feature::LaunchExtras`):
-/// scripts, programs alongside the game and presets.
 pub fn extras() -> bool {
     heronite_platform::supported(heronite_platform::Feature::LaunchExtras)
 }
@@ -236,35 +212,23 @@ fn steam_run_kind(proton: bool, settings: bool, extras: bool) -> RunKind {
     }
 }
 
-/// Whether a [`RunKind::SteamDirect`] game shows Steam's launch options
-/// (`heronite_platform::Feature::SteamGameSettings` on Windows): the line
-/// Steam adds to the game's command, edited as text. No compatibility tool:
-/// Steam starts Windows games as they are.
+/// True when a [`RunKind::SteamDirect`] game edits Steam's launch options line (Windows, no Proton).
 pub fn steam_line() -> bool {
     !heronite_steam::PROTON && heronite_platform::supported(heronite_platform::Feature::SteamGameSettings)
 }
 
-/// Whether Linux's wrappers exist here (`heronite_platform::Feature::Wrappers`):
-/// without them a native game has no overlays, limiters or gamescope.
 pub fn wrappers() -> bool {
     heronite_platform::supported(heronite_platform::Feature::Wrappers)
 }
 
-/// Whether the graphics card row picks Windows' per-program GPU preference instead of
-/// Linux's variables (`heronite_launch::gpu::preference`): Windows, where
-/// Heronite starts the game's program itself.
 pub fn windows_gpu() -> bool {
     cfg!(windows)
 }
 
-/// Whether a game gets cloud saves: an Epic or GOG game with cloud
-/// saves whose Windows build runs through Wine, or as it is on Windows (the
-/// stores resolve the save folders of this PC then).
 pub fn saves_tab(run_kind: RunKind, runner: &str, cloud_saves: bool) -> bool {
     cloud_saves && matches!(runner, "legendary" | "gog") && (run_kind == RunKind::Wine || (run_kind == RunKind::Native && cfg!(windows)))
 }
 
-/// The panel's sections of a game, in order.
 pub fn sections_for(run_kind: RunKind, runner: &str, cloud_saves_tab: bool) -> Vec<Section> {
     use Section::*;
     let mut out = match run_kind {
@@ -291,8 +255,7 @@ pub fn sections_for(run_kind: RunKind, runner: &str, cloud_saves_tab: bool) -> V
     out
 }
 
-/// Categories of the global "Game defaults" editor. Its one controller
-/// setting is in Compatibility: Settings has a Controller page of its own.
+/// Global "Game defaults" sections (controller settings live on their own Settings page).
 pub fn default_sections() -> &'static [Section] {
     use Section::*;
     if heronite_launch::sandbox::supported() {
@@ -302,7 +265,6 @@ pub fn default_sections() -> &'static [Section] {
     }
 }
 
-/// Wine name as Heroic lists it (`WineVersionListItem`).
 pub fn display_wine_name(name: &str) -> String {
     for prefix in ["Proton-GE-Proton", "Proton-GE"] {
         if let Some(i) = name.find(prefix) {
@@ -312,12 +274,10 @@ pub fn display_wine_name(name: &str) -> String {
     name.to_string()
 }
 
-/// Heroic's `defaultWineVersion` (shown when nothing is configured).
 pub fn default_wine() -> WineInstallation {
     WineInstallation { bin: "/usr/bin/wine".into(), name: "Wine Default".into(), kind: "wine".into(), ..Default::default() }
 }
 
-/// `wineVersion` of a settings map.
 pub fn wine_of(settings: &serde_json::Map<String, Value>) -> WineInstallation {
     settings
         .get("wineVersion")
@@ -326,8 +286,6 @@ pub fn wine_of(settings: &serde_json::Map<String, Value>) -> WineInstallation {
         .unwrap_or_else(default_wine)
 }
 
-/// The Wine list plus the configured version when it is not in it (Heroic
-/// adds it when it is still valid), in the order of [`wine_group`].
 pub fn wine_options(list: &[WineInstallation], current: &WineInstallation) -> Vec<WineInstallation> {
     let mut out = list.to_vec();
     if !out.iter().any(|w| w.name == current.name || (!w.bin.is_empty() && w.bin == current.bin)) {
@@ -346,8 +304,6 @@ fn wine_group_rank(w: &WineInstallation) -> u8 {
     }
 }
 
-/// Heading of the menu group `w` is listed under: the Proton builds you
-/// installed (GE-Proton...), Valve's, Wine builds, the rest.
 pub fn wine_group(w: &WineInstallation) -> &'static str {
     match wine_group_rank(w) {
         0 => tr!("Your versions"),
@@ -374,16 +330,11 @@ pub fn validate_env_key(key: &str) -> &'static str {
     }
 }
 
-/// The variables as text, one `NAME=value` per line (the bulk editor).
 pub fn env_block(rows: &[(String, String)]) -> String {
     rows.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("\n")
 }
 
-/// Reads variables pasted as text: one `NAME=value` per line, or several on
-/// a line the way launch options are written (`A=1 B=2 %command%`, as
-/// ProtonDB reports show them). `export` and blank or `#` lines are skipped;
-/// a later line wins over an earlier one with the same name. `Err` names
-/// the first line that is not an assignment.
+/// Parses `NAME=value` lines or ProtonDB-style `A=1 B=2 %command%` lines; later entries win.
 pub fn parse_env_block(text: &str) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = Vec::new();
     let mut put = |k: String, v: String| match out.iter().position(|(n, _)| *n == k) {
@@ -461,12 +412,10 @@ fn has_env_assignment(s: &str) -> bool {
     false
 }
 
-/// Digits only (gamescope sizes and limits).
 pub fn digits_only(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }
 
-/// Value of the `env` / `wrapper` list entries as `(first, second)` pairs.
 pub fn pairs(v: Option<&Value>, k1: &str, k2: &str) -> Vec<(String, String)> {
     v.and_then(Value::as_array)
         .map(|a| {
@@ -484,7 +433,6 @@ pub fn pairs_to_value(items: &[(String, String)], k1: &str, k2: &str) -> Value {
     Value::Array(items.iter().map(|(a, b)| json!({ k1: a, k2: b })).collect())
 }
 
-/// Steam Runtime ids and names (`SteamRuntime`).
 pub const STEAM_RUNTIMES: [(&str, &str); 4] = [
     ("umu-scout", "Steam Linux Runtime 1.0 (scout)"),
     ("umu-soldier", "Steam Linux Runtime 2.0 (soldier)"),
@@ -492,12 +440,10 @@ pub const STEAM_RUNTIMES: [(&str, &str); 4] = [
     ("umu-steamrt4", "Steam Linux Runtime 4.0"),
 ];
 
-/// Whether the Wine version offers the DXVK toggles (`AutoDXVK`).
 pub fn offers_dxvk(w: &WineInstallation) -> bool {
     w.kind == "wine" && !w.bin.contains("toolkit") && !w.name.ends_with("-DXMT")
 }
 
-/// `PreferSystemLibs`: only for custom (non-system, non-Proton) Wine.
 pub fn offers_system_libs(w: &WineInstallation) -> bool {
     w.kind != "proton" && w.kind != "crossover" && !w.bin.starts_with("/usr")
 }

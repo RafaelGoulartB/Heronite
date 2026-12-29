@@ -8,7 +8,6 @@ use heronite_data::appearance::CategoryStyle;
 
 use crate::theme;
 
-/// One category of a game, as its badge shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CategoryBadge {
     pub name: SharedString,
@@ -59,10 +58,8 @@ pub fn initials(name: &str) -> String {
     words.iter().take(take).filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect()
 }
 
-/// The space the badges are drawn in.
 #[derive(Clone, Copy)]
 pub struct Area {
-    /// The cover's width and corner radius.
     pub w: f32,
     pub radius: f32,
     /// The window's scale factor (the SVG shapes' resolution).

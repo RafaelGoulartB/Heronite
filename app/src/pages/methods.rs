@@ -30,12 +30,10 @@ pub struct Fact {
     text: SharedString,
 }
 
-/// Something the method brings.
 pub fn brings(text: impl Into<SharedString>) -> Fact {
     Fact { good: true, text: text.into() }
 }
 
-/// Something the method needs, or leaves out.
 pub fn needs(text: impl Into<SharedString>) -> Fact {
     Fact { good: false, text: text.into() }
 }
@@ -67,7 +65,6 @@ pub fn no_login() -> (SharedString, Tone) {
     (tr!("No login needed").into(), Tone::Good)
 }
 
-/// A pill: `color` text on a tint of it.
 pub fn pill(text: impl Into<SharedString>, tone: Tone) -> Div {
     let c: Hsla = tone.color().into();
     div()
@@ -83,7 +80,6 @@ pub fn pill(text: impl Into<SharedString>, tone: Tone) -> Div {
         .child(text.into())
 }
 
-/// A tinted box with a short text: what is wrong, or what to do.
 pub fn notice(text: impl Into<SharedString>, tone: Tone) -> Div {
     let c: Hsla = tone.color().into();
     div()
@@ -122,12 +118,10 @@ fn fact_row(f: Fact) -> Div {
         .child(div().flex_1().min_w_0().child(f.text))
 }
 
-/// What a method brings and needs, one under the other.
 pub fn facts(facts: impl IntoIterator<Item = Fact>) -> Div {
     div().flex().flex_col().gap(px(8.)).children(facts.into_iter().map(fact_row))
 }
 
-/// A method's card.
 pub fn method_card(m: Method) -> Div {
     let header = div()
         .flex()
@@ -206,12 +200,10 @@ pub fn methods(wide: bool, local: Div, online: Div) -> Div {
         .child(card(online))
 }
 
-/// A muted note under the cards.
 pub fn footnote(text: impl Into<SharedString>) -> Div {
     div().mx(px(6.)).text_size(px(12.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.into())
 }
 
-/// The page: the card of its games, the methods' and what follows them.
 pub fn page(games: Div, cards: Div, rest: impl IntoIterator<Item = AnyElement>) -> Div {
     div().flex().flex_col().gap(px(20.)).w_full().child(games).child(cards).children(rest)
 }

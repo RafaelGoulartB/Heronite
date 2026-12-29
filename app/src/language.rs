@@ -12,7 +12,6 @@ fn apply(pref: Preference) {
     heronite_data::text::DateLocale::follow_system(pref == Preference::System);
 }
 
-/// Saves `pref` and redraws everything in the new language.
 pub fn choose(app_paths: &AppPaths, pref: Preference, cx: &mut App) {
     if let Err(e) = language::save(app_paths, pref) {
         log::warn!("could not save the interface language: {e:#}");

@@ -1,6 +1,3 @@
-//! The active view’s options: how the active view looks, seen on
-//! the Collection as it is changed.
-
 mod background;
 mod colour;
 mod covers;
@@ -32,7 +29,6 @@ use widgets::{faded, link, Pick};
 
 pub(super) const MENU_W: f32 = 440.;
 const MENU_PAD: f32 = 14.;
-/// Between the rows and the tabs over them, and the footer under them.
 const ROWS_PAD: f32 = 13.;
 const TAB_H: f32 = 46.;
 const TABS_PAD: f32 = 4.;
@@ -74,7 +70,6 @@ impl LookTab {
     }
 }
 
-/// The control in hand: while it is, the menu shows its row only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Held {
     Slider(LookField),
@@ -83,7 +78,6 @@ enum Held {
     Compare,
 }
 
-/// The menu's lists; one is open at a time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Dropdown {
     CoverLabel,
@@ -106,9 +100,7 @@ pub(super) struct LookMenu {
     /// The settings the menu saved since the library was loaded.
     saved: Option<Box<EffectiveSettings>>,
     drag: Option<Dragged>,
-    /// Changes with the order of the sections and with what is shown.
     epoch: u64,
-    /// Where the chips of the sections are, and the sections on the page.
     chips: Places,
     page: Places,
     two_columns: bool,
@@ -118,7 +110,6 @@ pub(super) struct LookMenu {
 }
 
 impl LookMenu {
-    /// Shows the covers' tab (where the Cover aspect and its notice are).
     pub(super) fn open_covers(&mut self) {
         self.tab = LookTab::Covers;
     }
@@ -159,7 +150,6 @@ impl CollectionView {
         self.put_section_back(window, cx) || self.view_look.dropdown.take().is_some()
     }
 
-    /// The menu, `w` wide and at most `max_h` tall.
     pub(super) fn view_options_panel(&mut self, w: f32, max_h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let (tabs, rows, footer) = (self.look_tabs(cx), self.view_options_rows(window, cx), self.options_footer(cx));
         let scroll = scroll_of("view-options", cx);
@@ -183,7 +173,6 @@ impl CollectionView {
             .child(div().relative().flex_none().px(px(MENU_PAD)).pb(px(MENU_PAD)).child(footer))
     }
 
-    /// The rows of the open tab.
     fn view_options_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.view_look.tab;
         let rows = match tab {
@@ -287,7 +276,6 @@ impl CollectionView {
         self.look_row("footer", Some(Held::Compare), footer.child(more).child(compare).child(reset))
     }
 
-    /// The button that puts the tab, or the whole menu, back to the defaults.
     fn reset_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let now = self.look_state();
         let tab = self.view_look.tab;
@@ -332,7 +320,6 @@ impl CollectionView {
         )
     }
 
-    /// "Group copies of a game": one card per game, or one per copy.
     pub(super) fn set_group_copies(&mut self, on: bool, cx: &mut Context<Self>) {
         self.ui.group_copies = on;
         self.save_ui();

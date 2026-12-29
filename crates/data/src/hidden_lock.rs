@@ -17,7 +17,6 @@ const ROUNDS: u32 = 200_000;
 const SALT_LEN: usize = 16;
 const HASH_LEN: usize = 32;
 
-/// A saved PIN: its salt, rounds and hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     salt: Vec<u8>,
@@ -80,7 +79,6 @@ pub fn load(paths: &AppPaths) -> Option<Pin> {
     Pin::from_value(&value)
 }
 
-/// Whether hidden games are behind a PIN.
 pub fn is_set(paths: &AppPaths) -> bool {
     load(paths).is_some()
 }

@@ -221,7 +221,6 @@ pub fn on_tray_cmd(cx: &mut App, cmd: TrayCmd) {
     }
 }
 
-/// [`show_window`] for the tray.
 fn show_from_tray(cx: &mut App) {
     let opening = hub(cx).0.borrow().window.is_none();
     show_window(cx);

@@ -15,7 +15,6 @@ const FPS: &str = "fps";
 /// Home's "Capture" row: one round button per [`Capture`], ◀ ▶ choose one and A runs it (`OverlayPanel::render_capture` draws it).
 pub(super) const CAPTURES: &str = "captures";
 
-/// What Home's "Capture" row can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Capture {
     Shot,
@@ -128,7 +127,6 @@ impl OverlayPanel {
         rows
     }
 
-    /// What Home's "Capture" row offers now, and the one chosen in it.
     pub(super) fn chosen_capture(&self) -> (usize, Vec<Capture>) {
         let mut all = vec![Capture::Shot];
         if self.replay.is_some_and(|r| r.on) {
@@ -140,7 +138,6 @@ impl OverlayPanel {
         (self.capture.min(all.len() - 1), all)
     }
 
-    /// A press on Home's "Capture" row: ◀ ▶ choose, A runs the chosen one.
     pub(super) fn capture_pad(&mut self, pad: crate::console::Pad, cx: &mut Context<Self>) -> bool {
         use crate::console::Pad;
         let (at, all) = self.chosen_capture();
@@ -153,7 +150,6 @@ impl OverlayPanel {
         true
     }
 
-    /// "Save replay", while the replay records.
     fn replay_row(&self) -> Option<Row> {
         let replay = self.replay.filter(|r| r.on)?;
         Some(
@@ -364,7 +360,6 @@ impl OverlayPanel {
                 });
                 if let Some(Some(name)) = name {
                     self.run_audio(move || audio::set_default_output(&name), cx);
-                    // The new output's volume.
                     self.load_audio(cx);
                 }
             }
@@ -375,7 +370,6 @@ impl OverlayPanel {
                 });
                 if let Some(Some(name)) = name {
                     self.run_audio(move || audio::set_default_input(&name), cx);
-                    // The new microphone's mute.
                     self.load_audio(cx);
                 }
             }
@@ -500,7 +494,6 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// Gives the focus back to the game's window and closes the panel.
     fn back_to_game(&mut self, cx: &mut Context<Self>) {
         if crate::env::value("HERONITE_DEBUG_OVERLAY").is_some() {
             log::info!("overlay debug: back to the game skipped");
@@ -572,7 +565,6 @@ fn fps_steps(current: u32) -> Vec<u32> {
     steps
 }
 
-/// Home's "Show MangoHud" row.
 fn hud_row(shown: bool, limits: bool) -> Row {
     let (ic, line) = match (shown, limits) {
         (true, _) => (Icon::Visibility, tr!("Shown over the game")),

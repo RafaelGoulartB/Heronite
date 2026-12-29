@@ -21,7 +21,6 @@ pub enum Problem {
     /// The password store failed (keyring locked or missing, DPAPI).
     Secret(String),
     BadAddress,
-    /// The address is another computer's.
     NotThisComputer,
     NotInstalled,
     NotRunning,
@@ -45,7 +44,6 @@ impl Problem {
         }
     }
 
-    /// For the Settings card. `host`: what to call the host ([`Sunshine::host_name`]).
     pub fn text(&self, host: &str) -> String {
         match self {
             Problem::NoPassword => tr!("Type the user name and password of {host}, then Connect.", host),
@@ -69,7 +67,6 @@ pub enum Status {
     /// Nothing happened yet (or the integration is off).
     Idle,
     Syncing,
-    /// `entries`: Heronite's applications in Sunshine now.
     Synced {
         report: Report,
         entries: usize,

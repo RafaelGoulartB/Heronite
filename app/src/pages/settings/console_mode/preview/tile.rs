@@ -32,13 +32,10 @@ impl Dress {
 const STORES: [&str; 4] = ["STEAM", "EPIC GAMES", "GOG", "STEAM"];
 
 impl Pic<'_, '_> {
-    /// A cover of game `i`, `h` units tall in the theme's shape (or `shape`),
-    /// with its focus and, as the theme says, its name.
     pub fn tile(&mut self, i: usize, h: f32, shape: Option<TileShape>, focused: bool) -> Div {
         self.tile_as(Dress::SHARED, i, h, shape, focused)
     }
 
-    /// [`Self::tile`] with the extras of `dress`.
     pub(super) fn tile_as(&mut self, dress: Dress, i: usize, h: f32, shape: Option<TileShape>, focused: bool) -> Div {
         let t = self.t;
         let shape = shape.unwrap_or(t.tiles.shape);

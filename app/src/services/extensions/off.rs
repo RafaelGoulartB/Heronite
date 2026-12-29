@@ -8,19 +8,15 @@ use heronite_i18n::tr;
 /// The environment switch that turns them off (tests, screenshot captures).
 pub const DISABLE_ENV: &str = "HERONITE_DISABLE_EXTENSIONS";
 
-/// Why the extensions are off for this run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffReason {
-    /// [`DISABLE_ENV`] is set.
     Env,
-    /// Started with `--safe-mode`.
     SafeMode,
     /// The previous start did not stay up while extensions were on (`system::start_guard`).
     PreviousStartFailed,
 }
 
 impl OffReason {
-    /// The reason for a run, when there is one.
     pub fn choose(env: bool, safe_mode: bool, previous_start_failed: bool) -> Option<Self> {
         if env {
             Some(Self::Env)
@@ -62,7 +58,6 @@ pub fn set_off_for_this_run(reason: Option<OffReason>) {
     }
 }
 
-/// Why the extensions are off for this run, if they are.
 pub fn off_for_this_run() -> Option<OffReason> {
     *OFF.get_or_init(|| OffReason::choose(crate::env::flag(DISABLE_ENV), false, false))
 }
@@ -84,7 +79,6 @@ pub struct OffExt {
     pub enabled: bool,
 }
 
-/// The installed extensions under `root`, by id. Blocking.
 pub(super) fn read_off_list(root: &Path) -> Vec<OffExt> {
     let store = ExtStore::new(root);
     heronite_package::store::folders(&store.packages_dir())

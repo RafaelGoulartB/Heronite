@@ -22,7 +22,6 @@ pub struct IniGuard {
 }
 
 impl IniGuard {
-    /// The file that was changed.
     pub fn file(&self) -> &Path {
         &self.file
     }
@@ -36,7 +35,6 @@ fn spec_of(known: Option<&KnownGame>) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Makes sure the game reads loose files.
 pub fn ensure_loose_files(home: UserHome, known: Option<&KnownGame>) -> Result<Option<IniGuard>, String> {
     let Some((folder, name)) = spec_of(known) else { return Ok(None) };
     let documents = match home {

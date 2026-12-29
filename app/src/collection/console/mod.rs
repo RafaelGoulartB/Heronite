@@ -39,7 +39,6 @@ use heronite_i18n::tr;
 
 pub(crate) use backdrop::Scrim;
 
-/// How long the hint bar of `Hints::Auto` stays after a press.
 const HINTS_FOR: Duration = Duration::from_millis(3500);
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -52,61 +51,44 @@ pub(super) enum Screen {
 #[derive(Default)]
 pub(super) struct ConsoleUi {
     thread: Option<input::PadThread>,
-    /// Console mode made the window fullscreen; leaving it switches back.
     fullscreened: bool,
     fullscreen_later: Option<Subscription>,
     pub screen: Screen,
-    /// The tab shown (index in the theme's tabs).
     pub tab: usize,
-    /// The direction of the last tab switch (-1 / 1), for its slide.
     tab_dir: f32,
-    /// Focus of each tab in each layout.
     pub tab_navs: Vec<layouts::TabNav>,
-    /// Menu open, with its focused item.
     pub sidebar: Option<usize>,
-    /// The sidebar menu's scroll: on a short screen its focused item stays in view.
     menu_scroll: ScrollHandle,
-    /// Keyboard, picker or sheet over the current screen.
     pub overlay: Option<Overlay>,
     overlay_sub: Option<Subscription>,
     game: game::GameNav,
-    /// Search typed on the on-screen keyboard (the Grid filters by it).
     pub search: String,
     pub kept_filters: KeptFilters,
     filters: Option<filters::FiltersNav>,
     results: bool,
-    /// Connected controller name.
     pub controller: Option<String>,
     art_key: Option<SharedString>,
-    /// Where the art is heading (set at once; `art_key` follows it).
     art_want: Option<SharedString>,
     art_task: Option<Task<()>>,
     art_cur: Option<(SharedString, std::sync::Arc<RenderImage>)>,
     art_layers: backdrop::ArtLayers,
     pub game_colour: Option<(u8, u8, u8)>,
-    /// The game `game_colour` is sampled for, and whether the sample is in.
     colour_for: Option<SharedString>,
     colour_taken: bool,
     hints_until: Option<Instant>,
     hints_task: Option<Task<()>>,
-    /// The theme seen last frame (tabs are clamped when it changes).
     theme_epoch: u64,
     ticker: Option<Task<()>>,
     script_started: bool,
-    /// The games and shelves of the sources in use (see [`sources::SourceCache`]).
     sources: std::cell::RefCell<sources::SourceCache>,
     logos: art::LogoCache,
     controls: controls::ControlsState,
     status: status::StatusUi,
     customize: Option<customize::CustomizeNav>,
-    /// The Achievements screen of a game, over the current screen.
     achievements: Option<achievements::AchNav>,
-    /// This view, for the clicks of what it draws (`console_click`).
     me: Option<WeakEntity<CollectionView>>,
-    /// The screen over everything while a game starts.
     launch: launch_screen::LaunchUi,
     session: session_card::SessionUi,
-    /// What runs in the background (`activity.rs`).
     activity: activity::ActivityUi,
 }
 
@@ -124,14 +106,11 @@ fn hint_panel() -> bool {
     look::theme().controls.hint_style == HintStyle::Panel
 }
 
-/// A tab's name as shown (built-in themes name their tabs with English keys).
 fn tab_label(t: &TabSpec) -> SharedString {
     SharedString::from(tr(&t.name).to_string())
 }
 
 impl CollectionView {
-    /// At start: reopens in console mode when it was left on
-    /// (`HERONITE_DEBUG_CONSOLE=1` forces it, without saving).
     pub(super) fn console_init(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // `HERONITE_DEBUG_CONSOLE=1`, `=game:<key>` to open that game's page,
         // `=menu` for the menu, `=customize` for the Customize panel,
@@ -204,14 +183,12 @@ impl CollectionView {
         crate::services::extensions::mode_changed(cx, on);
     }
 
-    /// Closes the dialog over the console and its controller hook.
     fn close_console_dialog(&mut self) {
         self.dialog = None;
         self.dialog_sub = None;
         self.dialog_hook = None;
     }
 
-    /// `go_fullscreen`: see [`switch_console`](Self::switch_console).
     fn enter_console(&mut self, go_fullscreen: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The theme first: everything drawn from here on reads it.
         let mut prefs = console::themes::prefs(&self.app_paths);
@@ -293,7 +270,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Console mode's fullscreen (once the window is in front).
     fn go_fullscreen(&mut self, window: &mut Window) {
         if !window.is_fullscreen() {
             window.toggle_fullscreen();
@@ -382,7 +358,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// A key in console mode (called before anything else sees it).
     pub(super) fn console_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A key brings back the cursor a controller hid.
         pointer::show_cursor();
@@ -483,14 +458,12 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The theme's tab `i` (clamped).
     pub(super) fn console_tab_spec(&self) -> (usize, TabSpec) {
         let theme = look::theme();
         let i = self.console.tab.min(theme.tabs.len().saturating_sub(1));
         (i, theme.tabs.get(i).cloned().unwrap_or_default())
     }
 
-    /// The layout on screen: the tab's, or the filters' results grid over it.
     fn console_shown_tab(&self) -> (usize, TabSpec) {
         if self.console.results {
             self.filters_target()
@@ -513,7 +486,6 @@ impl CollectionView {
         }
     }
 
-    /// Routes one press.
     pub(super) fn console_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         // An extension's overlay (an intro) takes every press.
@@ -612,7 +584,6 @@ impl CollectionView {
         }
     }
 
-    /// `Hints::Auto`: shows the bar now and hides it a moment after the last press.
     fn show_console_hints(&mut self, cx: &mut Context<Self>) {
         if look::theme().controls.hints != Hints::Auto {
             return;
@@ -696,7 +667,6 @@ impl CollectionView {
         self.open_console_overlay(&osk, sub, cx);
     }
 
-    /// LB / RB (when there are tabs) and Menu.
     pub(super) fn console_tab_hints(&self) -> Vec<Hint> {
         let theme = look::theme();
         let mut h = Vec::new();
@@ -708,7 +678,6 @@ impl CollectionView {
         h
     }
 
-    /// A / X on a cover (as the theme's `nav.aButton` says), Y search, tabs, menu.
     pub(super) fn console_cover_hints(&self) -> Vec<Hint> {
         let primary = match &self.selected {
             Some(k) => self.primary_hint(k),
@@ -728,7 +697,6 @@ impl CollectionView {
         h
     }
 
-    /// Hints of whatever takes the presses now.
     fn console_hints(&self, cx: &App) -> Vec<Hint> {
         if self.dialog.is_some() {
             return self.dialog_hook.as_ref().map(|h| h.hints(cx)).unwrap_or_else(|| vec![hint(Btn::B, tr!("Close"))]);
@@ -771,7 +739,6 @@ impl CollectionView {
         }
     }
 
-    /// Moves the background art to `key` after a short pause.
     pub(super) fn console_focus_game(&mut self, key: Option<SharedString>, cx: &mut Context<Self>) {
         if key == self.console.art_want {
             return;
@@ -857,7 +824,6 @@ impl CollectionView {
             .child(div().flex().flex_none().items_center().gap(u(22.)).children(self.console_status_icons()).child(self.layout_clock()))
     }
 
-    /// The tabs along the bottom (`tab_bar: bottom`), when there are several.
     fn console_bottom_tabs(&self) -> Option<Div> {
         let theme = look::theme();
         (theme.interface.tab_bar == TabBar::Bottom && theme.tabs.len() > 1).then(|| {
@@ -881,11 +847,9 @@ impl CollectionView {
             Screen::Game(k) if !on_page => Some(k.clone()),
             _ => None,
         };
-        // The Achievements screen of a game, full screen over the rest.
         let ach = !on_page && self.console.achievements.is_some();
         let body: AnyElement = if on_page {
             match self.render_page_view() {
-                // Pages rise in.
                 Some(view) => motion::enter(
                     SharedString::from(format!("console-page-{}", self.page.title())),
                     div().relative().size_full().child(view),

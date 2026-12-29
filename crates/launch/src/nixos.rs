@@ -18,14 +18,12 @@ const HEAD: usize = 64 * 1024;
 /// keeps every program from it.
 const NEED_RIGHTS: [&str; 5] = ["sudo", "doas", "pkexec", "gamescope", "/run/wrappers"];
 
-/// What a script that starts by itself is taken for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Script {
     /// The user's own, for this system.
     Own,
     /// A game's: it starts the prebuilt program, unless it needs more rights.
     Game,
-    /// Proton's.
     Proton,
 }
 
@@ -45,7 +43,6 @@ pub fn wine_runner(probe: &dyn Probe, settings: &GameSettings, program: &str) ->
     runner_for(probe, Some(settings), program, Script::Proton)
 }
 
-/// `cmd` through [`runner`].
 pub fn wrap(probe: &dyn Probe, settings: Option<&GameSettings>, cmd: Command) -> Command {
     let runner = runner(probe, settings, &cmd.program);
     cmd.through(runner)
@@ -112,7 +109,6 @@ mod tests {
     const BUILT_HERE: &[u8] = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0/nix/store/g-glibc/lib/ld-linux-x86-64.so.2\0";
     const APPIMAGE: &[u8] = b"\x7fELF\x02\x01\x01\0AI\x02\0\0\0";
 
-    /// NixOS with the package, and what it has at the usual places.
     fn nixos() -> FakeProbe {
         FakeProbe::new("/home/u")
             .with_path(MARKER)
@@ -129,7 +125,6 @@ mod tests {
         GameSettings::from_map(v.as_object().unwrap(), "/home/u")
     }
 
-    /// (a program or a tool, a game) through the runner.
     fn runs(probe: &FakeProbe, head: &[u8]) -> (bool, bool) {
         let probe = probe.clone().with_file("/g/run", head);
         let s = settings(json!({}));

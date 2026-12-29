@@ -13,7 +13,6 @@ impl ModsRoot {
         Self(path.into())
     }
 
-    /// `<data>/mods`.
     pub fn default_for(paths: &DataPaths) -> Self {
         Self(paths.root.join("mods"))
     }
@@ -37,7 +36,6 @@ impl ModsRoot {
     }
 }
 
-/// The folders of one game under the mods root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameDirs(PathBuf);
 

@@ -15,7 +15,6 @@ use crate::progress::{verification_percent, Progress, ProgressParser};
 use crate::queue::{DmElement, DmStatus, ElementKind};
 use crate::third_party::{self, Provider};
 
-/// Settings of `config.json` that change how legendary downloads.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DownloadSettings {
     pub max_workers: u32,
@@ -84,7 +83,6 @@ pub fn update_args(verb: &str, app_name: &str, dl: &DownloadSettings) -> Vec<Str
     args
 }
 
-/// Port of `LegendaryGame.install` / `update` as a download-manager job.
 pub struct LegendaryJob {
     pub data_paths: DataPaths,
     pub legendary: Legendary,
@@ -176,7 +174,6 @@ impl Job for LegendaryJob {
     }
 }
 
-/// Result of a one-off operation, for the UI to show.
 #[derive(Debug, Clone, Default)]
 pub struct OpResult {
     pub ok: bool,
@@ -415,7 +412,6 @@ pub fn remove_prefix_note(data_paths: &DataPaths, app_name: &str) -> Option<Stri
     }
 }
 
-/// `removeSettingsAndLogs`.
 pub fn remove_settings_and_logs(data_paths: &DataPaths, app_name: &str) {
     for ext in [".json", ".log", "-lastPlay.log"] {
         let f = data_paths.games_config_dir().join(format!("{app_name}{ext}"));

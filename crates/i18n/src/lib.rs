@@ -39,10 +39,9 @@ pub enum Lang {
 
 impl Lang {
     pub const ALL: [Lang; 10] = [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl];
-    /// The languages with a `locales/` folder.
     pub const TRANSLATED: [Lang; 9] = [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl];
 
-    /// BCP 47 tag, also what the settings file stores.
+    /// BCP 47 tag stored in settings.
     pub fn code(self) -> &'static str {
         match self {
             Lang::En => "en",
@@ -58,7 +57,6 @@ impl Lang {
         }
     }
 
-    /// The name in the language itself (a picker shows it untranslated).
     pub fn native_name(self) -> &'static str {
         match self {
             Lang::En => "English",
@@ -74,10 +72,7 @@ impl Lang {
         }
     }
 
-    /// A language or locale code (`pt-BR`, `pt_BR.UTF-8`, `en_US`, `es_MX`,
-    /// `de_AT`...); any Portuguese is Brazilian Portuguese, any Spanish the
-    /// neutral `es`, any German `de`, any French `fr`, any Chinese `zh-CN`,
-    /// any Russian `ru`, any Turkish `tr`, Japanese `ja` or Polish `pl`.
+    /// Parses a BCP 47 or POSIX locale string (`pt_BR.UTF-8`, `en_US@euro`, etc.).
     pub fn parse(code: &str) -> Option<Lang> {
         let base = code.trim().split(['.', '@']).next().unwrap_or("");
         let lang = base.split(['_', '-']).next().unwrap_or("").to_ascii_lowercase();
@@ -111,14 +106,11 @@ impl Lang {
         }
     }
 
-    /// Writes weekdays and months in lower case in the middle of a sentence
-    /// (German capitalizes them, like English).
+    /// Whether weekdays and months are lowercase mid-sentence.
     pub fn lowercase_names(self) -> bool {
-        // Chinese has no letter case: either answer is a no-op there.
         matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Ja | Lang::Pl)
     }
 
-    /// Decimal separator (`1.5` / `1,5`).
     pub fn decimal_separator(self) -> char {
         match self {
             Lang::En | Lang::ZhCn | Lang::Ja => '.',
@@ -126,13 +118,11 @@ impl Lang {
         }
     }
 
-    /// Uses a 24-hour clock.
     pub fn clock_24h(self) -> bool {
         self != Lang::En
     }
 }
 
-/// What the user picked: follow the system, or a fixed language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Preference {
     #[default]
@@ -148,7 +138,7 @@ impl Preference {
         }
     }
 
-    /// Lenient: anything unknown follows the system.
+    /// Unknown values fall back to [`Preference::System`].
     pub fn parse(s: &str) -> Preference {
         match s {
             "system" | "" => Preference::System,
@@ -164,7 +154,6 @@ impl Preference {
     }
 }
 
-/// How times of day are written: as the system writes them, or fixed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TimeFormat {
     #[default]
@@ -184,7 +173,7 @@ impl TimeFormat {
         }
     }
 
-    /// Lenient: anything unknown is [`TimeFormat::Auto`].
+    /// Unknown values fall back to [`TimeFormat::Auto`].
     pub fn parse(s: &str) -> TimeFormat {
         match s {
             "24h" => TimeFormat::H24,
@@ -193,8 +182,7 @@ impl TimeFormat {
         }
     }
 
-    /// Whether it is a 24-hour clock; `system` is what the system uses
-    /// (`None`: unknown, the interface language decides).
+    /// `system`: `None` falls back to the active interface language's default.
     pub fn is_24h(self, system: Option<bool>) -> bool {
         match self {
             TimeFormat::H24 => true,
@@ -204,11 +192,10 @@ impl TimeFormat {
     }
 }
 
-/// 0: the interface language decides; 1: 24-hour; 2: 12-hour.
+// 0 = language default, 1 = 24h, 2 = 12h.
 static CLOCK: AtomicU8 = AtomicU8::new(0);
 
-/// Sets the clock of every time written from now on (the caller redraws);
-/// `None` leaves it to the interface language.
+/// `None` defers to the active interface language.
 pub fn set_clock_24h(h24: Option<bool>) {
     CLOCK.store(
         match h24 {
@@ -220,7 +207,6 @@ pub fn set_clock_24h(h24: Option<bool>) {
     );
 }
 
-/// Times of day use a 24-hour clock.
 pub fn clock_24h() -> bool {
     match CLOCK.load(Ordering::Relaxed) {
         1 => true,
@@ -229,7 +215,7 @@ pub fn clock_24h() -> bool {
     }
 }
 
-/// The `strftime` pattern of a time of day: "21:04" or "9:04 PM".
+/// `strftime` pattern for time of day (`%H:%M` or `%-I:%M %p`).
 pub fn time_pattern() -> &'static str {
     if clock_24h() {
         "%H:%M"
@@ -238,13 +224,11 @@ pub fn time_pattern() -> &'static str {
     }
 }
 
-/// The language of the session (English when it is not one we have).
 pub fn system_lang() -> Lang {
     lang_from_env(|k| std::env::var(k).ok())
 }
 
-/// gettext's order: `LANGUAGE` (a `:` list, the first language we have wins)
-/// unless the locale is `C`, then `LC_ALL`, `LC_MESSAGES`, `LANG`.
+/// Follows gettext precedence: `LANGUAGE` (unless locale is `C`/`POSIX`), then `LC_ALL`, `LC_MESSAGES`, `LANG`.
 pub fn lang_from_env(get: impl Fn(&str) -> Option<String>) -> Lang {
     let get = |k: &str| get(k).filter(|v| !v.trim().is_empty());
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(get);
@@ -265,8 +249,6 @@ pub fn current() -> Lang {
     Lang::from_u8(CURRENT.load(Ordering::Relaxed))
 }
 
-/// Switches the language of everything translated from now on (the caller
-/// redraws).
 pub fn set(lang: Lang) {
     CURRENT.store(lang as u8, Ordering::Relaxed);
 }
@@ -319,8 +301,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<&'static str, &'static st
     }))
 }
 
-/// `english` in the current language. Prefer the `tr!` macro, which the
-/// coverage test can see; this is for text that went through `n_!`.
+/// Runtime lookup for `n_!`-marked strings; prefer `tr!` so coverage tests see keys.
 pub fn tr(english: &str) -> &str {
     match translations(current()) {
         None => english,
@@ -328,7 +309,6 @@ pub fn tr(english: &str) -> &str {
     }
 }
 
-/// [`tr`] for a `context|text` key; English is `english`.
 pub fn tr_ctx<'a>(key: &str, english: &'a str) -> &'a str {
     match translations(current()) {
         None => english,
@@ -336,8 +316,7 @@ pub fn tr_ctx<'a>(key: &str, english: &'a str) -> &'a str {
     }
 }
 
-/// Replaces `{name}` with the matching argument (`{{` and `}}` are braces).
-/// Unknown names stay as they are. No format specs: format the value first.
+/// Substitutes `{name}` placeholders (`{{`/`}}` escape braces); unknown placeholders stay intact.
 pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     let mut out = String::with_capacity(template.len() + 16);
     let mut rest = template;
@@ -367,7 +346,6 @@ pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     out
 }
 
-/// A count for [`trn!`], with the singular rule for the interface language.
 pub trait Count {
     fn is_one(&self) -> bool;
 
@@ -521,8 +499,6 @@ mod polish_plural_tests {
     }
 }
 
-/// `v` with `digits` decimals and the language's decimal separator
-/// (`1.5` / `1,5`).
 pub fn decimal(v: f64, digits: usize) -> String {
     let s = format!("{v:.digits$}");
     match current().decimal_separator() {
@@ -531,13 +507,11 @@ pub fn decimal(v: f64, digits: usize) -> String {
     }
 }
 
-/// An integer with thousands separators (`12,345` / `12.345` / `12 345`).
 pub fn grouped(v: i64) -> String {
     grouped_text(&v.to_string(), current())
 }
 
-/// Localise the number as JSON represents it. In particular, do not round a
-/// wide integer through a float or pick a fixed precision for a fraction.
+/// Localises a JSON number without float rounding or fixed precision.
 pub fn grouped_number(v: &serde_json::Number) -> String {
     grouped_text(&v.to_string(), current())
 }
@@ -587,7 +561,7 @@ pub fn month_name(month: u32) -> &'static str {
     }
 }
 
-/// Month name used within a calendar date.
+/// Genitive month name for calendar dates (e.g. Polish), `month` 1-12 (clamped).
 pub fn date_month_name(month: u32) -> &'static str {
     if current() == Lang::Pl {
         const MONTHS: [&str; 12] = [

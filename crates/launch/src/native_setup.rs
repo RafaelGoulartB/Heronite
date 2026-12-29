@@ -23,7 +23,6 @@ pub trait Elevate: Send + Sync {
     fn run(&self, program: &str, args: &[String], cwd: Option<&str>) -> Result<u32, ElevatedError>;
 }
 
-/// The system's administrator prompt.
 pub struct SystemElevate;
 
 impl Elevate for SystemElevate {
@@ -51,7 +50,6 @@ fn same_folder(a: &str, b: &str) -> bool {
     trim(a) == trim(b)
 }
 
-/// Records that the game was set up in `install_path`.
 pub fn record(paths: &DataPaths, runner: &str, app_name: &str, install_path: &str) -> anyhow::Result<()> {
     json_store::update_value(&marker_file(paths), |doc| {
         if let Some(obj) = doc.as_object_mut() {

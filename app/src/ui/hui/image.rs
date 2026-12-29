@@ -8,15 +8,12 @@ pub enum HuiImageSource {
     File(PathBuf),
     /// A public picture (`https://...`): loaded through the app's image pipeline, never fetched by the render path itself.
     Url(String),
-    /// A game's cover (`game-art:<game key>`).
     GameArt(String),
-    /// A game's panoramic artwork (`game-hero:<game key>`).
     GameHero(String),
     /// Nothing that can be shown (an unknown extension, a missing asset).
     None,
 }
 
-/// Resolves `src` of extension `ext_id`'s frame.
 pub fn resolve(ext_id: &str, src: &str, cx: &App) -> HuiImageSource {
     let src = src.trim();
     if src.starts_with("ext-asset:") {

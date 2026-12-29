@@ -1,5 +1,3 @@
-//! Small helpers ported from Heroic's `backend/utils.ts`.
-
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -20,7 +18,7 @@ pub fn read_tool_file(path: &Path, shape: impl FnOnce(&Value) -> bool) -> Result
     Ok(Some(value))
 }
 
-/// `getFileSize` (`filesize` with `base: 2`): IEC units, two decimals with trailing zeros dropped (`25.87 GiB`, `1 GiB`, `512 B`).
+/// Formats bytes in IEC units with up to two decimals (`25.87 GiB`, `1 GiB`, `512 B`).
 pub fn file_size(bytes: f64) -> String {
     const UNITS: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
     if !bytes.is_finite() || bytes <= 0. {
@@ -74,18 +72,15 @@ fn special_chars() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r#"('[A-Za-z0-9_])|(\\[A-Za-z0-9_]{5})|(\\"(\\.|[^"])*")|[^()|0-9a-zA-Z\s]"#).expect("valid regex"))
 }
 
-/// `cleanTitle`.
 pub fn clean_title(title: &str) -> String {
     let t = special_chars().replace_all(title, "").replace(' ', "-").replace('®', "").to_lowercase();
     t.split("--definitive").next().unwrap_or("").to_string()
 }
 
-/// `formatEpicStoreUrl`.
 pub fn epic_store_url(title: &str) -> String {
     format!("https://www.epicgames.com/store/product/{}", clean_title(title))
 }
 
-/// `removeSpecialcharacters`.
 pub fn remove_special_characters(text: &str) -> String {
     text.chars().filter(|c| !":|/*?<>\\&{}%$@`!™+'\"®".contains(*c)).collect()
 }

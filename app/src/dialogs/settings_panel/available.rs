@@ -5,13 +5,11 @@ use super::layout::{blocks, Setting};
 use super::logic::{self, RunKind, Section};
 use super::{SettingsPanel, View};
 
-/// What the panel edits, as far as its settings go.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Defaults,
     /// A store client's own Wine (Stores → the client).
     StoreClient,
-    /// A game its store client starts.
     ClientGame,
     Wine,
     Native,
@@ -20,7 +18,6 @@ enum Kind {
     SteamDirect,
 }
 
-/// A caption and the settings under it that this game has.
 pub(super) type Shown = (&'static str, Vec<Setting>);
 
 impl SettingsPanel {
@@ -52,7 +49,6 @@ impl SettingsPanel {
         // Its Wine is set here (a client's game runs with the client's).
         let own_wine = matches!(kind, K::Defaults | K::Wine | K::StoreClient);
         let prefix = || own_wine && wine().kind != "crossover";
-        // Linux's wrappers and overlays around the game.
         let tools = match kind {
             K::Defaults | K::Wine | K::ClientGame => true,
             K::Native => logic::wrappers(),
@@ -122,7 +118,6 @@ impl SettingsPanel {
         }
     }
 
-    /// The blocks of `section` with what this game has, in order.
     pub(super) fn blocks_of(&self, section: Section) -> Vec<Shown> {
         let list = blocks(section, !self.is_game()).into_iter();
         list.map(|(h, s)| (h, s.iter().copied().filter(|s| self.has(*s)).collect::<Vec<_>>())).filter(|(_, s)| !s.is_empty()).collect()
@@ -198,7 +193,6 @@ impl SettingsPanel {
         matches!(&self.view, View::Search(query) if self.found(query).is_empty())
     }
 
-    /// Whether what is on screen has the game's cloud saves.
     pub(super) fn shows_cloud_saves(&self) -> bool {
         let listed = |found: Vec<(Section, Shown)>| found.iter().any(|(_, (_, list))| list.contains(&Setting::CloudSaves));
         match &self.view {
@@ -233,7 +227,6 @@ impl SettingsPanel {
         self.sections.contains(&section) && self.settings_of(section).iter().any(|s| *s != Setting::ReShade)
     }
 
-    /// How many settings are changed, in every category.
     pub fn changed_total(&self) -> usize {
         self.sections.iter().map(|s| self.changed_count(*s)).sum()
     }

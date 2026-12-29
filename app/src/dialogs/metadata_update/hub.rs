@@ -29,7 +29,6 @@ pub enum HubEvent {
     ExtensionsChanged,
 }
 
-/// The games "Review matches" goes through.
 #[derive(Clone, Debug, Default)]
 pub struct ReviewRequest {
     /// `None`: every game of the queue.
@@ -44,7 +43,6 @@ pub struct MetadataHub {
     /// The job whose end the header pill no longer announces: its popover
     /// or the dialog's results showed it.
     pub seen: u64,
-    /// An undo runs off the UI thread.
     pub undoing: bool,
     /// What the last undo did, until the next job starts.
     pub undone: Option<UndoReport>,
@@ -63,7 +61,6 @@ pub struct MetadataHub {
     /// mode's activity says so.
     pub nothing_to_download: Option<(u64, heronite_data::cover_family::CoverFamily)>,
     fake: Option<Fake>,
-    /// The sources' database downloads (`source_downloads.rs`).
     pub(super) source_downloads: SourceDownloads,
     pub(super) fake_download: Option<FakeDownload>,
     fake_protondb: Option<ProtonDbProgress>,
@@ -199,17 +196,14 @@ impl MetadataHub {
         cx.notify();
     }
 
-    /// Asks the Collection to open "Review matches" on `request`.
     pub fn request_review(&mut self, request: ReviewRequest, cx: &mut Context<Self>) {
         cx.emit(HubEvent::OpenReview(request));
     }
 
-    /// Asks the Collection for "Update metadata" on the games that need attention.
     pub fn request_attention(&mut self, cx: &mut Context<Self>) {
         cx.emit(HubEvent::OpenAttention);
     }
 
-    /// Asks the Collection for Settings → Metadata.
     pub fn request_settings(&mut self, cx: &mut Context<Self>) {
         cx.emit(HubEvent::OpenSettings);
     }
@@ -308,7 +302,6 @@ impl MetadataHub {
         cx.notify();
     }
 
-    /// Drops the jobs waiting behind the running one.
     pub fn clear_queue(&mut self, cx: &mut Context<Self>) {
         if self.fake.is_some() {
             self.progress.queued.clear();
@@ -318,7 +311,6 @@ impl MetadataHub {
         cx.notify();
     }
 
-    /// Whether "Undo" can be offered for the last job.
     pub fn can_undo(&self) -> bool {
         self.progress.can_undo && !self.running() && !self.undoing
     }
@@ -357,7 +349,6 @@ impl MetadataHub {
         .detach();
     }
 
-    /// The undo of the job shown, once done.
     pub fn undone_of(&self, job: u64) -> Option<UndoReport> {
         self.undone.filter(|u| u.job == job)
     }

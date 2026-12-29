@@ -1,11 +1,3 @@
-//! One animated cover playing (`live_covers.rs`), on a clock of its own: it
-//! gathers speed from the picture shown and slows down to a stop on a whole
-//! frame, where the next player picks it up. Between two frames the cover shows
-//! a blend of both, so the slow part does not stutter.
-//!
-//! Small loops keep their already scaled frames and release ffmpeg after
-//! one pass. Larger ones stream at the rate their frames are taken.
-
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -31,16 +23,13 @@ fn fits_loop((w, h): (u32, u32), frames: u32) -> bool {
     frames > 0 && pixels > 0 && pixels <= LOOP_BYTES / 4 / u64::from(frames)
 }
 
-/// Where a cover takes its frames from; the newest waits here for a draw.
 pub(super) type Slot = Arc<Mutex<Option<Arc<RenderImage>>>>;
 
-/// What to play and from where.
 pub(super) struct Start<'a> {
     pub video: &'a Path,
-    /// How many frames `video` has.
     pub frames: u32,
     pub size: (u32, u32),
-    /// The picture on screen, which is frame `at` of the video.
+    /// Frame currently on screen, corresponding to index `at`.
     pub shown: Arc<RenderImage>,
     pub at: u32,
 }
@@ -59,7 +48,6 @@ struct Control {
 #[derive(Default)]
 struct State {
     moving: bool,
-    /// It has come to a stop, on frame `at`.
     resting: bool,
     closed: bool,
     at: u32,
@@ -125,7 +113,6 @@ impl CoverPlayer {
         Self { control, _stream: stream }
     }
 
-    /// Gathers speed, or slows down to a stop ([`resting`](Self::resting)).
     pub fn set_moving(&self, moving: bool) {
         let mut state = self.control.lock();
         if state.moving != moving {
@@ -139,26 +126,24 @@ impl CoverPlayer {
         state.resting && !state.moving
     }
 
-    /// The frame it is at, for the next [`Start`].
     pub fn at(&self) -> u32 {
         self.control.lock().at
     }
 }
 
 impl Drop for CoverPlayer {
-    /// Before the stream ends: its thread may be waiting here.
+    /// Wake the stream worker before `_stream` drops, as it may be blocked in `wait`.
     fn drop(&mut self) {
         self.control.lock().closed = true;
         self.control.changed.notify_all();
     }
 }
 
-/// How far between two frames a cover is, and how fast it moves.
 #[derive(Default)]
 struct Pace {
     /// `0..=EASE`: standing still to full speed.
     phase: u32,
-    /// From one whole frame (0) to the next (1).
+    /// Fractional progress from one whole frame (0) to the next (1).
     pos: f32,
 }
 
@@ -184,18 +169,15 @@ impl Pace {
     }
 }
 
-/// The stream's side: takes the frames when they are due.
 struct Reader {
     control: Arc<Control>,
     slot: Slot,
     frames: u32,
-    /// Frames to pass over, up to the one shown.
     skip: u32,
-    /// The last whole frame, and which it is.
     shown: Arc<RenderImage>,
     at: u32,
     pace: Pace,
-    /// The tick went past a whole frame: it shows a part of the next one too.
+    /// Set when a tick overshot a whole frame so the remainder blends into the next frame.
     owed: bool,
     due: Instant,
     tick: Duration,
@@ -209,7 +191,6 @@ impl Reader {
         Self { control, slot, frames, skip: at + 1, shown, at, pace: Pace::default(), owed: false, due: Instant::now(), tick }
     }
 
-    /// Shows the way from the last frame to `next`; returns once it is there.
     fn take(&mut self, next: Arc<RenderImage>) -> bool {
         if self.skip > 0 {
             self.skip -= 1;
@@ -242,8 +223,6 @@ impl Reader {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner).replace(picture);
     }
 
-    /// Waits for the next tick (at rest: until it is to move again) and says
-    /// whether to move; `None` once the player is dropped.
     fn wait(&mut self) -> Option<bool> {
         let mut state = self.control.lock();
         while !state.closed && !state.moving && self.pace.resting() {
@@ -274,7 +253,6 @@ fn picture(pixels: image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec![image::Frame::new(pixels)]))
 }
 
-/// `a` turning into `b`, by `t` (`0.0..=1.0`).
 fn blend(a: &Arc<RenderImage>, b: &Arc<RenderImage>, t: f32) -> Arc<RenderImage> {
     let size = b.size(0);
     let (Some(from), Some(to)) = (a.as_bytes(0), b.as_bytes(0)) else { return b.clone() };
@@ -370,7 +348,6 @@ mod tests {
         assert_eq!(value(&blend(&other, &b, 0.5)), 200, "another size: the new one");
     }
 
-    /// The video's frames are 0, 10, 20… and it starts on the second.
     #[test]
     fn it_goes_on_from_the_picture_shown_and_stops_where_the_next_goes_on() {
         const FRAMES: u32 = 25;

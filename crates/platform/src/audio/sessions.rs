@@ -196,7 +196,6 @@ pub fn set_process_sessions_volume(matches: impl FnMut(u32) -> bool, percent: u1
     })
 }
 
-/// [`set_process_sessions_volume`] for the mute.
 pub fn set_process_sessions_muted(matches: impl FnMut(u32) -> bool, muted: bool) -> io::Result<usize> {
     change_process_sessions(matches, |volume| {
         // SAFETY: the interface stays on the initialized calling worker.

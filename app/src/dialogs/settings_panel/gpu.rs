@@ -20,7 +20,6 @@ static MACHINE: OnceLock<Arc<Machine>> = OnceLock::new();
 
 pub(super) type Pick = Rc<dyn Fn(&mut SettingsPanel, usize, &mut Context<SettingsPanel>)>;
 
-/// One row about the graphics card.
 pub(super) enum GpuRow {
     Toggle {
         key: &'static str,
@@ -335,7 +334,6 @@ impl SettingsPanel {
         v
     }
 
-    /// The desktop rows of `setting`, its sub-settings under it.
     pub(super) fn gpu_piece(&self, setting: Setting, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let mut rows = self.gpu_rows(setting, disabled);
         // DLSS has a model and an indicator under it once on.
@@ -354,7 +352,6 @@ impl SettingsPanel {
         with_sub_rows(first.unwrap_or_else(|| div().into_any_element()), under)
     }
 
-    /// DLSS's switch while on, with its chevron.
     fn gpu_dlss_row(&self, label: &str, desc: &str, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let fold = self.fold_button(DLSS, cx);
         let row = self.switch_row(DLSS, DLSS, label, Some(desc), true, Some(fold), cx);

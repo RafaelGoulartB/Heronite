@@ -30,15 +30,12 @@ pub(super) struct Usage {
     pub(super) usable: Vec<WineInstallation>,
     /// The one games without a build of their own run on; `None` when there is none.
     pub(super) default: Option<WineInstallation>,
-    /// Of each installed build, by its version.
     builds: HashMap<String, Users>,
 }
 
-/// What runs on a build.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Users {
     pub(super) default: bool,
-    /// The store clients, then the games, by name.
     names: Vec<String>,
     /// Games hidden from the Collection: counted, never named.
     hidden: usize,
@@ -111,7 +108,6 @@ pub(super) fn used_by(names: &[String], unnamed: usize) -> Option<String> {
 }
 
 struct Read {
-    /// The library was read: what uses the builds and the prefixes is known.
     known: bool,
     usable: Vec<WineInstallation>,
     default: Option<WineInstallation>,

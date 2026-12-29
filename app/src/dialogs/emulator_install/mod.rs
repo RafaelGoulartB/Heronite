@@ -35,11 +35,9 @@ pub struct EmulatorInstallDialog {
     options_of: Option<Arc<System>>,
     /// The method picked in an emulator's menu (else the recommended one).
     chosen: HashMap<String, Method>,
-    /// The emulator whose method menu is open.
     menu: Option<String>,
     search: Entity<InputState>,
     query: String,
-    /// Emulators being added from this PC.
     adding: HashSet<String>,
     error: Option<String>,
     /// The emulator to install once this computer's facts are known (`debug_install`).
@@ -54,7 +52,6 @@ pub struct EmulatorInstallDialog {
 
 impl EventEmitter<DialogEvent> for EmulatorInstallDialog {}
 
-/// What a row of the list shows on its right.
 #[derive(Clone)]
 enum State {
     Job(Box<Job>),
@@ -65,7 +62,6 @@ enum State {
     Nothing,
 }
 
-/// How a running install goes, in words.
 pub(crate) struct Activity {
     /// 0..=1 when the size is known.
     pub fraction: Option<f32>,
@@ -83,7 +79,6 @@ fn megabytes(bytes: u64) -> String {
     }
 }
 
-/// What the install is doing now.
 pub(crate) fn activity(progress: Option<&Progress>) -> Activity {
     let text = |t: &str| Activity { fraction: None, text: t.to_string(), raw: false };
     match progress {
@@ -104,7 +99,6 @@ pub(crate) fn activity(progress: Option<&Progress>) -> Activity {
     }
 }
 
-/// The catalog emulators, `custom` aside.
 fn catalog() -> impl Iterator<Item = &'static EmulatorDefinition> {
     emulator_definitions().iter().filter(|d| d.id != "custom")
 }
@@ -121,7 +115,6 @@ fn matches_query(def: &EmulatorDefinition, query: &str) -> bool {
         || def.profiles.iter().any(|p| has(&p.id) || has(&p.name) || has(&p.platform_name) || has(&p.platform_id))
 }
 
-/// The system's name for the line above the list.
 fn system_name(system: &System) -> String {
     if system.in_flatpak {
         return tr!("Heronite's Flatpak").to_string();
@@ -223,7 +216,6 @@ impl EmulatorInstallDialog {
         this
     }
 
-    /// Reads the emulators configured and, with `detect`, looks for the ones on this PC.
     fn load(&mut self, detect: bool, cx: &mut Context<Self>) {
         let paths = self.paths.clone();
         let find = move || {
@@ -368,7 +360,6 @@ impl EmulatorInstallDialog {
         cx.notify();
     }
 
-    /// Adds the emulator found on this PC, as Detect emulators does.
     fn add_found(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(item) = self.found.get(id).cloned() else { return };
         if !self.adding.insert(id.to_string()) {
@@ -423,7 +414,6 @@ impl EmulatorInstallDialog {
         true
     }
 
-    /// The catalog ids shown, in the catalog's order.
     fn shown(&self) -> Vec<&'static EmulatorDefinition> {
         catalog().filter(|d| matches_query(d, &self.query)).collect()
     }

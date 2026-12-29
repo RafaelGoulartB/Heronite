@@ -34,7 +34,6 @@ fn main() {
         println!("{}", heronite_display::probe_json());
         return;
     }
-    // `theme new|check|pack ...`: a theme author's tools, headless.
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if system::cli::wants_theme_command(&args) {
@@ -42,7 +41,6 @@ fn main() {
             std::process::exit(system::cli::run_theme_command(&args[1..]));
         }
     }
-    // `ext new|check|pack|list ...`: an extension author's tools, headless.
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if system::cli::wants_ext_command(&args) {
@@ -157,7 +155,6 @@ fn main() {
 
     // The loop ended: whatever ended it, this start did not fail (unless an extension's boot intro covered the window all along).
     system::start_guard::quit("the event loop ended");
-    // Removes the socket of the single-instance server.
     drop(server);
     // "Restart now" after an update: the new version takes over the socket.
     system::relaunch_if_requested();
@@ -203,7 +200,6 @@ fn extensions_off(cli: &system::cli::Cli, holds_lock: bool) -> Option<services::
 }
 
 enum SingleInstance {
-    /// Another instance took the request: nothing left to do.
     Forwarded,
     /// A running instance holds the socket but did not take the request.
     Unresponsive(String),

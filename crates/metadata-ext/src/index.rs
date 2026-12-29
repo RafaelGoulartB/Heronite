@@ -16,9 +16,7 @@ use crate::package::{MANIFEST, SCRIPT};
 pub const LIST_TYPE: &str = "metadata";
 /// The version of the list format this build reads.
 pub const INDEX_VERSION: u32 = 1;
-/// The largest list read.
 pub const MAX_INDEX_BYTES: u64 = 1024 * 1024;
-/// The most entries a list may have.
 pub const MAX_ENTRIES: usize = 500;
 /// The largest `source.toml` and `source.js` a list may name (the
 /// package's own limits).
@@ -51,7 +49,6 @@ impl std::error::Error for IndexError {}
 /// SHA-256 (lowercase hex) and its size in bytes.
 pub use heronite_package::lists::IndexFile;
 
-/// A setting the extension asks for, as the list names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexSetting {
     pub label: String,
@@ -102,13 +99,11 @@ pub struct IndexEntry {
 }
 
 impl IndexEntry {
-    /// Whether this build can install it.
     pub fn supported(&self) -> bool {
         self.api <= API_VERSION
     }
 }
 
-/// A list, read and checked.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Index {
     /// What the list calls itself, when it says.
@@ -310,7 +305,6 @@ fn id_example_of(e: &Entry<'_>) -> Result<Option<String>, IndexError> {
     }
 }
 
-/// Reads and checks a list.
 pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
     if bytes.len() as u64 > MAX_INDEX_BYTES {
         return Err(invalid(format!("the list is larger than {MAX_INDEX_BYTES} bytes")));

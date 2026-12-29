@@ -10,15 +10,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
-    /// ReShade itself, under the proxy's name.
     Dll,
     /// `d3dcompiler_47.dll` (Wine and Proton only).
     Compiler,
     Shader,
     Texture,
-    /// The copy of an imported preset.
     Preset,
-    /// `ReShade.ini`.
     Config,
     /// A ReShade add-on (`.addon64` / `.addon32`), such as a RenoDX mod; its source names the mod.
     Addon,
@@ -43,7 +40,6 @@ pub struct Manifest {
     pub version: String,
     /// `x86` / `x64`.
     pub arch: String,
-    /// [`super::detect::Api::key`].
     pub api: String,
     /// The DLL name ReShade has, like `dxgi.dll`.
     pub proxy: String,
@@ -62,7 +58,6 @@ pub struct Manifest {
     pub enabled: bool,
     #[serde(default)]
     pub packages: Vec<String>,
-    /// Folders and repository addresses added by the user.
     #[serde(default)]
     pub extra_sources: Vec<String>,
     /// File name of the preset copy in `target_dir`.
@@ -155,7 +150,6 @@ impl Manifest {
             .collect()
     }
 
-    /// Whether an effect file is installed, from any source.
     pub fn has_effect(&self, file: &str) -> bool {
         self.files.iter().any(|f| f.kind == Kind::Shader && f.path.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(file)))
     }

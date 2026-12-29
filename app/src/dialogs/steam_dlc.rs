@@ -1,5 +1,3 @@
-//! Every DLC the account owns for a Steam game, in a drawer.
-
 use std::rc::Rc;
 use std::sync::Arc;
 

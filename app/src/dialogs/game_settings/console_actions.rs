@@ -178,7 +178,6 @@ impl GameSettingsDialog {
         self.layer.open(&osk, sub);
     }
 
-    /// Types the game's own way's name and saves it.
     fn console_own_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = Editor::text(&self.actions.own_name, cx);
         let osk = cx.new(|_| Osk::new(tr!("Name").to_string(), &current));

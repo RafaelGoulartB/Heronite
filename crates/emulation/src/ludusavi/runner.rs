@@ -1,5 +1,3 @@
-//! Running the Ludusavi binary.
-
 use std::process::Command;
 use std::time::Duration;
 
@@ -15,7 +13,6 @@ pub struct CommandOutput {
     pub code: i32,
 }
 
-/// Runs `binary args...`.
 pub trait CommandRunner: Send + Sync {
     fn run(&self, binary: &str, args: &[String]) -> Result<CommandOutput, String>;
 }

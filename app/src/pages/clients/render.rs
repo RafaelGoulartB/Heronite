@@ -24,7 +24,6 @@ macro_rules! act {
     }};
 }
 
-/// A paragraph of a card.
 fn paragraph(text: impl Into<SharedString>) -> AnyElement {
     div().py(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(theme::text_muted()).child(text.into()).into_any_element()
 }
@@ -137,7 +136,6 @@ impl<K: ClientKind> ClientPage<K> {
         self.client_column(st, rows)
     }
 
-    /// The client's card, and the notice under it.
     fn client_column(&self, st: &ClientState, rows: Vec<AnyElement>) -> Div {
         let mut column = div().child(caption(tr!("Client"))).child(card(rows));
         if let Some(notice) = &st.notice {
@@ -153,7 +151,6 @@ impl<K: ClientKind> ClientPage<K> {
         column
     }
 
-    /// "Remove from Heronite", and its question once asked.
     fn render_forget(&mut self, st: &ClientState, cx: &mut Context<Self>) -> AnyElement {
         let client = K::CLIENT;
         let can_forget = !st.busy() && !st.shortcut_busy && !self.ea_busy(cx);
@@ -266,7 +263,6 @@ impl<K: ClientKind> ClientPage<K> {
         ))
     }
 
-    /// The client's games in the Collection, over a row of their covers.
     fn render_library(&mut self, st: &ClientState, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if !st.installed() {
             return self.reading.inactive(tr!("Not set up"), cx);
@@ -279,7 +275,6 @@ impl<K: ClientKind> ClientPage<K> {
         self.reading.card(line.join("  \u{b7}  "), self.refresh_button(st, cx), covers, None, cx)
     }
 
-    /// The games the client installed, with their locations.
     fn render_installed(&mut self, st: &ClientState, cx: &mut Context<Self>) -> Option<Div> {
         let client = K::CLIENT;
         let games = self.installed_games(st, cx);

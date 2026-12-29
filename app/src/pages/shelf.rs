@@ -21,7 +21,6 @@ use crate::theme;
 use crate::ui::controls::{card, ROW_LABEL_MIN_W};
 use crate::ui::icon;
 
-/// The narrowest cover of a [`Shelf`]; they grow to fill the row.
 const TILE_MIN: f32 = 92.;
 /// The width its covers are asked for: the widest they get, so that resizing
 /// the window loads nothing again.
@@ -35,7 +34,6 @@ pub fn fit(room: f32, min: f32, gap: f32) -> (usize, f32) {
     (n as usize, ((room - gap * (n - 1.)) / n).floor())
 }
 
-/// Height of a cover `w` wide.
 fn cover_h(w: f32) -> f32 {
     (w * 4. / 3.).round()
 }
@@ -176,7 +174,6 @@ impl GameArt {
         self.covers.get_or_insert_with(|| Covers::new(data_paths, app, cx, |a: &mut Self| a.covers.as_mut().expect("made with its loader")))
     }
 
-    /// [`Self::cover`], blurred beyond recognition.
     pub fn veiled(&mut self, key: &str, chain: &[ImageRef], w: f32, cx: &mut Context<Self>) -> Option<ImageSource> {
         self.covers(cx).get_blurred(key, chain, w, cover_h(w), 13., 0.9)
     }
@@ -222,15 +219,12 @@ pub fn cover_tile(src: Option<ImageSource>, title: Option<&str>, w: f32) -> Div 
     }
 }
 
-/// Which games a [`Shelf`] shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Of {
     /// The ones the Collection's Store filter lists under this name, the games
     /// of other stores linked to Steam included.
     Store(&'static str),
-    /// The ones one emulator starts.
     Emulator(String),
-    /// Every emulated game.
     Emulated,
 }
 
@@ -308,7 +302,6 @@ impl Row {
     }
 }
 
-/// A row of the games of a store or an emulator.
 pub struct Shelf {
     of: Of,
     art: Entity<GameArt>,
@@ -321,7 +314,6 @@ impl Shelf {
         Self { of, art }
     }
 
-    /// Shows these games from now on.
     pub fn set(&mut self, of: Of) {
         self.of = of;
     }
@@ -390,8 +382,6 @@ impl Shelf {
     }
 }
 
-/// The card a store or an emulator page opens with: `title` and how many
-/// games there are, what to do with them, a row of their covers, and `rows`.
 pub fn games_card(
     title: &'static str,
     line: impl Into<SharedString>,
@@ -436,7 +426,6 @@ pub fn games_card(
     card(std::iter::once(first.into_any_element()).chain(rows)).mt(px(12.))
 }
 
-/// The room of a [`games_card`]'s covers in a column `width` wide.
 pub fn covers_width(width: f32) -> f32 {
     width - 34.
 }

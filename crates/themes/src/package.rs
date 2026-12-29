@@ -18,16 +18,11 @@ pub const PREVIEW: &str = "preview.webp";
 pub const PREVIEW_LIGHT: &str = "preview-light.webp";
 /// What the app keeps beside an installed theme's files.
 pub const RECORD: &str = "install.json";
-/// The extension of a theme's package.
 pub const SUFFIX: &str = ".heronite-theme";
 
-/// The largest text file (manifest, readme, licence).
 pub const MAX_TEXT: u64 = 64 * 1024;
-/// The largest package zip.
 pub const MAX_ARCHIVE: u64 = 16 * 1024 * 1024;
-/// The most a package's files may be together.
 pub const MAX_TOTAL: u64 = 24 * 1024 * 1024;
-/// The most files a package may have.
 pub const MAX_FILES: usize = 128;
 
 const ZIP_LIMITS: ZipLimits =
@@ -48,16 +43,12 @@ pub fn cap(rel: &str) -> Option<u64> {
     })
 }
 
-/// A theme's package, read and checked.
 #[derive(Clone, Debug)]
 pub struct ThemePackage {
     pub manifest: ThemeManifest,
-    /// `theme.toml` as written.
     pub manifest_text: String,
-    /// Every file (`/`-separated paths), by path.
     pub files: Vec<(String, Vec<u8>)>,
     pub layouts: BTreeMap<LayoutTarget, LayoutTree>,
-    /// Icon name → its SVG.
     pub icons: BTreeMap<String, Vec<u8>>,
     /// Font file (`fonts/...`) → its bytes.
     pub fonts: BTreeMap<String, Vec<u8>>,
@@ -90,8 +81,6 @@ impl ThemePackage {
     }
 }
 
-/// Reads the package at `path`: a folder, or a zip (`.heronite-theme`,
-/// `.zip`).
 pub fn read(path: &Path) -> Result<ThemePackage, ThemeError> {
     let meta = std::fs::metadata(path).map_err(|e| ThemeError::NotAPackage(format!("{}: {e}", path.display())))?;
     if meta.is_dir() {
@@ -195,7 +184,6 @@ fn utf8(name: &str, bytes: &[u8]) -> Result<String, ThemeError> {
     String::from_utf8(bytes.to_vec()).map_err(|_| ThemeError::NotAPackage(format!("{name} is not UTF-8 text")))
 }
 
-/// Reads and checks a package's files.
 pub fn assemble(mut files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<ThemePackage, ThemeError> {
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let get = |rel: &str| files.iter().find(|(n, _)| n == rel).map(|(_, b)| b.as_slice());

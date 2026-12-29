@@ -87,7 +87,6 @@ impl Store {
         }
     }
 
-    /// The authorization code in a URL the store navigates to.
     fn code_from_url(self, url: &str) -> Option<String> {
         let address = url;
         let url = Url::parse(url).ok()?;
@@ -122,7 +121,6 @@ impl Store {
     }
 }
 
-/// Configuration for `--store ext` (isolated extension sign-in).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ExtConfig {
     done_prefix: Option<String>,
@@ -142,7 +140,6 @@ impl ExtConfig {
     }
 }
 
-/// Parsed command-line arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct LaunchConfig {
     store: Store,
@@ -298,7 +295,6 @@ fn code_from_page_text(text: &str) -> Option<String> {
         .or_else(|| doc.get("redirectUrl").and_then(|u| u.as_str()).and_then(|u| Store::Epic.code_from_url(u)))
 }
 
-/// Where the EA sign-in is, by the address of the page shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EaPage {
     /// `connect/auth` itself: its text may be the token.
@@ -351,7 +347,6 @@ fn ea_token_in(text: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// What the EA sign-in prints: the cookies, as JSON.
 fn ea_cookies_json<'a>(cookies: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
     let list: Vec<serde_json::Value> = cookies.into_iter().map(|(name, value)| serde_json::json!({"name": name, "value": value})).collect();
     serde_json::json!({ "cookies": list }).to_string()
@@ -368,7 +363,6 @@ struct CapturedCookie {
     http_only: Option<bool>,
 }
 
-/// What `--store ext` prints: cookies captured for `--cookies-for`, as JSON.
 fn ext_cookies_json(cookies: &[CapturedCookie]) -> String {
     let list: Vec<serde_json::Value> = cookies
         .iter()
@@ -603,7 +597,6 @@ fn main() {
         glib::ControlFlow::Continue
     });
 
-    // Hand the code over on the main thread and finish.
     let started = std::time::Instant::now();
     let session_view = webview.clone();
     let ext_done = ext.clone();

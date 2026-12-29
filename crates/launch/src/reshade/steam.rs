@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use crate::steam::SteamLocator;
 use crate::vdf::Vdf;
 
-/// Where ReShade goes for a Steam game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SteamInstall {
     /// The Windows build in `dir`; `wine`: Proton runs it.
@@ -18,7 +17,6 @@ pub enum SteamInstall {
     Missing,
 }
 
-/// What Steam installed of `app_id`.
 pub fn install(locator: &SteamLocator, app_id: &str) -> SteamInstall {
     let Some(dir) = locator.install_dir(app_id) else { return SteamInstall::Missing };
     if cfg!(windows) {

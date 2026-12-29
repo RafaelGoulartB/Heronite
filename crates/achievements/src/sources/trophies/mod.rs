@@ -145,7 +145,6 @@ pub(crate) fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok())
 }
 
-/// The file written last of `files` (the existing ones).
 pub(crate) fn newest(files: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     files.into_iter().filter_map(|f| modified(&f).map(|t| (t, f))).max_by_key(|(t, _)| *t).map(|(_, f)| f)
 }

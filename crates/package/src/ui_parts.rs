@@ -12,30 +12,22 @@
 //! put in the header as tabs, which `app.navigate` opens, and which an
 //! extension's page may take the place of (`[[contributes.nav_pages]]
 //! replaces`).
-
-/// What kind of part an id names, for the words that describe it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    /// Something done to a game, hidden everywhere it is offered.
     Action,
-    /// A ☰ menu row that opens a page, and the page's entry in the palette.
     Navigation,
-    /// A piece of a screen: the header, the game page, a cover.
     Screen,
 }
 
 macro_rules! parts {
     ($($variant:ident = $id:literal, $group:ident, $label:literal;)*) => {
-        /// A part of the interface that can be hidden. Its [`UiPart::id`] is
-        /// the word manifests use; ids under `game.`, `card.`, `view.` and
-        /// `status.` are a theme layout's widget ids too.
+        /// Hideable UI part; IDs under `game.`, `card.`, `view.`, and `status.` double as theme layout widget IDs.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum UiPart {
             $($variant,)*
         }
 
         impl UiPart {
-            /// Every part, in the order manifests and errors list them.
             pub const ALL: &'static [UiPart] = &[$(UiPart::$variant,)*];
 
             pub fn id(self) -> &'static str {
@@ -50,9 +42,6 @@ macro_rules! parts {
                 }
             }
 
-            /// English words for the part, for what the installer and
-            /// `ext check` say ("Hides parts of Heronite: Play, …"). The app
-            /// translates its own.
             pub fn label(self) -> &'static str {
                 match self {
                     $(UiPart::$variant => $label,)*
@@ -103,9 +92,7 @@ parts! {
     CardCopiesBadge = "card.copies_badge", Screen, "the copies badge on covers";
 }
 
-/// Parts that stay whoever asks: without them nobody could find what is
-/// hidden and show it again, or leave the app. Hiding one is a manifest
-/// error, not an unknown word.
+/// Reserved parts that manifests cannot hide so the user can always recover.
 pub const NEVER_HIDDEN: &[&str] = &[
     "nav.menu_button",
     "nav.collection",
@@ -125,12 +112,11 @@ impl UiPart {
         UiPart::ALL.iter().copied().find(|p| p.id() == id)
     }
 
-    /// The part's bit in a set of hidden parts (at most 64 parts).
+    /// Bitmask position (supports at most 64 parts).
     pub fn bit(self) -> u64 {
         1 << (self as u32)
     }
 
-    /// The part a theme layout's widget id names, if one does.
     pub fn of_widget(widget: &str) -> Option<UiPart> {
         match widget.split_once('.') {
             Some(("game" | "card" | "view" | "status", _)) => UiPart::parse(widget),
@@ -139,7 +125,6 @@ impl UiPart {
     }
 }
 
-/// Checks a manifest's word for a part: the part, or what to tell its author.
 pub fn check(id: &str) -> Result<UiPart, String> {
     if let Some(part) = UiPart::parse(id) {
         return Ok(part);
@@ -153,7 +138,6 @@ pub fn check(id: &str) -> Result<UiPart, String> {
     Err(format!("\"{id}\" is not a part Heronite can hide; one of: {}", all.join(", ")))
 }
 
-/// What the parts are, in words: "Play, Install, the Downloads page".
 pub fn describe(parts: &[UiPart]) -> String {
     let mut sorted = parts.to_vec();
     sorted.sort();
@@ -163,16 +147,12 @@ pub fn describe(parts: &[UiPart]) -> String {
 
 macro_rules! routes {
     ($($variant:ident = $id:literal;)*) => {
-        /// A page of Heronite, by the name a header tab (`route = "downloads"`)
-        /// and `app.navigate` use. An extension's own page is
-        /// `ext:<extension id>/<page id>`, which is not one of these.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum Route {
             $($variant,)*
         }
 
         impl Route {
-            /// Every page, in the order errors list them.
             pub const ALL: &'static [Route] = &[$(Route::$variant,)*];
 
             pub fn id(self) -> &'static str {
@@ -210,9 +190,6 @@ impl Route {
         Route::ALL.iter().copied().find(|r| r.id() == id)
     }
 
-    /// English words for the page, for what the installer and `ext check`
-    /// say ("Replaces pages of Heronite: Statistics"). The app has its own
-    /// translated titles.
     pub fn label(self) -> &'static str {
         match self {
             Route::Collection => "Collection",
@@ -236,8 +213,6 @@ impl Route {
         }
     }
 
-    /// The part that hides the page from the ☰ menu (`nav.stats`; every
-    /// store page is `nav.stores`); none for the Collection and Settings.
     pub fn part(self) -> Option<UiPart> {
         match self {
             Route::Collection | Route::Settings => None,
@@ -260,21 +235,16 @@ impl Route {
         }
     }
 
-    /// Whether an extension's page may take its place: every page but the
-    /// Collection and Settings, which the user must always reach (the
-    /// library, and the settings that turn the extension off).
+    /// Collection and Settings cannot be replaced so the user can always reach their library and disable extensions.
     pub fn replaceable(self) -> bool {
         !matches!(self, Route::Collection | Route::Settings)
     }
 }
 
-/// The pages an extension's page may replace, for errors.
 pub fn replaceable_routes() -> String {
     Route::ALL.iter().filter(|r| r.replaceable()).map(|r| r.id()).collect::<Vec<_>>().join(", ")
 }
 
-/// Checks a manifest's word for the page of Heronite an extension's page
-/// replaces (`replaces = "stats"`): the page, or what to tell its author.
 pub fn check_replace(id: &str) -> Result<Route, String> {
     match Route::parse(id) {
         Some(route) if route.replaceable() => Ok(route),
@@ -289,7 +259,6 @@ pub fn check_replace(id: &str) -> Result<Route, String> {
     }
 }
 
-/// What the pages are, in words: "Downloads, Statistics".
 pub fn describe_routes(routes: &[Route]) -> String {
     let mut sorted = routes.to_vec();
     sorted.sort();
@@ -297,17 +266,13 @@ pub fn describe_routes(routes: &[Route]) -> String {
     sorted.iter().map(|r| r.label()).collect::<Vec<_>>().join(", ")
 }
 
-/// The prefix of an extension's own page in a route.
 pub const EXT_ROUTE_PREFIX: &str = "ext:";
 
-/// The pages a tab may name, for errors: every route but the Collection.
 pub fn tab_routes() -> String {
     Route::ALL.iter().filter(|r| **r != Route::Collection).map(|r| r.id()).collect::<Vec<_>>().join(", ")
 }
 
-/// Checks a manifest's word for a header tab's page of Heronite: the page,
-/// or what to tell its author. `ext:` routes are the caller's to check (a
-/// theme cannot name one; an extension only its own).
+/// Validates a built-in tab route; callers handle `ext:` routes separately.
 pub fn check_tab(id: &str) -> Result<Route, String> {
     match Route::parse(id) {
         Some(Route::Collection) => Err(

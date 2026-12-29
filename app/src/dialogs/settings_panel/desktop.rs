@@ -16,12 +16,10 @@ use crate::theme;
 use crate::ui::controls::card_box;
 use crate::ui::icon;
 
-/// A setting drawn for the card of its block.
 enum Piece {
     Rows(Rows),
     /// Rows, and what goes under the card (a note, a missing part).
     Noted(Rows, AnyElement),
-    /// Cards of its own.
     Cards(AnyElement),
 }
 
@@ -92,7 +90,6 @@ impl SettingsPanel {
         col
     }
 
-    /// Where a Steam game's settings go.
     fn banner(&self, cx: &mut Context<Self>) -> Option<Div> {
         let shown = self.is_steam() || (self.steam_line_only() && self.section == Section::Start);
         shown.then(|| self.steam_banner(cx))
@@ -163,7 +160,6 @@ impl SettingsPanel {
         }))
     }
 
-    /// The rows of `setting`, one this game has ([`Self::has`]).
     fn piece(&mut self, setting: Setting, cx: &mut Context<Self>) -> Piece {
         use Setting as S;
         // A Steam game whose launch options cannot change now.

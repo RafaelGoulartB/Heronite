@@ -5,8 +5,6 @@ use std::io::Cursor;
 /// Hard cap on decoded source pixels (guards decompression bombs).
 pub const MAX_SOURCE_PIXELS: u64 = 120_000_000;
 
-/// Whether a picture of `w`×`h` is one the loader decodes: at most
-/// [`MAX_SOURCE_PIXELS`].
 pub fn fits_source_pixels(w: u32, h: u32) -> bool {
     u64::from(w) * u64::from(h) <= MAX_SOURCE_PIXELS
 }

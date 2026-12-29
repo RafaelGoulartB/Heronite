@@ -39,7 +39,6 @@ impl std::fmt::Debug for Credentials {
     }
 }
 
-/// Names of the caches that depend on the account.
 const ACCOUNT_CACHES: [&str; 3] = [LIBRARY_CACHE, "gog_api_info", "gog_install_info"];
 const LIBRARY_CACHE: &str = "gog_library";
 
@@ -57,7 +56,6 @@ fn stored_refresh_token(paths: &DataPaths) -> Option<String> {
     auth.get(CLIENT_ID)?.get("refresh_token")?.as_str().filter(|t| !t.is_empty()).map(str::to_string)
 }
 
-/// The account saved at login (from `config.json`).
 pub fn account(paths: &DataPaths) -> Option<Account> {
     let config = json_store::read_value(&paths.gog_store("config")).ok()?;
     let user = config.get("userData")?;
@@ -127,7 +125,6 @@ fn credentials_from(paths: &DataPaths, out: heronite_epic::cmd::Output) -> Resul
     })
 }
 
-/// The account saved in `config.json` for a GOG user document.
 fn account_from_user(user_id: &str, doc: &Value) -> (Account, Option<String>) {
     let username = doc.get("username").and_then(Value::as_str).unwrap_or_default().to_string();
     let avatar = doc.get("avatar");

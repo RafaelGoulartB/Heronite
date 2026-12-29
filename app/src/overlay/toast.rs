@@ -14,9 +14,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// How long a notice stays.
 const SHOWN_FOR: Duration = Duration::from_millis(1800);
-/// How long an achievement's notice stays.
 const ACHIEVEMENT_FOR: Duration = Duration::from_secs(5);
 /// Achievement notices waiting at most; more are summed up in one.
 const QUEUE_MAX: usize = 4;
@@ -32,22 +30,18 @@ pub struct Notice {
     pub error: bool,
     /// Draws a level bar (0..=100+).
     pub volume: Option<u16>,
-    /// A picture in place of the icon (an achievement's).
     pub image: Option<Arc<RenderImage>>,
     /// Colour of the sub line and the border (a rare achievement's tier).
     pub accent: Option<Hsla>,
     pub duration: Duration,
     pub achievement: bool,
-    /// An achievement's description, on a line of its own.
     pub description: Option<String>,
-    /// An achievement's badges (points, type, hardcore, set), on the last line.
     pub chips: Vec<Chip>,
     /// The unlocks it stands for, as (game, achievement): a desktop
     /// notification tells them when the notice cannot show.
     pub unlocks: Vec<(String, String)>,
 }
 
-/// A new unlock to show over the game.
 #[derive(Debug, Clone)]
 pub struct Unlock {
     pub achievement: Achievement,
@@ -58,7 +52,6 @@ pub struct Unlock {
     pub game: String,
 }
 
-/// A badge on an achievement's notice.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Chip {
     /// The share of players that have it, in its tier's colour when rare.
@@ -80,7 +73,6 @@ impl Chip {
     }
 }
 
-/// What an achievement's notice shows under its name: the lines `fields` ask for that `unlock`'s source gives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Details {
     /// The rarity shown (its badge comes first), which colours a rare one.
@@ -228,11 +220,9 @@ pub struct NoticeWindow {
     generation: u64,
     #[cfg(windows)]
     screen: Option<heronite_platform::overlay_window::Screen>,
-    /// The notice on screen.
     shown: Notice,
 }
 
-/// Achievement notices waiting for the screen.
 #[derive(Default)]
 pub struct Queue {
     waiting: VecDeque<Notice>,
@@ -245,7 +235,6 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// Holds a place for an unlock whose notice is being made.
     pub fn ticket(&mut self) -> u64 {
         self.next_ticket += 1;
         self.next_ticket - 1

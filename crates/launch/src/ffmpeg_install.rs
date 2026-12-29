@@ -20,7 +20,6 @@ pub const DOWNLOAD_MB_EACH: u32 = 55;
 /// Longest a program's download may take (55 MB in 30 minutes: 0.25 Mbit/s).
 pub const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
 
-/// One program of the release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Asset {
     pub tool: Tool,
@@ -43,7 +42,6 @@ pub fn assets_for(os: &str, arch: &str) -> Option<&'static [Asset; 2]> {
     }
 }
 
-/// Whether ffmpeg is downloaded here when it is missing.
 pub fn can_download() -> bool {
     assets_for(std::env::consts::OS, std::env::consts::ARCH).is_some()
 }

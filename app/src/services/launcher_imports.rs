@@ -32,11 +32,9 @@ pub enum LauncherImportsEvent {
     Imported(Launcher, Report),
     /// Games found in the Collection twice, not told about before.
     Duplicates(Vec<Duplicate>),
-    /// A pair was merged or the game added by hand removed.
     Resolved,
 }
 
-/// What to do with a game in the Collection twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolve {
     /// Keeps the launcher's entry and carries the other's play time, sessions, status, notes and journal over to it.
@@ -60,13 +58,11 @@ pub struct LauncherImports {
     /// Launchers to import again once their import running now is done (it read the choices before they changed).
     again: BTreeSet<Launcher>,
     pub errors: BTreeMap<Launcher, String>,
-    /// Games in the Collection twice (see [`Resolve`]).
     pub duplicates: Vec<Duplicate>,
     /// Pairs being merged or replaced right now ([`Duplicate::id`]).
     pub resolving: BTreeSet<String>,
     /// The last pair settled, or why it could not be.
     pub resolved: Option<(String, bool)>,
-    /// Pairs the Collection was told about this run.
     announced: BTreeSet<String>,
     /// `HERONITE_DEBUG_RESOLVE` was acted on.
     debug_resolved: bool,
@@ -366,7 +362,6 @@ impl LauncherImports {
         }
     }
 
-    /// Reads `launcher`'s library and brings its games in.
     pub fn import(&mut self, launcher: Launcher, cx: &mut Context<Self>) {
         if !self.busy.insert(launcher) {
             self.again.insert(launcher);
@@ -501,7 +496,6 @@ impl LauncherImports {
         cx.notify();
     }
 
-    /// Takes `launcher`'s games out of the Collection.
     pub fn remove(&mut self, launcher: Launcher, cx: &mut Context<Self>) {
         if !self.busy.insert(launcher) {
             return;
@@ -546,7 +540,6 @@ impl LauncherImports {
     }
 }
 
-/// Which of `launcher`'s games come in, as the user picked.
 fn include(prefs: &ImportPrefs, launcher: Launcher) -> Include {
     Include { not_installed: prefs.not_installed.contains(&launcher), store_games: prefs.store_games.contains(&launcher) }
 }

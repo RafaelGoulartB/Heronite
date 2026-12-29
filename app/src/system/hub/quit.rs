@@ -34,7 +34,6 @@ fn pending_work(cx: &App) -> Pending {
     Pending { titles, busy: crate::services::session::busy(), install: crate::services::script_install::running_title(cx) }
 }
 
-/// Opens the quit confirmation in the existing main window.
 fn ask_quit_confirm(cx: &mut App, pending: Pending) -> bool {
     let hub = hub(cx);
     let (view, tray) = {
@@ -127,7 +126,6 @@ pub fn request_quit(cx: &mut App) {
     }
 }
 
-/// The confirmation's "Quit anyway".
 pub fn quit_anyway(cx: &mut App) {
     graceful_quit(cx);
 }

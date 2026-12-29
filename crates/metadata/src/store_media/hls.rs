@@ -3,10 +3,8 @@
 
 use url::Url;
 
-/// One picture size of a master playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variant {
-    /// Absolute address of its media playlist.
     pub uri: String,
     /// `RESOLUTION`; 0 when the master does not say.
     pub width: u32,
@@ -50,12 +48,10 @@ impl Media {
         self.lines.iter().map(|l| if let Line::Segment { seconds, .. } = l { *seconds } else { 0. }).sum()
     }
 
-    /// The init segment's address.
     pub fn map(&self) -> Option<&str> {
         self.lines.iter().find_map(|l| if let Line::Map(u) = l { Some(u.as_str()) } else { None })
     }
 
-    /// The segments' addresses and lengths, in order.
     pub fn segments(&self) -> impl Iterator<Item = (&str, f64)> {
         self.lines.iter().filter_map(|l| if let Line::Segment { uri, seconds } = l { Some((uri.as_str(), *seconds)) } else { None })
     }
@@ -109,7 +105,6 @@ fn attribute<'a>(list: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
-/// Reads a master playlist fetched from `url`.
 pub fn parse_master(url: &str, text: &str) -> Master {
     let Ok(base) = Url::parse(url) else { return Master::default() };
     let mut master = Master::default();
@@ -138,7 +133,6 @@ pub fn parse_master(url: &str, text: &str) -> Master {
     master
 }
 
-/// Reads a media playlist fetched from `url`.
 pub fn parse_media(url: &str, text: &str) -> Media {
     let Ok(base) = Url::parse(url) else { return Media::default() };
     let mut lines = Vec::new();

@@ -84,12 +84,10 @@ pub(super) fn short_path(path: &str, target: &RestoreTarget) -> String {
 
 const MAX_FOLDERS: usize = 3;
 
-/// The files of one [`FileKind`] in a preview, summed up.
 pub(super) struct Group {
     pub kind: FileKind,
     pub count: usize,
     pub bytes: u64,
-    /// Every file of the group is picked.
     pub selected: bool,
     /// Files that replace a different one on disk.
     pub replaces: usize,
@@ -208,7 +206,6 @@ pub(super) fn group_help(kind: FileKind) -> Option<&'static str> {
     }
 }
 
-/// What the restore overwrites, for the line under the groups.
 pub(super) fn overwrite_line(plan: &RestorePlan) -> String {
     let overwrites = plan.overwrites();
     if overwrites > 0 {
@@ -222,7 +219,6 @@ pub(super) fn overwrite_line(plan: &RestorePlan) -> String {
     }
 }
 
-/// Where the restore writes, as a sentence.
 pub(super) fn target_line(t: &RestoreTarget, installed: bool) -> (String, bool) {
     if t.missing_prefix() && !installed {
         return (

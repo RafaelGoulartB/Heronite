@@ -19,7 +19,6 @@ pub struct Sent {
     pub art: BTreeMap<String, u64>,
 }
 
-/// How much of a kind is in the cloud.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Empty,

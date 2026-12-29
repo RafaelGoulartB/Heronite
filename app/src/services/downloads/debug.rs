@@ -12,7 +12,6 @@ use serde_json::Value;
 use super::eos::EosEntry;
 use super::{library_entry, Downloads, EosGame, InstallRequest};
 
-/// See [`Downloads::seed_fake`].
 pub(super) const SAVED_QUEUE: &str = "saved";
 
 impl Downloads {

@@ -11,14 +11,12 @@ use serde_json::Value;
 use crate::cache_store::CacheStore;
 use crate::cmd::Legendary;
 
-/// A DLC the account owns for a game (`game.owned_dlc`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Dlc {
     pub app_name: String,
     pub title: String,
 }
 
-/// Parsed view over the output of `legendary info <app> --json`.
 #[derive(Debug, Clone)]
 pub struct InstallInfo(pub Value);
 
@@ -112,7 +110,6 @@ pub fn parse_info_output(stdout: &str) -> Option<Value> {
     serde_json::from_str(stdout[start..].trim()).ok()
 }
 
-/// Component the user can pick (selective download).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sdl {
     pub name: String,
@@ -121,7 +118,7 @@ pub struct Sdl {
     pub required: bool,
 }
 
-/// Port of `getGameSdl`'s response handling: the `__required` entry goes first.
+/// Parses an SDL response, placing the `__required` entry first.
 pub fn parse_sdl(doc: &Value) -> Vec<Sdl> {
     let Some(map) = doc.as_object() else { return Vec::new() };
     let mut out = Vec::new();

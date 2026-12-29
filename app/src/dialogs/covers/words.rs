@@ -9,7 +9,6 @@ pub fn family_name(f: CoverFamily) -> &'static str {
     }
 }
 
-/// The aspects a family serves.
 pub fn aspects(f: CoverFamily) -> &'static str {
     match f {
         CoverFamily::Tall => tr!("2:3, 3:4, 11:15 and 5:7 share one picture"),
@@ -88,7 +87,6 @@ pub fn lacking(f: CoverFamily, n: usize, whole: bool) -> String {
     }
 }
 
-/// The aspect notice once the download runs.
 pub fn downloading(f: CoverFamily, n: usize) -> String {
     match f {
         CoverFamily::Wide => trn!(n, "Downloading wide covers for {n} game", "Downloading wide covers for {n} games"),

@@ -9,7 +9,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Its id, icon, name and shortcut.
 fn look(mark: Mark) -> (&'static str, Icon, &'static str, Option<&'static str>) {
     match mark {
         Mark::Bold => ("fmt-bold", Icon::FormatBold, tr!("Bold"), Some("Ctrl+B")),
@@ -34,7 +33,6 @@ fn mark_of(key: &Keystroke) -> Option<Mark> {
     })
 }
 
-/// Puts `mark` on the text selected in `state`, or takes it off.
 fn format(state: &Entity<TextareaState>, mark: Mark, window: &mut Window, cx: &mut App) {
     state.update(cx, |s, cx| {
         let (text, selected) = rich_text::toggle(&s.value(), s.selected_range(), mark);

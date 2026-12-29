@@ -25,7 +25,6 @@ fn watch() -> Option<Watch> {
     watch_of(var, std::path::Path::new("/.flatpak-info").exists())
 }
 
-/// [`watch`] from the session's variables (Linux).
 fn watch_of(var: impl Fn(&str) -> Option<String>, flatpak: bool) -> Option<Watch> {
     let desktop = var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
     // A gamescope session shows one program at a time and is its own window manager.
@@ -46,7 +45,6 @@ fn watch_of(var: impl Fn(&str) -> Option<String>, flatpak: bool) -> Option<Watch
     (!wayland || keeps_x11_root).then_some(Watch::X11)
 }
 
-/// Whether this desktop can say which window has the focus.
 pub fn tells_focus() -> bool {
     watch().is_some()
 }

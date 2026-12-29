@@ -1,7 +1,4 @@
-//! The games the Ubisoft account owns, from Ubisoft Connect's own cache: no
-//! network and no sign-in of Heronite's. Since version 175 the client keeps
-//! it encrypted (`*.vdat`, see [`crate::ubisoft_vdat`]); older versions left
-//! it in the clear, and an updated client can leave that old copy behind.
+//! Reads owned games from Ubisoft Connect's local cache (plain or `*.vdat` since v175).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -15,22 +12,18 @@ use crate::ubisoft_vdat::{self, Unsealer};
 use crate::winpath::join_ci;
 use crate::{Client, Place};
 
-/// The client's folder in the user's: its cache today, and the keys of its `.vdat` files (`store`).
 const USER_LOCAL: &str = "AppData/Local/Ubisoft Game Launcher";
 const USER_CACHE: &str = "AppData/Local/Ubisoft Game Launcher/cache";
 const CONFIGURATIONS: &str = "configuration/configurations";
 const CONFIGURATIONS_VDAT: &str = "configuration/configurations.vdat";
 const OWNERSHIP: &str = "ownership";
-/// The signature (256 bytes), checksum and length (4 each) before the message of an ownership file in the clear (none in a `.vdat`).
+// Legacy plaintext ownership prefix: 256-byte signature + 4-byte checksum + 4-byte length (absent in `.vdat`).
 const OWNERSHIP_HEADER: usize = 0x108;
-/// `state` of an owned product whose license ended.
 const EXPIRED: u64 = 4;
-/// `activation_type` of a product the account bought (1 is a trial, 2 one a subscription, Ubisoft+, lends).
+// `activation_type`: 0 = purchase, 1 = trial, 2 = subscription (Ubisoft+).
 const PURCHASE: u64 = 0;
-/// Names that are a placeholder, not the game's (GOG Galaxy's list).
 const PLACEHOLDERS: [&str; 5] = ["", "gamename", "l1", "ubisoft game", "name"];
 
-/// The games the account signed in to Ubisoft Connect in `place` owns, once each.
 pub fn owned(place: &Place) -> Option<Vec<OwnedGame>> {
     let Some(mut cache) = caches(place).iter().find_map(|dir| Cache::find(dir)) else {
         log::debug!("Ubisoft Connect: no cache of the account's library");
@@ -52,7 +45,6 @@ pub fn owned(place: &Place) -> Option<Vec<OwnedGame>> {
     games
 }
 
-/// The `cache` folders the client may use in `place`, newest layout first.
 fn caches(place: &Place) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = place.users().iter().map(|u| u.path(USER_CACHE)).collect();
     if let Some(dir) = crate::find_exe(Client::Ubisoft, place).as_deref().and_then(Path::parent) {
@@ -61,25 +53,21 @@ fn caches(place: &Place) -> Vec<PathBuf> {
     out
 }
 
-/// The files of the account's library in one `cache` folder.
 #[derive(Debug, PartialEq)]
 struct Cache {
-    /// The client's folders whose `store` may hold the keys of the `.vdat` files, the cache's own first.
     locals: Vec<PathBuf>,
     configurations: PathBuf,
     ownership: PathBuf,
 }
 
 impl Cache {
-    /// The library in `dir`, when it has both files: the encrypted ones over the
-    /// old ones in the clear that an updated client may leave behind, frozen.
+    // Prefer encrypted `.vdat` over stale plaintext files left behind by pre-175 updates.
     fn find(dir: &Path) -> Option<Self> {
         let configurations = [CONFIGURATIONS_VDAT, CONFIGURATIONS].iter().map(|rel| join_ci(dir, rel)).find(|p| p.is_file())?;
         let ownership = newest_ownership(&join_ci(dir, OWNERSHIP))?;
         Some(Self { locals: vec![dir.parent()?.to_path_buf()], configurations, ownership })
     }
 
-    /// `configurations` and the ownership message, out of their envelopes.
     fn read(&self, unsealer: &Unsealer) -> Result<(Vec<u8>, Vec<u8>)> {
         let read = |path: &Path| {
             if ubisoft_vdat::is_encrypted(path) {
@@ -98,8 +86,6 @@ impl Cache {
     }
 }
 
-/// The ownership file written last (the account that signed in last), a
-/// `.vdat` one over any in the clear.
 fn newest_ownership(dir: &Path) -> Option<PathBuf> {
     let files: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .ok()?
@@ -113,7 +99,6 @@ fn newest_ownership(dir: &Path) -> Option<PathBuf> {
     newest(true).or_else(|| newest(false))
 }
 
-/// The games of `configurations` that the `ownership` message says the account owns.
 fn games(configurations: &[u8], ownership: &[u8]) -> Option<Vec<OwnedGame>> {
     let owned = owned_ids(ownership)?;
     let mut records = Vec::new();
@@ -146,7 +131,6 @@ fn games(configurations: &[u8], ownership: &[u8]) -> Option<Vec<OwnedGame>> {
     Some(out)
 }
 
-/// The product and uplay ids the account owns now, from the ownership message.
 fn owned_ids(message: &[u8]) -> Option<HashSet<u32>> {
     let mut ids = HashSet::new();
     let mut fields = Fields::new(message);
@@ -172,7 +156,6 @@ fn owned_ids(message: &[u8]) -> Option<HashSet<u32>> {
     (!fields.is_malformed()).then_some(ids)
 }
 
-/// One record of `configurations`.
 struct Record {
     product_id: u32,
     uplay_id: u32,
@@ -197,33 +180,25 @@ impl Record {
         Some(Self { product_id, uplay_id, product: Product::read(&yaml?) })
     }
 
-    /// Its ids, as the ownership cache may name it (GOG Galaxy matches both).
     fn ids(&self) -> impl Iterator<Item = u32> {
         [self.product_id, self.uplay_id].into_iter().filter(|id| *id > 0)
     }
 }
 
-/// What the rules need of a product's YAML.
 #[derive(Debug, Default, PartialEq)]
 struct Product {
-    /// `root.name`: the name, or a key of `localizations.default`.
     name: String,
-    /// `root.installer.game_identifier`, when the name is a placeholder.
     identifier: String,
-    /// `localizations.default`.
     names: Vec<(String, String)>,
     ulc: bool,
     third_party: bool,
-    /// `root.start_game` has something to start.
     starts: bool,
-    /// `root.addons[].id`: the DLC of this game.
     addons: Vec<u32>,
 }
 
 impl Product {
     fn read(yaml: &str) -> Self {
         let mut p = Product::default();
-        // The keys the current line is under, with their column.
         let mut path: Vec<(usize, String)> = Vec::new();
         for raw in yaml.lines() {
             let line = raw.trim_end().replace('\t', " ");
@@ -277,14 +252,12 @@ impl Product {
     }
 }
 
-/// `key: value` (or `key:`), the key without quotes.
 fn key_value(text: &str) -> Option<(String, &str)> {
     let at = text.char_indices().find(|&(i, c)| c == ':' && text[i + 1..].chars().next().is_none_or(|n| n == ' '))?.0;
     let key = text[..at].trim().trim_matches(['"', '\'']);
     (!key.is_empty()).then(|| (key.to_string(), &text[at + 1..]))
 }
 
-/// A scalar's text: quoted (`"..."` with its escapes, `'...'`) or plain (without a trailing ` # comment`).
 fn scalar(value: &str) -> String {
     let value = value.trim();
     let mut chars = value.chars();
@@ -460,7 +433,6 @@ root:
         owned(place).map(|games| games.into_iter().map(|g| g.title).collect())
     }
 
-    /// Far Cry 3 and Anno 1800 in `configurations`.
     fn two_games() -> Vec<u8> {
         configurations(&[record(46, 46, &game_yaml("Far Cry® 3")), record(5595, 5595, &game_yaml("Anno 1800"))])
     }

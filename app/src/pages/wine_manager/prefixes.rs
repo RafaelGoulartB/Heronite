@@ -35,7 +35,6 @@ pub(super) struct PrefixesState {
     /// Where new ones are made, so where most of them are.
     new_dir: PathBuf,
     pub(super) new_name: Entity<InputState>,
-    /// The form for a new one is open.
     creating: bool,
     duplicate: Option<Duplicate>,
     copying: Option<(PathBuf, Arc<Cancel>)>,
@@ -44,7 +43,6 @@ pub(super) struct PrefixesState {
     measuring: bool,
 }
 
-/// The form that names a copy of the prefix `source`.
 struct Duplicate {
     source: PathBuf,
     name: Entity<InputState>,
@@ -69,7 +67,6 @@ impl PrefixesState {
         }
     }
 
-    /// Drops every open question and form.
     pub(super) fn close_questions(&mut self) {
         while self.close_question() {}
     }
@@ -80,19 +77,15 @@ impl PrefixesState {
         self.veiled = super::usage::veiled(self.list.as_deref().unwrap_or_default(), shown);
     }
 
-    /// Esc: drops the open question or form.
     pub(super) fn close_question(&mut self) -> bool {
         self.confirm_trash.take().is_some() || self.duplicate.take().is_some() || std::mem::take(&mut self.creating)
     }
 }
 
-/// The prefixes and what is known of their games.
 pub(super) struct Found {
     pub(super) list: Vec<Prefix>,
     pub(super) new_dir: PathBuf,
-    /// See [`PrefixesState::titles`].
     pub(super) titles: HashMap<String, Option<String>>,
-    /// See [`PrefixesState::veiled`].
     pub(super) veiled: HashSet<PathBuf>,
 }
 
@@ -225,7 +218,6 @@ impl WineManagerPage {
         .detach();
     }
 
-    /// The prefix being copied.
     pub(super) fn prefixes_copying(&self) -> Option<PathBuf> {
         self.prefixes.copying.as_ref().map(|(p, _)| p.clone())
     }
@@ -284,7 +276,6 @@ impl WineManagerPage {
         p.default || !self.users(p).0.is_empty() || (!veiled && p.kind != PrefixKind::NotCreated)
     }
 
-    /// The prefix at `path` as it was last read.
     pub(super) fn prefix_at(&self, path: &Path) -> Option<Prefix> {
         self.prefixes.list.iter().flatten().find(|p| p.path == path).cloned()
     }

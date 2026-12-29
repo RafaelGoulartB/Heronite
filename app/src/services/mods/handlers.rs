@@ -15,7 +15,6 @@ mod xdg {
 
     use crate::services::mods::HandlerState;
 
-    /// The entry of ours that opens the links.
     pub(super) const DESKTOP_FILE: &str = "com.heronite.rs-mods.desktop";
     const SCHEMES: [&str; 2] = ["x-scheme-handler/nxm", "x-scheme-handler/ror2mm"];
 
@@ -60,7 +59,6 @@ mod xdg {
             .map_err(|e| tr!("Could not write {path}: {error}", path = file.display(), error = e))
     }
 
-    /// Writes the entry and makes it the default for both schemes.
     pub(in crate::services::mods) fn register(exe: &Path) -> Result<(), String> {
         let applications = Roots::detect().applications;
         write_entry(&applications, exe)?;

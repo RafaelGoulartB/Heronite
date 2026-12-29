@@ -18,13 +18,10 @@ pub use heronite_epic::cmd::Cancel;
 /// Folder gogdl itself creates under `GOGDL_CONFIG_PATH`; the name is fixed by the tool (its manifests and support files live below it).
 const TOOL_DIR: &str = "heroic_gogdl";
 
-/// The gogdl binary and the files it works on.
 #[derive(Debug, Clone)]
 pub struct Gogdl {
     pub bin: PathBuf,
-    /// `<data>/gog_store/auth.json` (`--auth-config-path`).
     pub auth_file: PathBuf,
-    /// `<data>/gogdlConfig` (`GOGDL_CONFIG_PATH`).
     pub config_dir: PathBuf,
 }
 
@@ -52,7 +49,6 @@ impl Gogdl {
         manifest_file(&self.config_dir, app_name)
     }
 
-    /// Folder with the game's support files (installer scripts).
     pub fn support_dir(&self, app_name: &str) -> PathBuf {
         support_dir(&self.config_dir, app_name)
     }
@@ -78,7 +74,6 @@ impl Gogdl {
         cmd
     }
 
-    /// Runs to completion and returns the output. Blocking.
     pub fn run<S: AsRef<str>>(&self, args: &[S]) -> Result<Output> {
         self.run_streaming(args, &Cancel::new(), |_| {})
     }
@@ -124,12 +119,10 @@ impl Gogdl {
     }
 }
 
-/// [`Gogdl::manifest_file`] for a `GOGDL_CONFIG_PATH`.
 pub fn manifest_file(config_dir: &Path, app_name: &str) -> PathBuf {
     config_dir.join(TOOL_DIR).join("manifests").join(app_name)
 }
 
-/// [`Gogdl::support_dir`] for a `GOGDL_CONFIG_PATH`.
 pub fn support_dir(config_dir: &Path, app_name: &str) -> PathBuf {
     config_dir.join(TOOL_DIR).join("gog-support").join(app_name)
 }

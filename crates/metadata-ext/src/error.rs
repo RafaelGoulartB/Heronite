@@ -1,6 +1,5 @@
 //! Why a package cannot be inspected, installed or loaded.
 
-/// A problem with an extension's package or files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionError {
     NotAPackage(String),

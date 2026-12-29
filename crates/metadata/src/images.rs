@@ -1,5 +1,3 @@
-//! Local copies of provider images in `local_library/metadata-art/`: port of `metadata/images.ts`.
-
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -13,7 +11,6 @@ use crate::util::{folder_name, local_art_url, normalize_ext, sniff_image_ext, AL
 
 const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
 
-/// `removeMetadataArt`.
 pub fn remove_metadata_art(paths: &DataPaths, runner: &str, app_name: &str) {
     let dir = paths.metadata_art_dir().join(folder_name(runner, app_name));
     if !dir.exists() {
@@ -24,9 +21,6 @@ pub fn remove_metadata_art(paths: &DataPaths, runner: &str, app_name: &str) {
     }
 }
 
-/// Removes the copy of the game's `kind` picture kept in `metadata-art/`
-/// (whatever its extension), so a picture the user cleared is gone. A bulk
-/// job's Undo keeps its own hard link to it.
 pub fn remove_metadata_art_of(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind) {
     let dir = paths.metadata_art_dir().join(folder_name(runner, app_name));
     let Ok(entries) = fs::read_dir(&dir) else { return };
@@ -52,7 +46,6 @@ pub fn is_remote_image(url: Option<&str>) -> bool {
     })
 }
 
-/// `isLocalFile`.
 pub fn is_local_file(url: Option<&str>) -> bool {
     url.is_some_and(|u| !u.is_empty() && !u.starts_with("http") && !u.starts_with("localart:"))
 }
@@ -67,8 +60,7 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(&tmp, dest)
 }
 
-/// The extension a local picture is kept under: what its first bytes say it is (a `.jfif`, an
-/// extensionless file of Playnite's cache, an `.PNG` that is a JPEG).
+/// Determines the image extension from magic bytes (falling back to the filename extension).
 pub fn local_image_ext(src: &Path) -> Option<&'static str> {
     let meta = fs::metadata(src).ok()?;
     if !meta.is_file() || meta.len() == 0 {
@@ -83,10 +75,8 @@ pub fn local_image_ext(src: &Path) -> Option<&'static str> {
     ALLOWED_EXT.iter().copied().find(|e| *e == ext)
 }
 
-/// Puts `src` at `dest` through a new file, never into the one there (a
-/// bulk job's Undo keeps the old picture as a hard link to it): a hard link
-/// to `src` when its disk allows (no second copy of a big library's
-/// pictures, and still there once the source's folder is gone), else a copy.
+/// Replaces `dest` via atomic rename (never in-place, because bulk undo holds hard
+/// links to the previous inode), preferring a hard link to avoid duplicating files.
 fn link_or_copy(src: &Path, dest: &Path) -> std::io::Result<()> {
     if fs::canonicalize(src).ok().is_some_and(|s| fs::canonicalize(dest).ok() == Some(s)) {
         return Ok(());
@@ -101,7 +91,6 @@ fn link_or_copy(src: &Path, dest: &Path) -> std::io::Result<()> {
     })
 }
 
-/// `materializeMetadataImage`: turns a candidate image into what is stored in `metadata.json`.
 pub fn materialize_metadata_image(
     paths: &DataPaths,
     http: &Http,

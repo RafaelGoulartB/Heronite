@@ -88,7 +88,6 @@ impl State {
         }
     }
 
-    /// The Collection's library and art.
     pub fn set_library(&mut self, lib: Arc<Library>, art: ArtChains) -> bool {
         self.art = art;
         if self.lib.as_ref().is_some_and(|l| Arc::ptr_eq(l, &lib)) {
@@ -109,7 +108,6 @@ impl State {
         self.lib.clone()
     }
 
-    /// Stops the walk running (another section is shown).
     pub fn stop(&mut self) {
         if self.loading {
             self.generation.fetch_add(1, Ordering::Relaxed);
@@ -182,8 +180,6 @@ impl State {
         self.sweeps.iter().map(|s| self.sweep_parts(*s).1).sum()
     }
 
-    /// The parts of disk `disk`'s bar: each group on it, the rest of what is
-    /// used, and the free space.
     fn disk_parts(&self, disk: usize) -> Vec<(Seg, u64)> {
         let Some(d) = self.inv.as_ref().and_then(|i| i.disks.get(disk)) else { return Vec::new() };
         let mut parts: Vec<(Seg, u64)> = Group::ALL
@@ -448,7 +444,6 @@ fn sweep_label(s: Sweep) -> &'static str {
     }
 }
 
-/// What freeing a choice does, over the list of what it takes.
 fn sweep_effect(s: Sweep) -> &'static str {
     match s {
         Sweep::Prefixes => tr!("No installed game uses these prefixes. They go to the trash with the saves and settings inside them, and can be restored from there."),
@@ -513,7 +508,6 @@ fn stale(days: Option<i64>) -> bool {
     days.is_none_or(|d| d >= 180)
 }
 
-/// What an item is, in a few words, under its title.
 fn item_meta(st: &State, item: &Item) -> String {
     let titles =
         |keys: &[String]| -> Vec<String> { keys.iter().filter_map(|k| st.lib.as_ref()?.get(k).map(|g| g.title.clone())).collect() };

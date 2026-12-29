@@ -64,7 +64,6 @@ pub fn update<R>(
     Ok((game, answer))
 }
 
-/// A game of [`update_all`]: its runner and app name, and the order its sets are shown in.
 #[derive(Debug, Clone, Copy)]
 pub struct GameRef<'a> {
     pub runner: &'a str,
@@ -97,7 +96,6 @@ pub fn update_all<R>(paths: &DataPaths, games: &[GameRef<'_>], change: impl FnOn
     failed.map(|()| answer)
 }
 
-/// Writes a game's copy and its line of the index.
 pub fn write(paths: &DataPaths, runner: &str, app_name: &str, game: &GameAchievements, order: &[Source]) -> Result<()> {
     write_copy(paths, runner, app_name, game)?;
     set_index_lines(paths, vec![(format!("{runner}_{app_name}"), Summary::of(game, order))])

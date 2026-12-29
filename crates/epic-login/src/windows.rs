@@ -61,9 +61,7 @@ const MIN_SIZE: (i32, i32) = (360, 420);
 const POPUP_SIZE: (i32, i32) = (500, 640);
 
 thread_local! {
-    /// The login window.
     static MAIN: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
-    /// The popups the pages opened: their window and view.
     static POPUPS: RefCell<Vec<(HWND, WebView)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -420,7 +418,6 @@ fn open_popup(
     }
 }
 
-/// Closes popup `hwnd` and its view.
 fn close_popup(hwnd: HWND) {
     let view = POPUPS.with_borrow_mut(|popups| popups.iter().position(|(h, _)| *h == hwnd).map(|i| popups.remove(i).1));
     if let Some(view) = view {
@@ -617,7 +614,6 @@ fn data_folder() -> PathBuf {
     cache.into_iter().find(|d| std::fs::create_dir_all(d).is_ok()).unwrap_or(temp)
 }
 
-/// The top-level window, for wry.
 struct Window(HWND);
 
 impl HasWindowHandle for Window {
@@ -668,7 +664,6 @@ unsafe fn started(process: HANDLE) -> Option<u64> {
     Some((created.dwHighDateTime as u64) << 32 | created.dwLowDateTime as u64)
 }
 
-/// The id of the process that started this one.
 fn parent_pid() -> Option<u32> {
     // SAFETY: a snapshot handle we close; the entry is sized for the API.
     unsafe {

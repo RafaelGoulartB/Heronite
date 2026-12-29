@@ -19,7 +19,6 @@ const THUMB_H: f32 = 72.;
 const STAGE_MAX_W: f32 = 1100.;
 const STAGE_GROUP: &str = "store-media-stage";
 
-/// A round dark button on the stage.
 const STAGE_R: f32 = 12.;
 const STAGE_INNER_R: f32 = STAGE_R - 1.;
 /// A thumbnail's corners, and its picture's inside the 2 px border.
@@ -386,7 +385,6 @@ impl CollectionView {
         bar
     }
 
-    /// The loudness of a trailer playing with sound: click or drag along it.
     fn media_volume_bar(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let volume = self.media.volume();
         let cell = self.media.volume_bar.clone();

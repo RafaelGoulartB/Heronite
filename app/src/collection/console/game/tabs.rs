@@ -44,7 +44,6 @@ pub(super) struct Nav {
 }
 
 impl Nav {
-    /// The screenshot the viewer moved to.
     pub(super) fn focus_shot(&mut self, i: usize) {
         self.shot = i;
     }
@@ -151,7 +150,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The big cover with the status and playtime, the title and the main actions.
     fn tabs_play(&mut self, key: &SharedString, g: &heronite_data::CollectionGame, rows: &[Row], window: &mut Window) -> Div {
         let (cw, ch) = (220., 220. * self.cover_aspect);
         let cover = self.console_cover(key, cw, ch, 300, window);

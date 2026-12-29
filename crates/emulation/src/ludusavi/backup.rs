@@ -1,5 +1,3 @@
-//! The backup flow: one game, or after a play session.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -46,7 +44,6 @@ impl BackupReason {
 /// one still copying.
 pub const AFTER_PLAY_WAIT: Duration = LUDUSAVI_TIMEOUT;
 
-/// Arguments of `runLudusaviBackup`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LudusaviGame {
@@ -57,19 +54,14 @@ pub struct LudusaviGame {
     pub steam_app_id: Option<String>,
     #[serde(default)]
     pub store_game_id: Option<String>,
-    /// Id of the user's emulator that runs the game (an `emulators.json`
-    /// entry, the meta's `emulatorId`); `None` when the game is not emulated.
     #[serde(default)]
     pub emulator_id: Option<String>,
-    /// The ROM that runs the game (emulated games): the name the emulator
-    /// manifests build their entries from.
     #[serde(default)]
     pub rom_path: Option<String>,
 }
 
 impl LudusaviGame {
-    /// A launched game, with the store ids kept in its overlay meta (Ludusavi
-    /// finds a game by its Steam/GOG id when the title differs).
+    /// Builds a backup target enriched with overlay store IDs, emulator ID, and ROM path.
     pub fn of_session(paths: &DataPaths, app_name: &str, title: &str, runner: &str) -> Self {
         let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
         let meta = metas.games.get(app_name);
@@ -84,13 +76,10 @@ impl LudusaviGame {
         }
     }
 
-    /// The emulator of an emulated game.
     pub fn emulator_of(meta: Option<&LocalGameMeta>) -> Option<String> {
         meta.filter(|m| m.launch_kind == "emulator").and_then(|m| m.emulator_id.clone()).filter(|id| !id.is_empty())
     }
 
-    /// The ROM a meta lists: the one selected for play, else the first
-    /// non-empty `roms[].path`.
     pub fn rom_path_of(meta: Option<&LocalGameMeta>) -> Option<String> {
         let meta = meta?;
         if let Some(path) = meta.selected_rom_path.as_ref().filter(|path| !path.is_empty()) {
@@ -100,7 +89,6 @@ impl LudusaviGame {
     }
 }
 
-/// `LudusaviBackupResult`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LudusaviBackupResult {
@@ -154,7 +142,6 @@ pub(super) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
     L.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Everything the flow reads from or runs on the machine.
 pub struct LudusaviEnv<'a> {
     pub paths: &'a DataPaths,
     pub runner: &'a dyn CommandRunner,
@@ -167,8 +154,6 @@ fn record_error(paths: &DataPaths, error: &str) {
     }
 }
 
-/// The game's own Wine prefix (the folder holding `drive_c`), from its game
-/// settings.
 pub fn game_wine_prefix(env: &LudusaviEnv, app_name: &str) -> Option<String> {
     if cfg!(windows) {
         return None;
@@ -193,19 +178,13 @@ pub(super) fn resolve_title(env: &LudusaviEnv, binary: &str, game: &LudusaviGame
     game.title.clone()
 }
 
-/// What the user's emulator says about the Ludusavi name of a game it runs.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct EmulatorNaming {
-    /// The catalog id (`retroarch`, `pcsx2`); a custom emulator is recognised
-    /// by its name or program.
     pub engine: Option<String>,
-    /// The one Ludusavi entry that holds the saves of all its games
-    /// (`UserEmulator::ludusavi_entry`): when set, it is the only name tried.
+    /// Shared Ludusavi entry for all games of this emulator; when set, skips per-game lookups.
     pub entry: Option<String>,
 }
 
-/// [`EmulatorNaming`] of the user's emulator `emulator_id` (an
-/// `emulators.json` id); empty when the game is not emulated.
 pub(crate) fn emulator_naming(paths: &DataPaths, emulator_id: Option<&str>) -> EmulatorNaming {
     let Some(id) = emulator_id.filter(|id| !id.is_empty()) else { return EmulatorNaming::default() };
     let emulators: EmulatorsFile = json_store::read(&paths.emulators()).unwrap_or_default();
@@ -213,13 +192,10 @@ pub(crate) fn emulator_naming(paths: &DataPaths, emulator_id: Option<&str>) -> E
     EmulatorNaming { engine: Some(crate::save_states::engine_id_for(emulator)), entry: emulator.ludusavi_entry().map(str::to_owned) }
 }
 
-/// The catalog id (`retroarch`, `pcsx2`) of the user's emulator `emulator_id`
-/// ([`EmulatorNaming::engine`]).
 pub(crate) fn emulator_engine(paths: &DataPaths, emulator_id: Option<&str>) -> Option<String> {
     emulator_naming(paths, emulator_id).engine
 }
 
-/// `backupLudusaviForGame`.
 pub fn backup_for_game(env: &LudusaviEnv, game: &LudusaviGame, reason: BackupReason) -> LudusaviBackupResult {
     backup_for_game_within(env, game, reason, AFTER_PLAY_WAIT)
 }
@@ -370,7 +346,6 @@ fn backup_inner(env: &LudusaviEnv, game: &LudusaviGame, reason: BackupReason) ->
     Ok(LudusaviBackupResult { ran: true, game_name: Some(game_name), backup_path, total_games: Some(total), ..Default::default() })
 }
 
-/// Arguments of `backupLudusaviAfterPlay`.
 #[derive(Debug, Clone)]
 pub struct AfterPlay {
     pub app_name: String,
@@ -379,9 +354,7 @@ pub struct AfterPlay {
     pub elapsed_seconds: u64,
 }
 
-/// `backupLudusaviAfterPlay`: skips sessions shorter than
-/// [`SKIP_SESSION_SECONDS`] (returns `None`), otherwise runs an automatic
-/// backup with the ids stored in the game's overlay meta.
+/// Skips sessions shorter than [`SKIP_SESSION_SECONDS`] (returning `None`); otherwise runs an automatic backup.
 pub fn backup_after_play(env: &LudusaviEnv, play: &AfterPlay) -> Option<LudusaviBackupResult> {
     if play.elapsed_seconds < SKIP_SESSION_SECONDS {
         log::info!("Skipping Ludusavi auto backup; session was only {}s", play.elapsed_seconds);

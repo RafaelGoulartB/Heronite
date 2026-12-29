@@ -181,7 +181,6 @@ pub(super) fn is_enabled(field: &SettingField, ext_id: &str, values: &BTreeMap<S
     field.enabled.as_deref().is_none_or(|e| eval_when(e, ext_id, values, snapshot))
 }
 
-/// The errors of every shown, enabled field, by key.
 pub(super) fn validate_all(
     schema: &SettingsSchema,
     ext_id: &str,

@@ -14,7 +14,6 @@ use crate::services::extensions::library_host::AppLibraryHost;
 
 const URL: &str = "http://192.168.1.10:8080/api/roms/42/content?session=q-secret";
 
-/// A data folder with the emulator `fake` (profile `snes`) and an empty ROM folder.
 struct Rig {
     _dir: tempfile::TempDir,
     host: AppLibraryHost,

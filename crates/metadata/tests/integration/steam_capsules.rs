@@ -96,7 +96,6 @@ fn capsule_of(paths: &DataPaths, app: &str) -> Option<Value> {
     file.games.get(&format!("sideload:{app}"))?.extra.get(STEAM_CAPSULE_KEY).cloned()
 }
 
-/// The cover and the background of the record.
 fn pictures_of(paths: &DataPaths, app: &str) -> (Option<String>, Option<String>) {
     let file: MetadataFile = json_store::read(&paths.metadata()).unwrap();
     let md = file.games.get(&format!("sideload:{app}")).unwrap();
@@ -187,7 +186,6 @@ fn given(svc: &MetadataService, source: &str, id: &str) -> [Option<String>; 3] {
 fn the_steam_sources_give_the_pictures_the_store_lists() {
     let dir = tempfile::tempdir().unwrap();
     let paths = root(dir.path(), &[("steam_3405690", "3405690", None), ("steam_500", "500", None), ("steam_12750", "12750", None)]);
-    // What the library entry of a Steam game has.
     json_store::update_value(&paths.sideload_library(), |doc| {
         for game in doc["games"].as_array_mut().unwrap() {
             let id = game["app_name"].as_str().unwrap().trim_start_matches("steam_").to_owned();

@@ -1,39 +1,22 @@
-//! The desktop library's collections, filters, sort orders and game fields:
-//! what each reads of what the extension publishes, and the rules of the manifest.
-//!
-//! All read only the data the extension publishes already (a list of
-//! `data.publishList`, the values of a game-scoped `[[data]]` key). Only
-//! activating a game field with a command calls the extension.
-
 use crate::manifest::{
     err, expression, icon, line, local_id, opt_line, reads_game, shown, unique, CollectionContribution, CommandContribution, Contributes,
     DataKey, DataScope, DataType, FilterContribution, GameField, GameFieldTone, SortContribution,
 };
 use crate::ExtError;
 
-/// The most collections, filters or sort orders one manifest declares, each.
 pub const MAX_PER_KIND: usize = 16;
-/// Rows shared between Quick facts and Details.
 const MAX_GAME_FIELDS: usize = 8;
 pub(crate) const MAX_FIELD_TOOLTIP: usize = 120;
-/// The most characters of a `label`.
 pub const MAX_LABEL: usize = 40;
-/// The most characters of a list id (`data.publishList`).
 pub const MAX_LIST_ID: usize = 64;
 
-/// How a filter offers a `[[data]]` key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterKind {
-    /// A `bool` key: one switch, the games whose value is true.
     Switch,
-    /// An `enum` key (its `values`) or a `status` key (the texts published):
-    /// one choice per value.
     Choices,
 }
 
 impl FilterKind {
-    /// What a filter on a key of type `t` is; `None` for a type a filter
-    /// does not take.
     pub fn of(t: DataType) -> Option<Self> {
         match t {
             DataType::Bool => Some(Self::Switch),
@@ -43,18 +26,14 @@ impl FilterKind {
     }
 }
 
-/// Whether a sort order takes a key of type `t`.
 pub fn sortable(t: DataType) -> bool {
     matches!(t, DataType::Number | DataType::String)
 }
 
-/// A list id as `data.publishList` takes it: lowercase letters, digits, `-`,
-/// `_` and `.`, at most [`MAX_LIST_ID`] characters.
 pub fn is_list_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_LIST_ID && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b))
 }
 
-/// The name of a type as a manifest writes it.
 fn type_name(t: DataType) -> &'static str {
     match t {
         DataType::Bool => "bool",
@@ -67,7 +46,6 @@ fn type_name(t: DataType) -> &'static str {
     }
 }
 
-/// Checks the library contributions against the manifest's `[[data]]`.
 pub(crate) fn check(c: &mut Contributes, data: &[DataKey]) -> Result<(), ExtError> {
     check_game_fields(&mut c.game_fields, data, &c.commands)?;
     check_collections(&c.collections)?;
@@ -117,8 +95,6 @@ fn check_game_fields(fields: &mut [GameField], data: &[DataKey], commands: &[Com
     unique("contributes.game_fields", fields.iter().map(|f| f.id.as_str()))
 }
 
-/// The rules every entry of `kind` shares: at most [`MAX_PER_KIND`], an id
-/// given once, a label, and a `when` that never reads a game.
 fn check_common<'a>(
     kind: &str,
     what: &str,
@@ -157,7 +133,6 @@ fn check_collections(collections: &[CollectionContribution]) -> Result<(), ExtEr
     Ok(())
 }
 
-/// The `[[data]]` key named at `at`, which must be game-scoped.
 fn game_key<'a>(at: &str, from: &str, data: &'a [DataKey]) -> Result<&'a DataKey, ExtError> {
     match data.iter().find(|d| d.key == from) {
         Some(d) if d.scope == DataScope::Game => Ok(d),

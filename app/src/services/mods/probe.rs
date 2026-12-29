@@ -28,7 +28,6 @@ impl ModsProbe {
         Self { game_dir: facts::resolve(paths, game).dir, layers }
     }
 
-    /// Whether an enabled mod brings `path`, a file in the game's folder.
     fn mods_bring(&self, path: &str) -> bool {
         let Some(game_dir) = &self.game_dir else { return false };
         let Ok(rel) = Path::new(path).strip_prefix(game_dir) else { return false };

@@ -15,7 +15,6 @@ pub const OVERLAY_VERSION: (u32, u32, u32) = (0, 10, 0);
 pub const BIND_FD_VERSION: (u32, u32, u32) = (0, 10, 0);
 const MIN_VERSION: (u32, u32, u32) = (0, 5, 0);
 
-/// bubblewrap on this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bwrap {
     pub path: String,
@@ -157,7 +156,6 @@ pub fn running_in_prefix(prefix: &str) -> Option<u32> {
     None
 }
 
-/// Whether `path` exists inside the running sandbox of `pid`.
 pub fn visible_in(pid: u32, path: &str) -> bool {
     let target = pid.to_string();
     let args = ["--target", &target, "--user", "--mount", "--preserve-credentials", "--", "test", "-e", path];

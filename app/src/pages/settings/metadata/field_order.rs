@@ -20,7 +20,6 @@ struct ChipDrag {
     name: SharedString,
 }
 
-/// The order `list` takes once `id` is put at place `to`.
 fn moved(list: &[String], id: &str, to: usize) -> Vec<String> {
     let mut out: Vec<String> = list.iter().filter(|s| *s != id).cloned().collect();
     out.insert(to.min(out.len()), id.to_string());

@@ -70,7 +70,6 @@ pub(super) fn start(entity: &Entity<OverlayService>, cx: &mut App) {
                 let mut made_up = super::toast::made_up_unlocks(&icon);
                 made_up.truncate(if kind == "achievement-queue" { made_up.len() } else { 1 });
                 entity.update(cx, |s, cx| {
-                    // The lines Settings → Achievements asks for.
                     let fields = crate::services::achievements::get(cx).read(cx).prefs().notice;
                     for unlock in made_up {
                         s.show_achievement(unlock, fields, cx);

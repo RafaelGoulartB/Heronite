@@ -25,7 +25,6 @@ impl Vars {
         self.values.get(name).map(String::as_str)
     }
 
-    /// `template` with the known variables replaced.
     pub fn substitute(&self, template: &str) -> String {
         if let Some(v) = self.lookup(template) {
             return v.to_string();

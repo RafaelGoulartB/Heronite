@@ -12,7 +12,6 @@ use crate::plan::Command;
 use crate::probe::{Probe, SystemProbe};
 use crate::runtime::{is_batch, script_host};
 
-/// The game a [`Hook::GameStart`] or [`Hook::GameStop`] is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HookGame {
     pub app_name: String,

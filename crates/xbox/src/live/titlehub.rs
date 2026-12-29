@@ -12,12 +12,9 @@ pub const USERSTATS: &str = "https://userstats.xboxlive.com";
 
 /// What the title history is asked to carry.
 const DECORATIONS: &str = "detail,achievement,image,scid,productId";
-/// At most this many titles per history request.
 const MAX_ITEMS: u32 = 1000;
-/// At most this many titles per `userstats` request.
 const STATS_BATCH: usize = 100;
 
-/// One title of the account's history, as much as Heronite uses.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Title {
     /// Decimal (`2046611937`): Xbox network's id of the title.
@@ -30,7 +27,6 @@ pub struct Title {
     /// RFC 3339.
     pub last_played: Option<String>,
     pub achievements: Option<Achievements>,
-    /// The title's tile (a public image address).
     pub image: Option<String>,
     /// The Store product id (`9NKX70BBCDRN`).
     pub product_id: Option<String>,
@@ -51,7 +47,6 @@ pub struct Achievements {
 }
 
 impl Title {
-    /// A game with a PC version.
     pub fn is_pc_game(&self) -> bool {
         self.kind.eq_ignore_ascii_case("Game") && self.devices.iter().any(|d| d.eq_ignore_ascii_case("PC"))
     }
@@ -115,7 +110,6 @@ fn parse_title(t: &Value) -> Option<Title> {
     })
 }
 
-/// The headers of every Xbox network request.
 fn headers(xsts: &Xsts) -> Vec<(&'static str, String)> {
     vec![("Authorization", xsts.header()), ("x-xbl-contract-version", "2".into()), ("Accept-Language", "en-US".into())]
 }
@@ -131,7 +125,6 @@ fn ok_json(status: u16, body: &str, what: &str) -> Result<Value> {
     }
 }
 
-/// The account's title history.
 pub fn history(http: &dyn Http, xsts: &Xsts) -> Result<Vec<Title>> {
     let url = format!("{TITLEHUB}/users/xuid({})/titles/titlehistory/decoration/{DECORATIONS}?maxItems={MAX_ITEMS}", xsts.xuid);
     let (status, body) = http.send(Request::get(&url, headers(xsts)))?;
@@ -167,7 +160,6 @@ pub fn parse_minutes(doc: &Value) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// Writes into `titles` the minutes Xbox network counted for each.
 pub fn add_minutes(http: &dyn Http, xsts: &Xsts, titles: &mut [Title]) -> Result<()> {
     let ids: Vec<String> = titles.iter().map(|t| t.title_id.clone()).collect();
     for chunk in ids.chunks(STATS_BATCH) {

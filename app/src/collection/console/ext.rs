@@ -14,7 +14,6 @@ use crate::ui::hui::slots::widget_slots;
 use crate::ui::hui::widgets::widget_props;
 use crate::ui::hui::{cached_manifests, contribution_slot, eval_ext_when, ext_icon, Contribution, ExtWhenGame};
 
-/// The game row of a contributed `game_menu` item and what it runs.
 pub(super) struct ExtGameRow {
     pub row: Row,
     pub ext_id: String,
@@ -91,7 +90,6 @@ impl CollectionView {
         out
     }
 
-    /// The rows that open the console widgets of the extensions.
     pub(super) fn console_widget_rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
         for m in cached_manifests() {
@@ -109,7 +107,6 @@ impl CollectionView {
         rows
     }
 
-    /// Runs what the extension row `id` of `g`'s page does.
     pub(super) fn run_ext_game_row(&mut self, g: &CollectionGame, id: &str, cx: &mut Context<Self>) {
         if let Some(rest) = id.strip_prefix(WIDGET_ROW) {
             if let Some((ext_id, widget_id)) = rest.split_once(':') {

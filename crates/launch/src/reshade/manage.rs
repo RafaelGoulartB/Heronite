@@ -277,7 +277,6 @@ fn remove_empty_dirs(dir: &Path) {
     let _ = std::fs::remove_dir(dir);
 }
 
-/// Copies another preset in and points `ReShade.ini` to it.
 pub fn import_preset(paths: &DataPaths, game_id: &str, preset: &Path) -> Result<Manifest, String> {
     let mut m = load(paths, game_id)?;
     let dir = m.dir();
@@ -295,7 +294,6 @@ pub fn import_preset(paths: &DataPaths, game_id: &str, preset: &Path) -> Result<
     Ok(m)
 }
 
-/// What a removal did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Removal {
     /// Changed by the user (or not deletable), so left in place.
@@ -307,7 +305,6 @@ pub struct Removal {
     pub not_trashed: Vec<String>,
 }
 
-/// Removes ReShade from the game.
 pub fn remove(paths: &DataPaths, game_id: &str, discard: &dyn Fn(&Path) -> Result<(), String>) -> Result<Removal, String> {
     let m = load(paths, game_id)?;
     let dir = m.dir();
@@ -364,7 +361,6 @@ pub fn will_load(paths: &DataPaths, m: &Manifest) -> bool {
     }
 }
 
-/// Other games whose ReShade is in `dir`.
 pub fn sharing(paths: &DataPaths, game_id: &str, dir: &Path) -> Vec<(String, Manifest)> {
     let Ok(entries) = std::fs::read_dir(paths.root.join("reshade")) else { return Vec::new() };
     entries
@@ -445,15 +441,20 @@ pub fn adopt(paths: &DataPaths, game_id: &str, dir: &Path, proxy: &str) -> Resul
     Ok(m)
 }
 
-/// What [`recover`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Recovery {
-    /// The DLL was put back from the cache.
-    Restored { version: String },
+    Restored {
+        version: String,
+    },
     /// Another program's DLL took its place: ReShade is switched off.
-    Blocked { path: PathBuf },
+    Blocked {
+        path: PathBuf,
+    },
     /// Gone and not cached (or not copyable): the game starts without it.
-    Lost { version: String, error: Option<String> },
+    Lost {
+        version: String,
+        error: Option<String>,
+    },
 }
 
 /// Before a launch: puts the DLL back from the cache when it went missing (a store update or file

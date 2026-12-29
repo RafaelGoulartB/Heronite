@@ -1,5 +1,3 @@
-//! One recomp: what it is, what it needs, its builds, and what can be done with it.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::text::{format_timestamp, DateLocale};
@@ -113,7 +111,6 @@ impl RecompsPage {
         side_nav::header(Page::Recomps.icon(), r.name.clone(), tags, lead, Some(actions.into_any_element()))
     }
 
-    /// Play, Update and the menu of one that is installed.
     fn installed_actions(&self, actions: Div, i: &Installed, update: bool, cx: &mut Context<Self>) -> Div {
         let (game, app) = (i.game_key(), i.app_name.clone());
         let play = main_button(
@@ -212,7 +209,6 @@ impl RecompsPage {
             .children(cover.map(|c| c.shadow_lg()))
     }
 
-    /// How its download goes, or why it failed.
     fn render_job(&self, r: &Recomp, cx: &mut Context<Self>) -> Option<Div> {
         let job = self.svc.read(cx).job_of(r)?.clone();
         if let JobState::Failed(why) = &job.state {

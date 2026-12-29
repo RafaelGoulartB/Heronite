@@ -15,7 +15,6 @@ use crate::collection::view_filters::category_label;
 use crate::console::picker::{Choice, Picked, Picker};
 use crate::icons::Icon;
 
-/// A filter whose value is one of a list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Pick {
     Sort,
@@ -70,7 +69,6 @@ impl Pick {
         }
     }
 
-    /// The name picked for a Store, System or Genre.
     fn named(self, f: &Filters) -> Option<&str> {
         match self {
             Pick::Store => f.store.as_deref(),
@@ -153,7 +151,6 @@ fn names_of(pick: Pick, games: &[Arc<CollectionGame>], org: &Organize) -> Vec<St
     names
 }
 
-/// The store, system and genre a list asks for (those `check` checks).
 struct Named<'f> {
     store: Option<String>,
     genre: Option<String>,
@@ -211,7 +208,6 @@ impl CollectionView {
         }
     }
 
-    /// The stores, systems or genres of the games of `source` ([`names_of`]).
     fn named_values(&self, pick: Pick, source: &str) -> Arc<Vec<String>> {
         self.cached_values(format!("{pick:?}:{source}"), || names_of(pick, &self.console_copies(source), &self.organize()))
     }
@@ -234,7 +230,6 @@ impl CollectionView {
         }
     }
 
-    /// Gives `pick` the value `i` of `values` in `f`.
     pub(super) fn set_pick(&self, pick: Pick, f: &mut Filters, i: usize, values: &[SharedString]) {
         match pick {
             Pick::Sort => f.sort = i,

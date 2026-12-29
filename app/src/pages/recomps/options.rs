@@ -1,5 +1,3 @@
-//! Where recomps are installed, and the catalogues they come from.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};

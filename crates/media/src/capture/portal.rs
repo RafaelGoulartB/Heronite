@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Id of the screenshot shortcut in its portal session.
 pub const SHORTCUT_ID: &str = "game-screenshot";
 
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -86,7 +85,6 @@ fn is_missing_app_id(reason: &str) -> bool {
     reason.to_ascii_lowercase().contains("app id")
 }
 
-/// A live GlobalShortcuts session on its own thread.
 pub struct PortalShortcut {
     stop: Option<futures_channel::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,

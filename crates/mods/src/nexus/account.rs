@@ -15,7 +15,6 @@ pub struct Account {
     /// Premium accounts get direct download links from the API.
     pub is_premium: bool,
     pub is_supporter: bool,
-    /// Profile picture URL.
     pub avatar: Option<String>,
 }
 
@@ -56,7 +55,6 @@ pub fn forget_account(root: &ModsRoot) {
     let _ = std::fs::remove_file(root.nexus_account());
 }
 
-/// Asks Nexus who owns `api_key`.
 pub fn validate(api_key: &str) -> Result<Account, String> {
     let raw: api::RawUser = api::rest(api_key.trim(), "/users/validate.json")?;
     Ok(raw.into())

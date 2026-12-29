@@ -1,4 +1,3 @@
-/// A crop rectangle in source pixels (fractional).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropRect {
     pub x: f64,
@@ -13,7 +12,6 @@ pub fn cover_crop(sw: u32, sh: u32, tw: u32, th: u32) -> CropRect {
     let (sw, sh, tw, th) = (sw as f64, sh as f64, tw as f64, th as f64);
     // Compare sw/sh with tw/th via cross-multiplication (no division error).
     if sw * th > tw * sh {
-        // Source is wider than the target: crop left/right.
         let w = sh * tw / th;
         CropRect { x: (sw - w) / 2.0, y: 0.0, w, h: sh }
     } else {

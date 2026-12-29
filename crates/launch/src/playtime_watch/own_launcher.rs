@@ -10,14 +10,12 @@ use crate::bystanders::is_bystander;
 use crate::procs::Procs;
 use crate::trail::started_by;
 
-/// The launcher's programs, each with when it started ([`Procs::start_ticks`]).
 #[derive(Debug, Default)]
 pub(super) struct OwnLauncher {
     programs: HashMap<u32, u64>,
 }
 
 impl OwnLauncher {
-    /// The launcher whose programs are `pids`.
     pub(super) fn of(pids: &BTreeSet<u32>, procs: &dyn Procs) -> Self {
         Self { programs: pids.iter().filter_map(|pid| Some((*pid, procs.start_ticks(*pid)?))).collect() }
     }
@@ -80,7 +78,6 @@ mod tests {
         Duration::from_millis(n)
     }
 
-    /// The program Steam runs, with the launcher it opened; `GAME` is of the game's folder.
     fn prelauncher_and_launcher() -> Arc<FakeProcs> {
         let procs = Arc::new(FakeProcs::new());
         procs.start(PRELAUNCHER, "REDprelauncher.exe", None);
@@ -96,7 +93,6 @@ mod tests {
         session
     }
 
-    /// The same once Steam's program ended and only the launcher it opened runs.
     fn follow_to_the_launcher(procs: &Arc<FakeProcs>, cfg: SteamWaitConfig) -> Session {
         let session = follow(procs, cfg, PRELAUNCHER, Duration::ZERO);
         procs.exit(PRELAUNCHER);

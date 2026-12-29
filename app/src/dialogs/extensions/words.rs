@@ -6,7 +6,6 @@ use heronite_metadata_ext::index::IndexError;
 use heronite_metadata_ext::lists::{host_of, is_local, ListError, Origin, HERONITE_LIST};
 use heronite_metadata_ext::ExtensionError;
 
-/// What went wrong with a package, in a sentence.
 pub fn error(e: &ExtensionError) -> String {
     match e {
         ExtensionError::NotAPackage(_) => tr!("This is not an extension. Choose its .zip, or the source.toml in its folder.").into(),
@@ -69,7 +68,6 @@ pub fn list_error(e: &ListError) -> String {
     }
 }
 
-/// The technical words of a list's error worth showing (a list's mistake).
 pub fn list_detail(e: &ListError) -> Option<String> {
     match e {
         ListError::Invalid(IndexError::Invalid(m)) | ListError::NoFile(m) => Some(m.clone()),
@@ -77,7 +75,6 @@ pub fn list_detail(e: &ListError) -> Option<String> {
     }
 }
 
-/// Where a source comes from, in a few words ("From the Heronite list").
 pub fn origin(o: &Origin) -> String {
     match o {
         Origin::Heronite => tr!("From the Heronite list").into(),
@@ -88,7 +85,6 @@ pub fn origin(o: &Origin) -> String {
     }
 }
 
-/// What that origin guarantees, for the installer and the gallery.
 pub fn guarantee(o: &Origin) -> String {
     match o {
         Origin::Heronite => tr!("Its files are checked against the Heronite list (SHA-256) before anything is installed.").into(),
@@ -104,7 +100,6 @@ pub fn guarantee(o: &Origin) -> String {
     }
 }
 
-/// Whether the origin deserves the caution colour.
 pub fn cautious(o: &Origin) -> bool {
     !matches!(o, Origin::Heronite)
 }
@@ -154,7 +149,6 @@ pub fn read_ago(at: SystemTime, now: SystemTime) -> String {
     }
 }
 
-/// A kind of source, as the filters and the panel name it.
 pub fn kind(k: SourceKind) -> &'static str {
     match k {
         SourceKind::Details => tr!("Game details"),

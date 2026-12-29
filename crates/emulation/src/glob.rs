@@ -6,7 +6,6 @@ use heronite_i18n::{n_, tr};
 
 const MAX_BRACE_EXPANSIONS: usize = 64;
 
-/// A suggested glob pattern for a profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlobPreset {
     pub id: &'static str,
@@ -14,7 +13,6 @@ pub struct GlobPreset {
     pub pattern: String,
 }
 
-/// What a [`RomGlob`] captured from a matching relative path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlobMatch {
     /// Raw text captured by `${title}`, preserving its original case.
@@ -23,7 +21,6 @@ pub struct GlobMatch {
     pub title_from_dir: bool,
 }
 
-/// A compiled ROM glob pattern.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RomGlob {
     source: String,
@@ -67,7 +64,6 @@ enum Atom {
 }
 
 impl RomGlob {
-    /// Parses a Steam ROM Manager-style glob pattern.
     pub fn parse(pattern: &str) -> Result<Self, String> {
         let trimmed = pattern.trim();
         if trimmed.is_empty() {
@@ -85,7 +81,6 @@ impl RomGlob {
         Ok(Self { source: trimmed.to_string(), alternatives })
     }
 
-    /// Original trimmed pattern text.
     pub fn source(&self) -> &str {
         &self.source
     }
@@ -127,12 +122,10 @@ impl RomGlob {
     }
 }
 
-/// Validates a glob pattern, returning `Ok(())` or an error message.
 pub fn validate(pattern: &str) -> Result<(), String> {
     RomGlob::parse(pattern).map(|_| ())
 }
 
-/// Preset patterns offered in the UI for a profile's platform and extensions.
 pub fn presets_for_profile(platform_id: Option<&str>, extensions: &[String]) -> Vec<GlobPreset> {
     let mut presets = Vec::new();
     if platform_id == Some("nintendo_switch") {
@@ -173,7 +166,6 @@ fn is_escapable(c: char) -> bool {
     matches!(c, '*' | '?' | '[' | ']' | '(' | ')' | '{' | '}' | '!' | '+' | '@' | '|' | '\\' | '$')
 }
 
-/// Expands brace expressions `{a,b}` (including nested ones).
 fn expand_braces(input: &str) -> Result<Vec<String>, String> {
     let mut results = vec![input.to_string()];
     loop {

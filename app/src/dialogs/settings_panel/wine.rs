@@ -26,7 +26,6 @@ impl SettingsPanel {
         matches!(&self.target, Target::Game(f) if f.run_kind == RunKind::Native)
     }
 
-    /// A Steam game Steam starts as it is ([`RunKind::SteamDirect`]).
     pub(super) fn steam_direct(&self) -> bool {
         matches!(&self.target, Target::Game(f) if f.run_kind == RunKind::SteamDirect)
     }
@@ -222,7 +221,6 @@ impl SettingsPanel {
         })
     }
 
-    /// Picks entry `index` of the Wine menu.
     pub(super) fn pick_wine(&mut self, index: usize, cx: &mut Context<Self>) {
         let list = self.wine_list.clone().unwrap_or_default();
         if let Some(w) = logic::wine_options(&list, &self.wine_version()).get(index) {
@@ -298,7 +296,6 @@ impl SettingsPanel {
     }
 }
 
-/// The prefix tool behind an "Auto Install/Update ..." setting.
 pub(super) fn prefix_tool(key: &str) -> Option<Tool> {
     match key {
         "autoInstallDxvk" => Some(Tool::Dxvk),

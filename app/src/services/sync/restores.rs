@@ -43,7 +43,6 @@ pub(super) struct Restores {
     listed: Option<Result<InCloud, String>>,
     listing: bool,
     current: Option<Bringing>,
-    /// How the last one went (`true`: an error).
     notice: Option<(String, bool)>,
     /// Brought to be restored: Settings → Backups takes it.
     to_restore: Option<PathBuf>,
@@ -83,7 +82,6 @@ impl LibrarySync {
         self.restores.notice = None;
     }
 
-    /// Lists what the account holds to bring back.
     pub fn list_cloud(&mut self, cx: &mut Context<Self>) {
         if self.restores.listing {
             return;
@@ -110,7 +108,6 @@ impl LibrarySync {
         cx.notify();
     }
 
-    /// Brings `what` back.
     pub fn bring(&mut self, what: Bring, cx: &mut Context<Self>) {
         if self.restores.current.is_some() {
             return;

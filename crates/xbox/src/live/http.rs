@@ -40,7 +40,6 @@ pub trait Http: Send + Sync {
     fn send(&self, req: Request) -> Result<(u16, String)>;
 }
 
-/// The network, through ureq.
 pub struct Net {
     agent: ureq::Agent,
 }

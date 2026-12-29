@@ -51,7 +51,6 @@ pub(crate) fn parse_mode(s: &str) -> Option<Mode> {
     Some(Mode { width: w.parse().ok()?, height: h.parse().ok()?, refresh: Refresh::from_hz(hz) })
 }
 
-/// The monitors in `json`.
 pub fn parse(json: &str) -> Result<Vec<Monitor>, serde_json::Error> {
     let monitors: Vec<HMonitor> = serde_json::from_str(json)?;
     Ok(monitors.into_iter().map(monitor).collect())

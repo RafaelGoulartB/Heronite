@@ -1,5 +1,3 @@
-//! Settings in console mode.
-
 mod find;
 mod sidebar;
 
@@ -99,7 +97,6 @@ impl CSec {
         }
     }
 
-    /// The heading of its group.
     fn group(self) -> &'static str {
         GROUPS.iter().find(|(_, secs)| secs.contains(&self)).map_or("", |(g, _)| heronite_i18n::tr(g))
     }
@@ -120,7 +117,6 @@ pub(super) enum Entry {
     Sec(CSec),
 }
 
-/// The sidebar's stops in order, with the group of each section.
 fn entries() -> Vec<(Entry, Option<usize>)> {
     let mut v = vec![(Entry::Search, None)];
     for (g, (_, secs)) in GROUPS.iter().enumerate() {
@@ -187,14 +183,12 @@ impl SettingsPage {
         }
     }
 
-    /// The global panel shown by `sec`, set to the right view.
     fn global_panel(&mut self, view: GlobalView, window: &mut Window, cx: &mut Context<Self>) -> Entity<SettingsPanel> {
         let panel = self.panel_for(view, window, cx);
         panel.update(cx, |p, cx| p.set_global_view(view, cx));
         panel
     }
 
-    /// The panel shown by `sec`, set to the right view / tab.
     fn console_panel(&mut self, sec: CSec, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<SettingsPanel>> {
         match sec {
             CSec::Panel(s) => Some(self.global_panel(s.global_view().unwrap_or(GlobalView::General), window, cx)),
@@ -284,7 +278,6 @@ impl SettingsPage {
         }
     }
 
-    /// Moves the sidebar to stop `nav` (its section shows).
     fn console_go(&mut self, nav: usize, window: &mut Window, cx: &mut Context<Self>) {
         if nav != self.console.nav {
             self.console_set_nav(nav);
@@ -301,7 +294,6 @@ impl SettingsPage {
         self.console.list.set_open_groups(back);
     }
 
-    /// The rows of the section shown (Search: its results).
     fn console_shown_rows(&mut self, sec: CSec, window: &mut Window, cx: &mut Context<Self>) -> Vec<Row> {
         if sec == CSec::Rows(Section::Metadata) {
             metadata::ensure_rows(self, window, cx);
@@ -506,7 +498,6 @@ impl PadTarget for SettingsPage {
 }
 
 impl SettingsPage {
-    /// Opens the on-screen keyboard; `done` gets the text.
     pub(super) fn console_osk(
         &mut self,
         title: &str,
@@ -526,7 +517,6 @@ impl SettingsPage {
         self.console.layer.open(&osk, sub);
     }
 
-    /// Opens the console folder / file picker; `done` gets the path.
     pub(super) fn console_browse(
         &mut self,
         title: &str,

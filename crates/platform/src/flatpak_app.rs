@@ -10,7 +10,6 @@ pub struct Permissions {
     app: String,
     /// Folders, as Flatpak writes them (`xdg-music:ro`, `~/games`, `!home`).
     filesystems: Vec<String>,
-    /// Names on the session bus the app may talk to or own.
     session_bus: Vec<String>,
 }
 
@@ -27,7 +26,6 @@ const SANDBOX_OWN: [&str; 14] =
     ["/app", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/root", "/run", "/sbin", "/tmp", "/usr"];
 
 impl Permissions {
-    /// From the text of `flatpak info --show-permissions`.
     pub fn parse(app: &str, text: &str) -> Self {
         let mut out = Self { app: app.to_string(), ..Self::default() };
         let mut section = "";
@@ -48,7 +46,6 @@ impl Permissions {
         out
     }
 
-    /// Whether the app may talk to `name` on the session bus.
     pub fn talks_to(&self, name: &str) -> bool {
         self.session_bus.iter().any(|n| n == name || n.strip_suffix('*').is_some_and(|prefix| name.starts_with(prefix)))
     }

@@ -15,12 +15,10 @@ pub const GLASS_SATURATION: f32 = 1.5;
 
 const BORDER: f32 = 1.;
 
-/// The room for the children of a glass panel with its default border.
 pub fn panel_inner_width(width: f32) -> f32 {
     (width - 2. * BORDER).max(0.)
 }
 
-/// Publishes the blurred art that glass surfaces paint behind themselves.
 pub fn set_backdrop(img: Option<Arc<RenderImage>>) {
     BACKDROP.with(|b| *b.borrow_mut() = img);
 }
@@ -69,7 +67,6 @@ fn layers(radius: f32, layout_opacity: Option<f32>) -> [AnyElement; 4] {
     ]
 }
 
-/// A glass surface with the given `shadow` and the glass layers.
 fn surface(radius: f32, shadow: Vec<BoxShadow>, layout_opacity: Option<f32>) -> Div {
     let mut d = div().relative().rounded(px(radius)).border(px(BORDER)).border_color(theme::glass_border()).shadow(shadow);
     for l in layers(radius, layout_opacity) {
@@ -78,7 +75,6 @@ fn surface(radius: f32, shadow: Vec<BoxShadow>, layout_opacity: Option<f32>) -> 
     d
 }
 
-/// A big glass surface (popover, sheet, drawer, modal): border, big shadow and the glass layers.
 pub fn glass_panel(radius: f32) -> Div {
     glass_panel_px(theme::radius(radius), None)
 }
@@ -88,7 +84,6 @@ pub fn glass_panel_px(radius: f32, layout_opacity: Option<f32>) -> Div {
     surface(radius.max(0.), theme::glass_shadow(), layout_opacity)
 }
 
-/// Compact glass surface for menus and dropdown lists (smaller shadow); `radius` scaled as [`glass_panel`]'s.
 pub fn glass_menu_surface(radius: f32) -> Div {
     surface(theme::radius(radius), theme::glass_shadow_sm(), None)
 }

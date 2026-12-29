@@ -28,7 +28,6 @@ pub struct Choice {
     pub path: String,
 }
 
-/// What the dialog shows besides the message.
 pub struct Confirm {
     pub id: String,
     pub title: String,
@@ -38,7 +37,6 @@ pub struct Confirm {
     pub path: Option<(String, String, String)>,
     /// Confirm button label; `None` makes it a plain message with Close.
     pub confirm: Option<String>,
-    /// Extra secondary button (label, action).
     pub secondary: Option<(String, Rc<dyn Fn(&mut App)>)>,
     pub danger: bool,
     /// Monospace text block (command output).

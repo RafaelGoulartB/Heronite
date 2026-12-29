@@ -28,7 +28,6 @@ pub(super) fn launch_label(kind: &str) -> &'static str {
     }
 }
 
-/// What "Scan a folder for emulators" finds.
 pub(super) fn folder_hint() -> &'static str {
     if cfg!(windows) {
         tr!("Programs kept in one folder")
@@ -115,7 +114,6 @@ fn profile_line(p: &UserEmulatorProfile) -> String {
 }
 
 impl EmulatorsPage {
-    /// The desktop page.
     pub(super) fn render_desktop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let empty = self.loaded && self.summaries.is_empty();
         let nav = (self.loaded && !empty).then(|| self.render_nav(window, cx));
@@ -135,8 +133,6 @@ impl EmulatorsPage {
         side_nav::sheet("page-emulators", nav, header, window, cx, body)
     }
 
-    /// The list: the overview, each emulator, "Add emulator", and the link
-    /// to the stores.
     fn render_nav(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let rail = side_nav::compact(window);
         let n = self.summaries.len();
@@ -197,7 +193,6 @@ impl EmulatorsPage {
         side_nav::nav("emus-nav", heading, items, selected, Some(stores.into_any_element()), window, cx)
     }
 
-    /// The ways to add an emulator, beside "Add emulator".
     fn add_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.menu != Some(Menu::Add) {
             return None;
@@ -254,7 +249,6 @@ impl EmulatorsPage {
         Some(side_nav::popover("emus-add-menu", menu, Opens::Beside, self.close_menu(cx)))
     }
 
-    /// Closes the open menu (a click outside it).
     fn close_menu(&self, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static + use<> {
         let page = cx.entity().downgrade();
         move |_, _, cx| {
@@ -266,7 +260,6 @@ impl EmulatorsPage {
         }
     }
 
-    /// The line shown while a background scan runs.
     fn render_busy(&self) -> Option<Div> {
         let label = self.busy.clone()?;
         Some(
@@ -283,7 +276,6 @@ impl EmulatorsPage {
         )
     }
 
-    /// The result of the last action with a "Dismiss" button.
     pub(super) fn render_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
         let n = self.notice.clone()?;
         let color = if n.error { theme::danger_text() } else { theme::success() };
@@ -316,13 +308,11 @@ impl EmulatorsPage {
         side_nav::header(Icon::Home, tr!("Overview"), [], lead, (folders > 0).then(|| scan.into_any_element()))
     }
 
-    /// The page's games: `n` of them, over a row of their covers.
     fn render_games(&mut self, line: String, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let covers = self.shelf.render(covers_width(side_nav::content_width(window)), window, cx)?;
         Some(games_card(tr!("Your games"), line, div(), None, Some(covers), None))
     }
 
-    /// The overview: what needs attention, the games, and every ROM folder.
     fn render_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if !self.loaded {
             return div().children(self.render_notice(cx));
@@ -415,8 +405,6 @@ impl EmulatorsPage {
             .child(card(folders))
     }
 
-    /// An emulator's name, kind and health, where it starts from, and Open,
-    /// Edit and the menu with Duplicate and Remove.
     fn render_emulator_header(&self, s: &EmulatorSummary, cx: &mut Context<Self>) -> Div {
         let id = s.emulator.id.clone();
         let health = status_pill(s.health.label(), if s.health.is_ok() { theme::success() } else { theme::danger_text() });
@@ -539,8 +527,6 @@ impl EmulatorsPage {
             .child(body)
     }
 
-    /// One ROM folder: path, profile (and emulator, in the overview) and
-    /// flags; Scan now and Review, and the menu with Edit and Remove.
     fn render_folder_row(&self, s: &EmulatorSummary, sc: &RomScanner, with_emulator: bool, cx: &mut Context<Self>) -> Div {
         let busy = self.busy.is_some();
         let sid = sc.id.clone();
@@ -649,7 +635,6 @@ impl EmulatorsPage {
             )
     }
 
-    /// Detect emulators, starting with the folder picker.
     pub(super) fn open_scan_folder_for_emulators(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_detect(window, cx);
         if let Some(d) = self.open_dialog_as::<DetectEmulatorsDialog>() {

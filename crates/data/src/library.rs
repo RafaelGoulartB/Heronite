@@ -22,11 +22,9 @@ use crate::status::{resolve_status_id, sorted_or_default};
 use crate::steam_owned::{self, Candidate, FamilyShare, SteamOwnedFile};
 use crate::steam_tags::SteamTags;
 
-/// Everything the UI needs about one game. Cheap to share: keep it in an
-/// `Arc` ([`Game`](crate::collection::Game)).
 #[derive(Debug, Clone)]
 pub struct CollectionGame {
-    /// `runner_appName`: the key the screen uses for focus and de-duplication.
+    /// `runner_appName`.
     pub key: String,
     pub runner: String,
     pub app_name: String,
@@ -45,14 +43,13 @@ pub struct CollectionGame {
     pub launch_kind: Option<String>,
     pub steam_app_id: Option<String>,
     pub steam_launch_id: Option<String>,
-    /// The same game owned on Steam, for an entry of another source.
+    /// Linked Steam copy for a game owned through another source.
     pub steam_link: Option<Box<SteamLink>>,
     pub family: Option<Box<FamilyShare>>,
     pub via_steam: bool,
     pub facets: GameFacets,
     pub age_rating: Option<Box<AgeRating>>,
 
-    // Raw models, shared with the stores they came from.
     pub game: Arc<GameInfo>,
     pub overrides: Option<Box<GameOverride>>,
     pub meta: Option<Arc<LocalGameMeta>>,
@@ -61,7 +58,6 @@ pub struct CollectionGame {
     pub sessions: Option<Arc<Vec<LocalGameSession>>>,
 }
 
-/// The Steam copy of a game from another source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SteamLink {
     pub app_id: String,
@@ -83,18 +79,15 @@ pub(crate) struct BuildInputs<'a> {
     pub hidden: bool,
     pub statuses: &'a [CompletionStatus],
     pub age_order: &'a [RatingSystem],
-    /// What it has in the user's own fields ([`CustomFields::filters_of`]).
     pub custom: Vec<String>,
 }
 
-/// Library and Store of a game the Steam Family shares (Valve's name, kept
-/// in English like the other store names).
+/// Kept in English like the other store names.
 pub const FAMILY_LABEL: &str = "Steam Family";
 
 static EXT_STORE_LABELS: RwLock<BTreeMap<String, &'static str>> = RwLock::new(BTreeMap::new());
 
-/// Sets the name shown for the games of each store extension (`(store, name)`;
-/// the source of its games is `ext:<store>`), replacing the earlier ones.
+/// Replaces the display names for `ext:<store>` store extensions.
 pub fn set_ext_store_labels(labels: &[(String, String)]) -> bool {
     let mut map = EXT_STORE_LABELS.write().unwrap_or_else(|e| e.into_inner());
     let mut next: BTreeMap<String, &'static str> = BTreeMap::new();
@@ -103,7 +96,7 @@ pub fn set_ext_store_labels(labels: &[(String, String)]) -> bool {
         if name.is_empty() {
             continue;
         }
-        // The same name is not leaked again at each call.
+        // Reuse the leaked &'static str if unchanged to avoid leaking on every refresh.
         let label = match map.get(store) {
             Some(old) if *old == name => *old,
             _ => Box::leak(name.to_owned().into_boxed_str()),
@@ -115,7 +108,6 @@ pub fn set_ext_store_labels(labels: &[(String, String)]) -> bool {
     changed
 }
 
-/// The name of the store extension a game's `source` (`ext:<store>`) names, while it is installed.
 pub fn ext_store_label(source: &str) -> Option<&'static str> {
     let store = source.strip_prefix("ext:")?;
     EXT_STORE_LABELS.read().unwrap_or_else(|e| e.into_inner()).get(store).copied()
@@ -281,13 +273,11 @@ impl CollectionGame {
         }
     }
 
-    /// Computes full Focus details on demand from the underlying store/metadata records.
     pub fn details(&self) -> Details {
         Details::compute(&self.game, self.meta.as_deref(), self.metadata.as_deref(), None, None)
     }
 
-    /// Case-insensitive substring match against `title` (expects `needle_lower`
-    /// to already be lowercase). Avoids allocating for ASCII titles.
+    /// Expects `needle_lower` to already be lowercase; avoids allocating for ASCII titles.
     pub fn title_contains_lower(&self, needle_lower: &str) -> bool {
         if needle_lower.is_empty() {
             return true;
@@ -361,10 +351,7 @@ impl CollectionGame {
         vec![platform.to_owned()]
     }
 
-    /// The Steam app id whose store tags the game shows: its own (a Steam
-    /// game, or one joined to its Steam copy), else the one its metadata
-    /// matched (a game from another store that is also on Steam), unless the game was unlinked
-    /// from Steam (an older record may still name one).
+    /// Steam app ID used for store tags: own/joined ID first, else metadata ID (unless unlinked).
     pub fn tag_steam_id(&self) -> Option<&str> {
         self.steam_app_id
             .as_deref()
@@ -373,62 +360,50 @@ impl CollectionGame {
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
     }
 
-    /// The Steam app id the game's metadata record names, unless the user unlinked the game from
-    /// Steam (an older record may still name one): the id every reader of the record uses.
+    /// Metadata Steam app ID, suppressed when the game is marked unlinked (`notOn`).
     pub fn metadata_steam_id(&self) -> Option<&str> {
         self.metadata.as_deref().filter(|m| !not_on_steam(m)).and_then(|m| m.steam_app_id.as_deref())
     }
 
-    /// `collectionMetadataKey`: `runner:appName`, with `zoom` stored as
-    /// `sideload`.
+    /// `runner:appName`, with `zoom` normalized to `sideload`.
     pub fn metadata_key(&self) -> String {
         metadata_key(&self.runner, &self.app_name)
     }
 
-    /// `collectionArtKey`: `runner:appName`.
+    /// `runner:appName`.
     pub fn art_key(&self) -> String {
         format!("{}:{}", self.runner, self.app_name)
     }
 
-    /// Label under the card cover ("Not Played", "2h 5m").
     pub fn playtime_label(&self) -> String {
         crate::collection::playtime_label(self.playtime_minutes)
     }
 
-    /// The game's own copy is installed (not only its Steam copy): what its
-    /// store's actions (update, verify, move, uninstall) go by.
+    /// True when this entry's own store copy is installed (not only via a linked Steam twin).
     pub fn store_installed(&self) -> bool {
         self.installed && !self.via_steam
     }
 
-    /// The store records the game's own install at a folder that is no
-    /// longer there (deleted, moved or renamed outside the app). One `stat`.
+    /// True when the store's recorded `install_path` no longer exists on disk (one `stat`).
     pub fn install_folder_missing(&self) -> bool {
         matches!(self.runner.as_str(), "legendary" | "gog" | "nile" | "itch")
             && self.store_installed()
             && self.game.install.install_path.as_deref().map(str::trim).is_some_and(|p| !p.is_empty() && !std::path::Path::new(p).exists())
     }
 
-    /// The store client (Battle.net, the EA app...) that installs and starts
-    /// the game: it is one of the client's Collection entries.
     pub fn client(&self) -> Option<crate::clients::Client> {
         let meta = self.meta.as_deref().filter(|m| m.launch_kind == crate::clients::LAUNCH_KIND)?;
         crate::clients::Client::from_id(&meta.source)
     }
 
-    /// The game is one of the Xbox app's (a Microsoft Store or PC Game Pass
-    /// package, which Windows starts and the Xbox app uninstalls).
     pub fn is_xbox(&self) -> bool {
         self.launch_kind.as_deref() == Some(crate::xbox::LAUNCH_KIND)
     }
 
-    /// A software tool the user has listed with the games: not a game.
     pub fn is_software(&self) -> bool {
         self.launch_kind.as_deref() == Some(crate::software::LAUNCH_KIND)
     }
 
-    /// The Steam app id of the game's installed Steam copy, if any (a Steam
-    /// entry, or the Steam twin of another entry).
     pub fn steam_installed_id(&self) -> Option<&str> {
         match &self.steam_link {
             Some(l) if l.installed => Some(&l.app_id),
@@ -437,18 +412,16 @@ impl CollectionGame {
         }
     }
 
-    /// Both copies are installed: the game plays its own, and Steam's on request.
+    /// Present when both this store copy and its linked Steam twin are installed.
     pub fn steam_also_playable(&self) -> Option<&str> {
         self.steam_link.as_ref().filter(|l| l.installed && self.store_installed()).map(|l| l.app_id.as_str())
     }
 
-    /// The game is owned on Steam from another entry and Steam's copy is not installed.
     pub fn steam_installable(&self) -> Option<&str> {
         self.steam_link.as_ref().filter(|l| !l.installed).map(|l| l.app_id.as_str())
     }
 
-    /// The `runner` to store in the overlay for this game
-    /// (`zoom` becomes `sideload`).
+    /// Runner name stored in overlay files (`zoom` maps to `sideload`).
     pub fn overlay_runner(&self) -> &str {
         if self.runner == "zoom" {
             "sideload"
@@ -494,27 +467,23 @@ struct RawGame {
     #[serde(default)]
     install: RawInstall,
     folder_name: Option<String>,
-    /// Epic: a game and its DLCs have the same one.
+    /// Epic: shared by a game and its DLCs.
     namespace: Option<String>,
     is_linux_native: Option<bool>,
     description: Option<String>,
     extra: Option<Value>,
     acquired: Option<String>,
-    /// Kept in `GameInfo::rest` (the game settings show the Cloud saves tab).
     cloud_save_enabled: Option<bool>,
     #[serde(rename = "thirdPartyManagedApp")]
     third_party_managed_app: Option<String>,
-    /// Kept in `GameInfo::rest`: the View menu's "Run offline".
     #[serde(rename = "canRunOffline")]
     can_run_offline: Option<bool>,
     #[serde(rename = "heroniteCommand")]
     command: Option<String>,
     #[serde(rename = "heroniteWorkingDir")]
     working_dir: Option<String>,
-    /// Kept in `GameInfo::rest`: the address a browser game (or a store extension's `uri` or `steam` game) opens.
     #[serde(rename = "browserUrl")]
     browser_url: Option<String>,
-    /// Kept in `GameInfo::rest`: [`crate::models::OTHER_INSTALLS`].
     #[serde(rename = "heroniteOtherInstalls")]
     other_installs: Option<Value>,
 }
@@ -626,25 +595,20 @@ fn take_stamp(files: &[PathBuf]) -> FileStamp {
     FileStamp(files.iter().map(|p| std::fs::metadata(p).ok().and_then(|m| Some((m.modified().ok()?, m.len())))).collect())
 }
 
-/// The loaded Collection.
 pub struct Library {
     pub paths: DataPaths,
-    /// In screen order (sideload, Epic, GOG, Amazon, Zoom), not sorted.
+    /// In store order (sideload, Epic, GOG, Amazon, itch, Zoom), unsorted.
     pub games: Vec<Arc<CollectionGame>>,
     pub statuses: Vec<CompletionStatus>,
     pub settings: EffectiveSettings,
     pub copies: CopyGroups,
     pub age_order: Vec<RatingSystem>,
-    /// The user's own fields and what each game has in them.
     pub custom_fields: CustomFields,
     index: HashMap<String, usize>,
     files: Vec<PathBuf>,
     stamp: FileStamp,
-    /// Games hidden in Heroic were left out of [`Self::games`] (loaded
-    /// without them, and there are some).
     hidden_left_out: bool,
-    /// The `app_name`s no list may show because of it: the hidden games, also
-    /// the ones no store has now, and their DLCs.
+    /// Hidden `app_name`s (including ones absent from stores) and their DLCs.
     left_out: HashSet<String>,
 }
 
@@ -792,14 +756,12 @@ fn steam_joins(
 }
 
 impl Library {
-    /// Reads every store and builds the Collection list (hidden games left out).
     pub fn load(paths: &DataPaths) -> Result<Library> {
         Self::load_with(paths, false)
     }
 
-    /// Like [`Library::load`]; with `include_hidden` the games hidden in
-    /// Heroic stay in the list, flagged [`CollectionGame::hidden`] ("Show
-    /// hidden games").
+    /// Loads all stores; when `include_hidden` is true, hidden games remain in
+    /// [`Self::games`] with [`CollectionGame::hidden`] set.
     pub fn load_with(paths: &DataPaths, include_hidden: bool) -> Result<Library> {
         let files = stamp_files(paths);
         let stamp = take_stamp(&files);
@@ -977,24 +939,20 @@ impl Library {
         })
     }
 
-    /// Whether games hidden in Heroic were left out (see [`Library::load_with`]):
-    /// a reader that must see every game loads it again with them.
     pub fn hidden_left_out(&self) -> bool {
         self.hidden_left_out
     }
 
-    /// Whether `app_name` is hidden here, or a DLC of a game that is.
+    /// True if `app_name` is hidden or a DLC of a hidden game.
     pub fn leaves_out(&self, app_name: &str) -> bool {
         self.left_out.contains(app_name)
     }
 
-    /// A game by its `runner_appName` key.
     pub fn get(&self, key: &str) -> Option<&Arc<CollectionGame>> {
         self.index.get(key).map(|i| &self.games[*i])
     }
 
-    /// The copies of the game `key` in their play order (the default first);
-    /// just the game when it has no other copy.
+    /// Copies of `key` in play order (default first), or just `key` if ungrouped.
     pub fn copies_of(&self, key: &str) -> Vec<&Arc<CollectionGame>> {
         match self.copies.get(key) {
             Some(group) => group.members.iter().filter_map(|k| self.get(k)).collect(),
@@ -1002,26 +960,21 @@ impl Library {
         }
     }
 
-    /// The copy that Play starts for the game `key`: the first installed copy
-    /// in the play order, else the game itself (whose Play installs it).
+    /// First installed copy in play order, falling back to `key` itself.
     pub fn launch_copy(&self, key: &str) -> Option<&Arc<CollectionGame>> {
         let copies = self.copies_of(key);
         copies.iter().find(|g| g.installed).or_else(|| copies.iter().find(|g| g.key == key)).copied()
     }
 
-    /// The game's figures with every copy (see [`crate::copies::totals`]).
     pub fn copy_totals(&self, key: &str) -> Totals {
         crate::copies::totals(self.copies_of(key).into_iter().map(|g| &**g))
     }
 
-    /// True when any file the library was built from changed since [`Library::load`]
-    /// (about 18 `stat` calls; nothing is read).
+    /// True if any backing file's mtime/size changed since load (`stat`-only).
     pub fn changed_on_disk(&self) -> bool {
         take_stamp(&self.files) != self.stamp
     }
 
-    /// The state of the files the library was built from, to tell later
-    /// whether they changed without keeping the library.
     pub fn stamp(&self) -> LibraryStamp {
         LibraryStamp { files: self.files.clone(), stamp: self.stamp.clone() }
     }
@@ -1097,7 +1050,6 @@ pub fn load_app_names(paths: &DataPaths) -> Result<HashSet<String>> {
     Ok(names)
 }
 
-/// [`Library::stamp`]: the library's files as they were when it was loaded.
 #[derive(Debug, Clone)]
 pub struct LibraryStamp {
     files: Vec<PathBuf>,
@@ -1105,7 +1057,6 @@ pub struct LibraryStamp {
 }
 
 impl LibraryStamp {
-    /// Like [`Library::changed_on_disk`].
     pub fn changed_on_disk(&self) -> bool {
         take_stamp(&self.files) != self.stamp
     }

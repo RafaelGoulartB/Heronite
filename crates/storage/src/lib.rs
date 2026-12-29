@@ -23,7 +23,6 @@ pub use builds::{installed as installed_builds, Build};
 pub use clean::{remove, Removed};
 pub use disks::Disk;
 
-/// Where to look.
 #[derive(Clone, Debug)]
 pub struct Ctx {
     pub data_paths: DataPaths,
@@ -67,7 +66,6 @@ impl Group {
         [Group::Games, Group::Prefixes, Group::Builds, Group::Tools, Group::Steam, Group::Caches, Group::Leftovers, Group::Downloads];
 }
 
-/// Whether something is needed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     InUse,
@@ -116,13 +114,11 @@ impl Sweep {
     pub const ALL: [Sweep; 7] =
         [Sweep::Prefixes, Sweep::Steam, Sweep::Builds, Sweep::Leftovers, Sweep::Downloads, Sweep::Caches, Sweep::Shaders];
 
-    /// Ticked when the page opens.
     pub fn default_on(self) -> bool {
         self != Sweep::Shaders
     }
 }
 
-/// One thing on disk.
 #[derive(Clone, Debug)]
 pub struct Item {
     /// Unique: the main path.
@@ -137,7 +133,6 @@ pub struct Item {
     pub paths: Vec<PathBuf>,
     /// Bytes on disk; `None` until measured (or when it cannot be).
     pub size: Option<u64>,
-    /// Whether [`measure`] should walk it.
     pub needs_walk: bool,
     /// Collection keys of the installed games using it (a game: itself).
     pub games: Vec<String>,
@@ -181,7 +176,6 @@ impl Item {
         &self.folder
     }
 
-    /// Which "Free up space" choice takes it, if any.
     pub fn sweep(&self) -> Option<Sweep> {
         match (&self.kind, self.state) {
             (Kind::Cache(CacheKind::GpuShaders | CacheKind::SteamShaders), _) => Some(Sweep::Shaders),
@@ -208,7 +202,6 @@ impl Item {
     }
 }
 
-/// Everything found, with the disks it lives on.
 #[derive(Clone, Debug, Default)]
 pub struct Inventory {
     pub items: Vec<Item>,

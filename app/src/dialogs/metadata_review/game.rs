@@ -48,7 +48,6 @@ impl MetadataReview {
             .child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(tr!("{n} of {total}", n = self.at + 1, total = n)))
     }
 
-    /// The game on the left.
     pub(super) fn render_game(&mut self, window: &Window) -> Div {
         let Some(g) = self.game().cloned() else { return div() };
         let src = self.covers.get_chain(&format!("rv:{}", g.key), &g.cover, COVER_W, COVER_H, window.scale_factor());

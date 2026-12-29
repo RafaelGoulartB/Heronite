@@ -7,7 +7,6 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The signed-in account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub profile_id: i64,
@@ -27,12 +26,10 @@ impl Account {
     }
 }
 
-/// A game of the library.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Owned {
     pub id: i64,
     pub title: String,
-    /// Its page on itch.io.
     pub url: String,
     /// 315 × 250.
     pub cover: String,
@@ -48,7 +45,6 @@ pub struct Cave {
     pub id: String,
     pub game_id: i64,
     pub upload_id: i64,
-    /// The name of the file it was installed from.
     pub file: String,
     pub folder: PathBuf,
     /// The program it starts here, when butler found one for this system.
@@ -66,10 +62,8 @@ impl Cave {
     }
 }
 
-/// A game's program.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {
-    /// Its full path.
     pub path: PathBuf,
     /// A Windows one.
     pub windows: bool,
@@ -170,7 +164,6 @@ pub fn collection_games(conn: &Connection, id: i64) -> Result<Vec<i64>> {
     Ok(found.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The games and tools of `ids`, by title.
 pub fn games_and_tools(conn: &Connection, ids: &[i64]) -> Result<Vec<Owned>> {
     games(
         conn,

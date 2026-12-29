@@ -27,7 +27,6 @@ pub enum UserHome<'a> {
     Native { local_app_data: &'a Path, documents: &'a Path },
 }
 
-/// Puts the user's `Plugins.txt` back when dropped.
 #[derive(Debug)]
 pub struct PluginsGuard {
     _swap: Swap,
@@ -41,7 +40,6 @@ impl PluginsGuard {
     }
 }
 
-/// Writes the plugin list of the enabled mods in `list`.
 pub fn write(home: UserHome, spec: &PluginsSpec, dirs: &GameDirs, list: &ModList, game_dir: &Path) -> Result<Option<PluginsGuard>, String> {
     let Some(folder) = app_data_folder(home, spec)? else { return Ok(None) };
     let file = folder.join("Plugins.txt");

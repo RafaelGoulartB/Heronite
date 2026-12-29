@@ -41,7 +41,6 @@ pub enum TagEvent {
     Changed,
 }
 
-/// Tag editor: chips + free text with autocomplete (multiple), or a single free-text value with suggestions.
 pub struct TagField {
     id: SharedString,
     label: SharedString,

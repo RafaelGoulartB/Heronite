@@ -52,7 +52,6 @@ pub fn install(paths: &DataPaths, sandbox: Option<&Path>) -> io::Result<PathBuf>
     Ok(file)
 }
 
-// The scripts are shell scripts.
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

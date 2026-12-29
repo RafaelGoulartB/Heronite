@@ -27,10 +27,8 @@ pub(crate) fn is_whiteout(name: &str, meta: &fs::Metadata) -> bool {
     name.rsplit('/').next().is_some_and(|n| n.starts_with(".wh."))
 }
 
-/// What is in the overwrite folder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Written {
-    /// Files the game wrote.
     pub files: u64,
     pub bytes: u64,
     /// Files of the game or of a mod that the game deleted.
@@ -47,7 +45,6 @@ fn is_marker(name: &str) -> bool {
     name.rsplit('/').next().is_some_and(|n| n.starts_with(".wh..wh."))
 }
 
-/// What the game wrote and deleted.
 pub fn summary(dirs: &GameDirs) -> Written {
     let mut out = Written::default();
     walk_files(&dirs.overwrite(), &mut |rel, meta| {

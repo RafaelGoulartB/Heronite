@@ -15,7 +15,6 @@ thread_local! {
     static ICON_IMAGE: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Png, crate::system::app_icon::PNG.to_vec()));
 }
 
-/// The icon and name of a stop.
 fn look(e: Entry) -> (Icon, SharedString) {
     match e {
         Entry::Search => (Icon::FaSearch, tr!("Search").into()),
@@ -23,7 +22,6 @@ fn look(e: Entry) -> (Icon, SharedString) {
     }
 }
 
-/// The app's icon, name and version.
 fn header() -> Div {
     div()
         .flex()

@@ -1,6 +1,4 @@
-//! Installing and removing DXVK / DXVK-NVAPI / VKD3D in a Wine prefix (port of `DXVK.installRemove`
-//! in `backend/tools/index.ts`): copy the release's DLLs into the prefix, register the
-//! `native,builtin` overrides and remember the version in `<prefix>/current_<tool>`.
+//! Installs and removes DXVK, DXVK-NVAPI, and VKD3D DLLs and overrides in a Wine prefix.
 
 use std::fs;
 use std::path::{Path, PathBuf};

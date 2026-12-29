@@ -28,12 +28,10 @@ pub fn total_memory_bytes() -> Option<u64> {
     ok.then_some(status.ullTotalPhys)
 }
 
-/// A display adapter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Card {
     pub vendor: String,
     pub name: String,
-    /// The driver's version.
     pub driver_version: String,
 }
 

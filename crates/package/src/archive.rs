@@ -25,14 +25,12 @@ impl std::fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
-/// The limits a zip is read within.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZipLimits {
     /// The largest zip file read, bytes.
     pub max_archive_bytes: u64,
     /// The most all its files may unpack to together, bytes.
     pub max_uncompressed_bytes: u64,
-    /// The most entries it may have (folders and left-out files included).
     pub max_entries: usize,
     /// How many times its compressed size a file may unpack to, for a file
     /// larger than [`RATIO_FLOOR`] (a small file may compress far better

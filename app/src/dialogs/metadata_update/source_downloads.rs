@@ -9,7 +9,6 @@ use super::hub::{HubEvent, MetadataHub};
 
 const POLL: Duration = Duration::from_millis(250);
 
-/// What Settings shows of one source's download.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum SourceDownloadUi {
     #[default]
@@ -72,7 +71,6 @@ impl FakeDownload {
 }
 
 impl MetadataHub {
-    /// The download of `id` as Settings shows it.
     pub fn source_download(&self, id: &str) -> SourceDownloadUi {
         match &self.fake_download {
             Some(f) if f.source == id => f.ui.clone(),
@@ -91,7 +89,6 @@ impl MetadataHub {
         running
     }
 
-    /// Whether the database of `id` is downloading.
     pub fn source_downloading(&self, id: &str) -> bool {
         self.source_download(id).progress().is_some()
     }
@@ -170,7 +167,6 @@ impl MetadataHub {
     }
 }
 
-/// The downloads the hub follows, by source id.
 pub type SourceDownloads = HashMap<String, SourceDownloadUi>;
 
 #[cfg(test)]

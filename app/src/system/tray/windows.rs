@@ -20,7 +20,6 @@ fn icons(dark: bool) -> Vec<Icon> {
     icon_images(dark, &ICON_SIZES).into_iter().filter_map(|img| Icon::from_rgba(img.width(), img.height(), img.into_raw())).collect()
 }
 
-/// What the menu is made of, besides the games on disk and the window.
 struct Menu {
     data_paths: DataPaths,
     max_recent: usize,
@@ -30,7 +29,6 @@ struct Menu {
 }
 
 impl Menu {
-    /// The games on disk the menu lists, their pictures ready.
     fn games(&self) -> TrayGames {
         let games = TrayGames::load(&self.data_paths);
         self.pictures.prepare(&games.app_names());
@@ -101,7 +99,6 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
-    /// The window was opened or closed: the Show/Hide row changes.
     pub fn set_window_open(&self, open: bool) {
         self.window_open.store(open, Ordering::Relaxed);
     }
@@ -119,7 +116,6 @@ impl TrayHandle {
         self.tray.remove();
     }
 
-    /// The icon is in the notification area once [`spawn`] made it.
     pub fn host_online(&self) -> bool {
         true
     }

@@ -25,17 +25,14 @@ use crate::ui::icon;
 /// How long a section keeps its frame after it is shown or dropped.
 const LIT: Duration = Duration::from_millis(900);
 
-/// The payload of the drag.
 struct SectionDrag;
 
-/// The section in hand.
 pub(super) struct Dragged {
     block: Block,
     /// The order it goes back to on Esc.
     before: (Sections, Arc<ExtSections>),
 }
 
-/// A section the page scrolls to.
 pub(super) struct Follow {
     key: SharedString,
     last: Instant,
@@ -43,7 +40,6 @@ pub(super) struct Follow {
     tries: u8,
 }
 
-/// What follows the pointer.
 struct SectionGhost {
     label: SharedString,
     ext: bool,
@@ -83,7 +79,6 @@ fn comes_before(chip: Bounds<Pixels>, at: Point<Pixels>) -> bool {
 }
 
 impl CollectionView {
-    /// What the page needs to move its sections with the menu.
     pub(in crate::collection) fn arrangement(&self) -> Arrangement {
         Arrangement { epoch: self.view_look.epoch, places: self.view_look.page.clone(), lit: self.view_look.lit.clone() }
     }
@@ -191,7 +186,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The section in hand is at `at`: it takes the place under it.
     fn drag_section(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(block) = self.view_look.drag.as_ref().map(|d| d.block.clone()) else { return };
         cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
@@ -218,7 +212,6 @@ impl CollectionView {
         self.follow_section(block_key(&block), window, cx);
     }
 
-    /// The pointer let go of the section: its place is saved.
     pub(super) fn drop_section(&mut self, cx: &mut Context<Self>) {
         let Some(Dragged { block, before }) = self.view_look.drag.take() else { return };
         self.view_look.held = None;
@@ -327,8 +320,6 @@ impl CollectionView {
         cx.on_next_frame(window, |this, window, cx| this.tick_follow(window, cx));
     }
 
-    // Store media
-
     /// What "Store media" shows and whether its first trailer plays by itself.
     pub(super) fn store_media_look(&self) -> (StoreMediaKinds, bool) {
         self.settings_now().map(|s| (s.store_media_kinds, s.video_autoplay)).unwrap_or_default()
@@ -343,7 +334,6 @@ impl CollectionView {
     }
 }
 
-/// The ids of the installed extensions' sections.
 fn ext_ids() -> Vec<String> {
     ext_section_labels().into_iter().map(|(id, ..)| id).collect()
 }

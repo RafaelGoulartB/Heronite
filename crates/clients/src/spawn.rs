@@ -24,7 +24,6 @@ pub(crate) fn log_path(paths: &DataPaths, file: &str) -> PathBuf {
     LogPaths::for_data(paths).base.join("clients").join(file)
 }
 
-/// A new, empty log file (the folder made).
 pub(crate) fn create_log(path: &Path) -> std::io::Result<File> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -117,7 +116,6 @@ pub(crate) fn run_to_completion(command: &Command, cancel: &Cancel, timeout: Dur
     Ok(!out.timed_out)
 }
 
-/// How a setup waits for the installer it started.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Waits {
     pub poll: Duration,
@@ -132,11 +130,9 @@ impl Default for Waits {
     }
 }
 
-/// What the wait looks at.
 pub(crate) struct Installer<'a> {
     /// Some program of the installer still runs in the prefix.
     pub running: &'a dyn Fn() -> bool,
-    /// The client's program is in the prefix.
     pub client_installed: &'a dyn Fn() -> bool,
 }
 

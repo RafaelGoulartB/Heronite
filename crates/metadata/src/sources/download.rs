@@ -6,7 +6,6 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-/// What a descriptor says about its download.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceDownload {
@@ -30,7 +29,6 @@ impl SourceDownload {
     }
 }
 
-/// Where a source's download stands on this PC.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DownloadState {
     /// Downloaded and usable: the source can be asked.
@@ -55,7 +53,6 @@ impl DownloadState {
     }
 }
 
-/// The step a download is at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum Phase {
@@ -76,7 +73,6 @@ pub struct DownloadProgress {
     cancel: AtomicBool,
 }
 
-/// A copy of [`DownloadProgress`] to draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProgressSnapshot {
     pub phase: Phase,
@@ -139,7 +135,6 @@ impl std::fmt::Display for Cancelled {
 
 impl std::error::Error for Cancelled {}
 
-/// Whether `err` is [`Cancelled`].
 pub fn is_cancelled(err: &anyhow::Error) -> bool {
     err.downcast_ref::<Cancelled>().is_some()
 }

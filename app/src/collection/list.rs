@@ -106,5 +106,4 @@ pub(super) fn stuck_scrim_glass() -> Div {
         )))
 }
 
-/// Height of one group header row (padding + line).
 pub(super) const GROUP_HEADER_H: f32 = 6.4 * 2. + 15.6;

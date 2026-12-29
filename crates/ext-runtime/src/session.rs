@@ -1,9 +1,3 @@
-//! One-shot sessions: a script compiled once ([`Script`]) and run, for each
-//! lookup, in a runtime of its own on a thread of its own ([`session`]): a
-//! fresh engine with the memory, stack and time limits of [`Limits`], the
-//! bytecode loaded into a context that has no `eval`, no module loader and
-//! nothing of the host but the object its [`SessionHost`] makes.
-
 use std::rc::Rc;
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::Arc;
@@ -18,25 +12,17 @@ use crate::{arrays, convert, describe, Intrinsics, Limits};
 
 const THREAD_STACK: usize = 8 * 1024 * 1024;
 
-/// How long past a call's time limit its caller waits for the thread: the
-/// interrupt handler, a request's own timeout and the host's work after it
-/// fit in it.
+/// Grace period past a call's time limit before declaring the worker thread stuck.
 pub const GRACE: Duration = Duration::from_secs(2);
-/// Threads of one extension left running past their time; at this many it
-/// starts no other session until the app restarts.
 pub const MAX_STUCK_PER_EXTENSION: usize = 1;
-/// Threads of all extensions left running past their time; at this many
-/// no extension starts a session until the app restarts.
 pub const MAX_STUCK: usize = 3;
 
 static STUCK: Mutex<Vec<String>> = parking_lot::const_mutex(Vec::new());
 
-/// How many threads of extension `id` are still running past their time.
 pub fn stuck(id: &str) -> usize {
     STUCK.lock().iter().filter(|s| *s == id).count()
 }
 
-/// Which limit a call went over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Limit {
     Time,
@@ -49,7 +35,6 @@ pub enum Limit {
     Stuck,
 }
 
-/// Why a call of a script gave nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {
     Unreachable(String),
@@ -60,8 +45,7 @@ pub enum CallError {
 }
 
 impl CallError {
-    /// Whether it counts towards the failures that stop the extension (an
-    /// unreachable network or other extensions' stuck threads do not).
+    /// False for transient/external errors (`Unreachable`, `Busy`) that shouldn't trip the circuit breaker.
     pub fn is_failure(&self) -> bool {
         !matches!(self, Self::Unreachable(_) | Self::Busy(_))
     }
@@ -92,8 +76,6 @@ pub(crate) fn compile_module(name: &str, source: &str) -> Result<Vec<u8>, String
     bytecode
 }
 
-/// A compiled script: one ES module, as bytecode, and the functions it
-/// exports once known ([`Script::with_exports`]).
 #[derive(Clone)]
 pub struct Script {
     bytecode: Arc<Vec<u8>>,
@@ -101,25 +83,20 @@ pub struct Script {
 }
 
 impl Script {
-    /// Compiles `source`, a module named `name` (`source.js`), with no
-    /// exports known yet: a [`session`] tells them ([`Calls::exports`]).
     pub fn compile(name: &str, source: &str) -> Result<Self, String> {
         Ok(Self { bytecode: Arc::new(compile_module(name, source)?), exports: Arc::new(Vec::new()) })
     }
 
-    /// This script, knowing it exports `exports`.
     pub fn with_exports(mut self, exports: Vec<String>) -> Self {
         self.exports = Arc::new(exports);
         self
     }
 
-    /// Whether it exports a function `name`.
     pub fn exports(&self, name: &str) -> bool {
         self.exports.iter().any(|e| e == name)
     }
 }
 
-/// The functions a script exports, called one at a time.
 pub trait Calls {
     fn exports(&self) -> Vec<String>;
 
@@ -128,13 +105,8 @@ pub trait Calls {
     fn unreachable(&self) -> Option<String>;
 }
 
-/// What a session's host gives: the object a script's functions get after
-/// their argument, the state of the call running (time, budgets, why it
-/// was stopped), and how an engine error reads.
 pub trait SessionHost: 'static {
-    /// A new call starts: its own time and budgets.
     fn begin(&self);
-    /// The interrupt handler: whether the running script must stop.
     fn should_stop(&self) -> bool;
     fn aborted(&self) -> Option<CallError>;
     fn error(&self, ctx: &Ctx<'_>, e: rquickjs::Error) -> CallError;
@@ -145,8 +117,6 @@ pub trait SessionHost: 'static {
         Self: Sized;
 }
 
-/// `value`, or what it settles to when it is a promise: runs the job queue
-/// until it settles.
 pub(crate) fn settle<'js, H: SessionHost>(host: &H, ctx: &Ctx<'js>, value: Value<'js>) -> Result<Value<'js>, CallError> {
     let Some(promise) = value.as_promise().cloned() else { return Ok(value) };
     loop {
@@ -221,8 +191,6 @@ impl<H: SessionHost> Calls for JsCalls<'_, H> {
     }
 }
 
-/// When the call running on a session's thread must end, and whether its
-/// caller stopped waiting; shared by the thread and its caller.
 pub struct Watch {
     state: Mutex<WatchState>,
 }
@@ -238,7 +206,6 @@ impl Watch {
         Self { state: Mutex::new(WatchState { deadline, done: false, abandoned: false }) }
     }
 
-    /// A new call (or the module's load) starts and must end by `deadline`.
     pub fn set_deadline(&self, deadline: Instant) {
         self.state.lock().deadline = deadline;
     }
@@ -277,9 +244,7 @@ impl Drop for Finished {
     }
 }
 
-/// Runs `f` with the exported functions of `script` of extension `id`, in a
-/// fresh runtime with `limits` on a thread of its own (see the module
-/// docs), its host made there by `host`.
+/// Runs `f` against `script` in a fresh sandboxed QuickJS runtime on a dedicated thread.
 pub fn session<T, H>(
     script: &Script,
     id: &str,

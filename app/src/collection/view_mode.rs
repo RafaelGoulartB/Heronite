@@ -145,7 +145,6 @@ impl Track {
     }
 }
 
-/// How wide `text` is at `size`, in the body's font.
 pub(super) fn text_width(text: &'static str, size: f32, window: &Window) -> f32 {
     let run = TextRun {
         len: text.len(),
@@ -296,7 +295,6 @@ pub(super) fn focus_ring() -> Div {
     div().absolute().inset_0().map(theme::control_corners).border_2().border_color(theme::accent())
 }
 
-/// A menu's chevron: down, and turned up while the menu is `open`.
 pub(super) fn turning_caret(id: &'static str, open: bool, fg: Hsla) -> AnyElement {
     let caret = icon(Icon::ExpandMore, px(CARET), fg);
     if !theme::animations() {

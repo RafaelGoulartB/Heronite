@@ -39,7 +39,6 @@ fn itself(code: &str, output: &str) -> String {
     Some(sent(code, output)).filter(|name| *name != sent(code, COMMON_OUTPUT)).unwrap_or_default()
 }
 
-/// What `code` sends in the draft, and whether that was chosen.
 fn sends(s: &State, code: &str, output: &str) -> (String, bool) {
     let bound = s.draft.buttons.get(code);
     let text = bound.map_or_else(|| itself(code, output), |dst| sent(dst, output));
@@ -79,7 +78,6 @@ fn callouts(s: &State, codes: &[&str], output: &str) -> Vec<pad::Callout> {
     lines
 }
 
-/// What a game gets from `code` now, and whether it is in use.
 fn reads(code: &str, reading: &Reading, output: &str) -> (String, bool) {
     let held = reading.pressed.contains(&code);
     let [lx, ly, rx, ry, lt, rt] = reading.axes;

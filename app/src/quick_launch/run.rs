@@ -8,7 +8,6 @@ use heronite_i18n::tr;
 use crate::collection::palette::launcher::{chosen, Chosen};
 use crate::collection::palette::{self, Act, GameBits};
 
-/// Runs `act` (`id` goes to the palette's history).
 pub(super) fn run(act: Act, id: &str, bits: Option<GameBits>, lib: Option<Arc<Library>>, paths: &DataPaths, cx: &mut App) {
     let game = |key: &str| lib.as_ref().and_then(|l| l.get(key)).cloned();
     match chosen(&act, bits.as_ref()) {

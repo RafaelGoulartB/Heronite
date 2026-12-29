@@ -7,7 +7,6 @@ use crate::error::{ImageError, Result};
 /// extensions that say a picture is animated, which come before its pixels.
 pub const HEAD_BYTES: usize = 64 * 1024;
 
-/// What kind of moving picture a file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Motion {
     Video,
@@ -134,7 +133,6 @@ fn gif_frames(head: &[u8]) -> usize {
         return 0;
     }
     let mut at = 13;
-    // Global colour table.
     if head[10] & 0x80 != 0 {
         at += 3 << ((head[10] & 0x07) + 1);
     }
@@ -160,7 +158,6 @@ fn gif_frames(head: &[u8]) -> usize {
                 if flags & 0x80 != 0 {
                     at += 3 << ((flags & 0x07) + 1);
                 }
-                // LZW minimum code size, then the data blocks.
                 let Some(next) = skip_blocks(at + 1) else { break };
                 at = next;
             }

@@ -351,7 +351,6 @@ pub fn game_overrides(paths: &DataPaths, app_name: &str) -> Settings {
     read_game_section(paths, app_name).1
 }
 
-/// `GameConfig.setSetting` for one or more keys of one game.
 pub fn set_game_settings(paths: &DataPaths, app_name: &str, home: &str, changes: &[(String, Value)]) -> Result<()> {
     if changes.is_empty() {
         return Ok(());
@@ -411,12 +410,10 @@ pub fn forget_emulator_args(paths: &DataPaths, app_name: &str, emulator_args: &s
     })
 }
 
-/// [`set_game_settings`] for a single key.
 pub fn set_game_setting(paths: &DataPaths, app_name: &str, home: &str, key: &str, value: Value) -> Result<()> {
     set_game_settings(paths, app_name, home, &[(key.to_owned(), value)])
 }
 
-/// `GlobalConfig.setSetting` for one or more keys.
 pub fn set_global_settings(paths: &DataPaths, home: &str, changes: &[(String, Value)]) -> Result<()> {
     if changes.is_empty() {
         return Ok(());
@@ -450,7 +447,6 @@ pub fn set_global_settings(paths: &DataPaths, home: &str, changes: &[(String, Va
     Ok(())
 }
 
-/// [`set_global_settings`] for a single key.
 pub fn set_global_setting(paths: &DataPaths, home: &str, key: &str, value: Value) -> Result<()> {
     set_global_settings(paths, home, &[(key.to_owned(), value)])
 }

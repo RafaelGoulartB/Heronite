@@ -2,7 +2,6 @@
 
 use super::Emulator;
 
-/// One process: its `comm` and its command line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Proc {
     pub comm: String,
@@ -48,7 +47,6 @@ pub fn matches(emulator: Emulator, process: &Proc) -> bool {
         || process.args.iter().any(|a| a == flatpak_id(emulator))
 }
 
-/// Every process under `proc_root` (`/proc`).
 #[cfg(not(windows))]
 pub fn list(proc_root: &std::path::Path) -> Vec<Proc> {
     let Ok(entries) = std::fs::read_dir(proc_root) else { return Vec::new() };

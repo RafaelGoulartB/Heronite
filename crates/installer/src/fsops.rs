@@ -207,14 +207,12 @@ fn deep_merge(into: &mut Value, from: &Value) {
     }
 }
 
-/// Sets `(section, [(key, value)])` in an INI file.
 pub fn write_ini(path: &Path, data: &[(String, Vec<(String, String)>)], merge: bool) -> Result<(), String> {
     let old = if merge { fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() } else { String::new() };
     let text = edit_ini(&old, data);
     write_text(path, &text, false)
 }
 
-/// [`write_ini`] on text.
 pub fn edit_ini(text: &str, data: &[(String, Vec<(String, String)>)]) -> String {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();

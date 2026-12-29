@@ -76,7 +76,6 @@ impl PickRomDialog {
     }
 }
 
-/// Radio dot (MUI-like, in the accent colour).
 pub fn radio(on: bool) -> Div {
     div()
         .size(px(18.))

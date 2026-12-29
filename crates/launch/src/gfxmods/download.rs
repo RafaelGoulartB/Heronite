@@ -9,7 +9,6 @@ use crate::net::{Cancel, Net};
 /// How long a downloaded list stays fresh.
 pub(crate) const TTL: Duration = Duration::from_secs(24 * 3600);
 
-/// Whether `path` was written less than [`TTL`] ago.
 pub(crate) fn fresh(path: &Path) -> bool {
     std::fs::metadata(path)
         .and_then(|m| m.modified())

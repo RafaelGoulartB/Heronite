@@ -15,12 +15,10 @@ const DRAWER_W: f32 = 480.;
 /// Space around the drawer (and between it and the grid).
 pub(super) const DRAWER_INSET: f32 = 10.;
 
-/// Bringing the list to the selected game, coming from another page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Opening {
     #[default]
     Done,
-    /// Its row goes to the top.
     Row,
     /// Then down a little, once it was drawn: the group's name over the list
     /// covers its top. How many frames it may still wait (the rows are laid
@@ -40,7 +38,6 @@ pub(super) struct GridUi {
     pub reveal: bool,
 }
 
-/// Paddings and gaps of the list rows.
 #[derive(Clone, Copy)]
 pub(super) struct ListMetrics {
     pub pad_l: f32,
@@ -56,7 +53,6 @@ pub(super) fn grid_columns(width: f32, min_card: f32, gap: f32) -> (usize, f32) 
     (cols, card)
 }
 
-/// Default width of the drawer.
 pub(super) fn drawer_width(viewport_w: f32) -> f32 {
     DRAWER_W.min((viewport_w * 0.47).max(360.))
 }
@@ -188,7 +184,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The Focus list as rows or as covers.
     pub(super) fn set_focus_list(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.ui.focus_list == on {
             return;
@@ -223,7 +218,6 @@ impl CollectionView {
         }
     }
 
-    /// Enter on a game: what its big button does, Play or Install.
     pub(super) fn enter_primary(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(app) = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| g.app_name.clone()) else { return false };
         if self.playing.contains_key(&app) || self.preparing.contains_key(&app) || self.primary_hidden(key) {
@@ -336,7 +330,6 @@ impl CollectionView {
             } else if places.hidden(&full_id) {
                 continue;
             }
-            // The widget's own surface, live.
             use crate::ui::hui::widgets::{widget_view_for, WidgetShown};
             let live = match spec.surface.as_deref() {
                 Some(surf) => widget_view_for(&manifest.id, &spec.id, surf, target, Some(game_key), panel, cx),
@@ -376,7 +369,6 @@ pub(super) struct ExtWidgetPart {
     /// Host attribution beside the title when taking over a native panel.
     pub source: Option<AnyElement>,
     pub body: AnyElement,
-    /// Its title's icon buttons (a refresh), at the title's right.
     pub actions: Vec<AnyElement>,
 }
 

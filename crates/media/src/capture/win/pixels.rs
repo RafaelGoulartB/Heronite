@@ -1,6 +1,5 @@
 use std::sync::OnceLock;
 
-/// The pixel formats a frame comes in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Bgra8,
@@ -142,7 +141,6 @@ fn srgb_lut() -> &'static [u8] {
     LUT.get_or_init(|| (0..LUT_SIZE).map(|i| (srgb_encode(i as f32 / (LUT_SIZE - 1) as f32) * 255.).round() as u8).collect())
 }
 
-/// The sRGB transfer function.
 pub fn srgb_encode(linear: f32) -> f32 {
     if linear <= 0.003_130_8 {
         linear * 12.92
@@ -164,7 +162,6 @@ pub fn rotate(img: Rgb, quarter_turns: u8) -> Rgb {
     let mut out = vec![0u8; w * h * 3];
     for y in 0..oh {
         for x in 0..ow {
-            // The source pixel that lands at (x, y).
             let (u, v) = match turns {
                 1 => (y, h - 1 - x),
                 2 => (w - 1 - x, h - 1 - y),

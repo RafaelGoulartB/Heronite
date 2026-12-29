@@ -11,7 +11,6 @@ use heronite_data::scan_folder::{title_from_executable, title_from_name};
 use super::logic::platforms;
 use super::{AddGameDialog, Mode};
 
-/// What a dropped path is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
     Windows,

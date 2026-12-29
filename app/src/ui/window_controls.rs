@@ -84,7 +84,6 @@ thread_local! {
     static MOVE_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// `el` moves the window when dragged, where the app draws the frame.
 pub fn drag_area<E: InteractiveElement>(el: E, window: &Window) -> E {
     if !own_frame(window) {
         return el;
@@ -111,7 +110,6 @@ pub fn drag_area<E: InteractiveElement>(el: E, window: &Window) -> E {
     })
 }
 
-/// The header's tool button (`super::tool_button_base`), with its own hover colour.
 fn button(
     id: &'static str,
     area: WindowControlArea,
@@ -135,7 +133,6 @@ fn button(
         .child(glyph)
 }
 
-/// The glyphs, drawn in the tool icons' colour and weight.
 fn line(w: f32, h: f32) -> Div {
     div().w(px(w)).h(px(h)).rounded(px(1.)).bg(theme::tool_icon())
 }
