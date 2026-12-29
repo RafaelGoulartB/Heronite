@@ -22,7 +22,8 @@ fn card(id: &'static str, visual: impl IntoElement, title: SharedString, trailin
         .id(id)
         .flex()
         .flex_col()
-        .flex_1()
+        .flex_grow(1.)
+        .flex_basis(px(VISUAL_W))
         .min_w_0()
         .rounded(px(22.))
         .bg(theme::ink_a(0.04))
@@ -42,7 +43,15 @@ fn card(id: &'static str, visual: impl IntoElement, title: SharedString, trailin
                         .items_center()
                         .gap(px(8.))
                         .pb(px(6.))
-                        .child(div().flex_1().font_family(theme::font_heading()).font_weight(theme::W_BOLD).text_size(px(18.)).child(title))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .font_family(theme::font_heading())
+                                .font_weight(theme::W_BOLD)
+                                .text_size(px(18.))
+                                .child(title),
+                        )
                         .children(trailing),
                 )
                 .children(rows),
@@ -91,6 +100,7 @@ impl OnboardingDialog {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap(px(16.))
                     .child(self.games_card(art, cx))
                     .child(self.look_card(art, cx))
@@ -308,9 +318,6 @@ impl OnboardingDialog {
         .when(Step::Overlay.available(), |card| {
             card.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
                     .px(px(18.))
                     .pb(px(14.))
                     .text_size(px(12.))
@@ -328,7 +335,8 @@ impl OnboardingDialog {
             div()
                 .flex()
                 .flex_col()
-                .flex_1()
+                .flex_grow(1.)
+                .flex_basis(px(200.))
                 .min_w_0()
                 .gap(px(8.))
                 .p(px(14.))
@@ -342,7 +350,7 @@ impl OnboardingDialog {
                         .items_center()
                         .gap(px(10.))
                         .child(step_icon(step, done, 30.))
-                        .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).child(step.title())),
+                        .child(div().min_w_0().text_size(px(14.)).font_weight(theme::W_BOLD).child(step.title())),
                 )
                 .child(div().flex_1().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_muted()).child(step.description()))
                 .when(!step.how().is_empty(), |d| d.child(dim(step.how())))
@@ -368,7 +376,7 @@ impl OnboardingDialog {
                     .child(icon(Icon::Lightbulb, px(14.), theme::text_dim()))
                     .child(tr!("Discover").to_uppercase()),
             )
-            .child(div().flex().gap(px(10.)).children(TIPS.map(tip)))
+            .child(div().flex().flex_wrap().gap(px(10.)).children(TIPS.map(tip)))
     }
 }
 
