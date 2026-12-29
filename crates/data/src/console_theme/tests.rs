@@ -34,6 +34,25 @@ fn cover_fit_defaults_to_crop_and_round_trips_with_the_theme() {
 }
 
 #[test]
+fn worlds_is_opt_in_and_picker_preferences_round_trip() {
+    let default = presets::default_theme();
+    assert!(!default.uses(Layout::Worlds));
+    let mut t = presets::by_id("worlds").unwrap();
+    assert_eq!(t.tabs.len(), 1);
+    assert_eq!(t.tabs[0].layout, Layout::Worlds);
+    assert_eq!(t.layouts.world_axis, WorldAxis::Systems);
+    assert_eq!(t.layouts.world_style, WorldStyle::Panorama);
+    t.layouts.world_axis = WorldAxis::Genres;
+    t.layouts.world_style = WorldStyle::Gallery;
+    let saved = t.to_json().unwrap();
+    let value: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(value["tabs"][0]["layout"], "worlds");
+    assert_eq!(value["layouts"]["worldAxis"], "genres");
+    assert_eq!(value["layouts"]["worldStyle"], "gallery");
+    assert_eq!(ConsoleTheme::from_json(&saved).unwrap(), t.normalized());
+}
+
+#[test]
 fn normalized_clamps_and_repairs() {
     let mut t = ConsoleTheme { tabs: (0..9).map(|_| TabSpec::default()).collect(), ..ConsoleTheme::default() };
     t.interface.scale = 400;

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::categories::Categories;
-use heronite_data::console_theme::ShelfSpec;
+use heronite_data::console_theme::{ShelfSpec, WorldAxis};
 use heronite_data::hltb::WikiCache;
 use heronite_data::organize::{GameExtras, Organize};
 use heronite_data::smart_groups::SmartGroups;
@@ -11,6 +11,7 @@ use heronite_data::{CollectionGame, Library};
 use heronite_ext::ExtSnapshot;
 
 use super::super::CollectionView;
+use super::worlds;
 use crate::console::ext_surface::{ext_shelf_game_keys, ext_shelf_surface};
 use crate::console::theme_rows;
 use crate::ui::hui::cached_snapshot;
@@ -136,6 +137,7 @@ struct Inputs {
     day: i64,
     /// "Group copies of a game" (one cover per game, as on the desktop).
     group_copies: bool,
+    world: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -157,6 +159,7 @@ pub(super) struct SourceCache {
     values: HashMap<String, Arc<Vec<String>>>,
     /// Only the currently open computed shelf needs a copy lookup.
     copies: Option<ShelfCopies>,
+    worlds: HashMap<(WorldAxis, String), Arc<Vec<worlds::Group>>>,
 }
 
 impl super::ConsoleUi {
@@ -173,6 +176,7 @@ impl SourceCache {
         self.shelves.clear();
         self.values.clear();
         self.copies = None;
+        self.worlds.clear();
     }
 
     fn check(&mut self, view: &CollectionView, lib: &Arc<Library>) {
@@ -187,6 +191,7 @@ impl SourceCache {
                 && b.categories == view.categories
                 && b.smart == view.smart_groups
                 && b.group_copies == view.ui.group_copies
+                && b.world.as_deref() == view.console.worlds.source()
         });
         if !same {
             self.clear();
@@ -200,6 +205,7 @@ impl SourceCache {
                 ext,
                 day,
                 group_copies: view.ui.group_copies,
+                world: view.console.worlds.source().map(str::to_owned),
             });
         }
     }
@@ -323,13 +329,45 @@ impl CollectionView {
         }
     }
 
+    pub(super) fn world_groups(&self, source: &str, axis: WorldAxis) -> Arc<Vec<worlds::Group>> {
+        let Some(lib) = self.lib.as_ref() else { return Arc::default() };
+        let key = (axis, source.to_owned());
+        {
+            let mut cache = self.console.sources.borrow_mut();
+            cache.check(self, lib);
+            if let Some(groups) = cache.worlds.get(&key) {
+                return groups.clone();
+            }
+        }
+        // The same cache as the shelves. Entering or leaving a world
+        // invalidates both before reading the next set of games.
+        let groups = Arc::new(worlds::groups(axis, &self.source_copies(lib, source), lib, &self.organize(), self.ui.group_copies, |k| {
+            self.art.has_stage(k)
+        }));
+        self.console.sources.borrow_mut().worlds.insert(key, groups.clone());
+        groups
+    }
+
     fn source_copies(&self, lib: &Arc<Library>, source: &str) -> Vec<Arc<CollectionGame>> {
+        self.copies_in(lib, source, self.console.worlds.source())
+    }
+
+    /// The screen saver's source is a user preference for the whole library.
+    pub(super) fn idle_games(&self, source: &str) -> Vec<Arc<CollectionGame>> {
+        let Some(lib) = self.lib.as_ref() else { return Vec::new() };
+        self.collapse_copies(lib, self.copies_in(lib, source, None))
+    }
+
+    fn copies_in(&self, lib: &Arc<Library>, source: &str, world: Option<&str>) -> Vec<Arc<CollectionGame>> {
         let view = {
             let mut cache = self.console.sources.borrow_mut();
             cache.check(self, lib);
             cache.view.get_or_insert_with(|| Arc::new(console_view(lib, self.ui.group_copies))).clone()
         };
-        view.iter().filter(|g| self.console_in_source(lib, g, source)).cloned().collect()
+        view.iter()
+            .filter(|g| self.console_in_source(lib, g, source) && world.is_none_or(|s| self.console_in_source(lib, g, s)))
+            .cloned()
+            .collect()
     }
 
     pub(in crate::collection::console) fn console_last_played(&self, g: &CollectionGame) -> Option<String> {

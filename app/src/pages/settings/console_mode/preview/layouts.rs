@@ -4,7 +4,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
     CarouselStyle, FactStyle, GridPanel, GridPanelArt, Headings, HeroTitle, Layout, Size3, SpotActions, TileShape, TileSize, TileTitles,
-    WheelItems,
+    WheelItems, WorldAxis, WorldStyle,
 };
 use heronite_i18n::tr;
 
@@ -30,6 +30,7 @@ pub(super) fn content(p: &mut Pic) -> Div {
         Layout::Wheel => wheel(p, layer),
         Layout::Carousel => carousel(p, layer),
         Layout::Xbox => xbox(p, layer),
+        Layout::Worlds => worlds(p, layer),
     }
 }
 
@@ -551,6 +552,32 @@ fn grid(p: &mut Pic, layer: Div) -> Div {
         out = out.child(p.at(p.width() - 190., top, side));
     }
     out
+}
+
+fn worlds(p: &mut Pic, layer: Div) -> Div {
+    let (active, other) = match p.t.layouts.world_axis {
+        WorldAxis::Systems => (tr!("Systems"), tr!("Genres")),
+        WorldAxis::Genres => (tr!("Genres"), tr!("Systems")),
+    };
+    let titles = div()
+        .flex()
+        .items_center()
+        .gap(p.u(15.))
+        .child(p.label(active, 10., p.accent).font_weight(W_BOLD))
+        .child(p.label(other, 10., p.muted));
+    let layer = layer.child(p.scrim_left(0.5)).child(p.scrim_bottom(0.7)).child(p.at(32., p.top() + 12., titles));
+    if p.t.layouts.world_style == WorldStyle::Gallery {
+        let mut row = div().flex().items_center().gap(p.u(8.));
+        for i in 0..5 {
+            row = row.child(p.tile_as(Dress::PLAIN, i, 135., Some(TileShape::Portrait), i == 0));
+        }
+        return layer.child(p.at(54., p.top() + 48., row)).child(p.at(32., 260., p.line(180., 15., 0.9)));
+    }
+    let mut row = div().flex().gap(p.u(6.));
+    for i in 0..5 {
+        row = row.child(div().w(p.u(104.)).h(p.u(40.)).rounded(p.u(6.)).bg(if i == 0 { p.accent } else { Rgba { a: 0.18, ..p.text } }));
+    }
+    layer.child(p.at(32., 177., p.line(210., 24., 0.95))).child(p.at(32., 215., p.line(86., 7., 0.7))).child(p.at(32., 249., row))
 }
 
 fn wheel(p: &mut Pic, layer: Div) -> Div {

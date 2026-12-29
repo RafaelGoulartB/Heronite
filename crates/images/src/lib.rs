@@ -139,6 +139,8 @@ pub enum Variant {
         rolloff: f32,
     },
     Reflection,
+    /// A cover with parallel diagonal edges for the console gallery.
+    Strip,
 }
 
 impl std::hash::Hash for Variant {
@@ -152,6 +154,7 @@ impl std::hash::Hash for Variant {
             Variant::Glass { blur_px, saturation } => (2u8, blur_px.to_bits(), saturation.to_bits()).hash(h),
             Variant::Backdrop { blur_px, saturation, rolloff } => (3u8, blur_px.to_bits(), saturation.to_bits(), rolloff.to_bits()).hash(h),
             Variant::Reflection => 6u8.hash(h),
+            Variant::Strip => 8u8.hash(h),
         }
     }
 }
@@ -383,10 +386,13 @@ fn produce(cand: &ImageRef, tw: u32, th: u32, variant: Variant, opts: &Opts) -> 
             fx::swap_rb(&mut px);
             Ok(Decoded { width: w, height: h, bgra: px })
         }
-        Variant::Cover => {
+        Variant::Cover | Variant::Strip => {
             let raster = decode::decode(&bytes, tw, th, opts.jpeg_scaled_decode)?;
             drop(bytes);
             let mut px = resize::cover_to_rgba(raster, tw, th, opts.filter)?;
+            if matches!(variant, Variant::Strip) {
+                fx::strip(&mut px, tw as usize, th as usize);
+            }
             fx::swap_rb(&mut px);
             Ok(Decoded { width: tw, height: th, bgra: px })
         }

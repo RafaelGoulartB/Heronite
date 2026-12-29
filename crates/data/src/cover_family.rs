@@ -97,7 +97,10 @@ pub fn console_families(theme: &ConsoleTheme) -> Vec<CoverFamily> {
     if theme.uses(Layout::Xbox) {
         out.extend([CoverFamily::Wide, CoverFamily::Square, CoverFamily::Tall]);
     }
-    if theme.uses(Layout::Grid) && theme.layouts.grid_panel == GridPanel::Right && theme.layouts.grid_panel_art == GridPanelArt::Wide {
+    if (theme.uses(Layout::Grid) || theme.uses(Layout::Worlds))
+        && theme.layouts.grid_panel == GridPanel::Right
+        && theme.layouts.grid_panel_art == GridPanelArt::Wide
+    {
         out.push(CoverFamily::Wide);
     }
     if let Some(shape) = theme.layouts.dashboard.art.shape().filter(|_| theme.uses(Layout::Dashboard)) {

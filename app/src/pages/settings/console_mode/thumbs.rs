@@ -1,4 +1,4 @@
-//! Small schematic pictures of the eight layouts, for the tab editor.
+//! Small schematic pictures of the layouts, for the tab editor.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -49,6 +49,14 @@ fn blocks(layout: Layout) -> Vec<(f32, f32, f32, f32, f32)> {
             (31., 6., 22., 38., 0.8),
             (49., 9., 14., 32., 0.35),
             (62., 14., 16., 24., 0.25),
+        ],
+        Layout::Worlds => vec![
+            (7., 17., 15., 2., 0.45),
+            (7., 22., 41., 6., 0.95),
+            (7., 31., 19., 2., 0.5),
+            (7., 39., 21., 5., 0.9),
+            (30., 39., 22., 5., 0.3),
+            (54., 39., 20., 5., 0.3),
         ],
         Layout::Xbox => vec![
             (5., 6., 28., 14., 0.7),

@@ -280,10 +280,26 @@ pub fn living_room() -> ConsoleTheme {
     })
 }
 
+/// A library explored one system or genre at a time.
+pub fn worlds() -> ConsoleTheme {
+    from_classic("worlds", n_!("Worlds"), n_!("Pick a system or genre to open its home, browse its games and narrow them down."), |t| {
+        t.tabs = vec![TabSpec::new(n_!("Worlds"), Layout::Worlds, "all")];
+        t.shelves = ["recent", "added", "favourites", "installed"].map(|kind| ShelfSpec::new(kind, true)).into();
+        t.shelf_limit = 10;
+        t.tiles.corners = Corners::Soft;
+        t.tiles.titles = TileTitles::Focused;
+        t.hero.overview = true;
+        t.layouts.grid_panel = GridPanel::Right;
+        t.interface.accent = "#bdecdc".into();
+        t.background.dim = 24;
+        t.game_page = GamePage::Sheet;
+    })
+}
+
 /// Every built-in theme listed, the default ([`minimal`]) first (not the
 /// base, [`classic`]).
 pub fn all() -> Vec<ConsoleTheme> {
-    vec![minimal(), pulse(), cinema(), arcade(), hub(), living_room()]
+    vec![minimal(), pulse(), cinema(), worlds(), arcade(), hub(), living_room()]
 }
 
 pub fn by_id(id: &str) -> Option<ConsoleTheme> {
