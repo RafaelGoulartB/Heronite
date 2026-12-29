@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use anyhow::Result;
-use heronite_i18n::n_;
+use heronite_i18n::{n_, trc};
 
 use crate::json_store;
 use crate::models::{CompletionStatus, LocalGameMeta, LocalMetaFile, StatusesFile};
@@ -83,12 +83,14 @@ pub fn default_statuses() -> Vec<CompletionStatus> {
 /// A status name as shown: the default ones follow the interface language,
 /// the ones the user typed stay as they are.
 pub fn status_label(name: &str) -> &str {
-    const DEFAULT_NAMES: [&str; 9] =
-        ["Beaten", "Playing", "On Going", "Plan to Play", "Played", "On Hold", "Not Played", "Completed", "Abandoned"];
-    if DEFAULT_NAMES.contains(&name) {
-        heronite_i18n::tr(name)
-    } else {
-        name
+    match name {
+        // These words also label playtime, running games and totals across games.
+        "Beaten" => trc!("status", "Beaten"),
+        "Playing" => trc!("status", "Playing"),
+        "Played" => trc!("status", "Played"),
+        "Abandoned" => trc!("status", "Abandoned"),
+        "On Going" | "Plan to Play" | "On Hold" | "Not Played" | "Completed" => heronite_i18n::tr(name),
+        _ => name,
     }
 }
 
@@ -131,6 +133,7 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
         | "gram"
         | "w trakcie"
         | "играю"
+        | "сеичас играю"
         | "в процессе"
         | "正在玩"
         | "在玩"
@@ -161,6 +164,7 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
         | "planowane"
         | "zaplanowane"
         | "планирую"
+        | "в планах"
         | "запланировано"
         | "计划游玩"
         | "計劃遊玩"
@@ -172,10 +176,12 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
         | "プレイ予定"
         | "積みゲー" => "plan-to-play",
         "on hold" | "paused" | "em espera" | "em pausa" | "en espera" | "en pausa" | "en attente" | "en pause" | "pausiert"
-        | "auf eis gelegt" | "in attesa" | "in pausa" | "wstrzymane" | "отложено" | "на паузе" | "搁置" | "擱置" | "暂停" | "暫停"
-        | "beklemede" | "ara verildi" | "保留" | "中断" => "on-hold",
-        "played" | "jogado" | "jugado" | "joue" | "gespielt" | "giocato" | "grane" | "grano" | "играл" | "сыграно" | "玩过" | "玩過"
-        | "已玩" | "已游玩" | "已遊玩" | "oynandi" | "oynadim" | "プレイ済み" | "プレイした" => "played",
+        | "auf eis gelegt" | "in attesa" | "in pausa" | "wstrzymane" | "отложено" | "отложена" | "на паузе" | "搁置" | "擱置" | "暂停"
+        | "暫停" | "beklemede" | "ara verildi" | "保留" | "中断" => "on-hold",
+        "played" | "jogado" | "jugado" | "joue" | "gespielt" | "giocato" | "grane" | "grano" | "играл" | "сыграно" | "наиграна"
+        | "玩过" | "玩過" | "已玩" | "已游玩" | "已遊玩" | "oynandi" | "oynadim" | "プレイ済み" | "プレイした" => {
+            "played"
+        }
         "endless"
         | "continuous"
         | "on going"
@@ -190,6 +196,7 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
         | "senza fine"
         | "niekonczace sie"
         | "бесконечная"
+        | "долгоиграющая"
         | "бесконечно"
         | "无尽"
         | "無盡"
@@ -212,6 +219,7 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
         | "ukonczone w 100"
         | "завершено"
         | "проидено на 100"
+        | "проидена на 100"
         | "已完成"
         | "全成就"
         | "完美通关"
@@ -220,8 +228,8 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
         | "コンプリート"
         | "完全クリア" => "completed",
         "abandoned" | "dropped" | "abandonado" | "abandonne" | "abgebrochen" | "aufgegeben" | "abbandonato" | "porzucone" | "брошено"
-        | "заброшено" | "已放弃" | "已放棄" | "放弃" | "放棄" | "弃坑" | "棄坑" | "birakildi" | "yarim birakildi" | "terk edildi"
-        | "断念" | "投げ出した" => "abandoned",
+        | "заброшено" | "заброшена" | "已放弃" | "已放棄" | "放弃" | "放棄" | "弃坑" | "棄坑" | "birakildi" | "yarim birakildi"
+        | "terk edildi" | "断念" | "投げ出した" => "abandoned",
         "not played"
         | "unplayed"
         | "nao jogado"
@@ -235,6 +243,7 @@ pub fn slug_from_status_name(name: &str) -> &'static str {
         | "nie grano"
         | "niegrane"
         | "не играл"
+        | "не запускалась"
         | "не сыграно"
         | "未玩"
         | "未玩过"

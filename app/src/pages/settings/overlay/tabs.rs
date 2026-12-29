@@ -3,6 +3,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::overlay_prefs::PanelTab;
+use heronite_data::status::status_label;
 use heronite_i18n::tr;
 use heronite_platform::{supported, Feature};
 
@@ -231,7 +232,7 @@ fn sketch_rows(tab: Tab) -> Vec<(Icon, &'static str, End)> {
                 rows.push((Icon::Tune, tr!("FPS limit"), value("60 FPS")));
             }
             rows.extend([
-                (Icon::Flag, tr!("Status"), value(tr!("Playing"))),
+                (Icon::Flag, tr!("Status"), value(status_label("Playing"))),
                 (Icon::Home, tr!("Back to Heronite"), End::More),
                 (Icon::PowerSettingsNew, tr!("Quit game"), End::More),
             ]);

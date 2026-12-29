@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{BackgroundSource, InterfaceMode};
+use heronite_data::status::status_label;
 use heronite_data::ui_state::CollectionMode;
 use heronite_i18n::tr;
 
@@ -339,9 +340,10 @@ fn game_side(b: Board, panel: Hsla, w: f32) -> Div {
                 .py(b.p(5.))
                 .rounded_full()
                 .bg(panel)
-                .w(b.p(96.))
+                .self_start()
+                .min_w(b.p(96.))
                 .child(div().size(b.p(7.)).rounded_full().bg(theme::accent()))
-                .child(b.text(11., theme::text_primary(), tr!("Playing"))),
+                .child(b.text(11., theme::text_primary(), status_label("Playing"))),
         )
         .child(
             div()
