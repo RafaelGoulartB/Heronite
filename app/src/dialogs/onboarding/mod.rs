@@ -332,6 +332,13 @@ impl Render for OnboardingDialog {
                 self.render_look(&art, width - 2. * (CARD_PAD + 1.), cx)
             }
         };
+        // The list of remaining steps can take several lines in a short window.
+        let header = self.render_header(cx).mb(px(22.));
+        let (pinned, inline) = if self.view == View::Hub && crate::ui::content_size(window).height < px(620.) {
+            (None, Some(header))
+        } else {
+            (Some(header), None)
+        };
         let card = glass::glass_panel(theme::R_SHEET)
             .id("onboarding")
             .occlude()
@@ -347,8 +354,8 @@ impl Render for OnboardingDialog {
             .text_color(theme::text_primary())
             .font_family(theme::font_body())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.render_header(cx))
-            .child(div().id("onb-body").flex_1().min_h_0().mt(px(22.)).overflow_y_scroll().child(body))
+            .children(pinned)
+            .child(div().id("onb-body").flex_1().min_h_0().overflow_y_scroll().children(inline).child(body))
             .children(self.error.clone().map(|e| error_box(e).mt(px(10.)).flex_none()))
             .child(self.render_footer(cx))
             .child(

@@ -108,7 +108,9 @@ Pages, dialogs, drawers and popovers say the same things in the same places. Sta
 
 ## Verifying visually
 
-UI changes must be verified visually before opening a PR: on the dark and the light theme, in German (the longest texts), and at 1280×900, 900×700 and 640×480.
+Before opening a PR, verify UI changes in German on the dark and light themes at 1280×900, 900×700 and 640×480.
+
+For a long navigation label, try [Stores and apps in Russian](../assets/screenshots/stores-navigation-ru.webp) or Turkish with more than four stores connected. The menu should leave room for the logos and the extra store count. The panel title should wrap inside the sidebar.
 
 1. Build `cargo build -p heronite` (defaults to `target/debug/heronite-rs`), or build with `--profile quick` and pass `target/quick/heronite-rs` as `scripts/shot.sh`'s third argument.
 2. Capture off-screen on Hyprland with [`scripts/shot.sh`](../scripts/shot.sh):
