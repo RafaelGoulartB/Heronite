@@ -8,6 +8,30 @@ use serde::{Deserialize, Serialize};
 
 pub const FORMAT: u32 = 1;
 
+/// Linux deployment strategy, saved per game independently of its loadouts.
+/// Kept in the portable list so a Windows edit preserves the user's choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeploymentBackend {
+    FuseOverlayfs,
+    ConsolidatedFuseOverlayfs,
+    KernelOverlayfs,
+    #[default]
+    #[serde(other)]
+    ConsolidatedStaticNlink,
+}
+
+impl DeploymentBackend {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::FuseOverlayfs => "fuse-overlayfs",
+            Self::ConsolidatedFuseOverlayfs => "consolidated fuse-overlayfs",
+            Self::ConsolidatedStaticNlink => "consolidated + static_nlink",
+            Self::KernelOverlayfs => "kernel OverlayFS",
+        }
+    }
+}
+
 /// The mods of one game (`<mods root>/<game key>/mods.json`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -19,6 +43,7 @@ pub struct ModList {
     pub title: String,
     /// "Play with mods": false = the game starts vanilla, mods stay installed.
     pub active: bool,
+    pub deployment_backend: DeploymentBackend,
     /// Use pak_mods on compatible games even when REFramework isn't detected.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub force_pak_mods: bool,

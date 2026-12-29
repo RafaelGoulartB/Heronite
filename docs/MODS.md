@@ -141,6 +141,59 @@ unselected. When you start in Load Order, the file list stays open so you
 can compare another pair. Drag the selection by a handle, Ctrl-click to
 adjust it, click another row to replace it, or click empty space to clear it.
 
+## Linux deployment
+
+Choose **Mods → Game → Deployment backend** while the game is stopped.
+The choice belongs to the game (`deploymentBackend` in `mods.json`).
+Switching backends keeps the same loadouts, priority order and Overwrite files.
+
+- **kernel OverlayFS** uses a consolidated tree and a private Linux user
+  and mount namespace. The game and its children see the modded folder.
+  Other programs see the original game. This requires a kernel and policy
+  that allow unprivileged user namespaces and OverlayFS, plus an upper
+  filesystem supporting the required file types and extended attributes.
+  Heronite tests the actual mount before launch. A failed check stops the
+  launch and suggests a FUSE backend. No host utilities or elevated
+  privileges are required.
+- **consolidated + static_nlink** is the default for games without a saved
+  preference. It uses fuse-overlayfs with one mod directory and reports
+  a link count of one for directories to avoid counting subdirectories.
+- **consolidated fuse-overlayfs** uses the same tree with ordinary directory
+  link counts. Try it if a tool relies on those counts.
+- **fuse-overlayfs** supplies one lower directory per enabled layer. This can
+  reduce preparation for a few large mods. A layer that needs provider-specific
+  filenames still gets its own temporary tree.
+
+The FUSE choices share the existing FUSE checks and fuse-overlayfs download.
+When consolidating, Heronite resolves provider mappings, merges directories
+in load order and keeps the last entry at each exact path. It links winning
+files into `.layers/000` and copies files when hard links are unavailable.
+It removes this temporary tree after play and rebuilds it at launch to
+reflect package replacements, priority changes and game updates. Never edit
+the links directly because they share file contents with installed packages.
+
+The game is the lowest read-only layer and Overwrite is the writable top
+layer. On first use of kernel OverlayFS, Heronite converts alternate FUSE
+deletion markers in Overwrite to markers understood by both drivers.
+
+### Launching with kernel OverlayFS
+
+For a direct launch Heronite wraps the final game command after preparing
+the prefix. The helper preserves the user's UID, GID, arguments and working
+directory, then replaces itself with the game process. The kernel releases
+the private mount when the last process in its namespace exits.
+
+For a Steam URI launch, use **Add to Steam launch options** in Mods.
+Heronite asks before inserting its helper in front of `%command%`. The
+existing Steam client stays outside the namespace. Starting from Steam
+without an active Heronite kernel session passes the command through.
+If you move or uninstall Heronite, remove the old helper from the game's
+Steam launch options. Other store clients that start games independently
+of Heronite need a FUSE backend.
+
+To test the rootless mount and Overwrite lifecycle on Linux, run
+`cargo test -p heronite-mods --features manual-tests --test kernel_overlay`.
+
 ## Provider boundary
 
 - `install/providers.rs` inspects staged files and builds into a temporary
@@ -152,11 +205,9 @@ adjust it, click another row to replace it, or click empty space to clear it.
 - Provider-specific target names belong in a deployment planner. Fluffy
   resolves PAKs and store-specific loose-file conversions here. Conflict
   analysis and deployment consume the same game-relative mapping.
-- The platform selects the deployment backend at build time. Linux uses
-  fuse-overlayfs with a writable upper directory. Windows uses a journal
-  to track files placed in the game directory and restore originals after
-  play. If FUSE is unavailable on Linux, modded launch stops with an error.
-  Keep game-specific placement rules out of both backends.
+- `apply.rs` passes the resolved layer order and planner to deployment.
+  Linux selects a `DeploymentBackend` per game. Windows uses a journal to track files placed in the game directory
+  and restore originals after play. Keep provider rules out of deployment.
 
 A new provider should define its detection and build recipe, stable component
 keys and any configuration UI it needs. Test replacement, inactive slots,

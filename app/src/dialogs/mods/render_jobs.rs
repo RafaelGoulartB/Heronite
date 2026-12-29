@@ -89,7 +89,11 @@ impl ModsPanel {
         }
         out.extend(self.limit_notices(v));
         out.extend(self.loader_notices(v, cx));
-        if let Some(value) = g.steam_overrides_missing.clone().filter(|_| !g.info.native) {
+        if let Some(value) = g
+            .steam_overrides_missing
+            .clone()
+            .filter(|_| !g.info.native || g.list.deployment_backend == heronite_mods::DeploymentBackend::KernelOverlayfs)
+        {
             out.push(
                 tinted(Tone::Warn, Icon::Build)
                     .child(words(

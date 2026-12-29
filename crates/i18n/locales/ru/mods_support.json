@@ -1,4 +1,10 @@
 {
+  "Combines mods and speeds up folder lookups by reporting one link per directory.": "Объединяет моды и ускоряет поиск папок, сообщая об одной ссылке на каталог.",
+  "Kernel OverlayFS is unavailable. Check user namespace and filesystem support or choose a FUSE backend in Mods → Game. {error}": "OverlayFS ядра недоступна. Проверьте поддержку пользовательских пространств имён и файловой системы или выберите FUSE в разделе Моды → Игра. {error}",
+  "Kernel OverlayFS needs a Steam launch option. Open Mods and choose “Add to Steam launch options” before playing.": "Для OverlayFS ядра нужен параметр запуска Steam. Перед игрой откройте «Моды» и выберите «Добавить в параметры запуска Steam».",
+  "Mods are already in use for this game.": "Моды этой игры уже используются.",
+  "This store client cannot inherit a private kernel mount. Choose a FUSE backend in Mods → Game.": "Клиент этого магазина не может унаследовать отдельное монтирование ядра. Выберите FUSE в разделе Моды → Игра.",
+  "Uses a private Linux mount for the game. Steam games need a Heronite launch option.": "Использует отдельное монтирование Linux для игры. Для игр Steam нужен параметр запуска Heronite.",
   "Should work": "Должно работать",
   "Needs extra steps": "Требуются доп. шаги",
   "Untested game": "Непроверенная игра",

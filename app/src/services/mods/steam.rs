@@ -106,14 +106,92 @@ fn with_overrides(line: &str, add: &[String]) -> String {
     format!("{VAR}=\"{value}\" {command}")
 }
 
-/// The value to add to the Steam game's launch options, read from Steam.
-pub(super) fn missing_overrides(paths: &DataPaths, app_id: &str, list: &ModList) -> Option<String> {
+#[cfg(target_os = "linux")]
+pub(super) fn overlay_prefix(layers: &std::path::Path, steam: bool) -> Result<Vec<String>, String> {
+    use heronite_mods::deploy::kernel::{STEAM, WRAP};
+    // Steam persists this path beyond the lifetime of an AppImage mount.
+    let exe = if steam {
+        crate::system::own_exe::own_executable().ok_or_else(|| "Cannot locate the Heronite executable".to_string())?
+    } else {
+        std::env::current_exe().map_err(|e| e.to_string())?
+    };
+    let path = |p: &std::path::Path| p.to_str().map(str::to_owned).ok_or_else(|| format!("Invalid UTF-8 path: {}", p.display()));
+    Ok(vec![path(&exe)?, (if steam { STEAM } else { WRAP }).into(), path(layers)?, "--".into()])
+}
+
+fn kernel_prefix(paths: &DataPaths, game_key: &str, list: &ModList) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "linux")]
+    if list.deployment_backend == heronite_mods::DeploymentBackend::KernelOverlayfs && list.applies() {
+        return overlay_prefix(&heronite_mods::ModsRoot::default_for(paths).game(game_key).layers(), true);
+    }
+    let _ = (paths, game_key, list);
+    Ok(Vec::new())
+}
+
+fn has_prefix(line: &str, prefix: &[String]) -> bool {
+    prefix.is_empty()
+        || shlex::split(line).is_some_and(|tokens| {
+            tokens.iter().position(|t| t == options::COMMAND).is_some_and(|i| tokens[..i].windows(prefix.len()).any(|w| w == prefix))
+        })
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn require_kernel_wrapper(paths: &DataPaths, app_id: &str, game_key: &str) -> Result<(), String> {
+    let prefix = overlay_prefix(&heronite_mods::ModsRoot::default_for(paths).game(game_key).layers(), true)?;
+    let line = crate::services::steam_library::steam(paths).read(app_id)?.launch_options;
+    if !has_prefix(&line, &prefix) {
+        return Err(tr!(
+            "Kernel OverlayFS needs a Steam launch option. Open Mods and choose “Add to Steam launch options” before playing."
+        )
+        .to_string());
+    }
+    Ok(())
+}
+
+fn with_prefix(line: &str, prefix: &[String]) -> Result<String, String> {
+    if has_prefix(line, prefix) {
+        return Ok(line.to_string());
+    }
+    let quoted = shlex::try_join(prefix.iter().map(String::as_str)).map_err(|e| e.to_string())?;
+    let line = line.trim();
+    let spans = words(line);
+    if let Some(i) = spans.iter().position(|&(s, e)| line[s..e].trim_matches(['"', '\'']) == options::COMMAND) {
+        // Replace our previous wrapper if Heronite or the mod store moved.
+        let command = spans[i].0;
+        let mut start = command;
+        if let Some(previous) = i.checked_sub(prefix.len()) {
+            let before = spans[previous].0;
+            if shlex::split(&line[before..command])
+                .is_some_and(|args| args.len() == prefix.len() && args.get(1) == prefix.get(1) && args.last() == prefix.last())
+            {
+                start = before;
+            }
+        }
+        Ok(format!("{}{quoted} {}", &line[..start], &line[command..]))
+    } else {
+        Ok(format!("{quoted} {} {line}", options::COMMAND).trim_end().to_string())
+    }
+}
+
+fn needed(line: &str, dlls: &[String], prefix: &[String]) -> Option<String> {
+    let mut values = Vec::new();
+    if let Some(value) = value_to_add(line, dlls) {
+        values.push(value);
+    }
+    if !has_prefix(line, prefix) {
+        values.push("kernel OverlayFS".into());
+    }
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+pub(super) fn missing_overrides(paths: &DataPaths, app_id: &str, game_key: &str, list: &ModList) -> Option<String> {
     let wanted = wanted(list);
-    if wanted.is_empty() {
+    let prefix = kernel_prefix(paths, game_key, list).ok()?;
+    if wanted.is_empty() && prefix.is_empty() {
         return None;
     }
     let snapshot = crate::services::steam_library::steam(paths).read(app_id).ok()?;
-    value_to_add(&snapshot.launch_options, &wanted)
+    needed(&snapshot.launch_options, &wanted, &prefix)
 }
 
 impl ModsService {
@@ -122,7 +200,8 @@ impl ModsService {
         let Some(app_id) = game.info.steam_app_id.clone().filter(|_| game.info.through_steam) else { return };
         let (paths, key, title) = (self.data_paths.clone(), game_key.to_string(), game.info.title.clone());
         cx.spawn(async move |this, cx| {
-            let result = cx.background_spawn(async move { add_to_steam(&paths, &app_id, &shared.list(), &title) }).await;
+            let game_key = key.clone();
+            let result = cx.background_spawn(async move { add_to_steam(&paths, &app_id, &game_key, &shared.list(), &title) }).await;
             this.update(cx, |s, cx| {
                 let (message, error) = match result {
                     Ok(message) => {
@@ -141,16 +220,18 @@ impl ModsService {
 }
 
 /// Changes the launch options in Steam. The error says what to paste instead.
-fn add_to_steam(paths: &DataPaths, app_id: &str, list: &ModList, title: &str) -> Result<String, String> {
+fn add_to_steam(paths: &DataPaths, app_id: &str, game_key: &str, list: &ModList, title: &str) -> Result<String, String> {
     let wanted = wanted(list);
     let steam = crate::services::steam_library::steam(paths);
     let snapshot = steam.read(app_id)?;
     let line = snapshot.launch_options;
-    let Some(value) = value_to_add(&line, &wanted) else {
+    let prefix = kernel_prefix(paths, game_key, list)?;
+    let Some(value) = needed(&line, &wanted, &prefix) else {
         return Ok(tr!("The launch options of {game} in Steam already have what the mods need", game = title).to_string());
     };
     let add = missing(&line, &wanted);
-    let new_line = with_overrides(&line, &add);
+    let new_line = with_prefix(&line, &prefix)?;
+    let new_line = if add.is_empty() { new_line } else { with_overrides(&new_line, &add) };
     let paste = tr!("In Steam, open the game's Properties and put this in the launch options: {line}", line = new_line);
     if !options::parse(&line).editable {
         return Err(tr!(
@@ -173,6 +254,24 @@ fn add_to_steam(paths: &DataPaths, app_id: &str, list: &ModList, title: &str) ->
 #[cfg(test)]
 mod tests {
     use super::{missing, value_to_add, with_overrides};
+
+    #[test]
+    fn overlay_wrapper_preserves_command_arguments_and_environment() {
+        let prefix = dlls(&["/path with space/app", "--heronite-steam-overlay", "/layer dir", "--"]);
+        for line in ["", "-fullscreen", "FOO=1 gamemoderun %command% -fullscreen"] {
+            let wrapped = super::with_prefix(line, &prefix).unwrap();
+            assert!(super::has_prefix(&wrapped, &prefix));
+            assert_eq!(super::with_prefix(&wrapped, &prefix).unwrap(), wrapped);
+            assert_eq!(wrapped.matches("%command%").count(), 1);
+            assert!(wrapped.ends_with(if line.is_empty() { "%command%" } else { "%command% -fullscreen" }));
+            let both = with_overrides(&wrapped, &dlls(&["dinput8"]));
+            assert!(super::has_prefix(&both, &prefix));
+            assert!(super::needed(&both, &dlls(&["dinput8"]), &prefix).is_none());
+            let moved = dlls(&["/new/app", "--heronite-steam-overlay", "/new/layers", "--"]);
+            let replaced = super::with_prefix(&wrapped, &moved).unwrap();
+            assert_eq!(replaced, super::with_prefix(line, &moved).unwrap());
+        }
+    }
 
     fn dlls(names: &[&str]) -> Vec<String> {
         names.iter().map(|d| d.to_string()).collect()

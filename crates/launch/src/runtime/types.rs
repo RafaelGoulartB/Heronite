@@ -187,6 +187,9 @@ pub trait GameMods: Send + Sync {
 
 /// Mods in place for one session.
 pub struct AppliedMods {
+    /// Wrap the final game command, after preparation and other launchers.
+    /// A Steam URI must arrange the same prefix in Steam's launch options.
+    pub command_prefix: Vec<String>,
     /// Variables added to the game's command (`WINEDLLOVERRIDES` of the mod loaders), merged with
     /// the command's own by the launcher.
     pub env: Vec<(String, String)>,

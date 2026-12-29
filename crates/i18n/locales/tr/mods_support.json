@@ -1,4 +1,10 @@
 {
+  "Combines mods and speeds up folder lookups by reporting one link per directory.": "Modları birleştirir ve dizin başına bir bağlantı bildirerek klasör aramayı hızlandırır.",
+  "Kernel OverlayFS is unavailable. Check user namespace and filesystem support or choose a FUSE backend in Mods → Game. {error}": "Çekirdek OverlayFS kullanılamıyor. Kullanıcı ad alanı ve dosya sistemi desteğini kontrol edin veya Modlar → Oyun bölümünden FUSE seçin. {error}",
+  "Kernel OverlayFS needs a Steam launch option. Open Mods and choose “Add to Steam launch options” before playing.": "Çekirdek OverlayFS için bir Steam başlatma seçeneği gerekir. Oynamadan önce Modlar bölümünü açıp “Steam başlatma seçeneklerine ekle”yi seçin.",
+  "Mods are already in use for this game.": "Bu oyunun modları zaten kullanımda.",
+  "This store client cannot inherit a private kernel mount. Choose a FUSE backend in Mods → Game.": "Bu mağaza istemcisi özel çekirdek bağlamasını devralamıyor. Modlar → Oyun bölümünden FUSE seçin.",
+  "Uses a private Linux mount for the game. Steam games need a Heronite launch option.": "Oyun için özel bir Linux bağlama alanı kullanır. Steam oyunları için bir Heronite başlatma seçeneği gerekir.",
   "Should work": "Çalışmalı",
   "Needs extra steps": "Ek adımlar gerekiyor",
   "Untested game": "Denenmemiş oyun",

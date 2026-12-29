@@ -35,3 +35,8 @@ required-features = ["manual-tests"]
 
 [lints]
 workspace = true
+
+[[test]]
+name = "kernel_overlay"
+harness = false
+required-features = ["manual-tests"]

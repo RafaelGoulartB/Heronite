@@ -1,5 +1,5 @@
 //! What the app asks about a game's applied mods, whatever the system: on
-//! Linux they are a `fuse-overlayfs` mount ([`crate::deploy`]), on Windows
+//! Linux they are a FUSE or kernel overlay ([`crate::deploy`]), on Windows
 //! files put into the game folder ([`crate::journal_deploy`]).
 
 use std::path::{Path, PathBuf};
@@ -25,6 +25,10 @@ impl Planner for () {
 pub fn in_use(root: &ModsRoot, dir: &Path) -> bool {
     #[cfg(not(windows))]
     {
+        #[cfg(target_os = "linux")]
+        if crate::deploy::kernel::in_use(root.path(), dir) {
+            return true;
+        }
         crate::deploy::is_ours_mounted(root, dir)
     }
     #[cfg(windows)]

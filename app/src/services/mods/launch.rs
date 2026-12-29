@@ -48,7 +48,12 @@ fn with_extension_env(mods: Option<AppliedMods>, env: Vec<(String, String)>) -> 
             applied.env.extend(env);
             applied
         }
-        None => AppliedMods { env, summary: format!("Extensions added to the environment: {names}"), guard: Box::new(()) },
+        None => AppliedMods {
+            command_prefix: Vec::new(),
+            env,
+            summary: format!("Extensions added to the environment: {names}"),
+            guard: Box::new(()),
+        },
     })
 }
 
@@ -82,6 +87,11 @@ fn apply_to(paths: &DataPaths, game_key: &str, status: &mut dyn FnMut(&str)) -> 
     let game_dir = found.dir.ok_or_else(|| {
         tr!("The folder of {game} was not found on this computer, so its mods cannot be applied", game = game.title.clone())
     })?;
+    #[cfg(target_os = "linux")]
+    if found.through_steam && list.deployment_backend == heronite_mods::DeploymentBackend::KernelOverlayfs {
+        let app_id = game.steam_app_id.as_deref().unwrap_or_default();
+        super::steam::require_kernel_wrapper(paths, app_id, game_key)?;
+    }
     let tools_bin = paths.root.join("tools/bin");
     // Windows: the user's own folders (Documents may be OneDrive's).
     let (local_app_data, documents) = (dirs::data_local_dir().unwrap_or_default(), dirs::document_dir().unwrap_or_default());
@@ -108,7 +118,12 @@ fn apply_to(paths: &DataPaths, game_key: &str, status: &mut dyn FnMut(&str)) -> 
         }
     };
     let applied = apply::apply(&request, &mut progress, &AtomicBool::new(false))?;
-    Ok(applied.map(|applied| AppliedMods { env: applied.env.clone(), summary: applied.summary.clone(), guard: Box::new(applied) }))
+    let Some(applied) = applied else { return Ok(None) };
+    #[cfg(target_os = "linux")]
+    let command_prefix = if let Some(layers) = applied.launch_layers() { super::steam::overlay_prefix(layers, false)? } else { Vec::new() };
+    #[cfg(not(target_os = "linux"))]
+    let command_prefix = Vec::new();
+    Ok(Some(AppliedMods { command_prefix, env: applied.env.clone(), summary: applied.summary.clone(), guard: Box::new(applied) }))
 }
 
 /// At start, off the UI thread: sweeps what an install that never finished left in each game's folder and, with `unmount_stale`, takes away the mods a crash left applied (those of the games in `running` stay).

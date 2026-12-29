@@ -171,7 +171,9 @@ impl ModsService {
                 })
                 .unwrap_or(false);
             let Some(app_id) = steam.filter(|_| current) else { return };
-            let missing = cx.background_spawn(async move { super::steam::missing_overrides(&paths, &app_id, &shared.list()) }).await;
+            let game_key = key.clone();
+            let missing =
+                cx.background_spawn(async move { super::steam::missing_overrides(&paths, &app_id, &game_key, &shared.list()) }).await;
             this.update(cx, |s, cx| {
                 if s.checks.get(&key) != Some(&run) {
                     return;

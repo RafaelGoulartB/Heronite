@@ -134,7 +134,7 @@ fn is_plain_name(name: &str) -> bool {
 /// Deletes everything the mods root keeps for the game.
 pub fn forget_game(root: &ModsRoot, game_key: &str, game_dir: Option<&Path>) -> Result<(), String> {
     #[cfg(not(windows))]
-    let applied = game_dir.is_some_and(crate::deploy::is_mounted);
+    let applied = game_dir.is_some_and(|dir| crate::deploy::is_mounted(dir) || crate::deployment::in_use(root, dir));
     #[cfg(windows)]
     let applied = game_dir.is_some_and(|d| crate::deployment::in_use(root, d));
     if applied {
@@ -198,6 +198,7 @@ mod tests {
         let list = load(&dirs);
         assert_eq!(list.layer_order.iter().map(|id| id.option.as_deref()).collect::<Vec<_>>(), [Some("B"), Some("A"), None]);
         assert_eq!(crate::layers::enabled_layers(&list).len(), 2);
+        assert_eq!(list.deployment_backend, crate::DeploymentBackend::ConsolidatedStaticNlink);
         save(&dirs, &list).unwrap();
         assert_eq!(list, load(&dirs));
     }
@@ -209,6 +210,7 @@ mod tests {
         assert!(game_keys(&root).is_empty());
         let mut list = load_or_new(&root, "legendary_Quail", "Skyrim");
         assert_eq!((list.game_key.as_str(), list.format, list.active), ("legendary_Quail", FORMAT, true));
+        list.deployment_backend = crate::DeploymentBackend::FuseOverlayfs;
         list.put_installed(entry("a"), None);
         save(&root.game("legendary_Quail"), &list).unwrap();
         assert_eq!(load(&root.game("legendary_Quail")), list);

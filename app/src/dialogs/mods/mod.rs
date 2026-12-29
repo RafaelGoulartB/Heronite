@@ -306,7 +306,7 @@ impl ModsPanel {
                 g: g.clone(),
                 jobs: svc.jobs(Some(&self.key)).cloned().collect(),
                 account,
-                support_problem,
+                support_problem: support_problem.filter(|_| g.list.deployment_backend != heronite_mods::DeploymentBackend::KernelOverlayfs),
                 handlers,
                 misplaced: svc.misplaced(&self.key),
             }),

@@ -1,5 +1,5 @@
 //! What a launch calls: applies the enabled mods to the game's folder (a
-//! `fuse-overlayfs` mount on Linux, the files put in place on Windows),
+//! FUSE or kernel overlay on Linux, the files put in place on Windows),
 //! lists their plugins and tells which environment the game needs.
 
 use std::path::{Path, PathBuf};
@@ -63,6 +63,14 @@ pub struct Applied {
 }
 
 impl Applied {
+    #[cfg(target_os = "linux")]
+    pub fn launch_layers(&self) -> Option<&Path> {
+        match self.deployment.as_ref()? {
+            Deployment::Mount(mount) => mount.launch_layers(),
+            Deployment::Files(_) => None,
+        }
+    }
+
     pub fn game_dir(&self) -> Option<&Path> {
         self.deployment.as_ref().map(Deployment::game_dir)
     }
@@ -108,7 +116,9 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     }
 
     #[cfg(not(windows))]
-    let overlay = {
+    let overlay = if list.deployment_backend == crate::DeploymentBackend::KernelOverlayfs {
+        PathBuf::new()
+    } else {
         let support = crate::tool::support(req.tools_bin);
         if support.fusermount.is_none() || !support.dev_fuse {
             return Err(failed(support.problem().unwrap_or_default()));
@@ -157,8 +167,9 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     }
     #[cfg(not(windows))]
     let (deployment, how) = {
-        let mount = crate::deploy::mount_planned(&overlay, &dirs, req.game_dir, &layers, &planner).map_err(failed)?;
-        let how = format!("mounted over {} with fuse-overlayfs", mount.game_dir().display());
+        let mount =
+            crate::deploy::mount_planned(&overlay, &dirs, req.game_dir, &layers, &planner, list.deployment_backend).map_err(failed)?;
+        let how = format!("mounted over {} with {}", mount.game_dir().display(), list.deployment_backend.label());
         (Deployment::Mount(mount), how)
     };
     #[cfg(windows)]

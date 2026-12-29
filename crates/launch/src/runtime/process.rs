@@ -197,6 +197,11 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let _profile =
         heronite_input::Game::start(heronite_data::AppPaths::for_data(&shared.paths), format!("{}_{}", req.runner, req.app_name));
     log.info(&steps.summary());
+    // A client already running outside a private mount cannot inherit it.
+    if plan.handoff.as_ref().is_some_and(|h| h.client.is_some()) && mods.as_ref().is_some_and(|m| !m.command_prefix.is_empty()) {
+        let message = tr!("This store client cannot inherit a private kernel mount. Choose a FUSE backend in Mods → Game.");
+        return fail(shared, log, req, Notice::warn(message.to_string(), message.to_string()));
+    }
     // A store client starts the game: the session follows the game, not the command.
     if let Some((handoff, client)) = plan.handoff.as_ref().and_then(|h| Some((h, h.client.as_ref()?))) {
         let session = super::client::Session { shared, log, req, control, plan, probe: &*services.probe, prep: &prep, status: &status };
@@ -253,6 +258,10 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let gpu_exe = plan
         .gpu_preference
         .and_then(|p| set_gpu_preference(shared, &*services.gpu_registry, log, gpu_target.as_deref().unwrap_or(&command.program), p));
+    if let Some((program, args)) = mods.as_ref().and_then(|m| m.command_prefix.split_first()) {
+        command.args.insert(0, std::mem::replace(&mut command.program, program.clone()));
+        command.args.splice(..0, args.iter().cloned());
+    }
     log.info(&format!("Launching {}: {}\n", req.title, log_writer::command_line_for_log(&command)));
     log.info("Game Output:");
     let mark = (cfg!(target_os = "linux") && !plan.sandboxed).then(|| reopened::session_mark(control.since_ticks));
