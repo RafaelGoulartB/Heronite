@@ -67,7 +67,10 @@ impl ConsoleUi {
     pub(super) fn shelf_origin_changed(&self, tabs: &[TabSpec], rows: &[heronite_data::console_theme::ShelfSpec]) -> bool {
         let Some(Results::Shelf { origin, .. }) = &self.results else { return false };
         let computed = self.tab_navs.get(self.tab).and_then(|nav| nav.grid.filters.shelf.as_ref());
-        tabs.get(self.tab) != Some(origin) || computed.is_some_and(|(kind, _)| !rows.iter().any(|s| s.on && s.kind == kind.as_ref()))
+        tabs.get(self.tab) != Some(origin)
+            || computed.is_some_and(|(kind, _)| {
+                !rows.iter().any(|s| s.on && (s.kind == kind.as_ref() || (s.kind == "statuses" && kind.starts_with("status:"))))
+            })
     }
 
     pub(super) fn close_results(&mut self) {
@@ -465,7 +468,10 @@ mod tests {
         console.tab_navs[0].grid.filters.shelf = Some(("recent".into(), "Recent".into()));
         assert!(console.shelf_origin_changed(std::slice::from_ref(&origin), &[]));
         let enabled = [heronite_data::console_theme::ShelfSpec::new("recent", true)];
-        assert!(!console.shelf_origin_changed(&[origin], &enabled));
+        assert!(!console.shelf_origin_changed(std::slice::from_ref(&origin), &enabled));
+        console.tab_navs[0].grid.filters.shelf = Some(("status:played".into(), "Played".into()));
+        let statuses = [heronite_data::console_theme::ShelfSpec::new("statuses", true)];
+        assert!(!console.shelf_origin_changed(&[origin], &statuses));
         assert!(console.shelf_origin_changed(&[TabSpec::new("Collection", Layout::Shelves, "installed")], &enabled));
         assert!(console.shelf_origin_changed(&[], &enabled));
         console.close_results();

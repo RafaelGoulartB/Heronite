@@ -224,7 +224,7 @@ pub(crate) fn status_options(lib: &Library) -> Vec<SharedString> {
 
 impl Nav {
     /// `group`: the name of the smart category picked, shown in the Category chip.
-    fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> Vec<(SharedString, SharedString)> {
+    fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> Vec<(Chip, SharedString, SharedString)> {
         let f = &self.filters;
         let status = status_options(lib);
         let category = match (group, category_options(cats).get(f.category).cloned().flatten()) {
@@ -247,14 +247,17 @@ impl Nav {
         };
         Chip::all(f)
             .into_iter()
-            .map(|chip| match chip {
-                Chip::Shelf => (tr!("Shelves").into(), f.shelf.as_ref().unwrap().1.clone()),
-                Chip::Show => (tr!("Show").into(), show.clone().into()),
-                Chip::Sort => (tr!("Sort").into(), SORT.get(f.sort).map_or(tr!("Default order"), |s| heronite_i18n::tr(s)).into()),
-                Chip::Status => (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
-                Chip::Category => (tr!("Category").into(), category.clone().into()),
-                Chip::More => (field.into(), more.join(" \u{b7} ").into()),
-                Chip::Search => (tr!("Search").into(), if search.is_empty() { "\u{2014}".into() } else { search.to_string().into() }),
+            .map(|chip| {
+                let (label, value) = match chip {
+                    Chip::Shelf => (tr!("Shelves").into(), f.shelf.as_ref().unwrap().1.clone()),
+                    Chip::Show => (tr!("Show").into(), show.clone().into()),
+                    Chip::Sort => (tr!("Sort").into(), SORT.get(f.sort).map_or(tr!("Default order"), |s| heronite_i18n::tr(s)).into()),
+                    Chip::Status => (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
+                    Chip::Category => (tr!("Category").into(), category.clone().into()),
+                    Chip::More => (field.into(), more.join(" \u{b7} ").into()),
+                    Chip::Search => (tr!("Search").into(), if search.is_empty() { "\u{2014}".into() } else { search.to_string().into() }),
+                };
+                (chip, label, value)
             })
             .collect()
     }
@@ -453,7 +456,7 @@ impl CollectionView {
         let source_w = source.as_ref().map_or(0., |s| (kit::text_w(s.chars().count(), 16.) + 72.).min(width * 0.23));
         let wide: f32 = chips
             .iter()
-            .map(|(label, value)| kit::text_w(label.chars().count(), 14.) + kit::text_w(value.chars().count(), 16.).min(260.) + 68.)
+            .map(|(_, label, value)| kit::text_w(label.chars().count(), 14.) + kit::text_w(value.chars().count(), 16.).min(260.) + 68.)
             .sum();
         let compact = self.viewing_shelf() && wide + source_w > width - 2. * SIDE;
         let scope = source.map(|name| {
@@ -471,19 +474,27 @@ impl CollectionView {
                 .child(div().min_w_0().truncate().font_weight(theme::W_BOLD).text_size(u(16.)).child(name))
         });
         div().flex().items_center().gap(u(if compact { 8. } else { 12. })).px(u(SIDE)).pb(u(16.)).children(scope).children(
-            chips.into_iter().enumerate().map(|(i, (label, value))| {
+            chips.into_iter().enumerate().map(|(i, (chip, label, value))| {
                 let on = nav.toolbar == Some(i);
                 let click = self.console_click(move |this, window, cx| {
                     this.tab_nav(tab).grid.toolbar = Some(i);
                     this.console_pad(Pad::A, window, cx);
                 });
-                let empty = value.as_ref() == "—";
+                // "Recently added" can be both the shelf and the order. On
+                // a narrow screen identify the order without repeating the title.
+                let repeat = chip == Chip::Sort && nav.filters.shelf.as_ref().is_some_and(|(_, title)| title == &value);
+                let short_label = value.as_ref() == "—" || (repeat && !on);
                 kit::row_base(on)
                     .on_mouse_down(MouseButton::Left, click)
                     .min_w_0()
                     .min_h(u(46.))
                     .px(u(if compact { 12. } else { 18. }))
                     .when(!on, |d| d.bg(kit::ink(0.07)))
+                    .when(compact && matches!(chip, Chip::Shelf | Chip::Sort), |d| {
+                        let icon = if chip == Chip::Sort { Icon::Sort } else { Icon::ViewList };
+                        let ink = if on { theme::console_on_focus() } else { theme::text_primary() };
+                        d.gap(u(7.)).child(crate::ui::icon(icon, u(17.), ink))
+                    })
                     .when(!compact, |d| {
                         d.child(
                             div()
@@ -494,11 +505,13 @@ impl CollectionView {
                         )
                     })
                     .child(
-                        div().min_w_0().text_size(u(16.)).font_weight(theme::W_BOLD).max_w(u(260.)).truncate().child(if compact && empty {
-                            label
-                        } else {
-                            value
-                        }),
+                        div()
+                            .min_w_0()
+                            .text_size(u(16.))
+                            .font_weight(theme::W_BOLD)
+                            .max_w(u(260.))
+                            .truncate()
+                            .child(if compact && short_label { label } else { value }),
                     )
             }),
         )

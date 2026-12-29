@@ -50,8 +50,9 @@ struct ShelfCopies {
 }
 
 impl ShelfCopies {
-    fn new(keys: Arc<[SharedString]>, source: &[Arc<CollectionGame>], lib: &Library) -> Self {
-        let by_key: HashMap<_, _> = source.iter().map(|g| (g.key.as_str(), g)).collect();
+    fn new(keys: Arc<[SharedString]>, source: &[Arc<CollectionGame>], eligible: &[&CollectionGame], lib: &Library) -> Self {
+        let matches: std::collections::HashSet<_> = eligible.iter().map(|g| g.key.as_str()).collect();
+        let by_key: HashMap<_, _> = source.iter().filter(|g| matches.contains(g.key.as_str())).map(|g| (g.key.as_str(), g)).collect();
         let shown: Vec<_> = keys.iter().filter_map(|k| by_key.get(k.as_ref()).copied().cloned()).collect();
         let mut expanded = Vec::new();
         for g in &shown {
@@ -63,6 +64,10 @@ impl ShelfCopies {
         }
         Self { keys, shown, expanded }
     }
+}
+
+fn forgotten(g: &CollectionGame, now: i64) -> bool {
+    g.installed && g.last_played.as_deref().and_then(day_number).is_none_or(|d| now - d > 90)
 }
 
 pub(super) fn by_last_played(mut v: Vec<&CollectionGame>) -> Vec<&CollectionGame> {
@@ -299,10 +304,8 @@ impl CollectionView {
             // uninstalled copy, for example, cannot be "Installed and forgotten".
             let source = self.source_copies(lib, source);
             let games: Vec<_> = source.iter().map(Arc::as_ref).collect();
-            let eligible: std::collections::HashSet<_> =
-                self.shelf_games(lib, &games, kind, Selection::Candidates).into_iter().map(|g| g.key.as_str()).collect();
-            let selected: Vec<_> = source.iter().filter(|g| eligible.contains(g.key.as_str())).cloned().collect();
-            let copies = ShelfCopies::new(shelf.all.clone(), &selected, lib);
+            let eligible = self.shelf_games(lib, &games, kind, Selection::Candidates);
+            let copies = ShelfCopies::new(shelf.all.clone(), &source, &eligible, lib);
             self.console.sources.borrow_mut().copies = Some(copies);
         }
         let cache = self.console.sources.borrow();
@@ -483,7 +486,7 @@ impl CollectionView {
             }
             "forgotten" => {
                 let today = today();
-                by_last_played(pick(&|g| g.installed && g.last_played.as_deref().and_then(day_number).is_none_or(|d| today - d > 90)))
+                by_last_played(pick(&|g| forgotten(g, today)))
             }
             "status" => by_last_played(pick(&|g| status_is(lib, g, value))),
             "store" => by_last_played(pick(&|g| g.source_label == value)),
@@ -525,7 +528,7 @@ fn fxhash(s: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{console_view, system_shelves, Arc, Library, ShelfCopies, ShelfSpec};
+    use super::{console_view, day_number, forgotten, system_shelves, Arc, Library, ShelfCopies, ShelfSpec};
     use heronite_data::{copies, json_store, DataPaths};
 
     #[test]
@@ -544,13 +547,19 @@ mod tests {
         Arc::make_mut(other).last_played = Some("2026-10-01".into());
         let mut source = console_view(&lib, true);
         source.retain(|g| g.key != "sideload_outside");
-        let rows = ShelfCopies::new(Arc::from(["sideload_third".into(), "sideload_first".into()]), &source, &lib);
+        for g in &mut source {
+            let installed = g.key != "sideload_other";
+            Arc::make_mut(g).installed = installed;
+        }
+        let games: Vec<_> = source.iter().map(Arc::as_ref).collect();
+        let rows = ShelfCopies::new(Arc::from(["sideload_third".into(), "sideload_first".into()]), &source, &games, &lib);
         assert_eq!(rows.shown.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(), ["sideload_third", "sideload_first"]);
         assert_eq!(rows.shown[1].last_played.as_deref(), Some("2026-10-01"));
         assert_eq!(rows.expanded.len(), 3);
         assert_eq!(rows.expanded[0].key, "sideload_third");
-        let matches: Vec<_> = source.iter().filter(|g| g.key != "sideload_other").cloned().collect();
-        let installed = ShelfCopies::new(rows.keys.clone(), &matches, &lib);
+        let now = day_number("2027-01-01").unwrap();
+        let matches: Vec<_> = games.into_iter().filter(|g| forgotten(g, now)).collect();
+        let installed = ShelfCopies::new(rows.keys.clone(), &source, &matches, &lib);
         assert_eq!(installed.expanded.len(), 2);
         assert!(installed.expanded.iter().all(|g| g.key != "sideload_other"));
         let other_only = rows.expanded.into_iter().filter(|g| g.key == "sideload_other").collect();
