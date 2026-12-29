@@ -80,6 +80,7 @@ pub(crate) fn reason(o: &GameOutcome) -> &'static str {
         GameOutcome::Updated => "",
         GameOutcome::NoChange(NoChangeReason::NothingMissing) => tr!("Nothing was missing"),
         GameOutcome::NoChange(NoChangeReason::NothingNew) => tr!("The sources had nothing new"),
+        GameOutcome::NoChange(NoChangeReason::CustomTitle) => tr!("Kept your custom title"),
         GameOutcome::NoChange(NoChangeReason::Locked) => tr!("Its fields are locked"),
         GameOutcome::NoChange(NoChangeReason::SourceMissed) => tr!("Nothing new, but a source did not answer"),
         GameOutcome::ToReview(r) => review_short(*r),

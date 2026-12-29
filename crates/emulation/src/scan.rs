@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use anyhow::Result;
 use heronite_data::models::{LocalGameMeta, LocalGameRom, LocalMetaFile};
-use heronite_data::text::locale_cmp;
+use heronite_data::text::{locale_cmp, rom_article_first};
 use heronite_data::{json_store, DataPaths};
 use heronite_i18n::tr;
 use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
@@ -502,7 +502,8 @@ pub fn scan_rom_directory(
         .iter()
         .map(|g| {
             // Two versions of a game (regions, revisions) keep what tells them apart.
-            let title = if groups.iter().filter(|o| o.title == g.title).count() > 1 { g.distinct.clone() } else { g.title.clone() };
+            let title =
+                if groups.iter().filter(|o| o.title == g.title).count() > 1 { rom_article_first(&g.distinct) } else { g.title.clone() };
             to_scan_item(title, g.roms.clone(), imported)
         })
         .collect();
@@ -603,6 +604,21 @@ mod tests {
             &HashSet::new(),
         );
         assert_eq!(titles(&flat), ["Mario", "Zelda"]);
+    }
+
+    #[test]
+    fn scan_restores_articles_and_keeps_version_tags_only_when_needed() {
+        let d = tempfile::tempdir().unwrap();
+        let (e, p) = emu("custom", "custom", "{ImagePath}", &["nes", "sfc"]);
+        let scan = || scan_rom_directory(&e, &p, d.path().to_str().unwrap(), ScanOptions::default(), &HashSet::new());
+        let usa = d.path().join("Legend of Zelda, The (USA) (Rev 1).nes");
+        write(&usa, "x").unwrap();
+        write(d.path().join("Super Mario World (EUR).sfc"), "x").unwrap();
+        let single = scan();
+        assert_eq!(titles(&single), ["Super Mario World", "The Legend of Zelda"]);
+        assert_eq!(single.games[1].roms[0].path, usa.to_str().unwrap());
+        write(d.path().join("Legend of Zelda, The (Europe).nes"), "x").unwrap();
+        assert_eq!(titles(&scan()), ["Super Mario World", "The Legend of Zelda (Europe)", "The Legend of Zelda (USA) (Rev 1)"]);
     }
 
     #[test]

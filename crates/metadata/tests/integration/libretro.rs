@@ -241,3 +241,23 @@ fn a_server_that_cannot_answer_is_unreachable_and_a_page_is_not_a_picture() {
     let preview = svc.preview_game_metadata(&args("sonic", "Sonic The Hedgehog")).unwrap();
     assert!(!preview.offline && preview.candidates.iter().any(|c| c.source == "lutris"));
 }
+
+#[test]
+fn a_picture_guess_keeps_the_same_cover_with_rom_titles_on_or_off() {
+    let s = setup(&[("Sega - Mega Drive - Genesis/Sonic The Hedgehog (USA)", 512, 731)], &[]);
+    let name = "Sonic The Hedgehog";
+    write(&s.paths.sideload_library(), json!({"games": [{"runner":"sideload", "app_name":"renamed", "title":name}]}));
+    for on in [false, true] {
+        heronite_data::settings::update_metadata(&s.paths, |m| {
+            m.use_rom_titles = on;
+            for d in s.svc.sources().descriptors() {
+                heronite_data::source_prefs::set_on(m, &d.id, matches!(d.id.as_str(), "store" | "libretro"));
+            }
+        })
+        .unwrap();
+        let p = s.svc.preview_game_metadata(&args("renamed", name)).unwrap();
+        assert!(p.candidates.iter().any(|c| c.source == "libretro" && c.matched_by == Some(MatchedBy::FuzzyTitle)));
+        assert_eq!(p.proposed.field_sources.get("cover").map(String::as_str), Some("libretro"));
+        assert!(p.proposed.title.is_none() && p.review.is_none());
+    }
+}

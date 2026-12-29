@@ -293,3 +293,5 @@ fn a_failed_refresh_waits_before_the_next_try() {
     assert!(v.get("failures").is_none() && v.get("failedAt").is_none() && v["etag"] == "\"v3\"");
     assert_eq!(s.svc.source_download_state("launchbox").unwrap().retry_at, None);
 }
+
+mod rom_titles;

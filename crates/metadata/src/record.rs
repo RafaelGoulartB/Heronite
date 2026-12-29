@@ -184,7 +184,10 @@ pub fn without_matches<'a>(md: &CollectionGameMetadata, sources: impl IntoIterat
         return md;
     }
     for source in sources {
-        if source_match(&md, source).is_some_and(|m| m.title.is_some() && m.title == md.title) {
+        if !md.field_sources.contains_key("title")
+            && !is_locked(&md, "title")
+            && source_match(&md, source).is_some_and(|m| m.title.is_some() && m.title == md.title)
+        {
             md.title = None;
         }
         drop_link(&mut md, source);

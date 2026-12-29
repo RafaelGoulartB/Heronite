@@ -57,6 +57,7 @@ fn list_of_mut<'a>(md: &'a mut CollectionGameMetadata, field: &str) -> Option<&'
 
 fn text_of<'a>(md: &'a CollectionGameMetadata, field: &str) -> Option<&'a Option<String>> {
     Some(match field {
+        "title" => &md.title,
         "description" => &md.description,
         "releaseDate" => &md.release_date,
         "series" => &md.series,
@@ -104,6 +105,7 @@ pub fn read_field(metadata: Option<&CollectionGameMetadata>, field: &str) -> Opt
 
 fn set_field(target: &mut CollectionGameMetadata, field: &str, value: FieldValue) -> bool {
     match (field, value) {
+        ("title", FieldValue::Text(v)) => target.title = Some(v),
         ("description", FieldValue::HtmlDescription(v)) => {
             target.description = Some(v);
             target.description_is_html = true;
@@ -173,6 +175,7 @@ pub fn clear_field(md: &mut CollectionGameMetadata, field: &str) {
 
 fn text_of_mut<'a>(md: &'a mut CollectionGameMetadata, field: &str) -> Option<&'a mut Option<String>> {
     Some(match field {
+        "title" => &mut md.title,
         "releaseDate" => &mut md.release_date,
         "series" => &mut md.series,
         "cover" => &mut md.cover_url,

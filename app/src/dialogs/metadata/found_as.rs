@@ -239,7 +239,7 @@ impl MetadataDialog {
             .collect()
     }
 
-    pub(super) fn render_found_as(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_found_as(&mut self, short_label: bool, cx: &mut Context<Self>) -> Div {
         let mut list = div().id("md-found-list").flex().flex_col().gap(px(6.)).flex_1().min_h_0().overflow_y_scroll();
         let preview = self.preview.clone();
         match &preview {
@@ -331,14 +331,23 @@ impl MetadataDialog {
         });
         let attribution = preview.as_ref().filter(|p| shows_gamedb_data(p)).map(|_| line(labels::gamedb_attribution()).px(px(4.)));
         let error = self.error.clone().map(error_box);
+        let full_label = tr!("Search every source again");
+        let label = if self.busy == Some(Busy::Preview) {
+            tr!("Searching\u{2026}")
+        } else if short_label {
+            tr!("Look again")
+        } else {
+            full_label
+        };
         let again = icon_button_sm(
             "md-again",
             ButtonKind::Glass,
             Icon::Refresh,
-            if self.busy == Some(Busy::Preview) { tr!("Searching\u{2026}") } else { tr!("Search every source again") },
+            label,
             self.busy.is_none(),
             cx.listener(|this, _, _, cx| this.run_preview(cx)),
-        );
+        )
+        .when(short_label, |b| b.tooltip(crate::ui::tooltip(full_label)));
         div()
             .flex()
             .flex_col()
@@ -381,6 +390,7 @@ mod tests {
             current: None,
             proposed: Default::default(),
             candidates: Vec::new(),
+            rom_titles: Default::default(),
             igdb_configured: false,
             offline: false,
             sources: vec![SourceState { source: GAMEDB.into(), answer: SourceAnswer::NotFound }],

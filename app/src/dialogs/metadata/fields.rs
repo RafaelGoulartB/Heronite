@@ -5,7 +5,7 @@ use heronite_data::rich_text;
 use heronite_i18n::tr;
 
 use super::found_as::busy_line;
-use super::{field_label, format_value, is_picture, Busy, MetadataDialog, KEEP};
+use super::{field_label, format_value, is_picture, Busy, MetadataDialog, KEEP, ROM_TITLE};
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
@@ -13,6 +13,7 @@ use crate::ui::controls::caption;
 use crate::ui::icon;
 
 const ROW_H: f32 = 50.;
+const PREVIEW_H: f32 = 2. * 17.;
 
 fn card() -> Div {
     div()
@@ -25,9 +26,26 @@ fn card() -> Div {
         .border_color(theme::card_border())
         .overflow_hidden()
 }
-pub(super) const LABEL_W: f32 = 110.;
+const LABEL_W: f32 = 110.;
 const SOURCE_W: f32 = 270.;
 const LOCK_W: f32 = 28.;
+
+/// Allow room for a two-line preview between the label, sources and actions.
+pub(super) const TABLE_W: f32 = LABEL_W + SOURCE_W + 2. * LOCK_W + 3. * 12. + 2. * 14. + 140.;
+
+pub(super) fn field_layout(label: Div, value: Div, source: Div, actions: Div, compact: bool) -> Div {
+    let row = div().flex().flex_none().py(px(6.)).px(px(14.)).border_b_1().border_color(theme::row_separator());
+    if compact {
+        // A fixed-width source picker must not squeeze the preview to zero or hide the lock.
+        return row
+            .flex_col()
+            .gap(px(4.))
+            .child(div().flex().items_center().gap(px(8.)).child(label.flex_1().min_w_0()).child(actions))
+            .child(value.min_w_0())
+            .child(source.max_w_full());
+    }
+    row.items_center().gap(px(12.)).child(label.w(px(LABEL_W)).flex_none()).child(value.flex_1().min_w_0()).child(source).child(actions)
+}
 
 /// One value of a field and who has it: source ids, and [`KEEP`] when the
 /// game has it now.
@@ -66,19 +84,25 @@ impl MetadataDialog {
         let mut ids: Vec<String> = self
             .preview
             .as_ref()
-            .map(|p| p.candidates.iter().filter(|c| !format_value(Some(&c.metadata), field).is_empty()).map(|c| c.source.clone()).collect())
+            .map(|p| {
+                if field == ROM_TITLE {
+                    return p.rom_titles.keys().cloned().collect();
+                }
+                p.candidates.iter().filter(|c| !format_value(Some(&c.metadata), field).is_empty()).map(|c| c.source.clone()).collect()
+            })
             .unwrap_or_default();
         // An unconfirmed series must be an explicit choice, even for a
         // game with no series yet (a single source otherwise has no picker).
         let unconfirmed = field == "series"
             && self.preview.as_ref().is_some_and(|p| p.candidates.iter().any(|c| c.series_needs_review && c.metadata.series.is_some()));
-        if unconfirmed || !format_value(self.current(), field).is_empty() {
+        if field == ROM_TITLE || unconfirmed || !format_value(self.current(), field).is_empty() {
             ids.push(KEEP.to_string());
         }
         let mut groups: Vec<((String, bool), Vec<String>)> = Vec::new();
         for id in ids {
             let md = self.metadata_of(&id);
-            let value = (format_value(md, field), field == "description" && md.and_then(CollectionGameMetadata::extension_html).is_some());
+            let value =
+                (self.value_of(field, &id), field == "description" && md.and_then(CollectionGameMetadata::extension_html).is_some());
             match groups.iter_mut().find(|(v, _)| *v == value) {
                 Some((_, members)) => members.push(id),
                 None => groups.push((value, vec![id])),
@@ -199,14 +223,14 @@ impl MetadataDialog {
             Some((f, s)) if *f == field => s.clone(),
             _ => self.pick(field),
         };
-        let value = preview_value(self.metadata_of(&source), field);
+        let value = if field == ROM_TITLE { self.value_of(field, &source) } else { preview_value(self.metadata_of(&source), field) };
         if value.is_empty() {
             return div().text_size(px(12.5)).text_color(theme::text_dim()).child(tr!("Empty")).into_any_element();
         }
         div()
             .text_size(px(13.))
             .line_height(px(17.))
-            .max_h(px(34.))
+            .max_h(px(PREVIEW_H))
             .overflow_hidden()
             .text_color(theme::text_primary())
             .child(value)
@@ -267,33 +291,17 @@ impl MetadataDialog {
             .child(icon(Icon::Lock, px(13.), if locked { theme::readable(warn) } else { theme::ink_a(0.3) }))
     }
 
-    fn field_row(&mut self, field: &'static str, cx: &mut Context<Self>) -> Div {
+    fn field_row(&self, field: &'static str, compact: bool, cx: &mut Context<Self>) -> Div {
+        let label = div().truncate().text_size(px(12.5)).text_color(theme::text_muted()).child(field_label(field));
+        // In a stack the picker sits below the preview. Keep it in place
+        // when hovering a source changes a one-line value to two lines.
+        let value = div().flex().items_center().when(compact, |d| d.h(px(PREVIEW_H))).child(self.shown_value(field));
         let source = self.source_picker(field, cx);
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(12.))
-            .min_h(px(ROW_H))
-            .py(px(6.))
-            .px(px(14.))
-            .border_b_1()
-            .border_color(theme::row_separator())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w(px(LABEL_W))
-                    .flex_none()
-                    .gap(px(2.))
-                    .child(div().truncate().text_size(px(12.5)).text_color(theme::text_muted()).child(field_label(field))),
-            )
-            .child(div().flex().flex_1().min_w_0().items_center().child(self.shown_value(field)))
-            .child(source)
-            .child(div().flex().flex_none().child(self.clear_button(field, cx)).child(self.lock_button(field, cx)))
+        let actions = div().flex().flex_none().child(self.clear_button(field, cx)).child(self.lock_button(field, cx));
+        field_layout(label, value, source, actions, compact).min_h(px(ROW_H))
     }
 
-    pub(super) fn render_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_fields(&mut self, compact: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let head = |text: &'static str| div().text_size(px(11.5)).text_color(theme::text_dim()).child(text);
         let header = div()
             .flex()
@@ -329,15 +337,15 @@ impl MetadataDialog {
             if !pictures.is_empty() {
                 let mut rows = div().flex().flex_col().mb(px(-1.));
                 for field in pictures {
-                    rows = rows.child(self.picture_row(field, window, cx));
+                    rows = rows.child(self.picture_row(field, compact, window, cx));
                 }
                 list = list.child(caption(tr!("Pictures")).mt(px(0.))).child(card().child(rows));
             }
             let details: Vec<&'static str> = fields.into_iter().filter(|f| !is_picture(f)).collect();
             if !details.is_empty() {
-                let mut rows = div().flex().flex_col().mb(px(-1.)).child(header);
+                let mut rows = div().flex().flex_col().mb(px(-1.)).when(!compact, |d| d.child(header));
                 for field in details {
-                    rows = rows.child(self.field_row(field, cx));
+                    rows = rows.child(self.field_row(field, compact, cx));
                 }
                 list = list.child(caption(tr!("Details")).when(first, |d| d.mt(px(0.)))).child(card().child(rows));
             }

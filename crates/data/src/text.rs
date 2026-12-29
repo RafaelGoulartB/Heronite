@@ -59,6 +59,26 @@ pub fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || is_combining_mark(c)
 }
 
+/// Put the article of a dump name back before its title, leaving any subtitle
+/// and the tags that distinguish versions in place.
+pub fn rom_article_first(title: &str) -> String {
+    const ARTICLES: &[&str] = &["The", "A", "An", "Die", "Der", "Das", "Le", "La", "Les", "L'", "El", "Los", "Las", "Il", "Lo", "Gli"];
+    for (at, _) in title.match_indices(", ") {
+        let head = &title[..at];
+        if head.is_empty() || head.contains(['(', '[']) {
+            continue;
+        }
+        for &article in ARTICLES {
+            let Some(rest) = title[at + 2..].strip_prefix(article) else { continue };
+            if rest.is_empty() || [" - ", ": ", " (", " ["].iter().any(|sep| rest.starts_with(sep)) {
+                let space = if article.ends_with('\'') { "" } else { " " };
+                return format!("{article}{space}{head}{rest}");
+            }
+        }
+    }
+    title.to_owned()
+}
+
 /// The words of a game title in a form two spellings of it share: lower case,
 /// accents of Latin and Greek letters folded (`Pokémon` = `Pokemon`, `Straße`
 /// = `Strasse`), width and compatibility forms unified (`Ⅱ` = `II`), and every

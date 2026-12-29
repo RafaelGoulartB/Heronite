@@ -62,9 +62,13 @@ pub(super) fn adult_help() -> &'static str {
 pub(super) fn card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let m = &d.settings.metadata;
     let (auto_fill, download, show_age, adult) = (m.auto_fill_missing, m.download_images, m.show_age_ratings, m.allow_adult_covers);
+    let rom_titles = m.use_rom_titles;
     let card = rows([
         toggle_row("md-autofill", tr!("Fill missing metadata in the background"), None, auto_fill)
             .on_click(cx.listener(move |d, _, _, cx| persist(d, cx, |m| m.auto_fill_missing = !auto_fill)))
+            .into_any_element(),
+        toggle_row("md-rom-titles", tr!("Use metadata titles for emulated games"), Some(super::labels::rom_title_setting_help()), rom_titles)
+            .on_click(cx.listener(move |d, _, _, cx| persist(d, cx, |m| m.use_rom_titles = !rom_titles)))
             .into_any_element(),
         toggle_row("md-download", tr!("Copy covers to disk"), Some(tr!("Off keeps the CDN URLs instead of storing the images.")), download)
             .on_click(cx.listener(move |d, _, _, cx| persist(d, cx, |m| m.download_images = !download)))

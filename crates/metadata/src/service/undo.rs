@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use super::MetadataService;
 use crate::job::UndoReport;
 use crate::review::ReviewEntry;
-use crate::sources::extra_fields::SUPPORTED_LANGUAGES;
+use crate::sources::extra_fields::{ROM_TITLE, SUPPORTED_LANGUAGES};
 use crate::types::ArtKind;
 use crate::util::{blank_metadata, folder_name, local_art_url};
 
@@ -247,8 +247,9 @@ impl Part {
 }
 
 fn parts(maps: [&Map<String, Value>; 3]) -> Vec<Part> {
-    let field_keys: HashSet<&str> = ALL_FIELDS.iter().map(|f| json_key(f)).chain([DESCRIPTION_HTML]).collect();
-    let mut out: Vec<Part> = ALL_FIELDS.into_iter().map(Part::Field).collect();
+    let fields = ALL_FIELDS.into_iter().chain([ROM_TITLE]);
+    let field_keys: HashSet<&str> = fields.clone().map(json_key).chain([DESCRIPTION_HTML]).collect();
+    let mut out: Vec<Part> = fields.map(Part::Field).collect();
     let mut keys: Vec<&String> = maps.iter().flat_map(|m| m.keys()).collect();
     keys.sort();
     keys.dedup();
@@ -257,8 +258,26 @@ fn parts(maps: [&Map<String, Value>; 3]) -> Vec<Part> {
         maps.iter().filter_map(|m| m.get(FIELD_SOURCES).and_then(Value::as_object)).flat_map(|s| s.keys()).collect();
     sources.sort();
     sources.dedup();
-    out.extend(sources.into_iter().filter(|s| !ALL_FIELDS.contains(&s.as_str())).map(|s| Part::Source(s.clone())));
+    out.extend(
+        sources.into_iter().filter(|s| s.as_str() != ROM_TITLE && !ALL_FIELDS.contains(&s.as_str())).map(|s| Part::Source(s.clone())),
+    );
     out
+}
+
+/// Apply a fetch to a record edited while the sources were answering.
+/// This is the same three-way merge as undo, in the other direction.
+pub(super) fn apply_fetched(
+    original: &CollectionGameMetadata,
+    proposed: &CollectionGameMetadata,
+    latest: &CollectionGameMetadata,
+) -> Result<CollectionGameMetadata> {
+    let (mut merged, _) = revert(proposed, original, latest)?;
+    for field in crate::record::locked_fields(latest) {
+        if !crate::record::is_locked(original, &field) {
+            crate::merge::copy_field(Some(latest), &mut merged, &field);
+        }
+    }
+    Ok(merged)
 }
 
 /// `now` with every part the job changed and that still holds the job's
@@ -270,7 +289,12 @@ fn revert(
     after: &CollectionGameMetadata,
     now: &CollectionGameMetadata,
 ) -> Result<(CollectionGameMetadata, usize)> {
-    let (b, a, mut n) = (to_map(before)?, to_map(after)?, to_map(now)?);
+    let (a, mut n) = (to_map(after)?, to_map(now)?);
+    // The usual case for both fetch and undo: nobody edited the record in between.
+    if a == n {
+        return Ok((before.clone(), 0));
+    }
+    let b = to_map(before)?;
     let steam_ids = [&b, &a, &n].map(|m| m.get(STEAM_APP_ID).cloned());
     let (linked_by_job, linked_since) = (steam_ids[0] != steam_ids[1], steam_ids[1] != steam_ids[2]);
     let mut kept = 0;

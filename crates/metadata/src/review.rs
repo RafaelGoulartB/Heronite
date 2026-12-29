@@ -49,6 +49,9 @@ pub struct ReviewEntry {
     /// What each source proposed, in source order.
     #[serde(default)]
     pub hits: Vec<SourceHit>,
+    /// A scoped ROM update must keep the same fields when a match is confirmed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_fields: Option<Vec<String>>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -62,6 +65,7 @@ impl ReviewEntry {
             reason,
             queued_at: now_iso(),
             hits: candidates.iter().map(MetadataCandidate::hit).collect(),
+            only_fields: None,
             extra: Extra::new(),
         }
     }

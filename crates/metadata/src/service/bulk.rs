@@ -11,12 +11,13 @@ use heronite_data::json_store;
 use heronite_data::library::metadata_key;
 use heronite_data::models::{CollectionGameMetadata, LocalMetaFile, MetadataFile};
 
+use super::counts::waits_for_details;
 use super::families::is_looked_up;
 use super::fetch::{NoSourceAsked, SourceUnreachable};
 use super::job_run::result_of;
 use super::playnite_seed::{needs_playnite_fill, PLAYNITE_FILLED};
 use super::undo::UndoLog;
-use super::{is_offline, is_sent_to_review, tag_fill, MetadataService};
+use super::{is_offline, is_sent_to_review, rom_titles, tag_fill, MetadataService};
 use crate::job::{GameOutcome, JobKind, QueuedJob, SkipReason};
 use crate::sources::is_on;
 use crate::store::get_all_game_metadata;
@@ -268,7 +269,18 @@ impl MetadataService {
                     if queued.contains_key(&key) {
                         return None;
                     }
-                    let playnite_pass = needs_fill(known.get(&key), &meta.title)?;
+                    let md = known.get(&key);
+                    // A seeded platform should not suppress an opted-in ROM's
+                    // first fetch. A title-only job is not a details fetch either.
+                    let first_rom = rom_titles::scanned(&meta)
+                        && md.is_some_and(|m| {
+                            m.fetched_at.is_none()
+                                && m.fetch_error.is_none()
+                                && record::no_match(m).is_none()
+                                && (settings.use_rom_titles
+                                    || (m.field_sources.get("title").is_some_and(|s| s != "manual") && waits_for_details(md)))
+                        });
+                    let playnite_pass = if first_rom { false } else { needs_fill(md, &meta.title)? };
                     Some((meta.app_name, meta.runner, meta.title, meta.steam_app_id, playnite_pass))
                 })
                 .collect()

@@ -271,6 +271,9 @@ pub struct MetadataPreview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<CollectionGameMetadata>,
     pub proposed: CollectionGameMetadata,
+    /// The safe display titles offered for a scanned ROM, by source.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub rom_titles: IndexMap<String, String>,
     pub candidates: Vec<MetadataCandidate>,
     pub igdb_configured: bool,
     /// Every online provider that was asked was unreachable: the candidates

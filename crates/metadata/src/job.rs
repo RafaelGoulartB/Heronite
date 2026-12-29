@@ -46,7 +46,7 @@ pub enum JobKind {
 }
 
 /// The fields a job can update besides `METADATA_FIELDS`: the extras with a bulk path.
-pub const BULK_EXTRA_FIELDS: [&str; 1] = [extra_fields::STEAM_TAGS];
+pub const BULK_EXTRA_FIELDS: [&str; 2] = [extra_fields::STEAM_TAGS, extra_fields::ROM_TITLE];
 
 /// Every field a job can update: `METADATA_FIELDS`, the covers of the
 /// other families (`coverSquare`, `coverWide`), then [`BULK_EXTRA_FIELDS`].
@@ -63,10 +63,10 @@ impl BulkArgs {
         Self { kind: JobKind::FillMissing, ..Self::update(games, UpdateMode::Fill, None, None) }
     }
 
-    /// A job chosen field by field. `fields` (ids of [`bulk_fields`]) and
-    /// `sources` (source ids) `None`: all of them.
+    /// A job chosen field by field. With no field list the ROM title
+    /// follows the user's setting. An explicit list overrides it for this job.
     pub fn update(games: Vec<BulkItem>, mode: UpdateMode, fields: Option<Vec<String>>, sources: Option<Vec<String>>) -> Self {
-        Self { games, mode: Some(mode), fields: Some(fields.unwrap_or_else(bulk_fields)), sources, ..Default::default() }
+        Self { games, mode: Some(mode), fields, sources, ..Default::default() }
     }
 
     /// "Download the <family> covers": the covers of `family` for the games
@@ -110,6 +110,7 @@ pub enum GameOutcome {
 pub enum NoChangeReason {
     NothingMissing,
     NothingNew,
+    CustomTitle,
     Locked,
     /// Nothing changed, and a source that could have had something new did not answer.
     SourceMissed,
@@ -207,6 +208,7 @@ impl BulkProgress {
 /// cache) without asking any source.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GameCounts {
+    pub scanned_roms: usize,
     pub games: usize,
     /// No record, or one without a value in any field (games marked "in no
     /// source" left out, as in the next two).

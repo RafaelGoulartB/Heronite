@@ -15,17 +15,17 @@ use indexmap::IndexMap;
 
 use super::bulk::initial;
 use super::counts::{missing_details, tag_steam_id, waits_for_details};
-use super::fetch::{asks_details, decide_in, found, mark_not_found, review_candidates, SourceUnreachable};
+use super::fetch::{asks_details, found, mark_not_found, SourceUnreachable};
 use super::gather::Gathered;
 use super::undo::{clear_backups, Pictures, UndoLog};
-use super::{tag_fill, MetadataService, Offline, NO_DATA};
+use super::{rom_titles, tag_fill, MetadataService, Offline, NO_DATA};
 use crate::job::{FieldChange, GameOutcome, GameResult, JobKind, NoChangeReason, SkipReason, UpdateMode};
 use crate::merge::{has_field_value, read_field};
 use crate::record;
-use crate::review::ReviewEntry;
+use crate::sources::extra_fields::ROM_TITLE;
 use crate::sources::{extra_fields, ids, is_field_on, is_on};
 use crate::steam_tags;
-use crate::store::{as_runner, get_all_game_metadata, get_game_metadata, upsert_game_metadata};
+use crate::store::{as_runner, get_all_game_metadata, get_game_metadata};
 use crate::types::{ArtKind, BulkArgs, BulkItem, BulkProgress, BulkState, MetadataApplyArgs, MetadataCandidate};
 use crate::util::{blank_metadata, now_ms};
 
@@ -87,6 +87,11 @@ fn changed_fields(
     fields
         .iter()
         .filter(|f| {
+            if **f == ROM_TITLE {
+                return after.field_sources.contains_key(ROM_TITLE)
+                    && (before.and_then(|m| m.title.as_ref()) != after.title.as_ref()
+                        || before.and_then(|m| m.field_sources.get(ROM_TITLE)) != after.field_sources.get(ROM_TITLE));
+            }
             rewritten.contains(f)
                 || ((has_field_value(before, f) || has_field_value(Some(after), f)) && read_field(before, f) != read_field(Some(after), f))
         })
@@ -135,12 +140,18 @@ impl MetadataService {
             Some(list) => list.iter().any(|c| c == f),
             None => every.contains(&f),
         };
-        let fields: Vec<&'static str> = ALL_FIELDS.into_iter().filter(|f| chosen(f) && allowed(f)).collect();
-        let only_fields = (fields != every).then(|| fields.iter().map(|f| f.to_string()).collect());
+        let mut fields: Vec<&'static str> = ALL_FIELDS.into_iter().filter(|f| chosen(f) && allowed(f)).collect();
+        let full = fields == every;
+        let titles = args.fields.as_ref().map_or(settings.use_rom_titles, |_| chosen(ROM_TITLE));
         let offered: Vec<String> =
             self.bulk_sources(settings).into_iter().filter(|d| self.sources().has_lookup(&d.id)).map(|d| d.id).collect();
         let only_sources = args.sources.clone().filter(|list| !offered.iter().all(|id| list.contains(id)));
-        let tags = args.fields.as_ref().is_some_and(|list| list.iter().any(|f| f == extra_fields::STEAM_TAGS))
+        let fillable = self.fillable_fields(settings, &fields, only_sources.as_deref());
+        if titles {
+            fields.insert(0, ROM_TITLE);
+        }
+        let only_fields = (!full || titles != settings.use_rom_titles).then(|| fields.iter().map(|f| f.to_string()).collect());
+        let tags = args.fields.as_ref().map_or(args.mode.is_some(), |_| chosen(extra_fields::STEAM_TAGS))
             && is_on(settings, ids::STEAM_TAGS)
             && args.sources.as_ref().is_none_or(|list| list.iter().any(|s| s == ids::STEAM_TAGS));
         let pictures = ArtKind::ALL.into_iter().filter(|k| fields.contains(&k.as_str())).collect();
@@ -149,9 +160,9 @@ impl MetadataService {
             overwrite,
             preserve_manual,
             skip_fetched: args.mode.is_none() && !overwrite,
-            fillable: self.fillable_fields(settings, &fields, only_sources.as_deref()),
+            fillable,
             fields,
-            full: only_fields.is_none() && only_sources.is_none(),
+            full: full && only_sources.is_none(),
             only_fields,
             only_sources,
             tags,
@@ -293,7 +304,16 @@ impl MetadataService {
             return (result_of(game, GameOutcome::NoChange(NoChangeReason::NothingMissing), Vec::new()), None);
         }
         let in_no_source = stored.is_some_and(|c| record::marked_no_match(c, &game.title));
-        let all_locked = stored.is_some_and(|c| !plan.fillable.is_empty() && plan.fillable.iter().all(|f| record::is_locked(c, f)));
+        let title = plan.fields.contains(&ROM_TITLE)
+            && as_runner(&game.runner) == "sideload"
+            && self
+                .local_meta_file()
+                .as_ref()
+                .and_then(|file| file.games.get(&game.app_name))
+                .is_some_and(|m| rom_titles::scanned(m) && self.can_update_rom(m, stored, plan.overwrite))
+            && !stored.is_some_and(|c| record::is_locked(c, ROM_TITLE));
+        let all_locked =
+            !title && stored.is_some_and(|c| !plan.fillable.is_empty() && plan.fillable.iter().all(|f| record::is_locked(c, f)));
         let steam_id = tag_steam_id(game, stored);
         let tag_asked = steam_id.as_ref().is_some_and(|i| tags.asked.contains(i));
         let tag_change = steam_id.as_ref().filter(|i| tags.changed.contains(*i)).map(|_| FieldChange {
@@ -302,27 +322,39 @@ impl MetadataService {
             emptied: false,
         });
         let ask = match plan.mode {
+            None if !title && rom_titles::only(plan.only_fields.as_deref()) => None,
             None => Some(Ask { fields: plan.only_fields.clone(), full: plan.full }),
             Some(UpdateMode::Fill) => {
-                let missing: Vec<&str> = missing_details(stored, &plan.fillable).collect();
+                let mut missing: Vec<&str> = missing_details(stored, &plan.fillable).collect();
+                let full = plan.full && missing.len() == plan.fillable.len();
+                if title {
+                    missing.push(ROM_TITLE);
+                }
                 let all = plan.only_fields.is_none() && missing.len() == plan.fields.len();
-                (!missing.is_empty()).then(|| Ask {
-                    fields: (!all).then(|| missing.iter().map(|f| f.to_string()).collect()),
-                    full: plan.full && missing.len() == plan.fillable.len(),
-                })
+                (!missing.is_empty()).then(|| Ask { fields: (!all).then(|| missing.iter().map(|f| f.to_string()).collect()), full })
             }
-            Some(_) => (!plan.fillable.is_empty()).then(|| Ask { fields: plan.only_fields.clone(), full: plan.full }),
+            Some(_) => (title || !plan.fillable.is_empty()).then(|| Ask { fields: plan.only_fields.clone(), full: plan.full }),
         };
         // A game whose details were never fetched gets its pictures with them, from the idle fill.
         let no_details = ask.as_ref().is_some_and(|a| !asks_details(a.fields.as_deref())) && waits_for_details(stored);
         let ask = ask.filter(|_| !in_no_source && !all_locked && !no_details);
-        let details = ask.map(|ask| self.job_details(plan, &ask, game, &key, known, undo));
 
-        let (outcome, mut changes, error) = match details {
-            Some(d) => (d.outcome, d.changes, d.error),
+        let (outcome, mut changes, error) = match ask {
+            Some(ask) => {
+                let d = self.job_details(plan, &ask, game, &key, known, undo);
+                (d.outcome, d.changes, d.error)
+            }
             None if in_no_source && !tag_asked => (GameOutcome::Skipped(SkipReason::InNoSource), Vec::new(), None),
             None if all_locked && !tag_asked => (GameOutcome::NoChange(NoChangeReason::Locked), Vec::new(), None),
             None if no_details && !tag_asked => (GameOutcome::Skipped(SkipReason::NoDetails), Vec::new(), None),
+            None if !tag_asked && rom_titles::only(plan.only_fields.as_deref()) && self.scanned_rom(&game.runner, &game.app_name) => {
+                let why = match stored {
+                    Some(md) if record::is_locked(md, ROM_TITLE) => NoChangeReason::Locked,
+                    Some(md) if md.field_sources.get(ROM_TITLE).is_some_and(|s| s != "manual") => NoChangeReason::NothingMissing,
+                    _ => NoChangeReason::CustomTitle,
+                };
+                (GameOutcome::NoChange(why), Vec::new(), None)
+            }
             None if tag_asked && tags.unreachable => (GameOutcome::Offline, Vec::new(), None),
             None if tag_asked => (GameOutcome::NoChange(NoChangeReason::NothingNew), Vec::new(), None),
             None => {
@@ -339,7 +371,13 @@ impl MetadataService {
         if changes.is_empty() {
             (result_of(game, outcome, changes), error)
         } else {
-            (result_of(game, GameOutcome::Updated, changes), None)
+            let mut result = result_of(game, GameOutcome::Updated, changes);
+            if result.changes.iter().any(|c| c.field == ROM_TITLE) {
+                if let Some(name) = known.as_ref().ok().and_then(|records| records.get(&key)).and_then(|m| m.title.as_ref()) {
+                    result.title.clone_from(name);
+                }
+            }
+            (result, None)
         }
     }
 
@@ -361,7 +399,8 @@ impl MetadataService {
             Ok(before) => before,
             Err(e) => return Details::failed(game, format!("{e:#}")),
         };
-        let replaces = plan.mode == Some(UpdateMode::Replace);
+        let title_only = rom_titles::only(ask.fields.as_deref());
+        let replaces = !title_only && plan.mode == Some(UpdateMode::Replace);
         let guessed = self.guessed_matches(before.as_ref().filter(|_| replaces), &game.title);
         let args = MetadataApplyArgs {
             app_name: game.app_name.clone(),
@@ -379,13 +418,15 @@ impl MetadataService {
         };
         let gathered = self.gather(&args);
         let Gathered { candidates, offline, asked, sources, .. } = &gathered;
-        let mut write = |md: CollectionGameMetadata, pictures, undo: &mut UndoLog| -> anyhow::Result<CollectionGameMetadata> {
-            let saved = upsert_game_metadata(&self.paths, md)?;
-            undo.record(key.to_owned(), before.clone(), saved.clone(), pictures);
+        let mut write = |md: CollectionGameMetadata, pictures: Option<Pictures>, undo: &mut UndoLog| -> anyhow::Result<Vec<FieldChange>> {
+            let (latest, saved) = self.save_fetched(before.clone(), md)?;
+            let rewritten = rewritten_pictures(pictures.as_ref(), &saved);
+            let changes = changed_fields(latest.as_ref(), &saved, &plan.fields, &rewritten);
+            undo.record(key.to_owned(), latest, saved.clone(), pictures);
             if let Ok(records) = known {
-                records.insert(key.to_owned(), saved.clone());
+                records.insert(key.to_owned(), saved);
             }
-            Ok(saved)
+            Ok(changes)
         };
         if *offline {
             return Details { outcome: GameOutcome::Offline, changes: Vec::new(), error: Some(format!("{}: {Offline}", game.title)) };
@@ -394,7 +435,7 @@ impl MetadataService {
             return Details { outcome: GameOutcome::Skipped(SkipReason::NoSource), changes: Vec::new(), error: None };
         }
         let known = before.as_ref().map(|md| record::without_matches(md, guessed.keys()));
-        let decision = decide_in(sources, candidates, known.as_ref());
+        let decision = self.decide_game(sources, &args, candidates, known.as_ref());
         if !found(sources, ask.fields.as_deref(), candidates) {
             if gathered.missed(ask.fields.as_deref()) {
                 let error = Some(format!("{}: {SourceUnreachable}", game.title));
@@ -417,17 +458,16 @@ impl MetadataService {
                     mark_not_found(&mut md, &game.title);
                 }
                 let kept = kept.map(|k| k.after(&self.paths));
-                let rewritten = rewritten_pictures(kept.as_ref(), &md);
                 match write(md, kept, undo) {
-                    Ok(saved) => changes = changed_fields(before.as_ref(), &saved, &plan.fields, &rewritten),
+                    Ok(updated) => changes = updated,
                     Err(e) => return Details::failed(game, format!("{e:#}")),
                 }
             }
             return Details { outcome: GameOutcome::NotFound, changes, error: Some(format!("{}: {NO_DATA}", game.title)) };
         }
         if let Some(reason) = decision.review {
-            let entry = ReviewEntry::new(&game.app_name, runner, &game.title, reason, &review_candidates(sources, candidates));
-            return match self.queue_review(entry.clone()) {
+            let mut entry = self.review_for(&args, reason, sources, candidates);
+            return match self.queue_review(&mut entry) {
                 Ok(was) => {
                     undo.record_review(key.to_owned(), was, Some(entry));
                     Details { outcome: GameOutcome::ToReview(reason), changes: Vec::new(), error: None }
@@ -438,22 +478,30 @@ impl MetadataService {
         let settings = self.metadata_settings();
         let wrong: Vec<String> =
             guessed.into_iter().filter(|(s, was)| gathered.denies(&settings, s, Some(was), &decision.used)).map(|(s, _)| s).collect();
-        let current = before.as_ref().map(|md| record::without_matches(md, &wrong));
+        let current = before.as_ref().map(|md| {
+            let mut next = record::without_matches(md, &wrong);
+            // The previous name of a ROM stays until a safe replacement is selected.
+            if !wrong.is_empty() && self.scanned_rom(runner, &game.app_name) {
+                next.title.clone_from(&md.title);
+            }
+            next
+        });
         let outdated = |field: &str, source: &str| is_outdated(&settings, &gathered, &decision.used, before.as_ref(), (field, source));
         let stale = replaces.then_some(&outdated as &dyn Fn(&str, &str) -> bool);
-        let proposed = self.propose_with(sources, &args, current.as_ref(), &decision.used, stale);
+        let (proposed, _) = self.propose_with(sources, &args, current.as_ref(), &decision.used, stale);
+        if title_only && changed_fields(before.as_ref(), &proposed, &[ROM_TITLE], &[]).is_empty() {
+            return Details { outcome: GameOutcome::NoChange(NoChangeReason::NothingNew), changes: Vec::new(), error: None };
+        }
         let kept = (!pictures.is_empty()).then(|| undo.pictures_before(&self.paths, runner, &game.app_name));
         let saved = self.persist_chosen_images(proposed, plan.download, &pictures);
         let pictures = kept.map(|p| p.after(&self.paths));
-        let rewritten = rewritten_pictures(pictures.as_ref(), &saved);
         match write(saved, pictures, undo) {
-            Ok(saved) => {
-                match self.unqueue(key) {
+            Ok(changes) => {
+                match self.unqueue_after_fetch(key, &args) {
                     Ok(Some(was)) => undo.record_review(key.to_owned(), Some(was), None),
                     Ok(None) => {}
                     Err(e) => log::warn!("review queue: {e:#}"),
                 }
-                let changes = changed_fields(before.as_ref(), &saved, &plan.fields, &rewritten);
                 let outcome = match (changes.is_empty(), gathered.missed(ask.fields.as_deref())) {
                     (false, _) => GameOutcome::Updated,
                     (true, false) => GameOutcome::NoChange(NoChangeReason::NothingNew),

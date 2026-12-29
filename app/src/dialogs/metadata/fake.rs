@@ -206,6 +206,7 @@ impl FakePreview {
             current: Some(current),
             proposed,
             candidates,
+            rom_titles: Default::default(),
             igdb_configured: self.state != "nokey",
             offline: self.state == "offline",
             sources,
