@@ -117,6 +117,7 @@ impl Pic<'_, '_> {
         }
         let grey = Rgba { a: 0.5, ..self.text };
         match i.tab_bar {
+            TabBar::Top | TabBar::Names if names.len() < 2 => {}
             TabBar::Top if self.spotlight_tab() => {}
             TabBar::Top => {
                 let mut tabs = div().flex().items_center().gap(self.u(4.)).child(self.glyph("LB", grey));
@@ -184,7 +185,7 @@ impl Pic<'_, '_> {
     }
 
     pub fn bottom_bar(&self) -> Option<Div> {
-        (self.t.interface.tab_bar == TabBar::Bottom).then(|| {
+        (self.t.interface.tab_bar == TabBar::Bottom && self.t.tabs.len() > 1).then(|| {
             let mut bar = div().flex().items_center().justify_center().gap(self.u(20.));
             let names = self.tab_names();
             for n in self.visible_tabs(&names) {

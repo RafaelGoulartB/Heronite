@@ -221,6 +221,13 @@ impl Covers {
         self.store.get_or_request(&id, || chain.to_vec(), pw, ph, variant, 100).map(ImageSource::Render)
     }
 
+    /// Preview the same diagonal cut as the Worlds gallery.
+    pub fn get_strip(&mut self, key: &str, chain: &[ImageRef], w: f32, h: f32, scale: f32) -> Option<ImageSource> {
+        let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
+        let id: SharedString = format!("strip:{key}:{pw}x{ph}").into();
+        self.store.get_or_request(&id, || chain.to_vec(), pw, ph, Variant::Strip, 90).map(ImageSource::Render)
+    }
+
     /// Wide art (stage chain) cropped to `w`x`h`, like `object-fit: cover`.
     pub fn get_art(&mut self, key: &str, chain: &[ImageRef], w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         if chain.is_empty() {
