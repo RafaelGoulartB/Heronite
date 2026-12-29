@@ -5,6 +5,7 @@ mod bulk_jobs;
 mod gamedb;
 mod launchbox;
 mod libretro;
+mod local_cover_retry;
 mod pipeline;
 mod protondb;
 mod review;

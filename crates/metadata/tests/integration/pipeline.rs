@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use crate::common::{fixture, Req, Resp, Server};
+use super::common::{fixture, Req, Resp, Server};
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, MetadataFile};
 use heronite_data::paths::DataPaths;
@@ -131,9 +131,52 @@ fn preview_then_apply_merges_all_providers_and_round_trips() {
 
     let cached = fs::read_to_string(paths.steam_details("620", "english")).unwrap();
     assert!(cached.starts_with(r#"{"steamAppId":"620","language":"english","name":"Portal""#));
+    // The Collection can filter the saved metadata without contacting the provider.
+    let before = server.count(|_| true);
+    let library = heronite_data::Library::load(&paths).unwrap();
+    let query = heronite_data::ViewQuery {
+        facets: heronite_data::FacetFilters::default().toggled(heronite_data::FacetKind::Language, "japanese"),
+        ..Default::default()
+    };
+    let selected = heronite_data::collection::filter_games(&library.games, &query);
+    assert_eq!(selected.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["steam_620"]);
+    assert_eq!(server.count(|_| true), before);
     let n = server.count(|r| r.path() == "/steam/api/appdetails");
     svc.apply_game_metadata(&args("steam_620", "Portal 2")).unwrap();
     assert_eq!(server.count(|r| r.path() == "/steam/api/appdetails"), n, "second run served from the 30 day cache");
+}
+
+#[test]
+fn a_details_cache_without_languages_is_fetched_again_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = make_root(dir.path());
+    let (server, _) = mock();
+    let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+    svc.apply_game_metadata(&args("steam_620", "Portal 2")).unwrap();
+    let requests = || server.count(|r| r.path() == "/steam/api/appdetails");
+
+    // What a version that did not read the languages left on disk.
+    let details = paths.steam_details("620", "english");
+    let mut cached: Value = json_store::read(&details).unwrap();
+    for key in ["supportedLanguages", "languagesRead"] {
+        assert!(cached.as_object_mut().unwrap().remove(key).is_some(), "{key}");
+    }
+    fs::write(&details, cached.to_string()).unwrap();
+    let mut metadata: Value = json_store::read(&paths.metadata()).unwrap();
+    assert!(metadata["games"]["sideload:steam_620"].as_object_mut().unwrap().remove("supportedLanguages").is_some());
+    fs::write(paths.metadata(), metadata.to_string()).unwrap();
+
+    let before = requests();
+    let saved = svc.apply_game_metadata(&args("steam_620", "Portal 2")).unwrap();
+    assert!(saved.supported_languages.is_some());
+    assert_eq!(requests(), before + 1);
+
+    // A game whose languages Steam does not say is not asked for on every update.
+    let mut cached: Value = json_store::read(&details).unwrap();
+    cached.as_object_mut().unwrap().remove("supportedLanguages");
+    fs::write(&details, cached.to_string()).unwrap();
+    svc.apply_game_metadata(&args("steam_620", "Portal 2")).unwrap();
+    assert_eq!(requests(), before + 1);
 }
 
 #[test]

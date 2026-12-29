@@ -12,7 +12,7 @@ use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::*;
 use heronite_data::categories::UNCATEGORIZED;
 use heronite_data::collection::{
-    collect_facet_options, collect_name_options, contains_name, runs_offline, FacetKind, FacetOption, FACET_KINDS,
+    collect_facet_options, collect_name_options, contains_name, language_facet_label, runs_offline, FacetKind, FacetOption, FACET_KINDS,
 };
 use heronite_data::protondb::ProtonDbTier;
 use heronite_data::status::{resolve_status_id, status_label};
@@ -23,7 +23,7 @@ pub(super) use choices::Pick;
 use choices::{Choice, Kind, Row, Section};
 
 use super::data::parse_hex;
-use super::header::{facet_label, Menu};
+use super::header::Menu;
 use super::view_filters::{category_label, Only};
 use super::CollectionView;
 use crate::theme;
@@ -255,9 +255,11 @@ impl CollectionView {
                     .iter()
                     .map(|o| {
                         let mut c = choice(Pick::Facet(facet, o.value.clone()), o, ui.facet_filters.contains(facet, &o.value));
-                        if facet == FacetKind::Custom {
-                            c.label = lib.custom_fields.filter_label(&o.value);
-                        }
+                        c.label = match facet {
+                            FacetKind::Custom => lib.custom_fields.filter_label(&o.value),
+                            FacetKind::Language => language_facet_label(&o.value).to_owned(),
+                            _ => c.label,
+                        };
                         c
                     })
                     .collect(),
@@ -386,7 +388,8 @@ impl CollectionView {
                 // A custom field's value says which field it is of.
                 let (label, text) = match (kind, &self.lib) {
                     (FacetKind::Custom, Some(lib)) => (None, lib.custom_fields.filter_label(value)),
-                    _ => (Some(facet_label(kind)), value.clone()),
+                    (FacetKind::Language, _) => (Some(kind.label()), language_facet_label(value).to_owned()),
+                    _ => (Some(kind.label()), value.clone()),
                 };
                 out.push((label, token(Pick::Facet(kind, value.clone()), text, None)));
             }

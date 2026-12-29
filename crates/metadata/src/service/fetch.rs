@@ -485,6 +485,12 @@ fn record_matches(
         let m = SourceMatch { id, title: c.match_name.clone(), year: c.match_year, matched_by, pinned };
         record::set_source_match(proposed, &c.source, m, Some(&c.metadata));
     }
+    // Filling what is missing keeps the languages there are, unless they are of another game.
+    if args.overwrite_existing == Some(false) {
+        if let Some(md) = current.filter(|md| md.supported_languages.is_some() && md.steam_app_id == proposed.steam_app_id) {
+            proposed.supported_languages.clone_from(&md.supported_languages);
+        }
+    }
     for (source, pin) in args.pins.iter().flatten() {
         if pin.is_none() {
             record::unpin(proposed, source);
@@ -502,6 +508,37 @@ mod tests {
         md.title = Some(title.into());
         md.release_date = Some(year.into());
         MetadataCandidate::new(source, md, Some(MatchedBy::FuzzyTitle))
+    }
+
+    #[test]
+    fn records_languages_only_for_the_linked_steam_candidate() {
+        let args = MetadataApplyArgs { app_name: "a".into(), runner: "sideload".into(), ..Default::default() };
+        use heronite_data::models::{SupportedLanguage, SupportedLanguages};
+        let candidate = |id: &str, languages: Option<SupportedLanguages>| {
+            let mut md = blank_metadata("a", "sideload");
+            md.steam_app_id = Some(id.into());
+            md.supported_languages = languages;
+            MetadataCandidate::new(record::STEAM, md, Some(MatchedBy::SteamId)).with_id(Some(id.into()))
+        };
+        let languages =
+            SupportedLanguages { known: vec![SupportedLanguage { id: "japanese".into(), full_audio: false }], incomplete: true };
+        let mut proposed = blank_metadata("a", "sideload");
+        record_matches(&args, None, &[candidate("42", Some(languages.clone()))], &mut proposed);
+        assert_eq!(proposed.steam_app_id.as_deref(), Some("42"));
+        assert_eq!(proposed.supported_languages, Some(languages.clone()));
+        let roundtrip: CollectionGameMetadata = serde_json::from_value(serde_json::to_value(&proposed).unwrap()).unwrap();
+        assert_eq!(roundtrip.supported_languages, Some(languages.clone()));
+        let current = proposed.clone();
+        record_matches(&args, Some(&current), &[candidate("42", None)], &mut proposed);
+        assert_eq!(proposed.supported_languages, Some(languages.clone()), "a missing result does not disprove known support");
+        let complete = SupportedLanguages { known: languages.known.clone(), incomplete: false };
+        record_matches(&args, Some(&current), &[candidate("42", Some(complete.clone()))], &mut proposed);
+        assert_eq!(proposed.supported_languages, Some(complete), "a complete refresh resolves incomplete data");
+        record_matches(&args, Some(&current), &[candidate("43", None)], &mut proposed);
+        assert!(proposed.supported_languages.is_none(), "another game cannot inherit language support");
+        record_matches(&args, Some(&current), &[candidate("43", Some(languages))], &mut proposed);
+        record::drop_link(&mut proposed, record::STEAM);
+        assert!(proposed.supported_languages.is_none());
     }
 
     fn decide_details(candidates: &[MetadataCandidate], current: Option<&CollectionGameMetadata>) -> Decision {

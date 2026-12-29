@@ -810,7 +810,13 @@ mod tests {
             .flat_map(|(_, l)| l.iter())
             .chain(super::TOPICS.iter().flat_map(|(_, _, l)| l.iter()))
             .chain(DEFAULTS_INDEX.iter().flat_map(|(_, l)| l.iter()));
-        let missing: Vec<&str> = labels.filter(|l| !all.contains(&format!("{l:?}"))).copied().collect();
+        // The pieces between quotes, read once: a search of every source per label took seconds.
+        let quoted: std::collections::HashSet<&str> = all.split('"').collect();
+        let drawn = |l: &str| match format!("{l:?}").trim_matches('"') {
+            escaped if escaped.contains('"') => all.contains(&format!("{l:?}")),
+            escaped => quoted.contains(escaped),
+        };
+        let missing: Vec<&str> = labels.filter(|l| !drawn(l)).copied().collect();
         assert!(missing.is_empty(), "labels no longer drawn: {missing:?}");
     }
 }

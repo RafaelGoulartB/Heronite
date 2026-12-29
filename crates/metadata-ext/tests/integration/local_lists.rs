@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::support::example;
+use super::support::example;
 use heronite_data::paths::DataPaths;
 use heronite_metadata::{Endpoints, MetadataService};
 use heronite_metadata_ext::index::{self, IndexError};

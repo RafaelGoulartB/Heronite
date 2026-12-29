@@ -1,10 +1,9 @@
 //! Automatic cover retry cache, using only the existing localhost test server.
-mod common;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-use common::{Req, Resp, Server};
+use super::common::{Req, Resp, Server};
 use heronite_data::models::{GameInfo, LocalGameMeta};
 use heronite_data::{json_store, DataPaths};
 use heronite_metadata::{covers, MetadataService};

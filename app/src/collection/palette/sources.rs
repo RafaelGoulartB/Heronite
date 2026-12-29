@@ -555,22 +555,6 @@ pub(super) fn static_entries() -> Vec<Entry> {
     v
 }
 
-fn facet_label(k: FacetKind) -> &'static str {
-    match k {
-        FacetKind::Series => tr!("Series"),
-        FacetKind::Developer => tr!("Developer"),
-        FacetKind::Publisher => tr!("Publisher"),
-        FacetKind::Genre => tr!("Genre"),
-        FacetKind::Platform => tr!("Platform"),
-        FacetKind::Store => tr!("Store"),
-        FacetKind::Theme => tr!("Theme"),
-        FacetKind::Feature => tr!("Feature"),
-        FacetKind::GameMode => tr!("Game mode"),
-        FacetKind::Tag => tr!("Steam tag"),
-        FacetKind::Custom => tr!("Custom field"),
-    }
-}
-
 /// What the facet filters are also found by, in both languages.
 fn facet_keywords(k: FacetKind) -> &'static str {
     match k {
@@ -585,6 +569,7 @@ fn facet_keywords(k: FacetKind) -> &'static str {
         FacetKind::GameMode => "game mode modes co-op coop multiplayer split screen modo jogo multijogador cooperativo",
         FacetKind::Tag => "steam tag tags user tags popular etiqueta etiquetas marcador marcadores schlagwort",
         FacetKind::Custom => "custom field own campo personalizado proprio",
+        FacetKind::Language => "supported language idioma linguas 対応言語",
     }
 }
 
@@ -894,10 +879,14 @@ pub(super) fn view_entries(
     }
     v.push(clear);
     for kind in FACET_KINDS {
-        let label = facet_label(kind);
+        let label = kind.label();
         for o in facets.get(kind) {
             let on = ui.facet_filters.contains(kind, &o.value);
-            let value = if kind == FacetKind::Custom { custom.filter_label(&o.value) } else { o.value.clone() };
+            let value = match kind {
+                FacetKind::Custom => custom.filter_label(&o.value),
+                FacetKind::Language => heronite_data::collection::language_facet_label(&o.value).to_owned(),
+                _ => o.value.clone(),
+            };
             let title = if on {
                 tr!("Remove filter {kind}: {value}", kind = label, value)
             } else {

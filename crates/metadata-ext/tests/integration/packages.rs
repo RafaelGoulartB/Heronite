@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::support::{endpoints, example, Resp, Server};
+use super::support::{endpoints, example, Resp, Server};
 use heronite_data::paths::DataPaths;
 use heronite_metadata::MetadataService;
 use heronite_metadata_ext::index;

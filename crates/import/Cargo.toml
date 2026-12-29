@@ -3,7 +3,12 @@ name = "heronite-import"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Library imports from Heroic, Lutris, Bottles, Faugus, Playnite and Playnite backups"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -32,6 +37,9 @@ sha2.workspace = true
 tempfile.workspace = true
 # Faugus' launch arguments are a shell line.
 shlex = { workspace = true }
+
+[dev-dependencies]
+heronite-testing = { path = "../testing" }
 
 [lints]
 workspace = true

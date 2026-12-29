@@ -1,4 +1,6 @@
 {
+  "Supported language": "対応言語",
+  "Language support incomplete or unknown": "対応言語情報が不完全または不明",
   "Cancel launch": "起動をキャンセル",
   "Cancelling...": "キャンセル中…",
   "Preparing": "準備中",

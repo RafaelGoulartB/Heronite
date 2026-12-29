@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Per-game mods: install, load order, fuse-overlayfs layers, Nexus Mods, Thunderstore, FOMOD"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
@@ -26,6 +29,7 @@ libc = { workspace = true }
 manual-tests = []
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
 
 [[test]]

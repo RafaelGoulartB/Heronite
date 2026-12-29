@@ -95,7 +95,7 @@ pub(crate) mod testing {
     use super::*;
     use std::path::Path;
 
-    pub use heronite_data::testing::{FakeTool, Reply};
+    pub use heronite_testing::{FakeTool, Reply};
 
     pub struct Env {
         pub dir: tempfile::TempDir,

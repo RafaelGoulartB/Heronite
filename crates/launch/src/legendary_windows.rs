@@ -157,7 +157,7 @@ fn handler_installed(_scheme: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heronite_data::testing::{FakeTool, Reply};
+    use heronite_testing::{FakeTool, Reply};
 
     const GAME: &str = r#"[cli] INFO: Logging in...
 {"game_parameters": ["-nolauncher"], "game_executable": "Binaries/Win64/Control.exe", "game_directory": "C:\\Games\\Control",

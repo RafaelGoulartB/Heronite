@@ -3,7 +3,12 @@ name = "heronite-themes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Desktop themes: manifest, layouts and their expressions, assets checks, packages, resolving, installed themes and lists (no GPUI)"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -25,6 +30,7 @@ zip.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

@@ -78,6 +78,12 @@ fn changed_fields(
     fields: &[&str],
     rewritten: &[&str],
 ) -> Vec<FieldChange> {
+    let languages = after.supported_languages.as_ref();
+    let languages_change = (before.and_then(|md| md.supported_languages.as_ref()) != languages).then(|| FieldChange {
+        field: extra_fields::SUPPORTED_LANGUAGES.to_owned(),
+        source: languages.map(|_| record::STEAM.to_owned()).unwrap_or_default(),
+        emptied: languages.is_none(),
+    });
     fields
         .iter()
         .filter(|f| {
@@ -89,6 +95,7 @@ fn changed_fields(
             source: after.field_sources.get(*f).cloned().unwrap_or_default(),
             emptied: has_field_value(before, f) && !has_field_value(Some(after), f),
         })
+        .chain(languages_change)
         .collect()
 }
 

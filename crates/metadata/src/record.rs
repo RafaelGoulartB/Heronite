@@ -103,7 +103,17 @@ pub fn set_source_match(md: &mut CollectionGameMetadata, source: &str, m: Source
                 md.igdb_slug = found.and_then(|f| f.igdb_slug.clone()).or_else(|| md.igdb_slug.clone());
             }
         }
-        STEAM => md.steam_app_id = Some(m.id.clone()),
+        STEAM => {
+            if md.steam_app_id.as_deref() != Some(m.id.as_str()) {
+                md.supported_languages = None;
+            }
+            if let Some(languages) =
+                found.filter(|f| f.steam_app_id.as_deref() == Some(m.id.as_str())).and_then(|f| f.supported_languages.as_ref())
+            {
+                md.supported_languages = Some(languages.clone());
+            }
+            md.steam_app_id = Some(m.id.clone());
+        }
         LUTRIS => md.lutris_slug = Some(m.id.clone()),
         _ => {}
     }
@@ -145,6 +155,7 @@ pub fn unlink(md: &mut CollectionGameMetadata, source: &str) {
 pub fn drop_link(md: &mut CollectionGameMetadata, source: &str) {
     if source == STEAM {
         md.steam_app_id = None;
+        md.supported_languages = None;
     }
     clear_source_match(md, source);
 }
@@ -180,6 +191,7 @@ pub fn without_matches<'a>(md: &CollectionGameMetadata, sources: impl IntoIterat
     }
     if source_match(&md, STEAM).is_some_and(|m| m.is_brought_along()) {
         md.steam_app_id = None;
+        md.supported_languages = None;
     }
     if md.field_sources.get(WEBSITES).is_none_or(|s| s != "manual") {
         md.websites.clear();

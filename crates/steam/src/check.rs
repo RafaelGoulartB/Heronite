@@ -169,8 +169,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use heronite_data::steam_roots::flatpak_steam_root;
-    use heronite_shortcuts::steam_client::testing::{start, FakeSteam};
     use heronite_shortcuts::steam_client::FLAG_FILE;
+    use heronite_testing::fake_steam::{start, FakeSteam};
     use serde_json::json;
 
     use super::*;

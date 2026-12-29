@@ -3,7 +3,12 @@ name = "heronite-input"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "Controller profiles, diagnostics and optional InputPlumber integration"
+
+[lib]
+doctest = false
 
 [target.'cfg(target_os = "linux")'.dependencies]
 anyhow.workspace = true
@@ -18,6 +23,7 @@ sha2.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

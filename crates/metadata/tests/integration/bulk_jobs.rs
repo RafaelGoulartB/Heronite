@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::common::{fixture, png, Req, Resp, Server};
+use super::common::{fixture, png, Req, Resp, Server};
 use heronite_data::art::{steam_library_cover, STEAM_CAPSULE_KEY};
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, MetadataFile};
@@ -464,6 +464,50 @@ fn undo_after_replace_and_after_a_later_hand_edit() {
     let plain_md = get(&s.svc, "plain").unwrap();
     assert_eq!(plain_md.notes.as_deref(), Some("n"));
     assert!(plain_md.description.is_none() && plain_md.fetched_at.is_none() && plain_md.field_sources.is_empty());
+}
+
+#[test]
+fn an_update_that_only_adds_languages_says_so_and_can_be_undone() {
+    let s = setup();
+    let update = || {
+        let done = run(&s.svc, BulkArgs::update(vec![portal()], UpdateMode::Refresh, None, None));
+        (done.can_undo, done.results[0].clone())
+    };
+    update();
+    let mut md = get(&s.svc, "steam_620").unwrap();
+    assert!(md.supported_languages.take().is_some());
+    put(&s.paths, &md);
+
+    let (can_undo, r) = update();
+    assert_eq!(r.outcome, GameOutcome::Updated);
+    assert_eq!(r.changes, [FieldChange { field: "supportedLanguages".into(), source: "steam".into(), emptied: false }]);
+    assert!(can_undo);
+    s.svc.undo_bulk_metadata().unwrap().unwrap();
+    assert!(get(&s.svc, "steam_620").unwrap().supported_languages.is_none());
+
+    update();
+    assert_eq!(update().1.outcome, GameOutcome::NoChange(NoChangeReason::NothingNew));
+}
+
+#[test]
+fn filling_adds_missing_languages_and_keeps_those_there_are() {
+    use heronite_data::models::{SupportedLanguage, SupportedLanguages};
+    let s = setup();
+    let mine = SupportedLanguages { known: vec![SupportedLanguage { id: "welsh".into(), full_audio: false }], incomplete: false };
+    let job = |mode: UpdateMode, steam_id: &str, languages: Option<&SupportedLanguages>| {
+        let mut md = mixed_portal();
+        md.steam_app_id = Some(steam_id.into());
+        md.supported_languages = languages.cloned();
+        put(&s.paths, &md);
+        let done = run(&s.svc, BulkArgs::update(vec![portal()], mode, Some(vec!["releaseDate".into()]), None));
+        let told = changed(&done.results[0]).contains(&"supportedLanguages");
+        (get(&s.svc, "steam_620").unwrap().supported_languages.unwrap(), told)
+    };
+    assert_eq!(job(UpdateMode::Fill, "620", Some(&mine)), (mine.clone(), false));
+    let (read, told) = job(UpdateMode::Fill, "620", None);
+    assert!(read != mine && told);
+    assert_eq!(job(UpdateMode::Fill, "7", Some(&mine)), (read.clone(), true), "of another Steam game");
+    assert_eq!(job(UpdateMode::Refresh, "620", Some(&mine)), (read, true));
 }
 
 #[test]

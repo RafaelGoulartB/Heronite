@@ -29,6 +29,20 @@ rustflags = [
 [profile.dev]
 incremental = false
 
+# On only for the crates that take longest to build again: after a small edit
+# their tests compile in a fraction of the time, for 100 to 500 MB each. The
+# rest are quick either way. CI sets `CARGO_INCREMENTAL=0`.
+[profile.dev.package]
+heronite = { incremental = true }
+heronite-achievements = { incremental = true }
+heronite-data = { incremental = true }
+heronite-emulation = { incremental = true }
+heronite-ext = { incremental = true }
+heronite-launch = { incremental = true }
+heronite-media = { incremental = true }
+heronite-metadata = { incremental = true }
+heronite-themes = { incremental = true }
+
 [profile.quick]
 incremental = false
 

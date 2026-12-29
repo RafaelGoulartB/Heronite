@@ -3,6 +3,10 @@ use heronite_i18n::{set, tr, Lang};
 
 #[test]
 fn russian_game_statuses_are_distinct_from_playtime_and_statistics() {
+    // The language is the program's.
+    if !heronite_testing::alone(concat!(module_path!(), "::russian_game_statuses_are_distinct_from_playtime_and_statistics")) {
+        return;
+    }
     set(Lang::Ru);
     let statuses = default_statuses();
     let name = |slug: &str| statuses.iter().find(|s| s.slug == slug).unwrap().name.as_str();

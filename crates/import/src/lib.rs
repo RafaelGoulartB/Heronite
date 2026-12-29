@@ -245,6 +245,14 @@ pub(crate) fn xdg(home: &Path, var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).filter(|_| own).map(PathBuf::from).unwrap_or_else(|| home.join(default))
 }
 
+// Built into this crate's own test program: a separate one would compile the
+// library a second time and link again.
+#[cfg(test)]
+extern crate self as heronite_import;
+#[cfg(test)]
+#[path = "../tests/playnite_migration.rs"]
+mod playnite_migration;
+
 #[cfg(test)]
 mod tests {
     use super::*;

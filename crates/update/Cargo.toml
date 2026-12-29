@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Self-update of the Heronite AppImage: GitHub release check, signed download and in-place swap"
 
+[lib]
+doctest = false
+
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
@@ -25,6 +28,7 @@ libc.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 
 [lints]

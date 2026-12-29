@@ -17,6 +17,8 @@ pub mod extra_fields {
     /// HowLongToBeat's main / extras / completionist times.
     pub const TIME_TO_BEAT: &str = "timeToBeat";
     pub const STEAM_TAGS: &str = "steamTags";
+    /// The languages Steam says a game supports: kept with its Steam link, not chosen by source.
+    pub const SUPPORTED_LANGUAGES: &str = "supportedLanguages";
     /// ProtonDB's tier.
     pub const LINUX_RATING: &str = "linuxRating";
 }

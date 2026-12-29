@@ -117,7 +117,7 @@ pub(crate) mod testing {
     use super::*;
     use std::path::Path;
 
-    pub use heronite_data::testing::{FakeTool, Reply};
+    pub use heronite_testing::{FakeTool, Reply};
 
     pub fn fake_tool(dir: &Path) -> FakeTool {
         FakeTool::new(dir, "legendary").record_env("LEGENDARY_CONFIG_PATH")

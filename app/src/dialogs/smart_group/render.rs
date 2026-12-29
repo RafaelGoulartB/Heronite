@@ -51,19 +51,7 @@ pub(super) fn field_name(field: Field) -> &'static str {
         Field::ProtonDb => tr!("ProtonDB"),
         Field::CriticScore => tr!("Critic score"),
         Field::InstallSize => tr!("Size on disk"),
-        Field::Facet(kind) => match kind {
-            FacetKind::Series => tr!("Series"),
-            FacetKind::Developer => tr!("Developer"),
-            FacetKind::Publisher => tr!("Publisher"),
-            FacetKind::Genre => tr!("Genre"),
-            FacetKind::Platform => tr!("Platform"),
-            FacetKind::Store => tr!("Store"),
-            FacetKind::Theme => tr!("Theme"),
-            FacetKind::Feature => tr!("Feature"),
-            FacetKind::GameMode => tr!("Game mode"),
-            FacetKind::Tag => tr!("Steam tag"),
-            FacetKind::Custom => tr!("Custom field"),
-        },
+        Field::Facet(kind) => kind.label(),
     }
 }
 
@@ -182,11 +170,9 @@ impl SmartGroupDialog {
                 .map(|n| (n.to_owned(), n.to_owned(), None))
                 .chain([(UNCATEGORIZED.to_owned(), tr!("Uncategorized").to_owned(), None)])
                 .collect(),
-            Field::Facet(FacetKind::Custom) => {
-                let label = |v: &str| self.ctx.lib.custom_fields.filter_label(v);
-                self.options.get(FacetKind::Custom).iter().map(|o| (o.value.clone(), label(&o.value), Some(o.count))).collect()
+            Field::Facet(kind) => {
+                self.options.get(kind).iter().map(|o| (o.value.clone(), self.value_label(field, &o.value), Some(o.count))).collect()
             }
-            Field::Facet(kind) => self.options.get(kind).iter().map(|o| (o.value.clone(), o.value.clone(), Some(o.count))).collect(),
             Field::System => counted(self.facts.extras.systems.values()),
             Field::Emulator => counted(self.facts.extras.emulators.values()),
             Field::ProtonDb => {
@@ -206,6 +192,7 @@ impl SmartGroupDialog {
         match field {
             Field::Status => self.ctx.lib.statuses.iter().find(|s| s.id == value).map_or(value, |s| status_label(&s.name)).to_string(),
             Field::Facet(FacetKind::Custom) => self.ctx.lib.custom_fields.filter_label(value),
+            Field::Facet(FacetKind::Language) => heronite_data::collection::language_facet_label(value).to_owned(),
             Field::ProtonDb if value.eq_ignore_ascii_case("unrated") => tr!("No ProtonDB rating").to_owned(),
             Field::ProtonDb => ProtonDbTier::parse(value).map(ProtonDbTier::label).unwrap_or(value).to_owned(),
             Field::Category if value == UNCATEGORIZED => tr!("Uncategorized").to_string(),

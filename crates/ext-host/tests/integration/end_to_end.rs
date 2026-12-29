@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use heronite_ext::events::{EventCause, ExtEvent};
@@ -19,32 +19,6 @@ use heronite_ext::supervisor::{InvokeOptions, SupervisorConfig};
 use heronite_ext::ExtManager;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-
-fn host_binary() -> PathBuf {
-    static BIN: OnceLock<PathBuf> = OnceLock::new();
-    BIN.get_or_init(|| {
-        let name = format!("heronite-ext-host{}", std::env::consts::EXE_SUFFIX);
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent().and_then(|p| p.parent()) {
-                let candidate = dir.join(&name);
-                if candidate.is_file() {
-                    return candidate;
-                }
-            }
-        }
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let workspace_root = manifest_dir.parent().and_then(|p| p.parent()).unwrap_or(&manifest_dir);
-        let status = std::process::Command::new(cargo)
-            .args(["build", "--bin", "heronite-ext-host"])
-            .current_dir(workspace_root)
-            .status()
-            .expect("failed to invoke cargo build --bin heronite-ext-host");
-        assert!(status.success(), "cargo build --bin heronite-ext-host failed");
-        workspace_root.join("target/debug").join(&name)
-    })
-    .clone()
-}
 
 struct MockLibraryHost {
     games: Mutex<BTreeMap<String, GameRecord>>,
@@ -321,7 +295,7 @@ fn end_to_end_ext_manager_with_real_host_process() {
     std::fs::write(pkg_dir.join("extension.toml"), E2E_MANIFEST).unwrap();
     std::fs::write(pkg_dir.join("main.js"), E2E_SCRIPT).unwrap();
 
-    let mut cfg = SupervisorConfig::new(host_binary());
+    let mut cfg = SupervisorConfig::new(env!("CARGO_BIN_EXE_heronite-ext-host"));
     cfg.sandboxed = false;
     cfg.tick = Duration::from_millis(20);
 
@@ -412,11 +386,11 @@ fn replacement_panel_returns_real_hui_and_yields_to_the_native_overview() {
     use heronite_ext::hui::{parse_hui_update, HuiSurface};
 
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = SupervisorConfig::new(host_binary());
+    let mut cfg = SupervisorConfig::new(env!("CARGO_BIN_EXE_heronite-ext-host"));
     cfg.sandboxed = false;
     let library = Arc::new(MockLibraryHost::new());
     let manager = ExtManager::with_secrets(dir.path().join("root"), cfg, library, Arc::new(MemorySecretBackend::new()));
-    manager.register_dev(std::path::Path::new("tests/addons/playtime-panel")).unwrap();
+    manager.register_dev(std::path::Path::new("../ext/tests/addons/playtime-panel")).unwrap();
     let render = |request| {
         let answer = manager.invoke("playtime-panel", "onSurface", request, InvokeOptions::command()).unwrap();
         let update = parse_hui_update("playtime-panel", "milestone", answer.clone()).unwrap();
@@ -440,7 +414,7 @@ fn replacement_panel_returns_real_hui_and_yields_to_the_native_overview() {
 #[test]
 fn game_fields_with_matching_local_ids_run_in_their_own_host() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = SupervisorConfig::new(host_binary());
+    let mut cfg = SupervisorConfig::new(env!("CARGO_BIN_EXE_heronite-ext-host"));
     cfg.sandboxed = false;
     let library = Arc::new(MockLibraryHost::new());
     let key = "local:game";
@@ -449,12 +423,12 @@ fn game_fields_with_matching_local_ids_run_in_their_own_host() {
         .lock()
         .insert(key.into(), GameRecord { key: key.into(), title: "Local game".into(), playtime_mins: Some(0), ..Default::default() });
     let manager = ExtManager::with_secrets(dir.path().join("root"), cfg, library.clone(), Arc::new(MemorySecretBackend::new()));
-    let first = manager.register_dev(std::path::Path::new("tests/addons/playtime-goal")).unwrap();
+    let first = manager.register_dev(std::path::Path::new("../ext/tests/addons/playtime-goal")).unwrap();
     let other = dir.path().join("second");
     std::fs::create_dir(&other).unwrap();
-    let manifest = include_str!("addons/playtime-goal/extension.toml").replace("playtime-goal", "second-goal");
+    let manifest = include_str!("../../../ext/tests/addons/playtime-goal/extension.toml").replace("playtime-goal", "second-goal");
     std::fs::write(other.join("extension.toml"), manifest).unwrap();
-    std::fs::write(other.join("main.js"), include_str!("addons/playtime-goal/main.js")).unwrap();
+    std::fs::write(other.join("main.js"), include_str!("../../../ext/tests/addons/playtime-goal/main.js")).unwrap();
     let second = manager.register_dev(&other).unwrap();
 
     manager.emit_event(ExtEvent::SelectionChanged { keys: vec![key.into()] });
@@ -498,7 +472,7 @@ fn launch_hook(manager: &ExtManager, root: &std::path::Path, id: &str, optional:
 fn an_optional_launch_permission_not_approved_does_not_act() {
     let dir = tempfile::tempdir().unwrap();
     let manager_in = |name: &str| {
-        let mut cfg = SupervisorConfig::new(host_binary());
+        let mut cfg = SupervisorConfig::new(env!("CARGO_BIN_EXE_heronite-ext-host"));
         cfg.sandboxed = false;
         cfg.tick = Duration::from_millis(20);
         ExtManager::with_secrets(dir.path().join(name), cfg, Arc::new(MockLibraryHost::new()), Arc::new(MemorySecretBackend::new()))

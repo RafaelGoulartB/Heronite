@@ -77,7 +77,7 @@ fn dlc_of(d: &Value) -> Option<SteamDlc> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heronite_shortcuts::steam_client::testing::start;
+    use heronite_testing::fake_steam::start;
     use serde_json::json;
 
     #[test]

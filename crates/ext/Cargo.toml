@@ -3,7 +3,12 @@ name = "heronite-ext"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The tests in tests/ that need no feature are modules of src/lib.rs.
+autotests = false
 description = "General extensions (extension.toml): manifest and settings schema, permissions and grants, packages, the installed store, lists, and the supervisor of their heronite-ext-host processes (no GPUI)"
+
+[lib]
+doctest = false
 
 [dependencies]
 heronite-ext-runtime = { path = "../ext-runtime" }
@@ -34,6 +39,7 @@ chrono.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile.workspace = true
 # Real pictures for the tests of `games.setArt`.
 image = { workspace = true, features = ["png"] }

@@ -125,10 +125,11 @@ pub enum FacetKind {
     Tag,
     /// The user's own fields, as `<field id>:<value>` ([`crate::custom_fields::filter_value`]).
     Custom,
+    Language,
 }
 
 /// How many kinds there are.
-pub(crate) const FACET_COUNT: usize = 11;
+pub(crate) const FACET_COUNT: usize = 12;
 
 /// `FACET_KINDS`, in the order the filter menu lists them.
 pub const FACET_KINDS: [FacetKind; FACET_COUNT] = [
@@ -142,6 +143,7 @@ pub const FACET_KINDS: [FacetKind; FACET_COUNT] = [
     FacetKind::GameMode,
     FacetKind::Tag,
     FacetKind::Platform,
+    FacetKind::Language,
     FacetKind::Custom,
 ];
 
@@ -163,11 +165,30 @@ impl FacetKind {
             Self::GameMode => "gameMode",
             Self::Tag => "tag",
             Self::Custom => "custom",
+            Self::Language => "language",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
         FACET_KINDS.into_iter().find(|k| k.as_str() == value)
+    }
+
+    /// The shared filter and smart-category field label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Series => tr!("Series"),
+            Self::Developer => tr!("Developer"),
+            Self::Publisher => tr!("Publisher"),
+            Self::Genre => tr!("Genre"),
+            Self::Platform => tr!("Platform"),
+            Self::Store => tr!("Store"),
+            Self::Theme => tr!("Theme"),
+            Self::Feature => tr!("Feature"),
+            Self::GameMode => tr!("Game mode"),
+            Self::Tag => tr!("Steam tag"),
+            Self::Custom => tr!("Custom field"),
+            Self::Language => tr!("Supported language"),
+        }
     }
 }
 
@@ -188,6 +209,7 @@ pub struct FacetFilters {
     pub game_mode: Vec<String>,
     pub tag: Vec<String>,
     pub custom: Vec<String>,
+    pub language: Vec<String>,
 }
 
 impl FacetFilters {
@@ -204,6 +226,7 @@ impl FacetFilters {
             FacetKind::GameMode => &self.game_mode,
             FacetKind::Tag => &self.tag,
             FacetKind::Custom => &self.custom,
+            FacetKind::Language => &self.language,
         }
     }
 
@@ -220,6 +243,7 @@ impl FacetFilters {
             FacetKind::GameMode => &mut self.game_mode,
             FacetKind::Tag => &mut self.tag,
             FacetKind::Custom => &mut self.custom,
+            FacetKind::Language => &mut self.language,
         }
     }
 
@@ -403,6 +427,40 @@ impl std::ops::Index<usize> for GameFacets {
     }
 }
 
+/// The saved filter value for missing or unrecognised language information.
+pub const UNKNOWN_LANGUAGE: &str = "unknown";
+
+/// A language filter stores the stable Steam language ID, never its display
+/// name. The label can thus change without breaking saved filters.
+pub fn language_facet_label(id: &str) -> &str {
+    if id == UNKNOWN_LANGUAGE {
+        tr!("Language support incomplete or unknown")
+    } else {
+        crate::models::supported_language_label(id, heronite_i18n::current().code()).unwrap_or(id)
+    }
+}
+
+fn language_facets(metadata: Option<&CollectionGameMetadata>, interner: &mut FacetInterner) -> Vec<FacetItem> {
+    let Some(languages) = metadata.and_then(|m| m.supported_languages.as_ref()) else {
+        return vec![interner.get(UNKNOWN_LANGUAGE)];
+    };
+    // Provider data is normally deduplicated, but old or edited files may not be.
+    let mut seen = HashSet::new();
+    let mut incomplete = languages.incomplete;
+    let mut items = Vec::new();
+    for language in &languages.known {
+        if crate::models::supported_language_name(&language.id).is_none() {
+            incomplete = true;
+        } else if seen.insert(language.id.as_str()) {
+            items.push(interner.get(&language.id));
+        }
+    }
+    if incomplete || items.is_empty() {
+        items.push(interner.get(UNKNOWN_LANGUAGE));
+    }
+    items
+}
+
 /// `gameFacets`: the Collection metadata wins, the store's own info fills the
 /// gaps (developer, genres).
 pub fn game_facets(game: &GameInfo, metadata: Option<&CollectionGameMetadata>) -> GameFacets {
@@ -453,6 +511,7 @@ pub(crate) fn game_facet_lists(
         Vec::new(),
         // Filled from `custom_fields` at load.
         Vec::new(),
+        language_facets(metadata, interner),
     ]
 }
 
@@ -538,6 +597,7 @@ pub struct FacetOptions {
     pub game_mode: Vec<FacetOption>,
     pub tag: Vec<FacetOption>,
     pub custom: Vec<FacetOption>,
+    pub language: Vec<FacetOption>,
 }
 
 impl FacetOptions {
@@ -554,6 +614,7 @@ impl FacetOptions {
             FacetKind::GameMode => &self.game_mode,
             FacetKind::Tag => &self.tag,
             FacetKind::Custom => &self.custom,
+            FacetKind::Language => &self.language,
         }
     }
 }
@@ -571,24 +632,29 @@ pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
             }
         }
     }
-    let finish = |bucket: &HashMap<&str, (usize, &str)>| -> Vec<FacetOption> {
+    let finish = |kind: FacetKind| -> Vec<FacetOption> {
         let mut out: Vec<FacetOption> =
-            bucket.values().map(|(count, value)| FacetOption { value: (*value).to_owned(), count: *count }).collect();
-        out.sort_by(|a, b| locale_cmp(&a.value, &b.value));
+            buckets[kind.index()].values().map(|(count, value)| FacetOption { value: (*value).to_owned(), count: *count }).collect();
+        if kind == FacetKind::Language {
+            out.sort_by(|a, b| locale_cmp(language_facet_label(&a.value), language_facet_label(&b.value)));
+        } else {
+            out.sort_by(|a, b| locale_cmp(&a.value, &b.value));
+        }
         out
     };
     FacetOptions {
-        series: finish(&buckets[0]),
-        developer: finish(&buckets[1]),
-        publisher: finish(&buckets[2]),
-        genre: finish(&buckets[3]),
-        platform: finish(&buckets[4]),
-        store: finish(&buckets[5]),
-        theme: finish(&buckets[6]),
-        feature: finish(&buckets[7]),
-        game_mode: finish(&buckets[8]),
-        tag: finish(&buckets[9]),
-        custom: finish(&buckets[10]),
+        series: finish(FacetKind::Series),
+        developer: finish(FacetKind::Developer),
+        publisher: finish(FacetKind::Publisher),
+        genre: finish(FacetKind::Genre),
+        platform: finish(FacetKind::Platform),
+        store: finish(FacetKind::Store),
+        theme: finish(FacetKind::Theme),
+        feature: finish(FacetKind::Feature),
+        game_mode: finish(FacetKind::GameMode),
+        tag: finish(FacetKind::Tag),
+        custom: finish(FacetKind::Custom),
+        language: finish(FacetKind::Language),
     }
 }
 
@@ -995,6 +1061,54 @@ mod tests {
         assert!(facets[FacetKind::Tag.index()].is_empty());
         let details = crate::focus::Details::compute(&info, None, None, None, None);
         assert_eq!(details.itch_collections, ["Backlog", "Favourites"]);
+    }
+
+    #[test]
+    fn language_choices_are_stable_distinct_and_combine_with_other_facets() {
+        use crate::models::{SupportedLanguage, SupportedLanguages};
+
+        let language = |id: &str, full_audio| SupportedLanguage { id: id.to_owned(), full_audio };
+        let list = |known, incomplete| Some(SupportedLanguages { known, incomplete });
+        let games = vec![
+            g("a", "A", |s| {
+                s.supported_languages =
+                    list(vec![language("japanese", false), language("japanese", true), language("schinese", false)], false);
+                s.custom = vec!["mode:favourite".into()];
+                s.genres = vec!["Puzzle".into()];
+            }),
+            g("b", "B", |s| {
+                s.supported_languages = list(vec![language("tchinese", true), language("japanese", true)], true);
+                s.genres = vec!["RPG".into()];
+            }),
+            g("c", "C", |_| {}),
+            g("d", "D", |s| {
+                s.genres = vec!["Puzzle".into()];
+                s.supported_languages = list(vec![language("english", false)], false);
+            }),
+            g("e", "E", |s| s.supported_languages = list(vec![language("bad-id", false)], false)),
+            g("f", "F", |s| s.supported_languages = list(vec![language("english", false), language("bad-id", false)], false)),
+            g("g", "G", |s| s.supported_languages = list(vec![], true)),
+        ];
+        let run = |facets| {
+            let query = ViewQuery { facets, ..Default::default() };
+            filter_games(&games, &query).iter().map(|g| g.app_name.clone()).collect::<Vec<_>>()
+        };
+        let language = |id| FacetFilters::default().toggled(FacetKind::Language, id);
+        assert_eq!(run(FacetFilters::default()), ["a", "b", "c", "d", "e", "f", "g"]);
+        assert_eq!(run(language("japanese")), ["a", "b"]);
+        assert_eq!(run(language("schinese")), ["a"]);
+        assert_eq!(run(language("tchinese")), ["b"]);
+        assert_eq!(run(language("english")), ["d", "f"]);
+        assert_eq!(run(language(UNKNOWN_LANGUAGE)), ["b", "c", "e", "f", "g"]);
+        assert_eq!(run(language("japanese").toggled(FacetKind::Language, UNKNOWN_LANGUAGE)), ["a", "b", "c", "e", "f", "g"]);
+        assert_eq!(run(language("schinese").toggled(FacetKind::Language, "tchinese")), ["a", "b"]);
+        assert_eq!(run(language("japanese").toggled(FacetKind::Genre, "Puzzle").toggled(FacetKind::Custom, "mode:favourite")), ["a"]);
+        let options = collect_facet_options(&games);
+        assert_eq!(options.language.iter().find(|o| o.value == "japanese").unwrap().count, 2);
+        assert_eq!(options.language.iter().find(|o| o.value == UNKNOWN_LANGUAGE).unwrap().count, 5);
+        assert_eq!(options.custom, vec![FacetOption { value: "mode:favourite".into(), count: 1 }]);
+        assert_ne!(language_facet_label("schinese"), language_facet_label("tchinese"));
+        assert_ne!(language_facet_label("japanese"), "japanese");
     }
 
     #[test]

@@ -45,9 +45,14 @@ contents:
     dst: /usr/share/doc/heronite/LICENSE
   - src: THIRD-PARTY-NOTICES.md
     dst: /usr/share/doc/heronite/THIRD-PARTY-NOTICES.md
+  # Let nFPM expand the directory as files. A tree keeps the source
+  # timestamps even when the Arch build sets SOURCE_DATE_EPOCH.
   - src: licenses
     dst: /usr/share/doc/heronite/licenses
-    type: tree
+  # nFPM omits implicit directories from the RPM file list.
+  - dst: /usr/share/doc/heronite/licenses
+    type: dir
+    packager: rpm
   - src: LICENSE
     dst: /usr/share/licenses/heronite/LICENSE
     packager: archlinux
@@ -105,7 +110,7 @@ overrides:
   archlinux:
     depends:
       - glibc
-      - gcc-libs
+      - libgcc
       - systemd-libs
       - libxcb
       - libxkbcommon
@@ -113,6 +118,7 @@ overrides:
       - vulkan-icd-loader
       - wayland
       - fontconfig
+      - hicolor-icon-theme
     recommends:
       - "webkit2gtk-4.1: Epic Games login window"
       - "vulkan-driver: GPU rendering"

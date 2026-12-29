@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [dependencies]
 # Same major/minor as gpui-pre 0.3.8 (image 0.25.x) so the app can wrap the
 # BGRA Vec in `image::RgbaImage::from_raw` -> `image::Frame` without conversion.
@@ -25,6 +28,7 @@ url = { workspace = true }
 log.workspace = true
 
 [dev-dependencies]
+heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
 qoi = "0.4"
 zstd = "0.13.4"
