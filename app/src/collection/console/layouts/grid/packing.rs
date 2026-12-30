@@ -19,6 +19,10 @@ pub(super) struct Space {
 }
 
 impl Space {
+    pub(super) fn line_height(self) -> f32 {
+        self.height + GAP + self.labels
+    }
+
     /// Balance visual weight continuously. Tall boxes keep their height,
     /// wider ones get shorter. Fixed-height strips don't scale with the art.
     fn size(self, source: Option<(u32, u32)>) -> (f32, f32) {
@@ -73,6 +77,25 @@ impl Packing {
             rows.push(start..keys.len());
         }
         Self { space, rows, cells, keys: keys.to_vec(), revision }
+    }
+
+    /// Keep a visible game at the same screen height as covers arrive. All distances are
+    /// scroll pixels. The handle still has the previous frame's child bounds and scroll limit.
+    pub(super) fn anchored_offset(&self, old: &Self, focus: usize, offset: f32, view: f32, pitch: f32, bottom: f32) -> Option<f32> {
+        if self.space != old.space || self.keys != old.keys || old.rows.is_empty() {
+            return None;
+        }
+        let row = old.cells.get(focus)?.row;
+        let anchor = if (row + 1) as f32 * pitch > offset && (row as f32) * pitch < offset + view {
+            focus
+        } else {
+            // The wheel can leave focus off screen. Keep the first visible game there instead.
+            let first = (offset / pitch).floor().max(0.) as usize;
+            old.rows[first.min(old.rows.len() - 1)].start
+        };
+        let shift = (self.cells[anchor].row as f32 - old.cells[anchor].row as f32) * pitch;
+        let max = (self.rows.len() as f32 * pitch + bottom - view).max(0.);
+        Some((offset + shift).clamp(0., max))
     }
 
     /// Up/down and page jumps aim for the closest centre in the target row.
@@ -135,6 +158,43 @@ mod tests {
         let mut other = keys.clone();
         other.swap(2, 3);
         assert!(!ready.current(&other, SPACE, 1));
+    }
+
+    #[test]
+    fn measurements_anchor_visible_focus_or_the_first_visible_game() {
+        let keys = games(30);
+        let cold = Packing::new(&keys, SPACE, 0, |_| None);
+        let wide = Packing::new(&keys, SPACE, 1, |_| Some((7, 5)));
+        let pitch = SPACE.line_height();
+        let at = |i, offset| wide.anchored_offset(&cold, i, offset, 2. * pitch, pitch, 24.);
+        // Three fronts per row become two. The top row is partially clipped.
+        assert_eq!(at(12, 3. * pitch + 18.), Some(5. * pitch + 18.));
+        assert_eq!(at(8, 2. * pitch + 18.), Some(4. * pitch + 18.));
+        // Focus stays on row zero, but the wheel has scrolled down to game 6.
+        assert_eq!(at(0, 2. * pitch + 18.), Some(3. * pitch + 18.));
+        // A row touching the bottom edge isn't visible.
+        assert_eq!(at(12, 2. * pitch), Some(3. * pitch));
+        assert_eq!(at(0, 0.), Some(0.));
+        assert_eq!(at(29, 8. * pitch + 24.), Some(13. * pitch + 24.));
+    }
+
+    #[test]
+    fn repacking_clamps_to_the_new_content_and_never_anchors_another_list() {
+        let keys = games(30);
+        let wide = Packing::new(&keys, SPACE, 0, |_| Some((7, 5)));
+        let slim = Packing::new(&keys, SPACE, 1, |_| None);
+        let pitch = SPACE.line_height() * 1.25;
+        let shift = |new: &Packing, old: &Packing| new.anchored_offset(old, 0, 12.5 * pitch + 30., 2.5 * pitch, pitch, 30.);
+        assert_eq!(shift(&slim, &wide), Some(7.5 * pitch + 30.));
+        assert_eq!(slim.anchored_offset(&wide, 2, 0., pitch * 2., pitch, 30.), Some(0.));
+        assert_eq!(slim.anchored_offset(&wide, 29, 0., pitch * 20., pitch, 30.), Some(0.));
+        let empty = Packing::new(&[], SPACE, 2, mixed);
+        assert_eq!(shift(&empty, &empty), None);
+        let mut other = keys.clone();
+        other.swap(0, 1);
+        assert_eq!(shift(&Packing::new(&other, SPACE, 2, mixed), &wide), None);
+        let resized = Space { labels: 26., ..SPACE };
+        assert_eq!(shift(&Packing::new(&keys, resized, 2, mixed), &wide), None);
     }
 
     #[test]

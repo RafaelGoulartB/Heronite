@@ -28,6 +28,7 @@ use packing::{Packing, Space};
 pub(crate) const GAP: f32 = 18.;
 pub(crate) const SIDE: f32 = 46.;
 pub(crate) const PAD: f32 = 10.;
+const BOTTOM: f32 = 24.;
 
 pub(crate) struct Nav {
     /// Focused filter chip (`None` = the grid has the focus).
@@ -242,6 +243,47 @@ impl Nav {
         self.packed.as_ref().and_then(|p| p.cells.get(self.index)).map_or(self.index / self.cols.max(1), |c| c.row)
     }
 
+    fn set_rows(&mut self, cols: usize, packed: Option<Rc<Packing>>, count: usize, tile_height: f32) {
+        let old_row = self.row();
+        let previous = std::mem::replace(&mut self.packed, packed);
+        self.cols = cols;
+        self.index = self.index.min(count.saturating_sub(1));
+        let restart = std::mem::take(&mut self.restart);
+        if restart {
+            self.scroll.reset();
+        }
+        if count == 0 {
+            return;
+        }
+        let row = self.row();
+        let height = self.packed.as_ref().map_or(tile_height, |p| p.space.height);
+        let goal = Goal::Reveal { ix: row, margin: height * 0.35 };
+        let snap = match (previous.as_ref(), self.packed.as_ref()) {
+            (None, None) => false,
+            (Some(old), Some(new)) if Rc::ptr_eq(old, new) => false,
+            (Some(old), Some(new)) if !restart => {
+                let handle = self.scroll.handle();
+                let offset = -f32::from(handle.offset().y);
+                let view = f32::from(handle.bounds().size.height);
+                let pitch = f32::from(u(new.space.line_height()));
+                if let Some(top) = new.anchored_offset(old, self.index, offset, view, pitch, u(BOTTOM).into()) {
+                    self.scroll.repack(top, goal);
+                    // An explicit move with motion off must also wait for the new bounds.
+                    self.reveal && !motion::on()
+                } else {
+                    old.space != new.space || old_row != row
+                }
+            }
+            _ => !restart,
+        };
+        if snap {
+            self.scroll.after_layout(goal);
+        } else if self.reveal {
+            self.scroll.go(goal);
+        }
+        self.reveal = false;
+    }
+
     /// `group`: the name of the smart category picked, shown in the Category chip.
     fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> Vec<(Chip, SharedString, SharedString)> {
         let f = &self.filters;
@@ -409,29 +451,8 @@ impl CollectionView {
         let packed = self.grid_packing(tab, &keys, room, window);
         let bar = self.grid_bar(tab, spec, &lib, vw);
         let nav = &mut self.tab_nav(tab).grid;
-        // Keep focus by game index when sizes arrive or the window changes.
-        let old_row = nav.row();
-        let resized = nav.packed.as_ref().map(|p| p.space) != packed.as_ref().map(|p| p.space);
-        nav.cols = cols;
-        nav.packed = packed;
-        nav.index = nav.index.min(keys.len().saturating_sub(1));
-        let reflow = resized || (nav.packed.is_some() && old_row != nav.row());
+        nav.set_rows(cols, packed, keys.len(), th);
         let grid_focus = nav.toolbar.is_none();
-        if nav.restart {
-            nav.restart = false;
-            nav.scroll.reset();
-        }
-        if (nav.reveal || reflow) && !keys.is_empty() {
-            nav.reveal = false;
-            // Reflow can change both the row and the maximum scroll offset.
-            let height = nav.packed.as_ref().map_or(th, |p| p.space.height);
-            let goal = Goal::Reveal { ix: nav.row(), margin: height * 0.35 };
-            if reflow {
-                nav.scroll.after_layout(goal);
-            } else {
-                nav.scroll.go(goal);
-            }
-        }
         let index = nav.index;
         let focused = keys.get(index).cloned();
         self.console_focus_game(focused.clone(), cx);
@@ -578,13 +599,13 @@ impl CollectionView {
         let nav = &self.tab_nav(tab).grid;
         let packed = nav.packed.clone();
         let height = packed.as_ref().map_or(th, |p| p.space.height);
-        let line_h = height + GAP + label_room();
+        let line_h = packed.as_ref().map_or_else(|| th + GAP + label_room(), |p| p.space.line_height());
         let index = nav.index;
         let focus_row = nav.row();
         let glide = nav.scroll.clone();
         let scroll = glide.handle().clone();
         let mut grid =
-            div().id(("console-grid", tab)).flex().flex_col().overflow_y_scroll().track_scroll(&scroll).px(u(SIDE - PAD)).pb(u(24.));
+            div().id(("console-grid", tab)).flex().flex_col().overflow_y_scroll().track_scroll(&scroll).px(u(SIDE - PAD)).pb(u(BOTTOM));
         let seen = super::in_sight(scroll.offset().y, line_h, crate::ui::content_size(window).height);
         let rows = packed.as_ref().map_or_else(|| keys.len().div_ceil(cols), |p| p.rows.len());
         let top = if packed.is_some() { COMPACT_HEADROOM } else { PAD };
