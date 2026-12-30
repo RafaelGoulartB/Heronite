@@ -1,0 +1,21 @@
+{
+  "Could not reach {host}: {error}": "Не вдалося підключитися до {host}: {error}",
+  "Free Nexus Mods accounts download with the \"Mod manager download\" button on the mod's page": "Безкоштовні облікові записи Nexus Mods можна завантажити за допомогою кнопки «Завантажити через Mod Manager» на сторінці модифікації",
+  "Nexus Mods asks to wait: the hourly limit of requests was reached": "Nexus Mods просить зачекати: досягнуто годинний ліміт запитів",
+  "Nexus Mods collections are not supported yet: install their mods one by one": "Колекції Nexus Mods поки що не підтримуються: встановлюйте їхні модифікації по одній",
+  "Nexus Mods could not search: {error}": "Nexus Mods не зміг виконати пошук: {error}",
+  "Nexus Mods gave no download link": "Nexus Mods не надав посилання для завантаження",
+  "Nexus Mods refused the API key. Paste it again in Settings → Mods.": "Nexus Mods відхилив ключ API. Вставте його ще раз у розділі «Налаштування» → «Моди».",
+  "Not found on {host}": "Не знайдено на {host}",
+  "The download link from Nexus Mods expired or is not valid: use the \"Mod manager download\" button on the mod's page again": "Термін дії посилання на завантаження з Nexus Mods закінчився або воно недійсне: скористайтеся кнопкою «Завантажити через менеджер модів» на сторінці мода ще раз",
+  "The download stopped before the end": "Завантаження зупинилося до завершення",
+  "The download stopped: {error}": "Завантаження зупинилося: {error}",
+  "The download was cancelled": "Завантаження було скасовано",
+  "This is not a Nexus Mods download link": "Це не посилання на завантаження з Nexus Mods",
+  "This is not a Thunderstore install link": "Це не посилання на встановлення з Thunderstore",
+  "Thunderstore has no version of {name}": "У Thunderstore немає версії {name}",
+  "{host} answered with HTTP {status}": "{host} відповів HTTP {status}",
+  "{host} asks to wait: too many requests": "{host} просить зачекати: занадто багато запитів",
+  "{host} refused the request (HTTP {status})": "{host} відхилив запит (HTTP {status})",
+  "{host} sent an answer Heronite does not understand: {error}": "{host} надіслав відповідь, яку Heronite не розуміє: {error}"
+}
