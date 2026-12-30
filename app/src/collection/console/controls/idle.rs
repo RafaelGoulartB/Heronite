@@ -104,21 +104,18 @@ impl CollectionView {
         let showcase = (mode == IdleMode::Attract && layout == IdleLayout::Showcase).then(|| showcase::Session::new(self.art.clone()));
         let order = if mode == IdleMode::Attract { self.idle_order(games, layout) } else { Vec::new() };
         let mode = if order.is_empty() { IdleMode::Dim } else { mode };
-        let slides = cx.spawn(async move |this, cx| {
-            // Dim has nothing to advance.
-            if mode == IdleMode::Dim {
-                return;
-            }
-            let mut delay = slide;
-            loop {
-                cx.background_executor().timer(delay).await;
-                let Ok(Some(next)) = this.update(cx, |this, cx| this.next_slide(cx)) else { break };
-                delay = next;
-            }
-        });
+        let slides = if mode == IdleMode::Attract { Self::slide_timer(slide, cx) } else { Task::ready(()) };
         self.console.controls.idle =
             Some(Idle { mode, showcase, order, at: 0, turns: 0, shown: 0, slide, cur: None, prev: None, _slides: slides });
         cx.notify();
+    }
+
+    fn slide_timer(mut delay: Duration, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(delay).await;
+            let Ok(Some(next)) = this.update(cx, |this, cx| this.next_slide(cx)) else { break };
+            delay = next;
+        })
     }
 
     pub(in super::super) fn stop_idle(&mut self) -> bool {
@@ -168,15 +165,31 @@ impl CollectionView {
     pub(in super::super) fn render_idle(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let idle = self.console.controls.idle.as_ref()?;
         if idle.showcase.as_ref().is_some_and(|show| !show.source.same_as(&self.art)) {
-            self.stop_idle();
-            self.start_idle(themes::read(&self.app_paths, |p| p.idle), cx);
+            let games = themes::read(&self.app_paths, |p| p.idle_games);
+            let keys = self.idle_order(games, IdleLayout::Showcase);
+            let idle = self.console.controls.idle.as_mut()?;
+            let was_dim = idle.mode == IdleMode::Dim;
+            idle.reload_showcase(self.art.clone(), keys, &mut self.images);
+            if was_dim && idle.mode == IdleMode::Attract {
+                idle._slides = Self::slide_timer(idle.slide, cx);
+            }
         }
         let idle = self.console.controls.idle.as_mut()?;
         if idle.mode == IdleMode::Attract {
-            if idle.showcase.is_some() {
+            if let Some(show) = &idle.showcase {
+                let generation = show.generation;
                 if idle.needs_pair() {
                     idle.resolve(Instant::now(), |key, pending| {
-                        showcase::load(&mut self.images, &self.art, self.lib.as_deref(), &self.game_extras, key, pending, window)
+                        showcase::load(
+                            &mut self.images,
+                            &self.art,
+                            self.lib.as_deref(),
+                            &self.game_extras,
+                            key,
+                            pending,
+                            generation,
+                            window,
+                        )
                     });
                     idle.pin_slides(&mut self.images);
                 }

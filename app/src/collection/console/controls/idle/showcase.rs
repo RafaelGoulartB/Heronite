@@ -1,5 +1,6 @@
 //! A Showcase frame is a complete, local picture and logo or nothing.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -56,8 +57,8 @@ pub(super) struct Request {
 }
 
 impl Request {
-    fn new(key: &str, logo: (u32, u32), art: (u32, u32)) -> Self {
-        let id = |kind: &str, (w, h)| format!("{PREFIX}{kind}:{key}:{w}x{h}").into();
+    fn new(key: &str, generation: u64, logo: (u32, u32), art: (u32, u32)) -> Self {
+        let id = |kind: &str, (w, h)| format!("{PREFIX}{kind}:{key}:{w}x{h}:{generation}").into();
         Self { ids: [id("logo", logo), id("art", art)], logo, art }
     }
 }
@@ -73,13 +74,17 @@ const MAX_SKIPS: usize = 8;
 
 pub(super) struct Session {
     pub(super) source: ArtChains,
+    pub(super) generation: u64,
+    rejected: HashSet<SharedString>,
+    // Keep the visited prefix in place until the round ends, even across reloads.
+    removed: HashSet<SharedString>,
     phase: Phase,
     skipped: usize,
 }
 
 impl Session {
     pub(super) fn new(source: ArtChains) -> Self {
-        Self { source, phase: Phase::Seeking, skipped: 0 }
+        Self { source, generation: 0, rejected: HashSet::new(), removed: HashSet::new(), phase: Phase::Seeking, skipped: 0 }
     }
 }
 
@@ -97,6 +102,43 @@ pub(super) enum Step {
 }
 
 impl Idle {
+    /// Refresh only the unvisited tail. A removed slide can finish its turn,
+    /// but must not come back at the next shuffle.
+    pub(super) fn reload_showcase(&mut self, source: ArtChains, keys: Vec<SharedString>, images: &mut ImageStore) {
+        let Some(show) = &mut self.showcase else { return };
+        show.source = source;
+        // A replacement may share a key with the picture still under the fade.
+        show.generation += 1;
+        let showing = matches!(show.phase, Phase::Showing(_));
+        if !showing {
+            show.phase = Phase::Seeking;
+        }
+        let mut available: HashSet<_> = keys.iter().filter(|k| !show.rejected.contains(*k)).collect();
+        show.removed.clear();
+        if available.is_empty() {
+            self.dim();
+        } else {
+            let visited = self.at + usize::from(showing);
+            for key in &self.order[..visited] {
+                if !available.remove(key) {
+                    show.removed.insert(key.clone());
+                }
+            }
+            let mut tail = self.order.split_off(visited);
+            tail.retain(|key| available.remove(key));
+            self.order.extend(tail);
+            self.order.extend(keys.iter().filter(|k| available.contains(*k)).cloned());
+            self.mode = IdleMode::Attract;
+            if !showing {
+                self.wrap(seed());
+            }
+        }
+        // Invalidate pending and cached images from the old library, never
+        // those still displayed. The same candidate can be retried immediately.
+        self.pin_slides(images);
+        images.invalidate(&[PREFIX.into()]);
+    }
+
     pub(super) fn needs_pair(&self) -> bool {
         self.showcase.as_ref().is_some_and(|s| !matches!(s.phase, Phase::Showing(_)))
     }
@@ -150,6 +192,10 @@ impl Idle {
 
     fn wrap(&mut self, seed: u64) {
         if self.at == self.order.len() {
+            if let Some(show) = &mut self.showcase {
+                self.order.retain(|k| !show.removed.contains(k));
+                show.removed.clear();
+            }
             shuffle(&mut self.order, seed);
             self.at = 0;
         }
@@ -162,13 +208,26 @@ impl Idle {
     /// Remove once for this session, without consuming another turn.
     fn reject(&mut self, seed: u64) {
         // Only the unvisited tail changes. No shifting a large library.
-        self.order.swap_remove(self.at);
+        let key = self.order.swap_remove(self.at);
+        if let Some(show) = &mut self.showcase {
+            show.rejected.insert(key);
+        }
         self.wrap(seed);
         if self.order.is_empty() {
-            self.mode = IdleMode::Dim;
-            self._slides = Task::ready(());
-            self.cur = None;
-            self.prev = None;
+            self.dim();
+        }
+    }
+
+    fn dim(&mut self) {
+        self.mode = IdleMode::Dim;
+        self._slides = Task::ready(());
+        self.cur = None;
+        self.prev = None;
+        self.at = 0;
+        self.order.clear();
+        if let Some(show) = &mut self.showcase {
+            show.phase = Phase::Seeking;
+            show.skipped = 0;
         }
     }
 
@@ -238,6 +297,7 @@ pub(super) fn load(
     extras: &GameExtras,
     key: &SharedString,
     pending: Option<&Request>,
+    generation: u64,
     window: &Window,
 ) -> Candidate {
     let Some(lib) = lib else { return Candidate::Failed };
@@ -245,7 +305,7 @@ pub(super) fn load(
     let request = pending.cloned().unwrap_or_else(|| {
         let scale = kit::scale() * window.scale_factor();
         let (w, h) = logo_size();
-        Request::new(key, ((w * scale).round() as u32, (h * scale).round() as u32), backdrop_size(window))
+        Request::new(key, generation, ((w * scale).round() as u32, (h * scale).round() as u32), backdrop_size(window))
     });
     let [logo_id, art_id] = &request.ids;
     let sources = || {

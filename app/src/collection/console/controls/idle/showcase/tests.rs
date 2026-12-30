@@ -32,7 +32,7 @@ fn pixel(rgba: [u8; 4]) -> Arc<RenderImage> {
 }
 
 fn request(key: &str) -> super::Request {
-    super::Request::new(key, (128, 32), (1920, 1080))
+    super::Request::new(key, 0, (128, 32), (1920, 1080))
 }
 
 fn ready(key: &SharedString, _: Option<&super::Request>) -> Candidate {
@@ -273,4 +273,100 @@ fn a_cached_cover_cannot_rescue_an_uncached_hero() {
     assert!(art.has_backdrop("sideload_a"));
     assert!(!loads("showcase", art.backdrop("sideload_a")));
     assert!(loads("classic", art.stage("sideload_a")));
+}
+
+fn keys(names: &[&str]) -> Vec<SharedString> {
+    names.iter().map(|k| (*k).to_owned().into()).collect()
+}
+
+#[test]
+fn a_reload_changes_only_the_unvisited_part_of_a_round() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = DataPaths::at(dir.path());
+    let (mut store, _rx) = ImageStore::new(data.images_cache_dir(), &AppPaths::for_data(&data));
+    let mut show = idle(&["first", "broken", "gone", "kept", "second"]);
+    let start = Instant::now();
+    show.resolve(start, ready);
+    let next = start + show.slide;
+    assert_eq!(show.advance_showcase(next, 11), Step::Next);
+    show.resolve(next, |key, pending| if key == "broken" { Candidate::Failed } else { ready(key, pending) });
+    let slide = show.cur.as_ref().unwrap().art.clone();
+    assert_eq!(show.cur.as_ref().unwrap().key, "second");
+    let lib = Arc::new(heronite_data::Library::load(&data).unwrap());
+    let source = ArtChains::new(lib);
+    show.reload_showcase(source.clone(), keys(&["new", "first", "kept", "broken"]), &mut store);
+    assert!(show.showcase.as_ref().unwrap().source.same_as(&source));
+    assert_eq!(show.order, keys(&["first", "second", "kept", "new"]));
+    assert_eq!(show.at, 1);
+    assert!(Arc::ptr_eq(&show.cur.as_ref().unwrap().art, &slide));
+    assert_eq!(show.advance_showcase(next + Duration::from_secs(4), 7), Step::Wait(Duration::from_secs(1)));
+    let mut now = next + show.slide;
+    assert_eq!(show.advance_showcase(now, 7), Step::Next);
+    show.resolve(now, |_, _| Candidate::Loading(request("kept")));
+    assert!(Arc::ptr_eq(&show.cur.as_ref().unwrap().art, &slide));
+    // A removed game finishes its turn, but is gone at the next shuffle.
+    for key in ["kept", "new"] {
+        show.resolve(now, ready);
+        assert_eq!(show.cur.as_ref().unwrap().key, key);
+        now += show.slide;
+        assert_eq!(show.advance_showcase(now, 7), Step::Next);
+    }
+    show.order.sort();
+    assert_eq!(show.order, keys(&["first", "kept", "new"]));
+}
+
+#[test]
+fn reload_retries_the_pending_key_and_ignores_its_old_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = DataPaths::at(dir.path());
+    let (mut store, mut rx) = ImageStore::new(data.images_cache_dir(), &AppPaths::for_data(&data));
+    let mut show = idle(&["a", "b", "c"]);
+    let now = Instant::now();
+    show.resolve(now, ready);
+    let next = now + show.slide;
+    assert_eq!(show.advance_showcase(next, 3), Step::Next);
+    let old = request("b");
+    let sources = || vec![ImageRef::File(dir.path().join("missing.png"))];
+    store.get_or_request(&old.ids[0], sources, 8, 8, Variant::Cover, 1);
+    let late = futures::executor::block_on(rx.next()).unwrap();
+    show.resolve(next, |_, _| Candidate::Loading(old.clone()));
+    show.pin_slides(&mut store);
+    store.recheck_sources();
+    show.reload_showcase(ArtChains::default(), keys(&["c", "a", "b"]), &mut store);
+    assert_eq!(show.cur.as_ref().unwrap().key, "a");
+    assert_eq!(show.at, 1);
+    let generation = show.showcase.as_ref().unwrap().generation;
+    let mut retried = false;
+    show.resolve(next, |key, pending| {
+        assert_eq!(key, "b");
+        assert!(pending.is_none());
+        let new = super::Request::new(key, generation, old.logo, old.art);
+        assert_ne!(new.ids, old.ids);
+        retried = true;
+        Candidate::Loading(new)
+    });
+    assert!(retried);
+    store.on_loaded(late);
+    assert!(!store.is_failed(&old.ids[0]));
+    assert!(store.source(&old.ids[0]).is_none());
+    show.resolve(next, ready);
+    assert_eq!(show.cur.as_ref().unwrap().key, "b");
+}
+
+#[test]
+fn dim_can_gain_a_first_picture_but_does_not_retry_failed_games() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = DataPaths::at(dir.path());
+    let (mut store, _rx) = ImageStore::new(data.images_cache_dir(), &AppPaths::for_data(&data));
+    let mut show = idle(&["broken"]);
+    show.resolve(Instant::now(), |_, _| Candidate::Failed);
+    assert_eq!(show.mode, IdleMode::Dim);
+    show.reload_showcase(ArtChains::default(), keys(&["broken", "a"]), &mut store);
+    assert_eq!(show.mode, IdleMode::Attract);
+    assert_eq!(show.order, keys(&["a"]));
+    show.resolve(Instant::now(), ready);
+    assert_eq!(show.cur.as_ref().unwrap().key, "a");
+    show.reload_showcase(ArtChains::default(), keys(&["broken"]), &mut store);
+    assert_eq!(show.mode, IdleMode::Dim);
+    assert!(show.cur.is_none() && show.prev.is_none() && show.order.is_empty());
 }
