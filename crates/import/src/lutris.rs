@@ -34,7 +34,15 @@ fn installs(home: &Path) -> [Install; 2] {
 pub fn detect(home: &Path) -> Result<Option<Found>> {
     let Some(install) = installs(home).into_iter().find(|i| i.data.join("pga.db").is_file()) else { return Ok(None) };
     let games = read(&install, home)?;
-    Ok(Some(Found { launcher: Launcher::Lutris, location: install.data, flatpak: install.flatpak, games, heroic: None, in_use: false }))
+    Ok(Some(Found {
+        launcher: Launcher::Lutris,
+        location: install.data,
+        flatpak: install.flatpak,
+        games,
+        galaxy: None,
+        heroic: None,
+        in_use: false,
+    }))
 }
 
 fn command(flatpak: bool, id: i64) -> String {

@@ -23,7 +23,7 @@ pub(super) struct Hit {
     pub(super) rom: Option<String>,
 }
 
-// None means more than one game claims this path. Never pick one by library order.
+// None means the path is reserved or ambiguous. Never pick one by library order.
 type Owners = HashMap<PathBuf, Option<usize>>;
 
 fn claim(map: &mut Owners, path: PathBuf, slot: usize) {
@@ -43,6 +43,12 @@ struct Programs {
 }
 
 impl Programs {
+    fn folder(&mut self, slot: usize, path: &Path, home: &str) {
+        for folder in folder_aliases(path, home) {
+            claim(&mut self.folders, folder, slot);
+        }
+    }
+
     fn in_folder(&self, path: &Path) -> Option<Option<usize>> {
         if self.folders.is_empty() {
             return None;
@@ -87,6 +93,13 @@ fn aliases(path: &Path) -> impl Iterator<Item = PathBuf> {
     std::iter::once(key).chain(real)
 }
 
+fn folder_aliases<'a>(path: &'a Path, home: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+    std::iter::once(path)
+        .filter(|p| p.is_absolute())
+        .flat_map(aliases)
+        .filter(move |p| !crate::game_folder::generic_install(&p.to_string_lossy(), home))
+}
+
 impl Index {
     pub(super) fn load(paths: &DataPaths, steam: &SteamLocator) -> anyhow::Result<Self> {
         let library = Library::load_with(paths, true)?;
@@ -95,10 +108,27 @@ impl Index {
         let emulators: EmulatorsFile = json_store::read(&paths.emulators()).unwrap_or_default();
         let home = SystemProbe.home();
         let roots = std::cell::OnceCell::new();
+        let steam_folder = |id: &str| SteamLocator::install_dir_in(roots.get_or_init(|| steam.library_roots()), id);
         let mut index = Self::default();
+        let mut galaxy = Programs::default();
+        let has_galaxy = library.games.iter().any(|g| g.installed && g.galaxy_release_key().is_some());
+        let mut reserved = HashSet::new();
         let mut emulator_keys = HashMap::new();
         for game in &library.games {
             let tracking = rules.get(&game.key).cloned().unwrap_or_default();
+            // A mirror must not bypass a store's explicit tracking choices,
+            // even though the store will skip its automatic folder claim.
+            let restricted = tracking.ignore_outside || tracking.by == TrackBy::Started || tracking.chosen().is_some();
+            if has_galaxy && restricted && game.galaxy_release_key().is_none() {
+                if game.store_installed() {
+                    for dir in game.game.install.install_path.as_deref().into_iter().chain(game.game.other_installs()) {
+                        reserved.extend(folder_aliases(Path::new(dir), &home));
+                    }
+                }
+                if let Some(dir) = game.steam_installed_id().and_then(steam_folder) {
+                    reserved.extend(folder_aliases(&dir, &home));
+                }
+            }
             if tracking.ignore_outside
                 || game.is_software()
                 || game.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"))
@@ -148,20 +178,34 @@ impl Index {
                 index.chosen(slot, Path::new(target), &home);
                 continue;
             }
-            if let Some(id) = game.steam_installed_id() {
-                let roots = roots.get_or_init(|| steam.library_roots());
-                if let Some(dir) = SteamLocator::install_dir_in(roots, id) {
-                    index.folder(slot, &dir, &home);
-                }
+            if let Some(dir) = game.steam_installed_id().and_then(steam_folder) {
+                index.installs.folder(slot, &dir, &home);
             }
             let args = config.get("launcherArgs").and_then(|v| v.as_str()).map(|s| split_args_for(windows, s)).unwrap_or_default();
             if game.store_installed() {
-                index.install(slot, game, &home, &args);
+                if game.galaxy_release_key().is_some() {
+                    if let Some(dir) = dir {
+                        galaxy.folder(slot, Path::new(dir), &home);
+                    }
+                } else {
+                    index.install(slot, game, &home, &args);
+                }
             }
             if let Some(path) = config.get("targetExe").and_then(|p| p.as_str()).and_then(|p| at(dir, p)) {
                 index.program(Some(slot), &path, &args);
             }
         }
+        // A manually added game's executable may be several levels
+        // below a real store installation. Keep the store's owner.
+        galaxy.folders.retain(|folder, _| !folder.ancestors().any(|p| index.installs.folders.contains_key(p) || reserved.contains(p)));
+        // Conversely, a loose Galaxy game can live above an installation
+        // the user excluded. Stop that folder match at the excluded root.
+        for folder in reserved {
+            if galaxy.in_folder(&folder).is_some() {
+                index.installs.folders.entry(folder).or_insert(None);
+            }
+        }
+        index.installs.folders.extend(galaxy.folders);
         // A single game's optional launch flags can't affect a unique file match. Avoid
         // reading its command line at all unless an action excludes a particular invocation.
         index.with_args.retain(|key, rules| {
@@ -204,15 +248,6 @@ impl Index {
             for file in aliases(path) {
                 claim(&mut self.chosen.files, file, slot);
             }
-        }
-    }
-
-    fn folder(&mut self, slot: usize, path: &Path, home: &str) {
-        if !path.is_absolute() {
-            return;
-        }
-        for folder in aliases(path).filter(|p| !crate::game_folder::generic_install(&p.to_string_lossy(), home)) {
-            claim(&mut self.installs.folders, folder, slot);
         }
     }
 
@@ -335,7 +370,7 @@ impl Index {
         if let Some(sub) = meta.and_then(wow_edition) {
             if let Some(folder) = folder.map(Path::new) {
                 let already = folder.file_name().is_some_and(|name| name.eq_ignore_ascii_case(sub));
-                self.folder(slot, &if already { folder.to_path_buf() } else { folder.join(sub) }, home);
+                self.installs.folder(slot, &if already { folder.to_path_buf() } else { folder.join(sub) }, home);
             }
             return;
         }
@@ -349,7 +384,7 @@ impl Index {
                     || meta.is_some_and(|m| m.launch_kind == heronite_data::launchers::LAUNCH_KIND)))
         {
             for dir in folder.into_iter().chain(info.other_installs()) {
-                self.folder(slot, Path::new(dir), home);
+                self.installs.folder(slot, Path::new(dir), home);
             }
         }
     }

@@ -238,7 +238,7 @@ const INDEX: &[(Section, &[&str])] = &[
     (
         Section::Launchers,
         if cfg!(windows) {
-            &["Heroic", "Playnite ZIP backup", "Playnite"]
+            &["Heroic", "GOG Galaxy", "Playnite ZIP backup", "Playnite"]
         } else {
             &["Heroic", "Playnite ZIP backup", "Lutris", "Bottles", "Faugus"]
         },

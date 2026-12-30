@@ -198,8 +198,13 @@ impl GameRuntime {
         let its = |g: &&Arc<CollectionGame>| steam_id(g) && !g.is_software();
         let found = waited_for.take().filter(|g| its(&g)).or_else(|| {
             let lib = heronite_data::Library::load_with(&self.paths, true).ok()?;
-            // The Steam copy's own entry before one of another store joined to it.
-            lib.games.iter().filter(its).min_by_key(|g| g.steam_app_id.as_deref() != Some(app_id)).cloned()
+            // Prefer Steam's own entry or its store twin over a Galaxy
+            // mirror, regardless of which launcher was imported first.
+            lib.games
+                .iter()
+                .filter(its)
+                .min_by_key(|g| (heronite_data::copies::store_of(g) == "galaxy", g.steam_app_id.as_deref() != Some(app_id)))
+                .cloned()
         });
         let Some(game) = found else {
             log::debug!("Steam app {app_id} runs and is not a game of the Collection");
@@ -448,6 +453,9 @@ impl GameRuntime {
         }
         Err(match game.runner.as_str() {
             "legendary" => tr!("Epic games are installed from the install dialog.").into(),
+            _ if game.galaxy_release_key().is_some() => {
+                tr!("Install this game in its launcher, then select “Bring in now” under GOG Galaxy.").into()
+            }
             _ => tr!("This game has no install action.").into(),
         })
     }

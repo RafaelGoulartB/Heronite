@@ -1,4 +1,4 @@
-//! The Collection entries of the games Lutris, Bottles, Faugus and Playnite start: a sideload
+//! The Collection entries of games started by other launchers: a sideload
 //! entry (`sideload_apps/library.json`) and its Collection metadata
 //! (`local_library/library.json`) with the launcher's command line
 //! ([`LAUNCH_KIND`]), plus the launcher's play time when it is ahead.
@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
-use heronite_data::launchers::{brought_over, Launcher, BACKUP_ONLY_KEY, LAUNCH_KIND, PREFIX_KEY, PROGRAM_KEY, RUNS_FROM_KEY};
+use heronite_data::launchers::{
+    brought_over, Launcher, BACKUP_ONLY_KEY, GALAXY_ABSENT_KEY, LAUNCH_KIND, PREFIX_KEY, PROGRAM_KEY, RUNS_FROM_KEY,
+};
 use heronite_data::models::{
     GameInfo, InstallInfo, LocalGameMeta, LocalGameSession, LocalMetaFile, SessionsFile, TimestampFile, MAX_SESSIONS_PER_GAME,
 };
@@ -48,6 +50,8 @@ fn entry(launcher: Launcher, game: &Game, here: Option<&Own>) -> GameInfo {
     info.rest.insert("canRunOffline".into(), Value::Bool(true));
     if let Some(t) = &game.transfer {
         transfer::entry(&mut info, game, t);
+    } else if let Some(details) = &game.galaxy {
+        details.apply(&mut info, game);
     } else if let Some(own) = here {
         own_entry(&mut info, game, own);
     }
@@ -118,9 +122,10 @@ fn meta(launcher: Launcher, game: &Game, status: &str) -> LocalGameMeta {
         runner: "sideload".into(),
         source: launcher.id().into(),
         launch_kind: LAUNCH_KIND.into(),
-        store_game_id: Some(game.id.clone()),
+        store_game_id: Some(game.galaxy.as_ref().map_or(&game.id, |g| &g.release).clone()),
+        steam_app_id: game.galaxy.as_ref().and_then(|g| g.release.strip_prefix("steam_")).map(str::to_string),
         title: game.title.clone(),
-        launcher_args: Some(game.command.clone()),
+        launcher_args: (!game.command.is_empty()).then(|| game.command.clone()),
         completion_status_id: Some(status.to_string()),
         ..Default::default()
     };
@@ -150,6 +155,17 @@ fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) -> bool {
     if fresh.art_background.is_some() {
         entry.insert("art_background".into(), json!(fresh.art_background));
     }
+    for (key, value) in [("description", &fresh.description), ("developer", &fresh.developer), ("acquired", &fresh.acquired)] {
+        if let Some(value) = value {
+            entry.insert(key.into(), json!(value));
+        }
+    }
+    if let Some(Value::Object(fields)) = &fresh.extra {
+        let extra = entry.entry("extra").or_insert_with(|| json!({}));
+        if let Some(extra) = extra.as_object_mut() {
+            extra.extend(fields.clone());
+        }
+    }
     let install = entry.entry("install").or_insert_with(|| json!({}));
     if !install.is_object() {
         *install = json!({});
@@ -166,6 +182,7 @@ fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) -> bool {
     }
     // Back from starting here: the launcher starts it in its own folder.
     entry.remove(WORKING_DIR_KEY);
+    entry.remove(GALAXY_ABSENT_KEY);
     *entry != before
 }
 
@@ -218,6 +235,9 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
         .collect();
     let fresh: Vec<(GameInfo, &Game)> =
         games.iter().filter(|g| !own.contains(&app_name(launcher, &g.id))).map(|g| (entry(launcher, g, here(g, start_here)), *g)).collect();
+    if launcher == Launcher::Galaxy {
+        crate::galaxy::settle(paths, &fresh, &ours)?;
+    }
     let wanted: HashSet<&str> = fresh.iter().map(|(i, _)| i.app_name.as_str()).collect();
     // Playnite's games: all of them carry what Playnite knew (also the ones
     // brought over before); the ones of `fresh` that start here are brought
@@ -277,7 +297,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
                         // Also one that started here before the launcher was picked again.
                         m.launch_kind = LAUNCH_KIND.into();
                         m.remapped_executable = None;
-                        m.launcher_args = Some(game.command.clone());
+                        m.launcher_args = (!game.command.is_empty()).then(|| game.command.clone());
                         set_paths(m, game);
                     }
                     if let Some(t) = &game.transfer {
@@ -366,14 +386,15 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
                         report.updated += 1;
                     }
                 }
-            } else if !backup
-                && ours.contains(&app)
-                && !own.contains(&app)
-                && !wanted.contains(app.as_str())
-                && obj.get("is_installed") != Some(&json!(false))
-            {
-                obj.insert("is_installed".into(), json!(false));
-                report.updated += 1;
+            } else if !backup && ours.contains(&app) && !own.contains(&app) && !wanted.contains(app.as_str()) {
+                let absent = launcher == Launcher::Galaxy && !obj.contains_key(GALAXY_ABSENT_KEY);
+                if absent {
+                    obj.insert(GALAXY_ABSENT_KEY.into(), json!(true));
+                }
+                if absent || obj.get("is_installed") != Some(&json!(false)) {
+                    obj.insert("is_installed".into(), json!(false));
+                    report.updated += 1;
+                }
             }
         }
         for (info, _) in fresh.iter().filter(|(i, _)| !seen.contains(&i.app_name)) {

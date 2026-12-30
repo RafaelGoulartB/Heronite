@@ -165,6 +165,39 @@ fn through_galaxy(
     let Some(exe) = galaxy_client(probe) else {
         return Err(Some("GOG Galaxy installed the game, but GalaxyClient.exe was not found".into()));
     };
+    Ok(galaxy_plan(exe, app, install_path))
+}
+
+/// A Galaxy library import can also be a game added by hand or supplied
+/// by an integration. Only GOG's own releases drop the platform prefix.
+pub(crate) fn imported(probe: &dyn Probe, game: &GameInfo, release: Option<&str>) -> LaunchPlan {
+    let key = release.unwrap_or_default();
+    let Some((platform, id)) = heronite_data::launchers::galaxy_release(key) else {
+        return LaunchPlan::Unavailable(tr!("This game has no launch method").into());
+    };
+    if !game.is_installed {
+        return LaunchPlan::Unavailable(tr!("Not installed").into());
+    }
+    let Some(exe) = galaxy_client(probe) else {
+        return LaunchPlan::Unavailable(tr!("{launcher} was not found on this PC", launcher = GALAXY_NAME));
+    };
+    let app = if platform == "gog" { id } else { key };
+    if let Some(install_path) = game.install.install_path.as_deref().filter(|p| !p.is_empty()) {
+        if !probe.exists(install_path) {
+            return LaunchPlan::Unavailable(tr!("Install folder not found: {install_path}", install_path));
+        }
+        return galaxy_plan(exe, app, install_path);
+    }
+    // Linked platforms often expose no local path. Without a game process
+    // to follow, let Galaxy supply play time on the next library sync.
+    LaunchPlan::Software(heronite_data::software::Launch {
+        target: exe,
+        arguments: format!("/command=runGame /gameId={app}"),
+        ..Default::default()
+    })
+}
+
+fn galaxy_plan(exe: String, app: &str, install_path: &str) -> LaunchPlan {
     let args = vec!["/command=runGame".to_string(), format!("/gameId={app}"), format!("/path={install_path}")];
     let cwd = Path::new(&exe).parent().map(|d| d.to_string_lossy().into_owned());
     let command = Command { program: exe, args, env: Default::default(), cwd };
@@ -177,12 +210,12 @@ fn through_galaxy(
         quiet: true,
         ..Default::default()
     };
-    Ok(LaunchPlan::Native(ProcessPlan {
+    LaunchPlan::Native(ProcessPlan {
         command,
         notes: vec![format!("{GALAXY_NAME} installed the game and starts it")],
         handoff: Some(Handoff { folder: Some(install_path.to_string()), client: Some(client), ..Default::default() }),
         ..Default::default()
-    }))
+    })
 }
 
 /// `GalaxyClient.exe`: where Galaxy's registry key says, else its usual folders.
@@ -289,6 +322,57 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn galaxy_imports_use_the_client_and_only_the_validated_release_id() {
+        use crate::plan::build_plan_with_settings;
+        use crate::probe::FakeProbe;
+        use heronite_data::models::{InstallInfo, LocalGameMeta};
+
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = PlanContext::load(&heronite_data::DataPaths::at(dir.path()));
+        let programs = dir.path().join("Program Files");
+        let exe = programs.join("GOG Galaxy").join("GalaxyClient.exe");
+        let probe = FakeProbe::new("home")
+            .with_env("ProgramFiles", programs.to_str().unwrap())
+            .with_path(exe.to_str().unwrap())
+            .with_path("Games/Amber Horizon");
+        let game = GameInfo {
+            runner: "sideload".into(),
+            app_name: "galaxy_1_gog_42".into(),
+            is_installed: true,
+            install: InstallInfo { install_path: Some("Games/Amber Horizon".into()), ..Default::default() },
+            ..Default::default()
+        };
+        let plan = |probe: &FakeProbe, game: &GameInfo, release: &str| {
+            let m = LocalGameMeta {
+                source: "galaxy".into(),
+                launch_kind: heronite_data::launchers::LAUNCH_KIND.into(),
+                store_game_id: Some(release.into()),
+                launcher_args: Some("unexpected.exe --bad".into()),
+                ..Default::default()
+            };
+            build_plan_with_settings(&ctx, probe, game, Some(&m), &GameSettings::default(), &LaunchOptions::default())
+        };
+        for (key, expected) in [("gog_42", "42"), ("generic_43", "generic_43")] {
+            let LaunchPlan::Native(process) = plan(&probe, &game, key) else { panic!() };
+            assert_eq!(Path::new(&process.command.program), exe);
+            assert_eq!(process.command.args, ["/command=runGame", &format!("/gameId={expected}"), "/path=Games/Amber Horizon"]);
+            let handoff = process.handoff.unwrap();
+            assert_eq!(handoff.folder, game.install.install_path);
+            assert!(handoff.client.unwrap().quiet);
+        }
+        for key in ["gog_1 /command=bad", "steam_foo", "epic_../file", "generic_", "gog_-1"] {
+            assert!(matches!(plan(&probe, &game, key), LaunchPlan::Unavailable(_)));
+        }
+        assert!(matches!(plan(&FakeProbe::default(), &game, "gog_42"), LaunchPlan::Unavailable(_)));
+        let linked = GameInfo { install: InstallInfo::default(), ..game };
+        let LaunchPlan::Software(request) = plan(&probe, &linked, "steam_42") else { panic!() };
+        assert_eq!(Path::new(&request.target), exe);
+        assert_eq!(request.arguments, "/command=runGame /gameId=steam_42");
+        let absent = GameInfo { is_installed: false, ..linked };
+        assert!(matches!(plan(&probe, &absent, "gog_42"), LaunchPlan::Unavailable(_)));
+    }
 
     const INFO: &str = r#"{
         "gameId": "1207658924", "name": "Game",

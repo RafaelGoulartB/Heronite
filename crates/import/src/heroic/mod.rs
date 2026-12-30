@@ -167,6 +167,7 @@ pub fn detect(home: &Path, data: &DataPaths) -> Result<Option<Found>> {
         location: heroic.root.clone(),
         flatpak,
         games: Vec::new(),
+        galaxy: None,
         heroic: Some(heroic),
         in_use: false,
     }))

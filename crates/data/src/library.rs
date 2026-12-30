@@ -138,6 +138,7 @@ fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
             "bottles" => return "Bottles",
             "faugus" => return "Faugus",
             "playnite" => return "Playnite",
+            "galaxy" => return "GOG Galaxy",
             "itch" => return "itch.io",
             crate::software::SOURCE => return tr!("Software"),
             crate::sideload::RECOMP_SOURCE => return tr!("Recomps"),
@@ -401,6 +402,15 @@ impl CollectionGame {
         self.installed && !self.via_steam
     }
 
+    /// A local Galaxy library entry, including games from its linked platforms.
+    pub fn galaxy_release_key(&self) -> Option<&str> {
+        let meta = self.meta.as_deref()?;
+        if meta.source != crate::launchers::Launcher::Galaxy.id() || meta.launch_kind != crate::launchers::LAUNCH_KIND {
+            return None;
+        }
+        meta.store_game_id.as_deref()
+    }
+
     /// The store records the game's own install at a folder that is no
     /// longer there (deleted, moved or renamed outside the app). One `stat`.
     pub fn install_folder_missing(&self) -> bool {
@@ -517,6 +527,8 @@ struct RawGame {
     /// Kept in `GameInfo::rest`: [`crate::models::OTHER_INSTALLS`].
     #[serde(rename = "heroniteOtherInstalls")]
     other_installs: Option<Value>,
+    #[serde(default, rename = "heroniteGalaxyAbsent")]
+    galaxy_absent: bool,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -575,6 +587,9 @@ impl From<RawGame> for GameInfo {
                 }
                 if let Some(folders) = g.other_installs {
                     rest.insert(crate::models::OTHER_INSTALLS.to_string(), folders);
+                }
+                if g.galaxy_absent {
+                    rest.insert(crate::launchers::GALAXY_ABSENT_KEY.into(), Value::Bool(true));
                 }
                 rest
             },
@@ -759,9 +774,15 @@ fn steam_joins(
                 title: &titles[i],
                 steam_ids,
                 steam_entry: steam_entry_id(g, meta),
+                // Galaxy's linked games are mirrors. Let copies::groups
+                // keep the real Steam entry and its tracked Play action.
                 joinable: !browser
                     && !unlinked
-                    && meta.is_none_or(|m| m.launch_kind != "emulator" && m.launch_kind != crate::software::LAUNCH_KIND),
+                    && meta.is_none_or(|m| {
+                        m.launch_kind != "emulator"
+                            && m.launch_kind != crate::software::LAUNCH_KIND
+                            && m.source != crate::launchers::Launcher::Galaxy.id()
+                    }),
                 year,
             }
         })

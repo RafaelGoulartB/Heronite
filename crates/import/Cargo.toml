@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 # The tests in tests/ that need no feature are modules of src/lib.rs.
 autotests = false
-description = "Library imports from Heroic, Lutris, Bottles, Faugus, Playnite and Playnite backups"
+description = "Library imports from Heroic, Lutris, Bottles, Faugus, GOG Galaxy, Playnite and Playnite backups"
 
 [lib]
 doctest = false
@@ -26,7 +26,7 @@ serde.workspace = true
 # Bottles keeps its bottles' settings and Library in YAML.
 serde-saphyr = { workspace = true }
 chrono = { workspace = true }
-# Lutris keeps its library in SQLite; the library is compiled in (no system
+# Lutris and GOG Galaxy keep their libraries in SQLite, compiled in (no system
 # libsqlite3 needed by the packages or the AppImage).
 rusqlite = { workspace = true }
 # Playnite's built-in emulator profiles name their program by a pattern.
