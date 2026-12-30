@@ -1,0 +1,13 @@
+{
+  "Every field follows the list order": "Кожне поле відповідає порядку у списку",
+  "Groups": "Групи",
+  "No settings match.": "Не знайдено відповідних налаштувань.",
+  "Sections and settings, by their names and descriptions.": "Розділи та налаштування за їхніми назвами та описами.",
+  "Turn on “{parent}” first": "Спочатку увімкніть «{parent}»",
+  "{n} field set by you": "Поле {n}, встановлене вами",
+  "{n} fields set by you": "{n} поля, встановлені вами",
+  "{n} item": "{n} елемент",
+  "{n} items": "{n} елементи",
+  "{n} more setting": "{n} додаткові налаштування",
+  "{n} more settings": "{n} додаткові налаштування"
+}

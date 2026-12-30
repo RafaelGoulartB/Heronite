@@ -1,0 +1,22 @@
+{
+  "Custom field": "Налаштовуване поле",
+  "Custom fields": "Налаштовувані поля",
+  "Custom fields…": "Налаштовувані поля…",
+  "Add a field…": "Додати поле…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Додайте власні поля, наприклад, про ігровий движок або ціну гри. Вони додаються до кожної гри, а ті, що ви заповните, відображатимуться у розділі «Деталі».",
+  "Add your own fields to every game, like its engine or its price": "Додайте власні поля до кожної гри, наприклад, про ігровий движок або ціну",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Поля, які ви додаєте до кожної гри, наприклад, про ігровий движок або суму, яку ви заплатили. Заповніть їх у налаштуваннях кожної гри.",
+  "Your own fields": "Ваші власні поля",
+  "Manage…": "Керувати…",
+  "No custom fields yet": "Поки що немає власних полів",
+  "New field, like Game engine or Price paid": "Нове поле, наприклад «Ігровий рушій» або «Ціна, яку ви заплатили»",
+  "Give the field a name.": "Дайте полю назву.",
+  "There is already a field called “{name}”.": "Вже існує поле з назвою «{name}».",
+  "Remove “{name}” and its value in {n} game?": "Видалити «{name}» та його значення в грі {n}?",
+  "Remove “{name}” and its values in {n} games?": "Видалити «{name}» та його значення в іграх {n}?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "У кожної гри є ці поля. Ті, що ви заповнюєте тут, відображаються в розділі «Деталі» цієї гри та працюють як фільтри.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "У кожної гри є ці поля. Заповніть їх у налаштуваннях гри, у розділі «Деталі»: вони відображаються на її сторінці та працюють як фільтри.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Назвіть перше з наведених нижче. Воно є в кожній грі — його можна заповнити або залишити порожнім.",
+  "Field": "Поле",
+  "Type a value": "Введіть значення"
+}
