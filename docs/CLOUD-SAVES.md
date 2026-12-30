@@ -23,6 +23,8 @@ Some GOG games use more than one folder. If **each** side contains a folder miss
 
 The comparison tells you which side changed since the last verified sync, or that there is no common copy yet. Compare the file counts, sizes, available dates and a sample differing file. The short code identifies file content so you can distinguish two saves even when the name, size and date match. Epic provides a date for a save set. GOG can provide individual file times. Heronite omits unavailable dates.
 
+![Desktop comparison of PC and cloud progress, with Cancel launch focused](../assets/screenshots/cloud-saves.webp)
+
 - **Use PC saves** replaces the active cloud copy, including files that exist only in the cloud.
 - **Use cloud saves** replaces the selected files on this PC, including files that exist only on the PC.
 - **Later** leaves both copies alone. Before play, use **Cancel launch** to stop or **Play without syncing** to use the PC copy for this session. This choice also skips the upload on exit.
@@ -34,6 +36,8 @@ Select a copy, read what will change, then confirm. The initial selection is saf
 1. Close the game and open **Game settings → Cloud saves → Restore protected saves**. Use the same store account, game, prefix and save folders.
 2. Select the PC or cloud copy you want and confirm **Restore**. This works offline with the account and game information still on disk. It only changes the PC. A location absent from the backup is left alone.
 3. To undo a restore, open the same list and choose **Before the last restore**. If you cancel or interrupt an undo, you can try again. To send recovered progress to the store, run **Sync** and review any differences.
+
+![Console mode showing the current PC saves and both protected copies, with Later focused](../assets/screenshots/console-save-restore.webp)
 
 If an interrupted transfer added saves in a previously empty location, **PC before the interruption** can restore the original set in one step. The confirmation explains that files added by that transfer will be removed. This option requires a populated original and is only available when every file still matches one of the two protected versions. It never removes excluded files.
 
