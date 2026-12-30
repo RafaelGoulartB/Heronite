@@ -24,6 +24,7 @@
   "Library source": "游戏库来源",
   "Manage the key shared with your library in Stores and apps → Steam.": "在“商店和应用 → Steam”中管理与游戏库共用的密钥。",
   "Open the Steam page to sync with a Web API key, or install Steam on this PC.": "打开 Steam 页面，通过 Web API 密钥同步，或在本机上安装 Steam。",
+  "Other methods": "其他方式",
   "Port in use": "端口被占用",
   "Read achievements missing on this PC. To sync your games too, set up the Steam Web API in Stores and apps → Steam.": "获取本机缺少的成就。要同时同步游戏，请在“商店和应用 → Steam”中设置 Steam Web API。",
   "Set up Steam Web API": "设置 Steam Web API",

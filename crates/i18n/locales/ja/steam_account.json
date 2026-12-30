@@ -24,6 +24,7 @@
   "Library source": "ライブラリの取得元",
   "Manage the key shared with your library in Stores and apps → Steam.": "ライブラリと共通のキーは「ストアとアプリ → Steam」で管理できます。",
   "Open the Steam page to sync with a Web API key, or install Steam on this PC.": "Steam のページを開いて Web API キーで同期するか、この PC に Steam をインストールしてください。",
+  "Other methods": "その他の方法",
   "Port in use": "ポートが使用中",
   "Read achievements missing on this PC. To sync your games too, set up the Steam Web API in Stores and apps → Steam.": "この PC にない実績を取得します。ゲームも同期するには「ストアとアプリ → Steam」で Steam Web API を設定してください。",
   "Set up Steam Web API": "Steam Web API を設定",

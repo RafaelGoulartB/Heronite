@@ -122,19 +122,20 @@ impl SteamPage {
                 pc = pc.child(div().pb(px(12.)).child(methods::notice(why, tone)));
             }
         }
-        let online = self.web_row(cx);
-        let mut rows = vec![pc.into_any_element(), online.into_any_element()];
+        let pc = vec![pc.into_any_element()];
+        let mut online = vec![self.web_row(cx).into_any_element()];
+        if self.setup.is_none() {
+            if let Some(message) = &svc.source_error {
+                online.push(div().py(px(10.)).child(error_box(message.clone())).into_any_element());
+            }
+        }
+        let (mut selected, other) = if web { (online, pc) } else { (pc, online) };
         if !enabled {
-            rows.push(
+            selected.push(
                 div().py(px(12.)).child(help_text(tr!("Turn on reading in Library settings to sync your games."))).into_any_element(),
             );
         }
-        if self.setup.is_none() {
-            if let Some(message) = &svc.source_error {
-                rows.push(div().py(px(10.)).child(error_box(message.clone())).into_any_element());
-            }
-        }
-        div().child(caption(tr!("Library source"))).child(card(rows)).child(
+        div().child(caption(tr!("Library source"))).child(card(selected)).child(caption(tr!("Other methods"))).child(card(other)).child(
             methods::footnote(tr!("With either source, Heronite detects installed games on this PC. Steam handles installs and launches."))
                 .mt(px(10.)),
         )
@@ -206,14 +207,19 @@ impl SteamPage {
                     }),
             );
         }
-        source_row(
-            Icon::CloudSync,
-            tr!("Steam Web API"),
-            (web && enabled).then_some(match svc.state() {
+        let badge = if web && enabled {
+            Some(match svc.state() {
                 SteamState::WebError => (tr!("Could not connect"), Tone::Warning),
                 SteamState::Reading => (tr!("Reading…"), Tone::Accent),
                 _ => (tr!("In use"), Tone::Good),
-            }),
+            })
+        } else {
+            (!saved).then_some((tr!("Optional"), Tone::Neutral))
+        };
+        source_row(
+            Icon::CloudSync,
+            tr!("Steam Web API"),
+            badge,
             tr!("Sync your own games and playtime, even without Steam installed."),
             controls.child(setup),
         )

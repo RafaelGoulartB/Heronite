@@ -335,7 +335,6 @@ impl SteamPage {
         rows.push(Row::header(tr!("Library source")));
         if s.web_active() {
             rows.push(Row::info("status", tr!("Steam Web API"), status).icon(Icon::CloudSync));
-            rows.push(Row::action("use-pc", tr!("Use this PC")).icon(Icon::Computer).enabled(s.can_change_source()));
         } else {
             rows.push(Row::info("status", tr!("From Steam on this PC"), status).icon(Icon::Computer));
             if action != "read" {
@@ -344,11 +343,23 @@ impl SteamPage {
             if let Some(text) = self.explanation(cx) {
                 rows.push(Row::info("why", "Steam", text));
             }
+        }
+        if let Some((text, _)) = self.result_line(cx) {
+            rows.push(Row::info("result", text, ""));
+        }
+        if !s.web_active() {
+            rows.push(Row::header(tr!("Other methods")));
             if s.web_id().is_some() {
                 rows.push(Row::action("use-web", tr!("Use Web API")).icon(Icon::CloudSync).enabled(s.can_change_source() && s.enabled()));
             }
         }
-        if s.web_id().is_none() || s.source_error.is_some() || s.state() == SteamState::WebError {
+        if s.web_id().is_none() {
+            rows.push(
+                Row::info("web-setup", tr!("Steam Web API"), tr!("Optional"))
+                    .desc(tr!("Set up your Steam ID and API key in desktop mode."))
+                    .icon(Icon::CloudSync),
+            );
+        } else if s.source_error.is_some() || s.state() == SteamState::WebError {
             rows.push(
                 Row::info("web-setup", tr!("Steam Web API"), tr!("Set up your Steam ID and API key in desktop mode."))
                     .icon(Icon::CloudSync),
@@ -357,8 +368,9 @@ impl SteamPage {
         if let Some(error) = &s.source_error {
             rows.push(Row::info("source-error", error.clone(), ""));
         }
-        if let Some((text, _)) = self.result_line(cx) {
-            rows.push(Row::info("result", text, ""));
+        if s.web_active() {
+            rows.push(Row::header(tr!("Other methods")));
+            rows.push(Row::action("use-pc", tr!("Use this PC")).icon(Icon::Computer).enabled(s.can_change_source()));
         }
         rows
     }
