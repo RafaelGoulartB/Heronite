@@ -469,8 +469,49 @@ fn polish_plural_catalog() -> &'static PolishPluralCatalog {
     POLISH_PLURALS.get_or_init(|| serde_json::from_str(PL_PLURALS_JSON).expect("valid embedded Polish plural catalog"))
 }
 
+type UkrainianPluralCatalog = std::collections::HashMap<String, std::collections::HashMap<String, [String; 4]>>;
+
+static UKRAINIAN_PLURALS: std::sync::OnceLock<UkrainianPluralCatalog> = std::sync::OnceLock::new();
+
+fn ukrainian_plural_catalog() -> &'static UkrainianPluralCatalog {
+    UKRAINIAN_PLURALS.get_or_init(|| serde_json::from_str(UK_PLURALS_JSON).expect("valid embedded Ukrainian plural catalog"))
+}
+
+/// Ukrainian cardinal categories: one, few, many, other.
+/// Decimal values use the fourth form; integer rules inspect only the last two digits.
+fn ukrainian_plural_index(displayed: &str) -> usize {
+    let digits = displayed.strip_prefix('-').or_else(|| displayed.strip_prefix('+')).unwrap_or(displayed);
+
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return 3;
+    }
+
+    let digits = digits.trim_start_matches('0');
+    if digits.is_empty() {
+        return 2;
+    }
+
+    let mut reversed = digits.bytes().rev();
+    let last = reversed.next().unwrap_or(b'0') - b'0';
+    let tens = reversed.next().unwrap_or(b'0') - b'0';
+    let last_two = tens * 10 + last;
+
+    if last == 1 && last_two != 11 {
+        0
+    } else if (2..=4).contains(&last) && !(12..=14).contains(&last_two) {
+        1
+    } else {
+        2
+    }
+}
+
 #[doc(hidden)]
 pub fn plural_key<T: Count + std::fmt::Display>(n: &T, one: &'static str, other: &'static str) -> &'static str {
+    if current() == Lang::Uk {
+        if let Some(forms) = ukrainian_plural_catalog().get(one).and_then(|pairs| pairs.get(other)) {
+            return &forms[ukrainian_plural_index(&n.to_string())];
+        }
+    }
     if current() == Lang::Pl {
         if let Some(forms) = polish_plural_catalog().get(one).and_then(|pairs| pairs.get(other)) {
             return &forms[polish_plural_index(&n.to_string())];
@@ -478,6 +519,68 @@ pub fn plural_key<T: Count + std::fmt::Display>(n: &T, one: &'static str, other:
     }
 
     plural(n, tr(one), tr(other))
+}
+
+#[cfg(test)]
+mod ukrainian_plural_tests {
+    use super::*;
+
+    #[test]
+    fn ukrainian_integer_categories() {
+        for (number, expected) in [
+            ("0", 2),
+            ("1", 0),
+            ("2", 1),
+            ("3", 1),
+            ("4", 1),
+            ("5", 2),
+            ("10", 2),
+            ("11", 2),
+            ("12", 2),
+            ("13", 2),
+            ("14", 2),
+            ("15", 2),
+            ("20", 2),
+            ("21", 0),
+            ("22", 1),
+            ("23", 1),
+            ("24", 1),
+            ("25", 2),
+            ("101", 0),
+            ("102", 1),
+            ("111", 2),
+            ("112", 2),
+            ("121", 0),
+            ("122", 1),
+            ("-1", 0),
+            ("-22", 1),
+            ("-12", 2),
+            ("340282366920938463463374607431768211455", 2),
+        ] {
+            assert_eq!(ukrainian_plural_index(number), expected, "{number}");
+        }
+    }
+
+    #[test]
+    fn ukrainian_decimal_categories() {
+        for number in ["0.5", "1.5", "2.0", "2.5", "1,5", "NaN", "inf"] {
+            assert_eq!(ukrainian_plural_index(number), 3, "{number}");
+        }
+    }
+
+    #[test]
+    fn ukrainian_catalog_parses() {
+        // The coverage module checks all entries against every trn! pair.
+        assert!(!ukrainian_plural_catalog().is_empty());
+    }
+
+    #[test]
+    fn ukrainian_calendar_uses_genitive_month_names() {
+        set(Lang::Uk);
+        assert_eq!(date_month_name(1), "січня");
+        assert_eq!(date_month_name(12), "грудня");
+        set(Lang::En);
+    }
 }
 
 #[cfg(test)]
@@ -597,7 +700,24 @@ pub fn month_name(month: u32) -> &'static str {
 
 /// Month name used within a calendar date.
 pub fn date_month_name(month: u32) -> &'static str {
-    if current() == Lang::Pl {
+    let index = (month.clamp(1, 12) - 1) as usize;
+    if current() == Lang::Uk {
+        const MONTHS: [&str; 12] = [
+            "січня",
+            "лютого",
+            "березня",
+            "квітня",
+            "травня",
+            "червня",
+            "липня",
+            "серпня",
+            "вересня",
+            "жовтня",
+            "листопада",
+            "грудня",
+        ];
+        MONTHS[index]
+    } else if current() == Lang::Pl {
         const MONTHS: [&str; 12] = [
             "stycznia",
             "lutego",
@@ -612,7 +732,7 @@ pub fn date_month_name(month: u32) -> &'static str {
             "listopada",
             "grudnia",
         ];
-        MONTHS[(month.clamp(1, 12) - 1) as usize]
+        MONTHS[index]
     } else {
         month_name(month)
     }
