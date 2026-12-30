@@ -354,16 +354,13 @@ pub(super) struct Caption {
 impl Caption {
     fn new(logo: Arc<RenderImage>, ids: Ids, game: &CollectionGame, extras: &GameExtras) -> Self {
         let org = Organize { extras: Some(extras), ..Default::default() };
-        let platforms = game.metadata.iter().flat_map(|m| &m.platforms).map(String::as_str);
-        let system = org
-            .system(game)
-            .into_iter()
-            .chain(platforms)
-            .chain(game.game.install.platform.as_deref())
-            .map(str::trim)
-            .find(|s| !s.is_empty());
+        let system = if game.launch_kind.as_deref() == Some("emulator") {
+            org.system(game).map(str::to_uppercase)
+        } else {
+            Some(org.platform(game).to_uppercase())
+        };
         let genre = game.genres().into_iter().map(str::trim).find(|s| !s.is_empty());
-        Self { ids, logo, system: system.map(|s| s.to_uppercase().into()), genre: genre.map(|g| g.to_owned().into()) }
+        Self { ids, logo, system: system.map(SharedString::from), genre: genre.map(|g| g.to_owned().into()) }
     }
 
     pub(super) fn render(&self, window: &Window, turn: usize) -> Div {

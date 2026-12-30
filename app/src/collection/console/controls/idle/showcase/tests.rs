@@ -370,3 +370,34 @@ fn dim_can_gain_a_first_picture_but_does_not_retry_failed_games() {
     assert_eq!(show.mode, IdleMode::Dim);
     assert!(show.cur.is_none() && show.prev.is_none() && show.order.is_empty());
 }
+
+#[test]
+fn the_platform_label_describes_this_copy() {
+    use heronite_data::organize::GameExtras;
+    use heronite_data::{json_store, Library};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    json_store::write(&paths.sideload_library(), &json!({"games":[{"app_name":"a","runner":"sideload","title":"A"}]})).unwrap();
+    json_store::write(
+        &paths.metadata(),
+        &json!({"games":{"sideload:a":{"appName":"a","runner":"sideload","platforms":["PlayStation 4", "PC"]}}}),
+    )
+    .unwrap();
+    let lib = Library::load(&paths).unwrap();
+    let mut game = lib.get("sideload_a").unwrap().as_ref().clone();
+    let mut extras = GameExtras::default();
+    let label =
+        |game: &heronite_data::CollectionGame, extras: &GameExtras| Caption::new(pixel([255; 4]), request("a").ids, game, extras).system;
+    assert_eq!(label(&game, &extras).as_deref(), Some("PC"));
+    Arc::make_mut(&mut game.game).install.platform = Some("linux".into());
+    assert_eq!(label(&game, &extras).as_deref(), Some("LINUX"));
+    game.launch_kind = Some("emulator".into());
+    extras.systems.insert(game.key.clone(), "Saturn".into());
+    assert_eq!(label(&game, &extras).as_deref(), Some("SATURN"));
+    extras.systems.insert(game.key.clone(), "Other".into());
+    assert!(label(&game, &extras).is_none());
+    extras.systems.clear();
+    assert!(label(&game, &extras).is_none());
+}
