@@ -2,15 +2,14 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{TabSpec, SORT_LAST_PLAYED};
+use heronite_data::console_theme::TabSpec;
 use heronite_data::organize::release_year;
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
 use super::super::super::CollectionView;
-use super::super::choices::sort_games;
 use super::super::hero::{logo_element, played_time};
-use super::super::sources::{keys, Shelf};
+use super::super::sources::{by_last_played, by_title, keys, Shelf};
 use super::super::tile::label_room;
 use crate::collection::data::played_ago;
 use crate::console::kit::{self, u};
@@ -157,14 +156,18 @@ pub(super) fn block_shade(w: f32, h: f32) -> Div {
     }])
 }
 
+fn order(source: &str, games: &[std::sync::Arc<CollectionGame>]) -> Vec<SharedString> {
+    let all: Vec<&CollectionGame> = games.iter().map(|g| g.as_ref()).collect();
+    if source.starts_with("status:not-played") {
+        keys(by_title(all))
+    } else {
+        keys(by_last_played(all))
+    }
+}
+
 impl CollectionView {
     fn cinema_keys(&self, spec: &TabSpec) -> Vec<SharedString> {
-        let games = self.console_games(&spec.source);
-        let mut all: Vec<_> = games.iter().map(|g| g.as_ref()).collect();
-        let default = if spec.source.starts_with("status:not-played") { 0 } else { SORT_LAST_PLAYED };
-        let sort = if spec.source == "recent" { SORT_LAST_PLAYED } else { self.console.row_sort(default) };
-        sort_games(&mut all, sort, &self.organize());
-        keys(all)
+        order(&spec.source, &self.console_games(&spec.source))
     }
 
     fn cinema_facts(&self, g: &CollectionGame) -> Div {
@@ -339,16 +342,9 @@ impl CollectionView {
         }
         let shelves = self.cinema_shelves(tab, spec);
         let n = all.len();
-        let series = self.console.series_rows();
-        let state = self.tab_nav(tab);
-        let nav = &mut state.cinema;
+        let nav = &mut self.tab_nav(tab).cinema;
         nav.index = nav.index.min(n - 1);
         nav.fit(&shelves);
-        if let Some(i) = nav.level.checked_sub(1) {
-            state.row_focus.sync(series, shelves[i].keys(), &mut nav.cols[i], Some(&nav.glides[i]));
-        } else {
-            state.row_focus.sync(series, &all, &mut nav.index, Some(&nav.row));
-        }
         let moving = nav.moving_until.is_some_and(|t| Instant::now() < t);
         // The focus came to rest: the block comes back, its entrance anew.
         if nav.hidden && !moving {

@@ -118,7 +118,7 @@ fn search_tokens(search: &str) -> Vec<String> {
 }
 
 /// Orders `games` as [`Filters::sort`] asks (see [`SORT`]); ties A–Z.
-pub(super) fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
+fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
     match sort {
         1 => games.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| title_order(a, b))),
         2 => games.sort_by(|a, b| b.playtime_minutes.cmp(&a.playtime_minutes).then_with(|| title_order(a, b))),

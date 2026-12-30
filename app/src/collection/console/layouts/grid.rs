@@ -68,8 +68,8 @@ pub(crate) struct Filters {
 }
 
 impl Filters {
-    pub(super) fn for_shelf(shelf: &Shelf, lib: &Library, cats: &Categories, smart: &SmartGroups, sort: usize) -> Self {
-        let mut f = Self { sort, ..Default::default() };
+    pub(super) fn for_shelf(shelf: &Shelf, lib: &Library, cats: &Categories, smart: &SmartGroups) -> Self {
+        let mut f = Self::default();
         let kind = shelf.kind.as_ref();
         let (field, value) = kind.split_once(':').unwrap_or((kind, ""));
         // If a library no longer has a matching status, keep the shelf's
@@ -273,12 +273,12 @@ fn rail_letters() -> impl Iterator<Item = char> {
     std::iter::once('#').chain('A'..='Z')
 }
 
-pub(super) fn game_letter(game: &CollectionGame, sort: usize) -> char {
+fn game_letter(game: &CollectionGame, sort: usize) -> char {
     let series = if sort == SORT_SERIES_RELEASE { heronite_data::organize::series_key(game) } else { None };
     letter_of(series.unwrap_or(&game.sort_key))
 }
 
-fn letter_of(key: &str) -> char {
+pub(super) fn letter_of(key: &str) -> char {
     let first = key.trim_start().chars().next().unwrap_or('#');
     heronite_data::fuzzy::fold(first.encode_utf8(&mut [0; 4]))
         .chars()

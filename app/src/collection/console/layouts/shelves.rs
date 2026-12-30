@@ -104,10 +104,8 @@ impl CollectionView {
         }
         let theme = look::theme();
         let (tw, th) = self.console_tile_size();
-        let series = self.console.series_rows();
-        let state = self.tab_nav(tab);
-        let nav = &mut state.shelves;
-        let (focused, on_more) = nav.sync_more(&shelves, series, &mut state.row_focus);
+        let nav = &mut self.tab_nav(tab).shelves;
+        let (focused, on_more) = nav.sync_more(&shelves);
         let (si, rows, shelves_glide, cols) = (nav.shelf, nav.lines.glides.clone(), nav.shelves.clone(), nav.lines.cols.clone());
         let how = HeroMotion { slide: (SLIDE.0 * nav.from.0, SLIDE.1 * nav.from.1), replay: nav.moves, last_played: true, fit_title: true };
         self.console_focus_game(Some(focused.clone()), cx);
