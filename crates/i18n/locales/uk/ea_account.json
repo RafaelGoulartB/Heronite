@@ -1,0 +1,23 @@
+{
+  "Connect EA account": "Підключити обліковий запис EA",
+  "Connected to your EA account": "Підключено до вашого облікового запису EA",
+  "Could not keep the EA sign-in: {error}": "Не вдалося зберегти дані входу в EA: {error}",
+  "Could not read your EA library: {error}. Your installed EA games are not affected.": "Не вдалося прочитати вашу бібліотеку EA: {error}. Це не впливає на ваші встановлені ігри EA.",
+  "Could not sign in to EA: {error}": "Не вдалося увійти в EA: {error}",
+  "Disconnected. The games your EA account brought stay in your Collection.": "З’єднання розірвано. Ігри, придбані через ваш обліковий запис EA, залишаються у вашій колекції.",
+  "EA account connected: {name}": "Обліковий запис EA підключено: {name}",
+  "EA account not connected": "Обліковий запис EA не підключено",
+  "EA changed how its service answers, so your EA library cannot be read for now; a Heronite update may be needed. Your installed EA games are not affected.": "EA змінила спосіб відповіді свого сервісу, тому вашу бібліотеку EA наразі неможливо прочитати; можливо, знадобиться оновлення Heronite. Це не впливає на ваші встановлені ігри EA.",
+  "EA did not finish the sign-in. Try again.": "EA не завершила вхід. Спробуйте ще раз.",
+  "EA ended the connection. Connect your EA account again to see the games you own that are not installed.": "EA розірвала з’єднання. Під’єднайте свій обліковий запис EA ще раз, щоб переглянути ігри, якими ви володієте, але які не встановлені.",
+  "Heronite signs in on EA's own page and only reads the list of your games: it never sees your password, and never buys, installs or changes anything in your account. If EA changes its service, your installed games keep showing as they do now.": "Heronite входить на власну сторінку EA і лише зчитує список ваших ігор: програма ніколи не бачить ваш пароль і ніколи не купує, не встановлює та не змінює нічого у вашому обліковому записі. Якщо EA змінить роботу свого сервісу, ваші встановлені ігри й надалі відображатимуться так само, як і зараз.",
+  "Optional, apart from the EA app's own sign-in above. Connect your EA account to also see the games you own that are not installed; they install through the EA app.": "Опціонально, окрім вищезазначеного входу через власний додаток EA. Підключіть свій обліковий запис EA, щоб також бачити ігри, які ви маєте, але які не встановлені; їх можна встановити через додаток EA.",
+  "Read {n} game from your EA account.": "Зчитати гру {n} з вашого облікового запису EA.",
+  "Read {n} games from your EA account.": "Прочитати {n} ігри з вашого облікового запису EA.",
+  "The login window (heronite-epic-login) was not found next to the app.": "Вікно входу (heronite-epic-login) не було знайдено поруч із додатком.",
+  "The login window stopped unexpectedly. Try again.": "Вікно входу несподівано зупинилося. Спробуйте ще раз.",
+  "Wait for your EA account to finish, then try again.": "Зачекайте, поки ваш обліковий запис EA завершить роботу, а потім спробуйте ще раз.",
+  "Your EA library": "Ваша бібліотека EA",
+  "{n} game on the account": "{n} гра в обліковому записі",
+  "{n} games on the account": "{n} ігор в обліковому записі"
+}
