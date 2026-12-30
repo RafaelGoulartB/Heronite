@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use heronite_i18n::tr;
 
-use super::process::finish_aborted;
-use super::session::{fail, finish};
+use super::process::ProcessEnd;
 use super::state::{Control, Shared};
 use super::{ExitInfo, LaunchRequest};
 use crate::legendary_windows::{self as lw, Failure, Resolved};
@@ -22,9 +21,9 @@ pub(super) enum Asked {
     Game(Command, String),
     /// The EA app or Ubisoft Connect, from its link: the session follows the game's folder.
     Client(Command, Box<Handoff>),
-    /// The session already ended: the launch was stopped, legendary failed, or the store's app was
+    /// The launch was stopped, legendary failed, or the store's app was
     /// asked for a game whose folder is not known (its play time is not followed).
-    Ended,
+    Ended(ProcessEnd),
 }
 
 pub(super) fn ask_legendary(
@@ -49,8 +48,7 @@ pub(super) fn ask_legendary(
                     format!("{client} is not installed: it opens this game"),
                     tr!("{client} opens this game, and it is not installed. Install {client}, then play again.", client),
                 );
-                fail(shared, log, req, notice);
-                return Asked::Ended;
+                return Asked::Ended(ProcessEnd::Failed(notice));
             }
             let epic = shared.epic.lock().unwrap().clone();
             // What the user chose says where the game is too.
@@ -63,21 +61,13 @@ pub(super) fn ask_legendary(
             if let Err(e) = shared.spawner.open_uri(&uri) {
                 let notice =
                     Notice::warn(format!("Could not open {client}: {e}"), tr!("Could not open {client}: {error}", client, error = e));
-                fail(shared, log, req, notice);
-                return Asked::Ended;
+                return Asked::Ended(ProcessEnd::Failed(notice));
             }
             log.info(&format!("{client} was asked to start the game; its folder is not known, so its play time is not followed"));
             status(Notice::info(format!("{client} starts the game"), tr!("{client} starts the game", client)));
-            finish(shared, log, req, control, Duration::ZERO, Some(ExitInfo { code: Some(0), signal: None }));
-            Asked::Ended
+            Asked::Ended(ProcessEnd::Exited(Duration::ZERO, Some(ExitInfo { code: Some(0), signal: None })))
         }
-        Err(Failure::Cancelled) => {
-            finish_aborted(shared, log, req);
-            Asked::Ended
-        }
-        Err(Failure::Message(message)) => {
-            fail(shared, log, req, Notice::warn(message.clone(), message));
-            Asked::Ended
-        }
+        Err(Failure::Cancelled) => Asked::Ended(ProcessEnd::Stopped),
+        Err(Failure::Message(message)) => Asked::Ended(ProcessEnd::Failed(Notice::warn(message.clone(), message))),
     }
 }

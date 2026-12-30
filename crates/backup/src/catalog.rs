@@ -47,10 +47,12 @@ pub enum Left {
     Temp,
     Sandbox,
     Mods,
+    ProtectedSaves,
 }
 
 impl Left {
-    pub const ALL: [Left; 7] = [Left::Tools, Left::Images, Left::Caches, Left::Logs, Left::Temp, Left::Sandbox, Left::Mods];
+    pub const ALL: [Left; 8] =
+        [Left::Tools, Left::Images, Left::Caches, Left::Logs, Left::Temp, Left::Sandbox, Left::Mods, Left::ProtectedSaves];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +122,10 @@ pub fn classify_data(rel: &str) -> Class {
     }
     if ["images-cache", "local_library/heroes", "local_library/screenshot-thumbnails"].iter().any(|d| under(rel, d)) {
         return Class::Out(Left::Images);
+    }
+    // Device-local save copies and sync decisions must never follow a library restore to another PC.
+    if under(rel, "cloud-save-protection") {
+        return Class::Out(Left::ProtectedSaves);
     }
     if is_temp(rel) || rel == "local_library/running.json" || rel == "local_library/install-mounts.json" {
         return Class::Out(Left::Temp);
@@ -283,6 +289,7 @@ mod tests {
             ("local_library/metadata-art/x/h.jpg", In(Part::Art)),
             ("tools/proton/GE/bin/wine", Out(Left::Tools)),
             ("logs/launcher/a.log", Out(Left::Logs)),
+            ("cloud-save-protection/game/state.json", Out(Left::ProtectedSaves)),
             ("sandbox/game-g1/.local/share/save.dat", Out(Left::Sandbox)),
             ("images-cache/abc", Out(Left::Images)),
             ("local_library/heroes/1.jpg", Out(Left::Images)),

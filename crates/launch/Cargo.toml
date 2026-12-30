@@ -24,6 +24,7 @@ regex = { workspace = true }
 ureq = { workspace = true }
 toml = { workspace = true }
 sha2 = { workspace = true }
+tempfile.workspace = true
 zip = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -35,7 +36,6 @@ libc = { workspace = true }
 
 [dev-dependencies]
 heronite-testing = { path = "../testing" }
-tempfile = { workspace = true }
 
 [features]
 # Opt-in tests that need a real machine (Proton, Wine, umu), the network or

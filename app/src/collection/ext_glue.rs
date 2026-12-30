@@ -179,7 +179,7 @@ impl CollectionView {
     }
 
     /// Opens `prompt` (a question for the user) over the dialog that is open, which comes back once it closes.
-    fn open_over<V>(&mut self, prompt: Entity<V>, window: &Window, cx: &mut Context<Self>)
+    pub(super) fn open_over<V>(&mut self, prompt: Entity<V>, window: &Window, cx: &mut Context<Self>)
     where
         V: Render + EventEmitter<crate::dialogs::DialogEvent>,
     {

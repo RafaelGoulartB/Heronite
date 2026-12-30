@@ -27,7 +27,6 @@
   "{app} is not installed": "{app} no está instalado",
   "{path} already exists": "{path} ya existe",
   "{path} does not exist": "{path} no existe",
-  "Cloud saves could not be synced: {error}": "No se pudieron sincronizar los guardados en la nube: {error}",
   "GOG answered with HTTP {status}": "GOG respondió con HTTP {status}",
   "This game has no cloud saves": "Este juego no tiene guardados en la nube",
   "This game has no Wine prefix yet; choose one in its Wine settings": "Este juego aún no tiene prefijo de Wine; elige uno en sus ajustes de Wine",

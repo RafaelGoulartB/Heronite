@@ -741,6 +741,10 @@ fn gog_windows_games_run_their_primary_task_in_wine() {
     };
     assert_eq!(process.prep.cloud_saves, Some(CloudSaves::new("gog", "")));
 
+    let offline = LaunchOptions { offline: true, ..Default::default() };
+    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &game, None, &sync, &offline);
+    assert!(plan.process().unwrap().prep.cloud_saves.is_none());
+
     let bare = proton_probe().with_path("/games/gog");
     let plan = build_plan_with_settings(&ctx(json!({})), &bare, &game, None, &proton_settings(), &Default::default());
     assert!(plan.unavailable_reason().unwrap().contains("goggame-42.info"), "{plan:?}");

@@ -38,6 +38,7 @@ pub fn hook_for(view: &AnyView) -> Option<PadHook> {
         crate::dialogs::scan_roms::ScanRomsDialog,
         crate::dialogs::srm_import::SrmImportDialog,
         crate::dialogs::pick_rom::PickRomDialog,
+        crate::dialogs::cloud_saves::CloudDialog,
         crate::dialogs::play_choice::PlayChoiceDialog,
         crate::dialogs::launch_state::LaunchStateDialog,
         crate::dialogs::launch_problem::LaunchProblemDialog,

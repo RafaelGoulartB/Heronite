@@ -9,9 +9,8 @@ use heronite_data::game_actions::TrackBy;
 use heronite_i18n::tr;
 
 use super::companions::Companions;
-use super::process::{finish_aborted, hold_awake, run_script};
+use super::process::{hold_awake, run_script, ProcessEnd};
 use super::reopened::{self, Rules};
-use super::session::{fail, finish};
 use super::spawner::ProcessHandle;
 use super::state::{Control, Shared};
 use super::{ExitInfo, LaunchEvent, LaunchRequest};
@@ -32,6 +31,7 @@ pub(super) struct Session<'a> {
     pub(super) req: &'a LaunchRequest,
     pub(super) control: &'a Control,
     pub(super) plan: &'a ProcessPlan,
+    pub(super) handoff: &'a Handoff,
     pub(super) probe: &'a dyn Probe,
     pub(super) prep: &'a Prep<'a>,
     pub(super) status: &'a dyn Fn(Notice),
@@ -128,20 +128,20 @@ struct Play<'a> {
 }
 
 impl Session<'_> {
-    pub(super) fn run(&self, handoff: &Handoff, client: &ClientHandoff) {
+    pub(super) fn run(&self, command: &crate::plan::Command, client: &ClientHandoff) -> ProcessEnd {
         let (shared, log, control, plan) = (self.shared, self.log, self.control, self.plan);
         let cfg = shared.cfg.handoff;
         let name = client.name.as_str();
         let ours = plan.companions.iter().filter_map(|c| c.file_name()).collect();
         let chosen = plan.tracking.chosen();
-        let mut watch = Watch { handoff, client, ours, before: Vec::new(), chosen };
+        let mut watch = Watch { handoff: self.handoff, client, ours, before: Vec::new(), chosen };
         // An entry of the client's own may be a game that runs already, asked for its window; so may
         // what the user chose.
         if plan.ask_legendary && chosen.is_none() {
             watch.before = watch.look(&*shared.procs).game;
         }
         if control.stopped() {
-            return finish_aborted(shared, log, self.req);
+            return ProcessEnd::Stopped;
         }
 
         // A client that already runs gets the request; one that does not is started with it.
@@ -151,11 +151,11 @@ impl Session<'_> {
         if let Some(close) = client.close.as_ref().filter(|_| open && watch.started_with(&*shared.procs) != client.mark) {
             match self.close_client(&watch, close) {
                 Ok(()) => open = false,
-                Err(Some(notice)) => return fail(shared, log, self.req, notice),
-                Err(None) => return finish_aborted(shared, log, self.req),
+                Err(Some(notice)) => return ProcessEnd::Failed(notice),
+                Err(None) => return ProcessEnd::Stopped,
             }
         }
-        let command = if open { &client.join } else { &plan.command };
+        let command = if open { &client.join } else { command };
         if open {
             log.info(&format!("{name} is already open: asking it to start the game"));
         }
@@ -171,7 +171,7 @@ impl Session<'_> {
                 let program = &command.program;
                 let notice =
                     Notice::warn(format!("could not start {program}: {e}"), tr!("could not start {program}: {error}", program, error = e));
-                return fail(shared, log, self.req, notice);
+                return ProcessEnd::Failed(notice);
             }
         };
         let spawned = Instant::now();
@@ -273,8 +273,8 @@ impl Session<'_> {
         // The command is not waited for, killed or signalled: it may be the client.
         let Some(mut play) = play else {
             return match end {
-                End::GaveUp(notice) => fail(shared, log, self.req, notice),
-                _ => finish_aborted(shared, log, self.req),
+                End::GaveUp(notice) => ProcessEnd::Failed(notice),
+                _ => ProcessEnd::Stopped,
             };
         };
         control.finishing.store(true, Ordering::SeqCst);
@@ -296,7 +296,7 @@ impl Session<'_> {
             }
             self.prep.after_exit(&self.req.app_name, &plan.prep);
         }
-        finish(shared, log, self.req, control, elapsed, None);
+        ProcessEnd::Exited(elapsed, None)
     }
 
     /// Ends the client and waits until none of its programs is left. `Err(None)`: stopped by the
@@ -365,7 +365,7 @@ impl Session<'_> {
 
     /// How the next run of the app finds the game's other programs: from its folder.
     fn rules(&self, pid: u32) -> Rules {
-        let folder = self.plan.handoff.as_ref().and_then(|h| h.folder.clone());
+        let folder = self.handoff.folder.clone();
         let (companions, tracking) = (self.plan.companions.clone(), self.plan.tracking.clone());
         let plan = ProcessPlan { game_folder: folder, companions, tracking, ..Default::default() };
         Rules::new(&plan, None, self.shared.procs.start_ticks(pid).unwrap_or(self.control.since_ticks))

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 
+use crate::cloud::{Blocked, Mode, Outcome};
 use crate::dxvk::{self, Action, WineRunner};
 use crate::net::{Net, CANCELLED};
 use crate::plan::{CloudSaves, PlanContext, PrepSpec};
@@ -41,11 +42,14 @@ impl Notice {
     }
 }
 
-/// Cloud save synchronisation (`LegendaryGame.syncSaves`, and GOG's).
+/// The app supplies the store adapters and asks the player from its window.
 pub trait CloudSync: Send + Sync {
-    /// Runs the sync of `runner`'s game `app_name` with `saves_path`; `flag` is `--skip-upload`
-    /// (download) or `--skip-download` (upload).
-    fn sync(&self, runner: &str, app_name: &str, saves_path: &str, flag: &str) -> Result<String, String>;
+    /// Read local settings only, even if the network check has failed or sync is disabled.
+    fn local_scope(&self, _runner: &str, _app: &str) -> Option<crate::cloud::LocalScope> {
+        None
+    }
+
+    fn sync(&self, app: &str, saves: &CloudSaves, mode: Mode, cancel: &dyn Fn() -> bool) -> anyhow::Result<Outcome>;
 }
 
 /// How a preparation step ended.
@@ -104,11 +108,6 @@ pub fn run_wait(spawner: &dyn Spawner, cmd: &crate::plan::Command, timeout: Dura
     }
 }
 
-/// The first line of a legendary output that reports a failure.
-pub fn sync_problem(output: &str) -> Option<String> {
-    heronite_data::proc::error_lines(output).first().map(|l| l.trim().to_string())
-}
-
 struct PrefixRunner<'a> {
     ctx: &'a PlanContext,
     prep: &'a Prep<'a>,
@@ -137,43 +136,49 @@ impl Prep<'_> {
         (self.notify)(n);
     }
 
-    fn sync_saves(&self, app_name: &str, saves: &CloudSaves, flag: &str, what: &str) {
-        let Some(cloud) = self.cloud else { return };
-        if !self.net.is_online() {
-            log::info!("offline, not {what} saves of {app_name}");
-            return;
+    pub(crate) fn sync_saves(&self, app: &str, spec: &PrepSpec, mode: Mode) -> Flow {
+        let (Some(cloud), Some(saves)) = (self.cloud, &spec.cloud_saves) else { return Flow::Go };
+        if (self.cancel)() {
+            return Flow::Cancelled;
         }
-        let download = flag == "--skip-upload";
-        // Cut short, a sync could leave the saves half replaced.
-        self.notice(
-            Notice::info(
-                format!("{} cloud saves...", if download { "Downloading" } else { "Uploading" }),
-                if download { tr!("Downloading cloud saves...") } else { tr!("Uploading cloud saves...") },
-            )
-            .uncancellable(),
-        );
-        match cloud.sync(&saves.runner, app_name, &saves.path, flag) {
-            Ok(out) => {
-                if let Some(problem) = sync_problem(&out) {
-                    self.notice(Notice::warn(format!("Cloud saves: {problem}"), tr!("Cloud saves: {problem}", problem)));
-                } else {
-                    log::info!("saves of {app_name} {what}");
+        if !self.net.is_online() {
+            log::info!("offline, skipping cloud saves of {app}");
+            return Flow::Go;
+        }
+        self.notice(Notice::info("Checking cloud saves...", tr!("Checking cloud saves...")));
+        match cloud.sync(app, saves, mode, self.cancel) {
+            _ if (self.cancel)() => return Flow::Cancelled,
+            Ok(Outcome::Deferred) => {
+                self.notice(Notice::warn("Cloud saves deferred", tr!("Sync paused. Open Cloud saves in game settings to choose a copy.")));
+                if mode == Mode::BeforePlay {
+                    return Flow::Cancelled;
                 }
             }
-            Err(e) => self.notice(Notice::warn(format!("Cloud saves failed: {e}"), tr!("Cloud saves failed: {error}", error = e))),
-        }
-    }
-
-    /// Before the prefix is created: cloud saves down, umu and MAKO present, the game's ReShade DLL
-    /// in place.
-    pub fn before_prefix(&self, app_name: &str, spec: &PrepSpec) -> Flow {
-        self.recover_reshade(app_name);
-        if let Some(saves) = &spec.cloud_saves {
-            self.sync_saves(app_name, saves, "--skip-upload", "downloaded");
-            if (self.cancel)() {
-                return Flow::Cancelled;
+            Ok(Outcome::Verified) => log::info!("verified cloud saves of {app}"),
+            Ok(Outcome::CopiedFolders) => {
+                self.notice(Notice::warn(
+                    "Copied missing save folders",
+                    tr!("Folders copied. Sync again to review the remaining differences."),
+                ));
+                if mode == Mode::BeforePlay {
+                    return Flow::Cancelled;
+                }
+            }
+            Ok(_) => log::info!("skipped cloud transfer for {app}"),
+            Err(e) => {
+                let warning = Notice::warn(format!("Cloud saves failed: {e:#}"), tr!("Cloud saves failed: {error}", error = e.to_string()));
+                if mode == Mode::BeforePlay && e.is::<Blocked>() {
+                    return Flow::Fail(warning);
+                }
+                self.notice(warning);
             }
         }
+        Flow::Go
+    }
+
+    /// Before the prefix is created: umu, MAKO and the game's ReShade DLL.
+    pub fn before_prefix(&self, app_name: &str, spec: &PrepSpec) -> Flow {
+        self.recover_reshade(app_name);
         if spec.umu {
             if let Err(e) = self.ensure_umu() {
                 if e == CANCELLED {
@@ -321,9 +326,7 @@ impl Prep<'_> {
 
     /// After the game exited: upload the saves.
     pub fn after_exit(&self, app_name: &str, spec: &PrepSpec) {
-        if let Some(saves) = &spec.cloud_saves {
-            self.sync_saves(app_name, saves, "--skip-download", "uploaded");
-        }
+        self.sync_saves(app_name, spec, Mode::AfterPlay);
     }
 }
 
@@ -370,17 +373,21 @@ pub(crate) mod tests {
 
     #[derive(Default)]
     struct FakeCloud {
-        calls: Mutex<Vec<(String, String, String)>>,
-        output: String,
+        calls: Mutex<Vec<(String, String, Mode)>>,
+        outcome: Option<Outcome>,
+        blocked: bool,
         fail: bool,
     }
     impl CloudSync for FakeCloud {
-        fn sync(&self, _runner: &str, app: &str, path: &str, flag: &str) -> Result<String, String> {
-            self.calls.lock().unwrap().push((app.into(), path.into(), flag.into()));
+        fn sync(&self, app: &str, saves: &CloudSaves, mode: Mode, _: &dyn Fn() -> bool) -> anyhow::Result<Outcome> {
+            self.calls.lock().unwrap().push((app.into(), saves.path.clone(), mode));
+            if self.blocked {
+                return Err(Blocked.into());
+            }
             if self.fail {
-                Err("legendary is missing".into())
+                Err(anyhow::anyhow!("offline"))
             } else {
-                Ok(self.output.clone())
+                Ok(self.outcome.unwrap_or(Outcome::Verified))
             }
         }
     }
@@ -430,38 +437,36 @@ pub(crate) mod tests {
         let sink = |n: Notice| seen.lock().unwrap().push(n);
         let prep = collect(&fx, &p, &net, Some(&cloud), &sink);
         let spec = PrepSpec { cloud_saves: Some(CloudSaves::new("legendary", "/saves")), ..Default::default() };
-        assert_eq!(prep.before_prefix("Calluna", &spec), Flow::Go);
+        assert_eq!(prep.sync_saves("Calluna", &spec, Mode::BeforePlay), Flow::Go);
         prep.after_exit("Calluna", &spec);
         assert_eq!(
             *cloud.calls.lock().unwrap(),
             [
-                ("Calluna".to_string(), "/saves".to_string(), "--skip-upload".to_string()),
-                ("Calluna".to_string(), "/saves".to_string(), "--skip-download".to_string())
+                ("Calluna".to_string(), "/saves".to_string(), Mode::BeforePlay),
+                ("Calluna".to_string(), "/saves".to_string(), Mode::AfterPlay)
             ]
         );
         let messages: Vec<String> = seen.lock().unwrap().iter().map(|n| n.message.clone()).collect();
-        assert_eq!(messages, ["Downloading cloud saves...", "Uploading cloud saves..."]);
+        assert_eq!(messages, ["Checking cloud saves...", "Checking cloud saves..."]);
     }
 
     #[test]
-    fn cloud_save_problems_warn_but_never_stop_the_launch() {
+    fn unavailable_cloud_warns_but_deferred_or_incomplete_downloads_stop_the_launch() {
         let fx = Fx::new();
         let (p, net) = (probe(), FakeNet::online());
         let spec = PrepSpec { cloud_saves: Some(CloudSaves::new("legendary", "/s")), ..Default::default() };
-        for cloud in [
-            FakeCloud { output: "[cli] INFO: x\n[cli] ERROR: Could not get remote saves\n".into(), ..Default::default() },
-            FakeCloud { fail: true, ..Default::default() },
-        ] {
-            let seen = Mutex::new(Vec::new());
-            let sink = |n: Notice| seen.lock().unwrap().push(n);
-            let prep = collect(&fx, &p, &net, Some(&cloud), &sink);
-            assert_eq!(prep.before_prefix("A", &spec), Flow::Go);
-            let warnings: Vec<_> = seen.lock().unwrap().iter().filter(|n| n.warning).map(|n| n.message.clone()).collect();
-            assert_eq!(warnings.len(), 1, "{warnings:?}");
-            assert!(warnings[0].starts_with("Cloud saves"), "{warnings:?}");
-        }
-        assert_eq!(sync_problem("all good\n[cli] INFO: done"), None);
-        assert!(sync_problem("a\n  [Core] CRITICAL: boom").unwrap().contains("boom"));
+        let seen = Mutex::new(Vec::new());
+        let sink = |n: Notice| seen.lock().unwrap().push(n);
+        let sync = |cloud: FakeCloud| collect(&fx, &p, &net, Some(&cloud), &sink).sync_saves("A", &spec, Mode::BeforePlay);
+        assert_eq!(sync(FakeCloud { fail: true, ..Default::default() }), Flow::Go);
+        assert!(seen.lock().unwrap().iter().any(|n| n.warning && n.message.contains("offline")));
+        assert_eq!(sync(FakeCloud { outcome: Some(Outcome::Deferred), ..Default::default() }), Flow::Cancelled);
+        assert_eq!(sync(FakeCloud { outcome: Some(Outcome::CopiedFolders), ..Default::default() }), Flow::Cancelled);
+        assert_eq!(sync(FakeCloud { outcome: Some(Outcome::PlayOffline), ..Default::default() }), Flow::Go);
+        assert!(matches!(sync(FakeCloud { blocked: true, ..Default::default() }), Flow::Fail(_)));
+        let cloud = FakeCloud::default();
+        assert_eq!(collect(&fx, &p, &FakeNet::offline(), Some(&cloud), &sink).sync_saves("A", &spec, Mode::BeforePlay), Flow::Go);
+        assert!(cloud.calls.lock().unwrap().is_empty());
     }
 
     fn dxvk_fixture(fx: &Fx) -> std::path::PathBuf {

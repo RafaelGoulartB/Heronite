@@ -85,8 +85,8 @@ The Rust crates Heronite depends on are listed in [`Cargo.lock`](Cargo.lock). Ea
 
 Heronite runs these programs if they are installed or downloads them on demand into the data folder. Heronite does not include them (optional compatibility and graphics tools such as DXVK, VKD3D-Proton, dxvk-nvapi, ReShade, and RenoDX are also downloaded on demand under their own licenses):
 
-- [legendary](https://github.com/legendary-gl/legendary) (GPL-3.0) for Epic Games, downloaded from its GitHub releases when not installed
-- [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) (GPL-3.0) for GOG downloads and cloud saves, downloaded from its GitHub releases when not installed
+- [legendary](https://github.com/legendary-gl/legendary) (GPL-3.0) for Epic Games, downloaded from its GitHub releases when not installed. Its save format is the reference for the Epic cloud adapter. The two [synthetic interoperability fixtures](crates/epic/tests/fixtures/cloud) were packed with Legendary 0.21.1 from test data created for Heronite.
+- [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) (GPL-3.0) for GOG downloads and per-game cloud credentials, downloaded from its GitHub releases when not installed. The GOG cloud adapter follows the object format used by gogdl 1.3.0.
 - [nile](https://github.com/imLinguin/nile) (GPL-3.0) for Amazon Games, downloaded from its GitHub releases when not installed
 - [butler](https://github.com/itchio/butler) (MIT) for itch.io, downloaded from itch.io's servers when not installed
 - [heroic-epic-integration](https://github.com/BananaWorks07/heroic-epic-integration) (MIT) for the dummy `EpicGamesLauncher.exe` wrapper used by Epic games with `USE_FAKE_EPIC_EXE`, downloaded from its GitHub releases when a game needs it

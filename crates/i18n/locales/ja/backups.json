@@ -20,7 +20,6 @@
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite は現在のデータをバックアップしてから再起動し、{when} 当時の {parts} を復元します。その後追加されたものは削除されます。",
   "Heronite has to restart to restore, and cannot now: {why}.": "復元するには Heronite を再起動する必要がありますが、今はできません: {why}。",
   "Image cache limit": "画像キャッシュの上限",
-  "Left out, since they are downloaded or rebuilt again: {list}.": "再度ダウンロードまたは再作成されるため除外しました: {list}。",
   "No Heronite backup in {path}.": "{path} に Heronite のバックアップがありません。",
   "No backups in this folder yet.": "このフォルダーにはまだバックアップがありません。",
   "No limit": "上限なし",

@@ -135,7 +135,7 @@ fn fake_session(cx: &mut App, spec: &str) {
             runtime.debug_register_session(&game);
             on_event(cx, LaunchEvent::Launching { app_name: app.clone() });
         });
-        let steps = [("Downloading cloud saves...", false), ("Preparing prefix...", true), ("Installing Redistributables (EPIC)", true)];
+        let steps = [("Preparing prefix...", true), ("Checking cloud saves...", true), ("Installing Redistributables (EPIC)", true)];
         for (message, cancellable) in steps.into_iter().take(if prep > 0 { 3 } else { 0 }) {
             let (app, message) = (app.clone(), message.to_string());
             cx.update(|cx| on_event(cx, LaunchEvent::Preparing { app_name: app, message, cancellable }));

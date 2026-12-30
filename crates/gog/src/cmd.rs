@@ -138,7 +138,7 @@ pub fn support_dir(config_dir: &Path, app_name: &str) -> PathBuf {
 pub fn redact(args: &[String]) -> Vec<String> {
     let mut out = args.to_vec();
     for (i, a) in args.iter().enumerate() {
-        if a == "--code" && i + 1 < out.len() {
+        if matches!(a.as_str(), "--code" | "--client-secret") && i + 1 < out.len() {
             out[i + 1] = "<redacted>".into();
         }
     }

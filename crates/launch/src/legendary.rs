@@ -137,7 +137,7 @@ fn build_native(
     args.extend(option_flags(ctx, game, s, opts));
     args.push(crate::legendary_windows::JSON.into());
     let mut prep = PrepSpec::default();
-    if s.auto_sync_saves && !s.saves_path.trim().is_empty() {
+    if s.auto_sync_saves && !s.offline_mode && !opts.offline && !s.saves_path.trim().is_empty() {
         prep.cloud_saves = Some(CloudSaves::new("legendary", &s.saves_path));
     }
     let store_managed = third_party || flag(&game.rest, "isEAManaged") || flag(&game.rest, "isUbisoftManaged");
@@ -277,7 +277,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
     // and there is a folder to sync.
     let mut prep = wine.prep_spec();
     prep.mako = fg.prepare;
-    if s.auto_sync_saves && !s.saves_path.trim().is_empty() {
+    if s.auto_sync_saves && !s.offline_mode && !opts.offline && !s.saves_path.trim().is_empty() {
         prep.cloud_saves = Some(CloudSaves::new("legendary", &s.saves_path));
     }
     let store_managed = third_party || flag(&game.rest, "isEAManaged") || flag(&game.rest, "isUbisoftManaged");

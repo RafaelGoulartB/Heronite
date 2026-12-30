@@ -80,7 +80,7 @@ pub fn extract_code(input: &str) -> Option<String> {
 }
 
 /// `credentials` from the JSON gogdl's `auth` prints; `null` (logged out) and `{"error": true}` are errors.
-fn parse_credentials(stdout: &str) -> Result<Credentials> {
+pub(crate) fn parse_credentials(stdout: &str) -> Result<Credentials> {
     let doc = last_json_object(stdout).ok_or_else(|| anyhow!(tr!("You are not logged in to GOG")))?;
     if doc.get("error").and_then(Value::as_bool) == Some(true) {
         bail!(tr!("GOG did not accept that code"));

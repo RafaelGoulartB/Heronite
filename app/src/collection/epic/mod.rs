@@ -12,7 +12,6 @@ use heronite_epic::queue::ElementKind;
 use serde_json::Value;
 
 use super::CollectionView;
-use crate::dialogs::epic_confirm::{Confirm, EpicConfirmDialog};
 use crate::icons::Icon;
 use crate::pages::Page;
 use crate::services::downloads::{Downloads, DownloadsEvent, QueueState};
@@ -40,10 +39,6 @@ pub enum Request {
     Move(String),
     Verify(String),
     UpdatePrompt(String),
-    Message {
-        title: String,
-        text: String,
-    },
     OpenDownloads,
     Modify(String),
     EosInstall(String),
@@ -272,14 +267,8 @@ pub(super) fn has_cloud_saves(game: &CollectionGame) -> bool {
 impl CollectionView {
     /// Cloud saves sync of a store game (Epic or GOG), from a menu.
     pub(super) fn epic_sync_saves(&mut self, game: &CollectionGame, cx: &mut Context<Self>) {
-        let (app, title) = (game.app_name.clone(), game.title.clone());
-        let gog = game.runner == "gog";
         self.epic_service(cx).update(cx, |s, cx| {
-            if gog {
-                s.gog_sync_saves(&app, &title, heronite_gog::saves::SyncMode::Both, cx);
-            } else {
-                s.sync_saves(&app, &title, cx);
-            }
+            s.sync_saves(&game.runner, &game.app_name, &game.title, None, heronite_launch::cloud::Mode::Both, cx);
         });
     }
 
@@ -303,9 +292,6 @@ impl CollectionView {
             match ev {
                 DownloadsEvent::LibraryChanged => this.reload(cx),
                 DownloadsEvent::Toast(text, error) => this.show_toast(text.clone(), *error, cx),
-                DownloadsEvent::Message { title, text } => {
-                    this.epic.pending = Some(Request::Message { title: title.clone(), text: text.clone() });
-                }
                 DownloadsEvent::EosNotInstalled { app_name } => {
                     this.epic.pending = Some(Request::EosInstall(app_name.clone()));
                 }
@@ -351,13 +337,6 @@ impl CollectionView {
                     let app = game.app_name.clone();
                     self.epic_service(cx).update(cx, |s, cx| s.eos_toggle_game(&app, cx));
                 }
-            }
-            Request::Message { title, text } => {
-                let mut spec = Confirm::new("epic-message", title, "");
-                spec.text = Some(text);
-                spec.width = 620.;
-                let view = cx.new(|cx| EpicConfirmDialog::new(spec, |_, _| {}, window, cx));
-                self.open_dialog(view, cx);
             }
         }
     }

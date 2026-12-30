@@ -128,6 +128,7 @@ fn left_label(left: Left) -> &'static str {
         Left::Images => tr!("image caches"),
         Left::Caches => tr!("store caches"),
         Left::Logs => tr!("logs"),
+        Left::ProtectedSaves => tr!("protected save copies"),
         Left::Temp => tr!("temporary files"),
         Left::Sandbox => tr!("the sandbox's home folders"),
         Left::Mods => tr!("mods and their downloads"),
@@ -296,7 +297,7 @@ fn render_parts(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
             .iter()
             .filter_map(|l| u.left.get(l).filter(|b| **b > 0).map(|b| format!("{} {}", left_label(*l), human_size(*b))))
             .collect();
-        tr!("Left out, since they are downloaded or rebuilt again: {list}.", list = items.join(", "))
+        tr!("Library backups exclude {list}.", list = items.join(", "))
     });
     div()
         .flex()

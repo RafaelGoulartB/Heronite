@@ -1,6 +1,8 @@
 //! Windows programs: Wine/Proton/umu command assembly, ported from `runWineCommand`,
 //! `verifyWinePrefix` and `shutdownWine` in `backend/launcher.ts`.
 
+pub mod folders;
+
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
 

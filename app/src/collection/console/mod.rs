@@ -393,7 +393,7 @@ impl CollectionView {
     pub(super) fn console_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A key brings back the cursor a controller hid.
         pointer::show_cursor();
-        let covered = !self.console.launch.cover_is_none() || self.ext_overlay.is_some();
+        let covered = (!self.console.launch.cover_is_none() && self.cloud_prompt().is_none()) || self.ext_overlay.is_some();
         if !covered && self.console_activity(cx) {
             return true;
         }
@@ -536,7 +536,7 @@ impl CollectionView {
             return;
         }
         // The launch screen takes every press (B puts it away).
-        if self.launch_screen_pad(pad, cx) {
+        if self.cloud_prompt().is_none() && self.launch_screen_pad(pad, cx) {
             return;
         }
         // A press that only woke the idle screen goes no further.
@@ -1063,7 +1063,7 @@ impl CollectionView {
             })
             .when(float, |d| d.child(floating_hints(&hints, hints_on, hint_side, panel)))
             .children(idle)
-            .children(self.render_launch_layers(keeps_tabs, window, cx))
+            .when(self.cloud_prompt().is_none(), |d| d.children(self.render_launch_layers(keeps_tabs, window, cx)))
             .into_any_element()
     }
 }

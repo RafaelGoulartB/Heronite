@@ -22,6 +22,31 @@ impl CollectionView {
         })
     }
 
+    pub(crate) fn open_cloud_prompt(&mut self, prompt: crate::services::cloud_saves::Prompt, window: &mut Window, cx: &mut Context<Self>) {
+        // A tray launch must never wait for input in an invisible window.
+        if !window.is_visible() || self.cloud_prompt().is_some() {
+            return;
+        }
+        let title =
+            prompt.title.clone().or_else(|| self.runtime.session_info(&prompt.app).map(|s| s.title)).unwrap_or_else(|| prompt.app.clone());
+        let view = cx.new(|_| crate::dialogs::cloud_saves::CloudDialog::new(prompt, title));
+        self.open_over(view, window, cx);
+        window.focus(&self.focus_handle, cx);
+    }
+
+    pub(super) fn cloud_prompt(&self) -> Option<Entity<crate::dialogs::cloud_saves::CloudDialog>> {
+        self.dialog.clone()?.downcast().ok()
+    }
+
+    pub(crate) fn dismiss_cloud_prompt(&mut self, id: &std::sync::Arc<()>, cx: &mut Context<Self>) {
+        if self.cloud_prompt().is_some_and(|d| std::sync::Arc::ptr_eq(id, &d.read(cx).prompt.id)) {
+            self.dialog = None;
+            self.dialog_sub = None;
+            self.dialog_hook = None;
+            cx.notify();
+        }
+    }
+
     /// Hosts `view` as the open dialog and reacts to its events.
     pub(super) fn open_dialog<V>(&mut self, view: Entity<V>, cx: &mut Context<Self>)
     where

@@ -27,7 +27,6 @@
   "{app} is not installed": "{app} yüklü değil",
   "{path} already exists": "{path} zaten var",
   "{path} does not exist": "{path} yok",
-  "Cloud saves could not be synced: {error}": "Bulut kayıtları eşitlenemedi: {error}",
   "GOG answered with HTTP {status}": "GOG, HTTP {status} yanıtını verdi",
   "This game has no cloud saves": "Bu oyunun bulut kaydı yok",
   "This game has no Wine prefix yet; choose one in its Wine settings": "Bu oyunun henüz Wine prefix’i yok. Wine ayarlarından bir tane seçin",

@@ -1,26 +1,22 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_epic::saves::{self, SyncMode};
+use heronite_epic::saves;
 use heronite_gog::saves::{self as gog_saves, SaveLocation};
+use heronite_launch::cloud::Mode;
 use serde_json::Value;
 
 use super::layout::Setting;
 use super::parts::{column, danger_text, heading, help, hint, rows};
 use super::{Notice, SettingsPanel};
+use crate::services::downloads::BusyKind;
 use crate::theme;
 use crate::ui::fields::field_label;
 use heronite_i18n::{n_, tr};
 
-pub const MODES: [(&str, SyncMode); 3] = [
-    (n_!("Sync (download and upload)"), SyncMode::Both),
-    (n_!("Force Download"), SyncMode::ForceDownload),
-    (n_!("Force Upload"), SyncMode::ForceUpload),
-];
-
-pub const GOG_MODES: [(&str, gog_saves::SyncMode); 3] = [
-    (n_!("Sync (download and upload)"), gog_saves::SyncMode::Both),
-    (n_!("Force Download"), gog_saves::SyncMode::ForceDownload),
-    (n_!("Force Upload"), gog_saves::SyncMode::ForceUpload),
+pub const MODES: [(&str, Mode); 3] = [
+    (n_!("Sync (download and upload)"), Mode::Both),
+    (n_!("Force Download"), Mode::ForceDownload),
+    (n_!("Force Upload"), Mode::ForceUpload),
 ];
 
 impl SettingsPanel {
@@ -44,16 +40,21 @@ impl SettingsPanel {
         if self.saves.detecting {
             return;
         }
+        let original = self.text("savesPath");
         self.saves.detecting = true;
         let paths = self.paths.clone();
         cx.spawn_in(window, async move |this, cx| {
             let res = cx.background_spawn(async move { saves::detect_path(&paths, &app) }).await;
             this.update_in(cx, |this, window, cx| {
                 this.saves.detecting = false;
+                if this.text("savesPath") != original {
+                    cx.notify();
+                    return;
+                }
                 match res {
                     Ok(Some(path)) => {
                         this.set_input("savesPath", &path, window, cx);
-                        this.set("savesPath", Value::String(path), cx);
+                        this.set_all(vec![("savesPath", Value::String(path.clone())), (saves::DETECTED_PATH, Value::String(path))], cx);
                     }
                     Ok(None) => {}
                     Err(err) => {
@@ -72,35 +73,60 @@ impl SettingsPanel {
     }
 
     pub(super) fn sync_saves(&mut self, cx: &mut Context<Self>) {
-        let Some(app) = self.facts().map(|f| f.app_name.clone()) else { return };
-        let path = self.text("savesPath");
-        if path.is_empty() || self.saves.syncing {
-            return;
-        }
-        self.saves.syncing = true;
-        self.saves.output = None;
-        self.notice = None;
-        let mode = MODES[self.saves.mode].1;
-        let paths = self.paths.clone();
-        cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { saves::sync(&paths, &app, &path, mode) }).await;
-            this.update(cx, |this, cx| {
-                this.saves.syncing = false;
-                match res {
-                    Ok(out) => {
-                        this.saves.output = Some(out.lines().map(str::to_string).collect());
-                        this.notice = Some(Notice { text: tr!("Sync complete").into(), error: false });
-                    }
-                    Err(err) => {
-                        this.notice = Some(Notice { text: tr!("Sync failed: {error}", error = format!("{err:#}")).into(), error: true })
-                    }
-                }
+        self.saves_action(MODES[self.saves.mode].1, cx);
+    }
+
+    pub(super) fn restore_saves(&mut self, cx: &mut Context<Self>) {
+        self.saves_action(Mode::Restore, cx);
+    }
+
+    fn saves_action(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        let Some(facts) = self.facts() else { return };
+        let path = (!self.is_gog()).then(|| self.text("savesPath"));
+        let service = crate::services::downloads(cx);
+        service.update(cx, |s, cx| s.sync_saves(&facts.runner, &facts.app_name, &facts.title, path, mode, cx));
+    }
+
+    fn sync_card(&self, has_path: bool, cx: &mut Context<Self>) -> Div {
+        let activity = self.game_activity(cx);
+        let idle = activity.is_none();
+        let mode = self.saves.mode;
+        let select = self.select_row(
+            "saves-mode",
+            Some(tr!("Sync now")),
+            tr(MODES[mode].0).to_string(),
+            MODES.iter().enumerate().map(|(i, (l, _))| (SharedString::from(tr(l)), i == mode)).collect(),
+            !has_path || !idle,
+            cx,
+            |this, i, _, cx| {
+                this.saves.mode = i;
                 cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+            },
+        );
+        let sync = div().flex().items_end().gap(px(12.)).child(div().flex_1().min_w_0().child(select)).child(self.outline_button(
+            "saves-sync",
+            if activity == Some(BusyKind::SaveSync) { tr!("Syncing") } else { tr!("Sync") },
+            has_path && idle,
+            cx,
+            |this, _, cx| this.sync_saves(cx),
+        ));
+        let restore = self.outline_button(
+            "saves-restore",
+            if activity == Some(BusyKind::SaveRestore) { tr!("Restoring\u{2026}") } else { tr!("Restore protected saves") },
+            idle && (has_path || self.is_gog()),
+            cx,
+            |this, _, cx| this.restore_saves(cx),
+        );
+        rows()
+            .field_help(
+                sync,
+                vec![help(tr!("Sync sends and gets what changed; Force download or upload replaces one side with the other."))],
+            )
+            .field_help(
+                div().flex().child(restore),
+                vec![help(tr!("Restoring affects only this PC. Heronite backs up your current saves first."))],
+            )
+            .card()
     }
 
     pub(super) fn saves_tab(&mut self, cx: &mut Context<Self>) -> Div {
@@ -111,7 +137,7 @@ impl SettingsPanel {
             return column().child(hint(tr!("This game has no cloud saves.")));
         }
         let has_path = !self.text("savesPath").is_empty();
-        let mut col = column().child(hint(tr!("Cloud saves are in beta: back up your saves before syncing.")));
+        let mut col = column().child(hint(tr!("Heronite protects both copies before replacing saves and asks you to resolve conflicts.")));
         if self.saves.detecting {
             return col.child(help(tr!("Trying to detect the correct save folder\u{2026}")).px(px(6.)));
         }
@@ -128,57 +154,13 @@ impl SettingsPanel {
             .on_click(cx.listener(|this, _, window, cx| this.detect_saves(window, cx)));
         let mut notes = vec![div().child(retry), help(tr!("Found by itself in most games; change it above if it is wrong."))];
         if self.runs_in_wine() {
-            notes.push(help(tr!(
-                "After changing the prefix, clear this path and detect it again: Proton uses /pfx and the user steamuser."
-            )));
+            notes.push(help(tr!("If you change the Wine or Proton prefix, clear this path and detect the save folder again.")));
         }
         let folder = rows()
             .field_help(self.path_row("savesPath", Some(tr!("Saves folder")), true, tr!("Choose the saves directory"), true, cx), notes);
         col = col.child(heading(tr!("Location"))).child(folder.card());
 
-        let mode = self.saves.mode;
-        let select = self.select_row(
-            "saves-mode",
-            Some(tr!("Sync now")),
-            tr(MODES[mode].0).to_string(),
-            MODES.iter().enumerate().map(|(i, (l, _))| (SharedString::from(tr(l)), i == mode)).collect(),
-            !has_path,
-            cx,
-            |this, i, _, cx| {
-                this.saves.mode = i;
-                cx.notify();
-            },
-        );
-        let syncing = self.saves.syncing;
-        let sync = div().flex().items_end().gap(px(12.)).child(div().flex_1().child(select)).child(self.outline_button(
-            "saves-sync",
-            if syncing { tr!("Syncing") } else { tr!("Sync") },
-            has_path && !syncing,
-            cx,
-            |this, _, cx| this.sync_saves(cx),
-        ));
-        let mut sync_rows = rows().field_help(
-            sync,
-            vec![help(tr!("Sync sends and gets what changed; Force download or upload replaces one side with the other."))],
-        );
-        if let Some(lines) = self.saves.output.clone() {
-            let mut out = div()
-                .flex()
-                .flex_col()
-                .max_h(px(180.))
-                .overflow_hidden()
-                .my(px(10.))
-                .p(px(10.))
-                .rounded(px(theme::R_INPUT))
-                .bg(theme::input_fill())
-                .border_1()
-                .border_color(theme::input_border());
-            for l in lines.into_iter().take(60) {
-                out = out.child(div().font_family(theme::FONT_MONO).text_size(px(11.5)).text_color(theme::text_muted()).child(l));
-            }
-            sync_rows = sync_rows.child(out);
-        }
-        col = col.child(heading(tr!("Sync"))).child(sync_rows.card());
+        col = col.child(heading(tr!("Sync"))).child(self.sync_card(has_path, cx));
 
         let mut auto = rows().child(self.toggle_row(
             "autosync",
@@ -253,17 +235,10 @@ impl SettingsPanel {
         }
     }
 
-    /// A manual sync of this game runs in the download service.
-    pub(super) fn gog_syncing(&self, cx: &App) -> bool {
-        let Some(app) = self.facts().map(|f| f.app_name.as_str()) else { return false };
-        crate::services::downloads_started(cx).is_some_and(|d| d.read(cx).busy_of(app).is_some())
-    }
-
-    pub(super) fn gog_sync(&mut self, cx: &mut Context<Self>) {
-        let Some((app, title)) = self.facts().map(|f| (f.app_name.clone(), f.title.clone())) else { return };
-        let mode = GOG_MODES[self.saves.mode.min(GOG_MODES.len() - 1)].1;
-        let service = crate::services::downloads(cx);
-        service.update(cx, |s, cx| s.gog_sync_saves(&app, &title, mode, cx));
+    /// Other operations also lock the game, but do not sync saves.
+    pub(super) fn game_activity(&self, cx: &App) -> Option<BusyKind> {
+        let app = &self.facts()?.app_name;
+        crate::services::downloads_started(cx)?.read(cx).busy_of(app).map(|task| task.kind)
     }
 
     fn gog_location_row(location: &SaveLocation) -> Div {
@@ -303,38 +278,13 @@ impl SettingsPanel {
         places = places.field_help(
             div().flex().child(refresh),
             vec![help(if self.runs_in_wine() {
-                tr!("GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.")
+                tr!("Heronite uses GOG’s folder list with the current Wine or Proton prefix. Refresh to check for changes at GOG.")
             } else {
                 tr!("GOG lists these folders. They are kept in the game's settings (gogSaves).")
             })],
         );
 
         let has_places = !self.gog_locations().is_empty();
-        let syncing = self.gog_syncing(cx);
-        let mode = self.saves.mode;
-        let select = self.select_row(
-            "saves-mode",
-            Some(tr!("Sync now")),
-            tr(GOG_MODES[mode].0).to_string(),
-            GOG_MODES.iter().enumerate().map(|(i, (l, _))| (SharedString::from(tr(l)), i == mode)).collect(),
-            !has_places,
-            cx,
-            |this, i, _, cx| {
-                this.saves.mode = i;
-                cx.notify();
-            },
-        );
-        let sync = div().flex().items_end().gap(px(12.)).child(div().flex_1().child(select)).child(self.outline_button(
-            "saves-sync",
-            if syncing { tr!("Syncing") } else { tr!("Sync") },
-            has_places && !syncing,
-            cx,
-            |this, _, cx| this.gog_sync(cx),
-        ));
-        let sync_rows = rows().field_help(
-            sync,
-            vec![help(tr!("Sync sends and gets what changed; Force download or upload replaces one side with the other."))],
-        );
         // Offline or unreadable: the launcher still tries around a launch.
         let no_cloud = matches!(&self.saves.gog.locations, Some(Ok(list)) if list.is_empty());
         let auto = rows().child(self.toggle_row(
@@ -347,11 +297,11 @@ impl SettingsPanel {
             cx,
         ));
         column()
-            .child(hint(tr!("Cloud saves are in beta: back up your saves before syncing.")))
+            .child(hint(tr!("Heronite protects both copies before replacing saves and asks you to resolve conflicts.")))
             .child(heading(tr!("Location")))
             .child(places.card())
             .child(heading(tr!("Sync")))
-            .child(sync_rows.card())
+            .child(self.sync_card(has_places, cx))
             .child(heading(tr!("Automatic")))
             .child(auto.card())
     }

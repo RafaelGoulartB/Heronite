@@ -2,7 +2,7 @@
   "Could not load the save folders: {error}": "Nie udało się wczytać folderów z zapisami gry: {error}",
   "Default folder": "Folder domyślny",
   "GOG lists these folders. They are kept in the game's settings (gogSaves).": "GOG wskazuje te foldery. Są zapisane w ustawieniach gry (gogSaves).",
-  "GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.": "GOG wskazuje te foldery. Są zapisane w ustawieniach gry (gogSaves). Odśwież je po zmianie prefiksu Wine.",
+  "Heronite uses GOG’s folder list with the current Wine or Proton prefix. Refresh to check for changes at GOG.": "Heronite stosuje listę folderów z GOG w bieżącym prefiksie Wine lub Proton. Odśwież listę, aby sprawdzić zmiany w GOG.",
   "Loading the save folders…": "Wczytywanie folderów zapisów…",
   "Refresh locations": "Odśwież lokalizacje",
   "Save folders": "Foldery zapisów gry"

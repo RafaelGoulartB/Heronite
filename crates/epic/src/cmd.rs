@@ -100,19 +100,35 @@ impl Legendary {
         cancel: &Cancel,
         on_line: impl FnMut(&str),
     ) -> Result<Output> {
+        self.run_with(args, env, cancel, on_line, None)
+    }
+
+    /// Bound non-interactive queries that can hold up a game launch.
+    pub(crate) fn run_within<S: AsRef<str>>(&self, args: &[S], env: &[(String, String)], limit: std::time::Duration) -> Result<Output> {
+        self.run_with(args, env, &Cancel::new(), |_| {}, Some(limit))
+    }
+
+    fn run_with<S: AsRef<str>>(
+        &self,
+        args: &[S],
+        env: &[(String, String)],
+        cancel: &Cancel,
+        mut on_line: impl FnMut(&str),
+        limit: Option<std::time::Duration>,
+    ) -> Result<Output> {
         let args: Vec<String> = args.iter().map(|a| a.as_ref().to_string()).collect();
         log::info!("legendary {}", redact(&args).join(" "));
         let mut cmd = self.command(&args, env);
         // SIGTERM only legendary (it saves its resume data); the workers it
         // left behind are killed with the group afterwards.
-        let mut on_line = on_line;
-        let out = Run::new()
-            .cancel(cancel)
-            .term_main_only()
-            .line_capture()
-            .on_line(&mut on_line)
-            .run(&mut cmd)
-            .with_context(|| format!("starting {}", self.bin.display()))?;
+        let mut run = Run::new().cancel(cancel).term_main_only().line_capture().on_line(&mut on_line);
+        if let Some(limit) = limit {
+            run = run.timeout(limit).grace(std::time::Duration::from_secs(2));
+        }
+        let out = run.run(&mut cmd).with_context(|| format!("starting {}", self.bin.display()))?;
+        if out.timed_out {
+            anyhow::bail!(tr!("legendary did not answer in time. Check the internet connection and try again."));
+        }
         Ok(Output { stdout: out.stdout_text(), stderr: out.stderr_text(), code: out.code, aborted: out.aborted })
     }
 }

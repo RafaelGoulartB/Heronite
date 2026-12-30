@@ -27,7 +27,6 @@
   "{app} is not installed": "{app} не установлен",
   "{path} already exists": "Путь {path} уже существует",
   "{path} does not exist": "Путь {path} не существует",
-  "Cloud saves could not be synced: {error}": "Не удалось синхронизировать облачные сохранения: {error}",
   "GOG answered with HTTP {status}": "Сервер GOG вернул ошибку HTTP {status}",
   "This game has no cloud saves": "Эта игра не поддерживает облачные сохранения",
   "This game has no Wine prefix yet; choose one in its Wine settings": "У этой игры ещё нет префикса Wine; выберите его в настройках Wine",

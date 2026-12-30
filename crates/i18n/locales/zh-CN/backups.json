@@ -19,7 +19,6 @@
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite 会先备份当前状态，然后重启并将 {parts} 还原为 {when} 时的样子。此后新增的这些内容将会丢失。",
   "Heronite has to restart to restore, and cannot now: {why}.": "Heronite 需要重启才能还原，但当前无法重启：{why}。",
   "Image cache limit": "图片缓存上限",
-  "Left out, since they are downloaded or rebuilt again: {list}.": "未包含（会重新下载或重建）：{list}。",
   "No Heronite backup in {path}.": "{path} 中没有 Heronite 备份。",
   "No backups in this folder yet.": "此文件夹中还没有备份。",
   "No limit": "不限制",

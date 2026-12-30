@@ -208,6 +208,99 @@ fn a_program_of_the_folder_open_before_a_linked_game_is_not_the_game() {
     assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
 }
 
+#[test]
+fn a_linked_epic_game_keeps_the_preflight_locks_and_uploads_after_the_client_handoff() {
+    use std::io::Read;
+    use std::sync::Mutex;
+
+    use heronite_launch::cloud::{self, Files, Game, Mode, Outcome, Provider, Request, Vault};
+    use heronite_launch::net::FakeNet;
+    use heronite_launch::plan::CloudSaves;
+    use heronite_launch::prepare::CloudSync;
+    use heronite_launch::runtime::PrepServices;
+
+    struct Store {
+        paths: DataPaths,
+        save: Mutex<Option<Vec<u8>>>,
+    }
+    impl Provider for &Store {
+        fn revision(&mut self) -> anyhow::Result<String> {
+            cloud::fingerprint(&*self.save.lock().unwrap())
+        }
+
+        fn download(&self, vault: &Vault, _: &dyn Fn() -> anyhow::Result<()>) -> anyhow::Result<Files> {
+            let mut files = Files::new();
+            if let Some(data) = &*self.save.lock().unwrap() {
+                files.insert("saves/game.dat".into(), vault.put(data.as_slice(), None)?);
+            }
+            Ok(files)
+        }
+
+        fn upload(
+            &mut self,
+            vault: &Vault,
+            pc: &Files,
+            _: &Files,
+            _: &dyn Fn() -> anyhow::Result<()>,
+            commit: &dyn Fn() -> anyhow::Result<()>,
+        ) -> anyhow::Result<()> {
+            let mut data = Vec::new();
+            vault.open_copy(&pc["saves/game.dat"])?.read_to_end(&mut data)?;
+            commit()?;
+            *self.save.lock().unwrap() = Some(data);
+            Ok(())
+        }
+    }
+    impl CloudSync for Store {
+        fn sync(&self, app: &str, saves: &CloudSaves, mode: Mode, _: &dyn Fn() -> bool) -> anyhow::Result<Outcome> {
+            let game = Game {
+                paths: &self.paths,
+                runner: &saves.runner,
+                app,
+                account: "player",
+                scope: "test",
+                folders: [("saves".into(), saves.path.clone().into())].into(),
+                locations_current: &|| true,
+                include: &|_| true,
+            };
+            let request = Request { mode, session: Some(&saves.session), ask: &|_| unreachable!(), check: &|| Ok(()) };
+            game.run(&request, || Ok(self))
+        }
+    }
+    let r = rig();
+    let store = Arc::new(Store { paths: r.paths.clone(), save: Mutex::default() });
+    r.launcher.set_prep_services(PrepServices { net: Arc::new(FakeNet::online()), cloud: Some(store.clone()), ..Default::default() });
+    let folder = r._dir.path().join("saves");
+    std::fs::create_dir(&folder).unwrap();
+    let mut plan = ProcessPlan { ask_legendary: true, ..client_plan() };
+    plan.prep.cloud_saves = Some(CloudSaves::new("legendary", folder.to_str().unwrap()));
+    let req = LaunchRequest {
+        app_name: "linked".into(),
+        runner: "legendary".into(),
+        title: "Linked game".into(),
+        plan: LaunchPlan::Legendary { app_name: "linked".into(), process: plan },
+    };
+    r.launcher.launch(req).unwrap();
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    r.spawner.finish(0, 0);
+    running(&r, &[(900, "game.exe")]);
+    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
+    assert!(cloud::game_lock(&r.paths, "legendary", "linked").is_err());
+    std::fs::write(folder.join("game.dat"), b"after play").unwrap();
+    r.procs.exit(900);
+    loop {
+        match next(&r.rx) {
+            LaunchEvent::Status { warning, message, .. } => assert!(!warning, "{message}"),
+            LaunchEvent::Exited { stopped: false, .. } => break,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(store.save.lock().unwrap().as_deref(), Some(b"after play".as_slice()));
+    let _game = cloud::game_lock(&r.paths, "legendary", "linked").unwrap();
+    let saves = CloudSaves::new("legendary", folder.to_str().unwrap());
+    assert_eq!(store.sync("linked", &saves, Mode::Both, &|| false).unwrap(), Outcome::Verified);
+}
+
 /// The same game: its store starts it again some time after its first program closed, and it leaves its
 /// crash reporter open.
 #[test]

@@ -7,12 +7,27 @@ use heronite_epic::cmd::Cancel;
 use heronite_launch::epic_launcher::installs::Registration;
 use serde_json::Value;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BusyKind {
+    SaveSync,
+    SaveRestore,
+    Other,
+}
+
 #[derive(Clone)]
 pub struct Busy {
     pub label: SharedString,
+    /// A local restore must never look like a transfer to the store.
+    pub kind: BusyKind,
     /// 0..=100 when known.
     pub percent: Option<f32>,
     pub cancel: Option<Arc<Cancel>>,
+}
+
+impl From<&str> for Busy {
+    fn from(label: &str) -> Self {
+        Self { label: label.to_owned().into(), kind: BusyKind::Other, percent: None, cancel: None }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -157,11 +172,6 @@ pub enum DownloadsEvent {
     /// The Epic library file or the install state changed.
     LibraryChanged,
     Toast(String, bool),
-    /// Text for a message dialog (cloud saves output).
-    Message {
-        title: String,
-        text: String,
-    },
     /// "Enable EOS Overlay" was asked for a game but the overlay is not installed: the Collection offers to install it now.
     EosNotInstalled {
         app_name: String,

@@ -26,7 +26,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-data` | Base domain layer: `DataPaths`/`AppPaths`, atomic `json_store` (preserves unknown keys, tab-indented), `temps`, process guards, library/collection/sideload/settings/playtime/sessions/stats/journal/smart groups/appearance models, the user's own fields (`custom_fields`) and the formatting of the descriptions they write (`rich_text`). |
 | `heronite-i18n` | Interface localization (`tr!`, `trn!`, `trc!`, `n_!`). English is the source key; embedded JSON locales in `crates/i18n/locales/` (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `pl`). Polish plural forms are in `crates/i18n/plurals/pl.json`. `tests/coverage.rs` enforces full key and placeholder parity. |
 | `heronite-images` | Decode/resize/blur pipeline, thumbnail cache, and public-only image fetching for extensions. |
-| `heronite-launch` | Pure `LaunchPlan` builder, process-group `Launcher`, session/playtime/focus-only tracking, launch diagnostics, frame generation (`mako`, `lsfg`), ReShade, bubblewrap sandbox, Comet (GOG Galaxy shim), and the user's MangoHud config file and installing MangoHud (`mangohud`). |
+| `heronite-launch` | Pure `LaunchPlan` builder, process-group `Launcher`, [Epic and GOG save comparison, protection and recovery](CLOUD-SAVES.md), session/playtime/focus-only tracking, launch diagnostics, frame generation (`mako`, `lsfg`), ReShade, bubblewrap sandbox, Comet (GOG Galaxy shim), and the user's MangoHud config file and installing MangoHud (`mangohud`). |
 | `heronite-wine` | Wine/Proton build manager, detection, and automatic default/update selection (Linux). |
 | `heronite-display` | Read-only monitor probing (modes, HDR, VRR) for per-game display settings. |
 
@@ -34,8 +34,8 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 
 | Crate | Role |
 |---|---|
-| `heronite-epic` | Epic Games Store via `legendary` (login, library, download queue, install/update, cloud saves). |
-| `heronite-gog` | GOG via `gogdl` and GOG web APIs (login, library, install/update, cloud saves). |
+| `heronite-epic` | Epic Games Store via `legendary` (login, library, download queue and install/update), plus local save folder detection and a native BuildPatch cloud save adapter. |
+| `heronite-gog` | GOG via `gogdl` and GOG web APIs (login, library, install/update and scoped authentication), plus a native cloud storage adapter. |
 | `heronite-amazon` | Amazon Games via `nile` (login, library, install/update, move). |
 | `heronite-itch` | itch.io via `butler` daemon over JSON-RPC 2.0 (browser OAuth or API-key login, library, install/update). |
 | `heronite-steam` | Steam library and DLC reading and per-game Steam settings (launch options, Proton) without signing in to Steam. |

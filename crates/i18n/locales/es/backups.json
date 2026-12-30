@@ -19,7 +19,6 @@
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite hace una copia de lo que tienes ahora, luego reinicia y restaura {parts} tal como estaban el {when}. Lo que se haya añadido desde entonces se eliminará.",
   "Heronite has to restart to restore, and cannot now: {why}.": "Heronite tiene que reiniciarse para restaurar y ahora no puede: {why}.",
   "Image cache limit": "Límite de caché de imágenes",
-  "Left out, since they are downloaded or rebuilt again: {list}.": "Se dejan fuera, porque se vuelven a descargar o a generar: {list}.",
   "No Heronite backup in {path}.": "No hay ninguna copia de Heronite en {path}.",
   "No backups in this folder yet.": "Aún no hay copias en esta carpeta.",
   "No limit": "Sin límite",
