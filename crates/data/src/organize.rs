@@ -269,6 +269,8 @@ pub fn sort_value(g: &CollectionGame, sort: SortMode, o: &Organize) -> Option<So
         SortMode::DateAdded => o.added(g).map(|d| Text(d.to_owned())),
         SortMode::TimesPlayed => Some(times_played(g)).filter(|n| *n > 0).map(|n| Num(n as i64)),
         SortMode::InstallSize => o.size(g).filter(|_| g.installed).map(|b| Num(b as i64)),
+        // Dates only order games within one series, never standalone games.
+        SortMode::SeriesRelease if series_key(g).is_none() => None,
         SortMode::ReleaseDate | SortMode::SeriesRelease => {
             g.release_date().and_then(release_ymd).map(|(y, m, d)| Num(i64::from(y) * 10_000 + i64::from(m) * 100 + i64::from(d)))
         }
@@ -571,31 +573,25 @@ fn series_key(g: &CollectionGame) -> Option<&str> {
     g.facets[FacetKind::Series.index()].first().map(|f| f.key.as_ref())
 }
 
-fn oldest_first<T: Ord>(a: &Option<T>, b: &Option<T>) -> Ordering {
-    a.is_none().cmp(&b.is_none()).then_with(|| a.cmp(b))
+/// Prepare dates once per sort, as in the desktop Collection.
+pub fn sort_series_release(games: &mut [&CollectionGame], org: &Organize) {
+    let mut keyed: Vec<_> = games.iter().map(|&g| Keyed::of(g, SortMode::SeriesRelease, org)).collect();
+    keyed.sort_unstable_by(|a, b| compare_series(a, b, false));
+    for (game, entry) in games.iter_mut().zip(keyed) {
+        *game = entry.game;
+    }
 }
 
-/// Flat A-Z order by the same normalized Series facet that Group by Series
-/// uses, or the sorting name for standalone games. Only games in the same
-/// series are ordered by release date, oldest first, with unknown dates last.
-pub fn series_release_order(a: &CollectionGame, b: &CollectionGame) -> Ordering {
-    compare_series(a, b, false, || {
-        let date = |g: &CollectionGame| g.release_date().and_then(release_ymd);
-        oldest_first(&date(a), &date(b))
-    })
-}
-
-/// Reverse only the alphabet. Desktop caches dates and console reads them
-/// on demand when two games share a series.
-fn compare_series(a: &CollectionGame, b: &CollectionGame, descending: bool, by_date: impl FnOnce() -> Ordering) -> Ordering {
-    let (sa, sb) = (series_key(a), series_key(b));
-    // Keep distinct series (and standalones) apart when their names collate equally.
-    let names = locale_cmp(series_sort_name(a), series_sort_name(b)).then_with(|| sa.cmp(&sb));
+/// Reverse only the alphabet. Within a series keep the oldest game first and unknown dates last.
+fn compare_series(a: &Keyed<'_>, b: &Keyed<'_>, descending: bool) -> Ordering {
+    // Equal sorting names can belong to different series, or to a standalone game.
+    let names = locale_cmp(series_sort_name(a.game), series_sort_name(b.game)).then_with(|| series_key(a.game).cmp(&series_key(b.game)));
     let names = if descending { names.reverse() } else { names };
     names
-        .then_with(|| if sa.is_some() { by_date() } else { Ordering::Equal })
-        .then_with(|| title_order(a, b))
-        .then_with(|| a.key.cmp(&b.key))
+        .then_with(|| a.value.is_none().cmp(&b.value.is_none()))
+        .then_with(|| a.value.cmp(&b.value))
+        .then_with(|| title_order(a.game, b.game))
+        .then_with(|| a.game.key.cmp(&b.game.key))
 }
 
 pub(crate) fn compare_keyed(a: &Keyed<'_>, b: &Keyed<'_>, sort: SortMode, descending: bool) -> Ordering {
@@ -605,7 +601,7 @@ pub(crate) fn compare_keyed(a: &Keyed<'_>, b: &Keyed<'_>, sort: SortMode, descen
         return turn(by_name());
     }
     if sort == SortMode::SeriesRelease {
-        return compare_series(a.game, b.game, descending, || oldest_first(&a.value, &b.value));
+        return compare_series(a, b, descending);
     }
     match (&a.value, &b.value) {
         (None, None) => by_name(),
@@ -723,10 +719,16 @@ mod tests {
         })
     }
 
+    fn in_series_order<const N: usize>(games: &[Game; N]) -> [&CollectionGame; N] {
+        let mut ordered = games.each_ref().map(AsRef::as_ref);
+        sort_series_release(&mut ordered, &Organize::default());
+        ordered
+    }
+
     #[test]
     fn series_sort_keeps_sequels_in_release_order_among_standalone_games() {
         let series = Some("Orion");
-        let mut games = [
+        let games = [
             series_game("Quartz", None, Some("2023"), None),
             series_game("Orion: Dawn", series, Some("2011-08-23"), None),
             series_game("Orion: Undated", series, None, None),
@@ -734,13 +736,15 @@ mod tests {
             series_game("Orion", series, Some("2000-06-23"), None),
             series_game("The Zoo", Some(" "), None, Some("Alpha")),
         ];
-        games.sort_by(|a, b| series_release_order(a, b));
-        assert_eq!(games.map(|g| g.title.clone()), ["The Zoo", "Orion", "Orion: Twilight", "Orion: Dawn", "Orion: Undated", "Quartz"]);
+        assert_eq!(
+            in_series_order(&games).map(|g| g.title.as_str()),
+            ["The Zoo", "Orion", "Orion: Twilight", "Orion: Dawn", "Orion: Undated", "Quartz"]
+        );
     }
 
     #[test]
     fn series_sort_uses_title_rules_for_articles_numbers_and_roman_numerals() {
-        let mut games = [
+        let games = [
             series_game("The Witness", None, None, None),
             series_game("Ivory", Some("The Witcher"), Some("2002"), None),
             series_game("Tide", None, None, None),
@@ -751,8 +755,10 @@ mod tests {
             series_game("Last", Some("An Unwritten Story"), None, None),
             series_game("Xenon", None, None, None),
         ];
-        games.sort_by(|a, b| series_release_order(a, b));
-        assert_eq!(games.map(|g| g.title.clone()), ["Two", "Seven", "Ten", "Tide", "Last", "Venus", "Ivory", "The Witness", "Xenon"]);
+        assert_eq!(
+            in_series_order(&games).map(|g| g.title.as_str()),
+            ["Two", "Seven", "Ten", "Tide", "Last", "Venus", "Ivory", "The Witness", "Xenon"]
+        );
     }
 
     #[test]
@@ -779,7 +785,7 @@ mod tests {
     #[test]
     fn series_sort_uses_partial_dates_and_title_order_for_ties_and_unknown_dates() {
         let series = Some("Series");
-        let mut games = [
+        let games = [
             series_game("Alpha", series, Some("2020-02-01"), None),
             series_game("Zeta", series, Some("Feb 1, 2020"), Some("Aardvark")),
             series_game("Year only", series, Some("Q3 2020"), None),
@@ -787,16 +793,23 @@ mod tests {
             series_game("Episode 2", series, None, None),
             series_game("Invalid date", series, Some("Coming soon"), Some("Zebra")),
         ];
-        games.sort_by(|a, b| series_release_order(a, b));
-        assert_eq!(games.map(|g| g.title.clone()), ["Year only", "Zeta", "Alpha", "Episode 2", "Episode 10", "Invalid date"]);
+        assert_eq!(
+            in_series_order(&games).map(|g| g.title.as_str()),
+            ["Year only", "Zeta", "Alpha", "Episode 2", "Episode 10", "Invalid date"]
+        );
+    }
+
+    #[test]
+    fn series_sort_never_uses_dates_to_order_standalone_games_with_the_same_sorting_name() {
+        let games = [series_game("Zulu", None, Some("1999"), Some("Echo")), series_game("Alpha", None, Some("2002"), Some("Echo"))];
+        assert_eq!(in_series_order(&games).map(|g| g.title.as_str()), ["Alpha", "Zulu"]);
     }
 
     #[test]
     fn series_sort_breaks_identical_title_and_date_ties_by_game_key() {
         let copy = |app| game(app, "Echo", |s| s.series = Some("Orion".into()));
-        let (a, b) = (copy("gba"), copy("snes"));
-        assert_eq!(series_release_order(&a, &b), Ordering::Less);
-        assert_eq!(series_release_order(&b, &a), Ordering::Greater);
+        let games = [copy("snes"), copy("gba")];
+        assert_eq!(in_series_order(&games).map(|g| g.app_name.as_str()), ["gba", "snes"]);
     }
 
     #[test]

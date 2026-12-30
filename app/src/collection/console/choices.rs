@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 use heronite_data::collection::{search_score, FacetKind};
 use heronite_data::console_theme::SORT_SERIES_RELEASE;
-use heronite_data::organize::{series_release_order, title_order, Organize};
+use heronite_data::organize::{sort_series_release, title_order, Organize};
 use heronite_data::text::{facet_key, locale_cmp};
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::tr;
@@ -128,7 +128,7 @@ fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
             // Stable: the same day stays A–Z.
             games.sort_by_cached_key(|g| std::cmp::Reverse(org.added(g)));
         }
-        SORT_SERIES_RELEASE => games.sort_by(|a, b| series_release_order(a, b)),
+        SORT_SERIES_RELEASE => sort_series_release(games, org),
         _ => games.sort_by(|a, b| title_order(a, b)),
     }
 }
