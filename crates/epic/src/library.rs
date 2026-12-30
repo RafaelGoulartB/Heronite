@@ -26,7 +26,7 @@ pub fn installed_games(data_paths: &DataPaths) -> BTreeMap<String, Value> {
 }
 
 /// [`installed_games`] that fails when a file is there but unreadable.
-fn read_installed_games(data_paths: &DataPaths) -> Result<BTreeMap<String, Value>> {
+pub(crate) fn read_installed_games(data_paths: &DataPaths) -> Result<BTreeMap<String, Value>> {
     let dir = data_paths.legendary_config_dir();
     let installed = read_tool_file(&dir.join("installed.json"), Value::is_object)?;
     let third_party = read_tool_file(&dir.join("third-party-installed.json"), Value::is_array)?;
@@ -153,6 +153,7 @@ pub fn game_info(app_name: &str, file: &Value, installed: Option<&Value>) -> Opt
     g.insert("install".into(), install_fields(info, metadata.get("mainGameItem").is_some_and(|m| !m.is_null())));
     g.insert("is_installed".into(), json!(info.is_some()));
     put(&mut g, "namespace", namespace.map(Value::String));
+    put(&mut g, "catalogItemId", text(metadata, "id").map(Value::String));
     g.insert(
         "is_mac_native".into(),
         json!(if info.is_some() { platform.as_deref() == Some("Mac") } else { metadata_platform.iter().any(|p| p == "Mac") }),
@@ -208,7 +209,8 @@ fn acquired_by_namespace(data_paths: &DataPaths) -> HashMap<String, String> {
 
 /// Every game of the account in Heroic's `GameInfo` format.
 pub fn build_library(data_paths: &DataPaths) -> Vec<Value> {
-    let installed = installed_games(data_paths);
+    let mut installed = installed_games(data_paths);
+    crate::egl::use_local_versions(&mut installed);
     let acquired = acquired_by_namespace(data_paths);
     let mut names: Vec<String> = std::fs::read_dir(metadata_dir(data_paths))
         .map(|d| {
@@ -253,13 +255,14 @@ pub fn sync_local(data_paths: &DataPaths) -> Result<()> {
     if !library.path().exists() {
         return Ok(());
     }
-    let installed = match read_installed_games(data_paths) {
+    let mut installed = match read_installed_games(data_paths) {
         Ok(installed) => installed,
         Err(err) => {
             log::warn!("left the Epic library as it is: {err:#}");
             return Ok(());
         }
     };
+    crate::egl::use_local_versions(&mut installed);
     library.sync_installed_games("library", |app, game| {
         let (Some(info), Some(obj)) = (installed.get(app), game.as_object_mut()) else { return false };
         let is_dlc = obj.get("install").and_then(|i| i.get("is_dlc")).and_then(Value::as_bool).unwrap_or(false);
@@ -352,14 +355,7 @@ pub fn refresh(data_paths: &DataPaths, legendary: &Legendary) -> Result<RefreshR
     if let Some(e) = &list_error {
         log::error!("Failed to refresh library: {e}");
     }
-    // Windows: reconcile games uninstalled in the Epic Games Launcher (local
-    // only, safe even when `legendary list` fails), then update ones it patched
-    // and take in new ones.
-    crate::egl::reconcile_uninstalled(data_paths);
-    if list_error.is_none() {
-        crate::egl::retake_updated(data_paths, legendary);
-    }
-    let launcher_import = if list_error.is_none() { crate::egl::import_new(data_paths, legendary) } else { None };
+    let launcher_import = crate::egl::refresh(data_paths, list_error.is_none().then_some(legendary));
     if let Some(r) = launcher_import.as_ref().filter(|r| !r.ok) {
         log::warn!("taking in the Epic Games Launcher's games: {}", r.message);
     }
@@ -384,14 +380,15 @@ pub fn updates_available(data_paths: &DataPaths) -> Vec<String> {
         return Vec::new();
     }
     let dir = data_paths.legendary_config_dir();
-    let installed = json_store::read_value(&dir.join("installed.json")).unwrap_or(Value::Null);
+    let mut installed = join_installed(json_store::read_value(&dir.join("installed.json")).ok(), None);
+    crate::egl::use_local_versions(&mut installed);
     let assets = json_store::read_value(&dir.join("assets.json")).unwrap_or(Value::Null);
-    let (Some(installed), Some(assets)) = (installed.as_object(), assets.as_object()) else { return Vec::new() };
+    let Some(assets) = assets.as_object() else { return Vec::new() };
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for (platform, list) in assets {
         let Some(list) = list.as_array() else { continue };
-        for (app, data) in installed {
+        for (app, data) in &installed {
             if data.get("platform").and_then(Value::as_str) != Some(platform.as_str()) {
                 continue;
             }

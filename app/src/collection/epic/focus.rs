@@ -186,6 +186,21 @@ impl CollectionView {
         if busy || queued {
             return v;
         }
+        let uninstall =
+            || item(EpicAction::Uninstall, "uninstall", Icon::DeleteForever, tr!("Uninstall"), "remove delete desinstalar remover excluir");
+        if game.runner == "legendary" && svc.read(cx).epic_launcher_manages(&game.app_name) {
+            if flags.uninstall_in_epic() {
+                v.push(uninstall());
+            }
+            v.push(item(
+                EpicAction::ManageInLauncher,
+                "manage-in-launcher",
+                Icon::OpenInNew,
+                tr!("Manage in Epic Games Launcher"),
+                "update verify move uninstall atualizar verificar mover desinstalar",
+            ));
+            return v;
+        }
         if itch {
             v.push(item(
                 EpicAction::Files,
@@ -316,19 +331,17 @@ impl CollectionView {
             }
             return v;
         }
-        v.push(item(
-            EpicAction::Uninstall,
-            "uninstall",
-            Icon::DeleteForever,
-            tr!("Uninstall"),
-            "remove delete desinstalar remover excluir",
-        ));
+        v.push(uninstall());
         v
     }
 
     pub(in crate::collection) fn run_epic_action(&mut self, key: &str, action: EpicAction, cx: &mut Context<Self>) {
         let k = key.to_string();
         self.epic.pending = match action {
+            EpicAction::ManageInLauncher => {
+                self.manage_in_epic_launcher(cx);
+                None
+            }
             EpicAction::ShowInDownloads => Some(Request::OpenDownloads),
             EpicAction::Import => Some(Request::Install { key: k, import: true }),
             EpicAction::Verify => Some(Request::Verify(k)),
