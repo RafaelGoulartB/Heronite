@@ -80,6 +80,8 @@ pub(super) struct Session {
     // Keep the visited prefix in place until the round ends, even across reloads.
     removed: HashSet<SharedString>,
     rotate_at: Instant,
+    layer_end: Option<Instant>,
+    pub(super) fade_first: bool,
     phase: Phase,
     skipped: usize,
 }
@@ -92,9 +94,15 @@ impl Session {
             rejected: HashSet::new(),
             removed: HashSet::new(),
             rotate_at: Instant::now(),
+            layer_end: None,
+            fade_first: false,
             phase: Phase::Seeking,
             skipped: 0,
         }
+    }
+
+    pub(super) fn start_layer(&mut self, now: Instant) {
+        self.layer_end.get_or_insert_with(|| now + Duration::from_millis(super::LAYER_FADE_MS));
     }
 }
 
@@ -280,6 +288,8 @@ impl Idle {
                     return;
                 }
                 Candidate::Ready(art, caption) => {
+                    // Let the layer do the first fade unless it has already settled on Dim.
+                    show.fade_first = self.cur.is_none() && show.layer_end.is_some_and(|end| now >= end);
                     show.phase = Phase::Showing(now + self.slide);
                     self.commit(Slide { key: key.clone(), art, caption: Some(caption) });
                     return;

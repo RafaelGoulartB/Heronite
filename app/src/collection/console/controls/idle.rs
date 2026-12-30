@@ -19,6 +19,7 @@ use crate::theme;
 /// saver can stay up.
 const SLIDE_FPS: f32 = 15.;
 const MAX_SLIDES: usize = 60;
+const LAYER_FADE_MS: u64 = 1400;
 
 pub(super) struct Idle {
     mode: IdleMode,
@@ -178,6 +179,9 @@ impl CollectionView {
             }
         }
         let idle = self.console.controls.idle.as_mut()?;
+        if let Some(show) = &mut idle.showcase {
+            show.start_layer(Instant::now());
+        }
         if idle.mode == IdleMode::Attract {
             if let Some(show) = &idle.showcase {
                 let generation = show.generation;
@@ -210,12 +214,13 @@ impl CollectionView {
         }
         // Use the existing dim screen until Showcase has a complete picture.
         let dim = idle.mode == IdleMode::Dim || (idle.showcase.is_some() && idle.cur.is_none());
+        let fade_first = idle.showcase.as_ref().is_some_and(|show| show.fade_first);
         let layer = div()
             .id("console-idle")
             .absolute()
             .inset_0()
             .occlude()
-            .bg(theme::black_a(if dim { 0.92 } else { 1. }))
+            .bg(theme::black_a(if dim || fade_first { 0.92 } else { 1. }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -223,15 +228,15 @@ impl CollectionView {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.console_pointer_moved(e.position, cx)));
-        let layer = layer.when(!dim, |d| d.child(idle.render_slide(window)));
+        let layer = layer.when(!dim, |d| d.child(idle.render_slide(window, fade_first)));
         let layer = layer.when(!dim && idle.showcase.is_none(), |d| d.child(self.idle_clock()));
-        Some(motion::fade_in("console-idle", layer, 1400))
+        Some(motion::fade_in("console-idle", layer, LAYER_FADE_MS))
     }
 }
 
 impl Idle {
     /// Both layouts use the same drift and fade. A Showcase logo fades with its art.
-    fn render_slide(&self, window: &Window) -> Div {
+    fn render_slide(&self, window: &Window, fade_first: bool) -> Div {
         let size = crate::ui::content_size(window);
         let (w, h) = (f32::from(size.width), f32::from(size.height));
         let (slide, top) = (self.slide, clock_corner(self.shown).0);
@@ -262,7 +267,7 @@ impl Idle {
                     .inset_0()
                     .child(drift(s.art.clone(), tag))
                     .children(s.caption.as_ref().map(|c| c.render(window, self.shown)));
-                if s.caption.is_some() && self.prev.is_none() {
+                if s.caption.is_some() && self.prev.is_none() && !fade_first {
                     return frame.into_any_element();
                 }
                 motion::fade_in(SharedString::from(format!("idle-fade-{}", s.key)), frame, 1600)

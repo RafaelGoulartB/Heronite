@@ -86,6 +86,25 @@ fn a_failed_first_pick_cannot_repeat_the_last_game() {
 }
 
 #[test]
+fn only_a_late_first_picture_needs_its_own_fade() {
+    for (ms, expected) in [(0, false), (1399, false), (1400, true), (3000, true)] {
+        let mut show = idle(&["first", "second"]);
+        let start = Instant::now();
+        let ready_at = start + Duration::from_millis(ms);
+        show.showcase.as_mut().unwrap().start_layer(start);
+        show.resolve(start, |key, _| Candidate::Loading(request(key)));
+        show.showcase.as_mut().unwrap().start_layer(ready_at);
+        show.resolve(ready_at, ready);
+        show.resolve(ready_at + Duration::from_secs(2), ready);
+        assert_eq!(show.showcase.as_ref().unwrap().fade_first, expected);
+        let next = ready_at + show.slide;
+        assert_eq!(show.advance_showcase(next, 5), Step::Next);
+        show.resolve(next, ready);
+        assert!(!show.showcase.as_ref().unwrap().fade_first);
+    }
+}
+
+#[test]
 fn a_slow_last_logo_gets_a_full_turn_before_the_round_wraps() {
     let mut show = idle(&["first", "last"]);
     let start = Instant::now();
