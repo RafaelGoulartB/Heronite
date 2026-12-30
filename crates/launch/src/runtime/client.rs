@@ -9,9 +9,8 @@ use heronite_data::game_actions::TrackBy;
 use heronite_i18n::tr;
 
 use super::companions::Companions;
-use super::process::{finish_aborted, hold_awake, run_script};
+use super::process::{hold_awake, run_script, ProcessEnd};
 use super::reopened::{self, Rules};
-use super::session::{fail, finish};
 use super::spawner::ProcessHandle;
 use super::state::{Control, Shared};
 use super::{ExitInfo, LaunchEvent, LaunchRequest};
@@ -129,7 +128,7 @@ struct Play<'a> {
 }
 
 impl Session<'_> {
-    pub(super) fn run(&self, command: &crate::plan::Command, client: &ClientHandoff) {
+    pub(super) fn run(&self, command: &crate::plan::Command, client: &ClientHandoff) -> ProcessEnd {
         let (shared, log, control, plan) = (self.shared, self.log, self.control, self.plan);
         let cfg = shared.cfg.handoff;
         let name = client.name.as_str();
@@ -142,7 +141,7 @@ impl Session<'_> {
             watch.before = watch.look(&*shared.procs).game;
         }
         if control.stopped() {
-            return finish_aborted(shared, log, self.req);
+            return ProcessEnd::Stopped;
         }
 
         // A client that already runs gets the request; one that does not is started with it.
@@ -152,8 +151,8 @@ impl Session<'_> {
         if let Some(close) = client.close.as_ref().filter(|_| open && watch.started_with(&*shared.procs) != client.mark) {
             match self.close_client(&watch, close) {
                 Ok(()) => open = false,
-                Err(Some(notice)) => return fail(shared, log, self.req, notice),
-                Err(None) => return finish_aborted(shared, log, self.req),
+                Err(Some(notice)) => return ProcessEnd::Failed(notice),
+                Err(None) => return ProcessEnd::Stopped,
             }
         }
         let command = if open { &client.join } else { command };
@@ -172,7 +171,7 @@ impl Session<'_> {
                 let program = &command.program;
                 let notice =
                     Notice::warn(format!("could not start {program}: {e}"), tr!("could not start {program}: {error}", program, error = e));
-                return fail(shared, log, self.req, notice);
+                return ProcessEnd::Failed(notice);
             }
         };
         let spawned = Instant::now();
@@ -274,8 +273,8 @@ impl Session<'_> {
         // The command is not waited for, killed or signalled: it may be the client.
         let Some(mut play) = play else {
             return match end {
-                End::GaveUp(notice) => fail(shared, log, self.req, notice),
-                _ => finish_aborted(shared, log, self.req),
+                End::GaveUp(notice) => ProcessEnd::Failed(notice),
+                _ => ProcessEnd::Stopped,
             };
         };
         control.finishing.store(true, Ordering::SeqCst);
@@ -297,7 +296,7 @@ impl Session<'_> {
             }
             self.prep.after_exit(&self.req.app_name, &plan.prep);
         }
-        finish(shared, log, self.req, control, elapsed, None);
+        ProcessEnd::Exited(elapsed, None)
     }
 
     /// Ends the client and waits until none of its programs is left. `Err(None)`: stopped by the

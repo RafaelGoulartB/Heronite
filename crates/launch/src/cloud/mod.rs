@@ -250,6 +250,30 @@ impl Game<'_> {
             Some(vault) => vault,
             None => Vault::open(self.paths, &key, &scope).map_err(blocked)?,
         };
+        let result = self.run_locked(request, connect, &roots, &vault, scope);
+        if let Some(session) = request.session {
+            let ready_to_play =
+                request.mode == Mode::BeforePlay && matches!(result, Ok(Outcome::Verified | Outcome::Skipped | Outcome::PlayOffline));
+            if ready_to_play && matches!(result, Ok(Outcome::Verified | Outcome::Skipped)) {
+                session.key.set(key).map_err(|_| Blocked)?;
+            }
+            // A mod mount can still be writing files after the post-game sync.
+            // The launcher releases these folders when all its cleanup is done.
+            if ready_to_play || request.mode == Mode::AfterPlay {
+                *session.held.lock().map_err(|_| Blocked)? = Some(vault);
+            }
+        }
+        result
+    }
+
+    fn run_locked<P: Provider>(
+        &self,
+        request: &Request,
+        connect: impl FnOnce() -> Result<P>,
+        roots: &Folders,
+        vault: &Vault,
+        scope: LocalScope,
+    ) -> Result<Outcome> {
         let mut state = match vault.state() {
             Ok(state) => state,
             Err(_) if matches!(request.mode, Mode::Both | Mode::Restore) => vault.recover().context(Blocked)?,
@@ -257,23 +281,15 @@ impl Game<'_> {
         };
         ensure!(state.scope.as_ref().is_none_or(|s| *s == scope), Blocked);
         state.scope = Some(scope);
-        let result = self.transfer(request, connect, &roots, &vault, &mut state);
+        let result = self.transfer(request, connect, roots, vault, &mut state);
         // A failed read can leave staged objects, and the in-memory state can be ahead of
         // the journal. Only prune against the latest durable references.
         if !matches!(result, Ok(Outcome::Verified | Outcome::Restored)) {
             if let Ok(mut durable) = vault.state() {
-                if durable.install.is_some() && local::scan(&roots, self.include, None).is_ok_and(|files| durable.finish_install(&files)) {
+                if durable.install.is_some() && local::scan(roots, self.include, None).is_ok_and(|files| durable.finish_install(&files)) {
                     vault.save(&durable).context(Blocked)?;
                 }
                 vault.prune(&durable);
-            }
-        }
-        if let Some(session) = request.session {
-            if request.mode == Mode::BeforePlay && matches!(result, Ok(Outcome::Verified | Outcome::Skipped | Outcome::PlayOffline)) {
-                if matches!(result, Ok(Outcome::Verified | Outcome::Skipped)) {
-                    session.key.set(key).map_err(|_| Blocked)?;
-                }
-                *session.held.lock().map_err(|_| Blocked)? = Some(vault);
             }
         }
         if state.pending {

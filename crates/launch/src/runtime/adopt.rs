@@ -880,6 +880,10 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             if !aborted {
                 release_mods(&shared, &log, &entry.app_name, &entry.runner);
             }
+            // Release both the resumed session and the fallback folder locks
+            // before exposing the game to a new launch or manual sync.
+            drop(spec);
+            drop(locks);
             finish(&shared, &log, &req, &control, elapsed, None);
         }
         Tracked::Steam { app_id, opened_steam, after_script, hand_on, .. } => {

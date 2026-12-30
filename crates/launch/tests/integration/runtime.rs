@@ -1923,6 +1923,7 @@ fn deferring_a_conflict_never_spawns_the_game_or_attempts_a_post_game_upload() {
         assert!(matches!(next(&r.rx), LaunchEvent::Status { warning: true, .. }));
         assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: true, record: None, .. }));
         assert!(r.spawner.spawned().is_empty());
+        assert!(heronite_launch::cloud::game_lock(&r.paths, runner, "game").is_ok());
         assert_eq!(*cloud.calls.lock().unwrap(), [("BeforePlay".to_string(), "game:/saves".to_string())]);
     }
 }
@@ -1954,6 +1955,54 @@ fn cloud_saves_are_downloaded_before_and_uploaded_after_the_game() {
     assert!(elapsed <= longest, "{elapsed:?} > {longest:?}");
     assert_eq!(cloud.calls.lock().unwrap()[1], ("AfterPlay".to_string(), "Calluna:/saves".to_string()));
     assert!(!r.launcher.is_running("Calluna"));
+    assert!(heronite_launch::cloud::game_lock(&r.paths, "legendary", "Calluna").is_ok());
+}
+
+#[test]
+fn a_save_operation_can_start_as_soon_as_exit_or_launch_failure_is_announced() {
+    use std::sync::mpsc::Sender;
+
+    // A mod mount can still be restoring files while the session is winding down.
+    struct Mods(Sender<Sender<()>>);
+    struct Unmount(Sender<Sender<()>>);
+    impl Drop for Unmount {
+        fn drop(&mut self) {
+            let (release, wait) = channel();
+            if self.0.send(release).is_ok() {
+                let _ = wait.recv_timeout(Duration::from_secs(5));
+            }
+        }
+    }
+    impl heronite_launch::GameMods for Mods {
+        fn apply(&self, _: &str, _: &str, _: &mut dyn FnMut(&str)) -> Result<Option<heronite_launch::AppliedMods>, String> {
+            Ok(Some(heronite_launch::AppliedMods { env: vec![], summary: "Mounted".into(), guard: Box::new(Unmount(self.0.clone())) }))
+        }
+    }
+
+    for (runner, failed) in [("gog", false), ("legendary", true)] {
+        let r = rig();
+        let (notify, unmounting) = channel();
+        r.launcher.set_game_mods(Arc::new(Mods(notify)));
+        if failed {
+            r.spawner.fail_next_spawn("failed to start");
+        }
+        let mut req = request("game", LaunchPlan::Native(process_plan("/games/run.sh", &[])));
+        req.runner = runner.into();
+        r.launcher.launch(req).unwrap();
+        assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+        if !failed {
+            assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+            r.spawner.finish(0, 0);
+        }
+        let release = unmounting.recv_timeout(Duration::from_secs(5)).unwrap();
+        let lock = || heronite_launch::cloud::game_lock(&r.paths, runner, "game");
+        assert!(lock().is_err(), "cleanup still owns the save folder");
+        assert!(r.launcher.is_running("game"), "relaunch advertised before cleanup completed");
+        release.send(()).unwrap();
+        let event = next(&r.rx);
+        assert!(matches!((failed, event), (true, LaunchEvent::Error { .. }) | (false, LaunchEvent::Exited { .. })));
+        assert!(lock().is_ok(), "the event must release the game for a new operation");
+    }
 }
 
 #[test]

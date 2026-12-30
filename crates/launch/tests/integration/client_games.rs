@@ -296,6 +296,9 @@ fn a_linked_epic_game_keeps_the_preflight_locks_and_uploads_after_the_client_han
         }
     }
     assert_eq!(store.save.lock().unwrap().as_deref(), Some(b"after play".as_slice()));
+    let _game = cloud::game_lock(&r.paths, "legendary", "linked").unwrap();
+    let saves = CloudSaves::new("legendary", folder.to_str().unwrap());
+    assert_eq!(store.sync("linked", &saves, Mode::Both, &|| false).unwrap(), Outcome::Verified);
 }
 
 /// The same game: its store starts it again some time after its first program closed, and it leaves its

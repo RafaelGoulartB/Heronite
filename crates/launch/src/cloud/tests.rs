@@ -721,6 +721,7 @@ fn a_session_cannot_upload_after_offline_play_or_to_a_different_account_or_prefi
     assert_eq!(r.store.uploads.get(), 0);
     assert_eq!(run(r.game(), &adopted.session, Mode::AfterPlay).unwrap(), Outcome::Verified);
     r.check("after", "after");
+    drop(adopted);
     let new_session = Session::default();
     r.pc("mine");
     r.cloud("theirs");
@@ -1229,6 +1230,9 @@ fn another_title_cannot_replace_a_live_games_saves_even_via_a_nested_folder() {
     assert!(!r.root.join("slots/nested").exists());
     r.pc("finished");
     assert_eq!(launch(Mode::AfterPlay).unwrap(), Outcome::Verified);
+    // Mod cleanup can outlive the upload, but never the launcher's exit event.
+    assert!(manual().unwrap_err().is::<Blocked>());
+    session.release();
     // A clone kept for diagnostics or a running-session checkpoint holds no live locks.
     assert!(snapshot.verified());
     assert_eq!(manual().unwrap(), Outcome::Verified);

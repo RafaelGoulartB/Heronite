@@ -83,6 +83,35 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     } else {
         None
     };
+    let end = track_process(shared, log, req, control, plan, save_lock.is_some());
+    // The mod mount and offline folder guards are gone. A listener may immediately
+    // relaunch the game or restore a save on receiving Exited or Error.
+    if let Some(saves) = &plan.prep.cloud_saves {
+        saves.session.release();
+    }
+    drop(save_lock);
+    match end {
+        ProcessEnd::Exited(elapsed, exit) => finish(shared, log, req, control, elapsed, exit),
+        ProcessEnd::Stopped => finish_aborted(shared, log, req),
+        ProcessEnd::Failed(notice) => fail(shared, log, req, notice),
+    }
+}
+
+/// Report the result only after the process and client guards have been dropped.
+pub(super) enum ProcessEnd {
+    Exited(Duration, Option<ExitInfo>),
+    Stopped,
+    Failed(Notice),
+}
+
+fn track_process(
+    shared: &Shared,
+    log: &Arc<GameLog>,
+    req: &LaunchRequest,
+    control: &Control,
+    plan: &ProcessPlan,
+    protect_saves: bool,
+) -> ProcessEnd {
     for dir in &plan.create_dirs {
         if let Err(e) = shared.spawner.create_dir_all(dir) {
             log::warn!("creating {dir}: {e}");
@@ -118,8 +147,8 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     // Prepare the runtime before creating the Wine prefix.
     match prep.before_prefix(&req.app_name, &plan.prep) {
         Flow::Go => {}
-        Flow::Cancelled => return finish_aborted(shared, log, req),
-        Flow::Fail(message) => return fail(shared, log, req, message),
+        Flow::Cancelled => return ProcessEnd::Stopped,
+        Flow::Fail(message) => return ProcessEnd::Failed(message),
     }
     steps.done("umu");
     // A prefix whose creation was cut short is created again next time,
@@ -142,11 +171,11 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     }
     for cmd in &plan.pre_commands {
         if control.kill.load(Ordering::SeqCst) || !run_to_completion(shared, control, cmd, Some(log)) {
-            return finish_aborted(shared, log, req);
+            return ProcessEnd::Stopped;
         }
     }
     if control.kill.load(Ordering::SeqCst) {
-        return finish_aborted(shared, log, req);
+        return ProcessEnd::Stopped;
     }
     if let Some(marker) = &creating {
         let _ = std::fs::remove_file(marker);
@@ -155,18 +184,16 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     // Resolve Wine's Documents links only once the new prefix is ready.
     match prep.sync_saves(&req.app_name, &plan.prep, crate::cloud::Mode::BeforePlay) {
         Flow::Go => {}
-        Flow::Cancelled => return finish_aborted(shared, log, req),
-        Flow::Fail(message) => return fail(shared, log, req, message),
+        Flow::Cancelled => return ProcessEnd::Stopped,
+        Flow::Fail(message) => return ProcessEnd::Failed(message),
     }
     let saves = plan.prep.cloud_saves.as_ref();
-    let _offline_folders = if save_lock.is_some() && !saves.is_some_and(|s| s.session.checked()) {
+    let _offline_folders = if protect_saves && !saves.is_some_and(|s| s.session.checked()) {
         // A disabled sync, logout or failed store discovery can bypass the adapter.
         let active = prep.cloud.and_then(|cloud| cloud.local_scope(&req.runner, &req.app_name));
         match crate::cloud::check_launch(&shared.paths, &req.runner, &req.app_name, saves.is_some(), active.as_ref()) {
             Ok(locks) => locks,
-            Err(e) => {
-                return fail(shared, log, req, Notice::warn(format!("Save recovery needed: {e:#}"), crate::cloud::Blocked.to_string()))
-            }
+            Err(e) => return ProcessEnd::Failed(Notice::warn(format!("Save recovery needed: {e:#}"), crate::cloud::Blocked.to_string())),
         }
     } else {
         Vec::new()
@@ -178,26 +205,26 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let store = shared.store_setup.lock().unwrap().clone();
     match prep.first_launch(&plan.prep, epic.as_deref(), store.as_deref()) {
         Flow::Go => {}
-        Flow::Cancelled => return finish_aborted(shared, log, req),
-        Flow::Fail(message) => return fail(shared, log, req, message),
+        Flow::Cancelled => return ProcessEnd::Stopped,
+        Flow::Fail(message) => return ProcessEnd::Failed(message),
     }
     steps.done("first launch setup");
     // DXVK / VKD3D into the prefix, anti-cheat runtimes.
     match prep.after_prefix(&plan.prep) {
         Flow::Go => {}
-        Flow::Cancelled => return finish_aborted(shared, log, req),
-        Flow::Fail(message) => return fail(shared, log, req, message),
+        Flow::Cancelled => return ProcessEnd::Stopped,
+        Flow::Fail(message) => return ProcessEnd::Failed(message),
     }
     steps.done("Wine tools and anti-cheat runtimes");
     let fake_epic_wrapper = match prep.fake_epic_exe(&plan.prep) {
         crate::fake_epic::FakeEpicOutcome::Use(w) => Some(w),
         crate::fake_epic::FakeEpicOutcome::Skip => None,
-        crate::fake_epic::FakeEpicOutcome::Cancelled => return finish_aborted(shared, log, req),
+        crate::fake_epic::FakeEpicOutcome::Cancelled => return ProcessEnd::Stopped,
     };
     steps.done("Epic launcher wrapper");
     if cancelled() {
         // Stopped while preparing: the game must not start afterwards.
-        return finish_aborted(shared, log, req);
+        return ProcessEnd::Stopped;
     }
     if let Some(path) = &plan.make_executable {
         if let Err(e) = shared.spawner.make_executable(path) {
@@ -208,7 +235,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     if let Some(script) = &plan.before_script {
         status(Notice::info("Running the script before launch...", tr!("Running the script before launch...")));
         if !run_script(shared, control, &*services.probe, script, log, &status) || cancelled() {
-            return finish_aborted(shared, log, req);
+            return ProcessEnd::Stopped;
         }
     }
     steps.done("script before launch");
@@ -216,10 +243,10 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     // the overwrite folder. Held until this function returns.
     let mods = match apply_mods(shared, log, req, control) {
         Ok(m) => m,
-        Err(notice) => return fail(shared, log, req, notice),
+        Err(notice) => return ProcessEnd::Failed(notice),
     };
     if cancelled() {
-        return finish_aborted(shared, log, req);
+        return ProcessEnd::Stopped;
     }
     steps.done("mods");
     #[cfg(target_os = "linux")]
@@ -230,10 +257,10 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     // A link resolved by Legendary changes the command and tracking folder,
     // but the original plan owns the cloud save locks for this session.
     let run_client = |handoff: &Handoff, command: &Command| {
-        let Some(client) = handoff.client.as_ref() else { return };
+        let Some(client) = handoff.client.as_ref() else { return ProcessEnd::Stopped };
         let session =
             super::client::Session { shared, log, req, control, plan, handoff, probe: &*services.probe, prep: &prep, status: &status };
-        session.run(command, client);
+        session.run(command, client)
     };
     if let Some(handoff) = plan.handoff.as_ref().filter(|h| h.client.is_some()) {
         return run_client(handoff, &plan.command);
@@ -255,7 +282,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
                 gpu_target = Some(target_exe);
             }
             Asked::Client(command, handoff) => return run_client(&handoff, &command),
-            Asked::Ended => return,
+            Asked::Ended(end) => return end,
         }
     }
     // GOG Galaxy's service, listening before the game looks for it.
@@ -264,7 +291,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         if let Some(comet) = comet {
             super::galaxy::stop(shared, comet, log);
         }
-        return finish_aborted(shared, log, req);
+        return ProcessEnd::Stopped;
     }
     let live = crate::live_fps::prepare(&mut command, &req.app_name, plan.game_program.as_deref(), &*services.probe);
     *control.live_fps.lock().unwrap() = live;
@@ -293,7 +320,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
             let program = &plan.command.program;
             let notice =
                 Notice::warn(format!("could not start {program}: {e}"), tr!("could not start {program}: {error}", program, error = e));
-            return fail(shared, log, req, notice);
+            return ProcessEnd::Failed(notice);
         }
     };
     control.pid.store(handle.pid(), Ordering::SeqCst);
@@ -487,7 +514,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         }
         prep.after_exit(&req.app_name, &plan.prep);
     }
-    finish(shared, log, req, control, elapsed, exit);
+    ProcessEnd::Exited(elapsed, exit)
 }
 
 /// The game never showed up where it was looked for.

@@ -239,6 +239,10 @@ impl Session {
     pub(crate) fn checked(&self) -> bool {
         self.held.lock().is_ok_and(|held| held.is_some())
     }
+
+    pub(crate) fn release(&self) {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
 }
 
 impl Clone for Session {
