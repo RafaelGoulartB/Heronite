@@ -22,7 +22,7 @@ use crate::{library, updates};
 
 pub use crate::moves::{move_install, relocate};
 
-const DEFAULT_LANGUAGE: &str = "en-US";
+pub(crate) const DEFAULT_LANGUAGE: &str = "en-US";
 
 /// Installs and updates for the download queue.
 pub struct GogJob {
@@ -31,7 +31,7 @@ pub struct GogJob {
 }
 
 /// `--with-dlcs --dlcs a,b` or `--skip-dlcs`.
-fn dlc_args(dlcs: &[String]) -> Vec<String> {
+pub(crate) fn dlc_args(dlcs: &[String]) -> Vec<String> {
     if dlcs.is_empty() {
         vec!["--skip-dlcs".into()]
     } else {

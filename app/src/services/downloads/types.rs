@@ -127,7 +127,8 @@ pub struct InstallRequest {
     pub sdl_tags: Vec<String>,
     pub dlcs: Vec<String>,
     pub language: String,
-    pub size: Option<String>,
+    /// (Download, installed) bytes for the selected content.
+    pub sizes: Option<(u64, u64)>,
     /// Wine settings to store for the game (Linux): prefix and wine version.
     pub wine_prefix: Option<String>,
     pub wine_version: Option<Value>,

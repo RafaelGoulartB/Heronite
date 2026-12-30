@@ -1,6 +1,5 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 use serde_json::Value;
 
@@ -9,70 +8,12 @@ use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::services::downloads::Store;
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, error_box, ButtonKind};
+use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, ButtonKind};
 use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{choose_path, meta_text, path_field, select_field, select_menu_field, SelectOption};
 use crate::ui::icon;
 
 impl StoreInstallDialog {
-    fn size_row(&self) -> Div {
-        let cell = |ic: Icon, label: &str, value: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(icon(ic, px(16.), theme::text_primary()))
-                .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(format!("{label}:")))
-                .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(value))
-        };
-        let mut row = div().flex().flex_wrap().gap_x(px(28.)).gap_y(px(6.));
-        if self.info.is_some() {
-            row = row.child(cell(Icon::Download, tr!("Download size"), file_size_local(self.download_bytes()))).child(cell(
-                Icon::FaHardDrive,
-                tr!("Install size"),
-                file_size_local(self.disk_bytes()),
-            ));
-        } else if let Some(err) = &self.info_error {
-            row = row.child(error_box(err.lines().next().unwrap_or("").to_string()));
-        } else {
-            row = row.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(icon(Icon::FaSpinner, px(16.), theme::text_primary()))
-                    .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("Getting download and install size..."))),
-            );
-        }
-        row
-    }
-
-    fn space_line(&self) -> Option<Div> {
-        let space = self.space.as_ref()?;
-        let after = self.free_after_queue()? - self.disk_bytes();
-        let enough = self.info.is_none() || after >= 0.;
-        let mut line = div()
-            .text_size(px(13.))
-            .text_color(theme::text_muted())
-            .flex()
-            .flex_wrap()
-            .gap(px(4.))
-            .child(tr!("Space available: {space}", space = space.message));
-        if self.reserved > 0 {
-            line = line.child(tr!("({size} for the download queue)", size = file_size_local(self.reserved as f64)));
-        }
-        if self.info.is_some() && enough {
-            line = line.child(tr!(" - After install: {size}", size = file_size_local(after)));
-        }
-        if !space.writable {
-            line = line.child(div().text_color(theme::caution_text()).child(tr!("Warning: path might not be writable.")));
-        }
-        if !enough {
-            line = line.child(div().text_color(theme::caution_text()).child(tr!("(Not enough disk space)")));
-        }
-        Some(line)
-    }
-
     fn choice_row(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         if self.store != Store::Gog {
             return None;
@@ -101,7 +42,7 @@ impl StoreInstallDialog {
         let languages = self.languages().to_vec();
         let current: SharedString = if self.info.is_some() {
             language_name(&self.language).into()
-        } else if self.info_error.is_some() {
+        } else if self.sizes.error.is_some() {
             "".into()
         } else {
             tr!("Loading…").into()
@@ -122,9 +63,7 @@ impl StoreInstallDialog {
                 cx.notify();
             },
             move |this: &mut Self, i, _, cx| {
-                if let Some(l) = languages.get(i) {
-                    this.language = l.clone();
-                }
+                this.set_language(i, cx);
                 this.language_open = false;
                 cx.notify();
             },
@@ -243,17 +182,16 @@ impl StoreInstallDialog {
         let mut rows: Vec<AnyElement> = vec![checkbox("store-dlc-all", all, tr!("Install all DLCs"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let set = !this.dlcs.iter().all(|(_, on)| *on);
-                this.dlcs.iter_mut().for_each(|d| d.1 = set);
+                this.set_dlc(None, set, cx);
                 cx.notify();
             }))
             .into_any_element()];
         for (i, (dlc, on)) in self.dlcs.iter().enumerate() {
+            let selected = *on;
             rows.push(
-                checkbox(SharedString::from(format!("store-dlc-{i}")), *on, dlc.title.clone())
+                checkbox(SharedString::from(format!("store-dlc-{i}")), selected, dlc.title.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(e) = this.dlcs.get_mut(i) {
-                            e.1 = !e.1;
-                        }
+                        this.set_dlc(Some(i), !selected, cx);
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -365,7 +303,7 @@ impl StoreInstallDialog {
         form = form.children(self.choice_row(cx));
         form = form.children(self.version_row(cx));
         form = form.children(self.file_row(cx));
-        form = form.child(self.size_row());
+        form = form.child(self.sizes.row());
         let has = !text_of(&self.path, cx).is_empty();
         form = form.child(path_field(
             "store-path-pick",
@@ -381,7 +319,7 @@ impl StoreInstallDialog {
                 });
             }),
         ));
-        form = form.children(self.space_line());
+        form = form.children(self.sizes.space_line());
         div().flex().flex_col().gap(px(14.)).child(form).children(self.dlc_list(cx))
     }
 

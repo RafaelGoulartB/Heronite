@@ -4,7 +4,7 @@ use heronite_data::DataPaths;
 use heronite_epic::cmd::Legendary;
 use heronite_epic::info::{self, Dlc};
 use heronite_epic::manager::DmState;
-use heronite_epic::util::{file_size, file_size_local};
+use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 use serde_json::Value;
 
@@ -22,7 +22,7 @@ struct Row {
     dlc: Dlc,
     info: Option<Value>,
     installed: bool,
-    size: Option<f64>,
+    sizes: Option<(u64, u64)>,
 }
 
 pub struct EpicModifyDialog {
@@ -97,7 +97,7 @@ impl EpicModifyDialog {
                 }
             };
             this.update(cx, |this, cx| {
-                this.rows = dlcs.iter().cloned().map(|dlc| Row { dlc, info: None, installed: false, size: None }).collect();
+                this.rows = dlcs.iter().cloned().map(|dlc| Row { dlc, info: None, installed: false, sizes: None }).collect();
                 this.loaded = true;
                 cx.notify();
             })
@@ -106,14 +106,14 @@ impl EpicModifyDialog {
             for dlc in dlcs {
                 let (data_paths, platform) = (data_paths.clone(), platform.clone());
                 let name = dlc.app_name.clone();
-                let (entry, size) = cx
+                let (entry, sizes) = cx
                     .background_spawn(async move {
                         let entry = library_entry(&data_paths, &name);
-                        let size = Legendary::locate(&data_paths)
+                        let sizes = Legendary::locate(&data_paths)
                             .and_then(|lg| info::install_info(&data_paths, &lg, &name, &platform))
-                            .map(|i| i.download_size())
-                            .unwrap_or(0.);
-                        (entry, size)
+                            .map(|i| i.full_size())
+                            .unwrap_or_default();
+                        (entry, sizes)
                     })
                     .await;
                 let alive = this
@@ -121,7 +121,7 @@ impl EpicModifyDialog {
                         if let Some(row) = this.rows.iter_mut().find(|r| r.dlc.app_name == dlc.app_name) {
                             row.installed = entry.as_ref().and_then(|e| e.get("is_installed")).and_then(Value::as_bool).unwrap_or(false);
                             row.info = entry;
-                            row.size = Some(size);
+                            row.sizes = Some(sizes);
                         }
                         cx.notify();
                     })
@@ -172,9 +172,9 @@ impl EpicModifyDialog {
         if self.install_path.is_empty() {
             return;
         }
-        let size = row.size.filter(|s| *s > 0.).map(file_size);
+        let sizes = row.sizes;
         let (path, platform) = (self.install_path.clone(), self.platform.clone());
-        self.svc.update(cx, |s, cx| s.install_dlc(info, &path, &platform, size, cx));
+        self.svc.update(cx, |s, cx| s.install_dlc(info, &path, &platform, sizes, cx));
         // Heroic closes the modal once the install is queued.
         cx.emit(DialogEvent::Close);
     }
@@ -250,7 +250,7 @@ impl EpicModifyDialog {
                     .into_any_element()
             };
         }
-        if row.info.is_none() || row.size.is_none() {
+        if row.info.is_none() || row.sizes.is_none() {
             return icon(Icon::FaSpinner, px(14.), crate::theme::text_primary()).into_any_element();
         }
         button(id("install"), ButtonKind::Primary, tr!("Install"))
@@ -310,8 +310,8 @@ impl Render for EpicModifyDialog {
                     .child(head(tr!("Actions")).w(px(190.)).flex_none().flex().justify_end()),
             );
             for i in 0..self.rows.len() {
-                let size = match self.rows[i].size {
-                    Some(s) => file_size_local(s),
+                let size = match self.rows[i].sizes {
+                    Some((download, _)) => file_size_local(download as f64),
                     None => "...".to_string(),
                 };
                 let cell = self.action_cell(i, cx);
@@ -385,7 +385,7 @@ impl EpicModifyDialog {
         let mut rows = Vec::new();
         for (i, r) in self.rows.iter().enumerate() {
             let app = &r.dlc.app_name;
-            let size = r.size.map(file_size_local).unwrap_or_else(|| "\u{2026}".into());
+            let size = r.sizes.map(|(download, _)| file_size_local(download as f64)).unwrap_or_else(|| "\u{2026}".into());
             let state = if let Some(b) = s.busy_of(app) {
                 format!("{}\u{2026}", b.label)
             } else if let Some(q) = s.queue_state(app) {
@@ -444,7 +444,7 @@ impl crate::console::PadTarget for EpicModifyDialog {
                                 self.confirm = Some(i);
                                 self.console_list.reset();
                             }
-                        } else if self.rows[i].info.is_some() && self.rows[i].size.is_some() {
+                        } else if self.rows[i].info.is_some() && self.rows[i].sizes.is_some() {
                             self.install(i, cx);
                         }
                     }

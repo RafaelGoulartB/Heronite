@@ -1,6 +1,5 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 use serde_json::Value;
 
@@ -8,72 +7,12 @@ use super::{text_of, EpicInstallDialog, Mode};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, card_box, checkbox, error_box, ButtonKind};
+use crate::ui::controls::{action_button, button, card_box, checkbox, ButtonKind};
 use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{choose_path, meta_text, path_field, select_field};
 use crate::ui::icon;
 
 impl EpicInstallDialog {
-    fn size_row(&self) -> Div {
-        let have = self.info.is_some();
-        let cell = |ic: Icon, label: &str, value: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(icon(ic, px(16.), crate::theme::text_primary()))
-                .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(format!("{label}:")))
-                .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(value))
-        };
-        let mut row = div().flex().flex_wrap().gap_x(px(28.)).gap_y(px(6.));
-        if have {
-            row = row.child(cell(Icon::Download, tr!("Download size"), file_size_local(self.download_bytes()))).child(cell(
-                Icon::FaHardDrive,
-                tr!("Install size"),
-                file_size_local(self.disk_bytes()),
-            ));
-        } else if let Some(err) = &self.info_error {
-            row = row.child(error_box(err.lines().next().unwrap_or("").to_string()));
-        } else {
-            row = row.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(icon(Icon::FaSpinner, px(16.), crate::theme::text_primary()))
-                    .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("Getting download and install size..."))),
-            );
-        }
-        row
-    }
-
-    fn space_line(&self, cx: &App) -> Option<Div> {
-        let space = self.space.as_ref()?;
-        let after = self.free_after_queue()? - self.disk_bytes();
-        let enough = self.info.is_none() || after >= 0.;
-        let mut line = div()
-            .text_size(px(13.))
-            .text_color(theme::text_muted())
-            .flex()
-            .flex_wrap()
-            .gap(px(4.))
-            .child(tr!("Space available: {space}", space = space.message));
-        if self.reserved > 0 {
-            line = line.child(tr!("({size} for the download queue)", size = file_size_local(self.reserved as f64)));
-        }
-        if self.info.is_some() && enough {
-            line = line.child(tr!(" - After install: {size}", size = file_size_local(after)));
-        }
-        if !space.writable {
-            line = line.child(div().text_color(theme::caution_text()).child(tr!("Warning: path might not be writable.")));
-        }
-        if !enough {
-            line = line.child(div().text_color(theme::caution_text()).child(tr!("(Not enough disk space)")));
-        }
-        let _ = cx;
-        Some(line)
-    }
-
     fn wine_section(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         if !self.linux_windows_game() {
             return None;
@@ -239,7 +178,7 @@ impl Render for EpicInstallDialog {
                     });
                 }),
             );
-            body = body.child(card_box().py(px(16.)).gap(px(14.)).child(self.size_row()).child(place).children(self.space_line(cx)));
+            body = body.child(card_box().py(px(16.)).gap(px(14.)).child(self.sizes.row()).child(place).children(self.sizes.space_line()));
 
             if !self.sdl.is_empty() || !self.dlcs.is_empty() {
                 body = body.child(crate::ui::controls::caption(tr!("Components to install")));
@@ -254,9 +193,7 @@ impl Render for EpicInstallDialog {
                             row.opacity(0.7).cursor_not_allowed()
                         } else {
                             row.on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(e) = this.sdl.get_mut(i) {
-                                    e.1 = !e.1;
-                                }
+                                this.set_component(i, !checked);
                                 cx.notify();
                             }))
                         }
@@ -266,6 +203,7 @@ impl Render for EpicInstallDialog {
                 body = body.child(crate::ui::controls::card(rows));
             }
             if !self.dlcs.is_empty() {
+                body = body.child(meta_text(tr!("DLCs download separately and use extra space.")));
                 let all = self.dlcs.iter().all(|(_, on)| *on);
                 let mut rows: Vec<AnyElement> = vec![checkbox("epic-dlc-all", all, tr!("Install all DLCs"))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -295,7 +233,7 @@ impl Render for EpicInstallDialog {
             body = body.child(wine);
         }
 
-        let not_enough = self.not_enough();
+        let not_enough = self.sizes.not_enough();
         let ready = self.can_install(cx);
         let primary = if importing {
             action_button(

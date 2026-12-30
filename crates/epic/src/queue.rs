@@ -30,6 +30,12 @@ pub struct InstallParams {
     /// Download size as text (`25.87 GiB`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
+    /// Legendary's transfer total on the first run, before any files were reused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_download_bytes: Option<u64>,
+    /// Space the selected files will occupy after installation, in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_bytes: Option<u64>,
     /// "Force install": the tool skips its own free space check (only legendary has one that can be skipped).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_free_space: bool,
@@ -44,6 +50,14 @@ pub struct InstallParams {
 }
 
 impl InstallParams {
+    /// Keep the legacy human-readable transfer size and the exact disk estimate separate.
+    pub fn with_sizes(mut self, sizes: Option<(u64, u64)>) -> Self {
+        self.initial_download_bytes = None;
+        self.size = sizes.map(|(download, _)| download).filter(|n| *n > 0).map(|n| crate::util::file_size(n as f64));
+        self.disk_bytes = sizes.map(|(_, disk)| disk).filter(|n| *n > 0);
+        self
+    }
+
     /// Title from the stored `GameInfo` (falls back to the app name).
     pub fn title(&self) -> String {
         self.game_info.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or(&self.app_name).to_string()
@@ -205,12 +219,15 @@ mod tests {
         let mut queued = f.finished[0].clone();
         queued.status = None;
         queued.params.app_name = "Other".into();
+        queued.params.disk_bytes = Some(45_010_292_103);
         save(&data_paths, &[queued], &f.finished, false).unwrap();
         let raw = std::fs::read_to_string(path(&data_paths)).unwrap();
         assert!(raw.starts_with("{\n\t\"finished\": ["), "{raw}");
         let doc: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(doc["future"]["a"], 1);
         assert_eq!(doc["queue"][0]["params"]["appName"], "Other");
+        assert_eq!(doc["queue"][0]["params"]["diskBytes"], 45_010_292_103_u64);
+        assert!(doc["finished"][0]["params"].get("diskBytes").is_none());
         assert!(doc["queue"][0].get("status").is_none());
     }
 }

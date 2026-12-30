@@ -7,14 +7,15 @@ use gpui_kit::*;
 use heronite_data::game_config;
 use heronite_data::{AppPaths, DataPaths};
 use heronite_epic::cmd::Legendary;
-use heronite_epic::disk::{self, DiskSpace};
-use heronite_epic::info::{self, Dlc, InstallInfo, Sdl};
+use heronite_epic::disk;
+use heronite_epic::info::{self, ComponentSizes, Dlc, Sdl};
 use heronite_epic::third_party::{self, Provider};
-use heronite_epic::util::{file_size, remove_special_characters};
+use heronite_epic::util::remove_special_characters;
 use heronite_i18n::tr;
 use heronite_wine::WineInstallation;
 use serde_json::Value;
 
+use super::install_sizes::InstallSizes;
 use super::{text_of, DialogEvent};
 use crate::services::{self, downloads::InstallRequest};
 use crate::ui::fields::{new_input, on_commit};
@@ -33,13 +34,12 @@ pub struct EpicInstallDialog {
     mode: Mode,
     third_party: Option<Result<Provider, String>>,
     platform: String,
-    info: Option<InstallInfo>,
-    info_error: Option<String>,
+    loaded: bool,
+    component_sizes: Option<ComponentSizes>,
     path: Entity<InputState>,
-    space: Option<DiskSpace>,
-    reserved: u64,
     dlcs: Vec<(Dlc, bool)>,
     sdl: Vec<(Sdl, bool)>,
+    sizes: InstallSizes,
     // Wine (Linux, Windows builds).
     wine_list: Vec<WineInstallation>,
     wine_loaded: bool,
@@ -93,13 +93,12 @@ impl EpicInstallDialog {
             mode,
             third_party,
             platform: "Windows".into(),
-            info: None,
-            info_error: None,
+            loaded: false,
+            component_sizes: None,
             path,
-            space: None,
-            reserved: 0,
             dlcs: Vec::new(),
             sdl: Vec::new(),
+            sizes: InstallSizes::default(),
             wine_list: Vec::new(),
             wine_loaded: false,
             wine_pick: 0,
@@ -119,29 +118,13 @@ impl EpicInstallDialog {
             this.load_wine(cx);
             return this;
         }
-        // A warm cache (6 hours) shows the sizes at once; a statvfs is cheap.
-        let cached = heronite_epic::cache_store::CacheStore::install_info(&this.data_paths)
-            .get(&this.app_name)
-            .filter(|c| c.get("manifest").is_some_and(|m| !m.is_null()));
-        match cached {
-            Some(c) => this.apply_info(InstallInfo(c)),
-            None => this.load_info(cx),
-        }
-        this.load_sdl(cx);
+        this.load_info(cx);
         this.load_wine(cx);
         let path = text_of(&this.path, cx);
         let queued = services::downloads_started(cx).map(|s| s.read(cx).queued_needs(&this.app_name)).unwrap_or_default();
-        this.space = disk::check(&path);
-        this.reserved = disk::reserved_on(&path, &queued);
+        this.sizes.space = disk::check(&path);
+        this.sizes.reserved = disk::reserved_on(&path, &queued);
         this
-    }
-
-    fn apply_info(&mut self, i: InstallInfo) {
-        log::info!("install info of {}: download {} disk {}", self.app_name, i.download_size(), i.disk_size());
-        // Like Heroic: every owned DLC starts selected.
-        self.dlcs = i.owned_dlc().into_iter().map(|d| (d, true)).collect();
-        self.info = Some(i);
-        self.info_error = None;
     }
 
     fn linux_windows_game(&self) -> bool {
@@ -149,18 +132,46 @@ impl EpicInstallDialog {
     }
 
     fn load_info(&mut self, cx: &mut Context<Self>) {
-        let (data_paths, app, platform) = (self.data_paths.clone(), self.app_name.clone(), self.platform.clone());
+        let (paths, app, platform) = (self.data_paths.clone(), self.app_name.clone(), self.platform.clone());
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
-                    let lg = Legendary::locate(&data_paths)?;
-                    info::install_info(&data_paths, &lg, &app, &platform)
+                    let info = match info::cached_install_info(&paths, &app) {
+                        Some(i) => i,
+                        None => info::install_info(&paths, &Legendary::locate(&paths)?, &app, &platform)?,
+                    };
+                    // Keep Install and the space warning pending until the required tags are known.
+                    let sdl = if info.has_install_tags() { info::game_sdl(&paths, &app) } else { Ok(Vec::new()) };
+                    let (options, sizes) = match sdl {
+                        Ok(options) if options.is_empty() => (options, Ok(info.whole_game())),
+                        Ok(options) => (
+                            options,
+                            info.component_sizes(&paths, &app, &platform).map_err(|err| {
+                                log::warn!("Could not size components of {app}: {err:#}");
+                                tr!("Size unknown").to_string()
+                            }),
+                        ),
+                        // Legendary can still choose the defaults and check free space.
+                        Err(_) => (Vec::new(), Err(tr!("Components unavailable. Legendary will use the defaults.").into())),
+                    };
+                    anyhow::Ok((info.owned_dlc(), options, sizes))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 match res {
-                    Ok(i) => this.apply_info(i),
-                    Err(err) => this.info_error = Some(format!("{err:#}")),
+                    Ok((dlcs, components, sizes)) => {
+                        this.loaded = true;
+                        this.dlcs = dlcs.into_iter().map(|d| (d, true)).collect();
+                        this.sdl = components.into_iter().map(|s| (s, false)).collect();
+                        match sizes {
+                            Ok(sizes) => {
+                                this.component_sizes = Some(sizes);
+                                this.update_sizes();
+                            }
+                            Err(err) => this.sizes.error = Some(err),
+                        }
+                    }
+                    Err(err) => this.sizes.error = Some(format!("{err:#}")),
                 }
                 this.check_space(cx);
                 cx.notify();
@@ -170,18 +181,18 @@ impl EpicInstallDialog {
         .detach();
     }
 
-    /// Selective downloads come from a web API: they must not hold the sizes back.
-    fn load_sdl(&mut self, cx: &mut Context<Self>) {
-        let (data_paths, app) = (self.data_paths.clone(), self.app_name.clone());
-        cx.spawn(async move |this, cx| {
-            let sdl = cx.background_spawn(async move { info::game_sdl(&data_paths, &app) }).await;
-            this.update(cx, |this, cx| {
-                this.sdl = sdl.into_iter().map(|s| (s, false)).collect();
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+    fn update_sizes(&mut self) {
+        if let Some(sizes) = &self.component_sizes {
+            self.sizes.bytes = Some(sizes.size_for(&info::selected_tags(&self.sdl)));
+            self.sizes.estimated_download = sizes.estimated_download;
+        }
+    }
+
+    fn set_component(&mut self, index: usize, on: bool) {
+        if let Some((component, selected)) = self.sdl.get_mut(index) {
+            *selected = component.required || on;
+            self.update_sizes();
+        }
     }
 
     fn load_wine(&mut self, cx: &mut Context<Self>) {
@@ -212,38 +223,13 @@ impl EpicInstallDialog {
         cx.spawn(async move |this, cx| {
             let (space, reserved) = cx.background_spawn(async move { (disk::check(&path), disk::reserved_on(&path, &queued)) }).await;
             this.update(cx, |this, cx| {
-                this.space = space;
-                this.reserved = reserved;
+                this.sizes.space = space;
+                this.sizes.reserved = reserved;
                 cx.notify();
             })
             .ok();
         })
         .detach();
-    }
-
-    fn free_after_queue(&self) -> Option<f64> {
-        self.space.as_ref().map(|s| s.free.saturating_sub(self.reserved) as f64)
-    }
-
-    fn not_enough(&self) -> bool {
-        self.third_party.is_none() && self.info.is_some() && self.free_after_queue().is_some_and(|free| free < self.disk_bytes())
-    }
-
-    fn download_bytes(&self) -> f64 {
-        let Some(i) = &self.info else { return 0. };
-        let tags = self.selected_tags();
-        let extra: f64 = tags.iter().map(|t| i.tag_sizes(t).0).sum();
-        i.download_size() + if self.sdl.is_empty() { 0. } else { extra }
-    }
-
-    fn disk_bytes(&self) -> f64 {
-        let Some(i) = &self.info else { return 0. };
-        let extra: f64 = if self.sdl.is_empty() { 0. } else { self.selected_tags().iter().map(|t| i.tag_sizes(t).1).sum() };
-        i.disk_size() + extra
-    }
-
-    fn selected_tags(&self) -> Vec<String> {
-        self.sdl.iter().filter(|(s, on)| s.required || *on).flat_map(|(s, _)| s.tags.iter().cloned()).filter(|t| !t.is_empty()).collect()
     }
 
     fn wine_selection(&self, cx: &App) -> (Option<String>, Option<Value>) {
@@ -261,7 +247,7 @@ impl EpicInstallDialog {
     fn can_install(&self, cx: &App) -> bool {
         match &self.third_party {
             Some(tp) => tp.is_ok() && !self.busy,
-            None => self.info.is_some() && !text_of(&self.path, cx).is_empty() && !self.busy,
+            None => self.loaded && !text_of(&self.path, cx).is_empty() && !self.busy,
         }
     }
 
@@ -278,13 +264,13 @@ impl EpicInstallDialog {
             game_info: self.game.clone(),
             path,
             platform: self.platform.clone(),
-            sdl_tags: self.selected_tags(),
+            sdl_tags: info::selected_tags(&self.sdl),
             dlcs: self.dlcs.iter().filter(|(_, on)| *on).map(|(d, _)| d.app_name.clone()).collect(),
             language: String::new(),
-            size: Some(file_size(self.download_bytes())),
+            sizes: self.sizes.bytes,
             wine_prefix,
             wine_version,
-            ignore_free_space: self.not_enough(),
+            ignore_free_space: self.sizes.not_enough(),
             build: None,
             upload: None,
         };
@@ -301,7 +287,7 @@ impl EpicInstallDialog {
             sdl_tags: Vec::new(),
             dlcs: Vec::new(),
             language: String::new(),
-            size: None,
+            sizes: None,
             wine_prefix,
             wine_version,
             ignore_free_space: false,
