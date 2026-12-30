@@ -75,7 +75,7 @@ impl CollectionView {
     pub(super) fn console_activity(&mut self, cx: &mut Context<Self>) -> bool {
         let st = &mut self.console.controls;
         st.last_press = Instant::now();
-        if st.idle.take().is_some() {
+        if self.stop_idle() {
             cx.notify();
             return true;
         }
@@ -103,8 +103,8 @@ impl CollectionView {
             // Another window came in front (a game, Alt+Tab): the slideshow
             // would go on drawing behind it on Windows and X11.
             if behind {
-                st.idle = None;
                 st.last_press = Instant::now();
+                self.stop_idle();
                 cx.notify();
             }
             return;

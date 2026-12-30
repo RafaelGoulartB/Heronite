@@ -261,13 +261,23 @@ pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     chain
 }
 
+/// Like [`has_cover_source`], for building a list without checking every file.
+pub fn has_stage_source(game: &CollectionGame) -> bool {
+    has_stage(None, game)
+}
+
 /// Fast check equivalent to `!stage_art(ctx, game).is_empty()` without
 /// allocating the URL list.
 pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
+    has_stage(Some(ctx), game)
+}
+
+fn has_stage(ctx: Option<&ArtContext<'_>>, game: &CollectionGame) -> bool {
+    let available = |value| ctx.is_none_or(|ctx| !ArtContext::is_local(value) || ctx.local_file(value).is_some());
     let info = &game.game;
     let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), game.metadata.as_deref().and_then(|m| m.hero_url.as_deref())];
     for value in managed.into_iter().flatten().filter(|v| !v.is_empty()) {
-        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
+        if available(value) {
             return true;
         }
     }
@@ -275,7 +285,7 @@ pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
         if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
             return true;
         }
-        if ctx.paths.steam_hero(id).exists() {
+        if ctx.is_none_or(|ctx| ctx.paths.steam_hero(id).exists()) {
             return true;
         }
     }
@@ -287,7 +297,7 @@ pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
         present(info.art_square.as_deref()),
     ];
     for value in fallbacks.into_iter().flatten().filter(|v| !is_managed_art(v)) {
-        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
+        if available(value) {
             return true;
         }
     }
@@ -506,6 +516,20 @@ mod tests {
         // The game's square art is another one (the user's): the store's file is not promoted.
         let other = game(false, "https://example.org/mine.png", Some("igdb"), false);
         assert_eq!(first_two(&other), [igdb, ImageRef::Url("https://example.org/mine.png".into())]);
+    }
+
+    #[test]
+    fn a_listed_stage_source_may_still_be_missing_on_disk() {
+        let (_d, paths) = setup();
+        let ctx = ArtContext::new(&paths, None);
+        let game = game_with("x", "sideload", |_, art, _, _, _| {
+            art.hero_url = Some("localart://art/sideload_x/scene.png".into());
+        });
+        assert!(has_stage_source(&game));
+        assert!(!has_stage_art(&ctx, &game));
+        fs::write(paths.art_dir().join("sideload_x/scene.png"), b"x").unwrap();
+        assert!(has_stage_art(&ctx, &game));
+        assert!(!has_stage_source(&game_with("bare", "sideload", |_, _, _, _, _| {})));
     }
 
     #[test]

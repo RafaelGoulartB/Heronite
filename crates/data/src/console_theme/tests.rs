@@ -271,6 +271,15 @@ fn the_screen_saver_keeps_its_times_in_range() {
 }
 
 #[test]
+fn showcase_is_opt_in_even_for_an_existing_slideshow() {
+    let old: ConsolePrefs = lenient(json!({"idle": "attract"})).unwrap();
+    assert_eq!(old.idle_layout, IdleLayout::Classic);
+    let prefs: ConsolePrefs = lenient(json!({"idleLayout": "showcase"})).unwrap();
+    assert_eq!((prefs.idle, prefs.idle_layout), (Idle::Off, IdleLayout::Showcase));
+    assert_eq!(serde_json::to_value(prefs).unwrap()["idleLayout"], "showcase");
+}
+
+#[test]
 fn an_id_cannot_leave_the_themes_folder() {
     let t = ConsoleTheme { id: "../../evil".into(), ..ConsoleTheme::default() }.normalized();
     assert_eq!(t.id, "evil");

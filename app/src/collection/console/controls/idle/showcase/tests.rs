@@ -1,0 +1,196 @@
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures::StreamExt;
+use gpui_kit::{RenderImage, SharedString, Task};
+use heronite_data::{AppPaths, DataPaths};
+use heronite_images::{ImageRef, Variant};
+
+use super::super::{shuffled, Idle, IdleLayout, IdleMode, MAX_SLIDES};
+use super::{cancel, caption_corner, local, visible, ArtChains, Candidate, Caption, ImageStore, Session, Step, MAX_SKIPS, PREFIX};
+
+fn idle(keys: &[&str]) -> Idle {
+    Idle {
+        mode: IdleMode::Attract,
+        showcase: Some(Session::new(ArtChains::default())),
+        order: keys.iter().map(|s| s.to_string().into()).collect(),
+        at: 0,
+        turns: 0,
+        shown: 0,
+        slide: Duration::from_secs(5),
+        cur: None,
+        prev: None,
+        _slides: Task::ready(()),
+    }
+}
+
+fn pixel(rgba: [u8; 4]) -> Arc<RenderImage> {
+    let frame = image::Frame::new(image::RgbaImage::from_pixel(1, 1, image::Rgba(rgba)));
+    Arc::new(RenderImage::new(smallvec::smallvec![frame]))
+}
+
+fn ready(_: &SharedString) -> Candidate {
+    let art = pixel([255; 4]);
+    let caption = Caption { logo: art.clone(), system: None, genre: None };
+    Candidate::Ready(art, caption)
+}
+
+#[test]
+fn full_rounds_are_distinct_and_reshuffle_without_a_boundary_repeat() {
+    let mut keys: Vec<SharedString> = (0..10_000).map(|i| i.to_string().into()).collect();
+    keys.push(keys[0].clone());
+    assert_eq!(shuffled(keys.clone(), IdleLayout::Classic, 11).len(), MAX_SLIDES);
+    let mut show = idle(&[]);
+    show.order = shuffled(keys, IdleLayout::Showcase, 11);
+    let mut previous = Vec::new();
+    for seed in [13, 29, 41] {
+        let mut round = Vec::new();
+        for _ in 0..10_000 {
+            show.resolve(Instant::now(), ready);
+            round.push(show.cur.as_ref().unwrap().key.clone());
+            assert_eq!(show.advance_showcase(Instant::now() + show.slide, seed), Step::Next);
+        }
+        assert_eq!(round.iter().collect::<HashSet<_>>().len(), 10_000);
+        assert_ne!(previous.last(), round.first());
+        assert_ne!(previous, round);
+        previous = round;
+    }
+}
+
+#[test]
+fn two_valid_games_alternate_across_every_round_boundary() {
+    let mut show = idle(&["a", "b"]);
+    for turn in 0..64 {
+        show.resolve(Instant::now(), ready);
+        assert_eq!(show.cur.as_ref().unwrap().key, if turn % 2 == 0 { "a" } else { "b" });
+        assert_eq!(show.advance_showcase(Instant::now() + show.slide, turn), Step::Next);
+    }
+}
+
+#[test]
+fn a_failed_first_pick_cannot_repeat_the_last_game() {
+    let mut show = idle(&["bad", "other", "last"]);
+    show.at = 2;
+    show.resolve(Instant::now(), ready);
+    assert_eq!(show.advance_showcase(Instant::now() + show.slide, 7), Step::Next);
+    show.order = ["bad", "other", "last"].map(SharedString::from).into();
+    show.resolve(Instant::now(), |key| if key == "bad" { Candidate::Failed } else { ready(key) });
+    assert_eq!(show.cur.as_ref().unwrap().key, "other");
+    assert_eq!(show.order.len(), 2);
+}
+
+#[test]
+fn a_slow_last_logo_gets_a_full_turn_before_the_round_wraps() {
+    let mut show = idle(&["first", "last"]);
+    let start = Instant::now();
+    show.resolve(start, ready);
+    let requested = start + show.slide;
+    assert_eq!(show.advance_showcase(requested, 13), Step::Next);
+    show.turns = 1;
+    show.resolve(requested, |_| Candidate::Loading);
+    let tick = requested + show.slide;
+    assert_eq!(show.advance_showcase(tick, 17), Step::Wait(show.slide));
+    assert_eq!(show.cur.as_ref().unwrap().key, "first");
+    assert_eq!(show.shown, 0);
+    let delay = Duration::from_secs(2);
+    show.resolve(tick + delay, ready);
+    assert_eq!(show.cur.as_ref().unwrap().key, "last");
+    assert_eq!(show.shown, 1);
+    assert_eq!(show.advance_showcase(tick + show.slide, 19), Step::Wait(delay));
+    assert_eq!(show.advance_showcase(tick + show.slide + delay, 23), Step::Next);
+    assert_eq!(show.at, 0);
+    assert_eq!(show.order[0], "first");
+}
+
+#[test]
+fn late_pair_keeps_the_old_frame_then_times_out_without_replacing_it() {
+    let mut show = idle(&["first", "late", "next"]);
+    show.resolve(Instant::now(), ready);
+    assert_eq!(show.advance_showcase(Instant::now() + show.slide, 5), Step::Next);
+    show.turns = 1;
+    show.resolve(Instant::now(), |_| Candidate::Loading);
+    show.resolve(Instant::now() + Duration::from_secs(12), |_| Candidate::Loading);
+    assert_eq!(show.cur.as_ref().unwrap().key, "first");
+    assert_eq!(show.shown, 0);
+    assert_eq!(show.advance_showcase(Instant::now() + Duration::from_secs(20), 7), Step::Cancel);
+    show.turns = 2;
+    show.resolve(Instant::now(), ready);
+    assert_eq!(show.cur.as_ref().unwrap().key, "next");
+    assert_eq!(show.prev.as_ref().unwrap().0.key, "first");
+    assert!(!show.order.iter().any(|key| key == "late"));
+}
+
+#[test]
+fn one_working_pair_rotates_without_any_more_loads() {
+    let mut show = idle(&["good", "bad", "also bad"]);
+    show.resolve(Instant::now(), ready);
+    let mut corners = HashSet::new();
+    for turn in 1..=12 {
+        assert_eq!(show.advance_showcase(Instant::now() + show.slide, turn as u64), Step::Next);
+        show.turns = turn;
+        show.resolve(Instant::now(), |key| {
+            assert_ne!(key, "good");
+            Candidate::Failed
+        });
+        corners.insert(caption_corner(show.shown));
+    }
+    assert_eq!(show.order.len(), 1);
+    assert_eq!(corners.len(), 4);
+}
+
+#[test]
+fn broken_pairs_are_bounded_per_turn_then_dim_without_retrying() {
+    let mut show = idle(&["broken"; MAX_SKIPS + 1]);
+    let mut attempts = 0;
+    let mut fail = |_: &SharedString| {
+        attempts += 1;
+        Candidate::Failed
+    };
+    show.resolve(Instant::now(), &mut fail);
+    show.resolve(Instant::now(), &mut fail);
+    assert_eq!(show.order.len(), 1);
+    assert_eq!(show.advance_showcase(Instant::now() + show.slide, 17), Step::Next);
+    show.resolve(Instant::now(), fail);
+    assert_eq!(attempts, MAX_SKIPS + 1);
+    assert_eq!(show.mode, IdleMode::Dim);
+    assert!(show.order.is_empty());
+    show.resolve(Instant::now(), |_| panic!("no more candidates"));
+}
+
+#[test]
+fn a_transparent_logo_or_blank_background_is_not_a_slide() {
+    let opaque = pixel([255; 4]);
+    assert!(visible(&opaque, &opaque));
+    assert!(!visible(&pixel([255, 255, 255, 0]), &opaque));
+    assert!(!visible(&opaque, &pixel([0, 0, 0, 255])));
+}
+
+#[test]
+fn only_local_files_and_steam_cache_lookups_reach_the_loader() {
+    let cache = Path::new("images-cache");
+    let file = ImageRef::File("mark.png".into());
+    let steam = ImageRef::Find { dir: "librarycache".into(), name: "logo.png".into() };
+    let url = "https://example.invalid/logo.png";
+    let chain = local(vec![file.clone(), steam.clone(), ImageRef::Url(url.into())], cache);
+    assert_eq!(chain, [file, steam, ImageRef::File(heronite_images::cache_path(cache, url))]);
+}
+
+#[test]
+fn leaving_showcase_discards_late_results_even_for_the_same_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = DataPaths::at(dir.path());
+    let (mut store, mut rx) = ImageStore::new(data.images_cache_dir(), &AppPaths::for_data(&data));
+    let id = format!("{PREFIX}logo:one:8x8").into();
+    let sources = || vec![ImageRef::File(dir.path().join("missing.png"))];
+    let request = |s: &mut ImageStore| s.get_or_request(&id, sources, 8, 8, Variant::Fit { ink: None }, 150);
+    assert!(request(&mut store).is_none());
+    let late = futures::executor::block_on(rx.next()).unwrap();
+    cancel(&mut store);
+    assert!(request(&mut store).is_none());
+    store.on_loaded(late);
+    assert!(!store.is_failed(&id));
+    store.on_loaded(futures::executor::block_on(rx.next()).unwrap());
+    assert!(store.is_failed(&id));
+}

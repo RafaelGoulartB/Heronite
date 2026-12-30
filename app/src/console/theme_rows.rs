@@ -252,7 +252,7 @@ fn opt_row(o: &Opt, cx: &Ctx) -> Row {
         row = row.enabled(p.idle != Idle::Off);
     }
     // Dimming shows no pictures.
-    if matches!(o.id, "startup.idle_games" | "startup.idle_slide") {
+    if matches!(o.id, "startup.idle_games" | "startup.idle_slide" | "startup.idle_layout") {
         row = row.enabled(p.idle == Idle::Attract);
     }
     if !applies(o.id, &p.theme) {

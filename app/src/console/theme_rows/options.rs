@@ -1,5 +1,5 @@
 use super::*;
-use heronite_data::console_theme::{CarouselStyle, HintStyle, IdleGames, WorldAxis, WorldStyle};
+use heronite_data::console_theme::{CarouselStyle, HintStyle, IdleGames, IdleLayout, WorldAxis, WorldStyle};
 
 pub(super) enum Kind {
     Toggle {
@@ -620,6 +620,16 @@ pub(super) static OPTS: &[Opt] = &[
             set: |p, i| p.idle_slide_secs = IDLE_SLIDES[i].0,
         },
     },
+    sel!(
+        "startup.idle_layout",
+        Startup,
+        n_!("Slideshow layout"),
+        n_!("Showcase needs art and a logo."),
+        &[],
+        IdleLayout,
+        idle_layout_name,
+        idle_layout
+    ),
 ];
 
 pub(super) fn opt(id: &str) -> Option<&'static Opt> {
