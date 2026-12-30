@@ -16,7 +16,7 @@ use decision::{ask, covers, plan, with_missing_folders, Plan};
 pub use decision::{Choice, Mode, Outcome, Question, Reason, Source, Version};
 pub use local::{checked_subfolder, valid_component, valid_relative, Folders};
 pub(crate) use vault::check_launch;
-pub use vault::{fingerprint, game_lock, LocalScope, Session, Vault};
+pub use vault::{fingerprint, game_lock, LocalScope, SaveLock, Session, Vault};
 
 /// The launch cannot safely proceed with a pending decision or a partially applied download.
 #[derive(Debug)]

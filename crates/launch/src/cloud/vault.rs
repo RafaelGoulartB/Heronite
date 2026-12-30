@@ -55,7 +55,21 @@ pub(super) fn plain(path: &Path) -> io::Result<fs::Metadata> {
     Ok(meta)
 }
 
-fn lock(paths: &DataPaths, key: &str, shared: bool) -> Result<File> {
+/// A game or folder lock belongs to its operation. A process spawned on
+/// another thread may still hold a duplicate descriptor between fork and
+/// exec, so simply closing our handle can leave the next operation blocked.
+#[derive(Debug)]
+pub struct SaveLock(File);
+
+impl Drop for SaveLock {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.unlock() {
+            log::warn!("releasing cloud save lock: {error}");
+        }
+    }
+}
+
+fn lock(paths: &DataPaths, key: &str, shared: bool) -> Result<SaveLock> {
     ensure!(key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit()), "Invalid save lock identity");
     fs::create_dir_all(&paths.root)?;
     let dir = paths.root.join(DIR);
@@ -65,11 +79,11 @@ fn lock(paths: &DataPaths, key: &str, shared: bool) -> Result<File> {
     ensure!(plain(&path)?.is_file(), "Invalid save lock");
     let result = if shared { file.try_lock_shared() } else { file.try_lock() };
     result.context(tr!("Another operation is running for this game"))?;
-    Ok(file)
+    Ok(SaveLock(file))
 }
 
 /// Held for the whole game session, or the whole manual operation, including any time spent waiting for the player.
-pub fn game_lock(paths: &DataPaths, runner: &str, app: &str) -> Result<File> {
+pub fn game_lock(paths: &DataPaths, runner: &str, app: &str) -> Result<SaveLock> {
     lock(paths, &fingerprint(&(runner, app))?, false)
 }
 
@@ -106,7 +120,7 @@ impl LocalScope {
         self.folders.iter().any(|(id, &shared)| other.folders.get(id).is_some_and(|&also_shared| !shared || !also_shared))
     }
 
-    fn acquire(&self, paths: &DataPaths, owner: Option<&str>) -> Result<Vec<File>> {
+    fn acquire(&self, paths: &DataPaths, owner: Option<&str>) -> Result<Vec<SaveLock>> {
         let locks = self.folders.iter().map(|(id, &shared)| lock(paths, id, shared)).collect::<Result<Vec<_>>>()?;
         // A terminated process releases its locks, but a different account,
         // title or store can still point at the same half-installed files.
@@ -134,7 +148,13 @@ impl LocalScope {
 /// The game lock is held. Even if discovery or the network is unavailable,
 /// never let the game start on an interrupted local replacement. Unknown
 /// locations fail closed. A known, unrelated prefix cannot block this launch.
-pub(crate) fn check_launch(paths: &DataPaths, runner: &str, app: &str, automatic: bool, active: Option<&LocalScope>) -> Result<Vec<File>> {
+pub(crate) fn check_launch(
+    paths: &DataPaths,
+    runner: &str,
+    app: &str,
+    automatic: bool,
+    active: Option<&LocalScope>,
+) -> Result<Vec<SaveLock>> {
     let prefix = format!("{}.", fingerprint(&(runner, app))?);
     for entry in fs::read_dir(paths.root.join(DIR))? {
         let entry = entry?;
@@ -251,7 +271,7 @@ impl<'de> Deserialize<'de> for Session {
 #[derive(Debug)]
 pub struct Vault {
     dir: PathBuf,
-    _locks: Vec<File>,
+    _locks: Vec<SaveLock>,
 }
 
 impl Vault {
@@ -404,4 +424,22 @@ impl Vault {
             }
         }
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_descriptor_inherited_during_spawn_cannot_keep_a_finished_operation_busy() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path().join("data"));
+    let acquire = || game_lock(&paths, "gog", "42");
+    let operation = acquire().unwrap();
+    // A fork on another thread can retain the open file description until exec.
+    let inherited = operation.0.try_clone().unwrap();
+    assert!(acquire().is_err());
+    drop(operation);
+    let next = acquire().unwrap();
+    drop(inherited);
+    assert!(acquire().is_err());
+    drop(next);
+    assert!(acquire().is_ok());
 }
