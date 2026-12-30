@@ -223,6 +223,28 @@ pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> 
 /// hit and keeps only the Steam hero as fallback; here every step is kept), in
 /// order:
 pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
+    let mut chain = backdrop_art(ctx, game);
+    for value in stage_covers(game) {
+        if let Some(item) = ctx.resolve(value) {
+            push_unique(&mut chain, item);
+        }
+    }
+    chain
+}
+
+fn stage_covers(game: &CollectionGame) -> impl Iterator<Item = &str> {
+    [
+        present(game.overrides.as_ref().and_then(|o| o.art_cover.as_deref())),
+        present(game.game.art_cover.as_deref()),
+        present(game.game.art_square.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|v| !is_managed_art(v))
+}
+
+/// Heroes and backgrounds only. A missing hero must not turn a cover into a full-screen picture.
+pub fn backdrop_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     let info = &game.game;
     let mut chain = Vec::new();
 
@@ -248,12 +270,7 @@ pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     let steam_id = game.steam_app_id.as_deref().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
     let steam_hero = steam_id.map(steam_hero_download_urls);
     let steam_hero = steam_hero.iter().flat_map(|urls| urls[..4].iter().map(|u| Some(u.as_str())));
-    let covers = [
-        present(game.overrides.as_ref().and_then(|o| o.art_cover.as_deref())),
-        present(info.art_cover.as_deref()),
-        present(info.art_square.as_deref()),
-    ];
-    for value in background.into_iter().chain(steam_hero).chain(covers).flatten().filter(|v| !is_managed_art(v)) {
+    for value in background.into_iter().chain(steam_hero).flatten().filter(|v| !is_managed_art(v)) {
         if let Some(item) = ctx.resolve(value) {
             push_unique(&mut chain, item);
         }
@@ -261,18 +278,23 @@ pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     chain
 }
 
-/// Like [`has_cover_source`], for building a list without checking every file.
+/// A possible hero or background for Showcase, without checking every file.
 pub fn has_stage_source(game: &CollectionGame) -> bool {
-    has_stage(None, game)
+    has_backdrop(None, game)
 }
 
 /// Fast check equivalent to `!stage_art(ctx, game).is_empty()` without
 /// allocating the URL list.
 pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
-    has_stage(Some(ctx), game)
+    has_backdrop_art(ctx, game) || stage_covers(game).any(|value| !ArtContext::is_local(value) || ctx.local_file(value).is_some())
 }
 
-fn has_stage(ctx: Option<&ArtContext<'_>>, game: &CollectionGame) -> bool {
+/// Like [`has_stage_art`], excluding cover fallbacks.
+pub fn has_backdrop_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
+    has_backdrop(Some(ctx), game)
+}
+
+fn has_backdrop(ctx: Option<&ArtContext<'_>>, game: &CollectionGame) -> bool {
     let available = |value| ctx.is_none_or(|ctx| !ArtContext::is_local(value) || ctx.local_file(value).is_some());
     let info = &game.game;
     let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), game.metadata.as_deref().and_then(|m| m.hero_url.as_deref())];
@@ -289,13 +311,7 @@ fn has_stage(ctx: Option<&ArtContext<'_>>, game: &CollectionGame) -> bool {
             return true;
         }
     }
-    let fallbacks = [
-        steam_listed(game, "hero").map(|(_, url)| url),
-        present(info.art_background.as_deref()),
-        present(game.overrides.as_ref().and_then(|o| o.art_cover.as_deref())),
-        present(info.art_cover.as_deref()),
-        present(info.art_square.as_deref()),
-    ];
+    let fallbacks = [steam_listed(game, "hero").map(|(_, url)| url), present(info.art_background.as_deref())];
     for value in fallbacks.into_iter().flatten().filter(|v| !is_managed_art(v)) {
         if available(value) {
             return true;
@@ -519,6 +535,25 @@ mod tests {
     }
 
     #[test]
+    fn covers_alone_do_not_qualify_for_showcase() {
+        let (_d, paths) = setup();
+        let ctx = ArtContext::new(&paths, None);
+        let cover = "https://example.org/portrait.png";
+        for index in 0..3 {
+            let game = game_with("x", "sideload", |info, _, _, _, overrides| match index {
+                0 => overrides.art_cover = Some(cover.into()),
+                1 => info.art_cover = Some(cover.into()),
+                _ => info.art_square = Some(cover.into()),
+            });
+            assert!(has_stage_art(&ctx, &game));
+            assert_eq!(stage_art(&ctx, &game), [ImageRef::Url(cover.into())]);
+            assert!(!has_stage_source(&game));
+            assert!(!has_backdrop_art(&ctx, &game));
+            assert!(backdrop_art(&ctx, &game).is_empty());
+        }
+    }
+
+    #[test]
     fn a_listed_stage_source_may_still_be_missing_on_disk() {
         let (_d, paths) = setup();
         let ctx = ArtContext::new(&paths, None);
@@ -527,8 +562,10 @@ mod tests {
         });
         assert!(has_stage_source(&game));
         assert!(!has_stage_art(&ctx, &game));
+        assert!(!has_backdrop_art(&ctx, &game));
         fs::write(paths.art_dir().join("sideload_x/scene.png"), b"x").unwrap();
         assert!(has_stage_art(&ctx, &game));
+        assert!(has_backdrop_art(&ctx, &game));
         assert!(!has_stage_source(&game_with("bare", "sideload", |_, _, _, _, _| {})));
     }
 
@@ -562,6 +599,8 @@ mod tests {
                 ImageRef::Url("https://cdn/square.jpg".into()),
             ]
         );
+        let classic = stage_art(&ctx, &g);
+        assert_eq!(backdrop_art(&ctx, &g), &classic[..classic.len() - 2]);
         let bare = game_with("y", "sideload", |_, _, _, _, _| {});
         assert!(stage_art(&ctx, &bare).is_empty());
         let hashed = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/43/18dc125/library_hero_2x.jpg";
@@ -570,5 +609,6 @@ mod tests {
             metadata.extra.insert(STEAM_CAPSULE_KEY.into(), serde_json::json!({ "appId": "43", "url": "", "hero": hashed }));
         });
         assert_eq!(stage_art(&ctx, &listed)[0], ImageRef::Url(hashed.into()), "the plain Steam paths may be 404");
+        assert_eq!(backdrop_art(&ctx, &listed), stage_art(&ctx, &listed));
     }
 }

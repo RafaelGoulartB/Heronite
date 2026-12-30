@@ -250,7 +250,7 @@ pub(super) fn load(
     let [logo_id, art_id] = &request.ids;
     let sources = || {
         // This can check local paths. Do it once for the candidate, never for the whole order.
-        if !art.has_stage(key) {
+        if !art.has_backdrop(key) {
             return Vec::new();
         }
         let folder = &lib.settings.screenshots.folder;
@@ -264,7 +264,7 @@ pub(super) fn load(
         return unavailable(images, logo_id, &request);
     };
     let (w, h) = request.art;
-    let sources = || local(art.stage(key), &lib.paths.images_cache_dir());
+    let sources = || local(art.backdrop(key), &lib.paths.images_cache_dir());
     let Some(picture) = images
         .loaded(art_id)
         .or_else(|| images.get_or_request(art_id, sources, w, h, Variant::Stage { blur_px: 0., saturation: 1. }, 1000))

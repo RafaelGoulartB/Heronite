@@ -74,6 +74,18 @@ impl ArtChains {
         heronite_data::art::has_stage_art(&self.ctx(lib), g)
     }
 
+    pub fn backdrop(&self, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::backdrop_art(&self.ctx(lib), g))
+    }
+
+    pub fn has_backdrop(&self, key: &str) -> bool {
+        let Some(lib) = self.lib.as_deref() else { return false };
+        let Some(g) = lib.get(key) else { return false };
+        heronite_data::art::has_backdrop_art(&self.ctx(lib), g)
+    }
+
     /// A cover and its fallbacks, shared by the picture and its reflection.
     pub fn family(&self, family: CoverFamily, key: &str, cover_key: &str) -> Vec<heronite_images::ImageRef> {
         let tall = self.cover(cover_key);

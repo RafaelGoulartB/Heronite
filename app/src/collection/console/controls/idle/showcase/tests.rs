@@ -239,3 +239,38 @@ fn timing_out_discards_only_the_pending_pair() {
     cancel(&mut store);
     assert!(request("b").ids.iter().all(|id| store.loaded(id).is_none()));
 }
+
+#[test]
+fn a_cached_cover_cannot_rescue_an_uncached_hero() {
+    use heronite_data::{json_store, Library};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    let hero = "https://example.invalid/hero.png";
+    let cover = "https://example.invalid/cover.png";
+    let cache = paths.images_cache_dir();
+    std::fs::create_dir_all(&cache).unwrap();
+    image::RgbaImage::from_pixel(8, 12, image::Rgba([255u8; 4]))
+        .save_with_format(heronite_images::cache_path(&cache, cover), image::ImageFormat::Png)
+        .unwrap();
+    json_store::write(
+        &paths.sideload_library(),
+        &json!({"games":[
+            {"app_name":"a","runner":"sideload","title":"A","art_background":hero,"art_cover":cover}
+        ]}),
+    )
+    .unwrap();
+    let lib = Arc::new(Library::load(&paths).unwrap());
+    let art = ArtChains::new(lib);
+    let (mut store, mut rx) = ImageStore::new(cache.clone(), &AppPaths::for_data(&paths));
+    let mut loads = |id: &str, chain| {
+        let id = id.into();
+        assert!(store.get_or_request(&id, || local(chain, &cache), 8, 8, Variant::Stage { blur_px: 0., saturation: 1. }, 1).is_none());
+        store.on_loaded(futures::executor::block_on(rx.next()).unwrap());
+        store.loaded(&id).is_some()
+    };
+    assert!(art.has_backdrop("sideload_a"));
+    assert!(!loads("showcase", art.backdrop("sideload_a")));
+    assert!(loads("classic", art.stage("sideload_a")));
+}
