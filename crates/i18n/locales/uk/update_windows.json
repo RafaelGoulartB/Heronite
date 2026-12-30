@@ -1,0 +1,20 @@
+{
+  "An update is ready: restart to install it": "Оновлення готове: перезапустіть програму, щоб встановити його",
+  "Download new versions in the background. They are checked against Heronite's signing key and install when you quit Heronite.": "Завантажуйте нові версії у фоновому режимі. Вони перевіряються за допомогою ключа підпису Heronite та встановлюються після закриття Heronite.",
+  "Heronite {version} is ready to install": "Heronite {version} готовий до встановлення",
+  "It installs when you quit Heronite.": "Він встановлюється після закриття Heronite.",
+  "Only a copy installed with Heronite's setup or unpacked from its portable zip updates itself.": "Оновлюються лише ті копії, які були встановлені за допомогою інсталятора Heronite або розпаковані з його портативного ZIP-архіву.",
+  "Restart to install it now, or it installs when you quit Heronite.": "Перезапустіть систему, щоб встановити оновлення зараз, або воно встановиться після закриття Heronite.",
+  "Restart to install it now, or it installs when you quit.": "Перезапустіть систему, щоб встановити оновлення зараз, або воно встановиться після закриття програми.",
+  "The update could not be unpacked: {error}": "Не вдалося розпакувати оновлення: {error}",
+  "The update has a file outside its folder: {name}": "У оновленні є файл, який знаходиться поза його папкою: {name}",
+  "The update has a link or an encrypted file: {name}": "Оновлення містить посилання або зашифрований файл: {name}",
+  "The update has no {program}": "Оновлення не містить {program}",
+  "The update installs as Heronite restarts": "Оновлення встановлюється під час перезапуску Heronite",
+  "They install when you quit Heronite": "Вони встановлюються під час виходу з Heronite",
+  "This copy's folder ({dir}) is not writable: download new versions by hand.": "Папка цього екземпляра ({dir}) не доступна для запису: завантажте нові версії вручну.",
+  "This release has no Windows setup": "Цей випуск не містить інсталятора для Windows",
+  "This release has no portable zip": "Цей випуск не містить портативного ZIP-файлу",
+  "{why}: restart later, or it installs when you quit Heronite.": "{why}: перезапустіть програму пізніше, інакше оновлення встановиться під час виходу з Heronite.",
+  "{why}: restart later, or it installs when you quit.": "{why}: перезапустіть програму пізніше, інакше оновлення встановиться під час виходу з програми."
+}
