@@ -45,6 +45,11 @@ pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -
 
     if let Some(v) = &patch.title {
         next.title = trimmed_or_none(v);
+        if next.title.is_some() {
+            next.field_sources.insert("title".into(), "manual".into());
+        } else {
+            next.field_sources.shift_remove("title");
+        }
     }
     if let Some(v) = &patch.sort_name {
         next.sort_name = trimmed_or_none(v);
@@ -304,6 +309,7 @@ mod tests {
         .unwrap();
         let md = r.metadata;
         assert_eq!(md.title.as_deref(), Some("New Title"));
+        assert_eq!(md.field_sources["title"], "manual");
         assert_eq!(md.notes, None);
         assert_eq!(md.description.as_deref(), Some("Desc"));
         assert_eq!(md.genres, ["A", "B"]);

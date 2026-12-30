@@ -211,6 +211,8 @@ pub struct MetadataSettings {
     pub allow_adult_covers: bool,
     #[serde(default = "default_true")]
     pub auto_fill_missing: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_rom_titles: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub age_rating_system: String,
     #[serde(default = "default_true")]

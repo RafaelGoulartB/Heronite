@@ -2,11 +2,9 @@
 
 use std::path::Path;
 
-use heronite_data::text::title_key;
+use heronite_data::text::{rom_article_first, title_key};
 
 use crate::util::re;
-
-const ARTICLES: &[&str] = &["The", "A", "An", "Die", "Der", "Das", "Le", "La", "Les", "L'", "El", "Los", "Las", "Il", "Lo", "Gli"];
 
 /// The name without its extension: a last `.xyz` of 1 to 5 letters and
 /// digits with at least one letter (`Super Mario Bros. 3` keeps its
@@ -21,7 +19,7 @@ pub fn strip_extension(name: &str) -> &str {
     }
 }
 
-fn untagged(name: &str) -> String {
+pub(crate) fn untagged(name: &str) -> String {
     let mut depth = 0u32;
     let out: String = name
         .chars()
@@ -40,31 +38,6 @@ fn untagged(name: &str) -> String {
     re!(r"\s+").replace_all(out.trim(), " ").into_owned()
 }
 
-fn article_first(title: &str) -> String {
-    for article in ARTICLES {
-        let tail = format!(", {article}");
-        if let Some(head) = title.strip_suffix(tail.as_str()) {
-            return join_article(article, head);
-        }
-        for sep in [" - ", ": "] {
-            let marker = format!("{tail}{sep}");
-            if let Some(at) = title.find(marker.as_str()) {
-                let rest = &title[at + marker.len()..];
-                return format!("{}{sep}{rest}", join_article(article, &title[..at]));
-            }
-        }
-    }
-    title.to_owned()
-}
-
-fn join_article(article: &str, head: &str) -> String {
-    if article.ends_with('\'') {
-        format!("{article}{head}")
-    } else {
-        format!("{article} {head}")
-    }
-}
-
 fn without_disc(title: &str) -> String {
     re!(r"(?i)[\s,:-]+(?:disc|disk|cd|side)\s*(?:\d+|[a-d])(?:\s*of\s*\d+)?\s*$").replace(title, "").trim().to_owned()
 }
@@ -73,7 +46,7 @@ fn without_disc(title: &str) -> String {
 /// in front, no disc number. `""` when nothing is left.
 pub fn dump_title(file_name: &str) -> String {
     let stem = strip_extension(file_name.trim());
-    without_disc(&article_first(&untagged(&stem.replace('_', " "))))
+    without_disc(&rom_article_first(&untagged(&stem.replace('_', " "))))
 }
 
 /// Roman numerals a key turns into digits (`Final Fantasy VII` =

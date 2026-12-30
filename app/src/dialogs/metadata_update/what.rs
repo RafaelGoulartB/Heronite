@@ -4,7 +4,7 @@ use heronite_data::cover_family::CoverFamily;
 use heronite_i18n::{tr, trn};
 use heronite_metadata::{bulk_fields, BulkArgs, UpdateMode};
 
-use super::{footer_note, tick, MetadataUpdate, Step};
+use super::{footer_note, tick, MetadataUpdate, Step, ROM_TITLE};
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
@@ -16,7 +16,11 @@ const DETAILS: [&str; 10] =
 const PICTURES: [&str; 5] = ["cover", "coverSquare", "coverWide", "hero", "logo"];
 
 fn columns(kept: &[CoverFamily]) -> [(&'static str, Vec<String>); 3] {
-    let all: Vec<String> = bulk_fields().into_iter().filter(|f| CoverFamily::from_field(f).is_none_or(|c| kept.contains(&c))).collect();
+    let all: Vec<String> = bulk_fields()
+        .into_iter()
+        .filter(|f| f != ROM_TITLE)
+        .filter(|f| CoverFamily::from_field(f).is_none_or(|c| kept.contains(&c)))
+        .collect();
     let pick = |list: &[&str]| list.iter().filter(|f| all.iter().any(|a| a == *f)).map(|f| f.to_string()).collect::<Vec<_>>();
     let extras = all.iter().filter(|f| !DETAILS.contains(&f.as_str()) && !PICTURES.contains(&f.as_str())).cloned().collect();
     [(tr!("Details"), pick(&DETAILS)), (tr!("Pictures"), pick(&PICTURES)), (tr!("Extras"), extras)]
@@ -30,16 +34,18 @@ fn mode_title(m: UpdateMode) -> &'static str {
     }
 }
 
-fn mode_line(m: UpdateMode) -> &'static str {
+fn mode_line(m: UpdateMode, titles: bool) -> &'static str {
     match m {
+        UpdateMode::Fill if titles => tr!("What you edited by hand stays"),
         UpdateMode::Fill => tr!("Nothing you have changes"),
         UpdateMode::Refresh => tr!("What you edited by hand stays"),
         UpdateMode::Replace => tr!("Your edits too"),
     }
 }
 
-fn mode_short(m: UpdateMode) -> &'static str {
+fn mode_short(m: UpdateMode, titles: bool) -> &'static str {
     match m {
+        UpdateMode::Fill if titles => tr!("keeps hand edits"),
         UpdateMode::Fill => tr!("empty fields only"),
         UpdateMode::Refresh => tr!("keeps hand edits"),
         UpdateMode::Replace => tr!("replaces hand edits"),
@@ -47,11 +53,19 @@ fn mode_short(m: UpdateMode) -> &'static str {
 }
 
 impl MetadataUpdate {
+    fn has_roms(&self) -> bool {
+        self.sources.is_some() && self.counts.as_ref().is_some_and(|(scope, c)| *scope == self.scope && c.scanned_roms > 0)
+    }
+
+    fn titles_on(&self) -> bool {
+        self.has_roms() && !self.fields_off.contains(ROM_TITLE)
+    }
+
     /// The fields ticked; the covers of a family that is not kept have no
     /// tick and are left out (a job would not fill them anyway).
     fn fields_on(&self) -> Vec<String> {
         let kept = |f: &String| CoverFamily::from_field(f).is_none_or(|c| self.kept.contains(&c));
-        bulk_fields().into_iter().filter(|f| !self.fields_off.contains(f) && kept(f)).collect()
+        bulk_fields().into_iter().filter(|f| !self.fields_off.contains(f) && kept(f) && (f != ROM_TITLE || self.has_roms())).collect()
     }
 
     fn sources_on(&self) -> Vec<String> {
@@ -66,16 +80,28 @@ impl MetadataUpdate {
     }
 
     fn args(&self) -> BulkArgs {
-        let fields = self.fields_on();
-        let fields = (fields.len() < bulk_fields().len()).then_some(fields);
+        // An explicit selection overrides the ROM title preference for this job.
+        let fields = Some(self.fields_on());
         // Every source that is on: `None`, so the job may mark a game no
         // source has as failed.
         let sources = (!self.sources_off.is_empty()).then(|| self.sources_on());
         BulkArgs::update(self.chosen().to_vec(), self.mode, fields, sources)
     }
 
-    fn start(&mut self, cx: &mut Context<Self>) {
-        if self.mode == UpdateMode::Replace && !self.replace_ok {
+    fn ready(&self) -> bool {
+        self.counts.as_ref().is_some_and(|(s, _)| *s == self.scope)
+            && !self.chosen().is_empty()
+            && !self.fields_on().is_empty()
+            && !self.sources_on().is_empty()
+    }
+
+    fn start(&mut self, replace_confirmed: bool, cx: &mut Context<Self>) {
+        // Counts may be refreshing after another job finished while
+        // Replace's confirmation was open.
+        if !self.ready() {
+            return;
+        }
+        if self.mode == UpdateMode::Replace && !replace_confirmed {
             self.confirm_replace = true;
             cx.notify();
             return;
@@ -109,7 +135,7 @@ impl MetadataUpdate {
                     .when(on, |d| d.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
                     .when(!on, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::ink_a(0.06))))
                     .child(div().text_size(px(13.5)).text_color(theme::text_primary()).child(mode_title(m)))
-                    .child(div().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(mode_line(m)))
+                    .child(div().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(mode_line(m, self.titles_on())))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.mode = m;
                         this.confirm_replace = false;
@@ -191,7 +217,31 @@ impl MetadataUpdate {
             let col = div().flex().flex_col().min_w_0().child(head).child(ticks);
             grid = grid.child(if wide { col.flex_grow(2.).flex_shrink(1.).flex_basis(px(0.)) } else { col.flex_1() });
         }
-        grid
+        // Keep titles out of the column-wide "All" shortcuts.
+        let mut card = div().flex().flex_col().child(grid);
+        if self.has_roms() {
+            let on = !self.fields_off.contains(ROM_TITLE);
+            card = card.child(
+                div()
+                    .id("mu-rom-titles")
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(16.))
+                    .pt(px(12.))
+                    .cursor_pointer()
+                    .child(tick(on))
+                    .child(div().flex_none().text_size(px(13.5)).text_color(theme::text_primary()).child(tr!("ROM titles")))
+                    .child(div().min_w_0().text_size(px(12.)).text_color(theme::text_muted()).child(labels::rom_title_help()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.fields_off.remove(ROM_TITLE) {
+                            this.fields_off.insert(ROM_TITLE.into());
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        card
     }
 
     fn render_sources(&self, cx: &mut Context<Self>) -> Div {
@@ -282,7 +332,7 @@ impl MetadataUpdate {
         let (games, fields, sources) = (self.chosen().len(), self.fields_on().len(), self.sources_on().len());
         [
             trn!(games, "{n} game", "{n} games"),
-            mode_short(self.mode).to_string(),
+            mode_short(self.mode, self.titles_on()).to_string(),
             trn!(fields, "{n} field", "{n} fields"),
             trn!(sources, "{n} source", "{n} sources"),
         ]
@@ -312,14 +362,15 @@ impl MetadataUpdate {
                     this.confirm_replace = false;
                     cx.notify();
                 })))
-                .child(button("mu-replace-yes", ButtonKind::Danger, trn!(n, "Replace in {n} game", "Replace in {n} games")).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.replace_ok = true;
-                        this.start(cx);
-                    }),
+                .child(action_button(
+                    "mu-replace-yes",
+                    ButtonKind::Danger,
+                    trn!(n, "Replace in {n} game", "Replace in {n} games"),
+                    self.ready(),
+                    cx.listener(|this, _, _, cx| this.start(true, cx)),
                 ));
         }
-        let ready = n > 0 && !self.fields_on().is_empty() && !self.sources_on().is_empty() && self.sources.is_some();
+        let ready = self.ready();
         let waits = self.hub.read(cx).running();
         let update = if ready {
             icon_action_button(
@@ -327,7 +378,7 @@ impl MetadataUpdate {
                 ButtonKind::Primary,
                 Icon::CloudDownload,
                 trn!(n, "Update {n} game", "Update {n} games"),
-                cx.listener(|this, _, _, cx| this.start(cx)),
+                cx.listener(|this, _, _, cx| this.start(false, cx)),
             )
         } else {
             action_button("mu-start", ButtonKind::Primary, trn!(n, "Update {n} game", "Update {n} games"), false, |_, _, _| {})

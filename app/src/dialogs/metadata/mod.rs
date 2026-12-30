@@ -23,12 +23,15 @@ use super::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
-use crate::ui::dialog::{dialog, title_of, DialogProps};
+use crate::ui::dialog::{dialog, title_of, DialogProps, PAD};
 use crate::ui::fields::select_field;
 use crate::ui::icon;
 
+use heronite_metadata::sources::extra_fields::ROM_TITLE;
+
 pub fn field_label(field: &str) -> &'static str {
     match field {
+        ROM_TITLE => tr!("Title"),
         "description" => tr!("Description"),
         "releaseDate" => tr!("Release date"),
         "developers" => tr!("Developers"),
@@ -286,7 +289,7 @@ impl MetadataDialog {
             .join(" \u{b7} ")
     }
 
-    fn render_footer(&mut self, cx: &mut Context<Self>) -> Div {
+    fn render_footer(&mut self, narrow: bool, cx: &mut Context<Self>) -> Div {
         let sources = self.everything_sources();
         let options: Vec<(SharedString, bool)> = sources.iter().map(|(_, name)| (name.clone().into(), false)).collect();
         let everything = select_field(
@@ -318,16 +321,25 @@ impl MetadataDialog {
             .justify_end()
             .items_center()
             .gap(px(10.))
-            .child(
-                div().flex().flex_1().min_w(px(140.)).items_center().gap(px(6.)).child(icon(Icon::Lock, px(12.), theme::text_dim())).child(
+            .when(!narrow, |d| {
+                d.child(
                     div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(theme::text_dim())
-                        .child(tr!("A locked field stays as it is in every later update.")),
-                ),
-            )
+                        .flex()
+                        .flex_1()
+                        .min_w(px(140.))
+                        .items_center()
+                        .gap(px(6.))
+                        .child(icon(Icon::Lock, px(12.), theme::text_dim()))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child(tr!("A locked field stays as it is in every later update.")),
+                        ),
+                )
+            })
             .child(div().w(px(220.)).flex_none().child(everything))
             .child(button("md-close", ButtonKind::Ghost, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))))
             .child(action_button(
@@ -350,16 +362,28 @@ impl Render for MetadataDialog {
         let area = crate::ui::content_size(window);
         let (vw, vh) = (f32::from(area.width), f32::from(area.height));
         let columns_h = COLUMNS_H.min(vh * 0.68).max(260.);
+        let width = 1060f32.min(vw * 0.94);
+        let narrow = width < 700.;
+        let left_w = (width * 0.32).clamp(226., 310.);
         let left = match self.change.is_some() {
             true => self.render_change(cx),
-            false => self.render_found_as(cx),
+            false => self.render_found_as(left_w < 300., cx),
         };
-        let body = div().flex().gap(px(20.)).h(px(columns_h)).child(left.w(px(310.)).flex_none()).child(self.render_fields(window, cx));
-        let footer = self.render_footer(cx);
+        let gap = if narrow { 12. } else { 20. };
+        let compact = width - 2. * PAD - left_w - gap < fields::TABLE_W;
+        let body =
+            div().flex().gap(px(gap)).h(px(columns_h)).child(left.w(px(left_w)).flex_none()).child(self.render_fields(compact, window, cx));
+        let footer = self.render_footer(narrow, cx);
+        let origin = self.origin_line();
+        let (title, lead) = if narrow {
+            let lead = if origin.is_empty() { self.title.clone().into() } else { title_of(&self.title, &origin) };
+            (tr!("Metadata").into(), lead)
+        } else {
+            (title_of(tr!("Metadata"), &self.title), origin.into())
+        };
         let entity = cx.entity().downgrade();
         let main = dialog(
-            DialogProps::new("collection-metadata", Icon::TravelExplore, title_of(tr!("Metadata"), &self.title), 1060f32.min(vw * 0.94))
-                .lead(self.origin_line()),
+            DialogProps::new("collection-metadata", Icon::TravelExplore, title, width).lead(lead),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

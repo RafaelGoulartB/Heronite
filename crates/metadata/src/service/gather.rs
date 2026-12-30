@@ -11,7 +11,7 @@ use heronite_data::steam_tags::SteamTagsFile;
 use indexmap::IndexMap;
 
 use super::fetch::{asks_details, is_picture_source};
-use super::MetadataService;
+use super::{rom_titles, MetadataService};
 use crate::confidence::YEAR_SLACK;
 use crate::record;
 use crate::sources::{
@@ -70,7 +70,22 @@ fn missed(sources: &SourceRegistry, unreachable: &[String], fields: Option<&[Str
 }
 
 pub(super) type SteamTagsCache = parking_lot::Mutex<Option<(Option<SystemTime>, Arc<SteamTagsFile>)>>;
-pub(super) type LocalMetaCache = parking_lot::Mutex<Option<(Option<(SystemTime, u64)>, Arc<LocalMetaFile>)>>;
+pub(super) type LibraryCache<T> = parking_lot::Mutex<Option<(Option<(SystemTime, u64)>, Arc<T>)>>;
+
+/// The overlay and Heroic title overrides may each contain thousands of
+/// games. Read each file once per batch unless it changes on disk.
+pub(super) fn library_file<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path, cache: &LibraryCache<T>) -> Option<Arc<T>> {
+    let stamp = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+    let mut cache = cache.lock();
+    if let Some((saved, file)) = cache.as_ref() {
+        if *saved == stamp {
+            return Some(file.clone());
+        }
+    }
+    let file = Arc::new(json_store::read::<T>(path).ok()?);
+    *cache = Some((stamp, file.clone()));
+    Some(file)
+}
 
 /// The games of each source the lookups must use: the record's pinned
 /// ones, changed by the arguments' `pins` and `unlinks`.
@@ -102,18 +117,8 @@ impl MetadataService {
         fields.iter().filter(|f| d.provides(f) && sources.field_order(settings, f).contains(&d.id)).cloned().collect()
     }
 
-    fn local_meta_file(&self) -> Option<Arc<LocalMetaFile>> {
-        let path = self.paths.local_meta();
-        let stamp = std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-        let mut cache = self.local_meta.lock();
-        if let Some((saved, file)) = cache.as_ref() {
-            if *saved == stamp {
-                return Some(file.clone());
-            }
-        }
-        let file = Arc::new(json_store::read::<LocalMetaFile>(&path).ok()?);
-        *cache = Some((stamp, file.clone()));
-        Some(file)
+    pub(super) fn local_meta_file(&self) -> Option<Arc<LocalMetaFile>> {
+        library_file(&self.paths.local_meta(), &self.local_meta)
     }
 
     pub(super) fn source_game(
@@ -450,7 +455,15 @@ impl MetadataService {
     fn wanted(d: &SourceDescriptor, args: &MetadataApplyArgs, view: &SourceGame) -> bool {
         let fields = match &view.fields {
             Some(fields) => !fields.is_empty(),
-            None => args.only_fields.as_ref().is_none_or(|f| f.iter().any(|field| d.provides(field))),
+            None => args.only_fields.as_ref().is_none_or(|f| {
+                f.iter().any(|field| {
+                    if field == crate::sources::extra_fields::ROM_TITLE {
+                        view.store.as_deref() == Some("emulator") && rom_titles::offers_title(d)
+                    } else {
+                        d.provides(field)
+                    }
+                })
+            }),
         };
         args.only_sources.as_ref().is_none_or(|s| s.contains(&d.id)) && fields
     }

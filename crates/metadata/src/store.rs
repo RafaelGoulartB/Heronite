@@ -19,7 +19,7 @@ pub fn get_all_game_metadata(paths: &DataPaths) -> Result<IndexMap<String, Colle
     Ok(json_store::read::<MetadataFile>(&paths.metadata())?.games.into_iter().map(|(key, md)| (key, tidy(md))).collect())
 }
 
-fn tidy(mut md: CollectionGameMetadata) -> CollectionGameMetadata {
+pub(crate) fn tidy(mut md: CollectionGameMetadata) -> CollectionGameMetadata {
     md.platforms = platform_names(std::mem::take(&mut md.platforms));
     md
 }

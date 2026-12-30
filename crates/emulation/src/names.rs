@@ -30,7 +30,7 @@ pub fn sanitize_rom_name(name: &str) -> String {
             c => s.push(c),
         }
     }
-    ws_re().replace_all(&s, " ").trim().to_string()
+    heronite_data::text::rom_article_first(ws_re().replace_all(&s, " ").trim())
 }
 
 /// `romProperties`: the comma-separated parts of every `(...)` / `[...]`.

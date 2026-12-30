@@ -8,13 +8,14 @@ use heronite_data::library::metadata_key;
 use heronite_data::models::CollectionGameMetadata;
 use indexmap::IndexMap;
 
-use super::fetch::{decide_in, review_candidates};
-use super::{MetadataService, Offline};
+use super::fetch::is_picture_source;
+use super::{rom_titles, MetadataService, Offline};
 use crate::record;
 use crate::review::{self, group_hits, MatchChoice, MatchPick, ReviewEntry, ReviewItem, ReviewReason};
-use crate::sources::{is_on, SourceContext};
+use crate::sources::extra_fields::ROM_TITLE;
+use crate::sources::{is_on, SourceContext, SourceRegistry, STORE};
 use crate::store::{as_runner, current_or_blank, get_game_metadata, upsert_game_metadata};
-use crate::types::{BulkItem, Lookup, MetadataApplyArgs, SourceAnswer, SourceHit};
+use crate::types::{BulkItem, Lookup, MetadataApplyArgs, MetadataCandidate, SourceAnswer, SourceHit};
 
 /// The user's answer for a game of the review.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +56,10 @@ pub struct SourceSearch {
     pub unreachable: Vec<String>,
     /// Those that need a key first (IGDB without one).
     pub needs_key: Vec<String>,
+}
+
+fn includes_title(entry: &ReviewEntry) -> bool {
+    entry.only_fields.as_ref().is_some_and(|fields| fields.iter().any(|f| f == ROM_TITLE))
 }
 
 impl MetadataService {
@@ -112,8 +117,9 @@ impl MetadataService {
             return Err(Offline.into());
         }
         let current = get_game_metadata(&self.paths, runner, &game.app_name)?;
-        let reason = decide_in(&gathered.sources, &gathered.candidates, current.as_ref()).review.unwrap_or(ReviewReason::Requested);
-        Ok(ReviewEntry::new(&game.app_name, runner, &game.title, reason, &review_candidates(&gathered.sources, &gathered.candidates)))
+        let reason =
+            self.decide_game(&gathered.sources, &args, &gathered.candidates, current.as_ref()).review.unwrap_or(ReviewReason::Requested);
+        Ok(self.review_for(&args, reason, &gathered.sources, &gathered.candidates))
     }
 
     /// Searches every source that can search, is on, is healthy and has its
@@ -154,6 +160,34 @@ impl MetadataService {
         out
     }
 
+    pub(super) fn review_for(
+        &self,
+        args: &MetadataApplyArgs,
+        reason: ReviewReason,
+        sources: &SourceRegistry,
+        candidates: &[MetadataCandidate],
+    ) -> ReviewEntry {
+        let rom = self.scanned_rom(&args.runner, &args.app_name);
+        // The sideload store is just the scan name, never a match to confirm.
+        let details: Vec<_> =
+            candidates.iter().filter(|c| !is_picture_source(sources, &c.source) && !(rom && c.source == STORE)).cloned().collect();
+        let mut entry = ReviewEntry::new(&args.app_name, &args.runner, &args.title, reason, &details);
+        // Keep the title choice at queue time, including a one-time opt-out.
+        // Otherwise, unrelated partial jobs still review the full record.
+        if rom {
+            if let Some(fields) = args.only_fields.as_ref().filter(|fs| fs.iter().any(|f| f == ROM_TITLE)) {
+                entry.only_fields = Some(fields.clone());
+            } else if self.metadata_settings().use_rom_titles {
+                let mut fields = self.fetch_fields(&MetadataApplyArgs::default());
+                if args.only_fields.is_none() {
+                    fields.push(ROM_TITLE.into());
+                }
+                entry.only_fields = Some(fields);
+            }
+        }
+        entry
+    }
+
     /// Applies the user's answer for `game` (queued or not); see
     /// [`Resolution`]. Blocking (a match is looked up). Offline, or a
     /// chosen game that cannot be read ([`MatchUnavailable`]), is an error
@@ -176,8 +210,10 @@ impl MetadataService {
                 }
                 let mut pins: IndexMap<String, Option<String>> = picks.iter().map(|p| (p.source.clone(), Some(p.id.clone()))).collect();
                 let current = get_game_metadata(&self.paths, runner, &game.app_name)?;
+                let only_fields = self.review_entry(&key).and_then(|e| e.only_fields);
+                let title_only = rom_titles::only(only_fields.as_deref());
                 for (source, m) in current.as_ref().map(record::source_matches).unwrap_or_default() {
-                    if !m.pinned {
+                    if !title_only && !m.pinned {
                         pins.entry(source).or_insert(None);
                     }
                 }
@@ -190,6 +226,7 @@ impl MetadataService {
                     overwrite_existing: Some(true),
                     preserve_manual: Some(true),
                     pins: Some(pins.clone()),
+                    only_fields,
                     ..Default::default()
                 };
                 let preview = self.preview_game_metadata(&args)?;
@@ -212,27 +249,70 @@ impl MetadataService {
                     record::clear_source_match(&mut md, source);
                 }
                 record::clear_no_match(&mut md);
-                let md = self.persist_images(md, self.metadata_settings().download_images);
-                let saved = upsert_game_metadata(&self.paths, md)?;
+                let md = if title_only { md } else { self.persist_images(md, self.metadata_settings().download_images) };
+                let (_, saved) = self.save_fetched(preview.current, md)?;
                 self.unqueue(&key)?;
                 Ok(Resolved::Saved(Box::new(saved)))
             }
         }
     }
 
-    pub(super) fn queue_review(&self, entry: ReviewEntry) -> Result<Option<ReviewEntry>> {
+    pub(super) fn queue_review(&self, entry: &mut ReviewEntry) -> Result<Option<ReviewEntry>> {
         let key = metadata_key(&entry.runner, &entry.app_name);
-        let before = review::update(&self.paths, |file| Ok(file.games.insert(key, entry)))?;
+        let before = review::update(&self.paths, |file| {
+            // A second, narrower lookup must not discard a pending review.
+            if let Some(old) = file.games.get(&key) {
+                if entry.only_fields != old.only_fields && (includes_title(entry) || includes_title(old)) {
+                    let mut fields = old.only_fields.clone().unwrap_or_else(|| self.fetch_fields(&MetadataApplyArgs::default()));
+                    for field in entry.only_fields.clone().unwrap_or_else(|| self.fetch_fields(&MetadataApplyArgs::default())) {
+                        if !fields.contains(&field) {
+                            fields.push(field);
+                        }
+                    }
+                    entry.only_fields = Some(fields);
+                    if old.title == entry.title {
+                        for hit in &old.hits {
+                            if !entry.hits.iter().any(|h| h.source == hit.source && h.id == hit.id) {
+                                entry.hits.push(hit.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(file.games.insert(key, entry.clone()))
+        })?;
         self.queue_changed();
         Ok(before)
     }
 
     pub(super) fn unqueue(&self, key: &str) -> Result<Option<ReviewEntry>> {
+        self.unqueue_if(key, |_| true)
+    }
+
+    pub(super) fn unqueue_after_fetch(&self, key: &str, args: &MetadataApplyArgs) -> Result<Option<ReviewEntry>> {
+        self.unqueue_if(key, |entry| {
+            // A narrower job cannot resolve the rest of a pending review.
+            if rom_titles::only(args.only_fields.as_deref()) {
+                return rom_titles::only(entry.only_fields.as_deref());
+            }
+            !includes_title(entry)
+                || args
+                    .only_fields
+                    .as_ref()
+                    .map_or_else(|| self.metadata_settings().use_rom_titles, |fields| fields.iter().any(|f| f == ROM_TITLE))
+        })
+    }
+
+    fn unqueue_if(&self, key: &str, resolved: impl Fn(&ReviewEntry) -> bool) -> Result<Option<ReviewEntry>> {
         if !review::load(&self.paths).games.contains_key(key) {
             return Ok(None);
         }
-        let removed = review::update(&self.paths, |file| Ok(file.games.shift_remove(key)))?;
-        self.queue_changed();
+        let removed = review::update(&self.paths, |file| {
+            Ok(if file.games.get(key).is_some_and(resolved) { file.games.shift_remove(key) } else { None })
+        })?;
+        if removed.is_some() {
+            self.queue_changed();
+        }
         Ok(removed)
     }
 

@@ -10,7 +10,7 @@ use heronite_data::settings::METADATA_FIELDS;
 use heronite_data::steam_tags::SteamTagsFile;
 
 use super::attention::classify;
-use super::MetadataService;
+use super::{rom_titles, MetadataService};
 use crate::job::{bulk_fields, GameCounts};
 use crate::merge::has_field_value;
 use crate::sources::{extra_fields, ids, is_on, SourceDescriptor, SourceGame, SourceKind};
@@ -88,7 +88,9 @@ impl MetadataService {
         let fields: Vec<&'static str> = METADATA_FIELDS.iter().copied().chain(families.kept_extra_fields()).collect();
         let fillable = self.fillable_fields(&settings, &fields, None);
         let tags = is_on(&settings, ids::STEAM_TAGS).then(|| SteamTagsFile::load(&self.paths));
-        let overlay = registry.needs_overlay().then(|| json_store::read::<LocalMetaFile>(&self.paths.local_meta()).ok()).flatten();
+        let overlay = (registry.needs_overlay() || games.iter().any(|g| as_runner(&g.runner) == "sideload"))
+            .then(|| json_store::read::<LocalMetaFile>(&self.paths.local_meta()).ok())
+            .flatten();
         let needs_download: Vec<String> =
             sources.iter().filter(|d| !registry.downloaded(&self.paths, &d.id)).map(|d| d.id.clone()).collect();
 
@@ -115,6 +117,16 @@ impl MetadataService {
             let md = records.get(&metadata_key(as_runner(&game.runner), &game.app_name));
 
             let mut missing: Vec<&str> = missing_details(md, &fillable).collect();
+            let local = overlay.as_ref().and_then(|o| o.games.get(&game.app_name));
+            if let Some(meta) = local.filter(|m| as_runner(&game.runner) == "sideload" && rom_titles::scanned(m)) {
+                counts.scanned_roms += 1;
+                if settings.use_rom_titles
+                    && self.can_update_rom(meta, md, false)
+                    && !md.is_some_and(|m| record::is_locked(m, extra_fields::ROM_TITLE))
+                {
+                    missing.push(extra_fields::ROM_TITLE);
+                }
+            }
             let steam_id = tag_steam_id(game, md);
             if let (Some(file), Some(id)) = (&tags, &steam_id) {
                 if !file.apps.contains_key(id) {
@@ -135,7 +147,7 @@ impl MetadataService {
                 ..Default::default()
             };
             let platforms = md.map_or(&[][..], |m| m.platforms.as_slice());
-            let view = SourceGame::new(&args, overlay.as_ref().and_then(|o| o.games.get(&game.app_name)), platforms);
+            let view = SourceGame::new(&args, local, platforms);
             for d in sources.iter().filter(|d| !needs_download.contains(&d.id)) {
                 if registry.applies(&self.paths, &settings, d, &view) {
                     *counts.reach.entry(d.id.clone()).or_default() += 1;

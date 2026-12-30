@@ -277,6 +277,7 @@ const INDEX: &[(Section, &[&str])] = &[
             "Download a shape as soon as a view starts using it",
             "When details arrive",
             "Fill missing metadata in the background",
+            "Use metadata titles for emulated games",
             "Copy covers to disk",
             "Allow adult covers",
             "Show age ratings",

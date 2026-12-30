@@ -182,6 +182,14 @@ pub(super) fn row_audience(r: &SourceRow) -> String {
     }
 }
 
+pub(crate) fn rom_title_setting_help() -> &'static str {
+    tr!("Keeps custom titles and filenames. For existing games, select ROM titles in Update metadata.")
+}
+
+pub(crate) fn rom_title_help() -> &'static str {
+    tr!("Only scanned ROMs with a reliable match. Custom titles and filenames stay unchanged.")
+}
+
 /// A field a source fills, as its chip says it.
 pub(crate) fn field_name(field: &str) -> &str {
     match field {

@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use heronite_i18n::tr;
 
-use super::{format_value, Busy, MetadataDialog, CLEAR, KEEP, STORE_SOURCE};
+use super::{format_value, Busy, MetadataDialog, CLEAR, KEEP, ROM_TITLE, STORE_SOURCE};
 use crate::dialogs::metadata_update::words;
 use crate::dialogs::DialogEvent;
 
@@ -61,6 +61,9 @@ impl MetadataDialog {
                 // A pick of a source that no longer has a value goes back
                 // to what the merge proposes.
                 self.chosen.retain(|field, source| {
+                    if field == ROM_TITLE {
+                        return source == KEEP || p.rom_titles.contains_key(source);
+                    }
                     source == KEEP
                         || source == CLEAR
                         || p.candidates.iter().any(|c| &c.source == source && !format_value(Some(&c.metadata), field).is_empty())
@@ -95,6 +98,14 @@ impl MetadataDialog {
     /// the game has.
     pub(super) fn default_pick(&self, field: &str) -> String {
         let Some(p) = &self.preview else { return KEEP.into() };
+        if field == ROM_TITLE {
+            if p.proposed.title.as_deref() != Some(&self.title) {
+                if let Some(id) = p.proposed.field_sources.get(field).filter(|id| p.rom_titles.get(*id) == p.proposed.title.as_ref()) {
+                    return id.clone();
+                }
+            }
+            return KEEP.into();
+        }
         // GameDB must not replace manual values by default in the
         // per-game dialog. The user can still choose their value.
         if self.current().and_then(|m| m.field_sources.get(field)).is_some_and(|s| s == "manual")
@@ -141,6 +152,12 @@ impl MetadataDialog {
 
     /// The value `source` ([`KEEP`]: the game) has for `field`.
     pub(super) fn value_of(&self, field: &str, source: &str) -> String {
+        if field == ROM_TITLE {
+            if source == KEEP {
+                return self.title.clone();
+            }
+            return self.preview.as_ref().and_then(|p| p.rom_titles.get(source)).cloned().unwrap_or_default();
+        }
         format_value(self.metadata_of(source), field)
     }
 
@@ -150,6 +167,9 @@ impl MetadataDialog {
     pub(super) fn visible_fields(&self) -> Vec<&'static str> {
         let Some(p) = &self.preview else { return Vec::new() };
         let mut out = Vec::new();
+        if !p.rom_titles.is_empty() || p.locks.iter().any(|f| f == ROM_TITLE) {
+            out.push(ROM_TITLE);
+        }
         for f in METADATA_FIELDS {
             if f == "cover" {
                 out.extend(self.kept.iter().map(|family| family.field()));
@@ -193,7 +213,9 @@ impl MetadataDialog {
     /// Whether `field` has something that "Empty" would take away: what the
     /// game has, or what the merge would save.
     pub(super) fn can_clear(&self, field: &str) -> bool {
-        !self.frozen(field) && (!self.value_of(field, KEEP).is_empty() || !self.value_of(field, &self.default_pick(field)).is_empty())
+        field != ROM_TITLE
+            && !self.frozen(field)
+            && (!self.value_of(field, KEEP).is_empty() || !self.value_of(field, &self.default_pick(field)).is_empty())
     }
 
     /// Pins `id` as the game of `source` (`None`: find it again by itself)

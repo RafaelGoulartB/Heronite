@@ -5,7 +5,7 @@ use heronite_i18n::tr;
 use heronite_metadata::picture_size::{family_of, resolution_label};
 use heronite_metadata::ArtKind;
 
-use super::fields::{Choice, LABEL_W};
+use super::fields::{field_layout, Choice};
 use super::{field_label, is_picture, MetadataDialog};
 use crate::dialogs::covers::Slot;
 use crate::icons::Icon;
@@ -280,7 +280,7 @@ impl MetadataDialog {
     /// A picture's row: its name and "More options…" (the Covers dialog on
     /// its slot: every region's box, the image search, a file), the tiles,
     /// the details and the lock.
-    pub(super) fn picture_row(&mut self, field: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn picture_row(&mut self, field: &'static str, compact: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let choices = self.choices(field);
         let picked = self.pick(field);
         let frozen = self.frozen(field);
@@ -297,40 +297,28 @@ impl MetadataDialog {
             tiles = tiles.child(div().py(px(6.)).text_size(px(12.5)).text_color(theme::text_dim()).child(tr!("Empty")));
         }
         let slot = Slot::of_field(field);
-        div()
+        let label = div()
             .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(12.))
-            .py(px(6.))
-            .px(px(14.))
-            .border_b_1()
-            .border_color(theme::row_separator())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w(px(LABEL_W))
-                    .flex_none()
-                    .gap(px(2.))
-                    .child(div().truncate().text_size(px(12.5)).text_color(theme::text_muted()).child(field_label(field)))
-                    .when_some(slot, |d, slot| {
-                        d.child(
-                            div()
-                                .id(SharedString::from(format!("md-choose-covers-{field}")))
-                                .truncate()
-                                .text_size(px(11.5))
-                                .text_color(theme::accent())
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(theme::text_bright()))
-                                .child(tr!("More options\u{2026}"))
-                                .on_click(cx.listener(move |this, _, window, cx| this.open_covers(slot, window, cx))),
-                        )
-                    }),
-            )
-            .child(div().relative().flex_1().min_w_0().child(tiles).children(scroll_arrows(field, &scroll)))
-            .child(self.picture_details(field, &choices))
-            .child(div().flex().flex_none().child(self.clear_button(field, cx)).child(self.lock_button(field, cx)))
+            .flex_col()
+            .gap(px(2.))
+            .child(div().truncate().text_size(px(12.5)).text_color(theme::text_muted()).child(field_label(field)))
+            .when_some(slot, |d, slot| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("md-choose-covers-{field}")))
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(theme::accent())
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(theme::text_bright()))
+                        .child(tr!("More options\u{2026}"))
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_covers(slot, window, cx))),
+                )
+            });
+        let value = div().relative().child(tiles).children(scroll_arrows(field, &scroll));
+        let source = self.picture_details(field, &choices);
+        let actions = div().flex().flex_none().child(self.clear_button(field, cx)).child(self.lock_button(field, cx));
+        field_layout(label, value, source, actions, compact)
     }
 
     /// The fields drawn as pictures, in the order shown.
