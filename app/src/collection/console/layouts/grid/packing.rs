@@ -89,7 +89,7 @@ impl Packing {
         let anchor = if (row + 1) as f32 * pitch > offset && (row as f32) * pitch < offset + view {
             focus
         } else {
-            // The wheel can leave focus off screen. Keep the first visible game there instead.
+            // During a long glide, focus can still be several screens away.
             let first = (offset / pitch).floor().max(0.) as usize;
             old.rows[first.min(old.rows.len() - 1)].start
         };
@@ -174,7 +174,7 @@ mod tests {
         // Three fronts per row become two. The top row is partially clipped.
         assert_eq!(at(12, 3. * pitch + 18.), Some(5. * pitch + 18.));
         assert_eq!(at(8, 2. * pitch + 18.), Some(4. * pitch + 18.));
-        // Focus stays on row zero, but the wheel has scrolled down to game 6.
+        // Focus stays on row zero while the view starts at game 6.
         assert_eq!(at(0, 2. * pitch + 18.), Some(3. * pitch + 18.));
         // A row touching the bottom edge isn't visible.
         assert_eq!(at(12, 2. * pitch), Some(3. * pitch));

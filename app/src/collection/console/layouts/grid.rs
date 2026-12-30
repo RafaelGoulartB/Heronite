@@ -902,6 +902,27 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
+    fn measured_rows_shift_before_layout_but_a_filter_restart_goes_to_the_top() {
+        let keys: Vec<SharedString> = (0..30).map(|i| i.to_string().into()).collect();
+        let space = Space { room: 520., height: 225., strips: 0., scale: 1., labels: 0., viewport: 800. };
+        let cold = Rc::new(Packing::new(&keys, space, 0, |_| None));
+        let wide = Rc::new(Packing::new(&keys, space, 1, |_| Some((7, 5))));
+        let mut nav = Nav { packed: Some(cold.clone()), aim: Some((0, 75.)), ..Nav::default() };
+        // Focus stays on row zero. Game 6 moves down one row while the handle still has no child bounds.
+        let pitch = u(space.line_height());
+        let top = pitch * 2. + u(18.);
+        nav.scroll.handle().set_offset(point(px(0.), -top));
+        nav.set_rows(3, Some(wide), keys.len(), space.height);
+        assert_eq!(nav.scroll.handle().offset().y, -(top + pitch));
+        assert!(nav.aim.is_some());
+
+        nav.restart = true;
+        nav.set_rows(3, Some(cold), keys.len(), space.height);
+        assert_eq!(nav.scroll.handle().offset().y, px(0.));
+        assert!(nav.aim.is_none());
+    }
+
+    #[test]
     fn cycling_show_on_a_computed_shelf_keeps_the_chip_in_place() {
         let mut f = Filters { shelf: Some(("recent".into(), "Recent".into())), ..Default::default() };
         for (show, favourites) in SHOW_STEPS {

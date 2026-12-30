@@ -98,7 +98,7 @@ impl Glide {
         *self.st.borrow_mut() = GlideState { goal: Some(goal), snap: true, ..GlideState::default() };
     }
 
-    /// Move with a repacked row before layout, without starting a glide for wheel scrolling.
+    /// Move with a repacked row before layout, leaving an idle view at its new offset.
     /// The driver resolves an existing goal against the new child bounds.
     pub fn repack(&self, offset: f32, goal: Goal) {
         self.set(offset);
@@ -418,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn repacking_a_wheel_scrolled_view_keeps_it_idle() {
+    fn repacking_an_idle_view_does_not_reveal_offscreen_focus() {
         let glide = Glide::new(Axis::Y);
         glide.repack(747., Goal::Reveal { ix: 0, margin: 40. });
         assert!(glide.st.borrow().goal.is_none());
