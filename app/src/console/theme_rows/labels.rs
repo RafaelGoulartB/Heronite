@@ -38,7 +38,10 @@ label_fn!(layout_name, Layout {
     Wheel => n_!("Wheel"),
     Carousel => n_!("Carousel"),
     Xbox => n_!("Series X"),
+    Worlds => n_!("Worlds"),
 });
+label_fn!(world_axis_name, WorldAxis { Systems => n_!("Systems"), Genres => n_!("Genres") });
+label_fn!(world_style_name, WorldStyle { Panorama => n_!("Panorama"), Gallery => n_!("Gallery") });
 label_fn!(start_on_name, StartOn { First => n_!("First tab"), Last => n_!("Last tab used") });
 label_fn!(a_button_name, AButton { Details => n_!("Opens the page"), Play => n_!("Plays") });
 label_fn!(hero_title_name, HeroTitle { Text => n_!("Text"), Logo => n_!("Logo, if there is one") });

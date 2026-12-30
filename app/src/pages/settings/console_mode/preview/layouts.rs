@@ -4,7 +4,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
     CarouselStyle, FactStyle, GridPanel, GridPanelArt, Headings, HeroTitle, Layout, Size3, SpotActions, TileShape, TileSize, TileTitles,
-    WheelItems,
+    WheelItems, WorldAxis, WorldStyle,
 };
 use heronite_i18n::tr;
 
@@ -30,6 +30,7 @@ pub(super) fn content(p: &mut Pic) -> Div {
         Layout::Wheel => wheel(p, layer),
         Layout::Carousel => carousel(p, layer),
         Layout::Xbox => xbox(p, layer),
+        Layout::Worlds => worlds(p, layer),
     }
 }
 
@@ -551,6 +552,50 @@ fn grid(p: &mut Pic, layer: Div) -> Div {
         out = out.child(p.at(p.width() - 190., top, side));
     }
     out
+}
+
+fn worlds(p: &mut Pic, layer: Div) -> Div {
+    let choice = |axis, label: &'static str| {
+        let active = p.t.layouts.world_axis == axis;
+        div()
+            .px(p.u(8.))
+            .py(p.u(4.))
+            .rounded_full()
+            .bg(if active { Hsla::from(p.accent) } else { p.panel })
+            .child(p.label(label, 9., if active { p.on_fill(p.accent) } else { p.text }).font_weight(W_BOLD))
+    };
+    let titles = div()
+        .flex()
+        .items_center()
+        .gap(p.u(6.))
+        .child(choice(WorldAxis::Systems, tr!("Systems")))
+        .child(choice(WorldAxis::Genres, tr!("Genres")));
+    let layer = layer.child(p.scrim_left(0.5)).child(p.scrim_bottom(0.7)).child(p.at(32., p.top() + 12., titles));
+    if p.t.layouts.world_style == WorldStyle::Gallery {
+        let w = (p.width() - 116.) / 4.2;
+        let h = 144.;
+        let (tw, th) = p.texture_size(w, h);
+        let mut row = div().flex().w(p.u(p.width() - 108.));
+        for i in 0..5 {
+            let src =
+                p.art.samples.get(i % p.n.max(1)).and_then(|s| p.art.covers.as_mut()?.get_strip(&s.key, &s.cover, tw, th, p.art.scale));
+            let strip = div().flex_none().w(p.u(w)).h(p.u(h)).opacity(if i == 0 { 1. } else { 0.55 });
+            let strip = match src {
+                Some(src) => strip.child(img(src).size_full().object_fit(ObjectFit::Fill)),
+                None => strip.child(p.line(w * 0.8, h, 0.35).ml(p.u(w * 0.1))),
+            };
+            row = row.child(strip.when(i > 0, |d| d.ml(p.u(2. - w * 0.2))));
+        }
+        return layer
+            .child(p.at(54., p.top() + 48., row))
+            .child(p.at(54. + w * 0.26, p.top() + 199., div().w(p.u(w * 0.48)).h(p.u(2.)).rounded_full().bg(p.accent)))
+            .child(p.at(32., 260., p.line(180., 15., 0.9)));
+    }
+    let mut row = div().flex().gap(p.u(6.));
+    for i in 0..5 {
+        row = row.child(div().w(p.u(104.)).h(p.u(40.)).rounded(p.u(6.)).bg(if i == 0 { p.accent } else { Rgba { a: 0.18, ..p.text } }));
+    }
+    layer.child(p.at(32., 177., p.line(210., 24., 0.95))).child(p.at(32., 215., p.line(86., 7., 0.7))).child(p.at(32., 249., row))
 }
 
 fn wheel(p: &mut Pic, layer: Div) -> Div {

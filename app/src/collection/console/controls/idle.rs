@@ -89,12 +89,8 @@ impl CollectionView {
 
     /// The games of `games` that have art, shuffled.
     fn idle_order(&self, games: IdleGames) -> Vec<SharedString> {
-        let mut keys: Vec<SharedString> = self
-            .console_games(games.as_str())
-            .iter()
-            .map(|g| SharedString::from(g.key.clone()))
-            .filter(|k| self.art.has_stage(k))
-            .collect();
+        let mut keys: Vec<SharedString> =
+            self.idle_games(games.as_str()).iter().map(|g| SharedString::from(g.key.clone())).filter(|k| self.art.has_stage(k)).collect();
         keys.sort();
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
         shuffled(keys, seed)

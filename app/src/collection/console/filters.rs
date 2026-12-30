@@ -21,8 +21,9 @@ const SHOW_LABELS: [&str; 3] = [n_!("All"), n_!("Installed"), n_!("Not installed
 
 pub(super) enum Results {
     Search,
-    /// A shelf opens over its own tab, leaving the Library tab as it was.
-    Shelf {
+    /// View all and a search from the Worlds picker both open a temporary
+    /// grid over the current tab, leaving the library as it was.
+    Scoped {
         origin: TabSpec,
         previous_search: String,
         previous_grid: Box<layouts::GridNav>,
@@ -41,6 +42,8 @@ enum Item {
 #[derive(Default)]
 pub(super) struct FiltersNav {
     focus: usize,
+    // Cancel a search opened from the picker if no filter was changed.
+    preview: bool,
     scroll: ScrollHandle,
     /// The focus moved: bring it into view on the next render.
     reveal: bool,
@@ -50,8 +53,8 @@ pub(super) fn filters_own_list(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Wheel)
 }
 
-fn target_for(tab: usize, spec: TabSpec, tabs: &[TabSpec], shelf: bool) -> (usize, TabSpec) {
-    if shelf {
+fn target_for(tab: usize, spec: TabSpec, tabs: &[TabSpec], scoped: bool) -> (usize, TabSpec) {
+    if scoped || spec.layout == Layout::Worlds {
         return (tab, TabSpec { layout: Layout::Grid, ..spec });
     }
     if filters_own_list(spec.layout) {
@@ -64,8 +67,8 @@ fn target_for(tab: usize, spec: TabSpec, tabs: &[TabSpec], shelf: bool) -> (usiz
 }
 
 impl ConsoleUi {
-    pub(super) fn shelf_origin_changed(&self, tabs: &[TabSpec], rows: &[heronite_data::console_theme::ShelfSpec]) -> bool {
-        let Some(Results::Shelf { origin, .. }) = &self.results else { return false };
+    pub(super) fn results_origin_changed(&self, tabs: &[TabSpec], rows: &[heronite_data::console_theme::ShelfSpec]) -> bool {
+        let Some(Results::Scoped { origin, .. }) = &self.results else { return false };
         let computed = self.tab_navs.get(self.tab).and_then(|nav| nav.grid.filters.shelf.as_ref());
         tabs.get(self.tab).is_none_or(|tab| tab.name != origin.name || tab.layout != origin.layout || tab.source != origin.source)
             || computed.is_some_and(|(kind, _)| {
@@ -73,8 +76,14 @@ impl ConsoleUi {
             })
     }
 
+    pub(super) fn close_filters(&mut self) {
+        if self.filters.take().is_some_and(|panel| panel.preview) {
+            self.close_results();
+        }
+    }
+
     pub(super) fn close_results(&mut self) {
-        if let Some(Results::Shelf { previous_search, previous_grid, .. }) = self.results.take() {
+        if let Some(Results::Scoped { previous_search, previous_grid, .. }) = self.results.take() {
             self.search = previous_search;
             if let Some(nav) = self.tab_navs.get_mut(self.tab) {
                 nav.grid = *previous_grid;
@@ -84,30 +93,46 @@ impl ConsoleUi {
 }
 
 impl CollectionView {
-    pub(super) fn viewing_shelf(&self) -> bool {
-        matches!(self.console.results, Some(Results::Shelf { .. }))
+    pub(super) fn viewing_scoped_grid(&self) -> bool {
+        matches!(self.console.results, Some(Results::Scoped { .. }))
     }
 
     pub(super) fn filters_target(&self) -> (usize, TabSpec) {
         let (tab, spec) = self.console_tab_spec();
-        target_for(tab, spec, &look::theme().tabs, self.viewing_shelf())
+        target_for(tab, spec, &look::theme().tabs, self.viewing_scoped_grid())
+    }
+
+    pub(super) fn open_scoped_grid(&mut self, origin: TabSpec, filters: Filters) {
+        let previous_grid = Box::new(std::mem::take(&mut self.tab_nav(self.console.tab).grid));
+        self.console.results = Some(Results::Scoped { origin, previous_grid, previous_search: std::mem::take(&mut self.console.search) });
+        self.tab_nav(self.console.tab).grid.filters = filters;
     }
 
     /// Opens the panel with the search field focused.
     pub(super) fn open_console_filters(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.console.filters = Some(FiltersNav::default());
+        let spec = self.console_tab_spec().1;
+        let preview = spec.layout == Layout::Worlds && !self.console.worlds.open() && self.console.results.is_none();
+        if preview {
+            self.open_scoped_grid(spec, self.console.world_filters());
+        }
+        self.console.filters = Some(FiltersNav { preview, ..Default::default() });
         cx.notify();
     }
 
     /// The filters changed: the target grid from its first game, in sight.
     pub(super) fn console_show_filtered(&mut self) {
+        if let Some(panel) = &mut self.console.filters {
+            panel.preview = false;
+        }
         let (target, _) = self.filters_target();
         let nav = &mut self.tab_nav(target).grid;
         nav.index = 0;
         nav.toolbar = None;
         nav.restart = true;
         self.tab_nav(target).wheel.restart_list();
-        if target >= look::theme().tabs.len() {
+        if self.console.worlds.open() && !self.viewing_scoped_grid() {
+            self.console.worlds.show_games();
+        } else if target >= look::theme().tabs.len() {
             self.console.results = Some(Results::Search);
         } else if target != self.console.tab {
             self.console.tab = target;
@@ -451,6 +476,31 @@ mod tests {
     use super::{target_for, ConsoleUi, Layout, Results, TabSpec};
 
     #[test]
+    fn a_picker_search_is_temporary_even_if_the_panel_closes_unchanged() {
+        for preview in [true, false] {
+            let mut ui = ConsoleUi::default();
+            ui.tab_navs.push(Default::default());
+            ui.tab_navs[0].grid.index = 4;
+            ui.results = Some(Results::Scoped {
+                origin: TabSpec::new("Worlds", Layout::Worlds, "installed"),
+                previous_search: "other tab".into(),
+                previous_grid: Box::new(std::mem::take(&mut ui.tab_navs[0].grid)),
+            });
+            ui.filters = Some(super::FiltersNav { preview, ..Default::default() });
+            ui.search = "picker only".into();
+            ui.close_filters();
+            assert!(ui.filters.is_none());
+            assert_eq!(ui.results.is_none(), preview);
+            if !preview {
+                assert_eq!(ui.search, "picker only");
+                ui.close_results();
+            }
+            assert_eq!(ui.search, "other tab");
+            assert_eq!(ui.tab_navs[0].grid.index, 4);
+        }
+    }
+
+    #[test]
     fn temporary_results_restore_search_grid_and_saved_filters_on_exit() {
         let origin = TabSpec::new("Collection", Layout::Shelves, "favourites");
         let mut console = ConsoleUi::default();
@@ -458,25 +508,25 @@ mod tests {
         console.kept_filters.show = 2;
         console.tab_navs[0].grid.index = 9;
         console.tab_navs[0].grid.filters.favourites = true;
-        console.results = Some(Results::Shelf {
+        console.results = Some(Results::Scoped {
             previous_grid: Box::new(std::mem::take(&mut console.tab_navs[0].grid)),
             origin: origin.clone(),
             previous_search: "library query".into(),
         });
         console.search = "shelf query".into();
-        assert!(!console.shelf_origin_changed(std::slice::from_ref(&origin), &[]));
+        assert!(!console.results_origin_changed(std::slice::from_ref(&origin), &[]));
         console.tab_navs[0].grid.filters.shelf = Some(("recent".into(), "Recent".into()));
-        assert!(console.shelf_origin_changed(std::slice::from_ref(&origin), &[]));
+        assert!(console.results_origin_changed(std::slice::from_ref(&origin), &[]));
         let enabled = [heronite_data::console_theme::ShelfSpec::new("recent", true)];
-        assert!(!console.shelf_origin_changed(std::slice::from_ref(&origin), &enabled));
+        assert!(!console.results_origin_changed(std::slice::from_ref(&origin), &enabled));
         let mut customized = origin.clone();
         customized.shelves = Some(enabled.to_vec());
-        assert!(!console.shelf_origin_changed(&[customized], &enabled));
+        assert!(!console.results_origin_changed(&[customized], &enabled));
         console.tab_navs[0].grid.filters.shelf = Some(("status:played".into(), "Played".into()));
         let statuses = [heronite_data::console_theme::ShelfSpec::new("statuses", true)];
-        assert!(!console.shelf_origin_changed(&[origin], &statuses));
-        assert!(console.shelf_origin_changed(&[TabSpec::new("Collection", Layout::Shelves, "installed")], &enabled));
-        assert!(console.shelf_origin_changed(&[], &enabled));
+        assert!(!console.results_origin_changed(&[origin], &statuses));
+        assert!(console.results_origin_changed(&[TabSpec::new("Collection", Layout::Shelves, "installed")], &enabled));
+        assert!(console.results_origin_changed(&[], &enabled));
         console.close_results();
         assert_eq!(console.search, "library query");
         assert_eq!(console.kept_filters.show, 2);

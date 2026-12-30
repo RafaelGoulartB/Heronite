@@ -20,6 +20,7 @@ mod sidebar;
 mod sources;
 mod status;
 mod tile;
+mod worlds;
 
 use std::time::{Duration, Instant};
 
@@ -77,6 +78,7 @@ pub(super) struct ConsoleUi {
     pub kept_filters: KeptFilters,
     filters: Option<filters::FiltersNav>,
     results: Option<filters::Results>,
+    worlds: worlds::Nav,
     /// Connected controller name.
     pub controller: Option<String>,
     art_key: Option<SharedString>,
@@ -196,6 +198,7 @@ impl CollectionView {
             self.images.forget_prefix("l:");
             self.images.forget_prefix("cw:");
             self.images.forget_prefix("cr:");
+            self.images.forget_prefix("strip:");
             self.images.forget_matching(|id| backdrop::is_backdrop_id(id) || id.starts_with("a:"));
             self.close_console_dialog();
             self.page = Page::Collection;
@@ -243,6 +246,7 @@ impl CollectionView {
             self.console.tab = prefs.last_tab.min(prefs.theme.tabs.len().saturating_sub(1));
         }
         self.console.theme_epoch = look::epoch();
+        self.console.worlds.sync_preferences(prefs.theme.layouts.world_axis, prefs.theme.layouts.world_style);
         // Fullscreen (`fullscreen`), unless `--fullscreen` already holds it
         // for the whole run.
         if prefs.fullscreen && !crate::system::fullscreen_asked(cx) {
@@ -497,13 +501,21 @@ impl CollectionView {
         if self.console.results.is_some() {
             self.filters_target()
         } else {
-            self.console_tab_spec()
+            let (tab, mut spec) = self.console_tab_spec();
+            if spec.layout == Layout::Worlds {
+                spec.layout = self.console.worlds.layout();
+            }
+            (tab, spec)
         }
     }
 
     fn switch_tab(&mut self, delta: isize) {
         let n = look::theme().tabs.len();
         self.console.close_results();
+        if self.console.worlds.open() {
+            self.world_step(delta);
+            return;
+        }
         if n < 2 {
             return;
         }
@@ -570,7 +582,7 @@ impl CollectionView {
         }
         if self.console.filters.is_some() {
             if !self.filters_pad(pad, window, cx) {
-                self.console.filters = None;
+                self.console.close_filters();
             }
             return;
         }
@@ -613,6 +625,7 @@ impl CollectionView {
                 // An empty tab can return before the layout handles search.
                 Pad::Y => self.open_console_filters(window, cx),
                 Pad::B if self.console.results.is_some() => self.console.close_results(),
+                Pad::B if self.console.worlds.open() => self.world_back(),
                 Pad::B => self.open_sidebar(cx),
                 _ => {}
             }
@@ -710,7 +723,9 @@ impl CollectionView {
     pub(super) fn console_tab_hints(&self) -> Vec<Hint> {
         let theme = look::theme();
         let mut h = Vec::new();
-        if theme.tabs.len() > 1 {
+        if self.console.worlds.open() {
+            h.push(hint(Btn::Bumpers, tr!("Tabs")));
+        } else if theme.tabs.len() > 1 {
             let next = &theme.tabs[(self.console.tab + 1) % theme.tabs.len()];
             h.push(hint(Btn::Bumpers, if theme.tabs.len() == 2 { tab_label(next).to_string() } else { tr!("Tabs").to_string() }));
         }
@@ -776,7 +791,7 @@ impl CollectionView {
             Screen::Tabs => {
                 let (tab, spec) = self.console_shown_tab();
                 let mut h = self.layout_hints(tab, &spec);
-                if self.console.results.is_some() {
+                if self.console.results.is_some() || self.console.worlds.open() {
                     h.push(hint(Btn::B, tr!("Back")));
                 }
                 h
@@ -843,6 +858,9 @@ impl CollectionView {
 
     fn console_top_bar(&self, right: Option<f32>) -> Div {
         let theme = look::theme();
+        if let Some(bar) = self.world_top_bar() {
+            return bar;
+        }
         let names: Vec<SharedString> = theme.tabs.iter().map(tab_label).collect();
         let label = theme.interface.label.trim().to_string();
         let tab = self.console.tab.min(names.len().saturating_sub(1));
@@ -873,7 +891,7 @@ impl CollectionView {
     /// The tabs along the bottom (`tab_bar: bottom`), when there are several.
     fn console_bottom_tabs(&self) -> Option<Div> {
         let theme = look::theme();
-        (theme.interface.tab_bar == TabBar::Bottom && theme.tabs.len() > 1).then(|| {
+        (!self.console.worlds.open() && theme.interface.tab_bar == TabBar::Bottom && theme.tabs.len() > 1).then(|| {
             let items: Vec<(SharedString, crate::icons::Icon)> =
                 theme.tabs.iter().map(|t| (tab_label(t), kit::tab_icon(&t.source, t.layout))).collect();
             kit::tabs_bottom(&items, self.console.tab.min(items.len() - 1))
@@ -885,9 +903,15 @@ impl CollectionView {
         self.console_script(window, cx);
         self.sync_captures();
         let theme = look::theme();
+        // Selecting a different shelf editor target can switch tabs
+        // without changing the theme itself.
+        if self.console.worlds.changed(self.console.tab, &theme.tabs) {
+            self.console.exit_world();
+        }
         if self.console.theme_epoch != look::epoch() {
+            self.console.worlds.sync_preferences(theme.layouts.world_axis, theme.layouts.world_style);
             // The tab underneath this temporary grid may have moved or gone.
-            if self.console.shelf_origin_changed(&theme.tabs, theme.shelves_for(self.console.tab)) {
+            if self.console.results_origin_changed(&theme.tabs, theme.shelves_for(self.console.tab)) {
                 self.console.close_results();
             }
             self.console.theme_epoch = look::epoch();

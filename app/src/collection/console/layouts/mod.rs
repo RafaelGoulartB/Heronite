@@ -51,6 +51,7 @@ pub(super) fn scrim(layout: Layout) -> Scrim {
         Layout::Cinema => Scrim::Cinema,
         Layout::Carousel => Scrim::Carousel,
         Layout::Dashboard | Layout::Wheel => Scrim::Full,
+        Layout::Worlds => Scrim::Cinema,
         // The game panel sits over the art: evenly dark, like the lists.
         Layout::Grid if look::theme().layouts.grid_panel == GridPanel::Right => Scrim::Full,
         Layout::Grid => Scrim::Library,
@@ -101,7 +102,7 @@ impl CollectionView {
     }
 
     pub(super) fn keep_grid_filters(&mut self, tab: usize, before: (usize, bool)) {
-        if self.viewing_shelf() {
+        if self.viewing_scoped_grid() || self.console.worlds.open() {
             return;
         }
         let f = self.tab_nav(tab).grid.filters.clone();
@@ -142,6 +143,7 @@ impl CollectionView {
             Layout::Wheel => self.render_wheel(tab, spec, window, cx),
             Layout::Carousel => self.render_carousel(tab, spec, window, cx),
             Layout::Xbox => self.render_xbox(tab, spec, window, cx),
+            Layout::Worlds => self.render_world_picker(spec, window, cx),
         }
     }
 
@@ -156,6 +158,7 @@ impl CollectionView {
             Layout::Wheel => self.wheel_pad(tab, spec, pad, window, cx),
             Layout::Carousel => self.carousel_pad(tab, spec, pad, window, cx),
             Layout::Xbox => self.xbox_pad(tab, spec, pad, window, cx),
+            Layout::Worlds => self.world_pad(spec, pad, window, cx),
         }
     }
 
@@ -194,7 +197,7 @@ impl CollectionView {
     pub(super) fn layout_wheel_row(&self) -> bool {
         let (tab, spec) = self.console_shown_tab();
         match spec.layout {
-            Layout::Carousel => true,
+            Layout::Carousel | Layout::Worlds => true,
             Layout::Spotlight => self.console.tab_navs.get(tab).is_none_or(|n| n.spotlight.on_row()),
             Layout::Cinema => self.console.tab_navs.get(tab).is_none_or(|n| n.cinema.on_row()),
             _ => false,
@@ -232,6 +235,7 @@ impl CollectionView {
             Layout::Wheel => self.wheel_hints(tab, spec),
             Layout::Carousel => self.carousel_hints(tab, spec),
             Layout::Xbox => self.xbox_hints(tab, spec),
+            Layout::Worlds => self.world_hints(),
         }
     }
 }
@@ -274,7 +278,7 @@ pub(in crate::collection::console) fn body_width(window: &Window) -> f32 {
 }
 
 /// Height of the body under the shell's top bar (and above its hint bar), design px.
-fn body_height(window: &Window, hints: bool) -> f32 {
+pub(in crate::collection::console) fn body_height(window: &Window, hints: bool) -> f32 {
     /// Height of the shell's top bar and hint bar around the body, design px.
     const TOP_BAR: f32 = 76.;
     const HINT_BAR: f32 = 60.;
@@ -423,13 +427,7 @@ impl CollectionView {
         }
         let Some(lib) = self.lib.as_ref() else { return };
         let filters = Filters::for_shelf(shelf, lib, &self.categories, &self.smart_groups);
-        let previous_grid = Box::new(std::mem::take(&mut self.tab_nav(self.console.tab).grid));
-        self.console.results = Some(Results::Shelf {
-            previous_grid,
-            origin: self.console_tab_spec().1,
-            previous_search: std::mem::take(&mut self.console.search),
-        });
-        self.tab_nav(self.console.tab).grid.filters = filters;
+        self.open_scoped_grid(self.console_tab_spec().1, filters);
         self.console_show_filtered();
     }
 

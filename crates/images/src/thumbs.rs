@@ -39,6 +39,7 @@ pub fn thumb_key(identity: &str, variant: Variant, tw: u32, th: u32, opts: &Opts
     h.update(th.to_le_bytes());
     match variant {
         Variant::Cover => h.update([0u8]),
+        Variant::Strip => h.update([10u8]),
         Variant::Fit { ink: None } => h.update([4u8]),
         Variant::Reflection => {
             h.update([6u8]);

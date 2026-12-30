@@ -161,12 +161,14 @@ A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, t
 
 In **Customize → Screens**, [add a tab for each system, genre or collection](assets/screenshots/console-many-tabs.webp). Under [**Edit shelves for**](assets/screenshots/console-tab-shelves.webp), choose a tab and turn on **Custom shelves** to give it its own rows. Other tabs keep the shared rows. See [how to set up tabs and shelves](docs/extension/console-themes.md#rows-for-individual-tabs).
 
+With the [**Worlds** theme](docs/extension/console-themes.md#worlds), pick a [system](assets/screenshots/console-worlds.webp) or [genre](assets/screenshots/console-worlds-gallery.webp) to open its [home screen](assets/screenshots/console-worlds-home.webp). Use LB and RB to browse all its games or [narrow the list](assets/screenshots/console-worlds-grid.webp). For example, choose Nintendo Switch and then Adventure, or start with Adventure and pick Nintendo Switch.
+
 To keep the original proportions of mixed box art, choose [**Customize → Covers → Cover fit → Whole cover**](assets/screenshots/console-whole-covers.webp). Each Console theme saves this choice separately from the desktop.
 
 Whenever the [on-screen keyboard](assets/screenshots/console-keyboard.webp) opens, you can also type on a physical keyboard. Press Enter to confirm or Esc to cancel. In notes and game descriptions, Shift+Enter starts a new line.
 
 - The **[Captures](docs/AUDIO.md#watch-from-the-controller)** tab brings each game’s screenshots and replays together. Filter by type and play, pause or resume a clip with the controller.
-- **Themes:** eight layouts (Shelves, Spotlight, Cinema, Grid, Wheel, and more), with your own covers, colours, fonts, and menus.
+- **Themes:** nine layouts (Shelves, Spotlight, Cinema, Grid, Wheel, Worlds and more), with your own covers, colours, fonts, and menus.
 - **Share them:** seven built-in themes, or export yours as a `.heronite-theme.json` file.
 - **Light when off:** nothing loads until you turn it on. It can open at startup or when a controller connects.
 

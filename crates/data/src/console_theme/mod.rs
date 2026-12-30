@@ -104,7 +104,19 @@ str_enum! {
         Carousel = "carousel",
         /// A row of tiles over the art, the newest one wide, groups below.
         Xbox = "xbox",
+        /// Pick a system or genre, then browse its own shelves and grid.
+        Worlds = "worlds",
     } default Shelves
+}
+
+str_enum! {
+    /// The first grouping in Worlds. The triggers switch it on the picker.
+    pub enum WorldAxis { Systems = "systems", Genres = "genres" } default Systems
+}
+
+str_enum! {
+    /// The picker over the focused group's artwork.
+    pub enum WorldStyle { Panorama = "panorama", Gallery = "gallery" } default Panorama
 }
 
 str_enum! {
@@ -687,6 +699,8 @@ impl Default for LaunchOptions {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LayoutOptions {
+    pub world_axis: WorldAxis,
+    pub world_style: WorldStyle,
     pub grid_panel: GridPanel,
     pub grid_panel_art: GridPanelArt,
     /// Grid: LT / RT jump to the next / previous letter.
@@ -707,6 +721,8 @@ pub struct LayoutOptions {
 impl Default for LayoutOptions {
     fn default() -> Self {
         Self {
+            world_axis: WorldAxis::Systems,
+            world_style: WorldStyle::Panorama,
             grid_panel: GridPanel::Title,
             grid_panel_art: GridPanelArt::Background,
             jump_letters: false,

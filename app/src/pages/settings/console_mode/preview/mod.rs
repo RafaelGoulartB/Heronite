@@ -487,9 +487,13 @@ impl<'a, 'b> Pic<'a, 'b> {
         self.cover_all().bg(linear_gradient(180., linear_color_stop(self.shade(0.), 0.35), linear_color_stop(self.shade(a), 1.)))
     }
 
+    fn has_bottom_tabs(&self) -> bool {
+        self.t.interface.tab_bar == TabBar::Bottom && self.t.tabs.len() > 1
+    }
+
     /// Where the content may start (under the top bar).
     pub fn top(&self) -> f32 {
-        if self.t.interface.tab_bar == TabBar::Bottom {
+        if self.has_bottom_tabs() {
             34.
         } else {
             48.
@@ -498,7 +502,7 @@ impl<'a, 'b> Pic<'a, 'b> {
 
     /// Where the content must end (above the bottom bar or hint bar).
     pub fn bottom(&self) -> f32 {
-        let bar = self.t.interface.tab_bar == TabBar::Bottom;
+        let bar = self.has_bottom_tabs();
         let hints = self.t.controls.hints == Hints::Always && self.t.controls.hint_style == HintStyle::Bar;
         CANVAS_H
             - if bar {

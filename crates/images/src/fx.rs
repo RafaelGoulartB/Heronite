@@ -291,9 +291,39 @@ pub fn gaussian_blur(buf: &mut Vec<u8>, w: usize, h: usize, sigma: f32) {
     // `buf` again (even number of passes).
 }
 
+/// Cut a fifth of the width from each row. Only the two edge pixels
+/// need fractional coverage. Keep any transparency in the artwork.
+pub fn strip(buf: &mut [u8], w: usize, h: usize) {
+    let inset = w as f32 * 0.2;
+    for (y, row) in buf.chunks_exact_mut(w * 4).enumerate() {
+        let left = inset * (1. - (y as f32 + 0.5) / h as f32);
+        let right = left + w as f32 - inset;
+        for x in 0..left.ceil() as usize {
+            let a = &mut row[x * 4 + 3];
+            *a = (*a as f32 * (x as f32 + 1. - left).max(0.)) as u8;
+        }
+        for x in right as usize..w {
+            let a = &mut row[x * 4 + 3];
+            *a = (*a as f32 * (right - x as f32).max(0.)) as u8;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagonal_mask_keeps_the_art_and_mirrors_the_two_edges() {
+        let mut px = [128; 10 * 4 * 4];
+        strip(&mut px, 10, 4);
+        let alpha: Vec<_> = px.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+        assert_eq!(&alpha[..3], &[0, 32, 128]);
+        assert_eq!(alpha.iter().rev().copied().collect::<Vec<_>>(), alpha);
+        for row in alpha.as_chunks::<10>().0 {
+            assert_eq!(row.iter().map(|&a| a as u32).sum::<u32>(), 128 * 8);
+        }
+    }
 
     #[test]
     fn ink_lifts_dark_wordmarks_but_not_the_outlines_of_coloured_logos() {

@@ -452,13 +452,15 @@ impl CollectionView {
         let nav = &self.console.tab_navs[tab].grid;
         let group = nav.filters.group.checked_sub(1).and_then(|i| self.smart_groups.groups.get(i)).map(|g| g.name.as_str());
         let chips = nav.chips(lib, &self.categories, &self.console.search, group);
-        let source = (self.viewing_shelf() && spec.source != "all").then(|| self.source_label(lib, &spec.source)).filter(|s| !s.is_empty());
+        let source = ((self.viewing_scoped_grid() || self.console.worlds.open()) && spec.source != "all")
+            .then(|| self.source_label(lib, &spec.source))
+            .filter(|s| !s.is_empty());
         let source_w = source.as_ref().map_or(0., |s| (kit::text_w(s.chars().count(), 16.) + 72.).min(width * 0.23));
         let wide: f32 = chips
             .iter()
             .map(|(_, label, value)| kit::text_w(label.chars().count(), 14.) + kit::text_w(value.chars().count(), 16.).min(260.) + 68.)
             .sum();
-        let compact = self.viewing_shelf() && wide + source_w > width - 2. * SIDE;
+        let compact = (self.viewing_scoped_grid() || self.console.worlds.open()) && wide + source_w > width - 2. * SIDE;
         let scope = source.map(|name| {
             div()
                 .flex()
@@ -606,8 +608,12 @@ impl CollectionView {
                     .flex_col()
                     .gap(u(5.))
                     .text_size(u(13.5))
-                    .child(fact(tr!("Last played"), last))
-                    .child(fact(tr!("Time to beat"), beat))
+                    .when(!self.console.worlds.open(), |d| d.child(fact(tr!("Last played"), last)).child(fact(tr!("Time to beat"), beat)))
+                    .when(self.console.worlds.open(), |d| {
+                        d.children(g.critic_score().map(|s| fact(tr!("Rating"), format!("{s:.0}"))))
+                            .children(heronite_data::organize::release_year(g).map(|year| fact(tr!("Release year"), year.to_string())))
+                            .children(g.developers().into_iter().next().map(|dev| fact(tr!("Developer"), dev.into_owned())))
+                    })
                     .child(fact(tr!("Genre"), genres)),
             )
             .children(overview.map(|o| {
