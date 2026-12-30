@@ -4,6 +4,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 use heronite_data::store_libraries::Source;
 use heronite_epic::cmd::Cancel;
+use heronite_launch::epic_launcher::installs::Registration;
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -26,6 +27,8 @@ pub struct Account {
 pub struct Stats {
     pub owned: usize,
     pub installed: usize,
+    /// A journal can outlive the last active install, including during removal.
+    pub(super) has_epic_journal: bool,
     /// Facts the Collection's slimmed-down game model leaves out.
     pub(super) flags: Arc<HashMap<String, GameFlags>>,
 }
@@ -38,7 +41,14 @@ pub struct GameFlags {
     /// EA App / Ubisoft Connect games (`thirdPartyManagedApp`).
     pub third_party: bool,
     /// The Epic Games Launcher lists this exact install.
-    pub in_epic_launcher: bool,
+    pub epic_install: Option<Registration>,
+}
+
+impl GameFlags {
+    /// Legendary can remove its own record while leaving all of EGLv2's files behind.
+    pub fn uninstall_in_epic(self) -> bool {
+        self.epic_install == Some(Registration::V2)
+    }
 }
 
 /// The stores besides Epic: their games install through gogdl / nile / butler but share the download queue, the Collection glue and the pages with Epic.

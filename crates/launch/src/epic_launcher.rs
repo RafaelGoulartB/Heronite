@@ -22,11 +22,12 @@ pub fn selected(settings: &GlobalSettings) -> bool {
 
 /// Opening an unrecognized game with Epic can start a second download.
 pub fn manages(settings: &GlobalSettings, game: &GameInfo) -> bool {
-    selected(settings)
-        && installs::Sources::detect().is_some_and(|sources| {
-            let folder = game.install.install_path.as_deref().unwrap_or_default();
-            sources.read().owns(&game.app_name, folder)
-        })
+    selected(settings) && registration(game).is_some()
+}
+
+pub fn registration(game: &GameInfo) -> Option<installs::Registration> {
+    let folder = game.install.install_path.as_deref()?;
+    installs::Sources::detect()?.read().registration(&game.app_name, folder)
 }
 
 #[cfg(windows)]
@@ -92,6 +93,11 @@ pub fn install_uri(game: &GameInfo) -> String {
 
 pub fn verify_uri(game: &GameInfo) -> String {
     app_uri(game, &game.app_name, "verify")
+}
+
+/// EGLv2 shows its own confirmation and owns the removal of the files.
+pub fn uninstall_uri(game: &GameInfo) -> String {
+    app_uri(game, &game.app_name, "uninstall")
 }
 
 pub(crate) fn build(game: &GameInfo, app: &str, args: &[String], available: bool) -> LaunchPlan {
@@ -165,6 +171,7 @@ mod tests {
         let mut game = game();
         assert_eq!(install_uri(&game), "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=installer");
         assert_eq!(verify_uri(&game), "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=verify");
+        assert_eq!(uninstall_uri(&game), "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=uninstall");
         game.rest.clear();
         game.app_name = "A B?action=uninstall&x=/".into();
         assert_eq!(install_uri(&game), "com.epicgames.launcher://apps/A%20B%3Faction%3Duninstall%26x%3D%2F?action=installer");

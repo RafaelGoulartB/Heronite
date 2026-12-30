@@ -389,7 +389,6 @@ impl CollectionView {
             | Request::FilesIncomplete(key)
             | Request::Move(key)
             | Request::Modify(key)
-            | Request::Uninstall(key)
             | Request::Forget(key)
             | Request::Relocate(key)
             | Request::FolderMissing(key) => key,

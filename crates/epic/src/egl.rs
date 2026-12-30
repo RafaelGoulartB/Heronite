@@ -241,8 +241,7 @@ fn reconcile_uninstalled_from(data_paths: &DataPaths, installs: &Installs, mount
     if installs.read_error || !Source::Epic.enabled(data_paths) {
         return 0;
     }
-    let present: std::collections::HashMap<_, _> =
-        installs.games.iter().map(|g| (g.app_name.as_str(), g.install_location.as_str())).collect();
+    let present: std::collections::HashMap<_, _> = installs.games.iter().map(|g| (g.app_name.as_str(), g)).collect();
     let Ok(installed) = library::read_installed_games(data_paths) else { return 0 };
     let cache = MountCache::load(data_paths);
     // A game being moved across drives is left alone: its folder and record change under the move.
@@ -259,9 +258,10 @@ fn reconcile_uninstalled_from(data_paths: &DataPaths, installs: &Installs, mount
     }
     let mut removed = 0;
     for (app, entry) in &installed {
-        if moving.as_ref() == Some(app) || installs.pending.contains_key(app) || !text(entry, "egl_guid").is_empty() {
+        if moving.as_ref() == Some(app) || installs.pending.contains_key(app) {
             continue;
         }
+        let synced = !text(entry, "egl_guid").is_empty();
         let current_path = text(entry, "install_path");
         let folder = Path::new(&current_path);
         if !folder.is_absolute() {
@@ -269,9 +269,10 @@ fn reconcile_uninstalled_from(data_paths: &DataPaths, installs: &Installs, mount
         }
         let origin = origins.get(&heronite_data::models::game_key("legendary", app));
         let listed = present.get(app.as_str());
-        if listed.is_some_and(|path| same_folder(path, &current_path)) {
-            // Also recognize a manual legendary import of this very folder.
-            if origin.is_none() {
+        if let Some(game) = listed.filter(|game| same_folder(&game.install_location, &current_path)) {
+            // Legendary syncs classic manifests itself. Once EGLv2 adopts
+            // this folder the old GUID may remain in installed.json.
+            if origin.is_none() && (!synced || game.v2) {
                 let _ = install_origins::record(data_paths, "legendary", app, Origin::EpicLauncher, &current_path);
             }
             continue;
@@ -280,7 +281,8 @@ fn reconcile_uninstalled_from(data_paths: &DataPaths, installs: &Installs, mount
         // A new launcher copy can replace a missing record from another source.
         // Never replace a live copy or infer its removal just from the journal.
         if !from_launcher
-            && (listed.is_none()
+            && (synced
+                || listed.is_none()
                 || folder.try_exists().unwrap_or(true)
                 || !library::metadata_dir(data_paths).join(format!("{app}.json")).is_file())
         {
@@ -297,11 +299,17 @@ fn reconcile_uninstalled_from(data_paths: &DataPaths, installs: &Installs, mount
         let exec = text(entry, "executable");
         let exec_missing = !exec.is_empty() && !heronite_data::install_health::exists_relative_ci(folder, &exec);
         if !folder.is_dir() || std::fs::read_dir(folder).is_ok_and(|mut rd| rd.next().is_none()) || exec_missing {
-            let res = crate::ops::forget(data_paths, app);
-            if res.ok {
-                install_origins::forget(data_paths, "legendary", app);
-                removed += 1;
+            // With egl-sync even --keep-files can remove the launcher's
+            // manifest. Only retire the local record for a migrated copy.
+            if synced {
+                if let Err(err) = crate::ops::remove_installed_record(data_paths, app) {
+                    log::warn!("removing the old launcher record for {app}: {err:#}");
+                    continue;
+                }
+            } else if !crate::ops::forget(data_paths, app).ok {
+                continue;
             }
+            removed += 1;
         }
     }
     if removed > 0 {
@@ -474,8 +482,10 @@ mod tests {
         .unwrap();
         let new = importable_from(&paths, &both);
         assert_eq!(new.len(), 1, "only the game the account owns");
-        assert!(both.owns("Fortnite", &folder.to_string_lossy()));
-        assert!(!both.owns("Fortnite", &root.join("Fortnite").to_string_lossy()));
+        use heronite_launch::epic_launcher::installs::Registration;
+        assert_eq!(both.registration("Fortnite", &folder.to_string_lossy()), Some(Registration::V2));
+        assert_eq!(both.registration("Classic", &root.join("Classic").to_string_lossy()), Some(Registration::Classic));
+        assert_eq!(both.registration("Fortnite", &root.join("Fortnite").to_string_lossy()), None);
         assert!(import_args(&new[0], true).contains(&"--with-dlcs".into()));
         let installed = json!({"Fortnite":record(&folder,"2")});
         let tool = fake_tool(root).on(
@@ -519,7 +529,7 @@ mod tests {
         let entry = json!({"installationId":"new","artifactId":"Fortnite","dir":new,"platform":"Windows","complete":true});
         std::fs::write(&journal, entry.to_string()).unwrap();
         let installs = Sources { journal: Some(journal), ..Default::default() }.read();
-        assert!(!installs.owns("Fortnite", &old.to_string_lossy()));
+        assert_eq!(installs.registration("Fortnite", &old.to_string_lossy()), None);
         for recorded in [false, true] {
             legendary_has(&paths, json!({"Fortnite":record(&old,"1")}), &[]);
             if recorded {
@@ -563,6 +573,40 @@ mod tests {
             assert_eq!(reconcile_uninstalled_from(&paths, &source.read(), &mounts), removed);
         }
         assert_eq!(library::installed_games(&paths).keys().map(String::as_str).collect::<Vec<_>>(), ["Local"]);
+    }
+
+    #[test]
+    fn v2_removal_retires_a_migrated_egl_sync_record_without_touching_classic_manifests() {
+        use heronite_data::install_health::{MountPoint, Mounts};
+        use heronite_data::install_origins::{self, Origin};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let paths = DataPaths::at(root.join("h"));
+        let manifests = root.join("Manifests");
+        let journal = root.join("installations.jsonl");
+        let sources = Sources { manifests: Some(manifests.clone()), journal: Some(journal.clone()) };
+        let point = root.ancestors().last().unwrap().to_path_buf();
+        let mounts = Mounts::from_entries(vec![MountPoint { point, fs: "ext4".into(), source: "/dev/root".into() }]);
+        let mut installed = json!({});
+        for app in ["Migrated", "Classic"] {
+            launcher_install(root, &manifests, app, app, json!({}));
+            installed[app] = record(&root.join(app), "1");
+            installed[app]["egl_guid"] = json!(format!("GUID{app}"));
+        }
+        legendary_has(&paths, installed, &[]);
+        let live = json!({"installationId":"GUIDMigrated","artifactId":"Migrated","dir":root.join("Migrated"),"platform":"Windows","complete":true});
+        std::fs::write(&journal, live.to_string()).unwrap();
+        assert_eq!(reconcile_uninstalled_from(&paths, &sources.read(), &mounts), 0);
+        assert_eq!(install_origins::get(&paths, "legendary", "Migrated").unwrap().origin, Origin::EpicLauncher);
+        assert!(install_origins::get(&paths, "legendary", "Classic").is_none());
+        std::fs::remove_dir_all(root.join("Migrated")).unwrap();
+        std::fs::write(&journal, json!({"installationId":"GUIDMigrated","deleted":true}).to_string()).unwrap();
+        assert_eq!(reconcile_uninstalled_from(&paths, &sources.read(), &mounts), 1);
+        assert_eq!(library::installed_games(&paths).keys().map(String::as_str).collect::<Vec<_>>(), ["Classic"]);
+        for app in ["Migrated", "Classic"] {
+            assert!(manifests.join(format!("GUID{app}.item")).is_file());
+        }
     }
 
     #[test]

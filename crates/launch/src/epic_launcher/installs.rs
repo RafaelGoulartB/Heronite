@@ -22,6 +22,13 @@ pub struct LauncherGame {
     pub v2: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Registration {
+    Classic,
+    V2,
+    Pending,
+}
+
 #[derive(Default)]
 pub struct Installs {
     pub games: Vec<LauncherGame>,
@@ -94,10 +101,13 @@ fn valid_id(id: &str) -> bool {
 impl Installs {
     /// Match the folder too. Another copy, even of the same game, can
     /// belong to Legendary or a different launcher.
-    pub fn owns(&self, app: &str, folder: &str) -> bool {
+    pub fn registration(&self, app: &str, folder: &str) -> Option<Registration> {
         use heronite_data::install_origins::same_install_path;
-        self.games.iter().any(|g| g.app_name == app && same_install_path(&g.install_location, folder))
-            || self.pending.get(app).is_some_and(|path| same_install_path(path, folder))
+        if self.pending.get(app).is_some_and(|path| same_install_path(path, folder)) {
+            return Some(Registration::Pending);
+        }
+        let game = self.games.iter().find(|g| g.app_name == app && same_install_path(&g.install_location, folder))?;
+        Some(if game.v2 { Registration::V2 } else { Registration::Classic })
     }
 
     fn read_journal(&mut self, path: &Path, seen_ids: &mut HashSet<String>, seen_apps: &mut HashSet<String>) -> std::io::Result<()> {
@@ -263,8 +273,9 @@ mod tests {
             [("Fortnite", "2"), ("Reinstalled", "1")]
         );
         assert!(snapshot.pending.contains_key("Updating"));
-        assert!(snapshot.owns("Updating", &dir.path().to_string_lossy()));
-        assert!(!snapshot.owns("Updating", &dir.path().join("Other").to_string_lossy()));
+        assert_eq!(snapshot.registration("Fortnite", &dir.path().to_string_lossy()), Some(Registration::V2));
+        assert_eq!(snapshot.registration("Updating", &dir.path().to_string_lossy()), Some(Registration::Pending));
+        assert_eq!(snapshot.registration("Updating", &dir.path().join("Other").to_string_lossy()), None);
         fs::write(path, format!("bad line\n{data}\n{{\"installationId\":")).unwrap();
         let partial = source.read();
         assert!(partial.read_error);

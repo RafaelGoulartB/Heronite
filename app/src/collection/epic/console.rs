@@ -41,8 +41,12 @@ impl CollectionView {
         if busy || queued {
             return rows;
         }
+        let uninstall = || Row::action("epic:uninstall", tr!("Uninstall\u{2026}")).icon(Icon::DeleteForever).danger();
         if game.runner == "legendary" && svc.read(cx).epic_launcher_manages(&game.app_name) {
             rows.push(Row::action("epic:manage-in-launcher", tr!("Manage in Epic Games Launcher")).icon(Icon::OpenInNew));
+            if flags.uninstall_in_epic() {
+                rows.push(uninstall());
+            }
             return rows;
         }
         if itch {
@@ -129,7 +133,7 @@ impl CollectionView {
             }
             return rows;
         }
-        rows.push(Row::action("epic:uninstall", tr!("Uninstall\u{2026}")).icon(Icon::DeleteForever).danger());
+        rows.push(uninstall());
         rows
     }
 

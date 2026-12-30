@@ -14,6 +14,7 @@
   "Install, update and play games directly in Heronite.": "直接在 Heronite 中安装、更新和游玩游戏。",
   "Logging in to Epic Games...": "正在登录 Epic Games...",
   "Manage in Epic Games Launcher": "在 Epic Games Launcher 中管理",
+  "Open the Epic Games Launcher to uninstall \"{title}\"?": "要打开 Epic 游戏启动器来卸载“{title}”吗？",
   "No new games from the Epic Games Launcher": "Epic Games Launcher 中没有新游戏",
   "On Windows the overlay is on or off for every game at once.": "在 Windows 上，覆盖层对所有游戏统一开启或关闭。",
   "Play opens the game in {store}, which installs and runs it: sign in to {store} there. When {store} is not on this PC, its installer is downloaded and runs the first time you play.": "“开始游戏”会在 {store} 中打开游戏，由 {store} 安装并运行：请在那里登录 {store}。如果本机没有 {store}，首次游玩时会下载并运行其安装程序。",

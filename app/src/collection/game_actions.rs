@@ -121,7 +121,11 @@ pub(super) fn uninstall_from(actions: impl Iterator<Item = GameAction>, itch_lin
             matches!(a, A::SteamUninstall | A::LocalUninstall | A::Epic(EpicAction::Uninstall | EpicAction::ManageInLauncher))
                 || (itch_links && matches!(a, A::Epic(EpicAction::Files)))
         })
-        .min_by_key(|a| matches!(a, A::SteamUninstall))
+        .min_by_key(|a| match a {
+            A::SteamUninstall => 2,
+            A::Epic(EpicAction::ManageInLauncher) => 1,
+            _ => 0,
+        })
 }
 
 impl CollectionView {
@@ -542,6 +546,8 @@ mod tests {
             let actions = [A::Primary, A::SteamUninstall, action.clone()];
             assert_eq!(uninstall_from(actions.into_iter(), false), Some(action));
         }
+        let v2 = [A::SteamUninstall, A::Epic(EpicAction::ManageInLauncher), A::Epic(EpicAction::Uninstall)];
+        assert_eq!(uninstall_from(v2.into_iter(), false), Some(A::Epic(EpicAction::Uninstall)));
         let files = A::Epic(EpicAction::Files);
         assert_eq!(uninstall_from([files.clone()].into_iter(), false), None);
         assert_eq!(uninstall_from([files.clone()].into_iter(), true), Some(files));

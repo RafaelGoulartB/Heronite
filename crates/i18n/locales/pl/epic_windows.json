@@ -14,6 +14,7 @@
   "Install, update and play games directly in Heronite.": "Instaluj, aktualizuj i uruchamiaj gry bezpośrednio w Heronite.",
   "Logging in to Epic Games...": "Logowanie do Epic Games...",
   "Manage in Epic Games Launcher": "Zarządzaj w Epic Games Launcher",
+  "Open the Epic Games Launcher to uninstall \"{title}\"?": "Otworzyć Epic Games Launcher, aby odinstalować „{title}”?",
   "No new games from the Epic Games Launcher": "Brak nowych gier z Epic Games Launcher",
   "On Windows the overlay is on or off for every game at once.": "W Windows nakładka jest włączona lub wyłączona dla wszystkich gier jednocześnie.",
   "Play opens the game in {store}, which installs and runs it: sign in to {store} there. When {store} is not on this PC, its installer is downloaded and runs the first time you play.": "Opcja „Graj” otwiera grę w {store}, gdzie jest instalowana i uruchamiana. Zaloguj się tam do {store}. Jeśli {store} nie ma na tym komputerze, przy pierwszym uruchomieniu gry instalator zostanie pobrany i uruchomiony.",

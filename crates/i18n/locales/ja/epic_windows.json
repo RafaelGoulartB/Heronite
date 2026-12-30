@@ -14,6 +14,7 @@
   "Install, update and play games directly in Heronite.": "Heronite で直接ゲームをインストール、更新、起動します。",
   "Logging in to Epic Games...": "Epic Games にログイン中...",
   "Manage in Epic Games Launcher": "Epic Games Launcher で管理",
+  "Open the Epic Games Launcher to uninstall \"{title}\"?": "Epic Games Launcher を開いて「{title}」をアンインストールしますか？",
   "No new games from the Epic Games Launcher": "Epic Games Launcher からの新しいゲームはありません",
   "On Windows the overlay is on or off for every game at once.": "Windows では、オーバーレイはすべてのゲームでまとめてオンまたはオフになります。",
   "Play opens the game in {store}, which installs and runs it: sign in to {store} there. When {store} is not on this PC, its installer is downloaded and runs the first time you play.": "プレイすると {store} でゲームが開き、インストールと実行が行われます。そこで {store} にサインインしてください。{store} がこの PC にない場合は、初回プレイ時にインストーラーがダウンロードされて実行されます。",

@@ -186,7 +186,12 @@ impl CollectionView {
         if busy || queued {
             return v;
         }
+        let uninstall =
+            || item(EpicAction::Uninstall, "uninstall", Icon::DeleteForever, tr!("Uninstall"), "remove delete desinstalar remover excluir");
         if game.runner == "legendary" && svc.read(cx).epic_launcher_manages(&game.app_name) {
+            if flags.uninstall_in_epic() {
+                v.push(uninstall());
+            }
             v.push(item(
                 EpicAction::ManageInLauncher,
                 "manage-in-launcher",
@@ -326,13 +331,7 @@ impl CollectionView {
             }
             return v;
         }
-        v.push(item(
-            EpicAction::Uninstall,
-            "uninstall",
-            Icon::DeleteForever,
-            tr!("Uninstall"),
-            "remove delete desinstalar remover excluir",
-        ));
+        v.push(uninstall());
         v
     }
 

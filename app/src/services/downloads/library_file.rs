@@ -19,19 +19,19 @@ pub(super) fn read_stats(data_paths: &DataPaths) -> Stats {
     read_stats_from(data_paths, Sources::detect().as_ref())
 }
 
-fn read_stats_from(data_paths: &DataPaths, sources: Option<&Sources>) -> Stats {
+pub(super) fn read_stats_from(data_paths: &DataPaths, sources: Option<&Sources>) -> Stats {
     let doc = json_store::read_value(&data_paths.legendary_library()).unwrap_or(Value::Null);
     let list = doc.get("library").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let launcher = sources.map(Sources::read);
-    let mut stats = Stats::default();
+    let mut stats = Stats { has_epic_journal: sources.is_some_and(|s| s.journal.is_some()), ..Default::default() };
     let mut flags = HashMap::new();
     for g in list {
         if let Some(app) = g.get("app_name").and_then(Value::as_str) {
             let has_dlcs = g.get("dlcList").and_then(Value::as_array).is_some_and(|l| !l.is_empty());
             let third_party = g.get("thirdPartyManagedApp").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
             let folder = g.pointer("/install/install_path").and_then(Value::as_str);
-            let in_epic_launcher = folder.is_some_and(|path| launcher.as_ref().is_some_and(|l| l.owns(app, path)));
-            flags.insert(app.to_string(), GameFlags { has_dlcs, third_party, in_epic_launcher });
+            let epic_install = folder.and_then(|path| launcher.as_ref()?.registration(app, path));
+            flags.insert(app.to_string(), GameFlags { has_dlcs, third_party, epic_install });
         }
         let is_dlc = g.pointer("/install/is_dlc").and_then(Value::as_bool).unwrap_or(false);
         if is_dlc {
@@ -68,7 +68,7 @@ mod tests {
             std::fs::write(&journal, data.to_string()).unwrap();
             let stats = read_stats_from(&paths, Some(&sources));
             assert_eq!((stats.owned, stats.installed), (1, 1));
-            assert_eq!(stats.flags["Example"].in_epic_launcher, expected);
+            assert_eq!(stats.flags["Example"].uninstall_in_epic(), expected);
         }
     }
 }
