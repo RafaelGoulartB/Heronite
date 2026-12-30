@@ -184,11 +184,12 @@ fn item_actions(item: Item, count: usize, cx: &mut Context<SettingsPage>) -> Div
         .child(action("remove", Icon::DeleteOutline, tr!("Remove"), None, true, cx))
 }
 
-fn heading(d: &SettingsPage, title: &'static str, cx: &mut Context<SettingsPage>) -> Div {
+fn heading(d: &SettingsPage, title: &'static str, reset: Option<Stateful<Div>>, cx: &mut Context<SettingsPage>) -> Div {
     let reload = icon_button("audio-refresh", Icon::Refresh, 17., !d.audio.loading)
         .tooltip(tooltip(tr!("Refresh")))
         .on_click(cx.listener(|d, _, _, cx| refresh(d, cx)));
-    div().flex().items_center().justify_between().child(caption(title)).child(reload.mt(px(6.)))
+    let actions = div().flex().items_center().mt(px(6.)).gap(px(4.)).children(reset).child(reload);
+    div().flex().items_center().justify_between().child(caption(title)).child(actions)
 }
 
 fn devices(d: &SettingsPage, input: bool) -> &[Output] {

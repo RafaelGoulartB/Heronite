@@ -1,7 +1,17 @@
 //! A track mixes any number of sources. A source can feed several tracks.
 use super::*;
-use crate::ui::controls::{card_box, help_text};
+use crate::ui::controls::{button_sm, card_box, help_text, ButtonKind};
 use crate::ui::fields::{select_menu_field, SelectOption};
+
+pub(super) fn reset_hint() -> &'static str {
+    tr!("Remove custom tracks, use game audio and turn off the microphone.")
+}
+
+pub(super) fn reset(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    d.audio.menu = None;
+    d.audio.edit = None;
+    replay::update(d, cx, |p| p.options.reset_audio());
+}
 
 pub(super) fn default_title(i: usize) -> String {
     tr!("Track {n}", n = i + 1)
@@ -127,6 +137,9 @@ fn track(d: &SettingsPage, o: &Options, t: &Track, i: usize, cx: &mut Context<Se
 }
 
 pub(in crate::pages::settings) fn render(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPage>) -> Div {
+    let reset_button = button_sm("tracks-reset", ButtonKind::Ghost, tr!("Reset"))
+        .tooltip(tooltip(reset_hint()))
+        .on_click(cx.listener(|d, _, _, cx| reset(d, cx)));
     let add = picker(d, None, o.tracks.len(), cx);
     let mut list = div().flex().flex_col().gap(px(10.));
     if o.tracks.is_empty() {
@@ -135,5 +148,10 @@ pub(in crate::pages::settings) fn render(d: &SettingsPage, o: &Options, cx: &mut
     for (i, t) in o.tracks.iter().enumerate() {
         list = list.child(track(d, o, t, i, cx));
     }
-    div().flex().flex_col().child(heading(d, tr!("Audio tracks"), cx)).child(list).child(div().mt(px(10.)).max_w(px(300.)).child(add))
+    div()
+        .flex()
+        .flex_col()
+        .child(heading(d, tr!("Audio tracks"), Some(reset_button), cx))
+        .child(list)
+        .child(div().mt(px(10.)).max_w(px(300.)).child(add))
 }
