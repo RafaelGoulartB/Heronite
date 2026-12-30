@@ -148,6 +148,9 @@ modules:
       # The extension host: started in a subsandbox (flatpak-spawn --sandbox).
       - install -Dm755 target/release/heronite-ext-host -t /app/bin
       - install -Dm644 packaging/linux/app.heronite.Heronite.desktop -t /app/share/applications
+      # Flatpak linter requires Icon= to match the app id; native packages use
+      # "heronite" so KDE Plasma 6 Wayland resolves it (dots break theme lookup).
+      - sed -i 's/^Icon=heronite$/Icon=app.heronite.Heronite/' /app/share/applications/app.heronite.Heronite.desktop
       - install -Dm644 packaging/linux/app.heronite.Heronite.png -t /app/share/icons/hicolor/256x256/apps
       - install -Dm644 packaging/linux/app.heronite.Heronite.metainfo.xml -t /app/share/metainfo
       - install -Dm644 LICENSE THIRD-PARTY-NOTICES.md -t /app/share/doc/heronite

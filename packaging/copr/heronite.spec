@@ -96,6 +96,8 @@ install -Dm0644 packaging/linux/app.heronite.Heronite.desktop \
     %{buildroot}%{_datadir}/applications/app.heronite.Heronite.desktop
 install -Dm0644 packaging/linux/app.heronite.Heronite.png \
     %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/app.heronite.Heronite.png
+install -Dm0644 packaging/linux/app.heronite.Heronite.png \
+    %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/heronite.png
 install -Dm0644 packaging/linux/app.heronite.Heronite.metainfo.xml \
     %{buildroot}%{_metainfodir}/app.heronite.Heronite.metainfo.xml
 # Tells the app that dnf updates it (Package::MARKER in crates/update).
@@ -113,6 +115,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/app.heronite.H
 %{_bindir}/heronite-ext-host
 %{_datadir}/applications/app.heronite.Heronite.desktop
 %{_datadir}/icons/hicolor/256x256/apps/app.heronite.Heronite.png
+%{_datadir}/icons/hicolor/256x256/apps/heronite.png
 %{_metainfodir}/app.heronite.Heronite.metainfo.xml
 %{_datadir}/heronite/
 

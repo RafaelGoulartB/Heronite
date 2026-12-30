@@ -90,6 +90,7 @@ install -Dm644 packaging/linux/$ID.desktop "$APPDIR/usr/share/applications/$ID.d
 # AppStream data for AppImageHub, which only looks for the *.appdata.xml name.
 install -Dm644 packaging/linux/$ID.metainfo.xml "$APPDIR/usr/share/metainfo/$ID.appdata.xml"
 install -Dm644 packaging/linux/$ID.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/$ID.png"
+install -Dm644 packaging/linux/$ID.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/heronite.png"
 install -Dm644 LICENSE "$APPDIR/usr/share/doc/heronite/LICENSE"
 install -Dm644 THIRD-PARTY-NOTICES.md "$APPDIR/usr/share/doc/heronite/THIRD-PARTY-NOTICES.md"
 cp -r licenses "$APPDIR/usr/share/doc/heronite/licenses"

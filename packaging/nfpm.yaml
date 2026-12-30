@@ -39,6 +39,8 @@ contents:
     dst: /usr/share/applications/app.heronite.Heronite.desktop
   - src: packaging/linux/app.heronite.Heronite.png
     dst: /usr/share/icons/hicolor/256x256/apps/app.heronite.Heronite.png
+  - src: packaging/linux/app.heronite.Heronite.png
+    dst: /usr/share/icons/hicolor/256x256/apps/heronite.png
   - src: packaging/linux/app.heronite.Heronite.metainfo.xml
     dst: /usr/share/metainfo/app.heronite.Heronite.metainfo.xml
   - src: LICENSE
