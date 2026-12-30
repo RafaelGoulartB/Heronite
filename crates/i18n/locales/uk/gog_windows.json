@@ -1,0 +1,20 @@
+{
+  "Add the games of GOG Galaxy": "Додати ігри з GOG Galaxy",
+  "Added {n} game from GOG Galaxy": "Додано гру {n} з GOG Galaxy",
+  "Added {n} games from GOG Galaxy": "Додано ігри {n} з GOG Galaxy",
+  "Could not add the games of GOG Galaxy: {error}": "Не вдалося додати ігри з GOG Galaxy: {error}",
+  "Could not move the game: {error}": "Не вдалося перемістити гру: {error}",
+  "Could not run {program}: {error}": "Не вдалося запустити {program}: {error}",
+  "GOG Galaxy has no other games of your library": "У GOG Galaxy немає інших ігор з вашої бібліотеки",
+  "GOG Galaxy installed this game: move it in GOG Galaxy": "Цю гру встановив GOG Galaxy: перемістіть її в GOG Galaxy",
+  "GOG Galaxy installed this game: repair it in GOG Galaxy": "Цю гру встановив GOG Galaxy: відремонтуйте її в GOG Galaxy",
+  "GOG Galaxy installed this game: update it in GOG Galaxy": "GOG Galaxy встановив цю гру: оновіть її в GOG Galaxy",
+  "Games of GOG Galaxy": "Ігри GOG Galaxy",
+  "Installing the game's requirements...": "Встановлюються системні вимоги гри...",
+  "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "Файли гри залишаються там, куди їх помістив GOG Galaxy: видаліть гру в GOG Galaxy, щоб видалити їх.",
+  "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "Показати ігри, встановлені GOG Galaxy на цьому ПК, як встановлені, без повторного завантаження. GOG Galaxy постійно їх оновлює.",
+  "Start with GOG Galaxy": "Запустити через GOG Galaxy",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "Ігри, встановлені GOG Galaxy, запускаються через GOG Galaxy за допомогою власної кнопки «Грати»: деякі ігри запускаються лише таким чином. Якщо опція вимкнена, Heronite запускає їх самостійно.",
+  "{program} needs administrator rights: answer the Windows prompt": "{program} потребує прав адміністратора: дайте відповідь на запит Windows",
+  "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} не було встановлено: запит адміністратора було відхилено. Запит з’явиться знову під час наступного запуску."
+}
