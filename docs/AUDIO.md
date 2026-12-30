@@ -1,5 +1,13 @@
 # Audio channels and replays
 
+## Switch outputs before starting a game
+
+In console mode, turn on [**Customize → Interface → Audio output button**](../assets/screenshots/console-audio-settings.png). It’s off by default. Your choice applies across themes on this computer, even when status icons are hidden.
+
+On the game library screen, press **Select** (View on Xbox) or **Tab**, or click the speaker in the top bar. A check mark shows the system's current output. Choose a device and press **A** or **Enter** to make it the system default. Press **X** to refresh after connecting a device, or **B** or **Esc** to cancel.
+
+![The TV is the current audio output and Bluetooth headphones are highlighted in the console library](../assets/screenshots/console-audio-output.png)
+
 ## Set up the overlay
 
 Open **Settings → Overlay → Audio**. By default, System follows the default output and Game follows the game's audio streams. Leave these choices in place to keep automatic detection.
