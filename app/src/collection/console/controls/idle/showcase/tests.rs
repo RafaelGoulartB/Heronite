@@ -95,7 +95,7 @@ fn a_slow_last_logo_gets_a_full_turn_before_the_round_wraps() {
     show.turns = 1;
     show.resolve(requested, |key, _| Candidate::Loading(request(key)));
     let tick = requested + show.slide;
-    assert_eq!(show.advance_showcase(tick, 17), Step::Wait(show.slide));
+    assert_eq!(show.advance_showcase(tick, 17), Step::Wait(super::RETRY));
     assert_eq!(show.cur.as_ref().unwrap().key, "first");
     assert_eq!(show.shown, 0);
     let delay = Duration::from_secs(2);
@@ -155,12 +155,31 @@ fn broken_pairs_are_bounded_per_turn_then_dim_without_retrying() {
     show.resolve(Instant::now(), &mut fail);
     show.resolve(Instant::now(), &mut fail);
     assert_eq!(show.order.len(), 1);
-    assert_eq!(show.advance_showcase(Instant::now() + show.slide, 17), Step::Next);
+    assert_eq!(show.advance_showcase(Instant::now() + super::RETRY, 17), Step::Next);
     show.resolve(Instant::now(), fail);
     assert_eq!(attempts, MAX_SKIPS + 1);
     assert_eq!(show.mode, IdleMode::Dim);
     assert!(show.order.is_empty());
     show.resolve(Instant::now(), |_, _| panic!("no more candidates"));
+}
+
+#[test]
+fn retrying_a_batch_does_not_move_a_held_caption_early() {
+    let mut show = idle(&["broken"; 10 * MAX_SKIPS + 2]);
+    show.order[0] = "visible".into();
+    let start = Instant::now();
+    show.resolve(start, ready);
+    let end = start + show.slide;
+    assert_eq!(super::RETRY, Duration::from_secs(1));
+    for batch in 0..10 {
+        let now = end + batch * super::RETRY;
+        assert_eq!(show.advance_showcase(now, 11), Step::Next);
+        let before = show.order.len();
+        show.resolve(now, |_, _| Candidate::Failed);
+        assert_eq!(show.order.len(), before - MAX_SKIPS);
+        assert_eq!(show.cur.as_ref().unwrap().key, "visible");
+        assert_eq!(show.shown, (batch / 5) as usize);
+    }
 }
 
 #[test]

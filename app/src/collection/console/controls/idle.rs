@@ -104,7 +104,8 @@ impl CollectionView {
         let showcase = (mode == IdleMode::Attract && layout == IdleLayout::Showcase).then(|| showcase::Session::new(self.art.clone()));
         let order = if mode == IdleMode::Attract { self.idle_order(games, layout) } else { Vec::new() };
         let mode = if order.is_empty() { IdleMode::Dim } else { mode };
-        let slides = if mode == IdleMode::Attract { Self::slide_timer(slide, cx) } else { Task::ready(()) };
+        let first = if showcase.is_some() { showcase::RETRY } else { slide };
+        let slides = if mode == IdleMode::Attract { Self::slide_timer(first, cx) } else { Task::ready(()) };
         self.console.controls.idle =
             Some(Idle { mode, showcase, order, at: 0, turns: 0, shown: 0, slide, cur: None, prev: None, _slides: slides });
         cx.notify();
@@ -147,18 +148,20 @@ impl CollectionView {
 
     fn next_slide(&mut self, cx: &mut Context<Self>) -> Option<Duration> {
         let idle = self.console.controls.idle.as_mut().filter(|i| !i.order.is_empty())?;
-        if idle.showcase.is_some() {
+        let delay = if idle.showcase.is_some() {
             match idle.advance_showcase(Instant::now(), seed()) {
                 showcase::Step::Wait(delay) => return Some(delay),
                 showcase::Step::Cancel(ids) => idle.discard(&mut self.images, &ids),
                 showcase::Step::Next => {}
             }
+            showcase::RETRY
         } else {
             idle.at = (idle.at + 1) % idle.order.len();
-        }
-        idle.turns += 1;
+            idle.turns += 1;
+            idle.slide
+        };
         cx.notify();
-        Some(idle.slide)
+        Some(delay)
     }
 
     /// The idle layer, drawn over everything while it shows.
@@ -171,7 +174,7 @@ impl CollectionView {
             let was_dim = idle.mode == IdleMode::Dim;
             idle.reload_showcase(self.art.clone(), keys, &mut self.images);
             if was_dim && idle.mode == IdleMode::Attract {
-                idle._slides = Self::slide_timer(idle.slide, cx);
+                idle._slides = Self::slide_timer(showcase::RETRY, cx);
             }
         }
         let idle = self.console.controls.idle.as_mut()?;

@@ -71,6 +71,7 @@ pub(super) enum Candidate {
 
 // Even a library of broken links should leave time for input between attempts.
 const MAX_SKIPS: usize = 8;
+pub(super) const RETRY: Duration = Duration::from_secs(1);
 
 pub(super) struct Session {
     pub(super) source: ArtChains,
@@ -78,13 +79,22 @@ pub(super) struct Session {
     rejected: HashSet<SharedString>,
     // Keep the visited prefix in place until the round ends, even across reloads.
     removed: HashSet<SharedString>,
+    rotate_at: Instant,
     phase: Phase,
     skipped: usize,
 }
 
 impl Session {
     pub(super) fn new(source: ArtChains) -> Self {
-        Self { source, generation: 0, rejected: HashSet::new(), removed: HashSet::new(), phase: Phase::Seeking, skipped: 0 }
+        Self {
+            source,
+            generation: 0,
+            rejected: HashSet::new(),
+            removed: HashSet::new(),
+            rotate_at: Instant::now(),
+            phase: Phase::Seeking,
+            skipped: 0,
+        }
     }
 }
 
@@ -167,25 +177,30 @@ impl Idle {
     pub(super) fn advance_showcase(&mut self, now: Instant, seed: u64) -> Step {
         let Some(show) = &mut self.showcase else { return Step::Next };
         match show.phase {
-            Phase::Showing(end) | Phase::Loading(end, _) if now < end => {
-                // A load may finish while the timer sleeps.
-                return Step::Wait((end - now).min(self.slide));
-            }
+            Phase::Showing(end) if now < end => return Step::Wait(end - now),
+            // A batch can fail while this timer sleeps.
+            Phase::Loading(end, _) if now < end => return Step::Wait((end - now).min(RETRY)),
             _ => {}
         }
         show.skipped = 0;
+        // Retrying missing pictures is independent of the clock's OLED rotation.
+        if self.cur.is_some() && !matches!(show.phase, Phase::Showing(_)) && now >= show.rotate_at {
+            self.shown += 1;
+            self.turns = self.shown;
+            show.rotate_at = now + self.slide;
+        }
         match std::mem::replace(&mut show.phase, Phase::Seeking) {
             Phase::Showing(_) => {
+                self.turns = self.shown + 1;
+                show.rotate_at = now + self.slide;
                 self.at += 1;
                 self.wrap(seed);
             }
             Phase::Loading(_, request) => {
-                self.shown = self.turns;
                 self.reject(seed);
                 return Step::Cancel(request.ids);
             }
-            // Move the clock even if the entire batch was broken.
-            Phase::Seeking => self.shown = self.turns,
+            Phase::Seeking => {}
         }
         Step::Next
     }
