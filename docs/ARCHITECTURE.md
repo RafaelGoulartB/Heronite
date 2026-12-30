@@ -43,7 +43,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-clients` | Third-party store clients (Battle.net, EA app, Ubisoft Connect, Rockstar Games Launcher): native on Windows, managed Wine prefixes on Linux. |
 | `heronite-emulation` | Emulator detection/management, ROM scanning, disc IDs, save states, read-only PlayStation memory cards and individual save exports, and Ludusavi save backups. |
 | `heronite-recomp` | Fan recompilations and ports of console games (recomps): the RecompLauncher and Quiver catalogues merged by project, choosing the build for the PC, installing and updating it (over `heronite-emulation`'s downloads), the record of the installed ones, and importing those RecompLauncher and Quiver Launcher installed (`import/`). |
-| `heronite-import` | Library sync with Heroic, Lutris, Bottles and Faugus on Linux and Heroic and Playnite on Windows. One-time imports from Playnite 10 ZIP backups on both systems. |
+| `heronite-import` | Library sync with Heroic, Lutris, Bottles and Faugus on Linux and Heroic, GOG Galaxy and Playnite on Windows. One-time imports from Playnite 10 ZIP backups on both systems. |
 | `heronite-installer` | Installs local games from YAML/JSON install scripts. |
 
 ### Library, media, and system features

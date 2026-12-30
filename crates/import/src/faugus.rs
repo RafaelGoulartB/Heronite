@@ -26,7 +26,7 @@ pub fn detect(home: &Path) -> Result<Option<Found>> {
     // Covers live in the data folder even when `games.json` is in the config one.
     let data = if flatpak { home.join(".var/app").join(FLATPAK_ID).join("data/faugus-launcher") } else { dir.clone() };
     let games = list.as_array().map(|l| l.iter().filter_map(|g| game(g, &data, flatpak, home)).collect()).unwrap_or_default();
-    Ok(Some(Found { launcher: Launcher::Faugus, location: dir, flatpak, games, heroic: None, in_use: false }))
+    Ok(Some(Found { launcher: Launcher::Faugus, location: dir, flatpak, games, galaxy: None, heroic: None, in_use: false }))
 }
 
 fn command(flatpak: bool, id: &str) -> String {

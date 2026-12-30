@@ -26,7 +26,7 @@
 
 Heronite brings your games from Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox and PC Game Pass, Battle.net, EA app, Ubisoft Connect, and Rockstar Games, plus emulated, native Linux, and Windows games, into one Collection. It launches them natively, through Wine/Proton on Linux, or through an emulator, records every session, and [stays light on your PC](#light-on-your-pc) as a native Rust app (GPUI, GPU rendered).
 
-Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your games from them. You can also [import games and play time from RecompLauncher and Quiver Launcher](#recomp-launcher).
+Coming from Heroic, Lutris, Bottles, Faugus, GOG Galaxy, or Playnite? Heronite imports your games from them. You can also [import games and play time from RecompLauncher and Quiver Launcher](#recomp-launcher).
 
 ## 📥 Download
 
@@ -91,7 +91,9 @@ In **Stores and apps**, select a store and click the gear in the upper-right cor
 - **Steam:** your library comes in by itself, no login needed.
 - **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
 - **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.
-- **Other launchers** can keep games in sync with Heroic, Lutris, Bottles, and Faugus on Linux, and with Heroic and Playnite on Windows. Open **Settings → Connected apps → Other launchers**.
+- **Other launchers** can keep games in sync with Heroic, Lutris, Bottles, and Faugus on Linux, and with Heroic, GOG Galaxy, and Playnite on Windows. Open **Settings → Connected apps → Other launchers**.
+  - **GOG Galaxy on Windows** reads your local Galaxy 2 library without a separate GOG sign-in. If more than one account is available, choose the account number first. Turn on [**GOG Galaxy**](assets/screenshots/gog-galaxy.webp) for installed GOG games and games added by hand. You can include uninstalled games and games from linked platforms separately. Galaxy starts installed games.
+  - [Games imported from Galaxy](assets/screenshots/gog-galaxy-games.webp) keep cached covers, play time, last played dates, ratings and tags. Tags become categories. You can change ratings, categories and hidden games in Heronite without changing Galaxy. Use **Bring in now** to refresh after Galaxy updates its library.
   - **Playnite on Windows** can import directly. When Heronite detects Playnite, turn on the Playnite switch to import and sync your games. The ZIP backup is optional.
   - **Playnite ZIP backups** work on both Linux and Windows, even without Playnite installed. Click **Choose ZIP…**, [review the game count and filters](assets/screenshots/playnite-backup.webp), then click **Import**. Use a Playnite 10 backup containing the game library (`library/games.db`). A ZIP containing only app settings has no games to import.
   - Games keep their details, notes, categories, ratings, completion status and play time. Include library files and extension data in the backup to bring artwork and Game Activity sessions too. New games appear as uninstalled. Use **Edit game** to choose a local executable. The import skips scripts, launch commands and global Playnite settings.

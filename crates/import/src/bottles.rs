@@ -31,7 +31,15 @@ fn installs(home: &Path) -> [Install; 2] {
 pub fn detect(home: &Path) -> Result<Option<Found>> {
     let Some(install) = installs(home).into_iter().find(|i| i.root.join("bottles").is_dir()) else { return Ok(None) };
     let games = read(&install)?;
-    Ok(Some(Found { launcher: Launcher::Bottles, location: install.root, flatpak: install.flatpak, games, heroic: None, in_use: false }))
+    Ok(Some(Found {
+        launcher: Launcher::Bottles,
+        location: install.root,
+        flatpak: install.flatpak,
+        games,
+        galaxy: None,
+        heroic: None,
+        in_use: false,
+    }))
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {

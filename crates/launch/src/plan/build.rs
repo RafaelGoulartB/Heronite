@@ -161,7 +161,7 @@ fn build_sideload(
         };
     }
 
-    // Games another launcher (Lutris, Bottles, Faugus, Playnite) starts.
+    // Games another launcher starts.
     if let Some(m) = meta.filter(|m| m.launch_kind == heronite_data::launchers::LAUNCH_KIND) {
         return launcher_plan(probe, game, m);
     }
@@ -213,6 +213,9 @@ fn steam_game_plan(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, app_id
 
 fn launcher_plan(probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta) -> LaunchPlan {
     use heronite_data::launchers::{Launcher, PREFIX_KEY, RUNS_FROM_KEY};
+    if meta.source == Launcher::Galaxy.id() {
+        return crate::gog::imported(probe, game, meta.store_game_id.as_deref());
+    }
     let mut args = split_args(meta.launcher_args.as_deref().unwrap_or_default());
     if args.is_empty() {
         return LaunchPlan::Unavailable(tr!("This game has no launch method").into());

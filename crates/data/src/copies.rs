@@ -1,3 +1,5 @@
+mod candidates;
+
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -5,6 +7,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+
+use candidates::{galaxy_store_key, ids, joinable};
 
 use crate::json_store;
 use crate::library::CollectionGame;
@@ -194,7 +198,9 @@ fn store_rank(store: &str) -> usize {
 }
 
 fn stores(game: &CollectionGame) -> BTreeSet<&str> {
-    let mut out = BTreeSet::from([store_of(game)]);
+    // A group can have mirrors of several stores, but never merge two
+    // accounts' histories for the same Galaxy release automatically.
+    let mut out = BTreeSet::from([game.galaxy_release_key().unwrap_or_else(|| store_of(game))]);
     if game.steam_link.is_some() {
         out.insert("steam");
     }
@@ -207,37 +213,9 @@ fn unlinked_from_steam(game: &CollectionGame) -> bool {
     game.metadata.as_deref().is_some_and(crate::library::not_on_steam)
 }
 
-/// Emulated and browser games, and software, never link by themselves (same rule as Steam twins).
-fn joinable(game: &CollectionGame) -> bool {
-    let browser = game.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"));
-    !browser && !game.is_software() && game.launch_kind.as_deref() != Some("emulator")
-}
-
-fn ids(game: &CollectionGame) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Some(id) = game.metadata.as_deref().and_then(|m| m.igdb_id).map(|n| n.get()).filter(|n| *n >= 1.0) {
-        out.push(format!("igdb:{}", id as i64));
-    }
-    // A link to a Steam page (by hand, or found by name) is metadata: it does not make copies, nor
-    // does the id of a record unlinked from Steam (#606).
-    let record_id = game
-        .metadata
-        .as_deref()
-        .filter(|m| !crate::library::steam_id_is_a_link(m) && !crate::library::not_on_steam(m))
-        .and_then(|m| m.steam_app_id.as_deref());
-    let steam = [game.meta.as_deref().and_then(|m| m.steam_app_id.as_deref()), record_id];
-    for id in steam.into_iter().flatten().map(str::trim).filter(|s| !s.is_empty()) {
-        let id = format!("steam:{id}");
-        if !out.contains(&id) {
-            out.push(id);
-        }
-    }
-    out
-}
-
 /// One game's copies, the default first, then the others in the order they
-/// would play: installed first, the most recently played, the most played,
-/// then by store.
+/// would play. Prefer installed copies, then direct store entries, then
+/// the most recently played, the most played and finally the store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyGroup {
     pub members: Vec<String>,
@@ -366,7 +344,8 @@ impl Sets<'_> {
     /// Whether one set holds a game unlinked from Steam and the other a Steam copy: they never
     /// link by themselves.
     fn steam_apart(&self, ra: usize, rb: usize) -> bool {
-        (self.not_on_steam[ra] && self.stores[rb].contains("steam")) || (self.not_on_steam[rb] && self.stores[ra].contains("steam"))
+        let steam = |root: usize| self.stores[root].iter().any(|&s| s == "steam" || s.starts_with("steam_"));
+        (self.not_on_steam[ra] && steam(rb)) || (self.not_on_steam[rb] && steam(ra))
     }
 }
 
@@ -390,34 +369,14 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
         }
     }
 
-    // Candidates by (title, id); entries of one store sharing a title and id
-    // are ambiguous (maybe two editions) and link nothing.
-    let mut buckets: HashMap<(String, String), Vec<usize>> = HashMap::new();
-    for (i, g) in games.iter().enumerate().filter(|(_, g)| joinable(g)) {
-        let title = title_key(&g.title);
-        if title.is_empty() {
+    for (a, b) in candidates::pairs(games, &index) {
+        let (ra, rb) = (sets.find(a), sets.find(b));
+        if ra == rb || !sets.stores[ra].is_disjoint(&sets.stores[rb]) || sets.steam_apart(ra, rb) {
             continue;
         }
-        for id in ids(g) {
-            buckets.entry((title.clone(), id)).or_default().push(i);
-        }
-    }
-    let mut bucket_list: Vec<Vec<usize>> = buckets.into_values().filter(|b| b.len() > 1).collect();
-    bucket_list.sort();
-    for bucket in bucket_list {
-        let mut seen = HashSet::new();
-        if !bucket.iter().all(|i| seen.insert(store_of(&games[*i]))) {
-            continue;
-        }
-        for &b in &bucket[1..] {
-            let (ra, rb) = (sets.find(bucket[0]), sets.find(b));
-            if ra == rb || !sets.stores[ra].is_disjoint(&sets.stores[rb]) || sets.steam_apart(ra, rb) {
-                continue;
-            }
-            let apart = sets.members[ra].iter().any(|x| sets.members[rb].iter().any(|y| file.is_apart(&games[*x].key, &games[*y].key)));
-            if !apart {
-                sets.join(ra, rb, false);
-            }
+        let apart = sets.members[ra].iter().any(|x| sets.members[rb].iter().any(|y| file.is_apart(&games[*x].key, &games[*y].key)));
+        if !apart {
+            sets.join(ra, rb, false);
         }
     }
 
@@ -556,9 +515,13 @@ fn has_disc_tag(title: &str) -> bool {
 
 fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>) -> Ordering {
     let chosen = |g: &CollectionGame| preferred.contains(g.key.as_str());
+    let mirror = |g: &CollectionGame| g.galaxy_release_key().is_some();
     chosen(b)
         .cmp(&chosen(a))
         .then(b.installed.cmp(&a.installed))
+        // The direct store offers Install when absent and can follow the
+        // game process when present. A user preference still wins.
+        .then_with(|| mirror(a).cmp(&mirror(b)))
         .then(a.family.is_some().cmp(&b.family.is_some()))
         // ISO 8601 dates of one format sort as text.
         .then_with(|| b.last_played.cmp(&a.last_played))
@@ -615,13 +578,22 @@ pub struct Totals {
     pub first_played: Option<String>,
 }
 
-/// Sums the copies' own figures. Copies that start the same Steam install
-/// count once (the larger), so one play is never counted twice.
+/// Sums the copies' own figures. Copies that start the same Steam install,
+/// or Galaxy and the store it mirrors, count once (the larger).
 pub fn totals<'a>(copies: impl IntoIterator<Item = &'a CollectionGame>) -> Totals {
     let mut by_install: HashMap<String, u64> = HashMap::new();
+    let mut folded = Vec::new();
     let mut t = Totals::default();
     for g in copies {
-        let install = g.steam_launch_id.as_ref().map_or_else(|| g.key.clone(), |id| format!("steam:{id}"));
+        let install = g
+            .steam_launch_id
+            .as_ref()
+            .map(|id| format!("sideload_steam_{id}"))
+            .or_else(|| galaxy_store_key(g))
+            .unwrap_or_else(|| g.key.clone());
+        if g.via_steam {
+            folded.push((g.key.as_str(), install.clone()));
+        }
         let minutes = by_install.entry(install).or_default();
         *minutes = (*minutes).max(g.playtime_minutes);
         if g.last_played > t.last_played {
@@ -631,6 +603,14 @@ pub fn totals<'a>(copies: impl IntoIterator<Item = &'a CollectionGame>) -> Total
             if t.first_played.as_ref().is_none_or(|f| first < f) {
                 t.first_played = Some(first.clone());
             }
+        }
+    }
+    // A Galaxy mirror names the store release, even when that store
+    // entry currently plays via a folded Steam copy.
+    for (store, steam) in folded {
+        if let Some(mirrored) = by_install.remove(store) {
+            let minutes = by_install.entry(steam).or_default();
+            *minutes = (*minutes).max(mirrored);
         }
     }
     t.playtime_minutes = by_install.values().sum();
