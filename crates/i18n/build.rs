@@ -80,5 +80,16 @@ fn main() {
     std::fs::write(&plurals_path, plurals_compact).expect("write pl_plurals.min.json");
     writeln!(out, "pub(crate) const PL_PLURALS_JSON: &str = include_str!({:?});", plurals_path.display().to_string()).unwrap();
 
+    let ukrainian_plurals_src = manifest_dir.join("plurals/uk.json");
+    println!("cargo:rerun-if-changed={}", ukrainian_plurals_src.display());
+    let ukrainian_plurals_text = std::fs::read_to_string(&ukrainian_plurals_src).expect("read plurals/uk.json");
+    let ukrainian_plurals_val: serde_json::Value =
+        serde_json::from_str(&ukrainian_plurals_text).expect("parse plurals/uk.json");
+    let ukrainian_plurals_compact = serde_json::to_string(&ukrainian_plurals_val).expect("minify plurals/uk.json");
+    let ukrainian_plurals_path = out_dir.join("uk_plurals.min.json");
+    std::fs::write(&ukrainian_plurals_path, ukrainian_plurals_compact).expect("write uk_plurals.min.json");
+    writeln!(out, "pub(crate) const UK_PLURALS_JSON: &str = include_str!({:?});", ukrainian_plurals_path.display().to_string())
+        .unwrap();
+
     std::fs::write(out_dir.join("locales.rs"), out).unwrap();
 }
