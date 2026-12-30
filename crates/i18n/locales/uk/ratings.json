@@ -1,0 +1,15 @@
+{
+  "Clear rating": "Очистити оцінку",
+  "Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.": "П’ять зірок, половини зірок або число. Одна зірка дорівнює 20 балам: ваші оцінки залишаються незмінними при перемиканні.",
+  "Group by your rating": "Згрупувати за вашою оцінкою",
+  "Out of 100": "З 100",
+  "Stars": "Зірки",
+  "Rate {rating}": "Оцінити {rating}",
+  "{n} game rated {rating}": "Партію {n} з оцінкою {rating}",
+  "{n} games rated {rating}": "{n} ігор, оцінених {rating}",
+  "Rating cleared on {n} game": "Оцінка видалена для {n} гри",
+  "Rating cleared on {n} games": "Оцінка видалена для {n} ігор",
+  "Type a rating": "Введіть оцінку",
+  "Ratings": "Оцінки",
+  "What the Collection shows: hidden games, ratings, favourites and recent games.": "Що показує колекція: приховані ігри, оцінки, улюблені та останні ігри."
+}
