@@ -109,12 +109,12 @@ mkdir -p dist
 rm -f dist/Heronite-*
 # appimagetool writes the .zsync into its working folder, which its AppRun
 # takes from OWD (unset when it runs extracted, as in CI: it would be $HOME).
-# Maximum zstd compression with 1 MiB SquashFS blocks keeps the AppImage as
-# small as appimagetool's runtime supports while preserving fast startup.
+# Keep zstd at level 22 for size. With 256 KiB SquashFS blocks, the runtime
+# decompresses less data for scattered reads at startup.
 (cd dist && OWD=$PWD ARCH=$ARCH "$TOOL" --no-appstream \
   --comp zstd \
   --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
-  --mksquashfs-opt -b --mksquashfs-opt 1048576 \
+  --mksquashfs-opt -b --mksquashfs-opt 262144 \
   --mksquashfs-opt -no-xattrs \
   --mksquashfs-opt -no-exports \
   ${UPDATE_INFO:+-u "$UPDATE_INFO"} "$APPDIR" "$NAME")
