@@ -506,6 +506,8 @@ mod tests {
         let mut console = ConsoleUi::default();
         console.tab_navs.push(Default::default());
         console.kept_filters.show = 2;
+        console.kept_filters.sort = heronite_data::console_theme::SORT_SERIES_RELEASE;
+        console.tab_navs[0].grid.filters = super::Filters::from_kept(console.kept_filters);
         console.tab_navs[0].grid.index = 9;
         console.tab_navs[0].grid.filters.favourites = true;
         console.results = Some(Results::Scoped {
@@ -530,6 +532,8 @@ mod tests {
         console.close_results();
         assert_eq!(console.search, "library query");
         assert_eq!(console.kept_filters.show, 2);
+        assert_eq!(console.kept_filters.sort, heronite_data::console_theme::SORT_SERIES_RELEASE);
+        assert_eq!(console.tab_navs[0].grid.filters.sort, console.kept_filters.sort);
         assert_eq!(console.tab_navs[0].grid.index, 9);
         assert!(console.tab_navs[0].grid.filters.favourites);
         assert!(console.results.is_none());

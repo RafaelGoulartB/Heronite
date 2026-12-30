@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::collection::{search_score, FacetKind};
-use heronite_data::organize::{title_order, Organize};
+use heronite_data::console_theme::SORT_SERIES_RELEASE;
+use heronite_data::organize::{series_release_order, title_order, Organize};
 use heronite_data::text::{facet_key, locale_cmp};
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::tr;
@@ -127,8 +128,26 @@ fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
             // Stable: the same day stays A–Z.
             games.sort_by_cached_key(|g| std::cmp::Reverse(org.added(g)));
         }
+        SORT_SERIES_RELEASE => games.sort_by(|a, b| series_release_order(a, b)),
         _ => games.sort_by(|a, b| title_order(a, b)),
     }
+}
+
+/// Order the filtered copies, preserving a shelf's own order until another
+/// sort is chosen. Search relevance takes precedence over either order.
+fn ordered_keys(mut games: Vec<&CollectionGame>, f: &Filters, org: &Organize, search: &str) -> Vec<SharedString> {
+    if f.shelf_sort() != Some(f.sort) {
+        sort_games(&mut games, f.sort, org);
+    }
+    let tokens = search_tokens(search);
+    if !tokens.is_empty() {
+        // Same search as the desktop Collection; stable, so the sort orders ties.
+        let tokens: Vec<&str> = tokens.iter().map(String::as_str).collect();
+        let mut scored: Vec<(i32, &CollectionGame)> = games.into_iter().filter_map(|g| search_score(g, &tokens).map(|s| (s, g))).collect();
+        scored.sort_by_key(|s| std::cmp::Reverse(s.0));
+        games = scored.into_iter().map(|(_, g)| g).collect();
+    }
+    keys(games)
 }
 
 /// The stores, systems or genres of `games`, A–Z, each once (as first spelt).
@@ -280,20 +299,8 @@ impl CollectionView {
     }
 
     pub(crate) fn filtered_keys(&self, f: &Filters, games: &[Arc<CollectionGame>], lib: &Library) -> Vec<SharedString> {
-        let mut games = self.passing(f, Check::All, games.iter().map(|g| g.as_ref()), lib);
-        if f.shelf_sort() != Some(f.sort) {
-            sort_games(&mut games, f.sort, &self.organize());
-        }
-        let tokens = search_tokens(&self.console.search);
-        if !tokens.is_empty() {
-            // Same search as the desktop Collection; stable, so the sort orders ties.
-            let tokens: Vec<&str> = tokens.iter().map(String::as_str).collect();
-            let mut scored: Vec<(i32, &CollectionGame)> =
-                games.into_iter().filter_map(|g| search_score(g, &tokens).map(|s| (s, g))).collect();
-            scored.sort_by_key(|s| std::cmp::Reverse(s.0));
-            games = scored.into_iter().map(|(_, g)| g).collect();
-        }
-        keys(games)
+        let games = self.passing(f, Check::All, games.iter().map(|g| g.as_ref()), lib);
+        ordered_keys(games, f, &self.organize(), &self.console.search)
     }
 
     fn passing<'g>(
@@ -413,7 +420,7 @@ mod tests {
     use heronite_data::organize::{GameExtras, Organize};
     use heronite_data::{CollectionGame, DataPaths, Library};
 
-    use super::{names_of, sort_games, Check, Filters, Named, Pick};
+    use super::{names_of, ordered_keys, sort_games, Check, Filters, Named, Pick, SORT, SORT_SERIES_RELEASE};
 
     fn library() -> Library {
         let dir = tempfile::tempdir().unwrap();
@@ -425,9 +432,9 @@ mod tests {
         w(
             paths.sideload_library(),
             r#"{"games":[
-              {"runner":"sideload","app_name":"alpha","title":"Alpha","install":{"platform":"linux"}},
+              {"runner":"sideload","app_name":"alpha","title":"Alpha","install":{"platform":"linux"},"extra":{"releaseDate":"1999"}},
               {"runner":"sideload","app_name":"beta","title":"Beta","install":{}},
-              {"runner":"sideload","app_name":"gamma","title":"Gamma","install":{}}]}"#,
+              {"runner":"sideload","app_name":"gamma","title":"Gamma","install":{},"extra":{"releaseDate":"2001"}}]}"#,
         );
         w(
             paths.legendary_library(),
@@ -436,8 +443,9 @@ mod tests {
         w(
             paths.metadata(),
             r#"{"games":{
-              "sideload:alpha":{"appName":"alpha","runner":"sideload","genres":["Action","Puzzle"]},
-              "legendary:delta":{"appName":"delta","runner":"legendary","genres":["action"]}}}"#,
+              "sideload:alpha":{"appName":"alpha","runner":"sideload","genres":["Action","Puzzle"],"series":"Orbit","releaseDate":"2002"},
+              "sideload:gamma":{"appName":"gamma","runner":"sideload","series":"Orbit"},
+              "legendary:delta":{"appName":"delta","runner":"legendary","genres":["action"],"series":"Orbit","releaseDate":"2000"}}}"#,
         );
         Library::load(&paths).unwrap()
     }
@@ -607,6 +615,30 @@ mod tests {
                 assert_eq!(smart, console, "smart category {name}");
             }
         }
+    }
+
+    #[test]
+    fn series_sort_respects_the_current_shelf_and_its_default_order() {
+        let lib = library();
+        let extras = extras();
+        let org = Organize { extras: Some(&extras), ..Default::default() };
+        let mut f = Filters { sort: SORT_SERIES_RELEASE, ..Default::default() };
+        let games = || lib.games.iter().map(|g| g.as_ref()).collect();
+        // Alpha's saved date overrides its store date. Gamma has only a store date.
+        assert_eq!(ordered_keys(games(), &f, &org, ""), ["sideload_beta", "legendary_delta", "sideload_gamma", "sideload_alpha"]);
+        assert_eq!(ordered_keys(games(), &f, &org, "a")[0], "sideload_alpha");
+
+        // View all uses the shelf's computed order, with no Beta on this shelf.
+        let keys = ["sideload_gamma", "sideload_alpha", "legendary_delta"];
+        let shelf = || keys.iter().map(|k| lib.get(k).unwrap().as_ref()).collect();
+        f.shelf = Some(("random".into(), "Random".into()));
+        f.sort = f.shelf_sort().unwrap();
+        assert_eq!(f.sort, SORT.len());
+        assert_eq!(ordered_keys(shelf(), &f, &org, ""), keys);
+        f.sort = SORT_SERIES_RELEASE;
+        assert_eq!(ordered_keys(shelf(), &f, &org, ""), ["legendary_delta", "sideload_gamma", "sideload_alpha"]);
+        f.sort = f.shelf_sort().unwrap();
+        assert_eq!(ordered_keys(shelf(), &f, &org, ""), keys);
     }
 
     #[test]

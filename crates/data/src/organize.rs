@@ -562,6 +562,29 @@ pub fn title_order(a: &CollectionGame, b: &CollectionGame) -> Ordering {
     locale_cmp(&a.sort_key, &b.sort_key).then_with(|| locale_cmp(&a.title, &b.title))
 }
 
+/// Flat A-Z order by the same normalized Series facet that Group by Series
+/// uses, or the sorting name for standalone games. Only games in the same
+/// series are ordered by release date, oldest first, with unknown dates last.
+pub fn series_release_order(a: &CollectionGame, b: &CollectionGame) -> Ordering {
+    fn series(g: &CollectionGame) -> Option<&str> {
+        g.facets[FacetKind::Series.index()].first().map(|f| f.key.as_ref())
+    }
+    let (sa, sb) = (series(a), series(b));
+    locale_cmp(sa.unwrap_or(&a.sort_key), sb.unwrap_or(&b.sort_key))
+        // Keep distinct series (and standalones) apart when their names collate equally.
+        .then_with(|| sa.cmp(&sb))
+        .then_with(|| {
+            if sa.is_none() {
+                return Ordering::Equal;
+            }
+            let date = |g: &CollectionGame| g.release_date().and_then(release_ymd);
+            let (da, db) = (date(a), date(b));
+            da.is_none().cmp(&db.is_none()).then_with(|| da.cmp(&db))
+        })
+        .then_with(|| title_order(a, b))
+        .then_with(|| a.key.cmp(&b.key))
+}
+
 pub(crate) fn compare_keyed(a: &Keyed, b: &Keyed, sort: SortMode, descending: bool) -> Ordering {
     let turn = |o: Ordering| if descending { o.reverse() } else { o };
     let by_name = || locale_cmp(&a.name, &b.name).then_with(|| locale_cmp(&a.title, &b.title));
@@ -591,7 +614,7 @@ impl Keyed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::tests_support::game;
+    use crate::library::tests_support::{game, game_with};
 
     #[test]
     fn protondb_sections_use_tier_order_and_colors_then_unrated_games() {
@@ -674,6 +697,53 @@ mod tests {
 
     fn games_key(games: &[Game], title: &str) -> String {
         games.iter().find(|g| g.title == title).unwrap().key.clone()
+    }
+
+    fn series_game(title: &str, series: Option<&str>, date: Option<&str>, sorting_name: Option<&str>) -> Game {
+        game_with(title, "sideload", |info, _, metadata, _, _| {
+            info.title = title.into();
+            metadata.series = series.map(str::to_owned);
+            metadata.release_date = date.map(str::to_owned);
+            metadata.sort_name = sorting_name.map(str::to_owned);
+        })
+    }
+
+    #[test]
+    fn series_sort_keeps_sequels_in_release_order_among_standalone_games() {
+        let series = Some("Orion");
+        let mut games = [
+            series_game("Quartz", None, Some("2023"), None),
+            series_game("Orion: Dawn", series, Some("2011-08-23"), None),
+            series_game("Orion: Undated", series, None, None),
+            series_game("Orion: Twilight", Some("  ÓRION  "), Some("2003"), Some("Twilight")),
+            series_game("Orion", series, Some("2000-06-23"), None),
+            series_game("The Zoo", Some(" "), None, Some("Alpha")),
+        ];
+        games.sort_by(|a, b| series_release_order(a, b));
+        assert_eq!(games.map(|g| g.title.clone()), ["The Zoo", "Orion", "Orion: Twilight", "Orion: Dawn", "Orion: Undated", "Quartz"]);
+    }
+
+    #[test]
+    fn series_sort_uses_partial_dates_and_title_order_for_ties_and_unknown_dates() {
+        let series = Some("Series");
+        let mut games = [
+            series_game("Alpha", series, Some("2020-02-01"), None),
+            series_game("Zeta", series, Some("Feb 1, 2020"), Some("Aardvark")),
+            series_game("Year only", series, Some("Q3 2020"), None),
+            series_game("Episode 10", series, None, None),
+            series_game("Episode 2", series, None, None),
+            series_game("Invalid date", series, Some("Coming soon"), Some("Zebra")),
+        ];
+        games.sort_by(|a, b| series_release_order(a, b));
+        assert_eq!(games.map(|g| g.title.clone()), ["Year only", "Zeta", "Alpha", "Episode 2", "Episode 10", "Invalid date"]);
+    }
+
+    #[test]
+    fn series_sort_breaks_identical_title_and_date_ties_by_game_key() {
+        let copy = |app| game(app, "Echo", |s| s.series = Some("Orion".into()));
+        let (a, b) = (copy("gba"), copy("snes"));
+        assert_eq!(series_release_order(&a, &b), Ordering::Less);
+        assert_eq!(series_release_order(&b, &a), Ordering::Greater);
     }
 
     #[test]

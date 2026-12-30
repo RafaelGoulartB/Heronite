@@ -175,7 +175,9 @@ impl Default for Filters {
 }
 
 pub(crate) const SHOW: [&str; 3] = [n_!("All games"), n_!("Installed"), n_!("Not installed")];
-pub(crate) const SORT: [&str; 4] = [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added")];
+/// The orders of `Filters::sort`, in persisted index order.
+pub(crate) const SORT: [&str; 5] =
+    [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added"), n_!("Series A–Z, then release date")];
 const SHOW_STEPS: [(usize, bool); 4] = [(0, false), (1, false), (0, true), (2, false)];
 /// A chip of the filter bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -808,6 +810,23 @@ mod tests {
         assert_eq!(Filters::from_kept(KeptFilters::default()), Filters::default());
         let odd = Filters::from_kept(KeptFilters { show: 9, sort: 7, ..KeptFilters::default() });
         assert_eq!((odd.show, odd.sort), (0, 0));
+    }
+
+    #[test]
+    fn saved_sort_indices_keep_their_meaning() {
+        use heronite_data::console_theme::{SORT_LAST_PLAYED, SORT_SERIES_RELEASE};
+
+        assert_eq!(SORT, ["A–Z", "Last played", "Most played", "Recently added", "Series A–Z, then release date"]);
+        assert_eq!(SORT[SORT_SERIES_RELEASE], "Series A–Z, then release date");
+        assert_eq!(Filters::default().sort, SORT_LAST_PLAYED);
+        for sort in 0..SORT.len() {
+            let filters = Filters::from_kept(KeptFilters { sort, ..KeptFilters::default() });
+            assert_eq!(filters.sort, sort);
+            let mut kept = KeptFilters::default();
+            filters.keep_in(&mut kept);
+            assert_eq!(kept.sort, sort);
+        }
+        assert_eq!(Filters::from_kept(KeptFilters { sort: SORT.len(), ..KeptFilters::default() }).sort, 0);
     }
 
     #[test]

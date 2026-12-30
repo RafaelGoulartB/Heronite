@@ -232,9 +232,11 @@ fn prefs_and_store_on_disk() {
     let p = ConsolePrefs { theme: presets::cinema(), based_on: "cinema".into(), ..ConsolePrefs::default() };
     p.save(&paths).unwrap();
     assert_eq!(ConsolePrefs::load(&paths).theme.tabs[0].layout, Layout::Cinema);
-    let kept = KeptFilters { show: 1, sort: 2, favourites: true, carousel: 1 };
-    ConsolePrefs { kept_filters: kept, ..p.clone() }.save(&paths).unwrap();
-    assert_eq!(ConsolePrefs::load(&paths).kept_filters, kept);
+    for sort in 0..=SORT_SERIES_RELEASE {
+        let kept = KeptFilters { show: 1, sort, favourites: true, carousel: 1 };
+        ConsolePrefs { kept_filters: kept, ..p.clone() }.save(&paths).unwrap();
+        assert_eq!(ConsolePrefs::load(&paths).kept_filters, kept);
+    }
 
     let mut mine = presets::pulse();
     mine.name = "Meu Tema Ção".into();
