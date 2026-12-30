@@ -112,6 +112,18 @@ impl GameActionItem {
     }
 }
 
+/// The page and extensions must both offer the game's own store before
+/// a second copy in Steam. Only the page also manages linked itch.io files.
+pub(super) fn uninstall_from(actions: impl Iterator<Item = GameAction>, itch_links: bool) -> Option<GameAction> {
+    use GameAction as A;
+    actions
+        .filter(|a| {
+            matches!(a, A::SteamUninstall | A::LocalUninstall | A::Epic(EpicAction::Uninstall | EpicAction::ManageInLauncher))
+                || (itch_links && matches!(a, A::Epic(EpicAction::Files)))
+        })
+        .min_by_key(|a| matches!(a, A::SteamUninstall))
+}
+
 impl CollectionView {
     /// What the game's menu, the palette and console mode offer for `game`:
     /// [`Self::every_game_action`] but the parts hidden now.
@@ -130,9 +142,7 @@ impl CollectionView {
     /// Steam's comes last: for a game whose Steam copy is installed too, it
     /// uninstalls that copy, not this one.
     pub(super) fn uninstall_action(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Option<GameAction> {
-        let actions: Vec<GameAction> = self.every_game_action(game, cx).into_iter().map(|i| i.action).collect();
-        let own = actions.iter().find(|a| matches!(a, GameAction::LocalUninstall | GameAction::Epic(EpicAction::Uninstall)));
-        own.or_else(|| actions.iter().find(|a| **a == GameAction::SteamUninstall)).cloned()
+        uninstall_from(self.every_game_action(game, cx).into_iter().map(|item| item.action), false)
     }
 
     /// Every action of `game`, hidden parts included.
@@ -518,5 +528,23 @@ impl CollectionView {
             self.show_toast(format!("{err:#}"), true, cx);
         }
         self.reload(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{uninstall_from, EpicAction, GameAction};
+
+    #[test]
+    fn uninstall_uses_the_current_store_even_with_another_copy_in_steam() {
+        use GameAction as A;
+        for action in [A::Epic(EpicAction::ManageInLauncher), A::Epic(EpicAction::Uninstall), A::LocalUninstall] {
+            let actions = [A::Primary, A::SteamUninstall, action.clone()];
+            assert_eq!(uninstall_from(actions.into_iter(), false), Some(action));
+        }
+        let files = A::Epic(EpicAction::Files);
+        assert_eq!(uninstall_from([files.clone()].into_iter(), false), None);
+        assert_eq!(uninstall_from([files.clone()].into_iter(), true), Some(files));
+        assert_eq!(uninstall_from([A::SteamUninstall].into_iter(), false), Some(A::SteamUninstall));
     }
 }

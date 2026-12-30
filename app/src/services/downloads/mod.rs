@@ -3,6 +3,7 @@ mod amazon_app;
 mod connectivity;
 mod debug;
 mod eos;
+mod epic_launcher;
 mod ext;
 mod gog_galaxy;
 mod gog_saves;
@@ -51,6 +52,8 @@ pub struct Downloads {
     /// Pauses the queue while the connection is down.
     offline: connectivity::OfflineWatch,
     updates: HashSet<String>,
+    epic_launcher: bool,
+    launcher_recheck: heronite_epic::egl::Recheck,
     /// `HERONITE_DEBUG_FAKE_UPDATE=<appName>`: shows an update for screenshots.
     fake_update: Option<String>,
     busy: HashMap<String, Busy>,
@@ -139,8 +142,12 @@ impl Downloads {
         .detach();
 
         let snapshot = manager.snapshot();
+        let epic_launcher =
+            cfg!(windows) && heronite_launch::epic_launcher::selected(&heronite_launch::settings::GlobalSettings::load(&data_paths));
         let mut this = Self {
             data_paths,
+            epic_launcher,
+            launcher_recheck: Default::default(),
             manager,
             snapshot,
             progress: HashMap::new(),
@@ -216,7 +223,7 @@ impl Downloads {
     }
 
     pub(super) fn healthy_epic_updates(&self) -> impl Iterator<Item = &String> {
-        self.updates.iter().filter(|a| self.is_healthy("legendary", a))
+        self.updates.iter().filter(|a| !self.epic_launcher_manages(a) && self.is_healthy("legendary", a))
     }
 
     pub(super) fn healthy_store_updates(&self, store: Store) -> impl Iterator<Item = &String> {
@@ -264,7 +271,7 @@ impl Downloads {
     }
 
     fn has_real_update(&self, app_name: &str) -> bool {
-        (self.updates.contains(app_name) && self.is_healthy("legendary", app_name))
+        (!self.epic_launcher_manages(app_name) && self.updates.contains(app_name) && self.is_healthy("legendary", app_name))
             || (self.gog.updates.contains(app_name) && self.is_healthy("gog", app_name))
             || (self.amazon.updates.contains(app_name) && self.is_healthy("nile", app_name))
             || (self.itch.updates.contains(app_name) && self.is_healthy("itch", app_name))

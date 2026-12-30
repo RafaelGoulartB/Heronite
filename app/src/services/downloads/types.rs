@@ -37,6 +37,8 @@ pub struct GameFlags {
     pub has_dlcs: bool,
     /// EA App / Ubisoft Connect games (`thirdPartyManagedApp`).
     pub third_party: bool,
+    /// The Epic Games Launcher lists this exact install.
+    pub in_epic_launcher: bool,
 }
 
 /// The stores besides Epic: their games install through gogdl / nile / butler but share the download queue, the Collection glue and the pages with Epic.
