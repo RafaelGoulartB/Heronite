@@ -41,6 +41,8 @@ pub(crate) struct Nav {
     pub restart: bool,
     pub cols: usize,
     pub(in crate::collection::console) packed: Option<Rc<Packing>>,
+    /// Last vertical destination and the horizontal centre we started from.
+    pub(in crate::collection::console) aim: Option<(usize, f32)>,
 }
 
 impl Default for Nav {
@@ -54,6 +56,7 @@ impl Default for Nav {
             restart: false,
             cols: 6,
             packed: None,
+            aim: None,
         }
     }
 }
@@ -249,6 +252,9 @@ impl Nav {
         self.cols = cols;
         self.index = self.index.min(count.saturating_sub(1));
         let restart = std::mem::take(&mut self.restart);
+        if restart || count == 0 || self.packed.is_none() || self.toolbar.is_some() || self.aim.is_some_and(|(at, _)| at != self.index) {
+            self.aim = None;
+        }
         if restart {
             self.scroll.reset();
         }
@@ -271,6 +277,7 @@ impl Nav {
                     // An explicit move with motion off must also wait for the new bounds.
                     self.reveal && !motion::on()
                 } else {
+                    self.aim = None;
                     old.space != new.space || old_row != row
                 }
             }
@@ -805,16 +812,23 @@ impl CollectionView {
         let n = keys.len();
         let i = nav.index.min(n.saturating_sub(1));
         let packed = nav.packed.as_ref().filter(|p| p.matches(&keys));
-        let vertical = |delta: isize| {
-            packed.map_or_else(|| i.saturating_add_signed(delta * cols as isize).min(n.saturating_sub(1)), |p| p.vertical(i, delta))
+        let mut vertical = |delta: isize| {
+            packed.map_or_else(
+                || i.saturating_add_signed(delta * cols as isize).min(n.saturating_sub(1)),
+                |p| p.vertical(i, delta, &mut nav.aim),
+            )
         };
         match pad {
-            Pad::Left | Pad::Right => nav.index = super::step(i, n, pad.dir(), wrap),
+            Pad::Left | Pad::Right => {
+                nav.aim = None;
+                nav.index = super::step(i, n, pad.dir(), wrap);
+            }
             Pad::Up if packed.map_or(i < cols, |p| p.cells.get(i).is_none_or(|cell| cell.row == 0)) => nav.toolbar = Some(0),
             Pad::Up => nav.index = vertical(-1),
             Pad::Down => nav.index = vertical(1),
             Pad::RT | Pad::LT if by_letter => {
                 let letters: Vec<char> = keys.iter().map(|k| lib.get(k).map_or('#', |g| letter_of(&g.sort_key))).collect();
+                nav.aim = None;
                 nav.index = jump_letter(&letters, i, pad == Pad::RT);
             }
             Pad::ScrollDown | Pad::RT => nav.index = vertical(3),

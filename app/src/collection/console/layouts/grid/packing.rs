@@ -100,11 +100,15 @@ impl Packing {
 
     /// Up/down and page jumps aim for the closest centre in the target row.
     /// On an exact tie prefer the earlier game, including on a ragged last row.
-    pub(super) fn vertical(&self, i: usize, delta: isize) -> usize {
+    pub(super) fn vertical(&self, i: usize, delta: isize, aim: &mut Option<(usize, f32)>) -> usize {
         let Some(cell) = self.cells.get(i) else { return i };
+        // Keep the starting column through uneven rows. A pointer or letter jump can change i between presses.
+        let x = aim.filter(|(at, _)| *at == i).map_or(cell.centre, |(_, x)| x);
         let row = cell.row.saturating_add_signed(delta).min(self.rows.len() - 1);
-        let distance = |j: usize| (self.cells[j].centre - cell.centre).abs();
-        self.rows[row].clone().min_by(|&a, &b| distance(a).total_cmp(&distance(b))).unwrap_or(i)
+        let distance = |j: usize| (self.cells[j].centre - x).abs();
+        let next = self.rows[row].clone().min_by(|&a, &b| distance(a).total_cmp(&distance(b))).unwrap_or(i);
+        *aim = Some((next, x));
+        next
     }
 }
 
@@ -201,22 +205,42 @@ mod tests {
     fn direction_tracks_centres_including_short_last_row_and_page_edges() {
         let plan = Packing::new(&games(9), SPACE, 0, mixed);
         assert_eq!(plan.rows, [0..2, 2..4, 4..6, 6..8, 8..9]);
-        assert_eq!(plan.vertical(1, 1), 3);
-        assert_eq!(plan.vertical(3, -1), 1);
-        assert_eq!(plan.vertical(0, -1), 0);
-        assert_eq!(plan.vertical(1, 3), 7);
-        assert_eq!(plan.vertical(7, 1), 8);
-        assert_eq!(plan.vertical(8, 1), 8);
-        assert_eq!(plan.vertical(8, -3), 2);
+        assert_eq!(plan.vertical(1, 1, &mut None), 3);
+        assert_eq!(plan.vertical(3, -1, &mut None), 1);
+        assert_eq!(plan.vertical(0, -1, &mut None), 0);
+        assert_eq!(plan.vertical(1, 3, &mut None), 7);
+        assert_eq!(plan.vertical(7, 1, &mut None), 8);
+        assert_eq!(plan.vertical(8, 1, &mut None), 8);
+        assert_eq!(plan.vertical(8, -3, &mut None), 2);
         // Three narrow games above two wide games. The middle one goes
         // down to the first (closer) centre, not the second column.
         let varied = Packing::new(&games(5), SPACE, 0, |key| Some(if key.as_ref() < "3" { (1, 2) } else { (7, 5) }));
         assert_eq!(varied.rows, [0..3, 3..5]);
-        assert_eq!(varied.vertical(1, 1), 3);
-        assert_eq!(varied.vertical(2, 1), 4);
+        assert_eq!(varied.vertical(1, 1, &mut None), 3);
+        assert_eq!(varied.vertical(2, 1, &mut None), 4);
         let empty = Packing::new(&[], SPACE, 0, mixed);
         assert!(empty.rows.is_empty());
-        assert_eq!(empty.vertical(0, -1), 0);
+        assert_eq!(empty.vertical(0, -1, &mut None), 0);
+    }
+
+    #[test]
+    fn directions_and_pages_hold_the_starting_column_until_a_horizontal_move() {
+        // Alternate three narrow fronts and two wide ones. The middle game's
+        // nearest neighbour is on the left, but the return should reach the middle.
+        let plan = Packing::new(&games(30), SPACE, 0, |key| Some(if key.parse::<usize>().unwrap() % 5 < 3 { (1, 2) } else { (7, 5) }));
+        let mut aim = None;
+        let mut i = 6;
+        for delta in [1, 1, 1, -1, -1, -1] {
+            i = plan.vertical(i, delta, &mut aim);
+        }
+        assert_eq!(i, 6);
+        let page = plan.vertical(i, 3, &mut aim);
+        assert_eq!(page, 13);
+        assert_eq!(plan.vertical(page, -3, &mut aim), 6);
+        let left = plan.vertical(6, 1, &mut aim);
+        assert_eq!(left, 8);
+        assert_eq!(plan.vertical(left + 1, -1, &mut aim), 7);
+        assert_eq!(plan.vertical(6, 1, &mut aim), 8);
     }
 
     #[test]
