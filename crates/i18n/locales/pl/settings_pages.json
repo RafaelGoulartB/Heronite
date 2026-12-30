@@ -553,7 +553,7 @@
   "Where this app keeps its own data.": "Tutaj aplikacja przechowuje swoje dane.",
   "Whole cover": "Cała okładka",
   "Compact grid": "Zwarta siatka",
-  "Align different widths at the bottom.": "Różne szerokości, równy dół.",
+  "Align at the bottom and ignore Shape.": "Wyrównaj do dołu i pomiń kształt.",
   "Whole cover fits without cropping.": "„Cała okładka” nie przycina obrazu.",
   "Width: {value} px": "Szerokość: {value} px",
   "Wine / Proton found": "Wykryto Wine / Proton",

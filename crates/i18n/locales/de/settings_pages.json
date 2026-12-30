@@ -580,7 +580,7 @@
   "Crop": "Zuschneiden",
   "Whole cover": "Ganzes Cover",
   "Compact grid": "Kompaktes Raster",
-  "Align different widths at the bottom.": "Breite variieren, unten ausrichten.",
+  "Align at the bottom and ignore Shape.": "Unten ausrichten und Form ignorieren.",
   "Whole cover fits without cropping.": "„Ganzes Cover“ zeigt alle Ränder.",
   "{real} with their own · {other} borrowed": "{real} mit eigenem Bild · {other} geliehen",
   "Logos": "Logos",

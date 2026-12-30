@@ -580,7 +580,7 @@
   "Crop": "Recortar",
   "Whole cover": "Portada entera",
   "Compact grid": "Cuadrícula compacta",
-  "Align different widths at the bottom.": "Anchos distintos, base alineada.",
+  "Align at the bottom and ignore Shape.": "Alinea abajo e ignora la forma.",
   "Whole cover fits without cropping.": "«Portada entera» evita recortes.",
   "{real} with their own · {other} borrowed": "{real} con imagen propia · {other} prestadas",
   "Logos": "Logos",

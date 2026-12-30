@@ -580,7 +580,7 @@
   "Crop": "Обрезать по формату",
   "Whole cover": "Целиком без обрезки",
   "Compact grid": "Компактная сетка",
-  "Align different widths at the bottom.": "Разная ширина, выравнивание по низу.",
+  "Align at the bottom and ignore Shape.": "Выровнять по низу, игнорируя форму.",
   "Whole cover fits without cropping.": "«Целиком без обрезки» сохраняет края.",
   "{real} with their own · {other} borrowed": "С собственными: {real} · заимствовано: {other}",
   "Logos": "Логотипы",

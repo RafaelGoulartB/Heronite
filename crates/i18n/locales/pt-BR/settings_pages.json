@@ -580,7 +580,7 @@
   "Crop": "Cortar",
   "Whole cover": "Capa inteira",
   "Compact grid": "Grade compacta",
-  "Align different widths at the bottom.": "Larguras variadas, base alinhada.",
+  "Align at the bottom and ignore Shape.": "Alinha pela base e ignora o formato.",
   "Whole cover fits without cropping.": "Capa inteira mostra a arte sem cortes.",
   "{real} with their own · {other} borrowed": "{real} com imagem própria · {other} emprestadas",
   "Logos": "Logos",

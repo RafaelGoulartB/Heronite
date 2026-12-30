@@ -578,7 +578,7 @@
   "Crop": "トリミング",
   "Whole cover": "表紙全体",
   "Compact grid": "コンパクトなグリッド",
-  "Align different widths at the bottom.": "幅を変えて下端を揃えます。",
+  "Align at the bottom and ignore Shape.": "下端を揃え、「形」の設定を無視します。",
   "Whole cover fits without cropping.": "「表紙全体」は端を切らずに表示します。",
   "{real} with their own · {other} borrowed": "{real} は独自 · {other} は借用",
   "Logos": "ロゴ",

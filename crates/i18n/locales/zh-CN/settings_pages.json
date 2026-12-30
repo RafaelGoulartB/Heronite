@@ -580,7 +580,7 @@
   "Crop": "裁剪",
   "Whole cover": "完整封面",
   "Compact grid": "紧凑网格",
-  "Align different widths at the bottom.": "宽度随封面变化，底边对齐。",
+  "Align at the bottom and ignore Shape.": "底部对齐，忽略“形状”设置。",
   "Whole cover fits without cropping.": "“完整封面”显示整张图片，不裁剪。",
   "{real} with their own · {other} borrowed": "{real} 使用自有图片 · {other} 借用",
   "Logos": "徽标",

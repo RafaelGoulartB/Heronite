@@ -188,7 +188,9 @@ A few options exist for themes that copy a console's look:
 
 - `tiles.compactGrid` defaults to `false`. With `tiles.fit` set to `"whole"`,
   turn it on to align covers along the bottom of each row on Grid tabs.
-  Each front cover sets its own width. The normal cover has priority.
+  Each front cover sets its own width, so Compact grid ignores Shape
+  (`tiles.shape`). Even in Landscape and Square themes, Grid tabs switch
+  to front covers. Other layouts still use Shape. The normal cover has priority.
   If it is missing or unreadable, Grid tries the square and wide covers,
   skipping backgrounds. The side panel keeps its usual artwork. Worlds
   and **View all** on a shelf keep their fixed slots.
