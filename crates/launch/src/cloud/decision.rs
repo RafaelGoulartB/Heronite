@@ -131,7 +131,7 @@ pub(super) fn plan(mode: Mode, pc: &Files, cloud: &Files, state: &State) -> Plan
         return Plan::Ask;
     }
     let base = state.confirmed.as_ref().map(|c| &c.files);
-    let unchanged = |files: &Files| base.map_or_else(|| files.is_empty(), |old| local::same(old, files));
+    let unchanged = |files: &Files| base.map_or(files.is_empty(), |old| local::same(old, files));
     // Deletions and new/empty prefixes need a decision, even when the clock says one side is newer.
     let preserves_files = |source: &Files, target: &Files| {
         let source = local::names_for(source, target);
