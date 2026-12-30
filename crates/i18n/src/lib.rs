@@ -576,10 +576,8 @@ mod ukrainian_plural_tests {
 
     #[test]
     fn ukrainian_calendar_uses_genitive_month_names() {
-        set(Lang::Uk);
-        assert_eq!(date_month_name(1), "січня");
-        assert_eq!(date_month_name(12), "грудня");
-        set(Lang::En);
+        assert_eq!(ukrainian_date_month_name(1), "січня");
+        assert_eq!(ukrainian_date_month_name(12), "грудня");
     }
 }
 
@@ -699,24 +697,29 @@ pub fn month_name(month: u32) -> &'static str {
 }
 
 /// Month name used within a calendar date.
+fn ukrainian_date_month_name(month: u32) -> &'static str {
+    const MONTHS: [&str; 12] = [
+        "січня",
+        "лютого",
+        "березня",
+        "квітня",
+        "травня",
+        "червня",
+        "липня",
+        "серпня",
+        "вересня",
+        "жовтня",
+        "листопада",
+        "грудня",
+    ];
+    MONTHS[(month.clamp(1, 12) - 1) as usize]
+}
+
+/// Month name used within a calendar date.
 pub fn date_month_name(month: u32) -> &'static str {
     let index = (month.clamp(1, 12) - 1) as usize;
     if current() == Lang::Uk {
-        const MONTHS: [&str; 12] = [
-            "січня",
-            "лютого",
-            "березня",
-            "квітня",
-            "травня",
-            "червня",
-            "липня",
-            "серпня",
-            "вересня",
-            "жовтня",
-            "листопада",
-            "грудня",
-        ];
-        MONTHS[index]
+        ukrainian_date_month_name(month)
     } else if current() == Lang::Pl {
         const MONTHS: [&str; 12] = [
             "stycznia",
