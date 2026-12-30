@@ -301,6 +301,58 @@ fn every_plural_pair_has_its_polish_forms() {
     assert!(problems.is_empty(), "{} problem(s):\n{}", problems.len(), problems.join("\n"));
 }
 
+/// `plurals/uk.json` holds the four Ukrainian forms (`one`, `few`, `many`,
+/// `other`) of each `trn!` pair, keyed by its English singular, then plural.
+#[test]
+fn every_plural_pair_has_its_ukrainian_forms() {
+    // `scan` pushes the singular and plural of each `trn!` one after the other.
+    let plurals: Vec<&Use> = USES.iter().filter(|u| u.plural).collect();
+    assert!(plurals.len() > 10 && plurals.len().is_multiple_of(2), "the scan found {} plural keys", plurals.len());
+    let mut pairs: BTreeMap<(&str, &str), &str> = BTreeMap::new();
+    for pair in plurals.as_chunks::<2>().0 {
+        pairs.entry((pair[0].key.as_str(), pair[1].key.as_str())).or_insert(pair[0].at.as_str());
+    }
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("plurals/uk.json");
+    let catalog: BTreeMap<String, BTreeMap<String, Vec<String>>> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap())
+        .expect("plurals/uk.json: a map of singular → plural → [one, few, many, other]");
+
+    let mut problems = Vec::new();
+    for ((one, other), at) in &pairs {
+        if !catalog.get(*one).is_some_and(|p| p.contains_key(*other)) {
+            problems.push(format!("{at}: ({one:?}, {other:?}) has no forms in plurals/uk.json"));
+        }
+    }
+    for (one, by_other) in &catalog {
+        for (other, forms) in by_other {
+            if !pairs.contains_key(&(one.as_str(), other.as_str())) {
+                problems.push(format!("plurals/uk.json: ({one:?}, {other:?}) is not a trn! pair anywhere"));
+                continue;
+            }
+            if forms.len() != 4 {
+                problems.push(format!("plurals/uk.json: ({one:?}, {other:?}) has {} forms, not 4", forms.len()));
+            }
+            let mut allowed = placeholders(one);
+            allowed.extend(placeholders(other));
+            allowed.insert("n".into());
+            for form in forms {
+                if form.trim().is_empty() {
+                    problems.push(format!("plurals/uk.json: ({one:?}, {other:?}) has an empty form"));
+                    continue;
+                }
+                let extra: Vec<_> = placeholders(form).difference(&allowed).cloned().collect();
+                if !extra.is_empty() {
+                    problems.push(format!("plurals/uk.json: {form:?} uses {extra:?}, which ({one:?}, {other:?}) does not have"));
+                }
+                if let Some(problem) = marks_problem(one, form) {
+                    problems.push(format!("plurals/uk.json: {form:?} {problem} ({one:?})"));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{} problem(s):\n{}", problems.len(), problems.join("\n"));
+}
+
 fn locale_files(lang: Lang) -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales").join(lang.code());
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
