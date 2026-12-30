@@ -1,7 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
-use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, TabSpec, TileShape};
+use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, TabSpec, TileShape, SORT_SERIES_RELEASE};
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::{n_, tr};
@@ -68,8 +68,8 @@ pub(crate) struct Filters {
 }
 
 impl Filters {
-    pub(super) fn for_shelf(shelf: &Shelf, lib: &Library, cats: &Categories, smart: &SmartGroups) -> Self {
-        let mut f = Self::default();
+    pub(super) fn for_shelf(shelf: &Shelf, lib: &Library, cats: &Categories, smart: &SmartGroups, sort: usize) -> Self {
+        let mut f = Self { sort, ..Default::default() };
         let kind = shelf.kind.as_ref();
         let (field, value) = kind.split_once(':').unwrap_or((kind, ""));
         // If a library no longer has a matching status, keep the shelf's
@@ -273,7 +273,12 @@ fn rail_letters() -> impl Iterator<Item = char> {
     std::iter::once('#').chain('A'..='Z')
 }
 
-pub(super) fn letter_of(key: &str) -> char {
+pub(super) fn game_letter(game: &CollectionGame, sort: usize) -> char {
+    let series = if sort == SORT_SERIES_RELEASE { heronite_data::organize::series_key(game) } else { None };
+    letter_of(series.unwrap_or(&game.sort_key))
+}
+
+fn letter_of(key: &str) -> char {
     let first = key.trim_start().chars().next().unwrap_or('#');
     heronite_data::fuzzy::fold(first.encode_utf8(&mut [0; 4]))
         .chars()
@@ -353,7 +358,7 @@ impl CollectionView {
     fn grid_letters(&self, tab: usize) -> bool {
         look::theme().layouts.jump_letters
             && self.console.search.is_empty()
-            && self.console.tab_navs.get(tab).is_none_or(|n| n.grid.filters.sort == 0)
+            && self.console.tab_navs.get(tab).is_none_or(|n| matches!(n.grid.filters.sort, 0 | SORT_SERIES_RELEASE))
     }
 
     fn grid_cols(&self, window: &Window, panel: bool, rail: bool) -> usize {
@@ -386,6 +391,7 @@ impl CollectionView {
             nav.scroll.go(Goal::Reveal { ix: nav.index / cols, margin: th * 0.35 });
         }
         let index = nav.index;
+        let sort = nav.filters.sort;
         let focused = keys.get(index).cloned();
         self.console_focus_game(focused.clone(), cx);
 
@@ -427,7 +433,7 @@ impl CollectionView {
             kit::empty(Icon::FaSearch, tr!("No games match"), tr!("Change the filters above or the search (Y).")).into_any_element()
         } else {
             let scroller = self.grid_scroller(tab, &keys, cols, grid_focus, window);
-            let current = game.as_ref().map_or('#', |g| letter_of(&g.sort_key));
+            let current = game.as_ref().map_or('#', |g| game_letter(g, sort));
             div()
                 .flex()
                 .flex_1()
@@ -718,7 +724,7 @@ impl CollectionView {
             Pad::Up => nav.index = i - cols,
             Pad::Down => nav.index = (i + cols).min(n.saturating_sub(1)),
             Pad::RT | Pad::LT if by_letter => {
-                let letters: Vec<char> = keys.iter().map(|k| lib.get(k).map_or('#', |g| letter_of(&g.sort_key))).collect();
+                let letters: Vec<char> = keys.iter().map(|k| lib.get(k).map_or('#', |g| game_letter(g, nav.filters.sort))).collect();
                 nav.index = jump_letter(&letters, i, pad == Pad::RT);
             }
             Pad::ScrollDown | Pad::RT => nav.index = (i + cols * 3).min(n.saturating_sub(1)),
@@ -827,6 +833,31 @@ mod tests {
             assert_eq!(kept.sort, sort);
         }
         assert_eq!(Filters::from_kept(KeptFilters { sort: SORT.len(), ..KeptFilters::default() }).sort, 0);
+    }
+
+    #[test]
+    fn series_letter_jumps_follow_the_group_and_standalone_sorting_name() {
+        use heronite_data::{json_store, DataPaths};
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let games =
+            ["Zenith", "Dawn", "Quartz"].map(|name| serde_json::json!({"runner":"sideload", "app_name":name, "title":name, "install":{}}));
+        json_store::write(&paths.sideload_library(), &serde_json::json!({"games":games})).unwrap();
+        json_store::write(
+            &paths.metadata(),
+            &serde_json::json!({"games":{
+                "sideload:Zenith":{"appName":"Zenith","runner":"sideload","series":"  Órbit "},
+                "sideload:Dawn":{"appName":"Dawn","runner":"sideload","series":"Orbit"},
+                "sideload:Quartz":{"appName":"Quartz","runner":"sideload","sortName":"Tide"}
+            }}),
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let letters = |sort| ["sideload_Zenith", "sideload_Dawn", "sideload_Quartz"].map(|k| game_letter(lib.get(k).unwrap(), sort));
+        assert_eq!(letters(0), ['Z', 'D', 'T']);
+        assert_eq!(letters(SORT_SERIES_RELEASE), ['O', 'O', 'T']);
+        assert_eq!(jump_letter(&letters(SORT_SERIES_RELEASE), 0, true), 2);
     }
 
     #[test]

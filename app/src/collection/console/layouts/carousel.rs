@@ -12,10 +12,11 @@ use heronite_i18n::{n_, tr};
 use heronite_images::{Variant, REFLECTION_PART};
 
 use super::super::super::CollectionView;
+use super::super::choices::sort_games;
 use super::super::hero::{fitted_title, played_time, HeroSize};
-use super::super::sources::{by_title, keys};
+use super::super::sources::keys;
 use super::super::tile;
-use super::grid::{jump_letter, letter_of};
+use super::grid::{game_letter, jump_letter};
 use crate::collection::data::played_ago;
 use crate::collection::whole_cover;
 use crate::console::kit::{self, u};
@@ -506,7 +507,7 @@ impl CollectionView {
         self.tab_nav(tab).carousel.set_filter(pill, at);
     }
 
-    /// The games of the tab that pass pill `filter`, sorted A–Z.
+    /// The games of the tab that pass pill `filter`.
     fn carousel_keys(&self, spec: &TabSpec, filter: usize) -> Vec<SharedString> {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         let playing = |g: &CollectionGame| {
@@ -525,12 +526,14 @@ impl CollectionView {
                 _ => true,
             })
             .collect();
-        keys(by_title(self.collapse_copies(lib, picked)))
+        let mut games = self.collapse_copies(lib, picked);
+        sort_games(&mut games, self.console.row_sort(0), &self.organize());
+        keys(games)
     }
 
     /// The rail letter of `key`'s game (`#` for digits and symbols).
     fn carousel_letter(&self, key: &str) -> char {
-        self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| letter_of(&g.sort_key))
+        self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| game_letter(g, self.console.row_sort(0)))
     }
 
     fn carousel_floor(&mut self, key: &SharedString, family: CoverFamily, pw: u32, ph: u32, priority: i32) -> Option<ImageSource> {
@@ -545,8 +548,11 @@ impl CollectionView {
         let all = self.carousel_keys(spec, filter);
         let n = all.len();
         let loaded = self.lib.is_some();
-        let nav = &mut self.tab_nav(tab).carousel;
+        let series = self.console.series_rows();
+        let state = self.tab_nav(tab);
+        let nav = &mut state.carousel;
         nav.index = nav.index.min(n.saturating_sub(1));
+        state.row_focus.sync(series, &all, &mut nav.index, None);
         let shown = *nav.shown.get_or_insert_with(Instant::now);
         // Nothing to turn: the filters have the focus (worked out, not kept:
         // the list is empty for a moment while the library loads).

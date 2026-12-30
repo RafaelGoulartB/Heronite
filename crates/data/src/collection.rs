@@ -71,10 +71,12 @@ pub enum SortMode {
     /// The latest of the last play and the day the game was added.
     #[serde(rename = "recentActivity")]
     RecentActivity,
+    #[serde(rename = "seriesRelease")]
+    SeriesRelease,
 }
 
 impl SortMode {
-    pub const ALL: [SortMode; 11] = [
+    pub const ALL: [SortMode; 12] = [
         SortMode::Title,
         SortMode::LastPlayed,
         SortMode::RecentActivity,
@@ -86,6 +88,7 @@ impl SortMode {
         SortMode::Rating,
         SortMode::CriticScore,
         SortMode::ProtonDb,
+        SortMode::SeriesRelease,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -101,7 +104,13 @@ impl SortMode {
             Self::CriticScore => "criticScore",
             Self::ProtonDb => "protonDb",
             Self::RecentActivity => "recentActivity",
+            Self::SeriesRelease => "seriesRelease",
         }
+    }
+
+    /// The saved direction reverses the field's natural order.
+    pub fn natural_descending(self) -> bool {
+        !matches!(self, Self::Title | Self::SeriesRelease)
     }
 
     pub fn parse(value: &str) -> Option<Self> {

@@ -18,7 +18,10 @@ fn the_picker_includes_every_default_and_every_shared_order_once() {
         assert!(unique.contains(&spec.field));
     }
     for mode in SortMode::ALL {
-        assert_eq!(all.iter().filter(|f| f.sort_mode() == Some(mode)).count(), 1);
+        // The Series column sorts its text alone. Series then release date
+        // is a composite order chosen from the Sort menu.
+        let expected = usize::from(mode != SortMode::SeriesRelease);
+        assert_eq!(all.iter().filter(|f| f.sort_mode() == Some(mode)).count(), expected);
     }
     for field in all {
         assert!(!field.label(&[]).is_empty());
@@ -186,6 +189,29 @@ fn renaming_a_custom_field_preserves_its_value_position_and_sort_and_removal_cle
     let loaded = UiState::from_value(&loaded.to_value());
     assert_eq!(loaded.column_sort, None);
     assert_eq!(loaded.saved_views[0].filters.column_sort, None);
+}
+
+#[test]
+fn series_release_round_trips_separately_from_the_list_column_and_grouping() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = crate::AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    let mut ui = UiState { mode: CollectionMode::List, group_by: GroupBy::Store, ..Default::default() };
+    ui.sort_by_column(Column::Series);
+    let column = ui.view_filters();
+    assert_eq!(column.column_sort, Some(Column::Series));
+    ui.set_sort(SortMode::SeriesRelease);
+    assert_eq!(ui.column_sort, None);
+    assert_eq!(ui.group_by, GroupBy::Store);
+    ui.saved_views.push(SavedView::new("Chronological", ui.view_filters()));
+    ui.save(&paths).unwrap();
+    let mut loaded = UiState::load(&paths);
+    assert_eq!(loaded.builtin_sort(), Some(SortMode::SeriesRelease));
+    assert_eq!(loaded.view_filters().to_value()["sort"], "seriesRelease");
+    loaded.apply_view(&column);
+    assert_eq!(loaded.column_sort, Some(Column::Series));
+    let saved = loaded.saved_views.remove(0);
+    loaded.apply_view(&saved.filters);
+    assert!(loaded.shows_view(&ui.view_filters()));
 }
 
 #[test]

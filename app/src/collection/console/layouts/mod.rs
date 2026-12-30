@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{GridPanel, HintStyle, Hints, KeptFilters, Layout, TabBar, TabSpec};
+use heronite_data::console_theme::{GridPanel, HintStyle, Hints, KeptFilters, Layout, TabBar, TabSpec, SORT_LAST_PLAYED};
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
@@ -40,6 +40,31 @@ pub(crate) struct TabNav {
     pub wheel: wheel::Nav,
     pub carousel: carousel::Nav,
     pub xbox: xbox::Nav,
+    row_focus: RowFocus,
+}
+
+/// Filters can change the order of the row we return to. Keep its game
+/// when still visible, leaving ordinary navigation and View all alone.
+#[derive(Default)]
+struct RowFocus {
+    series: bool,
+    key: Option<SharedString>,
+}
+
+impl RowFocus {
+    fn sync(&mut self, series: bool, keys: &[SharedString], index: &mut usize, glide: Option<&Glide>) {
+        if series != self.series {
+            let at = self.key.as_ref().and_then(|key| keys.iter().position(|k| k == key));
+            if let Some(ix) = at.filter(|&ix| ix != *index) {
+                *index = ix;
+                if let Some(glide) = glide {
+                    glide.jump(Goal::Start(ix));
+                }
+            }
+            self.series = series;
+        }
+        self.key = keys.get(*index).cloned();
+    }
 }
 
 /// The background shading a layout wants under it.
@@ -352,10 +377,11 @@ impl Default for ShelfNav {
 }
 
 impl ShelfNav {
-    fn sync_more(&mut self, shelves: &[Shelf]) -> (SharedString, bool) {
+    fn sync_more(&mut self, shelves: &[Shelf], series: bool, focus: &mut RowFocus) -> (SharedString, bool) {
         self.shelf = self.shelf.min(shelves.len() - 1);
         self.lines.sync_with(shelves, true);
         let s = &shelves[self.shelf];
+        focus.sync(series, s.keys(), &mut self.lines.cols[self.shelf], Some(&self.lines.glides[self.shelf]));
         let col = self.lines.cols[self.shelf];
         (s.keys()[col.min(s.keys().len() - 1)].clone(), col >= s.keys().len())
     }
@@ -430,7 +456,7 @@ impl CollectionView {
             return;
         }
         let Some(lib) = self.lib.as_ref() else { return };
-        let filters = Filters::for_shelf(shelf, lib, &self.categories, &self.smart_groups);
+        let filters = Filters::for_shelf(shelf, lib, &self.categories, &self.smart_groups, self.console.row_sort(SORT_LAST_PLAYED));
         self.open_scoped_grid(self.console_tab_spec().1, filters);
         self.console_show_filtered();
     }
@@ -449,10 +475,32 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, step, Filters, Shelf, ShelfLines};
+    use super::{columns, step, Filters, RowFocus, Shelf, ShelfLines};
     use heronite_data::categories::Categories;
+    use heronite_data::console_theme::SORT_SERIES_RELEASE;
     use heronite_data::smart_groups::{SmartGroup, SmartGroups};
     use heronite_data::{DataPaths, Library};
+
+    #[test]
+    fn inherited_sort_keeps_the_visible_game_without_trapping_navigation_or_view_all() {
+        let mut focus = RowFocus::default();
+        let mut row = ["a".into(), "b".into(), "c".into(), "d".into()];
+        let mut col = 0;
+        focus.sync(false, &row[..3], &mut col, None);
+        row.swap(0, 2);
+        focus.sync(true, &row[..3], &mut col, None);
+        assert_eq!(col, 2);
+        col = 1;
+        focus.sync(true, &row[..3], &mut col, None);
+        assert_eq!(col, 1);
+        row.swap(1, 3);
+        focus.sync(false, &row[..3], &mut col, None);
+        assert_eq!(col, 1);
+        col = 3;
+        focus.sync(false, &row[..3], &mut col, None);
+        focus.sync(true, &row[..3], &mut col, None);
+        assert_eq!(col, 3);
+    }
 
     fn shelf(shown: usize, total: usize) -> Shelf {
         Shelf {
@@ -480,8 +528,11 @@ mod tests {
         let mut lib = Library::load(&paths).unwrap();
         let i = lib.statuses.iter().position(|s| s.slug == "playing").unwrap();
         lib.statuses[i].id = "custom-id".into();
-        let filter = |kind: &str| Filters::for_shelf(&Shelf { kind: kind.to_owned().into(), ..shelf(1, 2) }, &lib, &cats, &smart);
+        let filter = |kind: &str| {
+            Filters::for_shelf(&Shelf { kind: kind.to_owned().into(), ..shelf(1, 2) }, &lib, &cats, &smart, SORT_SERIES_RELEASE)
+        };
         assert_eq!(filter("installed").show, 1);
+        assert_eq!(filter("installed").sort, SORT_SERIES_RELEASE);
         assert!(filter("favourites").favourites);
         assert_eq!(filter("status:playing").status, i + 1);
         assert_eq!(filter("status:custom-id").status, i + 1);
@@ -508,7 +559,7 @@ mod tests {
             let row = Shelf { kind: kind.into(), title: "My shelf".into(), ..shelf(2, 6) };
             assert_eq!(row.keys().len(), 2);
             assert_eq!(row.all.len(), 6);
-            let mut f = Filters::for_shelf(&row, &lib, &Categories::default(), &SmartGroups::default());
+            let mut f = Filters::for_shelf(&row, &lib, &Categories::default(), &SmartGroups::default(), SORT_SERIES_RELEASE);
             assert_eq!(f.shelf, Some((row.kind, row.title)));
             assert_eq!(f.shelf_sort(), Some(sort));
             assert_eq!(f.sort, sort);

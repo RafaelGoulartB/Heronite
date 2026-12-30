@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::categories::Categories;
-use heronite_data::console_theme::{ShelfSpec, WorldAxis};
+use heronite_data::console_theme::{ShelfSpec, WorldAxis, SORT_LAST_PLAYED, SORT_SERIES_RELEASE};
 use heronite_data::hltb::WikiCache;
 use heronite_data::organize::{GameExtras, Organize};
 use heronite_data::smart_groups::SmartGroups;
@@ -11,6 +11,8 @@ use heronite_data::{CollectionGame, Library};
 use heronite_ext::ExtSnapshot;
 
 use super::super::CollectionView;
+use super::choices::sort_games;
+use super::filters::Results;
 use super::worlds;
 use crate::console::ext_surface::{ext_shelf_game_keys, ext_shelf_surface};
 use crate::console::theme_rows;
@@ -69,16 +71,6 @@ impl ShelfCopies {
 
 fn forgotten(g: &CollectionGame, now: i64) -> bool {
     g.installed && g.last_played.as_deref().and_then(day_number).is_none_or(|d| now - d > 90)
-}
-
-pub(super) fn by_last_played(mut v: Vec<&CollectionGame>) -> Vec<&CollectionGame> {
-    v.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| heronite_data::organize::title_order(a, b)));
-    v
-}
-
-pub(super) fn by_title(mut v: Vec<&CollectionGame>) -> Vec<&CollectionGame> {
-    v.sort_by(|a, b| heronite_data::organize::title_order(a, b));
-    v
 }
 
 pub(super) fn keys(v: Vec<&CollectionGame>) -> Vec<SharedString> {
@@ -155,7 +147,7 @@ pub(super) struct SourceCache {
     /// The library as the console's lists see it ([`console_view`]).
     view: Option<Arc<Vec<Arc<CollectionGame>>>>,
     games: HashMap<String, Arc<Vec<Arc<CollectionGame>>>>,
-    shelves: HashMap<(Option<usize>, String), Arc<Vec<Shelf>>>,
+    shelves: HashMap<(Option<usize>, String, bool), Arc<Vec<Shelf>>>,
     values: HashMap<String, Arc<Vec<String>>>,
     /// Only the currently open computed shelf needs a copy lookup.
     copies: Option<ShelfCopies>,
@@ -163,6 +155,28 @@ pub(super) struct SourceCache {
 }
 
 impl super::ConsoleUi {
+    /// Browsable rows keep their layout's order unless Series is selected.
+    /// A world's selection is local, and View all never changes its source row.
+    pub(super) fn series_rows(&self) -> bool {
+        let sort = if self.worlds.open() {
+            match &self.results {
+                Some(Results::Scoped { previous_grid, .. }) => previous_grid.filters.sort,
+                _ => self.tab_navs.get(self.tab).map_or(self.kept_filters.sort, |nav| nav.grid.filters.sort),
+            }
+        } else {
+            self.kept_filters.sort
+        };
+        sort == SORT_SERIES_RELEASE
+    }
+
+    pub(super) fn row_sort(&self, default: usize) -> usize {
+        if self.series_rows() {
+            SORT_SERIES_RELEASE
+        } else {
+            default
+        }
+    }
+
     pub(in crate::collection) fn clear_sources(&self) {
         self.sources.borrow_mut().clear();
     }
@@ -435,7 +449,7 @@ impl CollectionView {
         // Two tabs can show the same games in different rows. Only tabs
         // inheriting the shared rows can reuse the same cache entry.
         let custom = theme.tabs.get(tab).and_then(|t| t.shelves.as_ref()).map(|_| tab);
-        let key = (custom, source.to_owned());
+        let key = (custom, source.to_owned(), self.console.series_rows());
         let cached = {
             let mut cache = self.console.sources.borrow_mut();
             cache.check(self, lib);
@@ -497,14 +511,20 @@ impl CollectionView {
         let collapse = |v| if selection == Selection::Shelf { self.collapse_copies(lib, v) } else { v };
         let limit = |n| if selection == Selection::Shelf { n } else { usize::MAX };
         let pick = |f: &dyn Fn(&CollectionGame) -> bool| collapse(games.iter().copied().filter(|g| f(g)).collect());
+        let ordered = |f: &dyn Fn(&CollectionGame) -> bool, sort| {
+            let mut row = pick(f);
+            sort_games(&mut row, sort, &self.organize());
+            row
+        };
+        let browse = |f: &dyn Fn(&CollectionGame) -> bool| ordered(f, self.console.row_sort(SORT_LAST_PLAYED));
         match k {
             "recent" => {
-                let mut v = by_last_played(pick(&|g| g.last_played.is_some()));
+                let mut v = ordered(&|g| g.last_played.is_some(), SORT_LAST_PLAYED);
                 v.truncate(limit(20));
                 v
             }
-            "favourites" => by_last_played(pick(&|g| g.favourite)),
-            "installed" => by_last_played(pick(&|g| g.installed)),
+            "favourites" => browse(&|g| g.favourite),
+            "installed" => browse(&|g| g.installed),
             "added" => {
                 let org = self.organize();
                 let mut v: Vec<(&CollectionGame, &str)> =
@@ -534,17 +554,17 @@ impl CollectionView {
             }
             "forgotten" => {
                 let today = today();
-                by_last_played(pick(&|g| forgotten(g, today)))
+                ordered(&|g| forgotten(g, today), SORT_LAST_PLAYED)
             }
-            "status" => by_last_played(pick(&|g| status_is(lib, g, value))),
-            "store" => by_last_played(pick(&|g| g.source_label == value)),
+            "status" => browse(&|g| status_is(lib, g, value)),
+            "store" => browse(&|g| g.source_label == value),
             "platform" => {
                 let org = self.organize();
-                by_last_played(pick(&|g| org.platform(g) == value))
+                browse(&|g| org.platform(g) == value)
             }
-            "genre" => by_last_played(pick(&|g| has_genre(g, value))),
-            "category" => by_last_played(pick(&|g| self.categories.contains(value, &g.runner, &g.app_name))),
-            "smart" => by_last_played(pick(&|g| self.in_smart(value, g))),
+            "genre" => browse(&|g| has_genre(g, value)),
+            "category" => browse(&|g| self.categories.contains(value, &g.runner, &g.app_name)),
+            "smart" => browse(&|g| self.in_smart(value, g)),
             // In the order the extension published them.
             "ext" => {
                 let published = ext_shelf_game_keys(kind);

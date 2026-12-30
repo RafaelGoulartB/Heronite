@@ -118,7 +118,7 @@ fn search_tokens(search: &str) -> Vec<String> {
 }
 
 /// Orders `games` as [`Filters::sort`] asks (see [`SORT`]); ties A–Z.
-fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
+pub(super) fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
     match sort {
         1 => games.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| title_order(a, b))),
         2 => games.sort_by(|a, b| b.playtime_minutes.cmp(&a.playtime_minutes).then_with(|| title_order(a, b))),
@@ -628,17 +628,19 @@ mod tests {
         assert_eq!(ordered_keys(games(), &f, &org, ""), ["sideload_beta", "legendary_delta", "sideload_gamma", "sideload_alpha"]);
         assert_eq!(ordered_keys(games(), &f, &org, "a")[0], "sideload_alpha");
 
-        // View all uses the shelf's computed order, with no Beta on this shelf.
+        // View all keeps a computed or published order, with no Beta on this shelf.
         let keys = ["sideload_gamma", "sideload_alpha", "legendary_delta"];
         let shelf = || keys.iter().map(|k| lib.get(k).unwrap().as_ref()).collect();
-        f.shelf = Some(("random".into(), "Random".into()));
-        f.sort = f.shelf_sort().unwrap();
-        assert_eq!(f.sort, SORT.len());
-        assert_eq!(ordered_keys(shelf(), &f, &org, ""), keys);
-        f.sort = SORT_SERIES_RELEASE;
-        assert_eq!(ordered_keys(shelf(), &f, &org, ""), ["legendary_delta", "sideload_gamma", "sideload_alpha"]);
-        f.sort = f.shelf_sort().unwrap();
-        assert_eq!(ordered_keys(shelf(), &f, &org, ""), keys);
+        for kind in ["random", "ext:demo.list"] {
+            f.shelf = Some((kind.into(), "Picks".into()));
+            f.sort = f.shelf_sort().unwrap();
+            assert_eq!(f.sort, SORT.len());
+            assert_eq!(ordered_keys(shelf(), &f, &org, ""), keys);
+            f.sort = SORT_SERIES_RELEASE;
+            assert_eq!(ordered_keys(shelf(), &f, &org, ""), ["legendary_delta", "sideload_gamma", "sideload_alpha"]);
+            f.sort = f.shelf_sort().unwrap();
+            assert_eq!(ordered_keys(shelf(), &f, &org, ""), keys);
+        }
     }
 
     #[test]

@@ -69,7 +69,7 @@ fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale)
             None if g.installed => missing(Icon::FaHardDrive, tr!("Size unknown")),
             None => missing(Icon::FaHardDrive, tr!("Not installed")),
         },
-        SortMode::ReleaseDate => match g.release_date().filter(|d| organize::release_ymd(d).is_some()) {
+        SortMode::ReleaseDate | SortMode::SeriesRelease => match g.release_date().filter(|d| organize::release_ymd(d).is_some()) {
             Some(d) => shown(Icon::Event, format_timestamp(d, locale)),
             None => missing(Icon::Event, tr!("Unknown")),
         },

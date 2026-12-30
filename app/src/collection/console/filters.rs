@@ -540,6 +540,25 @@ mod tests {
     }
 
     #[test]
+    fn every_layout_routes_the_sort_picker_to_its_existing_game_list() {
+        let library = TabSpec::new("Library", Layout::Grid, "all");
+        for &layout in Layout::ALL {
+            let tab = TabSpec::new("Favourites", layout, "favourites");
+            let tabs = [tab.clone(), library.clone()];
+            let (i, target) = target_for(0, tab.clone(), &tabs, false);
+            match layout {
+                Layout::Grid | Layout::Wheel => assert_eq!((i, target), (0, tab)),
+                Layout::Worlds => assert_eq!((i, target.layout, target.source), (0, Layout::Grid, tab.source)),
+                Layout::Cinema | Layout::Carousel | Layout::Shelves | Layout::Xbox | Layout::Dashboard | Layout::Spotlight => {
+                    assert_eq!((i, target), (1, library.clone()));
+                    let (i, results) = target_for(0, tab.clone(), &tabs[..1], false);
+                    assert_eq!((i, results.layout, results.source), (1, Layout::Grid, tab.source));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn view_all_keeps_the_origin_even_with_an_unrelated_grid_tab() {
         for layout in [Layout::Cinema, Layout::Shelves] {
             let source = TabSpec::new("PS2", layout, "platform:PlayStation 2");

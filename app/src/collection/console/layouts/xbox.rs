@@ -108,10 +108,17 @@ impl CollectionView {
         let shelves = if theme.layouts.xbox_groups { self.console_shelves(tab, &spec.source) } else { Vec::new() };
         let m = self.xbox_metrics(window);
 
-        let nav = &mut self.tab_nav(tab).xbox;
+        let series = self.console.series_rows();
+        let state = self.tab_nav(tab);
+        let nav = &mut state.xbox;
         nav.lines.sync(&shelves);
         nav.col = nav.col.min(recent.len());
         nav.group = nav.group.filter(|g| *g < shelves.len());
+        if let Some(g) = nav.group {
+            state.row_focus.sync(series, shelves[g].keys(), &mut nav.lines.cols[g], Some(&nav.lines.glides[g]));
+        } else {
+            state.row_focus = Default::default();
+        }
         nav.mine = nav.group.is_none() && nav.col == recent.len();
         let (group, col, mine) = (nav.group, nav.col, nav.mine);
         let (cols, rows) = (nav.lines.cols.clone(), nav.lines.glides.clone());

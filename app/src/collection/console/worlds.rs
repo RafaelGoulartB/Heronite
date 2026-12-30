@@ -371,6 +371,7 @@ mod tests {
     fn leaving_with_view_all_still_open_restores_the_picker_and_its_original_search() {
         use super::super::filters::Results;
         use super::{ConsoleUi, TabSpec};
+        use heronite_data::console_theme::{SORT_LAST_PLAYED, SORT_SERIES_RELEASE};
         let mut console = ConsoleUi::default();
         console.tab_navs.push(Default::default());
         console.kept_filters.sort = 0;
@@ -395,13 +396,19 @@ mod tests {
         console.worlds.show_games();
         assert_eq!(console.worlds.inside.as_ref().unwrap().page, Page::Selection, "Back must return to Browse");
         console.tab_navs[0].grid.filters = filters;
+        assert_eq!(console.row_sort(SORT_LAST_PLAYED), SORT_LAST_PLAYED);
+        console.tab_navs[0].grid.filters.sort = SORT_SERIES_RELEASE;
+        assert_eq!(console.row_sort(SORT_LAST_PLAYED), SORT_SERIES_RELEASE);
         console.results = Some(Results::Scoped {
             origin: TabSpec::new("Worlds", Layout::Worlds, "all"),
             previous_search: "in-world".into(),
             previous_grid: Box::new(std::mem::take(&mut console.tab_navs[0].grid)),
         });
         console.search = "on the shelf".into();
+        assert_eq!(console.row_sort(SORT_LAST_PLAYED), SORT_SERIES_RELEASE, "View all leaves the world order in place");
         console.exit_world();
+        assert_eq!(console.row_sort(SORT_LAST_PLAYED), SORT_LAST_PLAYED);
+        assert_eq!(console.kept_filters.sort, 0);
         assert!(!console.worlds.open());
         assert!(console.results.is_none());
         assert_eq!(console.search, "library");
