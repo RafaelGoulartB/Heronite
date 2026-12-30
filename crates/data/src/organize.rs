@@ -562,8 +562,12 @@ pub fn title_order(a: &CollectionGame, b: &CollectionGame) -> Ordering {
     locale_cmp(&a.sort_key, &b.sort_key).then_with(|| locale_cmp(&a.title, &b.title))
 }
 
-/// The name for letter jumps uses the same normalized facet as Group by Series.
-pub fn series_key(g: &CollectionGame) -> Option<&str> {
+/// The same name drives the flat Series order and the Grid letter rail.
+pub fn series_sort_name(g: &CollectionGame) -> &str {
+    g.series_sort_key.as_deref().unwrap_or(&g.sort_key)
+}
+
+fn series_key(g: &CollectionGame) -> Option<&str> {
     g.facets[FacetKind::Series.index()].first().map(|f| f.key.as_ref())
 }
 
@@ -586,7 +590,7 @@ pub fn series_release_order(a: &CollectionGame, b: &CollectionGame) -> Ordering 
 fn compare_series(a: &CollectionGame, b: &CollectionGame, descending: bool, by_date: impl FnOnce() -> Ordering) -> Ordering {
     let (sa, sb) = (series_key(a), series_key(b));
     // Keep distinct series (and standalones) apart when their names collate equally.
-    let names = locale_cmp(sa.unwrap_or(&a.sort_key), sb.unwrap_or(&b.sort_key)).then_with(|| sa.cmp(&sb));
+    let names = locale_cmp(series_sort_name(a), series_sort_name(b)).then_with(|| sa.cmp(&sb));
     let names = if descending { names.reverse() } else { names };
     names
         .then_with(|| if sa.is_some() { by_date() } else { Ordering::Equal })
@@ -732,6 +736,44 @@ mod tests {
         ];
         games.sort_by(|a, b| series_release_order(a, b));
         assert_eq!(games.map(|g| g.title.clone()), ["The Zoo", "Orion", "Orion: Twilight", "Orion: Dawn", "Orion: Undated", "Quartz"]);
+    }
+
+    #[test]
+    fn series_sort_uses_title_rules_for_articles_numbers_and_roman_numerals() {
+        let mut games = [
+            series_game("The Witness", None, None, None),
+            series_game("Ivory", Some("The Witcher"), Some("2002"), None),
+            series_game("Tide", None, None, None),
+            series_game("Venus", None, None, None),
+            series_game("Seven", Some("A Saga VII"), Some("2001"), None),
+            series_game("Ten", Some("Saga 10"), None, None),
+            series_game("Two", Some("Saga 2"), None, None),
+            series_game("Last", Some("An Unwritten Story"), None, None),
+            series_game("Xenon", None, None, None),
+        ];
+        games.sort_by(|a, b| series_release_order(a, b));
+        assert_eq!(games.map(|g| g.title.clone()), ["Two", "Seven", "Ten", "Tide", "Last", "Venus", "Ivory", "The Witness", "Xenon"]);
+    }
+
+    #[test]
+    fn series_sort_keeps_equal_sorting_names_separate_and_each_facet_together() {
+        use crate::collection::{filter_games, ViewQuery};
+
+        let games = [
+            series_game("Late", Some("Forest"), Some("2010"), None),
+            series_game("Unknown", Some("The Forest"), None, None),
+            series_game("Middle", Some("The Forest"), Some("2005"), None),
+            series_game("Early", Some(" FÓREST "), Some("2002"), None),
+            series_game("Sequel", Some("Saga VII"), Some("1999"), None),
+            series_game("Original", Some("  Sága   vii "), Some("1995"), None),
+            series_game("Between", Some("Saga 10"), None, None),
+        ];
+        let titles = |descending| {
+            let query = ViewQuery { sort: SortMode::SeriesRelease, descending, ..Default::default() };
+            filter_games(&games, &query).into_iter().map(|g| g.title.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(titles(false), ["Early", "Late", "Middle", "Unknown", "Original", "Sequel", "Between"]);
+        assert_eq!(titles(true), ["Between", "Original", "Sequel", "Middle", "Unknown", "Early", "Late"]);
     }
 
     #[test]

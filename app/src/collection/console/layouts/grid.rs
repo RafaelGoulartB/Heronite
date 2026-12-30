@@ -274,8 +274,8 @@ fn rail_letters() -> impl Iterator<Item = char> {
 }
 
 fn game_letter(game: &CollectionGame, sort: usize) -> char {
-    let series = if sort == SORT_SERIES_RELEASE { heronite_data::organize::series_key(game) } else { None };
-    letter_of(series.unwrap_or(&game.sort_key))
+    let name = if sort == SORT_SERIES_RELEASE { heronite_data::organize::series_sort_name(game) } else { &game.sort_key };
+    letter_of(name)
 }
 
 pub(super) fn letter_of(key: &str) -> char {
@@ -841,23 +841,28 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
-        let games =
-            ["Zenith", "Dawn", "Quartz"].map(|name| serde_json::json!({"runner":"sideload", "app_name":name, "title":name, "install":{}}));
+        let names = ["Zenith", "Dawn", "Quartz", "Venus", "Ivory", "The Witness", "Xenon"];
+        let games = names.map(|name| serde_json::json!({"runner":"sideload", "app_name":name, "title":name, "install":{}}));
         json_store::write(&paths.sideload_library(), &serde_json::json!({"games":games})).unwrap();
         json_store::write(
             &paths.metadata(),
             &serde_json::json!({"games":{
                 "sideload:Zenith":{"appName":"Zenith","runner":"sideload","series":"  Órbit "},
                 "sideload:Dawn":{"appName":"Dawn","runner":"sideload","series":"Orbit"},
-                "sideload:Quartz":{"appName":"Quartz","runner":"sideload","sortName":"Tide"}
+                "sideload:Quartz":{"appName":"Quartz","runner":"sideload","sortName":"Tide"},
+                "sideload:Ivory":{"appName":"Ivory","runner":"sideload","series":"The Witcher"}
             }}),
         )
         .unwrap();
         let lib = Library::load(&paths).unwrap();
-        let letters = |sort| ["sideload_Zenith", "sideload_Dawn", "sideload_Quartz"].map(|k| game_letter(lib.get(k).unwrap(), sort));
-        assert_eq!(letters(0), ['Z', 'D', 'T']);
-        assert_eq!(letters(SORT_SERIES_RELEASE), ['O', 'O', 'T']);
-        assert_eq!(jump_letter(&letters(SORT_SERIES_RELEASE), 0, true), 2);
+        let letters = |sort| names.map(|name| game_letter(lib.get(&format!("sideload_{name}")).unwrap(), sort));
+        assert_eq!(letters(0), ['Z', 'D', 'T', 'V', 'I', 'W', 'X']);
+        let series = letters(SORT_SERIES_RELEASE);
+        assert_eq!(series, ['O', 'O', 'T', 'V', 'W', 'W', 'X']);
+        assert_eq!(jump_letter(&series, 0, true), 2);
+        assert_eq!(jump_letter(&series, 3, true), 4);
+        assert_eq!(jump_letter(&series, 4, true), 6);
+        assert_eq!(jump_letter(&series, 6, false), 4);
     }
 
     #[test]

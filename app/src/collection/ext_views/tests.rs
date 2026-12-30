@@ -123,6 +123,7 @@ fn game(key: &str) -> Game {
         runner: "sideload".into(),
         app_name: key.to_owned(),
         sort_key: key.to_owned(),
+        series_sort_key: None,
         title,
         source_label: "",
         installed: false,

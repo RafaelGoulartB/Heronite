@@ -32,6 +32,7 @@ pub struct CollectionGame {
     pub app_name: String,
     pub title: String,
     pub sort_key: String,
+    pub series_sort_key: Option<Box<str>>,
     pub source_label: &'static str,
     pub installed: bool,
     pub status_raw: Option<String>,
@@ -254,6 +255,10 @@ impl CollectionGame {
             runner: game.runner.clone(),
             app_name: game.app_name.clone(),
             sort_key: crate::organize::sort_name(sorting_name(metadata.as_deref()).unwrap_or(&title)),
+            // The folded facet keeps spellings together. sort_name recognises uppercase Roman numerals.
+            series_sort_key: facets[FacetKind::Series.index()]
+                .first()
+                .map(|s| crate::organize::sort_name(&s.key.to_ascii_uppercase()).into_boxed_str()),
             title,
             source_label: if family.is_some() { FAMILY_LABEL } else { source_label(meta.as_deref(), &game.runner) },
             installed: game.is_installed || via_steam,
