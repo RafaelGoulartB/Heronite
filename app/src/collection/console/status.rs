@@ -9,6 +9,7 @@ use heronite_overlay::controller::{self, Battery as PadBattery};
 use heronite_platform::system_status::{self, Battery, Bluetooth, Network, SystemStatus};
 
 use super::super::CollectionView;
+use super::audio_output;
 use crate::console::kit::{self, u};
 use crate::console::look;
 use crate::icons::Icon;
@@ -197,15 +198,27 @@ impl CollectionView {
         };
         // They leave with the clock when the page of a Spotlight tab rises.
         let shown = 1. - self.spotlight_lift().unwrap_or(0.).clamp(0., 1.);
-        (!items.is_empty())
-            .then(|| div().flex().flex_none().items_center().gap(u(ITEM_GAP)).opacity(shown).children(items.into_iter().map(draw)))
+        let audio = self.show_audio_output_button() && shown > 0.05;
+        (audio || !items.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(u(ITEM_GAP))
+                .opacity(shown)
+                .children(items.into_iter().map(draw))
+                .when(audio, |d| d.child(audio_output::button(self.audio_outputs_open())))
+        })
     }
 
     /// About how wide the icons are, design px.
     pub(super) fn console_status_width(&self) -> f32 {
         let items = self.status_items();
         let width = |i: &Item| ICON + i.percent.map_or(0., |p| PERCENT_GAP + kit::text_w(format!("{p}%").len(), PERCENT_SIZE));
-        items.iter().map(width).sum::<f32>() + ITEM_GAP * items.len().saturating_sub(1) as f32
+        let audio = self.show_audio_output_button();
+        let count = items.len() + usize::from(audio);
+        let button = if audio { audio_output::button_width() } else { 0. };
+        items.iter().map(width).sum::<f32>() + button + ITEM_GAP * count.saturating_sub(1) as f32
     }
 
     /// Below the design width, the activity pill can overlap centred tabs

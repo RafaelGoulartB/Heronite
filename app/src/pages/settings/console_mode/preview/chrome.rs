@@ -4,7 +4,9 @@ use heronite_data::console_theme::{Clock, Glyphs, HintStyle, Hints, Layout, TabB
 use heronite_i18n::tr;
 
 use super::Pic;
+use crate::icons::Icon;
 use crate::theme;
+use crate::ui::icon;
 
 impl Pic<'_, '_> {
     pub fn tab_names(&self) -> Vec<SharedString> {
@@ -108,7 +110,7 @@ impl Pic<'_, '_> {
         div().absolute().left_0().right_0().top(self.u(10.)).flex().justify_center().child(tabs)
     }
 
-    pub fn top_bar(&self) -> Div {
+    pub fn top_bar(&self, audio_output_button: bool) -> Div {
         let i = &self.t.interface;
         let names = self.tab_names();
         let mut left = div().flex().items_center().gap(self.u(10.));
@@ -154,6 +156,21 @@ impl Pic<'_, '_> {
         if i.status_icons {
             right = right.child(div().size(self.u(7. * self.s)).rounded_full().border(self.u(1.)).border_color(self.muted)).child(
                 div().w(self.u(10. * self.s)).h(self.u(5. * self.s)).rounded(self.u(1.5)).border(self.u(1.)).border_color(self.muted),
+            );
+        }
+        if audio_output_button {
+            right = right.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(self.u(3.))
+                    .px(self.u(5.))
+                    .h(self.u(17.))
+                    .rounded_full()
+                    .border(self.u(0.8))
+                    .border_color(grey)
+                    .child(icon(Icon::VolumeUp, self.u(10.), self.text))
+                    .child(icon(Icon::ExpandMore, self.u(7.), self.muted)),
             );
         }
         if i.date && i.clock != Clock::Off {

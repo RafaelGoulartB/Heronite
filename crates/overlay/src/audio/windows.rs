@@ -7,6 +7,16 @@ use heronite_platform::process::{self, ProcessEntry};
 
 use super::{AppAudio, AudioState, Level, Output, StreamId};
 
+fn output(device: native::Device) -> Output {
+    Output { name: device.id, description: device.name, level: device.level.map(|(volume, muted)| Level { volume, muted }), monitor: None }
+}
+
+/// Playback devices and the default endpoint ID, without enumerating processes or sessions.
+pub fn read_outputs() -> Option<(Vec<Output>, Option<String>)> {
+    let (outputs, default) = reported("reading audio outputs", native::read_outputs())?;
+    Some((outputs.into_iter().map(output).collect(), default))
+}
+
 /// The current snapshot; `None` when Core Audio cannot be queried.
 pub fn read(game_pid: Option<u32>, _steam_app_id: Option<&str>) -> Option<AudioState> {
     let processes = process_snapshot();
@@ -28,12 +38,6 @@ fn map_snapshot(snapshot: Snapshot, game: &HashSet<u32>) -> AudioState {
     let game_sessions: Vec<_> = snapshot.sessions.iter().filter(|s| game.contains(&s.pid)).collect();
     // What is heard, when the game plays anything.
     let game_volume = game_sessions.iter().find(|s| s.active).or(game_sessions.first()).map(|s| s.volume);
-    let output = |device: native::Device| Output {
-        name: device.id,
-        description: device.name,
-        level: device.level.map(|(volume, muted)| Level { volume, muted }),
-        monitor: None,
-    };
     AudioState {
         default_output: snapshot.outputs.iter().position(|d| Some(&d.id) == snapshot.default_output.as_ref()),
         outputs: snapshot.outputs.into_iter().map(output).collect(),
@@ -110,8 +114,8 @@ fn game_changed(game_pid: u32, changed: Option<usize>) {
 }
 
 /// Makes `id` (an [`Output::name`] of [`AudioState::outputs`]) the default output.
-pub fn set_default_output(id: &str) {
-    reported("setting the default output", native::set_default_device(id));
+pub fn set_default_output(id: &str) -> bool {
+    reported("setting the default output", native::set_default_device(id)).is_some()
 }
 
 /// Makes `id` (an [`Output::name`] of [`AudioState::inputs`]) the microphone.

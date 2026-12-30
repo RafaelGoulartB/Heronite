@@ -228,17 +228,27 @@ impl OverlayPanel {
     }
 
     fn next_output(&mut self, cx: &mut Context<Self>) {
+        let Some(Some(a)) = &self.data.audio else { return };
+        let n = a.outputs.len();
+        if n >= 2 {
+            self.choose_output(a.default_output.map_or(0, |i| (i + 1) % n), cx);
+        }
+    }
+
+    pub(super) fn choose_output(&mut self, index: usize, cx: &mut Context<Self>) {
         let name = self.set_audio(|a| {
-            let n = a.outputs.len();
-            if n < 2 {
-                return None;
-            }
-            let next = a.default_output.map_or(0, |i| (i + 1) % n);
-            a.default_output = Some(next);
-            Some(a.outputs[next].name.clone())
+            let output = a.outputs.get(index)?;
+            a.default_output = Some(index);
+            Some(output.name.clone())
         });
         if let Some(Some(name)) = name {
-            self.run_audio(None, move || audio::set_default_output(&name), cx);
+            self.run_audio(
+                None,
+                move || {
+                    audio::set_default_output(&name);
+                },
+                cx,
+            );
         }
     }
 

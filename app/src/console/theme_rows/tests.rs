@@ -51,6 +51,22 @@ fn toggles_choices_and_numbers_write_the_theme() {
 }
 
 #[test]
+fn audio_shortcut_is_available_even_when_the_theme_hides_status_icons() {
+    let mut p = ConsolePrefs::default();
+    let id = "interface.audio_output_button";
+    let row = |p: &ConsolePrefs| rows_of(p, Card::Interface).into_iter().find(|r| r.id.as_ref() == id).unwrap();
+    assert!(!p.theme.interface.status_icons);
+    assert!(row(&p).enabled);
+    assert_eq!(row(&p).value, Value::Toggle(false));
+    assert!(change(&mut p, id, Value::Toggle(true)));
+    assert!(!is_edited(&p, &data()));
+    assert!(run(&mut p, &Command::new("theme.use", Arg::Pick("pulse".into())), &data()));
+    assert_eq!(row(&p).value, Value::Toggle(true));
+    assert!(change(&mut p, id, Value::Toggle(false)));
+    assert!(!p.audio_output_button);
+}
+
+#[test]
 fn cover_fit_can_be_changed_and_reset_independently_of_shape() {
     let mut prefs = classic();
     let base = presets::classic();
