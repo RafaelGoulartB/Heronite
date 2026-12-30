@@ -141,7 +141,8 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
             crate::console::summon::options_changed(cx);
             themes::prefs(&app)
         }
-        // The controller's, not the theme's: no Undo step.
+        // These preferences stay with the machine, outside the theme's Undo history.
+        "interface.audio_output_button" => themes::update(&app, |p| p.audio_output_button = probe.audio_output_button),
         "controls.glyphs" | "controls.confirm" => themes::update(&app, |p| p.controller = probe.controller),
         _ => {
             st.remember(cmd);

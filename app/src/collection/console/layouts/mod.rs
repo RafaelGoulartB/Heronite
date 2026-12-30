@@ -162,10 +162,10 @@ impl CollectionView {
         }
     }
 
-    pub(super) fn layout_tabs(&self, names: &[SharedString], active: usize) -> Div {
+    pub(super) fn layout_tabs(&self, names: &[SharedString], active: usize, room: f32) -> Div {
         let lift = self.spotlight_lift();
         if lift.is_none() && !look::theme().uses(Layout::Cinema) {
-            return kit::tabs(names, active);
+            return kit::tabs_within(names, active, room);
         }
         // The same centred pill for Spotlight and Cinema, keeping the
         // current tab visible even with a system or genre per tab.
@@ -182,16 +182,20 @@ impl CollectionView {
         match self.spotlight_lift() {
             Some(lift) => spotlight::spotlight_clock(lift),
             // A Carousel with its filters in the bar, and Cinema: the larger one too.
-            None if self.layout_top_filters().is_some() || look::theme().tabs.iter().any(|t| t.layout == Layout::Cinema) => {
+            None if self.top_filter_tab().is_some() || look::theme().tabs.iter().any(|t| t.layout == Layout::Cinema) => {
                 spotlight::spotlight_clock(0.)
             }
             None => kit::clock(),
         }
     }
 
-    pub(super) fn layout_top_filters(&self) -> Option<Div> {
+    fn top_filter_tab(&self) -> Option<usize> {
         let (tab, spec) = self.console_shown_tab();
-        (spec.layout == Layout::Carousel && self.console.results.is_none()).then(|| self.carousel_bar_pills(tab)).flatten()
+        (spec.layout == Layout::Carousel && self.console.results.is_none() && self.carousel_pills_in_bar()).then_some(tab)
+    }
+
+    pub(super) fn layout_top_filters(&self, room: Option<f32>) -> Option<Div> {
+        self.top_filter_tab().map(|tab| self.carousel_bar_pills(tab, room))
     }
 
     pub(super) fn layout_wheel_row(&self) -> bool {
@@ -207,7 +211,7 @@ impl CollectionView {
     /// Whether the tabs, the name of the one shown or a Carousel's filters are in the middle of the top bar.
     pub(super) fn tabs_centred(&self) -> bool {
         let theme = look::theme();
-        if self.layout_top_filters().is_some() {
+        if self.top_filter_tab().is_some() {
             return true;
         }
         match theme.interface.tab_bar {

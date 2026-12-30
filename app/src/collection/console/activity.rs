@@ -376,7 +376,7 @@ impl CollectionView {
         }
     }
 
-    fn push_activity_toast(&mut self, icon: Icon, tone: Tone, title: String, detail: Option<String>) {
+    pub(super) fn push_activity_toast(&mut self, icon: Icon, tone: Tone, title: String, detail: Option<String>) {
         let ui = &mut self.console.activity;
         ui.seq += 1;
         ui.toasts.push(Toast { id: ui.seq, icon, tone, title, detail, at: Instant::now() });
@@ -639,6 +639,9 @@ impl CollectionView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         self.ensure_activity_ticker(window, cx);
+        if self.audio_outputs_open() {
+            return None;
+        }
         let pill = (!top_bar || self.top_bar_crowded()).then(|| self.activity_pill(true)).flatten();
         let toasts = self.activity_toasts();
         if pill.is_none() && card.is_none() && toasts.is_empty() {

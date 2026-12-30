@@ -84,6 +84,7 @@ pub enum Btn {
     LT,
     RT,
     Start,
+    Select,
     /// "◀ ▶".
     LeftRight,
     /// "◀" alone.

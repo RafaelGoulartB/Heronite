@@ -13,7 +13,7 @@ use crate::ui::controls::{button_sm, caption, card, card_box, icon_button, icon_
 use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
-const QUICK: [&str; 13] = [
+const QUICK: [&str; 14] = [
     "interface.accent",
     "tiles.shape",
     "tiles.fit",
@@ -25,6 +25,7 @@ const QUICK: [&str; 13] = [
     "interface.font",
     "controls.hints",
     "interface.scale",
+    "interface.audio_output_button",
     "controls.sounds",
     "controls.sound_volume",
 ];
@@ -126,7 +127,7 @@ pub(super) fn picture(d: &mut SettingsPage, t: &ConsoleTheme, w: f32, window: &W
     let scale = window.scale_factor();
     let Some(s) = d.console_mode.as_mut() else { return div() };
     let mut art = Art { samples: &s.samples, covers: s.covers.as_mut(), scale };
-    preview::picture(t, w, PIC_R, &mut art)
+    preview::picture(t, w, PIC_R, &mut art, s.theme.prefs.audio_output_button)
 }
 
 /// The picture of one screen of `t`, `w` px wide.
@@ -139,7 +140,7 @@ pub(super) fn draw(d: &mut SettingsPage, t: &ConsoleTheme, shown: Shown, w: f32,
         Shown::GamePage => preview::Screen::GamePage,
         Shown::Menu => preview::Screen::Menu,
     };
-    preview::screen(t, screen, w, PIC_R, &mut art)
+    preview::screen(t, screen, w, PIC_R, &mut art, s.theme.prefs.audio_output_button)
 }
 
 /// A small picture of the image file (or web address) `path`.

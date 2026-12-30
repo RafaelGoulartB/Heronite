@@ -293,14 +293,18 @@ fn filter_pills(tab: usize, filter: usize, focused: bool) -> AnyElement {
     motion::spring(SharedString::from(format!("cr-pills-{tab}")), row, motion::SOFT, focused, |d, k| d.opacity(0.62 + 0.38 * k))
 }
 
-fn bar_pills(filter: usize, focused: bool) -> Div {
+fn bar_pills(filter: usize, focused: bool, room: Option<f32>) -> Div {
     let at = place_of(filter);
+    let (first, last) = room.map_or((0, ORDER.len()), |w| {
+        let widths = ORDER.map(|id| kit::text_w(tr(FILTERS[id]).chars().count(), 14.5) + 30.);
+        kit::fit_row(&widths, 4., at, w - 84.)
+    });
     let row = div()
         .flex()
         .items_center()
         .gap(u(4.))
         .child(kit::glyph(Btn::LB).mr(u(10.)).on_pads([Pad::LB]))
-        .children(ORDER.iter().enumerate().map(|(j, &id)| {
+        .children(ORDER.iter().enumerate().take(last).skip(first).map(|(j, &id)| {
             let on = id == filter;
             let label = tr(FILTERS[id]);
             let pill = div().relative().on_pads(pointer::along(at, j, Pad::LB, Pad::RB));
@@ -410,18 +414,15 @@ fn letter_flash(id: SharedString, letter: char) -> AnyElement {
 }
 
 impl CollectionView {
-    fn carousel_pills_in_bar(&self) -> bool {
+    pub(super) fn carousel_pills_in_bar(&self) -> bool {
         let theme = look::theme();
         theme.tabs.len() < 2 && theme.interface.tab_bar != TabBar::Title && theme.layouts.carousel_style == CarouselStyle::Flat
     }
 
-    pub(super) fn carousel_bar_pills(&self, tab: usize) -> Option<Div> {
-        if !self.carousel_pills_in_bar() {
-            return None;
-        }
+    pub(super) fn carousel_bar_pills(&self, tab: usize, room: Option<f32>) -> Div {
         let nav = self.console.tab_navs.get(tab).map(|n| &n.carousel);
         let filter = nav.map_or(CAROUSEL_INSTALLED, |n| n.filter.min(FILTERS.len() - 1));
-        Some(bar_pills(filter, nav.is_some_and(|n| n.pills)))
+        bar_pills(filter, nav.is_some_and(|n| n.pills), room)
     }
 
     fn carousel_facts(&self, g: &CollectionGame) -> Div {

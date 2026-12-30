@@ -315,15 +315,7 @@ impl OverlayPanel {
                 }
             }
             (id, Value::Number { value, .. }) if mixer::is_mixer(id) => self.change_mix(id, Some(value as u16), cx),
-            ("output", Value::Choice { index, .. }) => {
-                let name = self.set_audio(|a| {
-                    a.default_output = Some(index);
-                    a.outputs.get(index).map(|o| o.name.clone())
-                });
-                if let Some(Some(name)) = name {
-                    self.run_audio(None, move || audio::set_default_output(&name), cx);
-                }
-            }
+            ("output", Value::Choice { index, .. }) => self.choose_output(index, cx),
             ("input", Value::Choice { index, .. }) => {
                 let name = self.set_audio(|a| {
                     a.default_input = Some(index);
