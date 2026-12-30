@@ -368,7 +368,7 @@ impl CollectionView {
         let f = self.tab_nav(target).grid.filters.clone();
         let values = self.pick_values(pick, source, &f);
         let current = self.pick_index(pick, &f, &values);
-        let counts = self.pick_counts(pick, &f, &values, &self.grid_copies(source, &f, true), &lib);
+        let counts = self.pick_counts(pick, &f, &values, &self.grid_copies(target, source, &f, true), &lib);
         let choices = values
             .iter()
             .enumerate()

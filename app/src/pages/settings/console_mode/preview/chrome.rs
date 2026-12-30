@@ -11,6 +11,18 @@ impl Pic<'_, '_> {
         self.t.tabs.iter().map(|t| SharedString::from(tr(&t.name).to_string())).collect()
     }
 
+    fn visible_tabs(&self, names: &[SharedString]) -> std::ops::Range<usize> {
+        let (font, extra, room) = match self.t.interface.tab_bar {
+            TabBar::Bottom => (9., 45., 590.),
+            TabBar::Names => (11., 10., 420.),
+            _ if self.spotlight_tab() => (7., 15., 310.),
+            _ => (9., 16., 400.),
+        };
+        let widths: Vec<_> = names.iter().map(|t| crate::console::kit::text_w(t.chars().count(), font * self.s) + extra).collect();
+        let (start, end) = crate::console::kit::fit_row(&widths, 0., self.tab, room);
+        start..end
+    }
+
     /// A controller button: `text` in a small circle (a key on the keyboard).
     pub fn glyph(&self, text: &'static str, fill: Rgba) -> Div {
         let wide = text.chars().count() > 1;
@@ -82,7 +94,9 @@ impl Pic<'_, '_> {
     /// pill of the focus colour, centred.
     fn spotlight_tabs(&self) -> Div {
         let mut tabs = div().flex().items_center().gap(self.u(2.)).child(self.key("LB").mr(self.u(4.)));
-        for (n, name) in self.tab_names().into_iter().enumerate() {
+        let names = self.tab_names();
+        for n in self.visible_tabs(&names) {
+            let name = names[n].clone();
             let on = n == self.tab;
             tabs = tabs.child(div().px(self.u(6.5)).py(self.u(2.5)).rounded_full().when(on, |d| d.bg(self.accent)).child(self.label(
                 name,
@@ -106,7 +120,8 @@ impl Pic<'_, '_> {
             TabBar::Top if self.spotlight_tab() => {}
             TabBar::Top => {
                 let mut tabs = div().flex().items_center().gap(self.u(4.)).child(self.glyph("LB", grey));
-                for (n, name) in names.iter().enumerate() {
+                for n in self.visible_tabs(&names) {
+                    let name = &names[n];
                     let on = n == self.tab;
                     tabs = tabs.child(
                         div()
@@ -120,7 +135,8 @@ impl Pic<'_, '_> {
                 left = left.child(tabs.child(self.glyph("RB", grey)));
             }
             TabBar::Names => {
-                for (n, name) in names.iter().enumerate() {
+                for n in self.visible_tabs(&names) {
+                    let name = &names[n];
                     let on = n == self.tab;
                     left = left.child(
                         self.label(name.clone(), 11., if on { self.text } else { self.muted }).when(on, |d| d.font_weight(theme::W_BOLD)),
@@ -170,7 +186,9 @@ impl Pic<'_, '_> {
     pub fn bottom_bar(&self) -> Option<Div> {
         (self.t.interface.tab_bar == TabBar::Bottom).then(|| {
             let mut bar = div().flex().items_center().justify_center().gap(self.u(20.));
-            for (n, name) in self.tab_names().into_iter().enumerate() {
+            let names = self.tab_names();
+            for n in self.visible_tabs(&names) {
+                let name = names[n].clone();
                 let on = n == self.tab;
                 bar = bar.child(
                     div()

@@ -343,7 +343,7 @@ impl CollectionView {
             || filters.favourites
             || !self.console.search.trim().is_empty()
             || Pick::FILTERS.iter().any(|p| p.active(&filters));
-        let games = self.grid_copies(&spec.source, &filters, narrowing);
+        let games = self.grid_copies(tab, &spec.source, &filters, narrowing);
         let keys = self.filtered_keys(&filters, &games, &lib);
         self.collapse_keys(&lib, keys)
     }

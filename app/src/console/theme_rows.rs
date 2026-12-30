@@ -3,11 +3,16 @@ mod commands;
 mod host;
 mod labels;
 mod options;
+mod shelves;
+mod tabs;
+pub use tabs::{follow_tab, group_tabs, tab_move};
 
 pub use changes::*;
 pub use commands::*;
 pub use host::*;
 use options::*;
+use shelves::{editable_shelves, shelf_rows};
+pub use shelves::{shelf_editor, shelf_id, shelf_preview_tab, ShelfEditor};
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,7 +24,7 @@ use heronite_data::console_theme::{
     parse_hex, presets, slug, AButton, AutoConsole, BackgroundMotion, BackgroundSource, Badges, Clock, ConfirmButton, ConsoleButton,
     ConsoleFont, ConsolePrefs, ConsoleTheme, Corners, DashboardArt, FactStyle, FocusStyle, GamePage, Glyphs, GridPanel, GridPanelArt,
     Headings, HeroAlign, HeroTitle, Hints, Idle, LaunchScreen, LaunchShade, Layout, MenuStyle, Motion, OpenIn, ShelfSpec, Side, Size3,
-    SoundStyle, SpotActions, StartOn, TabBar, TabSpec, TileShape, TileSize, TileTitles, WheelItems, MAX_TABS, MENU_LOCKED,
+    SoundStyle, SpotActions, StartOn, TabBar, TabSpec, TileShape, TileSize, TileTitles, WheelItems, MENU_LOCKED,
 };
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
@@ -86,6 +91,8 @@ impl Facts {
 #[derive(Clone, Debug, Default)]
 pub struct Data {
     pub facts: Facts,
+    /// Which rows the editor is showing. Changing this never modifies a theme.
+    pub shelf_tab: Option<usize>,
     pub saved: Vec<ConsoleTheme>,
     /// The themes installed as packages (`heronite_themes::console`), ready to apply; picked as [`PACKAGE`]`<id>`.
     pub installed: Vec<InstalledLook>,
@@ -197,7 +204,7 @@ pub fn rows(card: Card, cx: &Ctx) -> Vec<Row> {
 
 /// The rows of a group of the Customize panel: its cards under their titles (a group of one card has no title).
 pub fn group_rows(group: usize, cx: &Ctx) -> Vec<Row> {
-    cards_rows(PANEL[group.min(PANEL.len() - 1)].1, cx)
+    group_tabs(cards_rows(PANEL[group.min(PANEL.len() - 1)].1, cx))
 }
 
 /// Every card, for the Settings page in console mode.
@@ -356,9 +363,7 @@ fn tab_rows(cx: &Ctx) -> Vec<Row> {
             v.push(Row::action(format!("tab.{i}.remove"), tr!("Remove this tab")).icon(Icon::Close).danger());
         }
     }
-    if tabs.len() < MAX_TABS {
-        v.push(Row::action("tab.add", tr!("Add a tab")).icon(Icon::Add));
-    }
+    v.push(Row::action("tab.add", tr!("Add a tab")).icon(Icon::Add));
     v
 }
 
@@ -379,7 +384,17 @@ pub fn source_options(facts: &Facts, current: &str) -> Vec<(String, String)> {
     v.extend(facts.platforms.iter().map(|s| (format!("platform:{s}"), tr!("System: {name}", name = s))));
     v.extend(facts.genres.iter().map(|g| (format!("genre:{g}"), tr!("Genre: {name}", name = g))));
     if !v.iter().any(|(k, _)| k == current) {
-        v.push((current.to_string(), current.to_string()));
+        // An imported theme can name a system or genre that is not in
+        // this library yet. Keep its choice readable in the tab summary.
+        let label = match current.split_once(':') {
+            Some(("platform", name)) => tr!("System: {name}", name = name),
+            Some(("genre", name)) => tr!("Genre: {name}", name = name),
+            Some(("store", name)) => tr!("Store: {name}", name = name),
+            Some(("category", name)) => tr!("Category: {name}", name = name),
+            Some(("status", name)) => tr!("Status: {name}", name = name),
+            _ => current.to_owned(),
+        };
+        v.push((current.to_owned(), label));
     }
     v
 }
@@ -434,23 +449,11 @@ pub fn shelf_title(s: &ShelfSpec, status_name: impl Fn(&str) -> String) -> Strin
     }
 }
 
-fn shelf_rows(cx: &Ctx) -> Vec<Row> {
-    let mut v: Vec<Row> = cx
-        .prefs
-        .theme
-        .shelves
-        .iter()
-        .enumerate()
-        .map(|(i, s)| Row::toggle(format!("shelf.{i}"), shelf_title(s, |k| cx.data.facts.status_name(k)), s.on).desc(kind_group(&s.kind)))
-        .collect();
-    v.push(Row::action("shelf.add", tr!("Add a shelf…")).icon(Icon::Add));
-    v
-}
-
 /// The shelf kinds that are not in the theme yet, grouped, for the picker: `(group, kind, name)`.
 pub fn addable_kinds(cx: &Ctx) -> Vec<(&'static str, String, String)> {
     let f = &cx.data.facts;
-    let have: BTreeSet<&str> = cx.prefs.theme.shelves.iter().map(|s| s.kind.as_str()).collect();
+    let Some(rows) = editable_shelves(cx) else { return Vec::new() };
+    let have: BTreeSet<&str> = rows.iter().map(|s| s.kind.as_str()).collect();
     let mut out = Vec::new();
     for k in ["recent", "favourites", "installed", "statuses", "systems", "added", "backlog-short", "random", "forgotten"] {
         out.push((tr!("Shelves"), k.to_string(), kind_label(k, |k| f.status_name(k))));

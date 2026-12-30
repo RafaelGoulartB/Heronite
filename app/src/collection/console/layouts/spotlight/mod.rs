@@ -37,7 +37,7 @@ use heronite_data::details_url::details_url;
 use heronite_data::CollectionGame;
 use heronite_i18n::{tr, trn};
 
-pub(in crate::collection::console) use bar::{spotlight_clock, spotlight_tabs, spotlight_tabs_in};
+pub(in crate::collection::console) use bar::{spotlight_clock, spotlight_tabs_in};
 use page::{HltbCard, Link, Mid, Move, Shape, Zone, GLASS_PAD, SIDE};
 
 use super::super::super::focus::{hltb_hours, hltb_marker, hltb_note_text, HLTB_COLOURS};

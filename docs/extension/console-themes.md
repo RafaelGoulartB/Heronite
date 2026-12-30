@@ -91,8 +91,8 @@ in **All options** and export.
 
 | Key | What it sets |
 | --- | --- |
-| `tabs` | 1 to 6 tabs: `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`...) |
-| `shelves`, `shelfLimit`, `dimOthers` | the rows of covers of the Shelves, Cinema, Spotlight and Series X layouts (`statuses` and `systems` stand for one row per status and per emulated system) |
+| `tabs` | One or more tabs, each with a `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`…) and optional `shelves` |
+| `shelves`, `shelfLimit`, `dimOthers` | The shared rows of covers in Shelves, Cinema and Series X. Use `statuses` for one row per status and `systems` for one per emulated system. |
 | `hero` | the focused game's name or logo, facts and overview |
 | `tiles` | `shape`, `fit` (`crop` by default or `whole` to show the full cover in its original proportions), `size`, `titles`, `badges`, `corners`, `focus` |
 | `background` | `source` (`art`, `cover`, `screenshots`, `game-colour`, `solid`, `image`), `dim`, `blur`, `motion`, `image`, `silhouette` |
@@ -106,6 +106,41 @@ in **All options** and export.
 
 The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,
 `wheel`, `carousel` and `xbox` (shown as Series X).
+
+### Rows for individual tabs
+
+In **Customize → Screens → Shelves**, choose the tab under **Edit shelves for**
+and turn on **Custom shelves**. This copies the shared rows once. Changing
+their titles, order or visibility now affects only that tab. Turning the
+option off discards its copy and reconnects the tab to the shared rows.
+On desktop, open the theme editor in [**Settings → Console mode**](../../assets/screenshots/console-shelf-settings.webp)
+and search for **Shelves** to find the same controls.
+
+On a controller, press RT to rename a shelf, X to move it or LT to
+remove it. The keyboard equivalents for LT and RT are Shift+Page Up
+and Shift+Page Down. Leave a title blank to use the default name.
+
+For example, this theme fragment gives the PlayStation 2 tab two rows.
+The RPG tab inherits the shared rows. Each row only contains games that
+match its tab's source, including when you open **View all**.
+
+```json
+{
+  "tabs": [
+    {
+      "name": "PS2", "layout": "cinema", "source": "platform:PlayStation 2",
+      "shelves": [{ "kind": "recent" }, { "kind": "genre:RPG", "title": "Quests" }]
+    },
+    { "name": "RPG", "layout": "shelves", "source": "genre:RPG" }
+  ],
+  "shelves": [{ "kind": "favourites" }, { "kind": "added" }]
+}
+```
+
+Omit `shelves` on a tab to inherit. An empty array hides every shelf on that
+tab. The theme's `shelfLimit` still controls the number of covers per row.
+
+### Layout options
 
 A few options exist for themes that copy a console's look:
 

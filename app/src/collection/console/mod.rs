@@ -610,6 +610,8 @@ impl CollectionView {
             match pad {
                 Pad::LB => self.switch_tab(-1),
                 Pad::RB => self.switch_tab(1),
+                // An empty tab can return before the layout handles search.
+                Pad::Y => self.open_console_filters(window, cx),
                 Pad::B if self.console.results.is_some() => self.console.close_results(),
                 Pad::B => self.open_sidebar(cx),
                 _ => {}
@@ -885,7 +887,7 @@ impl CollectionView {
         let theme = look::theme();
         if self.console.theme_epoch != look::epoch() {
             // The tab underneath this temporary grid may have moved or gone.
-            if self.console.shelf_origin_changed(&theme.tabs, &theme.shelves) {
+            if self.console.shelf_origin_changed(&theme.tabs, theme.shelves_for(self.console.tab)) {
                 self.console.close_results();
             }
             self.console.theme_epoch = look::epoch();

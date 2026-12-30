@@ -330,9 +330,9 @@ impl CollectionView {
             .child(motion::reveal(SharedString::from(format!("{id}-rest")), rest, motion::REST_HOLD, motion::REST_FADE, 0., 0.))
     }
 
-    fn cinema_shelves(&self, spec: &TabSpec) -> Vec<Shelf> {
+    fn cinema_shelves(&self, tab: usize, spec: &TabSpec) -> Vec<Shelf> {
         let main = spec.source.as_str();
-        self.console_shelves(main).into_iter().filter(|s| s.kind.as_ref() != main).collect()
+        self.console_shelves(tab, main).into_iter().filter(|s| s.kind.as_ref() != main).collect()
     }
 
     pub(super) fn render_cinema(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -340,7 +340,7 @@ impl CollectionView {
         if all.is_empty() {
             return super::no_games();
         }
-        let shelves = self.cinema_shelves(spec);
+        let shelves = self.cinema_shelves(tab, spec);
         let n = all.len();
         let nav = &mut self.tab_nav(tab).cinema;
         nav.index = nav.index.min(n - 1);
@@ -524,7 +524,7 @@ impl CollectionView {
         if n == 0 {
             return false;
         }
-        let shelves = self.cinema_shelves(spec);
+        let shelves = self.cinema_shelves(tab, spec);
         let body_h = super::body_height(window, false);
         let th = cover_h(body_h);
         let geo = Geo::new(body_h, th, self.cover_aspect, shelves.len(), label_room());
@@ -635,7 +635,7 @@ impl CollectionView {
             let nav = &n.cinema;
             nav.level > 0
                 && self
-                    .cinema_shelves(spec)
+                    .cinema_shelves(tab, spec)
                     .get(nav.level - 1)
                     .is_some_and(|s| nav.cols.get(nav.level - 1).is_some_and(|&c| c >= s.keys().len()))
         });

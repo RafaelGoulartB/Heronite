@@ -114,7 +114,7 @@ macro_rules! colour {
     };
 }
 
-pub(super) const SHELF_LAYOUTS: &[Layout] = &[Layout::Shelves, Layout::Cinema, Layout::Spotlight, Layout::Xbox];
+pub(super) const SHELF_LAYOUTS: &[Layout] = &[Layout::Shelves, Layout::Cinema, Layout::Xbox];
 pub(super) const LIMITS: [u32; 4] = [10, 20, 40, 0];
 /// The screen saver's waits offered, minutes (within `IDLE_MINUTES`).
 const IDLE_WAITS: [(u16, &str); 9] = [

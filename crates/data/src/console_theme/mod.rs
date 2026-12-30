@@ -16,8 +16,6 @@ use crate::paths::AppPaths;
 /// Version of the theme format this app writes. A theme with a higher
 /// `format` is refused on import (it may rely on things this app lacks).
 pub const FORMAT: u32 = 1;
-/// At most this many tabs (LB / RB).
-pub const MAX_TABS: usize = 6;
 /// Interface scale, percent.
 pub const SCALE_RANGE: (u16, u16) = (80, 140);
 pub const DIM_MAX: u8 = 90;
@@ -333,21 +331,37 @@ pub struct TabSpec {
     pub name: String,
     pub layout: Layout,
     pub source: String,
+    /// Tabs without this option inherit the theme's shelves. An empty list hides all of them.
+    #[serde(default, deserialize_with = "tab_shelves", skip_serializing_if = "Option::is_none")]
+    pub shelves: Option<Vec<ShelfSpec>>,
+}
+
+/// A malformed optional list in an imported file must not make serde
+/// discard all the tabs. Keep any valid shelves and honour an explicit [].
+fn tab_shelves<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Vec<ShelfSpec>>, D::Error> {
+    let Value::Array(items) = Value::deserialize(de)? else { return Ok(None) };
+    let empty = items.is_empty();
+    let rows: Vec<_> = items
+        .into_iter()
+        .filter_map(|item| serde_json::from_value::<ShelfSpec>(item).ok())
+        .filter(|row| !row.kind.trim().is_empty())
+        .collect();
+    Ok((empty || !rows.is_empty()).then_some(rows))
 }
 
 impl Default for TabSpec {
     fn default() -> Self {
-        Self { name: String::new(), layout: Layout::Shelves, source: "all".into() }
+        Self { name: String::new(), layout: Layout::Shelves, source: "all".into(), shelves: None }
     }
 }
 
 impl TabSpec {
     pub fn new(name: &str, layout: Layout, source: &str) -> Self {
-        Self { name: name.into(), layout, source: source.into() }
+        Self { name: name.into(), layout, source: source.into(), shelves: None }
     }
 }
 
-/// One shelf of the Shelves / Cinema / Spotlight / Xbox layouts.
+/// One row of covers in a layout that displays shelves.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShelfSpec {
@@ -367,6 +381,13 @@ impl ShelfSpec {
     pub fn new(kind: &str, on: bool) -> Self {
         Self { kind: kind.into(), on, title: String::new() }
     }
+}
+
+fn normalize_shelves(shelves: &mut Vec<ShelfSpec>) {
+    let mut kinds = std::collections::HashSet::new();
+    shelves.retain(|s| {
+        !s.kind.trim().is_empty() && (!s.kind.starts_with("ext:") || is_valid_ext_ref(&s.kind)) && kinds.insert(s.kind.clone())
+    });
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -774,8 +795,13 @@ pub fn slug(name: &str) -> String {
 }
 
 impl ConsoleTheme {
-    /// Clamps numbers and repairs lists so any theme renders: 1..=MAX_TABS
-    /// tabs, no empty names, the locked menu items present.
+    /// The rows seen by this tab, in order, before filtering by its games.
+    pub fn shelves_for(&self, tab: usize) -> &[ShelfSpec] {
+        self.tabs.get(tab).and_then(|t| t.shelves.as_deref()).unwrap_or(&self.shelves)
+    }
+
+    /// Clamps numbers and repairs lists so any theme renders with at least
+    /// one tab, no empty names and the locked menu items present.
     pub fn normalized(mut self) -> Self {
         self.format = FORMAT;
         // The id names the theme's file: nothing but `[a-z0-9-]`.
@@ -785,7 +811,6 @@ impl ConsoleTheme {
         if self.tabs.is_empty() {
             self.tabs = presets::classic().tabs;
         }
-        self.tabs.truncate(MAX_TABS);
         for (i, t) in self.tabs.iter_mut().enumerate() {
             if t.name.trim().is_empty() {
                 t.name = format!("{}", i + 1);
@@ -793,11 +818,11 @@ impl ConsoleTheme {
             if t.source.trim().is_empty() || (t.source.starts_with("ext:") && !is_valid_ext_ref(&t.source)) {
                 t.source = "all".into();
             }
+            if let Some(shelves) = &mut t.shelves {
+                normalize_shelves(shelves);
+            }
         }
-        let mut kinds = std::collections::HashSet::new();
-        self.shelves.retain(|s| {
-            !s.kind.trim().is_empty() && (!s.kind.starts_with("ext:") || is_valid_ext_ref(&s.kind)) && kinds.insert(s.kind.clone())
-        });
+        normalize_shelves(&mut self.shelves);
         self.background.dim = self.background.dim.min(DIM_MAX);
         self.background.blur = self.background.blur.min(BLUR_MAX);
         self.interface.scale = self.interface.scale.clamp(SCALE_RANGE.0, SCALE_RANGE.1);

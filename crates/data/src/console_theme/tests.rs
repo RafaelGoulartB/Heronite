@@ -41,7 +41,7 @@ fn normalized_clamps_and_repairs() {
     t.menu.items.retain(|m| m.item != "settings");
     t.menu.items.iter_mut().for_each(|m| m.on = false);
     let t = t.normalized();
-    assert_eq!(t.tabs.len(), MAX_TABS);
+    assert_eq!(t.tabs.len(), 9);
     assert!(t.tabs.iter().all(|t| !t.name.is_empty()));
     assert_eq!(t.interface.scale, SCALE_RANGE.1);
     assert_eq!(t.background.dim, DIM_MAX);
@@ -50,6 +50,50 @@ fn normalized_clamps_and_repairs() {
     }
     let empty = ConsoleTheme { tabs: vec![], ..ConsoleTheme::default() }.normalized();
     assert_eq!(empty.tabs.len(), 2);
+}
+
+#[test]
+fn a_broken_shelf_in_a_theme_does_not_lose_the_tabs() {
+    let saved = json!({ "format": 1, "tabs": [
+        {"name": "First", "shelves": ["recent"]},
+        {"name": "Second", "shelves": [false, {"kind":"added"}]},
+        {"name": "Third", "shelves": []},
+        {"name": "Fourth", "shelves": [{"Kind": "recent"}, {"kind": "  "}]}
+    ]});
+    let t = ConsoleTheme::from_json(&saved.to_string()).unwrap();
+    assert_eq!(t.tabs.len(), 4);
+    assert_eq!(t.tabs[0].shelves, None);
+    assert_eq!(t.shelves_for(1), [ShelfSpec::new("added", true)]);
+    assert_eq!(t.tabs[2].shelves, Some(Vec::new()));
+    assert_eq!(t.tabs[3].shelves, None);
+}
+
+#[test]
+fn each_tab_inherits_or_replaces_the_shared_shelves_and_round_trips() {
+    let text = json!({
+        "format": 1,
+        "tabs": [
+            {"name": "Shared"},
+            {"name": "Local", "shelves": [
+                {"kind": "genre:RPG", "title": "Quests"},
+                {"kind": "genre:RPG"}, {"kind": "  "}, {"kind": "ext:invalid"}
+            ]},
+            {"name": "No rows", "shelves": []}
+        ],
+        "shelves": [{"kind": "installed"}]
+    })
+    .to_string();
+    let mut theme = ConsoleTheme::from_json(&text).unwrap();
+    theme.shelves.push(ShelfSpec::new("added", true));
+    assert_eq!(theme.shelves_for(0), theme.shelves);
+    assert_eq!(theme.shelves_for(1).len(), 1);
+    assert_eq!(theme.shelves_for(1)[0].title, "Quests");
+    assert!(theme.shelves_for(2).is_empty());
+    let saved = theme.to_json().unwrap();
+    let json: Value = serde_json::from_str(&saved).unwrap();
+    assert!(json["tabs"][0].get("shelves").is_none());
+    assert_eq!(json["tabs"][2]["shelves"], json!([]));
+    assert_eq!(ConsoleTheme::from_json(&saved).unwrap(), theme);
 }
 
 #[test]

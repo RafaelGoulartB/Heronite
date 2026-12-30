@@ -7,10 +7,6 @@ use crate::console::{look, motion, Btn, Pad};
 use crate::theme;
 
 /// The tabs, centred in the top bar (it is `relative`).
-pub(in crate::collection::console) fn spotlight_tabs(names: &[SharedString], active: usize, lift: f32) -> Div {
-    spotlight_tabs_in(names, active, lift, theme::text_muted().into(), (0, 0))
-}
-
 pub(in crate::collection::console) fn spotlight_tabs_in(
     names: &[SharedString],
     active: usize,
@@ -30,7 +26,7 @@ pub(in crate::collection::console) fn spotlight_tabs_in(
         .children(names.iter().enumerate().map(|(i, name)| {
             let on = i == active;
             let label = name.clone();
-            let id = SharedString::from(format!("spot-tab-{label}"));
+            let id = SharedString::from(format!("spot-tab-{}-{label}", hidden.0 + i));
             let tab = div().relative().on_pads(pointer::along(active, i, Pad::LB, Pad::RB));
             motion::spring(id, tab, motion::SOFT, on, move |d, k| {
                 let k = k.clamp(0., 1.);

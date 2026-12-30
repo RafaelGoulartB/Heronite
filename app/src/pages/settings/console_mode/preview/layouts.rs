@@ -84,7 +84,7 @@ impl Pic<'_, '_> {
 
     /// The title of shelf `n` of the theme (the ones switched on).
     fn shelf_heading(&self, n: usize) -> Div {
-        let spec = self.t.shelves.iter().filter(|s| s.on).nth(n);
+        let spec = self.t.shelves_for(self.tab).iter().filter(|s| s.on).nth(n);
         let name = spec.map(|s| theme_rows::shelf_title(s, |k| k.to_string())).unwrap_or_default();
         // Spaced capitals are lighter and a little smaller, as in the console.
         if self.t.interface.headings == Headings::Spaced {
@@ -126,6 +126,7 @@ fn shelves(p: &mut Pic, layer: Div) -> Div {
     let names = if matches!(p.t.tiles.titles, TileTitles::Always | TileTitles::Focused) { 11. } else { 0. };
     let hero = p.hero(250., 18., true);
     let stats = p.t.hero.stats.then(|| div().absolute().right_0().top(p.u(top + 8.)).child(p.stats()));
+    let count = p.t.shelves_for(p.tab).iter().filter(|s| s.on).count();
     let first = p.tile_row(0, h, 8., 9, true);
     let second = p.tile_row(4, h, 8., 9, false);
     let dim = if p.t.dim_others { 0.45 } else { 1. };
@@ -134,12 +135,14 @@ fn shelves(p: &mut Pic, layer: Div) -> Div {
         .child(p.scrim_bottom(0.5))
         .child(p.at(26., top, hero))
         .children(stats)
-        .child(p.at(26., shelf_y, div().flex().flex_col().gap(p.u(6.)).child(p.shelf_heading(0)).child(first)))
-        .child(p.at(
-            26.,
-            shelf_y + h + 32. + names,
-            div().flex().flex_col().gap(p.u(6.)).opacity(dim).child(p.shelf_heading(1)).child(second),
-        ))
+        .when(count > 0, |d| d.child(p.at(26., shelf_y, div().flex().flex_col().gap(p.u(6.)).child(p.shelf_heading(0)).child(first))))
+        .when(count > 1, |d| {
+            d.child(p.at(
+                26.,
+                shelf_y + h + 32. + names,
+                div().flex().flex_col().gap(p.u(6.)).opacity(dim).child(p.shelf_heading(1)).child(second),
+            ))
+        })
 }
 
 fn cinema(p: &mut Pic, layer: Div) -> Div {
@@ -188,11 +191,13 @@ fn cinema(p: &mut Pic, layer: Div) -> Div {
         .gap(p.u(2.))
         .child(p.shelf_heading(0))
         .child(div().w(p.u(10.)).h(p.u(1.)).rounded_full().bg(Rgba { a: 0.9, ..p.accent }));
-    layer.child(p.scrim_left(0.6)).child(p.scrim_bottom(0.75)).child(block).child(ach).child(p.at(26., row_y, row)).child(p.at(
-        26.,
-        row_y + h + names + 8.,
-        peek,
-    ))
+    layer
+        .child(p.scrim_left(0.6))
+        .child(p.scrim_bottom(0.75))
+        .child(block)
+        .child(ach)
+        .child(p.at(26., row_y, row))
+        .when(p.t.shelves_for(p.tab).iter().any(|s| s.on), |d| d.child(p.at(26., row_y + h + names + 8., peek)))
 }
 
 fn spotlight(p: &mut Pic, layer: Div) -> Div {

@@ -407,7 +407,7 @@ impl SettingsPage {
 
     /// The rows of a section that draws them here (not the panels, not Logs).
     fn console_rows_pad(&mut self, sec: CSec, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if sec == CSec::Rows(Section::ConsoleMode) && console_mode::console_extra_pad(self, pad, cx) {
+        if sec == CSec::Rows(Section::ConsoleMode) && console_mode::console_extra_pad(self, pad, window, cx) {
             return true;
         }
         let rows = self.console_shown_rows(sec, window, cx);
