@@ -8,9 +8,12 @@ use super::{methods, SteamPage, SteamState, Tone};
 use crate::icons::Icon;
 use crate::services::steam_library::{SourceChange, WebPreview};
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, caption, card, error_box, help_text, icon_badge, icon_button_sm, ButtonKind};
+use crate::ui::controls::{
+    action_button, button_sm, button_sm_enabled, caption, card, error_box, help_text, icon_badge, icon_button_sm, row_with, ButtonKind,
+};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{field_label, input_box, new_input};
+use crate::ui::icon;
 
 pub(super) struct WebSetup {
     id: Entity<InputState>,
@@ -52,6 +55,16 @@ fn actions() -> Div {
     div().flex().flex_wrap().items_center().justify_end().gap(px(8.))
 }
 
+fn optional_web_row(description: &'static str, controls: Div) -> Div {
+    let badge = methods::pill(tr!("Optional"), Tone::Neutral).px(px(8.)).py(px(1.)).font_weight(theme::W_REGULAR);
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(icon(Icon::CloudSync, px(17.), theme::text_muted()).flex_none())
+        .child(row_with(tr!("Steam Web API").into(), Some(description), Some(badge.into_any_element()), controls).flex_1().min_w_0())
+}
+
 fn field(name: &'static str, input: &Entity<InputState>, busy: bool, label: &'static str, url: &'static str) -> AnyElement {
     let link = icon_button_sm(name, ButtonKind::Ghost, Icon::OpenInNew, label, !busy, move |_, _, cx| cx.open_url(url))
         .tab_index(0)
@@ -83,7 +96,13 @@ impl SteamPage {
                     ButtonKind::Glass,
                     tr!("Use this PC"),
                     can_change,
-                    cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.change_source(SourceChange::UseClient, cx))),
+                    cx.listener(move |this, _, window, cx| {
+                        // The Web API button takes this button's place after the switch.
+                        if enabled {
+                            window.focus(&this.web_button, cx);
+                        }
+                        this.svc.update(cx, |s, cx| s.change_source(SourceChange::UseClient, cx));
+                    }),
                 )
                 .when(can_change, |b| b.tab_index(0).focus_visible(|s| s.border_color(theme::accent()))),
             )
@@ -135,10 +154,19 @@ impl SteamPage {
                 div().py(px(12.)).child(help_text(tr!("Turn on reading in Library settings to sync your games."))).into_any_element(),
             );
         }
-        div().child(caption(tr!("Library source"))).child(card(selected)).child(caption(tr!("Other methods"))).child(card(other)).child(
-            methods::footnote(tr!("With either source, Heronite detects installed games on this PC. Steam handles installs and launches."))
+        let heading = caption(tr!("Other methods"))
+            .when(!web, |h| h.mt(px(22.)).mb(px(6.)).text_size(px(13.)).text_color(theme::text_muted()).font_weight(theme::W_REGULAR));
+        div()
+            .child(caption(tr!("Library source")))
+            .child(card(selected))
+            .child(heading)
+            .child(card(other).when(!web, |c| c.bg(theme::ink_a(0.01)).py(px(0.))))
+            .child(
+                methods::footnote(tr!(
+                    "With either source, Heronite detects installed games on this PC. Steam handles installs and launches."
+                ))
                 .mt(px(10.)),
-        )
+            )
     }
 
     fn web_row(&self, cx: &Context<Self>) -> Div {
@@ -168,10 +196,7 @@ impl SteamPage {
                 cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.change_source(SourceChange::ForgetKey, cx))),
             )
             .when(can_change, |b| b.tab_index(0).focus_visible(|s| s.border_1().border_color(theme::danger_text())));
-            return source_row(
-                Icon::CloudSync,
-                tr!("Steam Web API"),
-                None,
+            return optional_web_row(
                 tr!("Forget the saved key for both the library and achievements? Your games will stay in the Collection."),
                 actions().child(cancel).child(forget),
             );
@@ -185,14 +210,17 @@ impl SteamPage {
         } else {
             tr!("Set up")
         };
-        let setup = action_button(
-            "steam-web-setup",
-            if web || !matches!(svc.state(), SteamState::NotInstalled) { ButtonKind::Glass } else { ButtonKind::Primary },
-            label,
-            enabled && can_change,
-            cx.listener(|this, _, window, cx| this.open_web_setup(window, cx)),
-        )
-        .when(enabled && can_change, |b| b.track_focus(&self.web_button).focus_visible(|s| s.border_1().border_color(theme::accent())));
+        let available = enabled && can_change;
+        let open = cx.listener(|this, _, window, cx| this.open_web_setup(window, cx));
+        let setup = if web {
+            action_button("steam-web-setup", ButtonKind::Glass, label, available, open)
+        } else {
+            button_sm_enabled("steam-web-setup", ButtonKind::Ghost, label, available)
+                .border_1()
+                .border_color(theme::button_border())
+                .when(available, |b| b.on_click(open))
+        }
+        .when(available, |b| b.track_focus(&self.web_button).focus_visible(|s| s.border_1().border_color(theme::accent())));
         let mut controls = actions();
         if saved && !web {
             controls = controls.child(
@@ -207,22 +235,17 @@ impl SteamPage {
                     }),
             );
         }
-        let badge = if web && enabled {
-            Some(match svc.state() {
-                SteamState::WebError => (tr!("Could not connect"), Tone::Warning),
-                SteamState::Reading => (tr!("Reading…"), Tone::Accent),
-                _ => (tr!("In use"), Tone::Good),
-            })
-        } else {
-            (!saved).then_some((tr!("Optional"), Tone::Neutral))
-        };
-        source_row(
-            Icon::CloudSync,
-            tr!("Steam Web API"),
-            badge,
-            tr!("Sync your own games and playtime, even without Steam installed."),
-            controls.child(setup),
-        )
+        let description = tr!("Sync your own games and playtime, even without Steam installed.");
+        let controls = controls.child(setup);
+        if !web {
+            return optional_web_row(description, controls);
+        }
+        let badge = enabled.then_some(match svc.state() {
+            SteamState::WebError => (tr!("Could not connect"), Tone::Warning),
+            SteamState::Reading => (tr!("Reading…"), Tone::Accent),
+            _ => (tr!("In use"), Tone::Good),
+        });
+        source_row(Icon::CloudSync, tr!("Steam Web API"), badge, description, controls)
     }
 
     pub(super) fn open_web_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {

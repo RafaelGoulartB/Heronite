@@ -350,7 +350,12 @@ impl SteamPage {
         if !s.web_active() {
             rows.push(Row::header(tr!("Other methods")));
             if s.web_id().is_some() {
-                rows.push(Row::action("use-web", tr!("Use Web API")).icon(Icon::CloudSync).enabled(s.can_change_source() && s.enabled()));
+                rows.push(
+                    Row::action("use-web", tr!("Use Web API"))
+                        .desc(tr!("Optional"))
+                        .icon(Icon::CloudSync)
+                        .enabled(s.can_change_source() && s.enabled()),
+                );
             }
         }
         if s.web_id().is_none() {
