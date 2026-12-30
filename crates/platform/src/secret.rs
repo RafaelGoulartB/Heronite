@@ -226,6 +226,15 @@ fn write_private_atomic(target: &Path, bytes: &[u8]) -> io::Result<()> {
 mod keyring_imp {
     use super::validate_key;
     use std::io;
+    use std::sync::{Arc, OnceLock};
+
+    // The Secret portal can prompt even to open the encrypted file. Reuse
+    // the keyring opened by a user action for the rest of this session.
+    static PORTAL: OnceLock<Arc<oo7::Keyring>> = OnceLock::new();
+
+    pub(super) fn needs_portal_unlock() -> bool {
+        ashpd::is_sandboxed() && PORTAL.get().is_none()
+    }
 
     fn attrs<'a>(service: &'a str, key: &'a str) -> [(&'static str, &'a str); 3] {
         [("application", "heronite"), ("service", service), ("key", key)]
@@ -235,32 +244,66 @@ mod keyring_imp {
         io::Error::other(e.to_string())
     }
 
-    pub fn store_secret(service: &str, key: &str, value: &[u8]) -> io::Result<()> {
-        validate_key(service, key)?;
-        let label = format!("{service}: {key}");
-        let attributes = attrs(service, key);
-        pollster::block_on(async {
-            let keyring = oo7::Keyring::new().await.map_err(map_err)?;
+    /// Preserve the normal interactive behaviour for sign-ins. An automatic sync
+    /// must never prompt for an unlock or wait indefinitely for Secret Service.
+    fn with_keyring<T, F: std::future::Future<Output = io::Result<T>>>(
+        interactive: bool,
+        action: impl FnOnce(Arc<oo7::Keyring>) -> F,
+    ) -> io::Result<T> {
+        let operation = async {
+            // Keyring::new creates a missing default collection and can show a
+            // password prompt before is_locked. An automatic read must only
+            // open an existing collection. Sandboxed apps use the file portal.
+            let keyring = if let Some(open) = PORTAL.get() {
+                open.clone()
+            } else if interactive {
+                Arc::new(oo7::Keyring::new().await.map_err(map_err)?)
+            } else if needs_portal_unlock() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            } else {
+                use oo7::dbus::Service;
+                let service = Service::new().await.map_err(io::Error::other)?;
+                let collection =
+                    service.with_alias(Service::DEFAULT_COLLECTION).await.map_err(io::Error::other)?.ok_or(io::ErrorKind::NotFound)?;
+                Arc::new(oo7::Keyring::DBus(collection))
+            };
             if keyring.is_locked().await.map_err(map_err)? {
+                if !interactive {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
                 keyring.unlock().await.map_err(map_err)?;
             }
-            keyring.create_item(&label, &attributes, oo7::Secret::blob(value), true).await.map_err(map_err)
+            if interactive && ashpd::is_sandboxed() {
+                return action(PORTAL.get_or_init(|| keyring).clone()).await;
+            }
+            action(keyring).await
+        };
+        let timeout = if interactive { 120 } else { 5 };
+        pollster::block_on(futures_lite::future::or(operation, async {
+            async_io::Timer::after(std::time::Duration::from_secs(timeout)).await;
+            Err(io::ErrorKind::TimedOut.into())
+        }))
+    }
+
+    pub fn store_secret(service: &str, key: &str, value: &[u8]) -> io::Result<()> {
+        validate_key(service, key)?;
+        with_keyring(true, |keyring| async move {
+            let label = format!("{service}: {key}");
+            keyring.create_item(&label, &attrs(service, key), oo7::Secret::blob(value), true).await.map_err(map_err)
         })
     }
 
-    pub fn load_secret(service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+    pub(super) fn load(service: &str, key: &str, interactive: bool) -> io::Result<Option<Vec<u8>>> {
         validate_key(service, key)?;
-        let attributes = attrs(service, key);
-        pollster::block_on(async {
-            let keyring = oo7::Keyring::new().await.map_err(map_err)?;
-            if keyring.is_locked().await.map_err(map_err)? {
-                keyring.unlock().await.map_err(map_err)?;
-            }
-            let items = keyring.search_items(&attributes).await.map_err(map_err)?;
+        with_keyring(interactive, |keyring| async move {
+            let items = keyring.search_items(&attrs(service, key)).await.map_err(map_err)?;
             let Some(item) = items.into_iter().next() else {
                 return Ok(None);
             };
             if item.is_locked().await.map_err(map_err)? {
+                if !interactive {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
                 item.unlock().await.map_err(map_err)?;
             }
             let secret = item.secret().await.map_err(map_err)?;
@@ -268,16 +311,17 @@ mod keyring_imp {
         })
     }
 
-    pub fn delete_secret(service: &str, key: &str) -> io::Result<()> {
+    pub(super) fn delete(service: &str, key: &str, interactive: bool) -> io::Result<()> {
         validate_key(service, key)?;
-        let attributes = attrs(service, key);
-        pollster::block_on(async {
-            let keyring = oo7::Keyring::new().await.map_err(map_err)?;
-            if keyring.is_locked().await.map_err(map_err)? {
-                keyring.unlock().await.map_err(map_err)?;
-            }
-            keyring.delete(&attributes).await.map_err(map_err)
-        })
+        with_keyring(interactive, |keyring| async move { keyring.delete(&attrs(service, key)).await.map_err(map_err) })
+    }
+
+    pub fn load_secret(service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+        load(service, key, true)
+    }
+
+    pub fn delete_secret(service: &str, key: &str) -> io::Result<()> {
+        delete(service, key, true)
     }
 }
 
@@ -334,6 +378,36 @@ pub fn load_secret(service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
 /// Deletes the secret stored under `(service, key)`. Succeeds if absent.
 pub fn delete_secret(service: &str, key: &str) -> io::Result<()> {
     keyring_imp::delete_secret(service, key)
+}
+
+/// For background jobs and forms that handle a locked keyring themselves.
+/// Windows DPAPI already runs without UI.
+pub mod unattended {
+    /// The sandbox does not have a non-interactive portal request. A user
+    /// action must open the keyring before automatic reads can use it.
+    pub fn needs_portal_unlock() -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            super::keyring_imp::needs_portal_unlock()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub use super::{delete_secret, load_secret};
+
+    #[cfg(target_os = "linux")]
+    pub fn load_secret(service: &str, key: &str) -> std::io::Result<Option<Vec<u8>>> {
+        super::keyring_imp::load(service, key, false)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn delete_secret(service: &str, key: &str) -> std::io::Result<()> {
+        super::keyring_imp::delete(service, key, false)
+    }
 }
 
 #[cfg(test)]

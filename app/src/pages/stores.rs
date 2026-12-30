@@ -95,11 +95,11 @@ fn steam_glance(state: SteamState, summary: &Summary) -> Glance {
         SteamState::NeedsRestart => glance(Dot::Attention, tr!("Restart once")),
         SteamState::NotAnswering => glance(Dot::Attention, tr!("Not answering")),
         SteamState::Blocked => glance(Dot::Attention, tr!("Blocked")),
-        SteamState::Failed => glance(Dot::Attention, tr!("Could not connect")),
+        SteamState::Failed | SteamState::WebError => glance(Dot::Attention, tr!("Could not connect")),
         SteamState::PortTaken => glance(Dot::Attention, tr!("Port in use")),
         SteamState::Opening | SteamState::Restarting | SteamState::Reading => glance(Dot::Busy, library()),
         SteamState::Closed if summary.games == 0 => glance(Dot::Off, tr!("Closed")),
-        SteamState::Closed | SteamState::Connected => glance(Dot::On, library()),
+        SteamState::Closed | SteamState::Connected | SteamState::Web => glance(Dot::On, library()),
     }
 }
 

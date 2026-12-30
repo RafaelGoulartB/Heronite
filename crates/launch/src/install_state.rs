@@ -7,13 +7,15 @@ use std::path::Path;
 
 use heronite_data::install_health::{is_path_storage_unavailable, MountCache, Mounts};
 use heronite_data::models::{CompletionStatus, GameInfo, InstallInfo, LocalGameMeta, LocalMetaFile};
-use heronite_data::steam_owned::SteamOwnedFile;
+use heronite_data::steam_owned::{SteamOwnedFile, SteamSource};
 use heronite_data::{json_store, DataPaths};
 use serde_json::Value;
 
 use crate::plan::{emulator_executable, PlanContext};
 use crate::probe::Probe;
-use crate::steam::{find_steam_binary, installed_app_ids, list_installed_games, steam_cdn_covers, SteamInstalledGame, SteamLocator};
+use crate::steam::{
+    find_steam_binary, installed_app_ids, list_installed_games, not_a_game, steam_cdn_covers, SteamInstalledGame, SteamLocator,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallState {
@@ -322,11 +324,21 @@ pub fn refresh_local_install_states(paths: &DataPaths, probe: &dyn Probe) -> any
     let owned_changed = refresh_owned_installs(paths, &installed_steam, &unmounted_steam_apps, has_unmounted_steam)?;
     let mut new_steam = Vec::new();
     let mut installed_games = if heronite_data::settings::read_steam_library(paths) { list_installed_games(&locator) } else { Vec::new() };
-    // Once the client was read, its list says what is a game: tools stay out (a game bought since
-    // is added by the next read of the library).
-    let owned = heronite_data::steam_owned::SteamOwnedFile::read(paths);
-    if owned.known() {
-        installed_games.retain(|g| owned.get(&g.app_id).is_some_and(|o| !o.hidden));
+    // Only the client knows which manifests belong to its full game list. The Web API
+    // can omit e.g. an installed free game not played yet. Still respect hidden games.
+    let owned = SteamOwnedFile::read(paths);
+    if owned.known() && !installed_games.is_empty() {
+        if owned.source == Some(SteamSource::Account) {
+            let hidden =
+                owned.steam_id.as_deref().map(|id| crate::steam::hidden::hidden_app_ids(&locator.installs(), id)).unwrap_or_default();
+            installed_games.retain(|g| {
+                !not_a_game(&g.name, &g.app_id)
+                    && !hidden.contains(&g.app_id)
+                    && owned.owned_or_shared(&g.app_id).is_none_or(|game| !game.hidden)
+            });
+        } else {
+            installed_games.retain(|g| owned.get(&g.app_id).is_some_and(|game| !game.hidden));
+        }
     }
     if installed_games.iter().any(|g| !known.contains(&g.app_id)) {
         // Installed through Steam for a game the Collection has from another source.
@@ -581,6 +593,32 @@ mod tests {
         assert_eq!(refresh_local_install_states(&paths, &probe).unwrap().added, 0);
         let doc = json_store::read_value(&paths.sideload_library()).unwrap();
         assert_eq!(doc["games"].as_array().unwrap().len(), 2);
+
+        // An unplayed free game may only have a local manifest. The client
+        // still filters it until its next read. Web ownership isn't required.
+        std::fs::write(steamapps.join("appmanifest_440.acf"), r#""AppState" { "appid" "440" "name" "Team Fortress 2" "StateFlags" "4" }"#)
+            .unwrap();
+        assert_eq!(refresh_local_install_states(&paths, &probe).unwrap().added, 0);
+        // Games missing from the Web response still respect the selected account's
+        // local hidden list, as well as the client library's filters.
+        for (id, name) in [("42", "Example Playtest"), ("43", "Hidden game")] {
+            let text = format!(r#""AppState" {{ "appid" "{id}" "name" "{name}" "StateFlags" "4" }}"#);
+            std::fs::write(steamapps.join(format!("appmanifest_{id}.acf")), text).unwrap();
+        }
+        std::fs::create_dir_all(home.join(".steam/steam/config")).unwrap();
+        let hidden = home.join(".steam/steam/userdata/22202/config/cloudstorage/cloud-storage-namespace-1.json");
+        std::fs::create_dir_all(hidden.parent().unwrap()).unwrap();
+        std::fs::write(hidden, r#"[["user-collections.hidden",{"value":"{\"added\":[43]}"}]]"#).unwrap();
+        json_store::update::<SteamOwnedFile, _>(&paths.steam_owned(), |f| {
+            f.steam_id = Some("76561197960287930".into());
+            f.source = Some(SteamSource::Account);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(refresh_local_install_states(&paths, &probe).unwrap().added, 1);
+        let doc = json_store::read_value(&paths.sideload_library()).unwrap();
+        assert_eq!(doc["games"][2]["app_name"], "steam_440");
+        assert!(!refresh_local_install_states(&paths, &probe).unwrap().changed());
     }
 
     #[test]

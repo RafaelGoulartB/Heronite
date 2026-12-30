@@ -45,8 +45,15 @@ pub enum Fetch {
 }
 
 pub fn fetch(ctx: &Ctx, target: &SourceTarget) -> Fetch {
+    fetch_with_steam(ctx, target, None)
+}
+
+pub(crate) fn fetch_with_steam(ctx: &Ctx, target: &SourceTarget, reader: Option<&steam::Reader>) -> Fetch {
     let fetched = match target {
-        SourceTarget::Steam { app_id } => steam::fetch(ctx, app_id),
+        SourceTarget::Steam { app_id } => match reader {
+            Some(reader) => reader.fetch(ctx, app_id),
+            None => steam::fetch(ctx, app_id),
+        },
         SourceTarget::Gog { product_id } => gog::fetch(ctx, product_id),
         SourceTarget::Epic { app_name } => epic::fetch(ctx, app_name),
         SourceTarget::Retro(t) => retro::fetch(ctx, t),

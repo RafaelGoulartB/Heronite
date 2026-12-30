@@ -2,11 +2,14 @@
 //! account (the token its login gives, never the password) and an optional
 //! Steam Web API key.
 
+mod steam;
+pub use steam::SteamWeb;
+
 use anyhow::Result;
 use heronite_data::paths::DataPaths;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Accounts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -14,6 +17,22 @@ pub struct Accounts {
     /// Lets Steam games never played on this PC be read through the Web API.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steam_web_api_key: Option<String>,
+    /// The shared key moves into protected storage when the library is connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_web: Option<SteamWeb>,
+    /// Retry removing retired keyring items when the keyring is available again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retired_steam_keys: Vec<i64>,
+}
+
+impl Accounts {
+    /// May open the system keyring. Call on a worker thread.
+    pub fn steam_key(&self, paths: &DataPaths) -> Option<String> {
+        match &self.steam_web {
+            Some(web) => web.key(paths, false).ok().flatten(),
+            None => self.steam_web_api_key.clone().filter(|k| !k.is_empty()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +73,10 @@ pub fn write(paths: &DataPaths, accounts: &Accounts) -> Result<()> {
 
 /// Read-modify-write of the file.
 pub fn update(paths: &DataPaths, f: impl FnOnce(&mut Accounts)) -> Result<Accounts> {
-    let mut accounts = read(paths);
+    // Steam and RetroAchievements can finish saving on different workers.
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _lock = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut accounts = heronite_data::json_store::read(&paths.achievement_accounts())?;
     f(&mut accounts);
     write(paths, &accounts)?;
     Ok(accounts)

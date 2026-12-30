@@ -1,11 +1,13 @@
 pub mod dlc;
 mod remove;
+mod source;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
+use heronite_achievements::accounts::{self, SteamWeb};
 use heronite_data::models::LocalMetaFile;
 use heronite_data::steam_owned::{self, SteamOwnedFile, SteamSource};
 use heronite_data::{AppPaths, DataPaths};
@@ -17,6 +19,7 @@ use heronite_steam::library::ImportReport;
 use heronite_steam::{ClientApiFlag, LibraryAccess, LibraryCheck, PortOwner, Steam};
 
 pub use self::remove::Removal;
+pub use self::source::{SourceChange, WebPreview};
 
 const FIRST_DELAY: Duration = Duration::from_secs(6);
 /// Until the library was read once: cheap local checks (a pid file, the process list, a request to localhost).
@@ -84,13 +87,16 @@ fn library_check(paths: &DataPaths) -> Checked {
 }
 
 /// Reads the library from the client and joins it. Blocking.
-fn sync_blocking(paths: &DataPaths) -> Result<ImportReport, String> {
+fn sync_blocking(paths: &DataPaths, wanted: &AtomicBool) -> Result<Option<ImportReport>, String> {
     let steam = steam(paths);
     let read = steam.read_library()?;
+    if !wanted.load(Ordering::SeqCst) {
+        return Ok(None);
+    }
     let report = heronite_steam::library::import(paths, read, find_steam_binary(&SystemProbe).as_deref()).map_err(|e| format!("{e:#}"))?;
     let hidden = heronite_launch::mangohud::steam::wanted(&GlobalSettings::load(paths));
     let _ = sync_mangohud(paths, &steam, hidden);
-    Ok(report)
+    Ok(Some(report))
 }
 
 /// Game defaults' MangoHud in Steam games (Game defaults → MangoHud → Also in Steam games):
@@ -149,6 +155,7 @@ pub enum SteamNotice {
 
 pub enum SteamLibraryEvent {
     Imported(ImportReport),
+    SourceChanged,
     /// [`SteamLibrary::remove_games`] took games out of the Collection.
     Removed,
     /// The DLC of some game changed.
@@ -177,11 +184,17 @@ pub enum SteamState {
     Reading,
     /// Read: the library had nothing new.
     Connected,
+    Web,
+    WebError,
 }
 
 pub struct SteamLibrary {
     paths: DataPaths,
     pub syncing: bool,
+    web: Option<SteamWeb>,
+    pub changing_source: bool,
+    pub source_error: Option<String>,
+    last_web_attempt: Option<Instant>,
     /// The last read asked for by the user (automatic ones are quiet).
     pub last: Option<Result<ImportReport, String>>,
     /// `None` until checked.
@@ -232,9 +245,14 @@ impl EventEmitter<SteamLibraryEvent> for SteamLibrary {}
 
 impl SteamLibrary {
     pub fn new(paths: DataPaths, cx: &mut Context<Self>) -> Self {
+        let enabled = heronite_data::settings::read_steam_library(&paths);
         let mut this = Self {
-            enabled: heronite_data::settings::read_steam_library(&paths),
-            wanted: Arc::new(AtomicBool::new(heronite_data::settings::read_steam_library(&paths))),
+            enabled,
+            wanted: Arc::new(AtomicBool::new(enabled)),
+            web: accounts::read(&paths).steam_web,
+            changing_source: false,
+            source_error: None,
+            last_web_attempt: None,
             remove_after_read: false,
             paths,
             syncing: false,
@@ -271,7 +289,7 @@ impl SteamLibrary {
                 let mut last: Option<Instant> = None;
                 loop {
                     let alive = this.update(cx, |this, cx| {
-                        if this.awaiting() || last.is_none_or(|t| t.elapsed() >= INTERVAL) {
+                        if this.web_active() || this.awaiting() || last.is_none_or(|t| t.elapsed() >= INTERVAL) {
                             last = Some(Instant::now());
                             this.sync_if_ready(cx);
                         }
@@ -289,6 +307,9 @@ impl SteamLibrary {
 
     /// Whether the checks should follow Steam closely: the library was never read, or Steam is opening, restarting or not read yet.
     fn awaiting(&self) -> bool {
+        if !self.client_enabled() {
+            return false;
+        }
         self.summary.updated_at.is_none()
             || matches!(
                 self.state(),
@@ -315,6 +336,9 @@ impl SteamLibrary {
         }
         if self.syncing {
             return SteamState::Reading;
+        }
+        if self.web_active() {
+            return if matches!(self.last, Some(Err(_))) { SteamState::WebError } else { SteamState::Web };
         }
         let opening = self.opened_at.is_some_and(|t| t.elapsed() < OPENING);
         match self.access {
@@ -343,7 +367,7 @@ impl SteamLibrary {
     }
 
     pub fn notice(&self) -> Option<SteamNotice> {
-        if !self.enabled {
+        if !self.client_enabled() {
             return None;
         }
         if let Some(debug) = crate::env::value("HERONITE_DEBUG_STEAM_NOTICE") {
@@ -375,7 +399,7 @@ impl SteamLibrary {
 
     /// Starts Steam (with the access on); the checks read it once it answers.
     pub fn open(&mut self, cx: &mut Context<Self>) {
-        if !self.enabled {
+        if !self.client_enabled() {
             return;
         }
         self.opened_at = Some(Instant::now());
@@ -385,6 +409,9 @@ impl SteamLibrary {
             let res = cx.background_spawn(async move { steam(&paths).open(&steam_bin()) }).await;
             this.update(cx, |this, cx| {
                 if let Err(e) = res {
+                    if !this.client_enabled() {
+                        return;
+                    }
                     this.opened_at = None;
                     this.error = Some(e);
                 }
@@ -398,7 +425,7 @@ impl SteamLibrary {
 
     /// Closes Steam and starts it again with the access on.
     pub fn restart(&mut self, cx: &mut Context<Self>) {
-        if self.restarting || !self.enabled {
+        if self.restarting || !self.client_enabled() {
             return;
         }
         self.restarting = true;
@@ -512,13 +539,16 @@ impl SteamLibrary {
 
     /// Checks whether the client can be read now (for the Steam page).
     pub fn check(&mut self, cx: &mut Context<Self>) {
-        if !self.enabled {
+        if !self.client_enabled() {
             return;
         }
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
             let checked = cx.background_spawn(async move { library_check(&paths) }).await;
             this.update(cx, |this, cx| {
+                if !this.client_enabled() {
+                    return;
+                }
                 this.take_check(checked);
                 cx.notify();
             })
@@ -527,9 +557,23 @@ impl SteamLibrary {
         .detach();
     }
 
-    /// A quiet read (the timer, the refresh button): when the client answers.
+    pub fn web_needs_unlock(&self) -> bool {
+        self.enabled && self.web_active() && heronite_platform::secret::unattended::needs_portal_unlock()
+    }
+
+    fn web_due(&self, now: Instant) -> bool {
+        self.last_web_attempt.is_none_or(|at| now.duration_since(at) >= INTERVAL)
+    }
+
+    /// The welcome screen also calls this every few seconds. Only poll the local client that often.
     pub fn sync_if_ready(&mut self, cx: &mut Context<Self>) {
-        if self.syncing || !self.enabled {
+        if self.syncing || !self.enabled || self.changing_source {
+            return;
+        }
+        if self.web_active() {
+            if self.web_due(Instant::now()) && !self.web_needs_unlock() {
+                self.run(false, cx);
+            }
             return;
         }
         let paths = self.paths.clone();
@@ -537,6 +581,9 @@ impl SteamLibrary {
             let checked = cx.background_spawn(async move { library_check(&paths) }).await;
             this.update(cx, |this, cx| {
                 let ready = checked.check.access == LibraryAccess::Ready;
+                if !this.client_enabled() {
+                    return;
+                }
                 this.take_check(checked);
                 if ready {
                     this.run(false, cx);
@@ -549,10 +596,13 @@ impl SteamLibrary {
     }
 
     pub fn set_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
-        if on == self.enabled || self.removing {
+        if on == self.enabled || self.removing || self.changing_source {
             return;
         }
         self.enabled = on;
+        self.last_web_attempt = None;
+        self.source_error = None;
+        self.last = None;
         self.wanted.store(on, Ordering::SeqCst);
         self.error = None;
         let (paths, wanted) = (self.paths.clone(), self.wanted.clone());
@@ -579,7 +629,7 @@ impl SteamLibrary {
     }
 
     fn run(&mut self, asked: bool, cx: &mut Context<Self>) {
-        if !self.enabled || self.removing {
+        if !self.enabled || self.removing || self.changing_source {
             return;
         }
         if self.syncing {
@@ -589,30 +639,26 @@ impl SteamLibrary {
         }
         self.syncing = true;
         self.removal = None;
-        let paths = self.paths.clone();
+        let web = self.web.clone().filter(|w| w.library);
+        if web.is_some() {
+            self.last_web_attempt = Some(Instant::now());
+        }
+        let (paths, wanted) = (self.paths.clone(), self.wanted.clone());
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { sync_blocking(&paths) }).await;
+            let res = cx
+                .background_spawn(async move {
+                    match web {
+                        Some(web) => source::sync_web(&paths, &web, &wanted, asked, &Net::default()),
+                        None => sync_blocking(&paths, &wanted),
+                    }
+                })
+                .await;
             this.update(cx, |this, cx| {
                 this.syncing = false;
-                let res = match res {
-                    Ok(report) => {
-                        this.last_read_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-                        this.set_access(LibraryAccess::Ready, None);
-                        if asked || !this.dlc_read || report.added + report.family_added + report.hidden_added > 0 {
-                            this.read_all_dlc(cx);
-                        }
-                        cx.emit(SteamLibraryEvent::Imported(report));
-                        Ok(report)
-                    }
-                    Err(e) => {
-                        log::warn!("Steam library: {e}");
-                        Err(e)
-                    }
-                };
-                if asked || res.is_ok() {
-                    this.last = Some(res);
+                // Switching reading off while the request was in flight did not import anything.
+                if let Some(result) = res.transpose() {
+                    this.finish_read(result, asked, cx);
                 }
-                this.load_summary(cx);
                 if std::mem::take(&mut this.pending) {
                     this.run(true, cx);
                 }
@@ -626,6 +672,25 @@ impl SteamLibrary {
         })
         .detach();
         cx.notify();
+    }
+
+    fn finish_read(&mut self, result: Result<ImportReport, String>, asked: bool, cx: &mut Context<Self>) {
+        if let Ok(report) = &result {
+            self.last_read_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+            if self.client_enabled() {
+                self.set_access(LibraryAccess::Ready, None);
+                if asked || !self.dlc_read || report.added + report.family_added + report.hidden_added > 0 {
+                    self.read_all_dlc(cx);
+                }
+            }
+            cx.emit(SteamLibraryEvent::Imported(*report));
+        } else if let Err(e) = &result {
+            log::warn!("Steam library: {e}");
+        }
+        if self.enabled && (asked || result.is_ok() || self.web_active()) {
+            self.last = Some(result);
+        }
+        self.load_summary(cx);
     }
 }
 
@@ -643,6 +708,10 @@ mod tests {
     fn library() -> SteamLibrary {
         SteamLibrary {
             paths: DataPaths::at("/nonexistent"),
+            web: None,
+            changing_source: false,
+            source_error: None,
+            last_web_attempt: None,
             syncing: false,
             last: None,
             access: None,
@@ -669,6 +738,57 @@ mod tests {
             dlc_read: false,
             dlc_reading: false,
         }
+    }
+
+    #[test]
+    fn the_web_source_has_no_client_checks_restart_prompts_or_fast_polling() {
+        let mut s = library();
+        s.access = Some(LibraryAccess::NeedsRestart);
+        s.web = Some(
+            serde_json::from_value(serde_json::json!({
+                "steamId": "76561197960287930", "slot": 1, "library": false
+            }))
+            .unwrap(),
+        );
+        assert!(s.client_enabled());
+        assert!(s.awaiting());
+        assert_eq!(s.state(), SteamState::NeedsRestart);
+
+        s.web.as_mut().unwrap().library = true;
+        assert_eq!(s.state(), SteamState::Web);
+        assert!(!s.client_enabled());
+        assert!(!s.awaiting());
+        assert!(!s.client_stuck());
+        assert_eq!(s.notice(), None);
+        let start = Instant::now();
+        assert!(s.web_due(start));
+        s.last_web_attempt = Some(start);
+        s.last = Some(Err("Offline".into()));
+        assert!(!s.web_due(start + super::INTERVAL - std::time::Duration::from_millis(1)));
+        assert_eq!(s.state(), SteamState::WebError);
+        assert!(s.web_due(start + super::INTERVAL));
+        s.enabled = false;
+        assert_eq!(s.state(), SteamState::Off);
+        assert!(!s.client_enabled());
+        assert_eq!(s.notice(), None);
+    }
+
+    #[test]
+    fn switching_sources_never_overlaps_a_read_removal_or_restart() {
+        let mut s = library();
+        assert!(s.can_change_source());
+        s.syncing = true;
+        assert!(!s.can_change_source());
+        s.syncing = false;
+        s.restarting = true;
+        assert!(!s.can_change_source());
+        s.restarting = false;
+        s.removing = true;
+        assert!(!s.can_change_source());
+        s.removing = false;
+        s.changing_source = true;
+        assert!(!s.can_change_source());
+        assert!(!s.client_enabled());
     }
 
     #[test]

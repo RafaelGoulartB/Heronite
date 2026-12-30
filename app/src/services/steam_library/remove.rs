@@ -31,7 +31,7 @@ fn run(paths: &DataPaths, roots: &Roots, all: Vec<String>, running: &HashSet<Str
 impl SteamLibrary {
     /// Takes the Steam games Heronite added out of the Collection and forgets the cached library, so no game joins a Steam copy any more.
     pub fn remove_games(&mut self, cx: &mut Context<Self>) {
-        if self.removing {
+        if self.removing || self.changing_source {
             return;
         }
         self.removing = true;

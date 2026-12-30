@@ -20,7 +20,7 @@ serde_json.workspace = true
 shlex.workspace = true
 regex.workspace = true
 chrono.workspace = true
-# The Steam account (`account`): its QR sign-in and the Web API.
+# Steam Web API requests and cleanup of legacy sign-ins.
 serde.workspace = true
 ureq.workspace = true
 base64.workspace = true

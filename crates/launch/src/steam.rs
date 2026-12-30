@@ -18,6 +18,7 @@ use crate::steam_launcher::install_commands;
 use crate::vdf::Vdf;
 
 mod detect;
+pub mod hidden;
 
 /// `StateFlags` bit meaning "fully installed".
 pub const STEAM_FULLY_INSTALLED: u64 = 4;
@@ -497,6 +498,13 @@ pub fn is_manifest_updating(text: &str) -> bool {
         return false;
     };
     (flags & STEAM_UPDATING_MASK) != 0 && (flags & STEAM_UPDATE_STOPPED_MASK) == 0
+}
+
+/// Steam names of things that are not games to play: test servers, playtests, benchmarks (plus [`is_non_game_steam_app`]).
+pub fn not_a_game(name: &str, app_id: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(?i)(\btest server\b|\bplaytest\b|\bbenchmark\b|\bpublic test\b)").unwrap());
+    is_non_game_steam_app(name, app_id) || re.is_match(name)
 }
 
 /// Parses an `appmanifest_<id>.acf`.

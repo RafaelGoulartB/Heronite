@@ -37,7 +37,15 @@ fn masked(window: &mut Window, cx: &mut Context<SettingsPage>, value: &str) -> E
 impl State {
     pub fn new(window: &mut Window, cx: &mut Context<SettingsPage>) -> Self {
         let svc = service::get(cx);
-        cx.observe(&svc, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(&svc, window, |this, svc, window, cx| {
+            // A key moved to protected storage must not reappear in this input after Forget key.
+            let field = &this.achievements.steam_key;
+            if svc.read(cx).accounts().steam_web.is_some() && !field.read(cx).value().is_empty() {
+                field.update(cx, |s, cx| s.set_value("", window, cx));
+            }
+            cx.notify();
+        })
+        .detach();
         let steam = svc.read(cx).accounts().steam_web_api_key.clone().unwrap_or_default();
         let steam_key = masked(window, cx, &steam);
         on_commit(&steam_key, window, cx, |_: &mut SettingsPage, value, _, cx| {
@@ -244,10 +252,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let rest = div().flex().flex_col().when(!on, |d| d.opacity(0.5)).child(details);
     let rest = rest.child(caption(tr!("Update"))).child(card([row(
         tr!("Update every game now"),
-        Some(&if bulk.running {
-            tr!("Reading {done} of {total} games…", done = bulk.done, total = bulk.total)
-        } else {
-            tr!("Games update by themselves when you open them and after you play.").to_string()
+        Some(&match (bulk.running, bulk.total) {
+            (true, Some(total)) => tr!("Reading {done} of {total} games…", done = bulk.done, total = total),
+            (true, None) => tr!("Updating…").to_string(),
+            (false, _) => tr!("Games update by themselves when you open them and after you play.").to_string(),
         }),
         button_sm("ach-update-all", ButtonKind::Glass, if bulk.running { tr!("Updating…") } else { tr!("Update now") }).on_click(
             cx.listener(|_, _, _, cx| {
@@ -269,16 +277,32 @@ fn stores(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Di
                 status_pill(tr!("Always on"), theme::status_color("playing")),
             )
             .into_any_element(),
-            div()
-                .py(px(11.))
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(labeled(tr!("Steam Web API key (optional)"), input_box(&d.achievements.steam_key, false)))
-                .child(meta_text(tr!(
-                    "Only for the achievements of games never played on this PC: it does not bring games in. Your whole Steam library comes in from Stores and apps \u{2192} Steam. Get a key at steamcommunity.com/dev/apikey; your Steam profile's game details must be public."
-                )))
-                .into_any_element(),
+            if service::get(cx).read(cx).accounts().steam_web.is_some() {
+                row(
+                    tr!("Steam Web API key (optional)"),
+                    Some(&if let Some(error) = service::get(cx).read(cx).bulk.steam_error {
+                        error.to_string()
+                    } else if heronite_platform::secret::unattended::needs_portal_unlock() {
+                        tr!("Choose “{action}” to unlock your Steam key for this session.", action = tr!("Update now"))
+                    } else {
+                        tr!("Manage the key shared with your library in Stores and apps → Steam.").to_string()
+                    }),
+                    button_sm("ach-manage-steam", ButtonKind::Glass, tr!("Manage"))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(crate::pages::PageEvent::Navigate(crate::pages::Page::Steam)))),
+                )
+                .into_any_element()
+            } else {
+                div()
+                    .py(px(11.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(labeled(tr!("Steam Web API key (optional)"), input_box(&d.achievements.steam_key, false)))
+                    .child(meta_text(tr!(
+                        "Read achievements missing on this PC. To sync your games too, set up the Steam Web API in Stores and apps → Steam."
+                    )))
+                    .into_any_element()
+            },
             toggle_row(
                 "ach-live-steam",
                 tr!("Check Steam games while they run"),
