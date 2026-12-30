@@ -106,7 +106,7 @@ impl CollectionView {
                 cx.background_executor().timer(STEAM_POLL).await;
                 let empty = this.update(cx, |this, cx| {
                     let empty = this.lib.as_ref().is_some_and(|lib| lib.games.is_empty());
-                    if empty {
+                    if empty && !steam.read(cx).web_active() {
                         // Read once it turns ready; afterwards only watch the state.
                         let read = steam.read(cx).state() == SteamState::Connected;
                         steam.update(cx, |s, cx| if read { s.check(cx) } else { s.sync_if_ready(cx) });
@@ -189,7 +189,7 @@ impl CollectionView {
             SteamState::NotInstalled => status(
                 tr!("Not found"),
                 theme::text_dim(),
-                tr!("Steam is not on this PC. Install it and sign in: Heronite notices by itself."),
+                tr!("Open the Steam page to sync with a Web API key, or install Steam on this PC."),
             ),
             SteamState::Closed => status(
                 tr!("Closed"),
@@ -226,7 +226,13 @@ impl CollectionView {
                 tr!("Another program on this PC uses the port Steam needs to let Heronite in. The Steam page says which."),
             ),
             SteamState::Reading => status(tr!("Reading your library"), busy, tr!("Reading your Steam library\u{2026} a few seconds.")),
-            SteamState::Connected => {
+            SteamState::WebError => {
+                let message = crate::services::steam_library_started(cx)
+                    .and_then(|s| s.read(cx).last.as_ref()?.as_ref().err().cloned())
+                    .unwrap_or_else(|| tr!("Could not reach the Steam Web API. Try again later.").to_string());
+                status(tr!("Could not connect"), theme::warning(), message)
+            }
+            SteamState::Web | SteamState::Connected => {
                 status(tr!("Connected"), theme::success(), tr!("Steam is connected, but its library has no games yet."))
             }
         }
@@ -247,7 +253,12 @@ impl CollectionView {
                     .on_click(cx.listener(|_, _, _, cx| crate::services::steam_library(cx).update(cx, |s, cx| s.restart(cx)))),
             ),
             // The Steam page says what to change in the other tool.
-            SteamState::Failed | SteamState::NotAnswering | SteamState::Blocked | SteamState::PortTaken => Some(
+            SteamState::NotInstalled
+            | SteamState::WebError
+            | SteamState::Failed
+            | SteamState::NotAnswering
+            | SteamState::Blocked
+            | SteamState::PortTaken => Some(
                 button_sm("welcome-steam-page", ButtonKind::Ghost, tr!("Steam page"))
                     .on_click(cx.listener(|this, _, window, cx| this.navigate_own(Page::Steam, window, cx))),
             ),

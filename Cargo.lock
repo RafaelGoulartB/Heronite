@@ -4015,7 +4015,9 @@ name = "heronite-platform"
 version = "2.5.0"
 dependencies = [
  "ashpd",
+ "async-io",
  "dirs 6.0.0",
+ "futures-lite",
  "heronite-testing",
  "libc",
  "log",

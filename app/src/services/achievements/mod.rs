@@ -13,7 +13,7 @@ use gpui_kit::*;
 use heronite_achievements::accounts::{self, Accounts};
 use heronite_achievements::live;
 use heronite_achievements::prefs::{self, Prefs};
-use heronite_achievements::sources::{retro, Ctx};
+use heronite_achievements::sources::{retro, steam, Ctx};
 use heronite_achievements::target::order_of;
 use heronite_achievements::{store, sync, Achievement, GameAchievements, Problem, Source, SourceTarget};
 use heronite_data::{AppPaths, CollectionGame, DataPaths};
@@ -101,9 +101,10 @@ impl GameEntry {
     }
 
     fn refresh_new_source(&mut self) -> bool {
-        if !self.new_source {
-            return false;
-        }
+        self.new_source && self.refresh_now_or_after_read()
+    }
+
+    fn refresh_now_or_after_read(&mut self) -> bool {
         self.refreshed_at = None;
         if self.busy() {
             self.refresh_after = true;
@@ -202,6 +203,8 @@ pub struct Achievements {
     data_paths: DataPaths,
     app_paths: AppPaths,
     accounts: Accounts,
+    /// Last local Steam player observed by the worker. Never saved with the credentials.
+    steam_client: Option<String>,
     prefs: Prefs,
     writing_prefs: Option<Task<()>>,
     games: HashMap<String, GameEntry>,
@@ -231,6 +234,21 @@ pub struct Achievements {
 
 struct AchievementsGlobal(Entity<Achievements>);
 impl Global for AchievementsGlobal {}
+
+/// The Steam page already saved the shared key and the selected account.
+pub(super) fn steam_changed(web: Option<accounts::SteamWeb>, client: Option<String>, cx: &mut App) {
+    if let Some(svc) = cx.try_global::<AchievementsGlobal>().map(|g| g.0.clone()) {
+        svc.update(cx, |this, cx| {
+            this.steam_client = client;
+            this.accounts.steam_web = web;
+            this.accounts.steam_web_api_key = None;
+            for entry in this.games.values_mut().filter(|e| e.order.contains(&Source::Steam)) {
+                steam::discard_other_player(Arc::make_mut(&mut entry.game), &this.accounts, this.steam_client.as_deref());
+            }
+            this.refresh_source(Source::Steam, cx);
+        });
+    }
+}
 
 /// The service (created on first use; it moves the old GOG cache over).
 pub fn get(cx: &mut App) -> Entity<Achievements> {
@@ -266,20 +284,21 @@ pub fn on_language_changed(cx: &mut App) {
             .games
             .iter_mut()
             .filter(|(_, e)| e.order.iter().any(|s| s.is_localized()))
-            .filter_map(|(k, e)| {
-                e.refreshed_at = None;
-                if e.busy() {
-                    e.refresh_after = true;
-                    None
-                } else {
-                    Some(k.clone())
-                }
-            })
+            .filter_map(|(k, e)| if e.refresh_now_or_after_read() { Some(k.clone()) } else { None })
             .collect();
         for key in keys {
             this.refresh(&key, cx);
         }
     });
+}
+
+/// A read started before the account switch must not show the old player's
+/// unlocks or trigger a notification while its replacement is queued.
+fn for_current_player(mut out: sync::Outcome, accounts: &Accounts, client: Option<&str>) -> sync::Outcome {
+    if steam::discard_other_player(&mut out.game, accounts, client) {
+        out.new_unlocks.retain(|(source, _)| *source != Source::Steam);
+    }
+    out
 }
 
 /// Whether any source of `order` in `copy` needs a refresh (too old, or fetched in another interface language for a localized source); what an extension imported is never read again.
@@ -309,6 +328,7 @@ impl Achievements {
             data_paths,
             app_paths,
             accounts,
+            steam_client: None,
             prefs,
             writing_prefs: None,
             games: HashMap::new(),
@@ -409,9 +429,17 @@ impl Achievements {
     fn read_copy(&mut self, key: String, refresh: bool, cx: &mut Context<Self>) {
         let Some(known) = self.known.get(&key) else { return };
         let (paths, runner, app_name) = (self.data_paths.clone(), known.runner.clone(), known.app_name.clone());
-        self.games.insert(key.clone(), GameEntry { order: order_of(&known.targets(self.prefs)), ..Default::default() });
+        let order = order_of(&known.targets(self.prefs));
+        let check_client = order.contains(&Source::Steam) && !self.accounts.steam_web.as_ref().is_some_and(|web| web.library);
+        self.games.insert(key.clone(), GameEntry { order, ..Default::default() });
         cx.spawn(async move |this, cx| {
-            let copy = cx.background_spawn(async move { store::read(&paths, &runner, &app_name) }).await;
+            let (mut copy, client) = cx
+                .background_spawn(async move {
+                    let copy = store::read(&paths, &runner, &app_name);
+                    let client = check_client.then(|| steam::client_account(&paths));
+                    (copy, client)
+                })
+                .await;
             this.update(cx, |this, cx| {
                 let Some(entry) = this.games.get_mut(&key) else { return };
                 if entry.loaded {
@@ -419,6 +447,10 @@ impl Achievements {
                 }
                 let now = Utc::now();
                 let lang = heronite_i18n::current().code();
+                if let Some(player) = client {
+                    this.steam_client = player;
+                }
+                steam::discard_other_player(&mut copy, &this.accounts, this.steam_client.as_deref());
                 let stale = is_stale(&copy, &entry.order, lang, now);
                 entry.game = Arc::new(copy);
                 entry.loaded = true;
@@ -497,6 +529,7 @@ impl Achievements {
         cx: &mut Context<Self>,
     ) {
         let Some(entry) = self.games.get_mut(key) else { return };
+        let out = for_current_player(out, &self.accounts, self.steam_client.as_deref());
         entry.game = Arc::new(out.game);
         entry.loaded = true;
         entry.refreshing = false;
@@ -761,6 +794,7 @@ impl Achievements {
         cx: &mut Context<Self>,
     ) {
         let read = &session.sources;
+        let out = for_current_player(out, &self.accounts, self.steam_client.as_deref());
         let game = Arc::new(out.game);
         // A read that found nothing new changes nothing on screen: the views are not drawn again.
         let mut changed = false;
@@ -982,6 +1016,9 @@ impl Achievements {
     }
 
     pub fn set_steam_key(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        if self.accounts.steam_web.is_some() {
+            return;
+        }
         self.accounts.steam_web_api_key = key.filter(|k| !k.trim().is_empty()).map(|k| k.trim().to_string());
         self.save_accounts(Source::Steam, cx);
     }
@@ -989,19 +1026,24 @@ impl Achievements {
     fn save_accounts(&mut self, source: Source, cx: &mut Context<Self>) {
         let (paths, accounts) = (self.data_paths.clone(), self.accounts.clone());
         cx.background_spawn(async move {
-            if let Err(e) = accounts::write(&paths, &accounts) {
+            if let Err(e) = accounts::update(&paths, |saved| match source {
+                Source::RetroAchievements => saved.retro_achievements = accounts.retro_achievements,
+                Source::Steam if saved.steam_web.is_none() => saved.steam_web_api_key = accounts.steam_web_api_key,
+                _ => {}
+            }) {
                 log::warn!("saving the achievement accounts: {e:#}");
             }
         })
         .detach();
+        self.refresh_source(source, cx);
+    }
+
+    fn refresh_source(&mut self, source: Source, cx: &mut Context<Self>) {
         let waiting: Vec<String> = self
             .games
             .iter_mut()
             .filter(|(_, e)| e.order.contains(&source))
-            .map(|(k, e)| {
-                e.refreshed_at = None;
-                k.clone()
-            })
+            .filter_map(|(k, e)| if e.refresh_now_or_after_read() { Some(k.clone()) } else { None })
             .collect();
         for key in waiting {
             self.refresh(&key, cx);
@@ -1114,9 +1156,10 @@ impl Achievements {
             }
             let (paths, runner, app_name, key) = (self.data_paths.clone(), known.runner.clone(), known.app_name.clone(), key.clone());
             cx.spawn(async move |this, cx| {
-                let copy = cx.background_spawn(async move { store::read(&paths, &runner, &app_name) }).await;
+                let mut copy = cx.background_spawn(async move { store::read(&paths, &runner, &app_name) }).await;
                 this.update(cx, |this, cx| {
                     let Some(entry) = this.games.get_mut(&key) else { return };
+                    steam::discard_other_player(&mut copy, &this.accounts, this.steam_client.as_deref());
                     entry.game = Arc::new(copy);
                     entry.loaded = true;
                     cx.notify();
@@ -1342,6 +1385,27 @@ mod tests {
             groups,
             unknown: Default::default(),
         }
+    }
+
+    #[test]
+    fn switching_steam_players_hides_old_unlocks_and_queues_a_refresh() {
+        let accounts = serde_json::from_str(r#"{"steamWeb":{"steamId":"76561197960287930","library":true,"slot":1}}"#).unwrap();
+        let mut previous = set(Source::Steam, vec![unlock("old", 1)], vec![]);
+        previous.unknown.insert("steamAccountId".into(), "7".into());
+        let mut out = super::sync::Outcome::default();
+        out.game.sets.push(previous);
+        out.new_unlocks = vec![(Source::Steam, unlock("old", 1)), (Source::Local, unlock("local", 1))];
+        let pc = super::for_current_player(out.clone(), &super::Accounts::default(), Some("22202"));
+        assert!(pc.game.set(Source::Steam).is_none());
+        assert_eq!(pc.new_unlocks.len(), 1);
+        let out = super::for_current_player(out, &accounts, None);
+        assert!(out.game.set(Source::Steam).is_none());
+        assert!(is_stale(&out.game, &[Source::Steam], "en", Utc::now()));
+        assert_eq!(out.new_unlocks.len(), 1);
+        assert_eq!(out.new_unlocks[0].0, Source::Local);
+        let mut entry = GameEntry { refreshing: true, refreshed_at: Some(std::time::Instant::now()), ..Default::default() };
+        assert!(!entry.refresh_now_or_after_read());
+        assert!(entry.refresh_after && entry.refreshed_at.is_none());
     }
 
     #[test]

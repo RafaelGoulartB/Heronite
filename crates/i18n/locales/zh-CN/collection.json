@@ -474,7 +474,6 @@
   "Steam is open but does not let Heronite read its library. Finish signing in, or restart Steam once.": "Steam 已打开，但不允许 Heronite 读取其库。请完成登录，或重启一次 Steam。",
   "Restarting": "正在重启",
   "Steam is connected, but its library has no games yet.": "Steam 已连接，但其库中还没有游戏。",
-  "Steam is not on this PC. Install it and sign in: Heronite notices by itself.": "本机没有 Steam。请安装并登录：Heronite 会自动检测到。",
   "Steam is restarting. Your library comes in as soon as it is back.": "Steam 正在重启。它恢复后你的库就会被导入。",
   "Steam is starting. If it asks, sign in: the rest is automatic.": "Steam 正在启动。如果它提示登录，请登录：其余操作会自动完成。",
   "Steam page": "Steam 页面",

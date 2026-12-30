@@ -474,7 +474,6 @@
   "Steam is open but does not let Heronite read its library. Finish signing in, or restart Steam once.": "Steam açık ancak Heronite’ın kütüphanesini okumasına izin vermiyor. Giriş işlemini tamamlayın veya Steam’i yeniden başlatın.",
   "Restarting": "Yeniden başlatılıyor",
   "Steam is connected, but its library has no games yet.": "Steam bağlı ancak kütüphanesinde henüz oyun yok.",
-  "Steam is not on this PC. Install it and sign in: Heronite notices by itself.": "Bu bilgisayarda Steam yüklü değil. Steam’i yükleyip oturum açın. Heronite bunu otomatik olarak algılar.",
   "Steam is restarting. Your library comes in as soon as it is back.": "Steam yeniden başlatılıyor. Açılır açılmaz kütüphaneniz içe aktarılacak.",
   "Steam is starting. If it asks, sign in: the rest is automatic.": "Steam başlatılıyor. İstenirse giriş yapın, gerisi otomatik.",
   "Steam page": "Steam sayfası",

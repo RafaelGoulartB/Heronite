@@ -5,7 +5,7 @@ mod check;
 pub mod client;
 pub mod dlc;
 pub mod files;
-pub mod hidden;
+pub use heronite_launch::steam::hidden;
 pub mod library;
 pub mod mangohud;
 pub mod options;

@@ -32,11 +32,14 @@ pub fn account_id(steamid64: &str) -> Option<u32> {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamOwnedFile {
+    /// Identifies the account whose private library details can be reused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steam_id: Option<String>,
     #[serde(default)]
     pub games: Vec<SteamOwnedGame>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub family: Vec<SteamOwnedGame>,
-    /// When the client was last read (RFC 3339).
+    /// When the library was last read (RFC 3339).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,7 +54,7 @@ pub struct SteamOwnedFile {
 pub enum SteamSource {
     #[default]
     Client,
-    /// The account signed in with a QR code, through Steam's Web API.
+    /// The account's own games, read through Steam's Web API.
     Account,
 }
 
@@ -111,7 +114,7 @@ impl SteamOwnedFile {
         })
     }
 
-    /// Whether the client was ever read (until then nothing counts as owned).
+    /// Whether the library was ever read (until then nothing counts as owned).
     pub fn known(&self) -> bool {
         self.updated_at.is_some()
     }
@@ -232,6 +235,7 @@ pub fn forget(paths: &DataPaths) -> anyhow::Result<()> {
         f.family.clear();
         f.updated_at = None;
         f.source = None;
+        f.steam_id = None;
         Ok(())
     })
 }

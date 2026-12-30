@@ -1,3 +1,5 @@
+mod source;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::steam_owned::SteamSource;
@@ -8,18 +10,21 @@ use super::commands::{CommandCtx, PageCommand, PaletteCommands};
 use super::methods::{self, Tone};
 use super::shelf::{covers_width, Of, Shelf};
 use super::store_reading::StoreReading;
-use super::{columns, stores, Page, PageCtx, PageEvent};
+use super::{stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
 use crate::console::layers::HasLayer;
 use crate::console::list::{Outcome, Row};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
-use crate::services::steam_library::{SteamLibrary, SteamLibraryEvent, SteamState};
+use crate::services::steam_library::{SourceChange, SteamLibrary, SteamLibraryEvent, SteamState};
 use crate::theme;
-use crate::ui::controls::{action_button, caption, card, icon_badge, icon_button_sm, ButtonKind};
+use crate::ui::controls::{icon_button_sm, ButtonKind};
 
 pub struct SteamPage {
     svc: Entity<SteamLibrary>,
+    setup: Option<source::WebSetup>,
+    web_button: FocusHandle,
+    confirm_forget: bool,
     console_list: crate::console::list::ListNav,
     reading: StoreReading,
     layer: crate::console::Layer,
@@ -89,12 +94,19 @@ impl HasLayer for SteamPage {
 }
 
 impl SteamPage {
-    pub fn new(ctx: PageCtx, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(ctx: PageCtx, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let svc = crate::services::steam_library(cx);
         stores::watch(cx);
         let subs = vec![
             cx.observe(&svc, |_, _, cx| cx.notify()),
-            cx.subscribe(&svc, |_, _, ev: &SteamLibraryEvent, cx| match ev {
+            cx.subscribe_in(&svc, window, |this, _, ev: &SteamLibraryEvent, window, cx| match ev {
+                SteamLibraryEvent::SourceChanged => {
+                    if this.setup.take().is_some() {
+                        window.focus(&this.web_button, cx);
+                    }
+                    this.confirm_forget = false;
+                    cx.notify();
+                }
                 SteamLibraryEvent::Imported(report) if report.changed() => cx.emit(PageEvent::LibraryChanged),
                 SteamLibraryEvent::Imported(_) | SteamLibraryEvent::Dlc => {}
                 SteamLibraryEvent::Removed => cx.emit(PageEvent::LibraryChanged),
@@ -106,7 +118,17 @@ impl SteamPage {
         });
         let shelf = Shelf::new(Of::Store("Steam"), &ctx.data_paths, &ctx.app, cx);
         let reading = StoreReading::steam(svc.clone(), cx);
-        let this = Self { svc, console_list: Default::default(), reading, layer: Default::default(), shelf, _subs: subs };
+        let this = Self {
+            svc,
+            setup: None,
+            web_button: cx.focus_handle().tab_stop(true),
+            confirm_forget: false,
+            console_list: Default::default(),
+            reading,
+            layer: Default::default(),
+            shelf,
+            _subs: subs,
+        };
         // `HERONITE_DEBUG_STEAM_REMOVE=busy` shows "Removing…" without removing anything (for screenshots).
         if crate::env::value("HERONITE_DEBUG_STEAM_REMOVE").as_deref() == Some("busy") {
             this.svc.update(cx, |s, _| s.removing = true);
@@ -139,6 +161,8 @@ impl SteamPage {
     fn status(&self, cx: &App) -> (String, Tone) {
         let (text, tone) = match self.svc.read(cx).state() {
             SteamState::Off => (tr!("Off"), Tone::Neutral),
+            SteamState::Web => (tr!("Steam Web API"), Tone::Good),
+            SteamState::WebError => (tr!("Could not connect"), Tone::Warning),
             SteamState::Checking => (tr!("Checking Steam\u{2026}"), Tone::Neutral),
             SteamState::Connected => (tr!("Steam is running"), Tone::Good),
             // A read asked for while Steam does not answer fails at once: not "running".
@@ -224,6 +248,8 @@ impl SteamPage {
             "open" => self.svc.update(cx, |s, cx| s.open(cx)),
             "restart" => self.svc.update(cx, |s, cx| s.restart(cx)),
             "read" => self.read_now(cx),
+            "use-pc" => self.svc.update(cx, |s, cx| s.change_source(SourceChange::UseClient, cx)),
+            "use-web" => self.svc.update(cx, |s, cx| s.change_source(SourceChange::UseSaved, cx)),
             _ => {}
         }
     }
@@ -238,6 +264,9 @@ impl SteamPage {
             return tr!("Reading is off: only the games you add yourself, and what other stores bring, are in the Collection.").to_string();
         }
         if s.updated_at.is_none() {
+            if steam.web_active() || steam.state() == SteamState::NotInstalled {
+                return tr!("Choose a source to bring your Steam games into the Collection.").into();
+            }
             return tr!("Not read yet: only your installed Steam games are in the Collection.").to_string();
         }
         let mut parts =
@@ -264,6 +293,9 @@ impl SteamPage {
         if s.removal.is_some() || s.removing {
             return None;
         }
+        if !s.syncing && s.last.is_none() && s.web_needs_unlock() {
+            return Some((tr!("Choose “{action}” to unlock your Steam key for this session.", action = tr!("Read library now")), false));
+        }
         match s.last.as_ref()? {
             Ok(r) => {
                 let mut said: Vec<String> = Vec::new();
@@ -289,92 +321,41 @@ impl SteamPage {
         }
     }
 
-    /// The Steam client on this PC: its state and what to do about it.
-    fn render_local(&mut self, cx: &mut Context<Self>) -> Div {
-        let (state, stuck) = {
-            let s = self.svc.read(cx);
-            (s.state(), s.client_stuck())
-        };
-        let (action, label, enabled) = self.main_action(cx);
-        let (status, tone) = self.status(cx);
-        let button = (action != "read").then(|| {
-            action_button(
-                SharedString::from(format!("steam-{action}")),
-                ButtonKind::Primary,
-                label,
-                enabled,
-                cx.listener(move |this, _, _, cx| this.run_action(action, cx)),
-            )
-        });
-        let client = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(12.))
-            .py(px(14.))
-            .child(icon_badge(Icon::Computer))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(180.))
-                    .gap(px(5.))
-                    .child(div().text_size(px(15.)).font_weight(theme::W_BOLD).child(tr!("From Steam on this PC")))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(6.))
-                            .child(methods::pill(status, tone))
-                            .child(methods::pill(methods::no_login().0, Tone::Neutral)),
-                    ),
-            )
-            .children(button);
-        let why = self.explanation(cx).map(|text| {
-            let tone = if stuck || state == SteamState::Failed { Tone::Warning } else { Tone::Neutral };
-            div().py(px(12.)).child(methods::notice(text, tone)).into_any_element()
-        });
-        let rows = [Some(client.into_any_element()), why];
-        div().child(caption(tr!("Client"))).child(card(rows.into_iter().flatten()))
-    }
-
-    /// What reading Steam brings into the Collection, and what it leaves out.
-    fn render_about(&self) -> Div {
-        let facts = [
-            methods::brings(tr!("Reads the Steam app already open and signed in here")),
-            methods::brings(tr!("Brings the games you hid in Steam, hidden here too, and Family Sharing games")),
-            methods::needs(tr!("Needs Steam running on this PC")),
-        ];
-        let note = methods::footnote(tr!(
-            "Only games come in: no tools, soundtracks or demos. A game you already have from another store or added yourself is not added twice: it gets Steam's install instead. Steam keeps installing, updating and launching its games."
-        ));
-        div()
-            .child(caption(tr!("About")))
-            .child(card([methods::facts(facts).py(px(14.)).into_any_element(), note.mx_0().py(px(12.)).into_any_element()]))
-    }
-
     fn console_rows(&self, cx: &App) -> Vec<Row> {
         let (status, _) = self.status(cx);
         let (action, label, enabled) = self.main_action(cx);
-        let (syncing, reading) = {
-            let s = self.svc.read(cx);
-            (s.syncing, s.enabled())
-        };
+        let s = self.svc.read(cx);
         let mut rows = self.reading.console_rows(cx);
-        rows.extend([
-            Row::action("read", if syncing { tr!("Reading\u{2026}") } else { tr!("Read library now") })
+        rows.push(
+            Row::action("read", if s.syncing { tr!("Reading…") } else { tr!("Read library now") })
                 .desc(self.summary_line(cx))
                 .icon(Icon::Refresh)
-                .enabled(!syncing && reading),
-            Row::header(format!("{} \u{b7} {}", tr!("Local"), tr!("No login needed"))),
-            Row::info("status", tr!("From Steam on this PC"), status).icon(Icon::Computer),
-        ]);
-        if action != "read" {
-            rows.push(Row::action(action, label).icon(Icon::Refresh).enabled(enabled));
+                .enabled(!s.syncing && !s.changing_source && s.enabled()),
+        );
+        rows.push(Row::header(tr!("Library source")));
+        if s.web_active() {
+            rows.push(Row::info("status", tr!("Steam Web API"), status).icon(Icon::CloudSync));
+            rows.push(Row::action("use-pc", tr!("Use this PC")).icon(Icon::Computer).enabled(s.can_change_source()));
+        } else {
+            rows.push(Row::info("status", tr!("From Steam on this PC"), status).icon(Icon::Computer));
+            if action != "read" {
+                rows.push(Row::action(action, label).icon(Icon::Refresh).enabled(enabled));
+            }
+            if let Some(text) = self.explanation(cx) {
+                rows.push(Row::info("why", "Steam", text));
+            }
+            if s.web_id().is_some() {
+                rows.push(Row::action("use-web", tr!("Use Web API")).icon(Icon::CloudSync).enabled(s.can_change_source() && s.enabled()));
+            }
         }
-        if let Some(text) = self.explanation(cx) {
-            rows.push(Row::info("why", "Steam", text));
+        if s.web_id().is_none() || s.source_error.is_some() || s.state() == SteamState::WebError {
+            rows.push(
+                Row::info("web-setup", tr!("Steam Web API"), tr!("Set up your Steam ID and API key in desktop mode."))
+                    .icon(Icon::CloudSync),
+            );
+        }
+        if let Some(error) = &s.source_error {
+            rows.push(Row::info("source-error", error.clone(), ""));
         }
         if let Some((text, _)) = self.result_line(cx) {
             rows.push(Row::info("result", text, ""));
@@ -416,7 +397,7 @@ impl Render for SteamPage {
         }
         let (syncing, reading) = {
             let s = self.svc.read(cx);
-            (s.syncing, s.enabled())
+            (s.syncing || s.changing_source, s.enabled())
         };
         let read = icon_button_sm(
             "steam-read",
@@ -439,13 +420,14 @@ impl Render for SteamPage {
             line = format!("{line}  \u{b7}  {shown}");
         }
         let games = self.reading.card(line, read, covers, result, cx);
-        let body = div().flex().flex_col().child(games).child(columns(width >= 910., [self.render_local(cx), self.render_about()]));
-        let lead = tr!("Heronite reads your Steam library from the Steam app on this PC. It never asks you to sign in to Steam.");
+        let body = div().flex().flex_col().child(games).child(self.render_sources(cx));
+        let lead = tr!("Choose how Heronite syncs your Steam library and playtime.");
         div()
             .size_full()
             .relative()
             .child(stores::sheet("steam-page", Page::Steam, lead, window, cx, body))
             .children(self.reading.dialog(cx))
+            .children(self.web_dialog(cx))
             .into_any_element()
     }
 }
@@ -486,27 +468,43 @@ impl PadTarget for SteamPage {
 impl PaletteCommands for SteamPage {
     fn palette_commands(_page: Option<&Self>, _ctx: &CommandCtx, cx: &App) -> Vec<PageCommand> {
         let svc = crate::services::steam_library_started(cx);
-        let syncing = svc.as_ref().is_some_and(|s| s.read(cx).syncing);
+        let syncing = svc.as_ref().is_some_and(|s| s.read(cx).syncing || s.read(cx).changing_source);
         let off = svc.as_ref().is_some_and(|s| !s.read(cx).enabled());
         let why = if off { Some(tr!("Reading Steam is off")) } else { syncing.then(|| tr!("Reading\u{2026}")) };
-        vec![PageCommand::new("read", tr!("Read the Steam library"), tr!("Add the games of your Steam library"), Icon::Refresh)
+        vec![
+            PageCommand::new("read", tr!("Read the Steam library"), tr!("Add the games of your Steam library"), Icon::Refresh)
+                .keywords(KEYWORDS)
+                .disabled(why)
+                .stay(),
+            PageCommand::new(
+                "web",
+                tr!("Set up Steam Web API"),
+                tr!("Sync your own games and playtime, even without Steam installed."),
+                Icon::CloudSync,
+            )
             .keywords(KEYWORDS)
-            .disabled(why)
-            .stay()]
+            .disabled(why),
+        ]
     }
 
-    fn run_palette_command(&mut self, id: &str, _window: &mut Window, cx: &mut Context<Self>) {
-        if id == "read" {
-            self.read_now(cx);
+    fn run_palette_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match id {
+            "read" => self.read_now(cx),
+            "web" => self.open_web_setup(window, cx),
+            _ => {}
         }
         cx.notify();
     }
 
     fn page_modal(&self) -> bool {
-        self.reading.is_open()
+        self.reading.is_open() || self.setup.is_some()
     }
 
     fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.setup.is_some() {
+            self.close_web_setup(window, cx);
+            return true;
+        }
         let closed = self.reading.back(window, cx);
         cx.notify();
         closed

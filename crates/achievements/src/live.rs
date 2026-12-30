@@ -104,7 +104,8 @@ pub fn watched_files(ctx: &Ctx, target: &SourceTarget, pin: Option<&LocalPin>) -
                 .installs()
                 .into_iter()
                 .filter_map(|root| {
-                    let account = heronite_steam::files::current_user(&root, &locator.home)?;
+                    let account =
+                        steam::selected_account(ctx.accounts).or_else(|| heronite_steam::files::current_user(&root, &locator.home))?;
                     Some(steam::local::user_file(&root, &account, app_id))
                 })
                 .collect()

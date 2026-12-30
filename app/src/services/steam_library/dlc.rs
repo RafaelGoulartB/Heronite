@@ -50,6 +50,9 @@ impl SteamLibrary {
                 if attempt > 0 {
                     cx.background_executor().timer(RETRY).await;
                 }
+                if !this.update(cx, |this, _| this.client_enabled()).unwrap_or(false) {
+                    break;
+                }
                 let paths = paths.clone();
                 result = cx
                     .background_spawn(async move {
@@ -81,7 +84,7 @@ impl SteamLibrary {
 
     /// Reads the DLC of one game again, when the client can be read.
     pub fn refresh_dlc(&mut self, app_id: &str, cx: &mut Context<Self>) {
-        if !self.enabled || self.access != Some(LibraryAccess::Ready) {
+        if !self.client_enabled() || self.access != Some(LibraryAccess::Ready) {
             return;
         }
         let (paths, ids) = (self.paths.clone(), vec![app_id.to_string()]);

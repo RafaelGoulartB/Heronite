@@ -20,7 +20,8 @@ use heronite_launch::steam::SteamLocator;
 
 use self::local::{Entry, Schema, Unlocks};
 use super::{Ctx, Fetch};
-use crate::model::{Achievement, AchievementSet, Progress, Source};
+use crate::accounts::Accounts;
+use crate::model::{Achievement, AchievementSet, GameAchievements, Progress, Source};
 
 pub const API_BASE: &str = "https://api.steampowered.com";
 pub const CDN_BASE: &str = "https://cdn.cloudflare.steamstatic.com";
@@ -41,29 +42,84 @@ pub fn fetch(ctx: &Ctx, app_id: &str) -> Fetch {
     fetch_from(ctx, &Bases { api: API_BASE, cdn: CDN_BASE, community: community::COMMUNITY_BASE }, &locator, app_id)
 }
 
+/// The account number used by Steam's local stats files. The configured
+/// Web player may differ from the current client user.
+pub(crate) fn selected_account(accounts: &Accounts) -> Option<String> {
+    accounts
+        .steam_web
+        .as_ref()
+        .filter(|web| web.library)
+        .and_then(|web| heronite_data::steam_owned::account_id(&web.steam_id))
+        .map(|id| id.to_string())
+}
+
+/// Resolve the same player used by the local stats reader. Reads Steam's
+/// login files, so take this snapshot on the worker that opens the copy.
+pub fn client_account(paths: &heronite_data::DataPaths) -> Option<String> {
+    let locator = SteamLocator::detect(&GlobalSettings::load(paths), &SystemProbe);
+    locator.installs().iter().find_map(|root| heronite_steam::files::current_user(root, &locator.home))
+}
+
+const PLAYER: &str = "steamAccountId";
+
+/// A recent cache may still be for the previous player. Only filter the
+/// in-memory copy: keep the offline record until a new read succeeds.
+pub fn discard_other_player(game: &mut GameAchievements, accounts: &Accounts, client: Option<&str>) -> bool {
+    let Some(set) = game.set(Source::Steam) else { return false };
+    let cached = set.unknown.get(PLAYER).and_then(|v| v.as_str());
+    // Web setup names the player explicitly. The PC may be offline or
+    // reading a pre-migration record. Only reject a known mismatch there.
+    let matches = match selected_account(accounts) {
+        Some(id) => cached == Some(id.as_str()),
+        None => cached.zip(client).is_none_or(|(a, b)| a == b),
+    };
+    if matches {
+        return false;
+    }
+    game.sets.retain(|s| s.source != Source::Steam);
+    game.empty_at.remove(&Source::Steam);
+    true
+}
+
+/// The PC can also switch users. Losing access temporarily must not erase
+/// offline progress when no Web account has been selected.
+pub(crate) fn same_player(old: &AchievementSet, fresh: &AchievementSet) -> bool {
+    old.unknown.get(PLAYER).zip(fresh.unknown.get(PLAYER)).is_none_or(|(a, b)| a == b)
+}
+
 fn fetch_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) -> Fetch {
+    let selected = selected_account(ctx.accounts);
     let installs: Vec<Install> = locator
         .installs()
         .into_iter()
-        .map(|root| Install { account: heronite_steam::files::current_user(&root, &locator.home), root })
+        .map(|root| Install { account: selected.clone().or_else(|| heronite_steam::files::current_user(&root, &locator.home)), root })
         .collect();
-    let account = installs.iter().find_map(|i| i.account.as_deref());
-    let key = ctx.accounts.steam_web_api_key.as_deref().filter(|k| !k.is_empty());
+    let account = selected.as_deref().or_else(|| installs.iter().find_map(|i| i.account.as_deref()));
+    let credentials = || {
+        let player = account?;
+        Some((ctx.accounts.steam_key(ctx.paths)?, player))
+    };
     let web_lang = local::web_language(ctx.lang);
 
     let (schema, unlocks) = match read_schema(&installs, app_id, ctx.lang) {
         Some(schema) => {
             let mut unlocks = read_unlocks(&installs, &schema, app_id);
-            if let (None, Some(key), Some(account)) = (&unlocks, key, account) {
-                match web::player(ctx.http, bases.api, key, account, app_id, web_lang) {
+            if let Some((key, account)) = unlocks.is_none().then(credentials).flatten() {
+                match web::player(ctx.http, bases.api, &key, account, app_id, web_lang) {
                     Ok(web) => unlocks = Some(web),
                     Err(e) => return Fetch::Failed(format!("Steam: {e}")),
                 }
             }
+            if selected.is_some() && unlocks.is_none() {
+                return Fetch::NeedsAccount;
+            }
             (schema, unlocks)
         }
         None => {
-            let (Some(key), Some(account)) = (key, account) else {
+            let Some((key, account)) = credentials() else {
+                if selected.is_some() {
+                    return Fetch::NeedsAccount;
+                }
                 return match community::schema(ctx.http, bases.community, app_id, web_lang) {
                     Ok(schema) if schema.entries.is_empty() => Fetch::None,
                     Ok(schema) => {
@@ -72,12 +128,12 @@ fn fetch_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) ->
                     Err(e) => Fetch::Failed(format!("Steam Community: {e}")),
                 };
             };
-            let schema = match web::schema(ctx.http, bases.api, key, app_id, web_lang) {
+            let schema = match web::schema(ctx.http, bases.api, &key, app_id, web_lang) {
                 Ok(schema) if schema.entries.is_empty() => return Fetch::None,
                 Ok(schema) => schema,
                 Err(e) => return Fetch::Failed(format!("Steam: {e}")),
             };
-            match web::player(ctx.http, bases.api, key, account, app_id, web_lang) {
+            match web::player(ctx.http, bases.api, &key, account, app_id, web_lang) {
                 Ok(unlocks) => (schema, Some(unlocks)),
                 Err(e) => return Fetch::Failed(format!("Steam: {e}")),
             }
@@ -87,7 +143,11 @@ fn fetch_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) ->
         return Fetch::None;
     }
     let rarity = web::rarity(ctx.http, bases.api, app_id);
-    Fetch::Set(build(Source::Steam, app_id, &schema, unlocks.as_ref(), &rarity, bases.cdn))
+    let mut set = build(Source::Steam, app_id, &schema, unlocks.as_ref(), &rarity, bases.cdn);
+    if let Some(id) = account {
+        set.unknown.insert(PLAYER.into(), id.into());
+    }
+    Fetch::Set(set)
 }
 
 /// The list of a game's achievements wherever Steam has it, for a source
@@ -105,8 +165,8 @@ fn schema_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) -
     let web_lang = local::web_language(ctx.lang);
     let schema = match read_schema(&installs, app_id, ctx.lang) {
         Some(schema) => schema,
-        None => match ctx.accounts.steam_web_api_key.as_deref().filter(|k| !k.is_empty()) {
-            Some(key) => web::schema(ctx.http, bases.api, key, app_id, web_lang).map_err(|e| format!("Steam: {e}"))?,
+        None => match ctx.accounts.steam_key(ctx.paths) {
+            Some(key) => web::schema(ctx.http, bases.api, &key, app_id, web_lang).map_err(|e| format!("Steam: {e}"))?,
             None => community::schema(ctx.http, bases.community, app_id, web_lang).map_err(|e| format!("Steam Community: {e}"))?,
         },
     };
@@ -259,6 +319,48 @@ mod tests {
         let http = Http::default();
         let accounts = Accounts { steam_web_api_key: key.map(str::to_string), ..Default::default() };
         fetch_from(&Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" }, &OFFLINE, locator, app_id)
+    }
+
+    #[test]
+    fn the_selected_web_account_works_without_the_client_and_never_puts_the_key_in_a_url() {
+        use crate::accounts::SteamWeb;
+        use crate::sources::retro::test_support::{serve, Env};
+        let dir = tempfile::tempdir().unwrap();
+        let locator =
+            SteamLocator { home: dir.path().into(), steam_path: dir.path().join("absent"), system_roots: vec![], platform_roots: vec![] };
+        let server = serve(vec![
+            ("GetSchemaForGame", 200, r#"{"game":{"availableGameStats":{"achievements":[{"name":"A","displayName":"Alpha"}]}}}"#.into()),
+            ("GetPlayerAchievements", 200, r#"{"playerstats":{"success":true,"achievements":[{"apiname":"A","achieved":1}]}}"#.into()),
+            ("GetGlobalAchievementPercentagesForApp", 200, "{}".into()),
+        ]);
+        let bases = Bases { api: &server.base, ..OFFLINE };
+        let env = Env::new(dir.path());
+        let accounts = Accounts { steam_web: Some(SteamWeb::fixture("76561197960287930", "example-secret")), ..Default::default() };
+        let Fetch::Set(set) = fetch_from(&env.ctx(&accounts), &bases, &locator, "620") else { panic!("expected Web API achievements") };
+        assert_eq!((set.total(), set.unlocked()), (1, 1));
+        assert_eq!(set.unknown[PLAYER], "22202");
+        let mut other = set.clone();
+        other.unknown.insert(PLAYER.into(), "7".into());
+        assert!(!same_player(&other, &set));
+        let mut copy = GameAchievements { sets: vec![other], ..Default::default() };
+        assert!(discard_other_player(&mut copy, &accounts, None));
+        assert!(copy.set(Source::Steam).is_none());
+        copy.sets.push(set);
+        assert!(!discard_other_player(&mut copy, &accounts, None));
+        assert!(!discard_other_player(&mut copy, &Accounts::default(), None), "preserve the offline copy");
+        assert!(!discard_other_player(&mut copy, &Accounts::default(), Some("22202")));
+        assert!(discard_other_player(&mut copy.clone(), &Accounts::default(), Some("7")), "different PC player");
+        copy.sets[0].unknown.remove(PLAYER);
+        assert!(!discard_other_player(&mut copy, &Accounts::default(), Some("7")), "keep an unstamped PC copy");
+        assert!(discard_other_player(&mut copy, &accounts, None), "recheck an unstamped copy with a Web account");
+        let sent = server.requests();
+        assert_eq!(sent.len(), 3);
+        assert!(sent[1].contains("steamid=76561197960287930"));
+        for request in &sent[..2] {
+            assert!(!request.lines().next().unwrap().contains("example-secret"));
+            assert!(request.to_lowercase().contains("x-webapi-key: example-secret"));
+        }
+        assert!(!sent[2].contains("example-secret"));
     }
 
     #[test]

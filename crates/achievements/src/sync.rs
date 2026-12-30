@@ -102,6 +102,7 @@ impl<'a> Read<'a> {
 
 fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], read: Read) -> Outcome {
     let mut game = store::read(ctx.paths, runner, app_name);
+    sources::steam::discard_other_player(&mut game, ctx.accounts, None);
     let local_before = LocalSnapshot::of(&game);
     let mut out = Outcome::default();
     let mut written = Vec::new();
@@ -159,7 +160,11 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
         match fetched {
             Fetch::Set(fresh) => {
                 let old = game.sets.iter().position(|s| s.source == source);
-                let old_set = old.map(|i| &game.sets[i]).filter(|s| source != Source::Local || s.external_id == fresh.external_id);
+                let old_set = old.map(|i| &game.sets[i]).filter(|s| match source {
+                    Source::Local => s.external_id == fresh.external_id,
+                    Source::Steam => sources::steam::same_player(s, &fresh),
+                    _ => true,
+                });
                 let (merged, new) = match (live, read) {
                     (Some(s), _) => merge_live(old_set, fresh, Utc::now(), s.since),
                     (None, Read::AfterSession(since)) if old_set.is_none() => merge_live(None, fresh, Utc::now(), since),

@@ -8,7 +8,7 @@ pub mod connect;
 pub mod consoles;
 pub mod hash;
 #[cfg(test)]
-mod test_support;
+pub(super) mod test_support;
 
 use std::collections::HashMap;
 use std::path::Path;
