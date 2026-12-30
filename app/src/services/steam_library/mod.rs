@@ -561,8 +561,8 @@ impl SteamLibrary {
         self.enabled && self.web_active() && heronite_platform::secret::unattended::needs_portal_unlock()
     }
 
-    fn web_due(&self) -> bool {
-        self.last_web_attempt.is_none_or(|at| at.elapsed() >= INTERVAL)
+    fn web_due(&self, now: Instant) -> bool {
+        self.last_web_attempt.is_none_or(|at| now.duration_since(at) >= INTERVAL)
     }
 
     /// The welcome screen also calls this every few seconds. Only poll the local client that often.
@@ -571,7 +571,7 @@ impl SteamLibrary {
             return;
         }
         if self.web_active() {
-            if self.web_due() && !self.web_needs_unlock() {
+            if self.web_due(Instant::now()) && !self.web_needs_unlock() {
                 self.run(false, cx);
             }
             return;
@@ -760,13 +760,13 @@ mod tests {
         assert!(!s.awaiting());
         assert!(!s.client_stuck());
         assert_eq!(s.notice(), None);
-        assert!(s.web_due());
-        s.last_web_attempt = Some(Instant::now());
+        let start = Instant::now();
+        assert!(s.web_due(start));
+        s.last_web_attempt = Some(start);
         s.last = Some(Err("Offline".into()));
-        assert!(!s.web_due());
+        assert!(!s.web_due(start + super::INTERVAL - std::time::Duration::from_millis(1)));
         assert_eq!(s.state(), SteamState::WebError);
-        s.last_web_attempt = Some(Instant::now() - super::INTERVAL);
-        assert!(s.web_due());
+        assert!(s.web_due(start + super::INTERVAL));
         s.enabled = false;
         assert_eq!(s.state(), SteamState::Off);
         assert!(!s.client_enabled());

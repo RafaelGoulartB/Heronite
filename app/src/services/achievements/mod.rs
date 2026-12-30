@@ -195,8 +195,24 @@ struct Live {
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Bulk {
     pub done: usize,
-    pub total: usize,
+    pub total: Option<usize>,
     pub running: bool,
+    pub steam_error: Option<&'static str>,
+}
+
+impl Bulk {
+    fn next_game(&mut self, queue: &mut VecDeque<String>) -> Option<String> {
+        // Another game's live read can finish while we wait for the keyring.
+        // An empty queue only means "finished" once the list is ready.
+        self.total?;
+        let next = queue.pop_front();
+        if next.is_some() {
+            self.done += 1;
+        } else {
+            self.running = false;
+        }
+        next
+    }
 }
 
 pub struct Achievements {
@@ -204,7 +220,7 @@ pub struct Achievements {
     app_paths: AppPaths,
     accounts: Accounts,
     /// Last local Steam player observed by the worker. Never saved with the credentials.
-    steam_client: Option<String>,
+    steam_client: Option<steam::ClientAccount>,
     prefs: Prefs,
     writing_prefs: Option<Task<()>>,
     games: HashMap<String, GameEntry>,
@@ -236,15 +252,14 @@ struct AchievementsGlobal(Entity<Achievements>);
 impl Global for AchievementsGlobal {}
 
 /// The Steam page already saved the shared key and the selected account.
-pub(super) fn steam_changed(web: Option<accounts::SteamWeb>, client: Option<String>, cx: &mut App) {
+pub(super) fn steam_changed(web: Option<accounts::SteamWeb>, client: Option<steam::ClientAccount>, cx: &mut App) {
     if let Some(svc) = cx.try_global::<AchievementsGlobal>().map(|g| g.0.clone()) {
         svc.update(cx, |this, cx| {
             this.steam_client = client;
             this.accounts.steam_web = web;
             this.accounts.steam_web_api_key = None;
-            for entry in this.games.values_mut().filter(|e| e.order.contains(&Source::Steam)) {
-                steam::discard_other_player(Arc::make_mut(&mut entry.game), &this.accounts, this.steam_client.as_deref());
-            }
+            this.filter_steam_games();
+            this.bulk.steam_error = None;
             this.refresh_source(Source::Steam, cx);
         });
     }
@@ -290,6 +305,17 @@ pub fn on_language_changed(cx: &mut App) {
             this.refresh(&key, cx);
         }
     });
+}
+
+/// Return whether existing games must be rechecked against a different player.
+fn update_client(current: &mut Option<steam::ClientAccount>, player: Option<steam::ClientAccount>) -> bool {
+    let Some(player) = player else { return false };
+    if current.as_ref().is_some_and(|c| c.observed > player.observed) {
+        return false;
+    }
+    let changed = current.as_ref().is_none_or(|c| c.id != player.id);
+    *current = Some(player);
+    changed
 }
 
 /// A read started before the account switch must not show the old player's
@@ -425,6 +451,41 @@ impl Achievements {
         .detach();
     }
 
+    fn filter_steam_games(&mut self) {
+        let player = self.steam_client.as_ref().map(|p| p.id.as_str());
+        for entry in self.games.values_mut().filter(|e| e.game.set(Source::Steam).is_some()) {
+            if steam::discard_other_player(Arc::make_mut(&mut entry.game), &self.accounts, player) {
+                entry.new_source = true;
+                entry.refreshed_at = None;
+            }
+        }
+    }
+
+    fn observe_steam_client(&mut self, player: Option<steam::ClientAccount>, cx: &mut Context<Self>) {
+        if self.accounts.steam_web.as_ref().is_some_and(|w| w.library) {
+            return;
+        }
+        if update_client(&mut self.steam_client, player) {
+            self.filter_steam_games();
+            cx.notify();
+        }
+    }
+
+    fn current_steam_read(&mut self, key: &str, mut out: sync::Outcome, cx: &mut Context<Self>) -> sync::Outcome {
+        let player = out.steam_client.take();
+        if let (Some(previous), Some(current)) = (&player, &self.steam_client) {
+            if previous.observed < current.observed && previous.id != current.id {
+                // An older read lost the race to a different player. Read
+                // this game for the new player as soon as its writer is free.
+                if let Some(entry) = self.games.get_mut(key) {
+                    entry.refresh_after = true;
+                }
+            }
+        }
+        self.observe_steam_client(player, cx);
+        for_current_player(out, &self.accounts, self.steam_client.as_ref().map(|p| p.id.as_str()))
+    }
+
     /// Reads the copy of a known game, then refreshes it when it is old (or with `refresh`).
     fn read_copy(&mut self, key: String, refresh: bool, cx: &mut Context<Self>) {
         let Some(known) = self.known.get(&key) else { return };
@@ -436,21 +497,19 @@ impl Achievements {
             let (mut copy, client) = cx
                 .background_spawn(async move {
                     let copy = store::read(&paths, &runner, &app_name);
-                    let client = check_client.then(|| steam::client_account(&paths));
+                    let client = check_client.then(|| steam::client_account(&paths)).flatten();
                     (copy, client)
                 })
                 .await;
             this.update(cx, |this, cx| {
+                this.observe_steam_client(client, cx);
                 let Some(entry) = this.games.get_mut(&key) else { return };
                 if entry.loaded {
                     return;
                 }
                 let now = Utc::now();
                 let lang = heronite_i18n::current().code();
-                if let Some(player) = client {
-                    this.steam_client = player;
-                }
-                steam::discard_other_player(&mut copy, &this.accounts, this.steam_client.as_deref());
+                steam::discard_other_player(&mut copy, &this.accounts, this.steam_client.as_ref().map(|p| p.id.as_str()));
                 let stale = is_stale(&copy, &entry.order, lang, now);
                 entry.game = Arc::new(copy);
                 entry.loaded = true;
@@ -528,8 +587,8 @@ impl Achievements {
         after: Option<AfterSession>,
         cx: &mut Context<Self>,
     ) {
+        let out = self.current_steam_read(key, out, cx);
         let Some(entry) = self.games.get_mut(key) else { return };
-        let out = for_current_player(out, &self.accounts, self.steam_client.as_deref());
         entry.game = Arc::new(out.game);
         entry.loaded = true;
         entry.refreshing = false;
@@ -794,7 +853,7 @@ impl Achievements {
         cx: &mut Context<Self>,
     ) {
         let read = &session.sources;
-        let out = for_current_player(out, &self.accounts, self.steam_client.as_deref());
+        let out = self.current_steam_read(key, out, cx);
         let game = Arc::new(out.game);
         // A read that found nothing new changes nothing on screen: the views are not drawn again.
         let mut changed = false;
@@ -955,14 +1014,27 @@ impl Achievements {
         if self.bulk.running || !enabled() {
             return;
         }
-        self.bulk = Bulk { done: 0, total: 0, running: true };
+        self.bulk = Bulk { running: true, ..Default::default() };
         cx.notify();
         let paths = self.data_paths.clone();
+        let steam = self.accounts.steam_web.clone();
+        let prefs = self.prefs;
         cx.spawn(async move |this, cx| {
-            let prefs = this.update(cx, |this, _| this.prefs).unwrap_or_default();
-            let games = cx.background_spawn(async move { every_game(&paths, &prefs) }).await;
+            let (games, error) = cx
+                .background_spawn(async move {
+                    // Only this explicit action may open the portal when the PC
+                    // is the library source. Other stores still update on Cancel.
+                    let error = steam.and_then(|web| match web.key(&paths, true) {
+                        Ok(Some(_)) => None,
+                        Ok(None) => Some(tr!("Enter your Steam Web API key.")),
+                        Err(_) => Some(tr!("Unlock your system keyring and try again.")),
+                    });
+                    (every_game(&paths, &prefs), error)
+                })
+                .await;
             this.update(cx, |this, cx| {
-                this.bulk.total = games.len();
+                this.bulk.steam_error = error;
+                this.bulk.total = Some(games.len());
                 for k in games {
                     let key = this.remember(k);
                     this.queue.push_back(key);
@@ -980,8 +1052,7 @@ impl Achievements {
         if !self.bulk.running || self.games.values().any(GameEntry::busy) {
             return;
         }
-        while let Some(key) = self.queue.pop_front() {
-            self.bulk.done += 1;
+        while let Some(key) = self.bulk.next_game(&mut self.queue) {
             // A read may have finished since the queue was built.
             if let Some(e) = self.games.get_mut(&key) {
                 e.refreshed_at = None;
@@ -992,7 +1063,6 @@ impl Achievements {
                 return;
             }
         }
-        self.bulk.running = false;
         cx.notify();
     }
 
@@ -1156,10 +1226,17 @@ impl Achievements {
             }
             let (paths, runner, app_name, key) = (self.data_paths.clone(), known.runner.clone(), known.app_name.clone(), key.clone());
             cx.spawn(async move |this, cx| {
-                let mut copy = cx.background_spawn(async move { store::read(&paths, &runner, &app_name) }).await;
+                let (mut copy, client) = cx
+                    .background_spawn(async move {
+                        let copy = store::read(&paths, &runner, &app_name);
+                        let client = copy.set(Source::Steam).and_then(|_| steam::client_account(&paths));
+                        (copy, client)
+                    })
+                    .await;
                 this.update(cx, |this, cx| {
+                    this.observe_steam_client(client, cx);
                     let Some(entry) = this.games.get_mut(&key) else { return };
-                    steam::discard_other_player(&mut copy, &this.accounts, this.steam_client.as_deref());
+                    steam::discard_other_player(&mut copy, &this.accounts, this.steam_client.as_ref().map(|p| p.id.as_str()));
                     entry.game = Arc::new(copy);
                     entry.loaded = true;
                     cx.notify();
@@ -1385,6 +1462,40 @@ mod tests {
             groups,
             unknown: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_live_read_cannot_finish_a_bulk_update_still_waiting_for_the_keyring() {
+        let mut bulk = super::Bulk { running: true, ..Default::default() };
+        let mut queue = std::collections::VecDeque::new();
+        assert!(bulk.next_game(&mut queue).is_none());
+        assert!(bulk.running);
+        queue.push_back("game".to_owned());
+        bulk.total = Some(queue.len());
+        assert_eq!(bulk.next_game(&mut queue).as_deref(), Some("game"));
+        assert_eq!(bulk.done, 1);
+        assert!(bulk.next_game(&mut queue).is_none());
+        assert!(!bulk.running);
+    }
+
+    #[test]
+    fn changing_the_client_player_accepts_fresh_unlocks_and_ignores_late_replies() {
+        use super::steam::ClientAccount;
+        let now = std::time::Instant::now();
+        let first = ClientAccount { id: "7".into(), observed: now };
+        let second = ClientAccount { id: "42".into(), observed: now + std::time::Duration::from_secs(1) };
+        let mut current = Some(first.clone());
+        assert!(super::update_client(&mut current, Some(second)));
+        assert!(!super::update_client(&mut current, Some(first)));
+        assert!(!super::update_client(&mut current, None));
+        let mut out = super::sync::Outcome::default();
+        let mut fresh = set(Source::Steam, vec![unlock("new", 1)], vec![]);
+        fresh.unknown.insert("steamAccountId".into(), "42".into());
+        out.game.sets.push(fresh);
+        out.new_unlocks.push((Source::Steam, unlock("new", 1)));
+        let result = super::for_current_player(out, &super::Accounts::default(), current.as_ref().map(|p| p.id.as_str()));
+        assert!(result.game.set(Source::Steam).is_some());
+        assert_eq!(result.new_unlocks.len(), 1);
     }
 
     #[test]

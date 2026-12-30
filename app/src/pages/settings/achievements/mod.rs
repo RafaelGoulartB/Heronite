@@ -252,10 +252,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let rest = div().flex().flex_col().when(!on, |d| d.opacity(0.5)).child(details);
     let rest = rest.child(caption(tr!("Update"))).child(card([row(
         tr!("Update every game now"),
-        Some(&if bulk.running {
-            tr!("Reading {done} of {total} games…", done = bulk.done, total = bulk.total)
-        } else {
-            tr!("Games update by themselves when you open them and after you play.").to_string()
+        Some(&match (bulk.running, bulk.total) {
+            (true, Some(total)) => tr!("Reading {done} of {total} games…", done = bulk.done, total = total),
+            (true, None) => tr!("Updating…").to_string(),
+            (false, _) => tr!("Games update by themselves when you open them and after you play.").to_string(),
         }),
         button_sm("ach-update-all", ButtonKind::Glass, if bulk.running { tr!("Updating…") } else { tr!("Update now") }).on_click(
             cx.listener(|_, _, _, cx| {
@@ -280,7 +280,13 @@ fn stores(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Di
             if service::get(cx).read(cx).accounts().steam_web.is_some() {
                 row(
                     tr!("Steam Web API key (optional)"),
-                    Some(tr!("Manage the key shared with your library in Stores and apps → Steam.")),
+                    Some(&if let Some(error) = service::get(cx).read(cx).bulk.steam_error {
+                        error.to_string()
+                    } else if heronite_platform::secret::unattended::needs_portal_unlock() {
+                        tr!("Choose “{action}” to unlock your Steam key for this session.", action = tr!("Update now"))
+                    } else {
+                        tr!("Manage the key shared with your library in Stores and apps → Steam.").to_string()
+                    }),
                     button_sm("ach-manage-steam", ButtonKind::Glass, tr!("Manage"))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(crate::pages::PageEvent::Navigate(crate::pages::Page::Steam)))),
                 )

@@ -71,7 +71,6 @@ impl SteamPage {
     pub(super) fn render_sources(&self, cx: &mut Context<Self>) -> Div {
         let svc = self.svc.read(cx);
         let web = svc.web_active();
-        let saved = svc.web_id().is_some();
         let enabled = svc.enabled();
         let can_change = svc.can_change_source();
         let (status, tone) = self.status(cx);
@@ -123,6 +122,59 @@ impl SteamPage {
                 pc = pc.child(div().pb(px(12.)).child(methods::notice(why, tone)));
             }
         }
+        let online = self.web_row(cx);
+        let mut rows = vec![pc.into_any_element(), online.into_any_element()];
+        if !enabled {
+            rows.push(
+                div().py(px(12.)).child(help_text(tr!("Turn on reading in Library settings to sync your games."))).into_any_element(),
+            );
+        }
+        if self.setup.is_none() {
+            if let Some(message) = &svc.source_error {
+                rows.push(div().py(px(10.)).child(error_box(message.clone())).into_any_element());
+            }
+        }
+        div().child(caption(tr!("Library source"))).child(card(rows)).child(
+            methods::footnote(tr!("With either source, Heronite detects installed games on this PC. Steam handles installs and launches."))
+                .mt(px(10.)),
+        )
+    }
+
+    fn web_row(&self, cx: &Context<Self>) -> Div {
+        let svc = self.svc.read(cx);
+        let web = svc.web_active();
+        let saved = svc.web_id().is_some();
+        let enabled = svc.enabled();
+        let can_change = svc.can_change_source();
+        if self.confirm_forget && saved && !web {
+            let cancel = action_button(
+                "steam-forget-no",
+                ButtonKind::Glass,
+                tr!("Cancel"),
+                !svc.changing_source,
+                cx.listener(|this, _, _, cx| {
+                    this.confirm_forget = false;
+                    cx.notify();
+                }),
+            )
+            .track_focus(&self.web_button)
+            .focus_visible(|s| s.border_1().border_color(theme::accent()));
+            let forget = action_button(
+                "steam-forget-yes",
+                ButtonKind::Danger,
+                tr!("Forget key"),
+                can_change,
+                cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.change_source(SourceChange::ForgetKey, cx))),
+            )
+            .when(can_change, |b| b.tab_index(0).focus_visible(|s| s.border_1().border_color(theme::danger_text())));
+            return source_row(
+                Icon::CloudSync,
+                tr!("Steam Web API"),
+                None,
+                tr!("Forget the saved key for both the library and achievements? Your games will stay in the Collection."),
+                actions().child(cancel).child(forget),
+            );
+        }
         let label = if svc.changing_source {
             tr!("Checking…")
         } else if web {
@@ -146,14 +198,15 @@ impl SteamPage {
                 button_sm("steam-forget", ButtonKind::Ghost, tr!("Forget key"))
                     .when(!can_change, |b| b.opacity(0.45).cursor_default())
                     .when(can_change, |b| {
-                        b.tab_index(0).focus_visible(|s| s.bg(theme::accent_tint())).on_click(cx.listener(|this, _, _, cx| {
+                        b.tab_index(0).focus_visible(|s| s.bg(theme::accent_tint())).on_click(cx.listener(|this, _, window, cx| {
                             this.confirm_forget = true;
+                            window.focus(&this.web_button, cx);
                             cx.notify();
                         }))
                     }),
             );
         }
-        let mut online = div().child(source_row(
+        source_row(
             Icon::CloudSync,
             tr!("Steam Web API"),
             (web && enabled).then_some(match svc.state() {
@@ -163,52 +216,6 @@ impl SteamPage {
             }),
             tr!("Sync your own games and playtime, even without Steam installed."),
             controls.child(setup),
-        ));
-        if self.confirm_forget && saved && !web {
-            let cancel =
-                button_sm("steam-forget-no", ButtonKind::Ghost, tr!("Cancel")).tab_index(0).on_click(cx.listener(|this, _, _, cx| {
-                    this.confirm_forget = false;
-                    cx.notify();
-                }));
-            let forget = action_button(
-                "steam-forget-yes",
-                ButtonKind::Danger,
-                tr!("Forget key"),
-                can_change,
-                cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.change_source(SourceChange::ForgetKey, cx))),
-            )
-            .tab_index(0);
-            online = online.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(10.))
-                    .pb(px(14.))
-                    .child(
-                        help_text(tr!(
-                            "Forget the saved key for both the library and achievements? Your games will stay in the Collection."
-                        ))
-                        .flex_1()
-                        .min_w(px(180.)),
-                    )
-                    .child(actions().child(cancel).child(forget)),
-            );
-        }
-        let mut rows = vec![pc.into_any_element(), online.into_any_element()];
-        if !enabled {
-            rows.push(
-                div().py(px(12.)).child(help_text(tr!("Turn on reading in Library settings to sync your games."))).into_any_element(),
-            );
-        }
-        if self.setup.is_none() {
-            if let Some(message) = &svc.source_error {
-                rows.push(div().py(px(10.)).child(error_box(message.clone())).into_any_element());
-            }
-        }
-        div().child(caption(tr!("Library source"))).child(card(rows)).child(
-            methods::footnote(tr!("With either source, Heronite detects installed games on this PC. Steam handles installs and launches."))
-                .mt(px(10.)),
         )
     }
 

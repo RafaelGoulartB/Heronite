@@ -110,7 +110,7 @@ fn verify(paths: &DataPaths, steam_id: String, key: String, http: &dyn Http) -> 
 
 struct Changed {
     profile: Option<SteamWeb>,
-    client: Option<String>,
+    client: Option<heronite_achievements::sources::steam::ClientAccount>,
     imported: Option<Result<ImportReport, String>>,
     warning: Option<String>,
 }

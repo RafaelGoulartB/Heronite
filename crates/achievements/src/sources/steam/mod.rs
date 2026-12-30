@@ -32,14 +32,32 @@ struct Bases<'a> {
     community: &'a str,
 }
 
-struct Install {
-    root: PathBuf,
-    account: Option<String>,
+/// One snapshot per refresh. Use the same player for the cached copy, every
+/// Steam installation and the Web API, even when a lookup fails.
+pub(crate) struct Reader {
+    roots: Vec<PathBuf>,
+    pub(crate) client: Option<ClientAccount>,
+}
+
+impl Reader {
+    pub(crate) fn detect(ctx: &Ctx) -> Self {
+        let locator = SteamLocator::detect(&GlobalSettings::load(ctx.paths), &SystemProbe);
+        Self::from_locator(&locator, ctx.accounts)
+    }
+
+    fn from_locator(locator: &SteamLocator, accounts: &Accounts) -> Self {
+        let roots = locator.installs();
+        let client = if selected_account(accounts).is_none() { ClientAccount::find(locator, &roots) } else { None };
+        Self { roots, client }
+    }
+
+    pub(crate) fn fetch(&self, ctx: &Ctx, app_id: &str) -> Fetch {
+        fetch_from(ctx, &Bases { api: API_BASE, cdn: CDN_BASE, community: community::COMMUNITY_BASE }, self, app_id)
+    }
 }
 
 pub fn fetch(ctx: &Ctx, app_id: &str) -> Fetch {
-    let locator = SteamLocator::detect(&GlobalSettings::load(ctx.paths), &SystemProbe);
-    fetch_from(ctx, &Bases { api: API_BASE, cdn: CDN_BASE, community: community::COMMUNITY_BASE }, &locator, app_id)
+    Reader::detect(ctx).fetch(ctx, app_id)
 }
 
 /// The account number used by Steam's local stats files. The configured
@@ -53,11 +71,26 @@ pub(crate) fn selected_account(accounts: &Accounts) -> Option<String> {
         .map(|id| id.to_string())
 }
 
-/// Resolve the same player used by the local stats reader. Reads Steam's
-/// login files, so take this snapshot on the worker that opens the copy.
-pub fn client_account(paths: &heronite_data::DataPaths) -> Option<String> {
+/// Network responses can arrive out of order. The latest player seen in
+/// Steam's files wins, even if an earlier read finishes last.
+#[derive(Clone, Debug)]
+pub struct ClientAccount {
+    pub id: String,
+    pub observed: std::time::Instant,
+}
+
+impl ClientAccount {
+    fn find(locator: &SteamLocator, roots: &[PathBuf]) -> Option<Self> {
+        let observed = std::time::Instant::now();
+        let id = roots.iter().find_map(|root| heronite_steam::files::current_user(root, &locator.home))?;
+        Some(Self { id, observed })
+    }
+}
+
+/// Reads the Steam login files on the worker that loads the saved copy.
+pub fn client_account(paths: &heronite_data::DataPaths) -> Option<ClientAccount> {
     let locator = SteamLocator::detect(&GlobalSettings::load(paths), &SystemProbe);
-    locator.installs().iter().find_map(|root| heronite_steam::files::current_user(root, &locator.home))
+    ClientAccount::find(&locator, &locator.installs())
 }
 
 const PLAYER: &str = "steamAccountId";
@@ -87,57 +120,48 @@ pub(crate) fn same_player(old: &AchievementSet, fresh: &AchievementSet) -> bool 
     old.unknown.get(PLAYER).zip(fresh.unknown.get(PLAYER)).is_none_or(|(a, b)| a == b)
 }
 
-fn fetch_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) -> Fetch {
+fn fetch_from(ctx: &Ctx, bases: &Bases, reader: &Reader, app_id: &str) -> Fetch {
     let selected = selected_account(ctx.accounts);
-    let installs: Vec<Install> = locator
-        .installs()
-        .into_iter()
-        .map(|root| Install { account: selected.clone().or_else(|| heronite_steam::files::current_user(&root, &locator.home)), root })
-        .collect();
-    let account = selected.as_deref().or_else(|| installs.iter().find_map(|i| i.account.as_deref()));
+    let account = selected.as_deref().or(reader.client.as_ref().map(|p| p.id.as_str()));
+    let protected = ctx.accounts.steam_web.is_some();
     let credentials = || {
         let player = account?;
         Some((ctx.accounts.steam_key(ctx.paths)?, player))
     };
     let web_lang = local::web_language(ctx.lang);
 
-    let (schema, unlocks) = match read_schema(&installs, app_id, ctx.lang) {
+    let (schema, unlocks) = match read_schema(&reader.roots, app_id, ctx.lang) {
         Some(schema) => {
-            let mut unlocks = read_unlocks(&installs, &schema, app_id);
+            let mut unlocks = account.and_then(|id| read_unlocks(&reader.roots, id, &schema, app_id));
             if let Some((key, account)) = unlocks.is_none().then(credentials).flatten() {
                 match web::player(ctx.http, bases.api, &key, account, app_id, web_lang) {
                     Ok(web) => unlocks = Some(web),
                     Err(e) => return Fetch::Failed(format!("Steam: {e}")),
                 }
             }
-            if selected.is_some() && unlocks.is_none() {
+            if protected && unlocks.is_none() {
                 return Fetch::NeedsAccount;
             }
             (schema, unlocks)
         }
-        None => {
-            let Some((key, account)) = credentials() else {
-                if selected.is_some() {
-                    return Fetch::NeedsAccount;
-                }
-                return match community::schema(ctx.http, bases.community, app_id, web_lang) {
-                    Ok(schema) if schema.entries.is_empty() => Fetch::None,
-                    Ok(schema) => {
-                        Fetch::Set(build(Source::Steam, app_id, &schema, None, &web::rarity(ctx.http, bases.api, app_id), bases.cdn))
-                    }
-                    Err(e) => Fetch::Failed(format!("Steam Community: {e}")),
+        None => match credentials() {
+            Some((key, account)) => {
+                let schema = match web::schema(ctx.http, bases.api, &key, app_id, web_lang) {
+                    Ok(schema) if schema.entries.is_empty() => return Fetch::None,
+                    Ok(schema) => schema,
+                    Err(e) => return Fetch::Failed(format!("Steam: {e}")),
                 };
-            };
-            let schema = match web::schema(ctx.http, bases.api, &key, app_id, web_lang) {
-                Ok(schema) if schema.entries.is_empty() => return Fetch::None,
-                Ok(schema) => schema,
-                Err(e) => return Fetch::Failed(format!("Steam: {e}")),
-            };
-            match web::player(ctx.http, bases.api, &key, account, app_id, web_lang) {
-                Ok(unlocks) => (schema, Some(unlocks)),
-                Err(e) => return Fetch::Failed(format!("Steam: {e}")),
+                match web::player(ctx.http, bases.api, &key, account, app_id, web_lang) {
+                    Ok(unlocks) => (schema, Some(unlocks)),
+                    Err(e) => return Fetch::Failed(format!("Steam: {e}")),
+                }
             }
-        }
+            None if protected => return Fetch::NeedsAccount,
+            None => match community::schema(ctx.http, bases.community, app_id, web_lang) {
+                Ok(schema) => (schema, None),
+                Err(e) => return Fetch::Failed(format!("Steam Community: {e}")),
+            },
+        },
     };
     if schema.entries.is_empty() {
         return Fetch::None;
@@ -161,9 +185,8 @@ pub(crate) fn schema_of(ctx: &Ctx, app_id: &str) -> Result<Option<Schema>, Strin
 }
 
 fn schema_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) -> Result<Option<Schema>, String> {
-    let installs: Vec<Install> = locator.installs().into_iter().map(|root| Install { root, account: None }).collect();
     let web_lang = local::web_language(ctx.lang);
-    let schema = match read_schema(&installs, app_id, ctx.lang) {
+    let schema = match read_schema(&locator.installs(), app_id, ctx.lang) {
         Some(schema) => schema,
         None => match ctx.accounts.steam_key(ctx.paths) {
             Some(key) => web::schema(ctx.http, bases.api, &key, app_id, web_lang).map_err(|e| format!("Steam: {e}"))?,
@@ -173,9 +196,9 @@ fn schema_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) -
     Ok((!schema.entries.is_empty()).then_some(schema))
 }
 
-fn read_schema(installs: &[Install], app_id: &str, lang: &str) -> Option<Schema> {
-    installs.iter().find_map(|i| {
-        let file = local::schema_file(&i.root, app_id);
+fn read_schema(installs: &[PathBuf], app_id: &str, lang: &str) -> Option<Schema> {
+    installs.iter().find_map(|root| {
+        let file = local::schema_file(root, app_id);
         let bytes = fs::read(&file).ok()?;
         match local::parse_schema(&bytes, lang) {
             Ok(schema) => Some(schema),
@@ -187,9 +210,9 @@ fn read_schema(installs: &[Install], app_id: &str, lang: &str) -> Option<Schema>
     })
 }
 
-fn read_unlocks(installs: &[Install], schema: &Schema, app_id: &str) -> Option<Unlocks> {
-    installs.iter().find_map(|i| {
-        let file = local::user_file(&i.root, i.account.as_deref()?, app_id);
+fn read_unlocks(installs: &[PathBuf], account: &str, schema: &Schema, app_id: &str) -> Option<Unlocks> {
+    installs.iter().find_map(|root| {
+        let file = local::user_file(root, account, app_id);
         let bytes = fs::read(&file).ok()?;
         match local::parse_user(&bytes, schema) {
             Ok(unlocks) => Some(unlocks),
@@ -318,7 +341,38 @@ mod tests {
         let paths = DataPaths::at(dir);
         let http = Http::default();
         let accounts = Accounts { steam_web_api_key: key.map(str::to_string), ..Default::default() };
-        fetch_from(&Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" }, &OFFLINE, locator, app_id)
+        fetch_from(
+            &Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" },
+            &OFFLINE,
+            &Reader::from_locator(locator, &accounts),
+            app_id,
+        )
+    }
+
+    #[test]
+    fn the_public_achievement_list_belongs_to_the_client_player_too() {
+        use crate::sources::retro::test_support::{serve, Env};
+        use serde_json::json;
+
+        let (dir, locator) = steam_with(None);
+        let query = json!({"queries": [{
+            "queryKey": ["achievements", 400, "schema"],
+            "state": {"data": {"groups": [{"id": 0, "achievements": [{"api_name": "A", "name": "Alpha"}]}]}}
+        }]});
+        let data = json!({"renderContext": {"queryData": query.to_string()}});
+        let html = format!(r#"<script id="valve-ssr-data">{data}</script>"#);
+        let server = serve(vec![("achievements/400", 200, html), ("GetGlobalAchievementPercentagesForApp", 200, "{}".into())]);
+        let bases = Bases { api: &server.base, community: &server.base, ..OFFLINE };
+        let env = Env::new(dir.path());
+        let accounts = Accounts::default();
+        let reader = Reader::from_locator(&locator, &accounts);
+        let Fetch::Set(set) = fetch_from(&env.ctx(&accounts), &bases, &reader, "400") else { panic!("expected Steam Community list") };
+        assert_eq!(set.unknown[PLAYER], ACCOUNT);
+        assert_eq!((set.total(), set.unlocked()), (1, 0));
+        let mut web = set.clone();
+        web.unknown.insert(PLAYER.into(), "22202".into());
+        web.achievements[0].unlocked = true;
+        assert!(!same_player(&web, &set));
     }
 
     #[test]
@@ -336,7 +390,9 @@ mod tests {
         let bases = Bases { api: &server.base, ..OFFLINE };
         let env = Env::new(dir.path());
         let accounts = Accounts { steam_web: Some(SteamWeb::fixture("76561197960287930", "example-secret")), ..Default::default() };
-        let Fetch::Set(set) = fetch_from(&env.ctx(&accounts), &bases, &locator, "620") else { panic!("expected Web API achievements") };
+        let Fetch::Set(set) = fetch_from(&env.ctx(&accounts), &bases, &Reader::from_locator(&locator, &accounts), "620") else {
+            panic!("expected Web API achievements")
+        };
         assert_eq!((set.total(), set.unlocked()), (1, 1));
         assert_eq!(set.unknown[PLAYER], "22202");
         let mut other = set.clone();

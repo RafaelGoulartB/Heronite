@@ -20,6 +20,8 @@ pub enum Problem {
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {
     pub game: GameAchievements,
+    /// Local player observed on this read, including failed and first reads.
+    pub steam_client: Option<sources::steam::ClientAccount>,
     /// Unlocked since the last refresh, by source.
     pub new_unlocks: Vec<(Source, Achievement)>,
     pub problems: Vec<(Source, Problem)>,
@@ -102,7 +104,10 @@ impl<'a> Read<'a> {
 
 fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], read: Read) -> Outcome {
     let mut game = store::read(ctx.paths, runner, app_name);
-    sources::steam::discard_other_player(&mut game, ctx.accounts, None);
+    let steam = (game.set(Source::Steam).is_some() || targets.iter().any(|target| target.source() == Source::Steam))
+        .then(|| sources::steam::Reader::detect(ctx));
+    let client = steam.as_ref().and_then(|reader| reader.client.as_ref()).map(|p| p.id.as_str());
+    sources::steam::discard_other_player(&mut game, ctx.accounts, client);
     let local_before = LocalSnapshot::of(&game);
     let mut out = Outcome::default();
     let mut written = Vec::new();
@@ -155,7 +160,7 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
                 out.local = Some(report);
                 fetch
             }
-            _ => sources::fetch(ctx, &target),
+            _ => sources::fetch_with_steam(ctx, &target, steam.as_ref()),
         };
         match fetched {
             Fetch::Set(fresh) => {
@@ -231,6 +236,10 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
             }
         }
     }
+    // A write for a different source returns the whole file, including the
+    // previous player's offline copy. Keep that record off the screen.
+    sources::steam::discard_other_player(&mut game, ctx.accounts, client);
+    out.steam_client = steam.and_then(|reader| reader.client);
     out.game = game;
     out.changed = !written.is_empty();
     out

@@ -101,7 +101,7 @@ impl SteamPage {
             cx.observe(&svc, |_, _, cx| cx.notify()),
             cx.subscribe_in(&svc, window, |this, _, ev: &SteamLibraryEvent, window, cx| match ev {
                 SteamLibraryEvent::SourceChanged => {
-                    if this.setup.take().is_some() {
+                    if this.setup.take().is_some() || this.confirm_forget {
                         window.focus(&this.web_button, cx);
                     }
                     this.confirm_forget = false;
@@ -497,12 +497,20 @@ impl PaletteCommands for SteamPage {
     }
 
     fn page_modal(&self) -> bool {
-        self.reading.is_open() || self.setup.is_some()
+        self.reading.is_open() || self.setup.is_some() || self.confirm_forget
     }
 
     fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.setup.is_some() {
             self.close_web_setup(window, cx);
+            return true;
+        }
+        if self.confirm_forget && !self.reading.is_open() {
+            if !self.svc.read(cx).changing_source {
+                self.confirm_forget = false;
+                window.focus(&self.web_button, cx);
+                cx.notify();
+            }
             return true;
         }
         let closed = self.reading.back(window, cx);
