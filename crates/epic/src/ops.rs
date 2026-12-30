@@ -8,11 +8,11 @@ use heronite_i18n::tr;
 use serde_json::{json, Value};
 
 use crate::cmd::{Cancel, Legendary, Output};
-use crate::info::install_info;
+use crate::info::install_info_with_cancel;
 use crate::library;
 use crate::manager::{Job, JobResult};
 use crate::progress::{verification_percent, Progress, ProgressParser};
-use crate::queue::{DmElement, DmStatus, ElementKind};
+use crate::queue::{DmElement, DmStatus, ElementKind, InstallParams};
 use crate::third_party::{self, Provider};
 
 /// Settings of `config.json` that change how legendary downloads.
@@ -54,11 +54,16 @@ pub fn home() -> String {
 /// `legendary install` arguments (`commandToArgsArray` order).
 pub fn install_args(app_name: &str, platform: &str, base_path: &str, sdl_tags: &[String], dl: &DownloadSettings) -> Vec<String> {
     let mut args: Vec<String> = vec!["install".into(), app_name.into()];
-    let tags: Vec<&String> = sdl_tags.iter().filter(|t| !t.is_empty()).collect();
-    if !tags.is_empty() {
+    if !sdl_tags.is_empty() {
         args.push("--install-tag=".into());
-        for t in &tags {
-            args.extend(["--install-tag".into(), (*t).clone()]);
+        // Legendary persists a comma-separated list. A single empty tag is
+        // read back as "no filter" by update/repair. Two encode the same
+        // untagged-only selection as "," and survive that round trip.
+        if sdl_tags.iter().all(String::is_empty) {
+            args.push("--install-tag=".into());
+        }
+        for tag in sdl_tags.iter().filter(|t| !t.is_empty()) {
+            args.extend(["--install-tag".into(), tag.clone()]);
         }
     }
     args.extend([
@@ -71,7 +76,7 @@ pub fn install_args(app_name: &str, platform: &str, base_path: &str, sdl_tags: &
         "-y".into(),
     ]);
     dl.append(&mut args);
-    if tags.is_empty() {
+    if sdl_tags.is_empty() {
         args.push("--skip-sdl".into());
     }
     args
@@ -91,6 +96,30 @@ pub struct LegendaryJob {
 }
 
 impl LegendaryJob {
+    fn install_total(&self, p: &InstallParams, platform: &str, cancel: &Cancel) -> Option<f64> {
+        // Prefer a measured total from before a pause. After an abrupt
+        // shutdown, a new queue still has the estimate for this selection.
+        if let Some(bytes) = p.initial_download_bytes {
+            return Some(bytes as f64);
+        }
+        if p.disk_bytes.is_some() {
+            return p.size.as_deref().and_then(crate::util::parse_size);
+        }
+        // Legacy queues may include every optional component. Only look up
+        // their manifest for an actual resume. A fresh install supplies its own total.
+        let app = &p.app_name;
+        let name = app.replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "");
+        if !self.legendary.config_dir.join("tmp").join(format!("{name}.resume")).is_file() {
+            return None;
+        }
+        let info = install_info_with_cancel(&self.data_paths, &self.legendary, app, platform, cancel).ok()?;
+        if p.sdl_list.is_empty() {
+            return Some(info.download_size());
+        }
+        let sizes = info.component_sizes_with(&self.data_paths, app, platform, || self.legendary.list_files(app, platform, cancel)).ok()?;
+        Some(sizes.size_for(&p.sdl_list).0 as f64)
+    }
+
     fn run_install(&self, el: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
         let p = &el.params;
         match third_party::managed_by(&p.game_info) {
@@ -99,12 +128,16 @@ impl LegendaryJob {
             None => {}
         }
         let platform = if p.platform_to_install.is_empty() { "Windows" } else { p.platform_to_install.as_str() };
-        // Heroic scales progress by the manifest's download size. An update only
-        // fetches the changed files, so there legendary's own percent is used.
-        let total = match el.kind {
-            ElementKind::Install => install_info(&self.data_paths, &self.legendary, &p.app_name, platform).map(|i| i.download_size()).ok(),
-            ElementKind::Update => None,
+        let parser = match el.kind {
+            ElementKind::Install => ProgressParser::for_install(
+                self.install_total(p, platform, cancel),
+                p.initial_download_bytes.is_some() || !p.sdl_list.is_empty(),
+            ),
+            ElementKind::Update => ProgressParser::new(None),
         };
+        if cancel.is_requested() {
+            return JobResult::abort();
+        }
         let dl = DownloadSettings::load(&self.data_paths);
         let mut args = match el.kind {
             ElementKind::Install => install_args(&p.app_name, platform, &p.path, &p.sdl_list, &dl),
@@ -113,15 +146,17 @@ impl LegendaryJob {
         if p.ignore_free_space {
             args.push("--ignore-free-space".into());
         }
-        let mut result = self.run_once(&args, total, cancel, on_progress);
+        let mut current = parser.clone();
+        let mut result = self.run_once(&args, &mut current, cancel, on_progress);
         // Retry with a higher shared memory limit, like Heroic.
         if let Ok(out) = &result {
             if !out.success() && !out.aborted && out.stderr.contains("MemoryError:") && el.kind == ElementKind::Install {
                 args.extend(["--max-shared-memory".into(), "5000".into()]);
-                result = self.run_once(&args, total, cancel, on_progress);
+                current = parser;
+                result = self.run_once(&args, &mut current, cancel, on_progress);
             }
         }
-        match result {
+        let mut job = match result {
             Err(err) => JobResult::error(format!("{err:#}")),
             Ok(out) if out.aborted => JobResult::abort(),
             Ok(out) if out.success() => {
@@ -132,7 +167,9 @@ impl LegendaryJob {
                 let why = out.error_lines();
                 JobResult::error(if why.is_empty() { tr!("legendary exited with {code}", code = format!("{:?}", out.code)) } else { why })
             }
-        }
+        };
+        job.initial_download_bytes = current.initial_download_bytes();
+        job
     }
 
     /// `installEA` / `installUbisoft` on Linux: fetch the store's installer
@@ -160,8 +197,13 @@ impl LegendaryJob {
         JobResult::done()
     }
 
-    fn run_once(&self, args: &[String], total: Option<f64>, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> Result<Output> {
-        let mut parser = ProgressParser::new(total);
+    fn run_once(
+        &self,
+        args: &[String],
+        parser: &mut ProgressParser,
+        cancel: &Cancel,
+        on_progress: &mut dyn FnMut(Progress),
+    ) -> Result<Output> {
         self.legendary.run_streaming(args, &[], cancel, |line| {
             if let Some(p) = parser.feed(line) {
                 on_progress(p);
@@ -452,13 +494,13 @@ pub fn remove_partial_download(path: &str, folder_name: &str) -> bool {
 
 impl JobResult {
     pub fn done() -> Self {
-        Self { status: DmStatus::Done, error: None }
+        Self { status: DmStatus::Done, error: None, initial_download_bytes: None }
     }
     pub fn abort() -> Self {
-        Self { status: DmStatus::Abort, error: None }
+        Self { status: DmStatus::Abort, error: None, initial_download_bytes: None }
     }
     pub fn error(message: impl Into<String>) -> Self {
-        Self { status: DmStatus::Error, error: Some(message.into()) }
+        Self { status: DmStatus::Error, error: Some(message.into()), initial_download_bytes: None }
     }
 }
 
@@ -466,7 +508,6 @@ impl JobResult {
 mod tests {
     use super::*;
     use crate::cmd::testing::{fake_tool, FakeTool, Reply};
-    use crate::queue::InstallParams;
 
     fn dl() -> DownloadSettings {
         DownloadSettings::default()
@@ -478,6 +519,12 @@ mod tests {
             install_args("Calluna", "Windows", "/g/Control", &[], &dl()),
             ["install", "Calluna", "--platform", "Windows", "--base-path", "/g/Control", "--skip-dlcs", "-y", "--skip-sdl"]
         );
+        for tags in [vec![String::new()], vec![String::new(), String::new()]] {
+            assert_eq!(
+                install_args("A", "Windows", "/g", &tags, &dl()),
+                ["install", "A", "--install-tag=", "--install-tag=", "--platform", "Windows", "--base-path", "/g", "--skip-dlcs", "-y"]
+            );
+        }
         let tags = vec!["".to_string(), "voices".to_string()];
         let dls = DownloadSettings { max_workers: 4, no_https: true };
         assert_eq!(
@@ -537,11 +584,64 @@ mod tests {
     }
 
     #[test]
+    fn resumed_progress_counts_reused_files_but_not_skipped_components() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = json!({"manifest": {
+            "download_size": 1000 * 1048576, "disk_size": 1500 * 1048576, "install_tags": ["", "core", "hd"],
+            "tag_disk_size": [
+                {"tag":"", "size":100 * 1048576}, {"tag":"core","size":400 * 1048576}, {"tag":"hd","size":1000 * 1048576}
+            ],
+            "tag_download_size": [
+                {"tag":"", "size":100 * 1048576}, {"tag":"core","size":300 * 1048576}, {"tag":"hd","size":605 * 1048576}
+            ]
+        }});
+        let size = "[cli] INFO: Download size: 200.00 MiB";
+        let filtered = "[DLManager] INFO: Found 5 files to skip based on install tag.";
+        let resumed = "[DLManager] INFO: Skipping 2 files based on resume data.";
+        let tool = fake_tool(dir.path())
+            .on(&["info"], info(&manifest.to_string()))
+            .on(&["/fresh"], report(Reply::new().err(filtered).err(size)))
+            .on(&["/resume"], report(Reply::new().err(resumed).err(filtered).err(size)))
+            .otherwise(report(Reply::new().err(resumed).err(size)));
+        let (job, paths, tool) = job(dir.path(), tool);
+        sign_in(&paths);
+        let mut el = element(ElementKind::Install);
+        for (path, explicit, expected) in [
+            ("/fresh", true, 50.),
+            ("/fresh", false, 50.),
+            ("/resume", true, 75.),  // 200 MiB reused + 100 MiB downloaded, out of 400 selected.
+            ("/resume", false, 50.), // Unknown default selection: use Legendary's own progress.
+            ("/all", false, 90.),
+        ] {
+            if path == "/resume" {
+                let tmp = job.legendary.config_dir.join("tmp");
+                std::fs::create_dir_all(&tmp).unwrap();
+                std::fs::write(tmp.join("Calluna.resume"), "hash:file").unwrap();
+            }
+            el.params.path = path.into();
+            el.params.sdl_list = if explicit { vec![String::new(), "core".into()] } else { vec![] };
+            let mut seen = Vec::new();
+            let r = job.run(&el, &Cancel::new(), &mut |p| seen.push(p.percent));
+            assert_eq!(r.status, DmStatus::Done);
+            assert_eq!(seen, [expected], "{path} explicit={explicit}");
+            assert_eq!(r.initial_download_bytes, (path == "/fresh").then_some(200 * 1048576));
+        }
+        assert!(tool.calls()[0].contains("--install-tag= --install-tag core"));
+        assert!(tool.calls()[1].starts_with("install Calluna "));
+        assert_eq!(tool.calls()[2], "info Calluna --json --platform Windows");
+        // A measured total also works when Legendary picked its own default tags.
+        el.params.initial_download_bytes = Some(400 * 1048576);
+        el.params.path = "/resume".into();
+        let mut seen = Vec::new();
+        let r = job.run(&el, &Cancel::new(), &mut |p| seen.push(p.percent));
+        assert_eq!(seen, [75.]);
+        assert_eq!(r.initial_download_bytes, None);
+    }
+
+    #[test]
     fn install_job_reports_progress_and_finishes() {
         let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path())
-            .on(&["info"], info(r#"{"manifest": {"download_size": 209715200, "disk_size": 1}}"#))
-            .otherwise(report(Reply::new()));
+        let tool = fake_tool(dir.path()).otherwise(report(Reply::new()));
         let (job, data_paths, tool) = job(dir.path(), tool);
         sign_in(&data_paths);
         let mut seen = Vec::new();
@@ -550,8 +650,7 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].percent, 50.);
         let c = tool.calls();
-        assert_eq!(c[0], "info Calluna --json --platform Windows");
-        assert_eq!(c[1], "install Calluna --platform Windows --base-path /games --skip-dlcs -y --skip-sdl");
+        assert_eq!(c, ["install Calluna --platform Windows --base-path /games --skip-dlcs -y --skip-sdl"]);
         assert!(data_paths.legendary_library().exists());
     }
 

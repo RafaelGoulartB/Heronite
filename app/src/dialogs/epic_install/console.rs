@@ -1,7 +1,6 @@
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 
 use super::super::{text_of, DialogEvent};
@@ -24,30 +23,8 @@ impl EpicInstallDialog {
             };
             rows.push(Row::info("third-party", tr!("Managed by"), store).icon(ic).desc(detail));
         } else if !importing {
-            let sizes = match (&self.info, &self.info_error) {
-                (Some(_), _) => tr!(
-                    "Download {download}  \u{b7}  On disk {disk}",
-                    download = file_size_local(self.download_bytes()),
-                    disk = file_size_local(self.disk_bytes())
-                ),
-                (None, Some(e)) => tr!("Could not read the sizes: {error}", error = e.lines().next().unwrap_or("")),
-                (None, None) => tr!("Getting the download and install size\u{2026}").into(),
-            };
-            rows.push(Row::info("sizes", tr!("Size"), sizes).icon(Icon::FaHardDrive));
-            rows.push(
-                Row::text("path", tr!("Install folder"), text_of(&self.path, cx)).icon(Icon::FolderOpen).desc(
-                    self.space
-                        .as_ref()
-                        .map(|s| {
-                            if s.writable {
-                                tr!("Free space: {space}", space = s.message)
-                            } else {
-                                tr!("Free space: {space} (may not be writable)", space = s.message)
-                            }
-                        })
-                        .unwrap_or_default(),
-                ),
-            );
+            rows.push(self.sizes.console_row());
+            rows.push(self.sizes.path_row(text_of(&self.path, cx)));
             if !self.sdl.is_empty() {
                 rows.push(Row::header(tr!("Components")));
                 for (i, (sdl, on)) in self.sdl.iter().enumerate() {
@@ -60,7 +37,10 @@ impl EpicInstallDialog {
             }
             if !self.dlcs.is_empty() {
                 rows.push(Row::header("DLC"));
-                rows.push(Row::toggle("dlc-all", tr!("Install all DLCs"), self.dlcs.iter().all(|(_, on)| *on)));
+                rows.push(
+                    Row::toggle("dlc-all", tr!("Install all DLCs"), self.dlcs.iter().all(|(_, on)| *on))
+                        .desc(tr!("DLCs download separately and use extra space.")),
+                );
                 for (i, (dlc, on)) in self.dlcs.iter().enumerate() {
                     rows.push(Row::toggle(SharedString::from(format!("dlc{i}")), dlc.title.clone(), *on));
                 }
@@ -97,7 +77,7 @@ impl EpicInstallDialog {
             rows.push(Row::action("import", tr!("Import")).icon(Icon::Check).enabled(!text_of(&self.import_path, cx).is_empty()));
             rows.push(Row::action("mode", tr!("Download and install instead")).icon(Icon::Download));
         } else {
-            let label = if self.third_party.is_none() && self.not_enough() { tr!("Force install") } else { tr!("Install") };
+            let label = if self.third_party.is_none() && self.sizes.not_enough() { tr!("Force install") } else { tr!("Install") };
             rows.push(Row::action("install", label).icon(Icon::Download).enabled(self.can_install(cx)));
             if self.third_party.is_none() {
                 rows.push(Row::action("mode", tr!("Import an existing install instead")).icon(Icon::FolderOpen));
@@ -177,9 +157,7 @@ impl PadTarget for EpicInstallDialog {
                             d.1 = on;
                         }
                     } else if let Some(i) = id.strip_prefix("sdl").and_then(|n| n.parse::<usize>().ok()) {
-                        if let Some(s) = self.sdl.get_mut(i) {
-                            s.1 = on;
-                        }
+                        self.set_component(i, on);
                     }
                 }
                 _ => {}

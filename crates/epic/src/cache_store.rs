@@ -43,6 +43,11 @@ impl<'a> CacheStore<'a> {
         self.get_at(key, now_secs())
     }
 
+    /// Last known value, for use when a refresh fails offline.
+    pub(crate) fn get_stale(&self, key: &str) -> Option<Value> {
+        Self::new(self.data_paths, self.name, None).get(key)
+    }
+
     fn get_at(&self, key: &str, now: i64) -> Option<Value> {
         let doc = json_store::read_value(&self.path()).ok()?;
         let value = doc.get(key)?.clone();

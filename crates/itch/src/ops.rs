@@ -358,6 +358,15 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn plan_sizes_only_include_the_chosen_upload() {
+        let files = files::game_files(&[json!({"id": 1, "size": 700}), json!({"id": 2, "size": 120})]);
+        let info = plan_info(files, 2, Ok(json!({"info": {"diskUsage": {"finalDiskUsage": 340}}})));
+        assert_eq!((info.download_size, info.disk_size), (120, 340));
+        let fallback = plan_info(info.files, 1, Ok(json!({"info": {}})));
+        assert_eq!((fallback.download_size, fallback.disk_size), (700, 700));
+    }
+
+    #[test]
     fn a_cancelled_install_never_cleans_up_a_linked_folder() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("data"));

@@ -95,7 +95,7 @@ impl Gogdl {
         self.run_with(args, &Cancel::new(), |_| {}, Some(limit))
     }
 
-    fn run_with<S: AsRef<str>>(
+    pub(crate) fn run_with<S: AsRef<str>>(
         &self,
         args: &[S],
         cancel: &Cancel,
