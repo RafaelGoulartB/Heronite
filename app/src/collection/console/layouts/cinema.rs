@@ -103,7 +103,7 @@ impl Nav {
             self.glides.push(Glide::new(Axis::X));
         }
         for (c, s) in self.cols.iter_mut().zip(shelves) {
-            *c = (*c).min(s.keys.len() + usize::from(s.cut()) - 1);
+            *c = (*c).min(s.keys().len() + usize::from(s.cut()) - 1);
         }
         self.level = self.level.min(shelves.len());
     }
@@ -360,7 +360,7 @@ impl CollectionView {
         let (focused, _on_more) = match level.checked_sub(1).and_then(|l| shelves.get(l)) {
             Some(s) => {
                 let c = cols[level];
-                (s.keys[c.min(s.keys.len() - 1)].clone(), c >= s.keys.len())
+                (s.keys()[c.min(s.keys().len() - 1)].clone(), c >= s.keys().len())
             }
             None => (all[index].clone(), false),
         };
@@ -456,13 +456,13 @@ impl CollectionView {
                 .track_scroll(shelf_glides[si].handle());
             if near {
                 let seen = super::in_sight(shelf_glides[si].handle().offset().x, sw + SHELF_GAP, width);
-                for (c, key) in shelf.keys.iter().enumerate() {
+                for (c, key) in shelf.keys().iter().enumerate() {
                     let visible = super::loads(&seen, c, cols[lv]);
                     let tile = self.console_tile(key, sw, sh, level == lv && cols[lv] == c, visible, window);
                     line = line.child(tile.on_pads(super::shelf_click(level, &cols, lv, c)));
                 }
                 if shelf.cut() {
-                    let c = shelf.keys.len();
+                    let c = shelf.keys().len();
                     let tile = super::shelves::more_tile(("cinema-more", si), level == lv && cols[lv] == c, shelf, sw, sh);
                     line = line.child(tile.on_pads(super::shelf_click(level, &cols, lv, c)));
                 }
@@ -474,7 +474,7 @@ impl CollectionView {
                 .right_0()
                 .top(u(top))
                 .h(u(geo.shelf_block))
-                .child(shelf_title(&shelf.title, shelf.total, side))
+                .child(shelf_title(&shelf.title, shelf.total(), side))
                 .child(line);
             let dim = look::theme().dim_others;
             content = content.child(motion::spring(("cinema-shelf-fx", si), block, motion::SOFT, level == lv, move |d, k| {
@@ -539,7 +539,7 @@ impl CollectionView {
         if level > 0 {
             let si = level - 1;
             let shelf = &shelves[si];
-            let count = shelf.keys.len() + usize::from(shelf.cut());
+            let count = shelf.keys().len() + usize::from(shelf.cut());
             let c = nav.cols[si].min(count - 1);
             let to = match pad {
                 Pad::Left | Pad::Right => super::step(c, count, pad.dir(), false),
@@ -560,7 +560,7 @@ impl CollectionView {
                     return true;
                 }
                 Pad::A | Pad::X => {
-                    match shelf.keys.get(c).cloned() {
+                    match shelf.keys().get(c).cloned() {
                         Some(key) => self.console_activate(key, pad, window, cx),
                         None if pad == Pad::A => self.console_open_shelf(shelf, window, cx),
                         None => {}
@@ -637,7 +637,7 @@ impl CollectionView {
                 && self
                     .cinema_shelves(spec)
                     .get(nav.level - 1)
-                    .is_some_and(|s| nav.cols.get(nav.level - 1).is_some_and(|&c| c >= s.keys.len()))
+                    .is_some_and(|s| nav.cols.get(nav.level - 1).is_some_and(|&c| c >= s.keys().len()))
         });
         let hints = if on_more {
             let mut h = vec![hint(Btn::A, tr!("View all")), hint(Btn::Y, tr!("Search"))];

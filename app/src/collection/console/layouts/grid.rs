@@ -2,12 +2,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
 use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, TabSpec, TileShape};
+use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::{n_, tr};
 
 use super::super::super::CollectionView;
 use super::super::choices::Pick;
 use super::super::hero::{clip, HeroSize};
+use super::super::sources::Shelf;
 use super::super::tile::label_room;
 use crate::collection::data::played_ago;
 use crate::collection::view_filters::category_label;
@@ -58,9 +60,73 @@ pub(crate) struct Filters {
     pub store: Option<String>,
     pub system: Option<String>,
     pub genre: Option<String>,
+    /// A computed shelf's kind and display title.
+    pub shelf: Option<(SharedString, SharedString)>,
+    /// Store and genre shelves use the literal source names, not the
+    /// Collection's merged facets (e.g. "Epic" vs "Epic Games").
+    pub(in crate::collection::console) shelf_pick: Option<Pick>,
 }
 
 impl Filters {
+    pub(super) fn for_shelf(shelf: &Shelf, lib: &Library, cats: &Categories, smart: &SmartGroups) -> Self {
+        let mut f = Self::default();
+        let kind = shelf.kind.as_ref();
+        let (field, value) = kind.split_once(':').unwrap_or((kind, ""));
+        // If a library no longer has a matching status, keep the shelf's
+        // membership. Falling back to index 0 would silently show every game.
+        let computed = || {
+            let mut f = Self { shelf: Some((shelf.kind.clone(), shelf.title.clone())), ..Default::default() };
+            f.sort = f.shelf_sort().unwrap_or(f.sort);
+            f
+        };
+        match field {
+            "installed" => f.show = 1,
+            "favourites" => f.favourites = true,
+            "status" => {
+                let mut found = lib.statuses.iter().enumerate().filter(|(_, s)| s.id == value || s.slug == value);
+                let Some((i, _)) = found.next() else { return computed() };
+                if found.next().is_some() {
+                    return computed();
+                }
+                f.status = i + 1;
+            }
+            "category" => {
+                let Some(i) = cats.names().position(|n| n == value) else { return computed() };
+                f.category = i + 1;
+            }
+            "smart" => {
+                let Some(i) = smart.groups.iter().position(|g| g.id == value) else { return computed() };
+                f.group = i + 1;
+            }
+            "platform" => f.system = Some(value.to_owned()),
+            "store" => {
+                f.store = Some(value.to_owned());
+                f.shelf_pick = Some(Pick::Store);
+            }
+            "genre" => {
+                f.genre = Some(value.to_owned());
+                f.shelf_pick = Some(Pick::Genre);
+            }
+            _ => return computed(),
+        }
+        f
+    }
+
+    pub(in crate::collection::console) fn shelf_sort(&self) -> Option<usize> {
+        self.shelf.as_ref().map(|(kind, _)| match kind.as_ref() {
+            "recent" | "forgotten" => heronite_data::console_theme::SORT_LAST_PLAYED,
+            "added" => 3,
+            _ => SORT.len(),
+        })
+    }
+
+    pub(in crate::collection::console) fn clear_shelf(&mut self) {
+        self.shelf = None;
+        if self.sort == SORT.len() {
+            self.sort = heronite_data::console_theme::SORT_LAST_PLAYED;
+        }
+    }
+
     pub(crate) fn category_pick(&self, category_n: usize) -> usize {
         if self.group > 0 {
             category_n + self.group - 1
@@ -102,6 +168,8 @@ impl Default for Filters {
             store: None,
             system: None,
             genre: None,
+            shelf: None,
+            shelf_pick: None,
         }
     }
 }
@@ -112,6 +180,7 @@ const SHOW_STEPS: [(usize, bool); 4] = [(0, false), (1, false), (0, true), (2, f
 /// A chip of the filter bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Chip {
+    Shelf,
     Show,
     Sort,
     Status,
@@ -123,7 +192,13 @@ enum Chip {
 impl Chip {
     /// The chips of the bar over `f`.
     fn all(f: &Filters) -> Vec<Chip> {
-        let mut v = vec![Chip::Show, Chip::Sort, Chip::Status, Chip::Category];
+        let mut v = Vec::new();
+        if f.shelf.is_some() {
+            v.push(Chip::Shelf);
+        }
+        // Keep Show in place while A cycles back to All. The next A should
+        // change Show again rather than clear the shelf.
+        v.extend([Chip::Show, Chip::Sort, Chip::Status, Chip::Category]);
         if f.store.is_some() || f.system.is_some() || f.genre.is_some() {
             v.push(Chip::More);
         }
@@ -148,21 +223,8 @@ pub(crate) fn status_options(lib: &Library) -> Vec<SharedString> {
 }
 
 impl Nav {
-    pub(super) fn show_like(&mut self, kind: &str, status: Option<usize>) {
-        self.filters = Filters {
-            show: usize::from(kind == "installed"),
-            favourites: kind == "favourites",
-            sort: 1,
-            status: status.map_or(0, |i| i + 1),
-            ..Filters::default()
-        };
-        self.index = 0;
-        self.toolbar = None;
-        self.restart = true;
-    }
-
     /// `group`: the name of the smart category picked, shown in the Category chip.
-    fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> Vec<(SharedString, SharedString)> {
+    fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> Vec<(Chip, SharedString, SharedString)> {
         let f = &self.filters;
         let status = status_options(lib);
         let category = match (group, category_options(cats).get(f.category).cloned().flatten()) {
@@ -171,20 +233,31 @@ impl Nav {
             (None, Some(name)) => category_label(&name),
         };
         let show = match (f.show, f.favourites) {
+            (0, false) if f.shelf.is_some() => tr!("All").to_string(),
             (0, true) => tr!("Favourites").to_string(),
             (s, true) => format!("{} \u{b7} {}", heronite_i18n::tr(SHOW[s]), tr!("Favourites")),
             (s, false) => heronite_i18n::tr(SHOW[s]).to_string(),
         };
         let more: Vec<&str> = [&f.store, &f.system, &f.genre].into_iter().flatten().map(String::as_str).collect();
+        let field = match (&f.store, &f.system, &f.genre) {
+            (Some(_), None, None) => tr!("Store"),
+            (None, Some(_), None) => tr!("System"),
+            (None, None, Some(_)) => tr!("Genre"),
+            _ => tr!("Filters"),
+        };
         Chip::all(f)
             .into_iter()
-            .map(|chip| match chip {
-                Chip::Show => (tr!("Show").into(), show.clone().into()),
-                Chip::Sort => (tr!("Sort").into(), heronite_i18n::tr(SORT[f.sort]).into()),
-                Chip::Status => (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
-                Chip::Category => (tr!("Category").into(), category.clone().into()),
-                Chip::More => (tr!("Filters").into(), more.join(" \u{b7} ").into()),
-                Chip::Search => (tr!("Search").into(), if search.is_empty() { "\u{2014}".into() } else { search.to_string().into() }),
+            .map(|chip| {
+                let (label, value) = match chip {
+                    Chip::Shelf => (tr!("Shelves").into(), f.shelf.as_ref().unwrap().1.clone()),
+                    Chip::Show => (tr!("Show").into(), show.clone().into()),
+                    Chip::Sort => (tr!("Sort").into(), SORT.get(f.sort).map_or(tr!("Default order"), |s| heronite_i18n::tr(s)).into()),
+                    Chip::Status => (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
+                    Chip::Category => (tr!("Category").into(), category.clone().into()),
+                    Chip::More => (field.into(), more.join(" \u{b7} ").into()),
+                    Chip::Search => (tr!("Search").into(), if search.is_empty() { "\u{2014}".into() } else { search.to_string().into() }),
+                };
+                (chip, label, value)
             })
             .collect()
     }
@@ -265,8 +338,12 @@ impl CollectionView {
         let Some(lib) = self.lib.clone() else { return Vec::new() };
         // Every copy, so a filter that only one copy of a game passes
         // ("Installed", a store's smart category) still shows that copy.
-        let games = self.console_copies(&spec.source);
         let filters = self.tab_nav(tab).grid.filters.clone();
+        let narrowing = filters.show != 0
+            || filters.favourites
+            || !self.console.search.trim().is_empty()
+            || Pick::FILTERS.iter().any(|p| p.active(&filters));
+        let games = self.grid_copies(&spec.source, &filters, narrowing);
         let keys = self.filtered_keys(&filters, &games, &lib);
         self.collapse_keys(&lib, keys)
     }
@@ -290,13 +367,7 @@ impl CollectionView {
         let rail = self.grid_letters(tab);
         let cols = self.grid_cols(window, panel, rail);
         let keys = self.grid_keys(tab, spec);
-        let search = self.console.search.clone();
-        let group = self.console.tab_navs.get(tab).map_or(0, |n| n.grid.filters.group);
-        let group = group.checked_sub(1).and_then(|i| self.smart_groups.groups.get(i)).map(|g| g.name.clone());
-        let cats = std::mem::take(&mut self.categories);
-        let nav = &mut self.tab_nav(tab).grid;
-        let chips = nav.chips(&lib, &cats, &search, group.as_deref());
-        self.categories = cats;
+        let bar = self.grid_bar(tab, spec, &lib, super::body_width(window));
         let nav = &mut self.tab_nav(tab).grid;
         nav.cols = cols;
         nav.index = nav.index.min(keys.len().saturating_sub(1));
@@ -312,31 +383,10 @@ impl CollectionView {
             // The focused row in sight with a part of the next one.
             nav.scroll.go(Goal::Reveal { ix: nav.index / cols, margin: th * 0.35 });
         }
-        let (index, toolbar) = (nav.index, nav.toolbar);
+        let index = nav.index;
         let focused = keys.get(index).cloned();
         self.console_focus_game(focused.clone(), cx);
 
-        let bar =
-            div().flex().items_center().gap(u(12.)).px(u(SIDE)).pb(u(16.)).children(chips.iter().enumerate().map(|(i, (label, value))| {
-                let on = toolbar == Some(i);
-                // A click changes the chip (A).
-                let click = self.console_click(move |this, window, cx| {
-                    this.tab_nav(tab).grid.toolbar = Some(i);
-                    this.console_pad(Pad::A, window, cx);
-                });
-                kit::row_base(on)
-                    .on_mouse_down(MouseButton::Left, click)
-                    .min_h(u(46.))
-                    .px(u(18.))
-                    .when(!on, |d| d.bg(kit::ink(0.07)))
-                    .child(
-                        div()
-                            .text_size(u(14.))
-                            .text_color(if on { theme::console_on_focus() } else { theme::text_muted() })
-                            .child(label.clone()),
-                    )
-                    .child(div().text_size(u(16.)).font_weight(theme::W_BOLD).max_w(u(260.)).truncate().child(value.clone()))
-            }));
         let game = focused.as_ref().and_then(|k| lib.get(k)).cloned();
         // The focused game's name and facts over the grid, where it is in
         // the list at the right end.
@@ -396,6 +446,75 @@ impl CollectionView {
             .child(bar)
             .child(div().flex().flex_1().min_h_0().child(list).children(side.map(|p| div().flex_none().mr(u(SIDE)).pb(u(14.)).child(p))))
             .into_any_element()
+    }
+
+    fn grid_bar(&self, tab: usize, spec: &TabSpec, lib: &Library, width: f32) -> Div {
+        let nav = &self.console.tab_navs[tab].grid;
+        let group = nav.filters.group.checked_sub(1).and_then(|i| self.smart_groups.groups.get(i)).map(|g| g.name.as_str());
+        let chips = nav.chips(lib, &self.categories, &self.console.search, group);
+        let source = (self.viewing_shelf() && spec.source != "all").then(|| self.source_label(lib, &spec.source)).filter(|s| !s.is_empty());
+        let source_w = source.as_ref().map_or(0., |s| (kit::text_w(s.chars().count(), 16.) + 72.).min(width * 0.23));
+        let wide: f32 = chips
+            .iter()
+            .map(|(_, label, value)| kit::text_w(label.chars().count(), 14.) + kit::text_w(value.chars().count(), 16.).min(260.) + 68.)
+            .sum();
+        let compact = self.viewing_shelf() && wide + source_w > width - 2. * SIDE;
+        let scope = source.map(|name| {
+            div()
+                .flex()
+                .items_center()
+                .min_w_0()
+                .max_w(u(width * 0.23))
+                .gap(u(9.))
+                .px(u(14.))
+                .h(u(46.))
+                .rounded(u(14.))
+                .bg(kit::ink(0.13))
+                .child(crate::ui::icon(kit::tab_icon(&spec.source, spec.layout), u(19.), kit::strong()))
+                .child(div().min_w_0().truncate().font_weight(theme::W_BOLD).text_size(u(16.)).child(name))
+        });
+        div().flex().items_center().gap(u(if compact { 8. } else { 12. })).px(u(SIDE)).pb(u(16.)).children(scope).children(
+            chips.into_iter().enumerate().map(|(i, (chip, label, value))| {
+                let on = nav.toolbar == Some(i);
+                let click = self.console_click(move |this, window, cx| {
+                    this.tab_nav(tab).grid.toolbar = Some(i);
+                    this.console_pad(Pad::A, window, cx);
+                });
+                // "Recently added" can be both the shelf and the order. On
+                // a narrow screen identify the order without repeating the title.
+                let repeat = chip == Chip::Sort && nav.filters.shelf.as_ref().is_some_and(|(_, title)| title == &value);
+                let short_label = value.as_ref() == "—" || (repeat && !on);
+                kit::row_base(on)
+                    .on_mouse_down(MouseButton::Left, click)
+                    .min_w_0()
+                    .min_h(u(46.))
+                    .px(u(if compact { 12. } else { 18. }))
+                    .when(!on, |d| d.bg(kit::ink(0.07)))
+                    .when(compact && matches!(chip, Chip::Shelf | Chip::Sort), |d| {
+                        let icon = if chip == Chip::Sort { Icon::Sort } else { Icon::ViewList };
+                        let ink = if on { theme::console_on_focus() } else { theme::text_primary() };
+                        d.gap(u(7.)).child(crate::ui::icon(icon, u(17.), ink))
+                    })
+                    .when(!compact, |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_size(u(14.))
+                                .text_color(if on { theme::console_on_focus() } else { theme::text_muted() })
+                                .child(label.clone()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_size(u(16.))
+                            .font_weight(theme::W_BOLD)
+                            .max_w(u(260.))
+                            .truncate()
+                            .child(if compact && short_label { label } else { value }),
+                    )
+            }),
+        )
     }
 
     fn grid_scroller(&mut self, tab: usize, keys: &[SharedString], cols: usize, grid_focus: bool, window: &Window) -> Stateful<Div> {
@@ -541,6 +660,7 @@ impl CollectionView {
                 Pad::A => {
                     let f = &mut nav.filters;
                     match chip {
+                        Chip::Shelf => f.clear_shelf(),
                         Chip::Show => {
                             let at = SHOW_STEPS.iter().position(|s| *s == (f.show, f.favourites)).map_or(0, |i| i + 1);
                             (f.show, f.favourites) = SHOW_STEPS[at % SHOW_STEPS.len()];
@@ -554,11 +674,12 @@ impl CollectionView {
                 Pad::X => {
                     let f = &mut nav.filters;
                     match chip {
+                        Chip::Shelf => f.clear_shelf(),
                         Chip::Show => (f.show, f.favourites) = (0, false),
                         Chip::Sort => f.sort = 0,
                         Chip::Status => f.status = 0,
                         Chip::Category => (f.category, f.group) = (0, 0),
-                        Chip::More => (f.store, f.system, f.genre) = (None, None, None),
+                        Chip::More => (f.store, f.system, f.genre, f.shelf_pick) = (None, None, None, None),
                         Chip::Search => self.console.search.clear(),
                     }
                 }
@@ -570,6 +691,11 @@ impl CollectionView {
             }
             if !matches!(pad, Pad::Left | Pad::Right | Pad::Down) {
                 let nav = &mut self.tab_nav(tab).grid;
+                // If clearing a chip removed it, keep the focus on the
+                // preceding filter instead of advancing to another action.
+                if !Chip::all(&nav.filters).contains(&chip) {
+                    nav.toolbar = Some(at.saturating_sub(1));
+                }
                 nav.index = 0;
                 nav.restart = true;
                 self.keep_grid_filters(tab, before);
@@ -610,6 +736,7 @@ impl CollectionView {
             let chips = Chip::all(&nav.filters);
             // Sort, Status and Category list their values.
             let a = match chips[at.min(chips.len() - 1)] {
+                Chip::Shelf => tr!("Clear"),
                 Chip::Sort | Chip::Status | Chip::Category => tr!("Choose"),
                 _ => tr!("Change"),
             };
@@ -655,6 +782,15 @@ mod tests {
     use super::*;
     // `gpui_kit::*` above brings gpui's own `test` macro.
     use core::prelude::v1::test;
+
+    #[test]
+    fn cycling_show_on_a_computed_shelf_keeps_the_chip_in_place() {
+        let mut f = Filters { shelf: Some(("recent".into(), "Recent".into())), ..Default::default() };
+        for (show, favourites) in SHOW_STEPS {
+            (f.show, f.favourites) = (show, favourites);
+            assert_eq!(&Chip::all(&f)[..2], &[Chip::Shelf, Chip::Show]);
+        }
+    }
 
     #[test]
     fn kept_filters_round_trip() {

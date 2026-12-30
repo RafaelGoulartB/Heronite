@@ -7,6 +7,7 @@ use heronite_i18n::{n_, tr};
 use super::super::CollectionView;
 use super::choices::Pick;
 use super::layouts::{self, Filters, SHOW};
+use super::ConsoleUi;
 use crate::console::kit::{self, u};
 use crate::console::osk::{Osk, OskEvent};
 use crate::console::pointer::{self, Clickable};
@@ -18,9 +19,20 @@ use crate::ui::icon;
 /// The labels of the Grid's `SHOW`, short enough for a third of the panel.
 const SHOW_LABELS: [&str; 3] = [n_!("All"), n_!("Installed"), n_!("Not installed")];
 
+pub(super) enum Results {
+    Search,
+    /// A shelf opens over its own tab, leaving the Library tab as it was.
+    Shelf {
+        origin: TabSpec,
+        previous_search: String,
+        previous_grid: Box<layouts::GridNav>,
+    },
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
     Search,
+    Shelf,
     Show,
     Favourites,
     Pick(Pick),
@@ -38,18 +50,47 @@ pub(super) fn filters_own_list(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Wheel)
 }
 
+fn target_for(tab: usize, spec: TabSpec, tabs: &[TabSpec], shelf: bool) -> (usize, TabSpec) {
+    if shelf {
+        return (tab, TabSpec { layout: Layout::Grid, ..spec });
+    }
+    if filters_own_list(spec.layout) {
+        return (tab, spec);
+    }
+    match tabs.iter().position(|t| t.layout == Layout::Grid) {
+        Some(i) => (i, tabs[i].clone()),
+        None => (tabs.len(), TabSpec { layout: Layout::Grid, ..spec }),
+    }
+}
+
+impl ConsoleUi {
+    pub(super) fn shelf_origin_changed(&self, tabs: &[TabSpec], rows: &[heronite_data::console_theme::ShelfSpec]) -> bool {
+        let Some(Results::Shelf { origin, .. }) = &self.results else { return false };
+        let computed = self.tab_navs.get(self.tab).and_then(|nav| nav.grid.filters.shelf.as_ref());
+        tabs.get(self.tab) != Some(origin)
+            || computed.is_some_and(|(kind, _)| {
+                !rows.iter().any(|s| s.on && (s.kind == kind.as_ref() || (s.kind == "statuses" && kind.starts_with("status:"))))
+            })
+    }
+
+    pub(super) fn close_results(&mut self) {
+        if let Some(Results::Shelf { previous_search, previous_grid, .. }) = self.results.take() {
+            self.search = previous_search;
+            if let Some(nav) = self.tab_navs.get_mut(self.tab) {
+                nav.grid = *previous_grid;
+            }
+        }
+    }
+}
+
 impl CollectionView {
+    pub(super) fn viewing_shelf(&self) -> bool {
+        matches!(self.console.results, Some(Results::Shelf { .. }))
+    }
+
     pub(super) fn filters_target(&self) -> (usize, TabSpec) {
         let (tab, spec) = self.console_tab_spec();
-        if filters_own_list(spec.layout) {
-            return (tab, spec);
-        }
-        let theme = look::theme();
-        match theme.tabs.iter().position(|t| t.layout == Layout::Grid) {
-            Some(i) => (i, theme.tabs[i].clone()),
-            // The tab's games, in a grid.
-            None => (theme.tabs.len(), TabSpec { layout: Layout::Grid, ..spec }),
-        }
+        target_for(tab, spec, &look::theme().tabs, self.viewing_shelf())
     }
 
     /// Opens the panel with the search field focused.
@@ -67,7 +108,7 @@ impl CollectionView {
         nav.restart = true;
         self.tab_nav(target).wheel.restart_list();
         if target >= look::theme().tabs.len() {
-            self.console.results = true;
+            self.console.results = Some(Results::Search);
         } else if target != self.console.tab {
             self.console.tab = target;
             self.console.tab_dir = 1.;
@@ -81,7 +122,11 @@ impl CollectionView {
     fn filter_items(&self) -> Vec<Item> {
         let (target, spec) = self.filters_target();
         let f = self.target_filters(target);
-        let mut v = vec![Item::Search, Item::Show, Item::Favourites, Item::Pick(Pick::Sort)];
+        let mut v = vec![Item::Search];
+        if f.shelf.is_some() {
+            v.push(Item::Shelf);
+        }
+        v.extend([Item::Show, Item::Favourites, Item::Pick(Pick::Sort)]);
         v.extend(Pick::FILTERS.into_iter().filter(|p| self.pick_shown(*p, &f, &spec.source)).map(Item::Pick));
         v
     }
@@ -123,6 +168,7 @@ impl CollectionView {
         let mut f = before.0.clone();
         match (pad, items[i]) {
             (Pad::X, _) => f = Filters::default(),
+            (Pad::A, Item::Shelf) => f.clear_shelf(),
             // ◀ ▶ stop at the ends; A goes round.
             (Pad::Left | Pad::Right, Item::Show) => f.show = layouts::step(f.show, SHOW.len(), pad.dir(), false),
             (Pad::A, Item::Show) => f.show = (f.show + 1) % SHOW.len(),
@@ -178,6 +224,7 @@ impl CollectionView {
     pub(super) fn filters_hints(&self) -> Vec<Hint> {
         let mut h = match self.focused_filter() {
             Some(Item::Search) => vec![hint(Btn::A, tr!("Type"))],
+            Some(Item::Shelf) => vec![hint(Btn::A, tr!("Clear"))],
             Some(Item::Favourites) => vec![hint(Btn::A, tr!("Change"))],
             Some(Item::Pick(_)) => vec![hint(Btn::A, tr!("Choose")), hint(Btn::LeftRight, tr!("Change"))],
             _ => vec![hint(Btn::LeftRight, tr!("Change"))],
@@ -192,13 +239,13 @@ impl CollectionView {
         let lib = self.lib.clone()?;
         let (target, spec) = self.filters_target();
         // What each "Show" choice lists: a game with copies once, by a copy it keeps.
-        let games = self.console_copies(&spec.source);
+        let f = self.tab_nav(target).grid.filters.clone();
+        let games = self.grid_copies(&spec.source, &f, true);
         let count = |f: &dyn Fn(&CollectionGame) -> bool| {
             self.collapse_copies(&lib, games.iter().map(|g| g.as_ref()).filter(|g| f(g)).collect::<Vec<&CollectionGame>>()).len()
         };
         let counts = [count(&|_| true), count(&|g| g.installed), count(&|g| !g.installed)];
         let shown = self.grid_keys(target, &spec).len();
-        let f = self.tab_nav(target).grid.filters.clone();
         let search = self.console.search.clone();
 
         let tint = |on: bool| -> Hsla {
@@ -244,7 +291,7 @@ impl CollectionView {
         let pick_row = |p: Pick| {
             let item = Item::Pick(p);
             let on = focus == item;
-            let values = self.pick_values(p, &spec.source);
+            let values = self.pick_values(p, &spec.source, &f);
             let i = self.pick_index(p, &f, &values);
             let value = kit::choice_clickable(
                 self.pick_text(p, &f, &values),
@@ -263,6 +310,15 @@ impl CollectionView {
         // The body's children, and where each item is among them (for the scroll).
         let mut children: Vec<AnyElement> = vec![field.into_any_element()];
         let mut places: Vec<(Item, usize)> = vec![(Item::Search, 0)];
+        if let Some((_, title)) = &f.shelf {
+            places.push((Item::Shelf, children.len()));
+            children.push(row(
+                Item::Shelf,
+                title,
+                Icon::ViewList,
+                icon(Icon::Close, u(18.), tint(focus == Item::Shelf)).into_any_element(),
+            ));
+        }
         places.push((Item::Show, children.len()));
         children.push(kit::caption(tr!("Show")).into_any_element());
         children.push(
@@ -388,4 +444,56 @@ fn segments(options: &[(SharedString, Option<usize>)], current: usize, focused: 
                 div().relative().flex_none().text_size(u(13.)).text_color(Hsla { a: color.a * 0.65, ..color }).child(n.to_string())
             }))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{target_for, ConsoleUi, Layout, Results, TabSpec};
+
+    #[test]
+    fn temporary_results_restore_search_grid_and_saved_filters_on_exit() {
+        let origin = TabSpec::new("Collection", Layout::Shelves, "favourites");
+        let mut console = ConsoleUi::default();
+        console.tab_navs.push(Default::default());
+        console.kept_filters.show = 2;
+        console.tab_navs[0].grid.index = 9;
+        console.tab_navs[0].grid.filters.favourites = true;
+        console.results = Some(Results::Shelf {
+            previous_grid: Box::new(std::mem::take(&mut console.tab_navs[0].grid)),
+            origin: origin.clone(),
+            previous_search: "library query".into(),
+        });
+        console.search = "shelf query".into();
+        assert!(!console.shelf_origin_changed(std::slice::from_ref(&origin), &[]));
+        console.tab_navs[0].grid.filters.shelf = Some(("recent".into(), "Recent".into()));
+        assert!(console.shelf_origin_changed(std::slice::from_ref(&origin), &[]));
+        let enabled = [heronite_data::console_theme::ShelfSpec::new("recent", true)];
+        assert!(!console.shelf_origin_changed(std::slice::from_ref(&origin), &enabled));
+        console.tab_navs[0].grid.filters.shelf = Some(("status:played".into(), "Played".into()));
+        let statuses = [heronite_data::console_theme::ShelfSpec::new("statuses", true)];
+        assert!(!console.shelf_origin_changed(&[origin], &statuses));
+        assert!(console.shelf_origin_changed(&[TabSpec::new("Collection", Layout::Shelves, "installed")], &enabled));
+        assert!(console.shelf_origin_changed(&[], &enabled));
+        console.close_results();
+        assert_eq!(console.search, "library query");
+        assert_eq!(console.kept_filters.show, 2);
+        assert_eq!(console.tab_navs[0].grid.index, 9);
+        assert!(console.tab_navs[0].grid.filters.favourites);
+        assert!(console.results.is_none());
+    }
+
+    #[test]
+    fn view_all_keeps_the_origin_even_with_an_unrelated_grid_tab() {
+        for layout in [Layout::Cinema, Layout::Shelves] {
+            let source = TabSpec::new("PS2", layout, "platform:PlayStation 2");
+            let library = TabSpec::new("Library", Layout::Grid, "installed");
+            let tabs = [source.clone(), library.clone()];
+            for theme in [&tabs[..], &tabs[..1]] {
+                let (i, grid) = target_for(0, source.clone(), theme, true);
+                assert_eq!((i, grid.layout, grid.source), (0, Layout::Grid, source.source.clone()));
+            }
+            assert_eq!(target_for(0, source.clone(), &tabs, false), (1, library));
+            assert_eq!(target_for(0, source, &tabs[..1], false).0, 1);
+        }
+    }
 }

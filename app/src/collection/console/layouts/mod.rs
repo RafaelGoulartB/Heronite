@@ -16,11 +16,12 @@ use heronite_data::console_theme::{GridPanel, HintStyle, Hints, KeptFilters, Lay
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
-pub(super) use grid::{category_options, status_options, Filters, SHOW, SORT};
+pub(super) use grid::{category_options, status_options, Filters, Nav as GridNav, SHOW, SORT};
 pub(super) use spotlight::{Host as SpotHost, Nav as SpotNav};
 
 use super::super::CollectionView;
 use super::backdrop::Scrim;
+use super::filters::Results;
 use super::sources::Shelf;
 use crate::console::kit::{self, u};
 use crate::console::motion::{Axis, Glide, Goal};
@@ -100,6 +101,9 @@ impl CollectionView {
     }
 
     pub(super) fn keep_grid_filters(&mut self, tab: usize, before: (usize, bool)) {
+        if self.viewing_shelf() {
+            return;
+        }
         let f = self.tab_nav(tab).grid.filters.clone();
         let pill = if (f.show, f.favourites) != before && tab >= look::theme().tabs.len() {
             let (i, spec) = self.console_tab_spec();
@@ -185,7 +189,7 @@ impl CollectionView {
 
     pub(super) fn layout_top_filters(&self) -> Option<Div> {
         let (tab, spec) = self.console_shown_tab();
-        (spec.layout == Layout::Carousel && !self.console.results).then(|| self.carousel_bar_pills(tab)).flatten()
+        (spec.layout == Layout::Carousel && self.console.results.is_none()).then(|| self.carousel_bar_pills(tab)).flatten()
     }
 
     pub(super) fn layout_wheel_row(&self) -> bool {
@@ -321,7 +325,7 @@ impl ShelfLines {
 }
 
 fn columns(shelf: &Shelf, more: bool) -> usize {
-    shelf.keys.len() + usize::from(more && shelf.cut())
+    shelf.keys().len() + usize::from(more && shelf.cut())
 }
 
 /// The focus of a layout of shelves of covers (Shelves and Cinema).
@@ -346,7 +350,7 @@ impl ShelfNav {
         self.lines.sync_with(shelves, true);
         let s = &shelves[self.shelf];
         let col = self.lines.cols[self.shelf];
-        (s.keys[col.min(s.keys.len() - 1)].clone(), col >= s.keys.len())
+        (s.keys()[col.min(s.keys().len() - 1)].clone(), col >= s.keys().len())
     }
 }
 
@@ -373,7 +377,7 @@ impl CollectionView {
         let si = nav.shelf.min(shelves.len() - 1);
         let n = columns(&shelves[si], more);
         let ci = nav.lines.cols[si].min(n - 1);
-        let key = shelves[si].keys.get(ci).cloned();
+        let key = shelves[si].keys().get(ci).cloned();
         let (before, before_shelf) = (ci, si);
         match pad {
             Pad::Left | Pad::Right => nav.lines.cols[si] = step(ci, n, pad.dir(), wrap),
@@ -418,11 +422,15 @@ impl CollectionView {
             self.open_ext_surface_by_name(ext_id, surface, serde_json::json!({}), cx);
             return;
         }
-        let status = shelf.kind.strip_prefix("status:").and_then(|id| self.lib.as_ref()?.statuses.iter().position(|s| s.id == id));
-        let kind = shelf.kind.to_string();
-        let (i, _) = self.filters_target();
-        self.console.search.clear();
-        self.tab_nav(i).grid.show_like(&kind, status);
+        let Some(lib) = self.lib.as_ref() else { return };
+        let filters = Filters::for_shelf(shelf, lib, &self.categories, &self.smart_groups);
+        let previous_grid = Box::new(std::mem::take(&mut self.tab_nav(self.console.tab).grid));
+        self.console.results = Some(Results::Shelf {
+            previous_grid,
+            origin: self.console_tab_spec().1,
+            previous_search: std::mem::take(&mut self.console.search),
+        });
+        self.tab_nav(self.console.tab).grid.filters = filters;
         self.console_show_filtered();
     }
 
@@ -433,22 +441,79 @@ impl CollectionView {
             self.console.tab = i;
             self.console.tab_dir = 1.;
         } else {
-            self.console.results = true;
+            self.console.results = Some(Results::Search);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, step, Shelf, ShelfLines};
+    use super::{columns, step, Filters, Shelf, ShelfLines};
+    use heronite_data::categories::Categories;
+    use heronite_data::smart_groups::{SmartGroup, SmartGroups};
+    use heronite_data::{DataPaths, Library};
 
     fn shelf(shown: usize, total: usize) -> Shelf {
         Shelf {
             title: "s".into(),
-            keys: (0..shown).map(|i| i.to_string().into()).collect(),
-            total,
+            all: (0..total).map(|i| i.to_string().into()).collect(),
+            limit: shown,
             kind: "installed".into(),
             surface: None,
+        }
+    }
+
+    #[test]
+    fn view_all_preselects_editable_filters_by_value_and_status_slug() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        heronite_data::json_store::write(
+            &paths.store_config(),
+            &serde_json::json!({
+                "games":{"customCategories":{"Solo":[],"Weekend":[]}}
+            }),
+        )
+        .unwrap();
+        let cats = Categories::load(&paths);
+        let smart = SmartGroups { groups: vec![SmartGroup::new("s1", "New", Default::default())] };
+        let mut lib = Library::load(&paths).unwrap();
+        let i = lib.statuses.iter().position(|s| s.slug == "playing").unwrap();
+        lib.statuses[i].id = "custom-id".into();
+        let filter = |kind: &str| Filters::for_shelf(&Shelf { kind: kind.to_owned().into(), ..shelf(1, 2) }, &lib, &cats, &smart);
+        assert_eq!(filter("installed").show, 1);
+        assert!(filter("favourites").favourites);
+        assert_eq!(filter("status:playing").status, i + 1);
+        assert_eq!(filter("status:custom-id").status, i + 1);
+        assert!(filter("status:removed").shelf.is_some());
+        assert_eq!(filter("smart:s1").group, 1);
+        assert_eq!(filter("category:Weekend").category, 2);
+        assert_eq!(filter("store:Epic").store.as_deref(), Some("Epic"));
+        assert_eq!(filter("genre:Action: RPG").genre.as_deref(), Some("Action: RPG"));
+        assert_eq!(filter("platform:PlayStation 2").system.as_deref(), Some("PlayStation 2"));
+    }
+
+    #[test]
+    fn computed_shelves_keep_their_order_title_and_full_membership_until_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::load(&DataPaths::at(dir.path())).unwrap();
+        for (kind, sort) in [
+            ("added", 3),
+            ("recent", 1),
+            ("forgotten", 1),
+            ("random", super::SORT.len()),
+            ("backlog-short", super::SORT.len()),
+            ("ext:demo.list", super::SORT.len()),
+        ] {
+            let row = Shelf { kind: kind.into(), title: "My shelf".into(), ..shelf(2, 6) };
+            assert_eq!(row.keys().len(), 2);
+            assert_eq!(row.all.len(), 6);
+            let mut f = Filters::for_shelf(&row, &lib, &Categories::default(), &SmartGroups::default());
+            assert_eq!(f.shelf, Some((row.kind, row.title)));
+            assert_eq!(f.shelf_sort(), Some(sort));
+            assert_eq!(f.sort, sort);
+            f.clear_shelf();
+            assert!(f.shelf.is_none());
+            assert!(f.sort < super::SORT.len());
         }
     }
 
