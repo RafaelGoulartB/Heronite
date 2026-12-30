@@ -1,0 +1,9 @@
+{
+  "Full page": "Повна сторінка",
+  "Time to beat": "Час, який потрібно перевершити",
+  "Captures": "Записи",
+  "Replays": "Повтори",
+  "Play again": "Відтворити ще раз",
+  "Open externally": "Відкрити в зовнішній програмі",
+  "Could not play this replay. Check the file and FFmpeg.": "Не вдалося відтворити цей запис. Перевірте файл та FFmpeg."
+}
