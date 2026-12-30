@@ -124,6 +124,7 @@ impl CollectionView {
     pub(in super::super) fn stop_idle(&mut self) -> bool {
         let Some(idle) = self.console.controls.idle.take() else { return false };
         if idle.showcase.is_some() {
+            drop(idle);
             showcase::cancel(&mut self.images);
         }
         true
@@ -152,7 +153,7 @@ impl CollectionView {
         if idle.showcase.is_some() {
             match idle.advance_showcase(Instant::now(), seed()) {
                 showcase::Step::Wait(delay) => return Some(delay),
-                showcase::Step::Cancel => showcase::cancel(&mut self.images),
+                showcase::Step::Cancel(ids) => idle.discard(&mut self.images, &ids),
                 showcase::Step::Next => {}
             }
         } else {
@@ -173,9 +174,12 @@ impl CollectionView {
         let idle = self.console.controls.idle.as_mut()?;
         if idle.mode == IdleMode::Attract {
             if idle.showcase.is_some() {
-                idle.resolve(Instant::now(), |key| {
-                    showcase::load(&mut self.images, &self.art, self.lib.as_deref(), &self.game_extras, key, window)
-                });
+                if idle.needs_pair() {
+                    idle.resolve(Instant::now(), |key, pending| {
+                        showcase::load(&mut self.images, &self.art, self.lib.as_deref(), &self.game_extras, key, pending, window)
+                    });
+                    idle.pin_slides(&mut self.images);
+                }
             } else if let Some(key) = idle.order.get(idle.at) {
                 let (pw, ph) = backdrop_size(window);
                 // The id of the console background with no blur: the texture is shared.

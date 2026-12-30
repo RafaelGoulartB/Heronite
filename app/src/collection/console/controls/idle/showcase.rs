@@ -23,6 +23,7 @@ use crate::theme;
 const PREFIX: &str = "showcase:";
 
 pub(super) fn cancel(images: &mut ImageStore) {
+    images.set_pinned([]);
     images.invalidate(&[PREFIX.into()]);
 }
 
@@ -44,8 +45,25 @@ fn local(mut chain: Vec<ImageRef>, cache: &Path) -> Vec<ImageRef> {
     chain
 }
 
+type Ids = [SharedString; 2];
+
+/// Keep the original dimensions through a resize, including for cancellation.
+#[derive(Clone)]
+pub(super) struct Request {
+    ids: Ids,
+    logo: (u32, u32),
+    art: (u32, u32),
+}
+
+impl Request {
+    fn new(key: &str, logo: (u32, u32), art: (u32, u32)) -> Self {
+        let id = |kind: &str, (w, h)| format!("{PREFIX}{kind}:{key}:{w}x{h}").into();
+        Self { ids: [id("logo", logo), id("art", art)], logo, art }
+    }
+}
+
 pub(super) enum Candidate {
-    Loading,
+    Loading(Request),
     Failed,
     Ready(Arc<RenderImage>, Caption),
 }
@@ -67,18 +85,37 @@ impl Session {
 
 enum Phase {
     Seeking,
-    Loading(Instant),
+    Loading(Instant, Request),
     Showing(Instant),
 }
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Step {
     Wait(Duration),
-    Cancel,
+    Cancel(Ids),
     Next,
 }
 
 impl Idle {
+    pub(super) fn needs_pair(&self) -> bool {
+        self.showcase.as_ref().is_some_and(|s| !matches!(s.phase, Phase::Showing(_)))
+    }
+
+    pub(super) fn pin_slides(&self, images: &mut ImageStore) {
+        let slides = self.cur.iter().chain(self.prev.iter().map(|(s, _)| s));
+        let held = slides.filter_map(|s| s.caption.as_ref()).flat_map(|c| &c.ids);
+        let pending = self.showcase.iter().filter_map(|s| match &s.phase {
+            Phase::Loading(_, request) => Some(&request.ids),
+            _ => None,
+        });
+        images.set_pinned(held.chain(pending.flatten()));
+    }
+
+    pub(super) fn discard(&self, images: &mut ImageStore, ids: &Ids) {
+        self.pin_slides(images);
+        images.invalidate_ids(ids);
+    }
+
     fn current(&self) -> bool {
         self.cur.as_ref().is_some_and(|s| Some(&s.key) == self.order.get(self.at))
     }
@@ -88,7 +125,7 @@ impl Idle {
     pub(super) fn advance_showcase(&mut self, now: Instant, seed: u64) -> Step {
         let Some(show) = &mut self.showcase else { return Step::Next };
         match show.phase {
-            Phase::Showing(end) | Phase::Loading(end) if now < end => {
+            Phase::Showing(end) | Phase::Loading(end, _) if now < end => {
                 // A load may finish while the timer sleeps.
                 return Step::Wait((end - now).min(self.slide));
             }
@@ -100,10 +137,10 @@ impl Idle {
                 self.at += 1;
                 self.wrap(seed);
             }
-            Phase::Loading(_) => {
+            Phase::Loading(_, request) => {
                 self.shown = self.turns;
                 self.reject(seed);
-                return Step::Cancel;
+                return Step::Cancel(request.ids);
             }
             // Move the clock even if the entire batch was broken.
             Phase::Seeking => self.shown = self.turns,
@@ -135,7 +172,7 @@ impl Idle {
         }
     }
 
-    pub(super) fn resolve(&mut self, now: Instant, mut load: impl FnMut(&SharedString) -> Candidate) {
+    pub(super) fn resolve(&mut self, now: Instant, mut load: impl FnMut(&SharedString, Option<&Request>) -> Candidate) {
         while let Some(key) = self.order.get(self.at) {
             let same = self.current();
             let Some(show) = &mut self.showcase else { return };
@@ -151,16 +188,20 @@ impl Idle {
             if show.skipped == MAX_SKIPS {
                 return;
             }
-            match load(key) {
+            let pending = match &show.phase {
+                Phase::Loading(_, request) => Some(request),
+                _ => None,
+            };
+            match load(key, pending) {
                 Candidate::Failed => {
                     show.skipped += 1;
                     show.phase = Phase::Seeking;
                     self.reject(seed());
                 }
-                Candidate::Loading => {
+                Candidate::Loading(request) => {
                     // Bound a stalled worker independently of the normal slide tick.
                     if matches!(show.phase, Phase::Seeking) {
-                        show.phase = Phase::Loading(now + (self.slide * 2).max(Duration::from_secs(15)));
+                        show.phase = Phase::Loading(now + (self.slide * 2).max(Duration::from_secs(15)), request);
                     }
                     return;
                 }
@@ -179,13 +220,13 @@ fn logo_size() -> (f32, f32) {
     (width, width * 0.31)
 }
 
-fn unavailable(images: &mut ImageStore, id: &SharedString) -> Candidate {
+fn unavailable(images: &mut ImageStore, id: &SharedString, request: &Request) -> Candidate {
     if !images.is_failed(id) {
-        return Candidate::Loading;
+        return Candidate::Loading(request.clone());
     }
     // The order already drops this game for the session. Don't keep a second
     // list of all the missing images in the shared cache.
-    images.invalidate(&[id.to_string()]);
+    images.invalidate_ids(&request.ids);
     Candidate::Failed
 }
 
@@ -196,14 +237,17 @@ pub(super) fn load(
     lib: Option<&Library>,
     extras: &GameExtras,
     key: &SharedString,
+    pending: Option<&Request>,
     window: &Window,
 ) -> Candidate {
     let Some(lib) = lib else { return Candidate::Failed };
     let Some(game) = lib.get(key) else { return Candidate::Failed };
-    let scale = kit::scale() * window.scale_factor();
-    let (w, h) = logo_size();
-    let (w, h) = ((w * scale).round() as u32, (h * scale).round() as u32);
-    let id = format!("{PREFIX}logo:{key}:{w}x{h}").into();
+    let request = pending.cloned().unwrap_or_else(|| {
+        let scale = kit::scale() * window.scale_factor();
+        let (w, h) = logo_size();
+        Request::new(key, ((w * scale).round() as u32, (h * scale).round() as u32), backdrop_size(window))
+    });
+    let [logo_id, art_id] = &request.ids;
     let sources = || {
         // This can check local paths. Do it once for the candidate, never for the whole order.
         if !art.has_stage(key) {
@@ -214,19 +258,23 @@ pub(super) fn load(
         let sources = logo_sources(&lib.paths, shots, dirs::home_dir().as_deref(), game);
         local(logo_chain(&sources), &lib.paths.images_cache_dir())
     };
-    let Some(logo) = images.get_or_request(&id, sources, w, h, Variant::Fit { ink: None }, 150) else {
-        return unavailable(images, &id);
+    let (w, h) = request.logo;
+    let Some(logo) = images.loaded(logo_id).or_else(|| images.get_or_request(logo_id, sources, w, h, Variant::Fit { ink: None }, 150))
+    else {
+        return unavailable(images, logo_id, &request);
     };
-    let (w, h) = backdrop_size(window);
-    let id = format!("{PREFIX}art:{key}:{w}x{h}").into();
+    let (w, h) = request.art;
     let sources = || local(art.stage(key), &lib.paths.images_cache_dir());
-    let Some(picture) = images.get_or_request(&id, sources, w, h, Variant::Stage { blur_px: 0., saturation: 1. }, 1000) else {
-        return unavailable(images, &id);
+    let Some(picture) = images
+        .loaded(art_id)
+        .or_else(|| images.get_or_request(art_id, sources, w, h, Variant::Stage { blur_px: 0., saturation: 1. }, 1000))
+    else {
+        return unavailable(images, art_id, &request);
     };
     if !visible(&logo, &picture) {
         return Candidate::Failed;
     }
-    let caption = Caption::new(logo, game, extras);
+    let caption = Caption::new(logo, request.ids, game, extras);
     Candidate::Ready(picture, caption)
 }
 
@@ -237,13 +285,14 @@ fn visible(logo: &RenderImage, stage: &RenderImage) -> bool {
 }
 
 pub(super) struct Caption {
+    ids: Ids,
     logo: Arc<RenderImage>,
     system: Option<SharedString>,
     genre: Option<SharedString>,
 }
 
 impl Caption {
-    fn new(logo: Arc<RenderImage>, game: &CollectionGame, extras: &GameExtras) -> Self {
+    fn new(logo: Arc<RenderImage>, ids: Ids, game: &CollectionGame, extras: &GameExtras) -> Self {
         let org = Organize { extras: Some(extras), ..Default::default() };
         let platforms = game.metadata.iter().flat_map(|m| &m.platforms).map(String::as_str);
         let system = org
@@ -254,7 +303,7 @@ impl Caption {
             .map(str::trim)
             .find(|s| !s.is_empty());
         let genre = game.genres().into_iter().map(str::trim).find(|s| !s.is_empty());
-        Self { logo, system: system.map(|s| s.to_uppercase().into()), genre: genre.map(|g| g.to_owned().into()) }
+        Self { ids, logo, system: system.map(|s| s.to_uppercase().into()), genre: genre.map(|g| g.to_owned().into()) }
     }
 
     pub(super) fn render(&self, window: &Window, turn: usize) -> Div {

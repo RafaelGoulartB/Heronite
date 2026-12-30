@@ -31,9 +31,13 @@ fn pixel(rgba: [u8; 4]) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec::smallvec![frame]))
 }
 
-fn ready(_: &SharedString) -> Candidate {
+fn request(key: &str) -> super::Request {
+    super::Request::new(key, (128, 32), (1920, 1080))
+}
+
+fn ready(key: &SharedString, _: Option<&super::Request>) -> Candidate {
     let art = pixel([255; 4]);
-    let caption = Caption { logo: art.clone(), system: None, genre: None };
+    let caption = Caption { ids: request(key).ids, logo: art.clone(), system: None, genre: None };
     Candidate::Ready(art, caption)
 }
 
@@ -76,7 +80,7 @@ fn a_failed_first_pick_cannot_repeat_the_last_game() {
     show.resolve(Instant::now(), ready);
     assert_eq!(show.advance_showcase(Instant::now() + show.slide, 7), Step::Next);
     show.order = ["bad", "other", "last"].map(SharedString::from).into();
-    show.resolve(Instant::now(), |key| if key == "bad" { Candidate::Failed } else { ready(key) });
+    show.resolve(Instant::now(), |key, _| if key == "bad" { Candidate::Failed } else { ready(key, None) });
     assert_eq!(show.cur.as_ref().unwrap().key, "other");
     assert_eq!(show.order.len(), 2);
 }
@@ -89,7 +93,7 @@ fn a_slow_last_logo_gets_a_full_turn_before_the_round_wraps() {
     let requested = start + show.slide;
     assert_eq!(show.advance_showcase(requested, 13), Step::Next);
     show.turns = 1;
-    show.resolve(requested, |_| Candidate::Loading);
+    show.resolve(requested, |key, _| Candidate::Loading(request(key)));
     let tick = requested + show.slide;
     assert_eq!(show.advance_showcase(tick, 17), Step::Wait(show.slide));
     assert_eq!(show.cur.as_ref().unwrap().key, "first");
@@ -110,11 +114,11 @@ fn late_pair_keeps_the_old_frame_then_times_out_without_replacing_it() {
     show.resolve(Instant::now(), ready);
     assert_eq!(show.advance_showcase(Instant::now() + show.slide, 5), Step::Next);
     show.turns = 1;
-    show.resolve(Instant::now(), |_| Candidate::Loading);
-    show.resolve(Instant::now() + Duration::from_secs(12), |_| Candidate::Loading);
+    show.resolve(Instant::now(), |key, _| Candidate::Loading(request(key)));
+    show.resolve(Instant::now() + Duration::from_secs(12), |key, _| Candidate::Loading(request(key)));
     assert_eq!(show.cur.as_ref().unwrap().key, "first");
     assert_eq!(show.shown, 0);
-    assert_eq!(show.advance_showcase(Instant::now() + Duration::from_secs(20), 7), Step::Cancel);
+    assert_eq!(show.advance_showcase(Instant::now() + Duration::from_secs(20), 7), Step::Cancel(request("late").ids));
     show.turns = 2;
     show.resolve(Instant::now(), ready);
     assert_eq!(show.cur.as_ref().unwrap().key, "next");
@@ -130,7 +134,7 @@ fn one_working_pair_rotates_without_any_more_loads() {
     for turn in 1..=12 {
         assert_eq!(show.advance_showcase(Instant::now() + show.slide, turn as u64), Step::Next);
         show.turns = turn;
-        show.resolve(Instant::now(), |key| {
+        show.resolve(Instant::now(), |key, _| {
             assert_ne!(key, "good");
             Candidate::Failed
         });
@@ -144,7 +148,7 @@ fn one_working_pair_rotates_without_any_more_loads() {
 fn broken_pairs_are_bounded_per_turn_then_dim_without_retrying() {
     let mut show = idle(&["broken"; MAX_SKIPS + 1]);
     let mut attempts = 0;
-    let mut fail = |_: &SharedString| {
+    let mut fail = |_: &SharedString, _: Option<&super::Request>| {
         attempts += 1;
         Candidate::Failed
     };
@@ -156,7 +160,7 @@ fn broken_pairs_are_bounded_per_turn_then_dim_without_retrying() {
     assert_eq!(attempts, MAX_SKIPS + 1);
     assert_eq!(show.mode, IdleMode::Dim);
     assert!(show.order.is_empty());
-    show.resolve(Instant::now(), |_| panic!("no more candidates"));
+    show.resolve(Instant::now(), |_, _| panic!("no more candidates"));
 }
 
 #[test]
@@ -193,4 +197,45 @@ fn leaving_showcase_discards_late_results_even_for_the_same_key() {
     assert!(!store.is_failed(&id));
     store.on_loaded(futures::executor::block_on(rx.next()).unwrap());
     assert!(store.is_failed(&id));
+}
+
+#[test]
+fn timing_out_discards_only_the_pending_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = DataPaths::at(dir.path());
+    let (mut store, mut rx) = ImageStore::new(data.images_cache_dir(), &AppPaths::for_data(&data));
+    let file = dir.path().join("picture.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255u8; 4])).save(&file).unwrap();
+    let mut show = idle(&["a", "b", "late", "next"]);
+    let mut now = Instant::now();
+    for key in ["a", "b", "late"] {
+        for id in &request(key).ids {
+            let sources = || vec![ImageRef::File(file.clone())];
+            assert!(store.get_or_request(id, sources, 8, 8, Variant::Cover, 1).is_none());
+            if key != "late" || id.contains(":logo:") {
+                store.on_loaded(futures::executor::block_on(rx.next()).unwrap());
+            }
+        }
+        if key == "late" {
+            show.resolve(now, |key, _| Candidate::Loading(request(key)));
+        } else {
+            show.resolve(now, ready);
+            now += show.slide;
+            assert_eq!(show.advance_showcase(now, 3), Step::Next);
+        }
+        show.pin_slides(&mut store);
+    }
+    let late = futures::executor::block_on(rx.next()).unwrap();
+    let Step::Cancel(ids) = show.advance_showcase(now + Duration::from_secs(16), 3) else { panic!("expected timeout") };
+    assert_eq!(ids, request("late").ids);
+    assert_eq!(show.order[show.at], "next");
+    show.discard(&mut store, &ids);
+    store.on_loaded(late);
+    assert!(ids.iter().all(|id| store.loaded(id).is_none() && store.source(id).is_none()));
+    for key in ["a", "b"] {
+        assert!(request(key).ids.iter().all(|id| store.loaded(id).is_some()));
+    }
+    drop(show);
+    cancel(&mut store);
+    assert!(request("b").ids.iter().all(|id| store.loaded(id).is_none()));
 }
