@@ -11,7 +11,7 @@ use serde::Deserialize;
 use super::{first_dir, Entry};
 use crate::{Os, Ref, Source};
 
-pub(super) use portable::{libraries as portable_libraries, link_command};
+pub(super) use portable::link_command;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -53,6 +53,19 @@ struct Launch {
     prefix: Option<String>,
 }
 
+/// The folders to look for Quiver's libraries in, the first to be believed first: `installed` is that
+/// of an installed Quiver 4, `installed_3` that of Quiver 3, `link` is [`link_command`] and `log`
+/// what the updater of Quiver 3 wrote.
+pub(super) fn libraries(installed: Option<PathBuf>, installed_3: Option<PathBuf>, link: Option<&str>, log: &str) -> Vec<PathBuf> {
+    let ran_from = portable::ran_from(log);
+    // Installing Quiver takes the links from a portable copy, and uninstalling it leaves its library
+    // behind: while a portable copy has the links, no other Quiver 4 is installed.
+    let in_use = link.and_then(portable::registered);
+    let portable = ran_from.iter().filter_map(|root| portable::library(root));
+    // An install adopted by Quiver 4 can still be in the old library. Prefer the new record.
+    in_use.into_iter().chain(installed).chain(portable).chain(ran_from.iter().cloned()).chain(installed_3).collect()
+}
+
 /// `path` of one of Quiver's files. A portable copy writes `./Apps` for what is in its own folder.
 fn resolve(base: &Path, path: &str) -> PathBuf {
     if Path::new(path).is_absolute() {
@@ -88,9 +101,9 @@ fn entry(id: String, install: Install, data: &Path, apps: &Path) -> Option<Entry
     let portable = portable::root(data);
     let base = portable.unwrap_or(apps);
     let folder = named(&install.dir).map_or_else(|| apps.join(&install.folder), |dir| resolve(base, &dir));
-    // Relative to the game's folder, unless a portable copy says `./`.
+    // Relative to the game's folder, unless a portable copy says `./`, or `/` for its drive.
     let launch = |path: String| match (portable, Path::new(&path).components().next()) {
-        (Some(root), Some(Component::CurDir | Component::ParentDir)) => resolve(root, &path),
+        (Some(root), Some(Component::CurDir | Component::ParentDir | Component::RootDir)) => resolve(root, &path),
         _ => folder.join(path),
     };
     let prefix = match named(&install.launch.prefix).map(launch) {

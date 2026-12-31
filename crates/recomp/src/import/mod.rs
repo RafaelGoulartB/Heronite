@@ -46,15 +46,11 @@ impl Places {
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|_| cfg!(windows));
         let quiver_3 = if cfg!(windows) { local.as_ref().map(|p| p.join("QuiverLauncher")) } else { own("QuiverLauncher") };
         let log = local.and_then(|p| std::fs::read(p.join("velopack").join("velopack_QuiverLauncher.log")).ok()).unwrap_or_default();
-        let portable = quiver::portable_libraries(quiver::link_command().as_deref(), &String::from_utf8_lossy(&log));
-        let mut places = vec![
-            (Source::RecompLauncher, own("com.recomplauncher.app")),
-            // Quiver's Flatpak shares the folder of the others.
-            (Source::Quiver, own("com.quiverlauncher.app")),
-        ];
-        // An install adopted by Quiver 4 can still be in the old library. Prefer the new record.
-        places.extend(portable.into_iter().map(|data| (Source::Quiver, Some(data))));
-        places.push((Source::Quiver, quiver_3));
+        // Quiver's Flatpak shares the folder of the others.
+        let quiver_4 = own("com.quiverlauncher.app");
+        let quiver = quiver::libraries(quiver_4, quiver_3, quiver::link_command().as_deref(), &String::from_utf8_lossy(&log));
+        let mut places = vec![(Source::RecompLauncher, own("com.recomplauncher.app"))];
+        places.extend(quiver.into_iter().map(|data| (Source::Quiver, Some(data))));
         if cfg!(target_os = "linux") {
             let flatpak = ".var/app/com.recomplauncher.RecompLauncher/data/com.recomplauncher.app";
             places.push((Source::RecompLauncher, heronite_platform::dirs::home().map(|h| h.join(flatpak))));

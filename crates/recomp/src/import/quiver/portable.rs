@@ -23,35 +23,39 @@ pub fn root(data: &Path) -> Option<&Path> {
     data.parent().filter(|root| data.ends_with("data") && root.join("portable.txt").exists())
 }
 
-/// The library folders of the copies that `link` ([`link_command`]) and `log`, what Quiver 3's
-/// updater wrote, tell of. Those of Quiver 4 come first.
-pub fn libraries(link: Option<&str>, log: &str) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    for folder in link.and_then(program_folder).into_iter().chain(ran_from(log)) {
-        if !roots.contains(&folder) {
-            roots.push(folder);
+/// The library of the portable copy in the folder `root`.
+pub fn library(root: &Path) -> Option<PathBuf> {
+    Some(root.join("data")).filter(|data| self::root(data).is_some() && data.join("installs.json").is_file())
+}
+
+/// The library of the portable copy that opens links, going by `link` ([`link_command`]).
+pub fn registered(link: &str) -> Option<PathBuf> {
+    let link = link.trim();
+    let program = match link.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => link.split(' ').next()?,
+    };
+    // Windows keeps the command of a copy that is gone.
+    library(folder_of(program).filter(|_| Path::new(program).is_file())?)
+}
+
+/// The folders Quiver 3 ran from, latest first, by the log of Velopack, its updater. At each start
+/// it writes `... Located valid manifest file at: E:\QuiverLauncher\current\sq.version`.
+pub fn ran_from(log: &str) -> Vec<PathBuf> {
+    let manifests = log.lines().rev().filter_map(|line| line.split_once("Located valid manifest file at: "));
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for folder in manifests.filter_map(|(_, manifest)| folder_of(folder_of(manifest.trim())?.to_str()?)) {
+        if !folders.iter().any(|f| f == folder) {
+            folders.push(folder.into());
         }
     }
-    let new = roots.iter().map(|r| r.join("data")).filter(|data| root(data).is_some());
-    new.chain(roots.iter().cloned()).collect()
+    folders
 }
 
-/// The folder of the program a registered command starts.
-fn program_folder(command: &str) -> Option<PathBuf> {
-    let command = command.trim();
-    let program = match command.strip_prefix('"') {
-        Some(rest) => rest.split('"').next()?,
-        None => command.split(' ').next()?,
-    };
-    Some(program[..=program.rfind(['\\', '/'])?].into())
-}
-
-/// The folders in the log of Velopack, Quiver 3's updater, latest first. At each start it writes
-/// `... using packages directory: E:\QuiverLauncher\packages`.
-fn ran_from(log: &str) -> impl Iterator<Item = PathBuf> + '_ {
-    let packages = log.lines().rev().filter_map(|line| line.split_once("packages directory: "));
-    let folders = packages.filter_map(|(_, path)| path.trim().strip_suffix("packages"));
-    folders.filter(|folder| folder.ends_with(['\\', '/'])).map(PathBuf::from)
+/// The folder `path` is in, with the separator at its end: that of `E:\x` is `E:\`.
+fn folder_of(path: &str) -> Option<&Path> {
+    let path = path.trim_end_matches(['\\', '/']);
+    Some(Path::new(&path[..=path.rfind(['\\', '/'])?]))
 }
 
 #[cfg(test)]
@@ -59,17 +63,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_folder_is_read_from_the_link_and_the_log() {
-        let folder = |command| program_folder(command).map(|f| f.to_string_lossy().into_owned());
-        let custom = r"E:\Program Files\QuiverLauncher\";
-        assert_eq!(folder(r#""E:\Program Files\QuiverLauncher\QuiverLauncher.exe" "%1""#).as_deref(), Some(custom));
-        assert_eq!(folder(r#"D:\Quiver\QuiverLauncher.exe "%1""#).as_deref(), Some(r"D:\Quiver\"));
-        assert_eq!((folder(""), folder("QuiverLauncher.exe")), (None, None));
-
-        let log = "[lib-csharp:1] [00:10:00] [Information] Root directory is writable, using packages directory: C:\\Old\\packages\r\n\
-            [lib-csharp:2] [00:55:01] [Information] Root directory is writable, using packages directory: E:\\Program Files\\QuiverLauncher\\packages\r\n\
-            [lib-csharp:2] [00:55:01] [Information] Initialized WindowsVelopackLocator for QuiverLauncher v3.5.1\r\n";
-        let from: Vec<_> = ran_from(log).map(|f| f.to_string_lossy().into_owned()).collect();
-        assert_eq!(from, [custom, r"C:\Old\"]);
+    fn the_folder_is_read_from_the_log() {
+        let log = "[lib-csharp:1] [00:10:00] [Information] WindowsVelopackLocator: Update.exe in parent dir, Located valid manifest file at: C:\\current\\sq.version\r\n\
+            [lib-csharp:2] [00:55:01] [Information] WindowsVelopackLocator: Update.exe in parent dir, Located valid manifest file at: E:\\Program Files\\QuiverLauncher\\current\\sq.version\r\n\
+            [lib-csharp:2] [00:55:01] [Information] Root directory is not writable, using fallback directory: C:\\Local\\QuiverLauncher\r\n\
+            [lib-csharp:3] [00:56:00] [Error] Update.exe in parent dir, but unable to locate a valid manifest file at: D:\\Other\\current\\sq.version\r\n\
+            [lib-csharp:4] [01:10:00] [Information] WindowsVelopackLocator: Update.exe in parent dir, Located valid manifest file at: E:\\Program Files\\QuiverLauncher\\current\\sq.version\r\n";
+        let from: Vec<_> = ran_from(log).iter().map(|f| f.to_string_lossy().into_owned()).collect();
+        assert_eq!(from, [r"E:\Program Files\QuiverLauncher\", r"C:\"]);
     }
 }
