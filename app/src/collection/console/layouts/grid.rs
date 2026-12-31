@@ -149,7 +149,7 @@ impl Filters {
         (k.show, k.sort, k.favourites) = (self.show, self.sort, self.favourites);
     }
 
-    pub(crate) fn from_kept(k: KeptFilters) -> Self {
+    pub(crate) fn from_kept(k: &KeptFilters) -> Self {
         let pick = |v: usize, n: usize| if v < n { v } else { 0 };
         Self { show: pick(k.show, SHOW.len()), sort: pick(k.sort, SORT.len()), favourites: k.favourites, ..Self::default() }
     }
@@ -273,12 +273,12 @@ fn rail_letters() -> impl Iterator<Item = char> {
     std::iter::once('#').chain('A'..='Z')
 }
 
-fn game_letter(game: &CollectionGame, sort: usize) -> char {
+pub(super) fn game_letter(game: &CollectionGame, sort: usize) -> char {
     let name = if sort == SORT_SERIES_RELEASE { heronite_data::organize::series_sort_name(game) } else { &game.sort_key };
     letter_of(name)
 }
 
-pub(super) fn letter_of(key: &str) -> char {
+fn letter_of(key: &str) -> char {
     let first = key.trim_start().chars().next().unwrap_or('#');
     heronite_data::fuzzy::fold(first.encode_utf8(&mut [0; 4]))
         .chars()
@@ -811,10 +811,10 @@ mod tests {
         let f = Filters { show: 1, sort: 3, favourites: true, status: 3, category: 2, genre: Some("RPG".into()), ..Filters::default() };
         let mut k = KeptFilters { carousel: 2, ..KeptFilters::default() };
         f.keep_in(&mut k);
-        assert_eq!(k, KeptFilters { show: 1, sort: 3, favourites: true, carousel: 2 });
-        assert_eq!(Filters::from_kept(k), Filters { status: 0, category: 0, genre: None, ..f.clone() });
-        assert_eq!(Filters::from_kept(KeptFilters::default()), Filters::default());
-        let odd = Filters::from_kept(KeptFilters { show: 9, sort: 7, ..KeptFilters::default() });
+        assert_eq!(k, KeptFilters { show: 1, sort: 3, favourites: true, carousel: 2, ..Default::default() });
+        assert_eq!(Filters::from_kept(&k), Filters { status: 0, category: 0, genre: None, ..f.clone() });
+        assert_eq!(Filters::from_kept(&KeptFilters::default()), Filters::default());
+        let odd = Filters::from_kept(&KeptFilters { show: 9, sort: 7, ..KeptFilters::default() });
         assert_eq!((odd.show, odd.sort), (0, 0));
     }
 
@@ -826,13 +826,13 @@ mod tests {
         assert_eq!(SORT[SORT_SERIES_RELEASE], "Series A–Z, then release date");
         assert_eq!(Filters::default().sort, SORT_LAST_PLAYED);
         for sort in 0..SORT.len() {
-            let filters = Filters::from_kept(KeptFilters { sort, ..KeptFilters::default() });
+            let filters = Filters::from_kept(&KeptFilters { sort, ..KeptFilters::default() });
             assert_eq!(filters.sort, sort);
             let mut kept = KeptFilters::default();
             filters.keep_in(&mut kept);
             assert_eq!(kept.sort, sort);
         }
-        assert_eq!(Filters::from_kept(KeptFilters { sort: SORT.len(), ..KeptFilters::default() }).sort, 0);
+        assert_eq!(Filters::from_kept(&KeptFilters { sort: SORT.len(), ..KeptFilters::default() }).sort, 0);
     }
 
     #[test]

@@ -950,7 +950,7 @@ impl Default for ConsolePrefs {
 /// Filters panel's) Show (index in All / Installed / Not installed), Sort
 /// and Favourites only. Status and Category are left out, as they point
 /// into statuses and categories that change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct KeptFilters {
     pub show: usize,
@@ -959,6 +959,10 @@ pub struct KeptFilters {
     pub sort: usize,
     pub favourites: bool,
     pub carousel: usize,
+    /// Main rows sorted by series, independent of the Grid and its results.
+    /// Identify tabs by layout, source and name so reordering tabs or editing shelves is harmless.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub series_tabs: Vec<(Layout, String, String)>,
 }
 
 /// [`KeptFilters::sort`]: by when it was last played.
@@ -970,7 +974,21 @@ pub const CAROUSEL_INSTALLED: usize = 1;
 
 impl Default for KeptFilters {
     fn default() -> Self {
-        Self { show: 0, sort: SORT_LAST_PLAYED, favourites: false, carousel: CAROUSEL_INSTALLED }
+        Self { show: 0, sort: SORT_LAST_PLAYED, favourites: false, carousel: CAROUSEL_INSTALLED, series_tabs: Vec::new() }
+    }
+}
+
+impl KeptFilters {
+    pub fn series_in(&self, tab: &TabSpec) -> bool {
+        self.series_tabs.iter().any(|(layout, source, name)| *layout == tab.layout && *source == tab.source && *name == tab.name)
+    }
+
+    pub fn set_series_in(&mut self, tab: &TabSpec, on: bool) {
+        let key = (tab.layout, tab.source.clone(), tab.name.clone());
+        self.series_tabs.retain(|t| *t != key);
+        if on {
+            self.series_tabs.push(key);
+        }
     }
 }
 

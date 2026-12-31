@@ -54,7 +54,7 @@ use crate::icons::Icon;
 use crate::theme;
 use parts::{button, card, ring, section_title, BUTTON_H};
 
-/// Games in the row of icons (the most recently played first).
+/// The row of icons contains the most recently played games.
 const ROW_GAMES: usize = 40;
 /// Height of the shell's top bar, design px (the page rises into it).
 const TOP_BAR: f32 = 76.;
@@ -268,10 +268,10 @@ fn debug_target() -> Option<(String, Option<String>)> {
 }
 
 impl CollectionView {
-    /// The games of the row: the tab's, the most recently played first.
+    /// The tab's most recent games, ordered for browsing.
     fn spotlight_keys(&self, spec: &TabSpec) -> Vec<SharedString> {
         let games = self.console_games(&spec.source);
-        top_recent(&games, ROW_GAMES).into_iter().map(|g| SharedString::from(g.key.clone())).collect()
+        self.browse_keys(spec, top_recent(&games, ROW_GAMES).iter().map(|g| g.as_ref()).collect())
     }
 
     pub(in crate::collection) fn console_wants_store_media(&self) -> bool {
@@ -593,6 +593,10 @@ impl CollectionView {
 
     pub(super) fn render_spotlight(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let found = self.spotlight_keys(spec);
+        let nav = self.tab_nav(tab);
+        if let Some(i) = nav.sorted_position(&found, nav.spotlight.index) {
+            nav.spotlight.index = i;
+        }
         if found.is_empty() {
             return super::no_games();
         }
