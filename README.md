@@ -43,7 +43,7 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 | Platform | Install with |
 |:---|:---|
 | 🪟 Windows ARM64 | [Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-aarch64.exe) · [Portable](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-aarch64.zip) |
-| 🪟 Windows | [Scoop](docs/INSTALL.md#windows) |
+| 🪟 Windows | [WinGet](docs/INSTALL.md#winget) - [Scoop](docs/INSTALL.md#scoop) |
 | 🐧 Arch Linux | [Pacman](docs/INSTALL.md#arch-linux) · [.pkg.tar.zst](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
 | 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#debian-and-ubuntu) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
 | 🐧 Fedora | [DNF](docs/INSTALL.md#fedora) · [COPR](docs/INSTALL.md#fedora-copr) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
