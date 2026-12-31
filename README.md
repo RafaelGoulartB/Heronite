@@ -117,11 +117,9 @@ In **Stores and apps**, select a store and click the gear in the upper-right cor
 - **ROM titles.** Scanning puts trailing articles first, so `Legend of Zelda, The (USA) (Rev 1).nes` appears as **The Legend of Zelda**. For titles from reliable matches such as LaunchBox, turn on **Settings → Metadata → When details arrive → Use metadata titles for emulated games** (off by default). For games already in your collection, choose [**Update metadata → ROM titles**](assets/screenshots/rom-titles.webp). You can undo the batch. Custom titles, sort names and files stay unchanged.
 - **Emulators:** detected by themselves, installed from inside Heronite (AppImage, Flatpak, your distribution's packages, winget or Scoop), or added with RetroArch cores, with ROM scanning and save states. [Browse PS1 and PS2 memory cards](assets/screenshots/memory-cards.webp) and export individual saves.
 - **GOG achievements without GOG Galaxy:** [Comet](https://github.com/imLinguin/comet) runs beside GOG games on Windows and Linux, so what they unlock counts on your GOG account and shows over the game as it happens.
-- **[Controller profiles on Linux](docs/CONTROLLERS.md)** let you emulate an Xbox controller, remap buttons and switch layouts automatically for each game with InputPlumber.
 - **In-game overlay:** volume, screenshots and notes over the game, with the tabs you choose; Linux also has live FPS limits and frame generation (MAKO) and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
-- **[Audio mixer](docs/AUDIO.md)** lets you assign existing devices to Game, Chat, Media and other channels, rename or reorder them and hide individual apps. Automatic detection stays on by default.
 - **MangoHud (Linux):** choose what its HUD shows over every game (frame rate, frame times, temperatures, load) and how it looks, with a live preview and presets (Settings → MangoHud). When MangoHud is missing, Heronite installs it with your distribution's package manager or shows the command. Game defaults → MangoHud → Also in Steam games puts it in Steam games too, whose launch options Steam keeps: each gets it once, and starting hidden or shown follows the defaults.
-- **[Replay on Linux](docs/AUDIO.md#record-two-tracks-on-linux)** saves the last seconds of play with Guide + X using [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/). Mix game audio, chat and your microphone on one track and keep game audio alone on another.
+- **Replay (Linux):** save the last seconds of play with Guide + X, recorded by [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/).
 
 <table>
   <tr>
@@ -176,7 +174,6 @@ To keep the original proportions of mixed box art, choose [**Customize → Cover
 
 Whenever the [on-screen keyboard](assets/screenshots/console-keyboard.webp) opens, you can also type on a physical keyboard. Press Enter to confirm or Esc to cancel. In notes and game descriptions, Shift+Enter starts a new line.
 
-- The **[Captures](docs/AUDIO.md#watch-from-the-controller)** tab brings each game’s screenshots and replays together. Filter by type and play, pause or resume a clip with the controller.
 - **Themes:** nine layouts (Shelves, Spotlight, Cinema, Grid, Wheel, Worlds and more), with your own covers, colours, fonts, and menus.
 - **Share them:** seven built-in themes, or export yours as a `.heronite-theme.json` file.
 - **Light when off:** nothing loads until you turn it on. It can open at startup or when a controller connects.
