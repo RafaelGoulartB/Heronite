@@ -1,0 +1,282 @@
+# Real game entries copied verbatim from mtkennerly/ludusavi-manifest
+# (https://github.com/mtkennerly/ludusavi-manifest), MIT License,
+# Copyright (c) 2020 Matthew T. Kennerly (mtkennerly).
+# Fetched 2026-12-31 for parser and resolver fixture tests.
+---
+"-KLAUS-":
+  alias: Klaus
+12 Orbits:
+  files:
+    "<home>/.config/unity3d/Roman Uhlig/12 orbits":
+      tags:
+        - config
+        - save
+      when:
+        - os: mac
+    "<home>/Library/Preferences/unity.Roman Uhlig.12 orbits.plist":
+      tags:
+        - config
+        - save
+      when:
+        - os: linux
+  installDir:
+    12 orbits: {}
+  launch:
+    "<base>/12 orbits.app":
+      - when:
+          - os: mac
+            store: steam
+    "<base>/12 orbits.exe":
+      - when:
+          - os: windows
+            store: steam
+    "<base>/12 orbits.x86":
+      - when:
+          - os: linux
+            store: steam
+  registry:
+    HKEY_CURRENT_USER/Software/Roman Uhlig/12 orbits:
+      tags:
+        - config
+        - save
+  steam:
+    id: 529950
+Celeste:
+  cloud:
+    epic: true
+    steam: true
+  files:
+    "<base>/Saves/*.celeste":
+      tags:
+        - save
+      when:
+        - os: windows
+    "<base>/Saves/debug.celeste":
+      tags:
+        - save
+      when:
+        - os: windows
+    "<base>/Saves/settings.celeste":
+      tags:
+        - config
+      when:
+        - os: windows
+    "<home>/Library/Application Support/Celeste/Saves":
+      tags:
+        - save
+      when:
+        - os: mac
+    "<home>/Library/Application Support/Celeste/Saves/settings.celeste":
+      tags:
+        - config
+      when:
+        - os: mac
+    "<winLocalAppData>/Packages/MattMakesGamesInc.Celeste_79daxvg0dq3v6/Settings/settings.dat":
+      tags:
+        - config
+      when:
+        - os: windows
+          store: microsoft
+    "<winLocalAppData>/Packages/MattMakesGamesInc.Celeste_79daxvg0dq3v6/SystemAppData/wgs":
+      tags:
+        - config
+        - save
+      when:
+        - os: windows
+          store: microsoft
+    "<xdgData>/Celeste/Saves/*.celeste":
+      tags:
+        - save
+      when:
+        - os: linux
+    "<xdgData>/Celeste/Saves/settings.celeste":
+      tags:
+        - config
+      when:
+        - os: linux
+  id:
+    lutris: celeste
+  installDir:
+    Celeste: {}
+  launch:
+    "<base>/Celeste":
+      - when:
+          - os: linux
+            store: steam
+    "<base>/Celeste.app/Contents/MacOS/Celeste":
+      - when:
+          - os: mac
+            store: steam
+    "<base>/Celeste.exe":
+      - when:
+          - os: windows
+            store: steam
+  steam:
+    id: 504230
+Hollow Knight:
+  cloud:
+    gog: true
+    steam: true
+  files:
+    "<base>/hollow_knight_Data/Config.ini":
+      tags:
+        - config
+      when:
+        - os: windows
+        - os: linux
+    "<home>/AppData/LocalLow/Team Cherry/Hollow Knight/*.bak":
+      tags:
+        - save
+      when:
+        - os: windows
+    "<home>/AppData/LocalLow/Team Cherry/Hollow Knight/*.dat":
+      tags:
+        - save
+      when:
+        - os: windows
+    "<home>/Library/Application Support/unity.Team Cherry.Hollow Knight":
+      tags:
+        - save
+      when:
+        - os: mac
+    "<home>/Library/Preferences/unity.Team Cherry.Hollow Knight.plist":
+      tags:
+        - config
+      when:
+        - os: mac
+    "<winProgramData>/Packages/TeamCherry.15373CD61C66B_y4jvztpgccj42/SystemAppData/wgs":
+      tags:
+        - config
+        - save
+      when:
+        - os: windows
+          store: microsoft
+    "<xdgConfig>/unity3d/Team Cherry/Hollow Knight/*.dat":
+      tags:
+        - save
+      when:
+        - os: linux
+    "<xdgConfig>/unity3d/Team Cherry/Hollow Knight/prefs":
+      tags:
+        - config
+      when:
+        - os: linux
+  gog:
+    id: 1308320804
+  id:
+    gogExtra:
+      - 1984697392
+      - 2031197911
+    lutris: hollow-knight
+    steamExtra:
+      - 598190
+      - 916000
+  installDir:
+    Hollow Knight: {}
+  launch:
+    "<base>/hollow_knight.app":
+      - when:
+          - os: mac
+            store: steam
+    "<base>/hollow_knight.exe":
+      - when:
+          - os: windows
+            store: steam
+    "<base>/hollow_knight.x86_64":
+      - when:
+          - os: linux
+            store: steam
+  registry:
+    HKEY_CURRENT_USER/Software/Team Cherry/Hollow Knight:
+      tags:
+        - config
+  steam:
+    id: 367520
+Klaus:
+  cloud:
+    steam: true
+  files:
+    "<home>/AppData/LocalLow/La Cosa Entertainment/KLAUS/<storeUserId>/*.sav":
+      when:
+        - os: windows
+          store: steam
+    "<home>/AppData/LocalLow/La Cosa Entertainment/KLAUS/<storeUserId>/*.xml":
+      when:
+        - os: windows
+          store: steam
+    "<home>/Library/Application Support/unity.La Cosa Entertainment.KLAUS/<storeUserId>/*.sav":
+      when:
+        - os: mac
+          store: steam
+  installDir:
+    KLAUS: {}
+  launch:
+    "<base>/KLAUS.app/Contents/MacOS/KLAUS":
+      - when:
+          - os: mac
+            store: steam
+    "<base>/KLAUS.exe":
+      - when:
+          - os: windows
+            store: steam
+  steam:
+    id: 729370
+Stardew Valley:
+  cloud:
+    gog: true
+    steam: true
+  files:
+    "<home>/.config/StardewValley":
+      tags:
+        - config
+      when:
+        - os: mac
+    "<home>/.config/StardewValley/Saves":
+      tags:
+        - save
+      when:
+        - os: mac
+    "<winAppData>/StardewValley/Saves":
+      tags:
+        - save
+      when:
+        - os: windows
+    "<winAppData>/StardewValley/default_options":
+      tags:
+        - config
+      when:
+        - os: windows
+    "<xdgConfig>/StardewValley":
+      tags:
+        - config
+      when:
+        - os: linux
+    "<xdgConfig>/StardewValley/Saves":
+      tags:
+        - save
+      when:
+        - os: linux
+  gog:
+    id: 1453375253
+  id:
+    gogExtra:
+      - 1541385446
+  installDir:
+    Stardew Valley: {}
+  launch:
+    "<base>/Contents/MacOS/StardewValley":
+      - when:
+          - os: mac
+            store: steam
+        workingDir: "<base>/Contents"
+    "<base>/Stardew Valley.exe":
+      - when:
+          - os: windows
+            store: steam
+    "<base>/StardewValley":
+      - arguments: STEAM_RUNTIME=0
+        when:
+          - os: linux
+            store: steam
+  steam:
+    id: 413150

@@ -9,6 +9,13 @@ Heronite is licensed under the [GNU General Public License v3.0](LICENSE). It in
 - **License:** GPL-3.0 ([`LICENSE`](LICENSE))
 - **Used in Heronite:** parts of the code are ported from Heroic. This includes the Epic Games integration through legendary, the Wine Manager, game settings, Steam shortcuts, and the data formats Heronite reads and writes.
 
+## Ludusavi Manifest
+
+- **Project:** [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest)
+- **Copyright:** Copyright (c) 2020 Matthew T. Kennerly (mtkennerly)
+- **License:** MIT ([`licenses/MIT-ludusavi-manifest.txt`](licenses/MIT-ludusavi-manifest.txt))
+- **Used in Heronite:** the save-location manifest is downloaded at runtime, and the fixture `crates/saves/tests/fixtures/ludusavi_manifest_sample.yaml` copies a few game entries from it for tests.
+
 ## BatteryHub
 
 - **Project:** [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) (formerly Wireless Battery)
