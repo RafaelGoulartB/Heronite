@@ -24,46 +24,117 @@
   <img alt="Heronite's Collection in Focus view: picking CONTROL and back to ELDEN RING, a look at its Compatibility, Performance and GPU settings, then the Grid view and back to Focus" src="assets/screenshots/demo.webp" width="100%" />
 </p>
 
-Bring your store libraries, local games and ROMs together in one Collection. Play natively, through Wine or Proton on Linux, or with an emulator. Heronite tracks your play time and [stays light on your PC](#light-on-your-pc).
+Heronite brings your games from Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox and PC Game Pass, Battle.net, EA app, Ubisoft Connect, and Rockstar Games, plus emulated, native Linux, and Windows games, into one Collection. It launches them natively, through Wine/Proton on Linux, or through an emulator, records every session, and [stays light on your PC](#light-on-your-pc) as a native Rust app (GPUI, GPU rendered).
+
+Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your games from them.
 
 ## 📥 Download
 
 <div align="center">
 
-| Download | Details |
-|:---|:---|
-| **🐧 [Linux AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage)** | Any distro · Self-updating |
-| **🪟 [Windows Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe)** | Windows 10/11 · No admin required |
-| **🪟 [Windows Portable](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip)** | Extract the ZIP and run |
-
-**Other installation options**
-
-| Platform | Install with |
-|:---|:---|
-| 🪟 Windows ARM64 | [Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-aarch64.exe) · [Portable](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-aarch64.zip) |
-| 🪟 Windows | [Scoop](docs/INSTALL.md#windows) |
-| 🐧 Arch Linux | [Pacman](docs/INSTALL.md#arch-linux) · [.pkg.tar.zst](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#debian-and-ubuntu) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Fedora | [DNF](docs/INSTALL.md#fedora) · [COPR](docs/INSTALL.md#fedora-copr) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| ❄️ NixOS / Nix | [Nix flake](docs/INSTALL.md#nixos-and-nix) |
-
-[Installation guide](docs/INSTALL.md)
+| Platform | Package | Download |
+|:---|:---|:---|
+| 🪟 Windows | Installer | [Heronite-Setup-x86_64.exe](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe) |
+| 🪟 Windows | Portable | [Heronite-Portable-x86_64.zip](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip) |
+| 🪟 Windows ARM64 | Installer | [Heronite-Setup-aarch64.exe](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-aarch64.exe) |
+| 🪟 Windows ARM64 | Portable | [Heronite-Portable-aarch64.zip](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-aarch64.zip) |
+| 🐧 Linux | AppImage (any distro, updates itself) | [Heronite-x86_64.AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage) |
+| 🐧 Arch, Debian, Fedora | .pkg.tar.zst, .deb, .rpm | [Latest release](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
 
 </div>
 
-The Windows files are not code-signed yet, so SmartScreen may show a warning.
+<details>
+<summary><b>How to install</b></summary>
+
+| System | File | Install |
+|---|---|---|
+| Any distribution (**recommended**) | `Heronite-x86_64.AppImage` | `chmod +x Heronite-x86_64.AppImage && ./Heronite-x86_64.AppImage` |
+| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `heronite_<version>-1_amd64.deb` | `sudo apt install ./heronite_*_amd64.deb` |
+| Fedora 36+, openSUSE | `heronite-<version>-1.x86_64.rpm` | `sudo dnf install ./heronite-*.x86_64.rpm` |
+| Arch, Manjaro, EndeavourOS, CachyOS | `heronite-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U heronite-*-x86_64.pkg.tar.zst` |
+| Windows 10 and 11 (**recommended**) | `Heronite-Setup-x86_64.exe` | Run it: it installs for your user, no administrator rights needed |
+| Windows 10 and 11, portable | `Heronite-Portable-x86_64.zip` | Extract it anywhere and run `Heronite\heronite.exe`; the library, settings, and screenshots stay in that folder |
+
+</details>
+
+
+<details>
+<summary><b>Windows - Scoop</b></summary>
+
+#### 🪟 Windows
+
+With [Scoop](https://scoop.sh), from the [`scoop-heronite`](https://github.com/RafaelGoulartB/scoop-heronite) bucket:
+
+```powershell
+scoop bucket add heronite https://github.com/RafaelGoulartB/scoop-heronite
+scoop install heronite/heronite
+```
+
+`scoop update heronite` installs new versions.
+
+</details>
+
+<details>
+<summary><b>Fedora - COPR</b></summary>
+
+#### 🐧 Fedora, Nobara, Ultramarine, Bazzite
+
+From the [`rafaelgoulart/heronite`](https://copr.fedorainfracloud.org/coprs/rafaelgoulart/heronite/) COPR:
+
+```bash
+sudo dnf copr enable rafaelgoulart/heronite
+sudo dnf install heronite
+```
+
+`sudo dnf upgrade` installs new versions.
+
+On atomic desktops (Bazzite, Silverblue, Kinoite), add the [COPR repo file](https://copr.fedorainfracloud.org/coprs/rafaelgoulart/heronite/) to `/etc/yum.repos.d/`, then run `rpm-ostree install heronite`.
+
+</details>
+
+<details>
+<summary><b>NixOS / Nix</b></summary>
+
+#### ❄️ NixOS and Nix
+
+Run it from the flake. Nix asks whether to use Heronite's binary cache; without it, the first run builds the app from source:
+
+```bash
+nix run github:RafaelGoulartB/Heronite
+```
+
+On NixOS, add the flake as an input and its module:
+
+```nix
+imports = [ inputs.heronite.nixosModules.default ];
+programs.heronite.enable = true;
+# Optional: download the built package instead of compiling it.
+nix.settings = {
+  substituters = [ "https://heronite.cachix.org" ];
+  trusted-public-keys = [ "heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=" ];
+};
+```
+
+`nix flake update` and a rebuild install new versions. More on the binary cache (when it is used, and other ways to add it), the overlay, Home Manager, the package's options, and how native Linux games run are in [`packaging/nix`](packaging/nix/README.md).
+
+</details>
+
+
+
+The Windows files are not code-signed yet, so SmartScreen may warn about them: choose **More info**, then **Run anyway**.
 
 ---
 
 ## Your library, organized
 
-- Browse your **Collection** in Focus, Grid or [List](assets/screenshots/collection-list.webp) view. Compare play time, ratings and HowLongToBeat estimates side by side.
-- **Group and filter** games by platform, store, genre or status. Save views like *Playing now* or *Backlog*.
-- Add **local games**, browser games, scripts or entire ROM folders. Find covers and artwork on Steam, SteamGridDB and IGDB.
-- Rate games and add **custom fields**. Edit several games at once and undo changes.
-- Track **achievements** from stores and local saves. You can also [capture the moment you unlock one](assets/screenshots/achievement-moments.webp).
-- Keep notes, screenshots and replays in each game’s **Journal**.
-- Open any game, page or action from the **command palette** with <kbd>Ctrl</kbd> <kbd>K</kbd>.
+- **Collection:** a list with details or a grid of covers, grouped by status, store, genre, series, game mode (co-op, split screen...), or year, and filtered by any of those or by the tags Steam players gave a game. Details show screenshots, How Long To Beat, achievements, and a play timeline.
+- **Ratings:** give a game half stars or a grade out of 100, and sort, group or build smart categories by it.
+- **Journal:** notes on your play days and screenshots.
+- **Views:** filter, sort, and save presets like Playing now or Backlog. Search forgives typos.
+- **Bulk edits:** change many games at once, with undo.
+- **Command palette:** <kbd>Ctrl</kbd> <kbd>K</kbd> opens any page, action, or game.
+- **Add any game:** programs, browser games, scripts, or ROM folders, with art from Steam, SteamGridDB, IGDB, and more.
+- **Experimental PC metadata:** opt-in, keyless PC metadata and artwork from IGDB via LizardByte GameDB, with verified store IDs where available.
 
 <table>
   <tr>
@@ -74,24 +145,27 @@ The Windows files are not code-signed yet, so SmartScreen may show a warning.
 
 ## Stores and launchers
 
-Choose which stores Heronite syncs with.
-
-- Heronite reads your **Steam** library from the local client, including games shared through Steam Families. The Steam Web API is optional.
-- **Epic Games, GOG and Amazon Games** share one download queue for installs, updates and repairs. On Windows, choose between Legendary and the Epic Games Launcher.
-- **itch.io** lets you install and update games or play copies already installed by the itch app.
-- **Xbox and PC Game Pass** games appear in your Collection on Windows.
-- **Battle.net, EA app, Ubisoft Connect and Rockstar Games** work through their own clients on Windows and Wine on Linux.
-- Sync with **Heroic** on either platform, **Lutris, Bottles and Faugus** on Linux, or **GOG Galaxy and Playnite** on Windows.
-- Import [Playnite 10 backups](assets/screenshots/playnite-backup.webp) on Linux or Windows.
+- **Epic Games, GOG, and Amazon Games:** log in and install, update, repair, or move games from one download queue. On Windows, games from their official launchers come in without downloading again.
+- **itch.io:** log in with an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. When a game has several files, you choose which one to install, can keep more than one, and pick the one Play starts. Windows-only games run under Wine/Proton on Linux.
+- **Steam:** your library comes in by itself, no login needed.
+- **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
+- **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.
+- **Other launchers:** import and sync games from Heroic, Lutris, Bottles, and Faugus on Linux, and from Heroic and Playnite on Windows (Settings → Other launchers).
+- **Games you already have:** add one by hand, or a whole folder at once.
+- **Software:** keep OBS, a mod manager, or a controller mapper one click away in the ☰ menu. Pick them from the programs Heronite finds on your PC (Start menu and Microsoft Store apps on Windows; `.desktop` entries, Flatpak and Snap included, on Linux) or add any other, and list them in the library too if you want.
 
 ## Configure and play
 
-- Manage **Wine and Proton** builds and prefixes on Linux. Choose a version per game and enable frame generation with [MAKO](https://github.com/eugeniosegala/MAKO) or Lossless Scaling.
-- Install **emulators**, scan ROMs, manage save states and export individual saves from [PS1 and PS2 memory cards](assets/screenshots/memory-cards.webp).
-- Customise **launch settings** with presets, scripts and companion apps. On Linux, you can restrict a game’s access to the network and your home folder.
-- Unlock **GOG achievements** without Galaxy through [Comet](https://github.com/imLinguin/comet).
-- Adjust volume, take screenshots and write notes in the **in-game overlay**. On Windows, use windowed or borderless mode.
-- On Linux, monitor performance with **MangoHud** and save instant replays with [GPU Screen Recorder](https://git.dec05eba.com/gpu-screen-recorder/about/).
+- **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free and downloaded by Heronite when you pick it, or Lossless Scaling through lsfg-vk.
+- **Wine Manager (Linux):** download Proton-CachyOS, GE-Proton, and other builds, and manage prefixes.
+- **Launching:** scripts before and after, programs alongside (like trainers), and presets to reuse.
+- **Hooks:** your own scripts or programs when Heronite opens, closes, comes to the front or leaves it, and when any game starts or ends (Settings → Hooks).
+- **Sandbox (Linux):** run untrusted games without network or access to your home folder.
+- **Emulators:** detected by themselves, installed from inside Heronite (AppImage, Flatpak, your distribution's packages, winget or Scoop), or added with RetroArch cores, with ROM scanning and save states.
+- **GOG achievements without GOG Galaxy:** [Comet](https://github.com/imLinguin/comet) runs beside GOG games on Windows and Linux, so what they unlock counts on your GOG account and shows over the game as it happens.
+- **In-game overlay:** volume, screenshots and notes over the game; Linux also has live FPS limits and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
+- **MangoHud (Linux):** choose what its HUD shows over every game (frame rate, frame times, temperatures, load) and how it looks, with a live preview and presets (Settings → MangoHud). When MangoHud is missing, Heronite installs it with your distribution's package manager or shows the command. Game defaults → MangoHud → Also in Steam games puts it in Steam games too, whose launch options Steam keeps: each gets it once, and starting hidden or shown follows the defaults.
+- **Replay (Linux):** save the last seconds of play with Guide + X, recorded by [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/).
 
 <table>
   <tr>
@@ -102,9 +176,9 @@ Choose which stores Heronite syncs with.
 
 ## Look back at what you played
 
-- See your **play time** by week, month or year and set a yearly backlog goal.
-- You can also track **games launched elsewhere** while Heronite is open or in the tray.
-- Relive your **year in review** and share a card with your highlights.
+- **Statistics:** play time by week, month, or year, plus a yearly backlog goal.
+- **Year in review:** your year as full-screen stories, with a card to share.
+- **Sessions:** every launch is recorded, and screenshots are matched to the game.
 
 <table>
   <tr>
@@ -119,9 +193,11 @@ Choose which stores Heronite syncs with.
 
 ## Console mode
 
-Play from the couch with a controller. Console mode can open automatically when you connect one.
+A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, the palette, or with `--console`.
 
-Choose a theme, customise tabs and shelves, or explore your library by system and genre with [Worlds](assets/screenshots/console-worlds.webp).
+- **Themes:** eight layouts (Shelves, Spotlight, Cinema, Grid, Wheel, and more), with your own covers, colours, fonts, and menus.
+- **Share them:** seven built-in themes, or export yours as a `.heronite-theme.json` file.
+- **Light when off:** nothing loads until you turn it on. It can open at startup or when a controller connects.
 
 <table>
   <tr>
@@ -130,21 +206,14 @@ Choose a theme, customise tabs and shelves, or explore your library by system an
   </tr>
 </table>
 
-## Recomp launcher
-
-Browse, install and update fan-made PC ports from [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/), or [import your games and play time](https://heronite.app/guides/import-recomps/). You’ll need your own copy of each game.
-
-<p align="center">
-  <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="680" alt="Heronite’s recomp catalog with game covers, console filters, and a Linux build filter" /></a>
-</p>
-
 ## Make it yours
 
-- Personalise your **desktop** with light and dark themes, animated covers, custom fonts and backgrounds.
-- Use Heronite in English, Brazilian Portuguese, Spanish, German, French, Simplified Chinese, Russian, Turkish, Japanese or Polish.
-- Schedule **backups** of your Collection and protect game saves with [Ludusavi](https://github.com/mtkennerly/ludusavi).
-- **Sync** progress, ratings, notes and saves across PCs or a dual boot through a shared folder or [rclone](https://rclone.org/).
-- Check **disk usage** by game and clean up leftover files.
+- **Appearance:** dark or light, accent colour, fonts, density, and a background picture.
+- **Language:** English, Portuguese (Brazil), Spanish, German, French, Chinese (Simplified), Russian, Turkish, and Polish.
+- **Saves and backups:** Ludusavi save backups after each session (and, if you choose, every 15 minutes to 2 hours while you play), and scheduled Collection backups.
+- **Sync:** status, ratings, notes, and play time stay the same across your PCs or both sides of a dual boot, through a shared folder or a cloud account ([rclone](https://rclone.org/)), which can also keep your backups, saves, and screenshots.
+- **Storage:** see what your games take on each disk and clean up leftovers.
+- **Startup:** start with the system, and launch games from `heronite://` links.
 
 <table>
   <tr>
@@ -157,11 +226,13 @@ Browse, install and update fan-made PC ports from [RecompLauncher](https://recom
 
 Install desktop themes, console themes, metadata sources and extensions made by the community from inside Heronite, or build your own and share them in [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons).
 
-[Desktop themes](docs/extension/themes.md) · [Console themes](docs/extension/console-themes.md) · [Metadata sources](docs/extension/metadata.md) · [Extensions](docs/extension/extensions.md) · [Troubleshooting](docs/extension/extensions.md#if-an-extension-breaks-heronite)
+**Docs:** [Desktop themes](docs/extension/themes.md) · [Console themes](docs/extension/console-themes.md) · [Metadata sources](docs/extension/metadata.md) · [Extensions](docs/extension/extensions.md)
+
+If an add-on keeps Heronite from opening, start it with `--safe-mode`: it starts without the desktop theme and the general extensions for that run (metadata sources and console themes still run), and both stay installed. After a start that does not stay up, Heronite also turns extensions off for the next start by itself and says so ([more](docs/extension/extensions.md#if-an-extension-breaks-heronite)).
 
 ## Light on your PC
 
-Heronite is a native Rust app with a GPU-rendered interface. We [measured idle usage](scripts/idle-cost.sh) with a collection of 200 games.
+A single native process drawn on the GPU, with no bundled browser like Electron-based launchers carry. The idle numbers come from [`scripts/idle-cost.sh`](scripts/idle-cost.sh), so you can check them on your own PC. Usage from a collection with 200 games.
 
 | | Heronite Usage |
 |---|---|
