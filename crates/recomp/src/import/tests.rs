@@ -172,6 +172,71 @@ fn quiver_3_finds_a_default_install_in_the_apps_folder_and_follows_it() {
     assert_eq!(installed::of_game(&l.pc.paths, &game.app_name).unwrap().version, "v4");
 }
 
+/// Issue 866: the launcher in a folder of its own on another drive, the games in one the player chose.
+#[test]
+fn a_quiver_in_a_folder_of_the_players_choice_is_found_with_its_games() {
+    let mut l = Launchers::new();
+    let launcher = l.root.join("Program Files/QuiverLauncher");
+    let games = l.root.join("Heronite/Games/Windows");
+    let boat = games.join("Boat");
+    write(&boat.join(exe("boat")), program("v1"));
+    let places = |link: Option<&str>, log: &str| {
+        let libraries = quiver::portable_libraries(link, log);
+        Places(libraries.into_iter().map(|data| (Source::Quiver, data)).collect())
+    };
+    let log = format!("[Information] Root directory is writable, using packages directory: {}\r\n", launcher.join("packages").display());
+    let link = format!("\"{}\" \"%1\"", launcher.join("QuiverLauncher.exe").display());
+    assert!(places(None, "").0.is_empty());
+
+    // Quiver 3: its files are beside the program.
+    let app = json!({"name": "Boat", "repository": "dev/boat", "folderName": "Boat"});
+    write(&launcher.join("apps.json"), json!({"apps": [app]}).to_string());
+    write(&launcher.join("settings.json"), format!("\u{feff}{}", json!({"AppsPath": games})));
+    write(&boat.join("version.txt"), "v1");
+    l.places = places(None, &log);
+    assert_eq!(l.names(), ["Boat v1"]);
+    assert_eq!(l.found()[0].folder(), boat);
+
+    // Quiver 4 unzipped over it: `data` beside the program, preferred to what 3 left.
+    let data = launcher.join("data");
+    write(&launcher.join("portable.txt"), "");
+    write(&data.join("apps-folder.json"), json!({"path": games}).to_string());
+    write(&data.join("installs.json"), json!({"q_boat": {"version": "v2", "folder": "Boat"}}).to_string());
+    for (link, log) in [(None, log.as_str()), (Some(link.as_str()), "")] {
+        l.places = places(link, log);
+        assert_eq!(l.names(), ["Boat v2"]);
+        assert_eq!(l.found()[0].folder(), boat);
+    }
+    let game = import(&l.pc.paths, &l.found()[0]).unwrap();
+    assert_eq!(l.pc.starts(&game.app_name), boat.join(exe("boat")));
+    assert!(l.found().is_empty());
+}
+
+#[test]
+fn the_paths_of_a_portable_quiver_are_relative_to_its_own_folder() {
+    let mut l = Launchers::new();
+    let launcher = l.root.join("Quiver");
+    let data = launcher.join("data");
+    write(&launcher.join("portable.txt"), "");
+    write(&launcher.join("Apps/Boat").join(exe("boat")), program("v1"));
+    write(&launcher.join("Apps/Boat").join(exe("boat-sail")), program("v1"));
+    l.places = Places(vec![(Source::Quiver, data.clone())]);
+    let program = |apps: &str, install: serde_json::Value| {
+        write(&data.join("apps-folder.json"), json!({"path": apps}).to_string());
+        write(&data.join("installs.json"), json!({"q_boat": install}).to_string());
+        l.found().first().map(|f| f.program.strip_prefix(&launcher).unwrap().to_path_buf())
+    };
+    let (boat, sail) = (Path::new("Apps/Boat").join(exe("boat")), Path::new("Apps/Boat").join(exe("boat-sail")));
+    assert_eq!(program("./Apps", json!({"folder": "Boat"})).as_ref(), Some(&boat));
+    assert_eq!(program("../Quiver/Apps", json!({"folder": "Boat"})).as_ref(), Some(&boat));
+    assert_eq!(program("", json!({"folder": "Boat", "dir": "./Apps/Boat"})).as_ref(), Some(&boat));
+    let picked = format!("./Apps/Boat/{}", exe("boat-sail"));
+    assert_eq!(program("./Apps", json!({"folder": "Boat", "program": picked})).as_ref(), Some(&sail));
+    for picked in [picked, exe("boat-sail")] {
+        assert_eq!(program("./Apps", json!({"folder": "Boat", "launch": {"executable": picked}})).as_ref(), Some(&sail));
+    }
+}
+
 #[test]
 fn a_quiver_game_added_by_hand_is_not_offered_from_an_older_folder() {
     let mut l = Launchers::new();

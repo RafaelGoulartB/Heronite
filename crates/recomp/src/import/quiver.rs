@@ -1,14 +1,17 @@
 //! Quiver Launcher's `installs.json`, with the folder it installs into from `apps-folder.json`.
 
+mod portable;
 mod v3;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
 use super::{first_dir, Entry};
 use crate::{Os, Ref, Source};
+
+pub(super) use portable::{libraries as portable_libraries, link_command};
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -50,9 +53,28 @@ struct Launch {
     prefix: Option<String>,
 }
 
+/// `path` of one of Quiver's files. A portable copy writes `./Apps` for what is in its own folder.
+fn resolve(base: &Path, path: &str) -> PathBuf {
+    if Path::new(path).is_absolute() {
+        return path.into();
+    }
+    let mut out = PathBuf::new();
+    for part in base.join(path).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
 pub(super) fn read(data: &Path) -> Vec<Entry> {
     let apps: AppsFolder = super::json(&data.join("apps-folder.json"));
-    let apps = if apps.path.is_empty() { data.join("apps") } else { data.join(apps.path) };
+    let base = portable::root(data).unwrap_or(data);
+    let apps = if apps.path.is_empty() { data.join("apps") } else { resolve(base, &apps.path) };
     let installs: BTreeMap<String, serde_json::Value> = super::json(&data.join("installs.json"));
     let current = installs.into_iter().filter_map(|(id, install)| entry(id, serde_json::from_value(install).ok()?, data, &apps));
     current.chain(v3::read(data)).collect()
@@ -63,12 +85,19 @@ fn entry(id: String, install: Install, data: &Path, apps: &Path) -> Option<Entry
     if install.installer.is_some() || install.setup || (install.folder.is_empty() && install.dir.is_none()) {
         return None;
     }
-    let folder = apps.join(named(&install.dir).unwrap_or_else(|| install.folder.clone()));
-    let prefix = match named(&install.launch.prefix) {
-        Some(prefix) => first_dir([(folder.join(&prefix), folder.join(prefix))]),
+    let portable = portable::root(data);
+    let base = portable.unwrap_or(apps);
+    let folder = named(&install.dir).map_or_else(|| apps.join(&install.folder), |dir| resolve(base, &dir));
+    // Relative to the game's folder, unless a portable copy says `./`.
+    let launch = |path: String| match (portable, Path::new(&path).components().next()) {
+        (Some(root), Some(Component::CurDir | Component::ParentDir)) => resolve(root, &path),
+        _ => folder.join(path),
+    };
+    let prefix = match named(&install.launch.prefix).map(launch) {
+        Some(prefix) => first_dir([(prefix.clone(), prefix)]),
         None => first_dir([(data.join("proton").join(&install.folder), data.join("proton").join(&install.folder))]),
     };
-    let program = named(&install.program).map(|p| apps.join(p)).or_else(|| named(&install.launch.executable).map(|p| folder.join(p)));
+    let program = named(&install.program).map(|p| resolve(base, &p)).or_else(|| named(&install.launch.executable).map(launch));
     let seconds = |ms: f64| (ms / 1000.) as i64;
     // One the player added is named by its repository: `github:owner/name`.
     let repo = id.split_once(':').filter(|(server, _)| *server == "github").map(|(_, repo)| format!("https://github.com/{repo}"));
