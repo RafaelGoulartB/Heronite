@@ -8,7 +8,7 @@ use crate::paths::DataPaths;
 
 /// Set (`true`) in the overlay meta of the Steam entries this app adds by
 /// itself (library import, games installed outside the Collection). Such an
-/// entry, while untouched, gives way to a twin from another source.
+/// entry, while untouched, gives way to a matching local executable.
 pub const AUTO_KEY: &str = "heroniteSteamAuto";
 
 /// Set (`true`) in the overlay meta of the Steam entries the library import
@@ -39,6 +39,9 @@ pub struct SteamOwnedFile {
     pub games: Vec<SteamOwnedGame>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub family: Vec<SteamOwnedGame>,
+    /// Earlier versions skipped Steam entries for games owned in other stores.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub store_copies: bool,
     /// When the library was last read (RFC 3339).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
@@ -204,6 +207,30 @@ pub fn twins(candidates: &[Candidate<'_>], owned: &SteamOwnedFile) -> HashMap<St
         out.insert(id.to_string(), c.key.to_string());
     }
     out
+}
+
+/// A local executable can be the Steam installation itself. A different
+/// store or launcher has its own install and launch actions.
+pub fn separate_store(runner: &str, meta: Option<&LocalGameMeta>) -> bool {
+    runner != "sideload"
+        || meta.is_some_and(|m| {
+            m.source.starts_with("ext:")
+                || matches!(m.source.as_str(), "epic" | "gog" | "amazon" | "itch" | "xbox")
+                || matches!(m.launch_kind.as_str(), crate::clients::LAUNCH_KIND | crate::xbox::LAUNCH_KIND | crate::launchers::LAUNCH_KIND)
+        })
+}
+
+/// A status can have created a placeholder before the library entry
+/// existed. Fill in its Steam launch details without losing the status.
+pub fn insert_meta(file: &mut LocalMetaFile, meta: &LocalGameMeta) {
+    let saved = file.games.entry(meta.app_name.clone()).or_insert_with(|| meta.clone());
+    if saved.launch_kind == "unavailable" && saved.source == "manual" && saved.steam_app_id.is_none() {
+        let status = saved.completion_status_id.take();
+        *saved = meta.clone();
+        if status.is_some() {
+            saved.completion_status_id = status;
+        }
+    }
 }
 
 /// Whether this app added the entry by itself: a Steam game from the library

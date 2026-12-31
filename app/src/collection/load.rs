@@ -60,7 +60,12 @@ pub fn preload_library(cx: &App) {
     let saved = heronite_data::ui_state::UiState::load(&app_paths).show_hidden;
     let include_hidden = crate::services::hidden_lock::shown(saved, &app_paths);
     let (paths, cache) = (data_paths.clone(), app_paths.cache);
-    let task = cx.background_spawn(async move { load_all(&paths, &cache, include_hidden) });
+    let task = cx.background_spawn(async move {
+        if let Err(e) = heronite_steam::library::migrate_store_copies(&paths) {
+            log::warn!("restoring Steam copies from the library cache: {e:#}");
+        }
+        load_all(&paths, &cache, include_hidden)
+    });
     PRELOAD.with(|p| *p.borrow_mut() = Some(Preload { root: data_paths.root, include_hidden, task }));
 }
 

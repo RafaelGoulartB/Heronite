@@ -40,7 +40,7 @@ impl CopiesFile {
         })
     }
 
-    fn is_apart(&self, a: &str, b: &str) -> bool {
+    pub fn is_apart(&self, a: &str, b: &str) -> bool {
         self.apart.iter().any(|[x, y]| (x == a && y == b) || (x == b && y == a))
     }
 
@@ -516,8 +516,15 @@ fn has_disc_tag(title: &str) -> bool {
 fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>) -> Ordering {
     let chosen = |g: &CollectionGame| preferred.contains(g.key.as_str());
     let mirror = |g: &CollectionGame| g.galaxy_release_key().is_some();
+    // A newly imported Steam copy can already have install and play history.
+    // Preserve the customized store card, without inventing a user preference.
+    // Play still resolves to an installed copy.
+    let customized = |g: &CollectionGame| {
+        g.steam_copy_key.is_some() && (g.favourite || g.status_raw.is_some() || g.overrides.is_some() || g.art.is_some())
+    };
     chosen(b)
         .cmp(&chosen(a))
+        .then_with(|| customized(b).cmp(&customized(a)))
         .then(b.installed.cmp(&a.installed))
         // The direct store offers Install when absent and can follow the
         // game process when present. A user preference still wins.
@@ -526,6 +533,9 @@ fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>)
         // ISO 8601 dates of one format sort as text.
         .then_with(|| b.last_played.cmp(&a.last_played))
         .then(b.playtime_minutes.cmp(&a.playtime_minutes))
+        // Keep the store card the user already saw before the unused Steam
+        // copy became a separate entry. Preference, installs and play still win.
+        .then_with(|| b.steam_copy_key.is_some().cmp(&a.steam_copy_key.is_some()))
         .then_with(|| store_rank(store_of(a)).cmp(&store_rank(store_of(b))))
         .then_with(|| a.key.cmp(&b.key))
 }
