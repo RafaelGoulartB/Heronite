@@ -20,7 +20,7 @@ use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::icon;
 
 const PAGE_SIZE: usize = 24;
-const ART_EXT: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "avif"];
+const ART_EXT: [&str; 7] = ["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 
 pub struct ScreenshotArtDialog {
     service: Arc<MetadataService>,

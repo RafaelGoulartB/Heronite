@@ -1544,7 +1544,7 @@ fn set_art_needs_no_gesture_and_answers_each_game_with_one_undo_entry() {
         got,
         json!({ "games": [
             { "key": "alpha", "set": ["cover"], "removed": [], "skipped": [
-                { "kind": "hero", "why": "notes.txt is not a PNG, JPEG, WebP or GIF picture" },
+                { "kind": "hero", "why": "notes.txt is not a PNG, JPEG, WebP, GIF or JPEG XL picture" },
                 { "kind": "logo", "why": "there is no file logos/a.png" },
             ] },
             { "key": "bravo", "set": [], "removed": ["cover"], "skipped": [] },

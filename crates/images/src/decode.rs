@@ -12,9 +12,12 @@ pub fn fits_source_pixels(w: u32, h: u32) -> bool {
 }
 
 /// The width and height the picture `bytes` hold, read from its header
-/// without decoding a pixel (PNG, JPEG, WebP, GIF, BMP). Whether the loader
+/// without decoding a pixel (PNG, JPEG, WebP, GIF, BMP, JPEG XL). Whether the loader
 /// decodes it is [`fits_source_pixels`].
 pub fn source_size(bytes: &[u8]) -> Result<(u32, u32)> {
+    if crate::jxl::is_jxl(bytes) {
+        return crate::jxl::source_size(bytes);
+    }
     let fmt = image::guess_format(bytes).map_err(|e| ImageError::NotAnImage(e.to_string()))?;
     let mut reader = image::ImageReader::with_format(Cursor::new(bytes), fmt);
     let mut limits = image::Limits::default();
@@ -39,13 +42,16 @@ pub(crate) struct Raster {
 }
 
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
-    crate::avif::is_avif(bytes) || image::guess_format(bytes).is_ok()
+    crate::avif::is_avif(bytes) || crate::jxl::is_jxl(bytes) || image::guess_format(bytes).is_ok()
 }
 
 pub(crate) fn decode(bytes: &[u8], tw: u32, th: u32, jpeg_scaled: bool) -> Result<Raster> {
     // Before `guess_format`, which knows AVIF but has no decoder for it here.
     if crate::avif::is_avif(bytes) {
         return crate::avif::decode(bytes);
+    }
+    if crate::jxl::is_jxl(bytes) {
+        return crate::jxl::decode(bytes);
     }
     let fmt = image::guess_format(bytes).map_err(|e| ImageError::NotAnImage(e.to_string()))?;
     if fmt == image::ImageFormat::Jpeg {

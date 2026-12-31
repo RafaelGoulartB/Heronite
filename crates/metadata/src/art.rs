@@ -167,6 +167,7 @@ fn ext_from_url(url: &str, content_type: &str) -> String {
         "image/webp" => "webp",
         "image/gif" => "gif",
         "image/avif" => "avif",
+        "image/jxl" => "jxl",
         _ => "",
     };
     if !from_type.is_empty() {
@@ -183,7 +184,7 @@ fn download_image_bytes(http: &Http, url: &str, kind: ArtKind) -> Result<(Vec<u8
     let resp = http
         .get(url)
         .header("User-Agent", DOWNLOAD_UA)
-        .header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,video/webm,video/mp4,*/*;q=0.8")
+        .header("Accept", "image/jxl,image/avif,image/webp,image/png,image/jpeg,image/gif,video/webm,video/mp4,*/*;q=0.8")
         .header("Referer", "https://duckduckgo.com/")
         .timeout_secs(if cover { 90 } else { 25 })
         .max_bytes(if cover { MAX_COVER_BYTES } else { MAX_IMAGE_BYTES })

@@ -590,7 +590,7 @@ fn a_cover_that_is_too_large_not_a_picture_or_refused_leaves_no_file() {
     assert!(matches!(fetch("/short"), Err(CoverError::Fetch(DownloadError::Incomplete { .. } | DownloadError::Network(_)))));
     assert!(names(&dir).is_empty(), "{:?}", names(&dir));
     assert_eq!(fetch("/just-right").unwrap(), dir.join("c.png"));
-    assert_eq!(CoverError::NotAnImage.to_string(), "the answer is not a PNG, JPEG, WebP or GIF picture");
+    assert_eq!(CoverError::NotAnImage.to_string(), "the answer is not a PNG, JPEG, WebP, GIF or JPEG XL picture");
     for kind in [&b"GIF89a..."[..], b"RIFF\0\0\0\0WEBPVP8 "] {
         assert!(picture_type(kind).is_some());
     }

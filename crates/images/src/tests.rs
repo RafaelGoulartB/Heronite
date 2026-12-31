@@ -42,6 +42,19 @@ fn bgra_layout_and_straight_alpha() {
 }
 
 #[test]
+fn jxl_uses_the_same_artwork_pipeline_as_other_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("art.jxl");
+    std::fs::write(&p, include_bytes!("../tests/fixtures/opaque-4x3.jxl")).unwrap();
+    let o = opts(dir.path());
+    let chain = [ImageRef::File(p)];
+    let d = load_cover(&chain, 4, 3, &o).unwrap();
+    assert_eq!((d.width, d.height), (4, 3));
+    assert_eq!(d.bgra, [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 60, 40, 20, 255].repeat(3));
+    assert_eq!(d, load_cover(&chain, 4, 3, &o).unwrap());
+}
+
+#[test]
 fn thumb_cache_hit_and_invalidation() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("a.png");

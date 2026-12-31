@@ -140,7 +140,7 @@ pub struct PictureFile {
 }
 
 /// A picture read from a [`PictureFile`]: its bytes, its type by its content
-/// (`png`, `jpg`, `webp`, `gif`) and its size in pixels.
+/// (`png`, `jpg`, `webp`, `gif`, `jxl`) and its size in pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
     pub bytes: Vec<u8>,
@@ -160,7 +160,7 @@ impl PictureFile {
     }
 
     /// Reads the picture: a regular file (a link is not followed) of at most
-    /// [`MAX_PICTURE_BYTES`], a PNG, JPEG, WebP or GIF by its first bytes (as
+    /// [`MAX_PICTURE_BYTES`], a PNG, JPEG, WebP, GIF or JPEG XL by its first bytes (as
     /// a store's fetched cover is), with no more pixels than Heronite's image
     /// loader decodes. The error says why, for the extension.
     pub fn read(&self) -> Result<Picture, String> {
@@ -182,7 +182,7 @@ impl PictureFile {
         if bytes.len() as u64 > MAX_PICTURE_BYTES {
             return Err(too_large());
         }
-        let not_a_picture = || format!("{} is not a PNG, JPEG, WebP or GIF picture", self.shown);
+        let not_a_picture = || format!("{} is not a PNG, JPEG, WebP, GIF or JPEG XL picture", self.shown);
         let ext = crate::store_download::picture_type(&bytes).ok_or_else(not_a_picture)?;
         let (width, height) = heronite_images::source_size(&bytes).map_err(|_| not_a_picture())?;
         if !heronite_images::fits_source_pixels(width, height) {
@@ -355,13 +355,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn jxl_picture_is_read_by_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = include_bytes!("../../images/tests/fixtures/alpha-4x3.jxl");
+        let p = picture_at(dir.path(), "art", bytes).read().unwrap();
+        assert_eq!((p.ext, p.width, p.height), ("jxl", 4, 3));
+    }
+
+    #[test]
     fn a_file_that_is_not_a_picture_is_said_so() {
         let dir = tempfile::tempdir().unwrap();
         let e = picture_at(dir.path(), "a.png", b"plain text, not a picture").read().unwrap_err();
-        assert_eq!(e, "a.png is not a PNG, JPEG, WebP or GIF picture");
+        assert_eq!(e, "a.png is not a PNG, JPEG, WebP, GIF or JPEG XL picture");
         let mut header_only = png(6, 9);
         header_only.truncate(8);
-        assert_eq!(picture_at(dir.path(), "b.png", &header_only).read().unwrap_err(), "b.png is not a PNG, JPEG, WebP or GIF picture");
+        assert_eq!(
+            picture_at(dir.path(), "b.png", &header_only).read().unwrap_err(),
+            "b.png is not a PNG, JPEG, WebP, GIF or JPEG XL picture"
+        );
     }
 
     #[test]

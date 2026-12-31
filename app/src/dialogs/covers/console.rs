@@ -22,7 +22,7 @@ use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
 
-const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "jxl"];
 
 const NOW_W: f32 = 290.;
 const SIDE: f32 = 46.;
