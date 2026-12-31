@@ -26,7 +26,7 @@
 
 Heronite brings your games from Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox and PC Game Pass, Battle.net, EA app, Ubisoft Connect, and Rockstar Games, plus emulated, native Linux, and Windows games, into one Collection. It launches them natively, through Wine/Proton on Linux, or through an emulator, records every session, and [stays light on your PC](#light-on-your-pc) as a native Rust app (GPUI, GPU rendered).
 
-Coming from Heroic, Lutris, Bottles, Faugus, GOG Galaxy, or Playnite? Heronite imports your games from them. You can also [import games and play time from RecompLauncher and Quiver Launcher](#recomp-launcher).
+Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your games from them. You can also [import games and play time from RecompLauncher and Quiver Launcher](#recomp-launcher).
 
 ## 📥 Download
 
@@ -59,9 +59,9 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ## Your library, organized
 
-- **Collection:** a list with details or a grid of covers, grouped by system, status, store, genre, series, game mode (co-op, split screen...), or year, and filtered by any of those or by the tags Steam players gave a game. Details show screenshots, How Long To Beat, achievements, and a play timeline.
+- **Collection:** a list with details or a grid of covers, grouped by status, store, genre, series, game mode (co-op, split screen...), or year, and filtered by any of those or by the tags Steam players gave a game. Details show screenshots, How Long To Beat, achievements, and a play timeline.
 - **Ratings:** give a game half stars or a grade out of 100, and sort, group or build smart categories by it.
-- **Journal:** notes on your play days, screenshots and replays.
+- **Journal:** notes on your play days and screenshots.
 - **Views:** filter, sort, and save presets like Playing now or Backlog. Search forgives typos.
 - **Bulk edits:** change many games at once, with undo.
 - **Command palette:** <kbd>Ctrl</kbd> <kbd>K</kbd> opens any page, action, or game.
@@ -78,11 +78,11 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 ## Stores and launchers
 
 - **Epic Games, GOG, and Amazon Games:** log in and install, update, repair, or move games from one download queue. On Windows, games from their official launchers come in without downloading again.
-- **itch.io** lets you install, update, and uninstall games you bought or claimed. Log in with your browser (Linux) or an API key. Heronite uses butler, itch.io's own download tool. Windows-only games run under Wine/Proton on Linux.
-- **Steam** reads your library from the Steam app on this PC by default, including Steam Families. You don't need to sign in to Heronite.
+- **itch.io:** log in with an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. When a game has several files, you choose which one to install, can keep more than one, and pick the one Play starts. Windows-only games run under Wine/Proton on Linux.
+- **Steam:** your library comes in by itself, no login needed.
 - **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
 - **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.
-- **Other launchers** can keep games in sync with Heroic, Lutris, Bottles, and Faugus on Linux, and with Heroic, GOG Galaxy, and Playnite on Windows.
+- **Other launchers:** import and sync games from Heroic, Lutris, Bottles, and Faugus on Linux, and from Heroic and Playnite on Windows.
 - **Games you already have:** add one by hand, or a whole folder at once.
 - **Software:** keep OBS, a mod manager, or a controller mapper one click away in the ☰ menu. Pick them from the programs Heronite finds on your PC (Start menu and Microsoft Store apps on Windows; `.desktop` entries, Flatpak and Snap included, on Linux) or add any other, and list them in the library too if you want.
 
@@ -127,7 +127,7 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, the palette, or with `--console`.
 
-- **Themes:** nine layouts (Shelves, Spotlight, Cinema, Grid, Wheel, Worlds and more), with your own covers, colours, fonts, and menus.
+- **Themes:** nine layouts (Shelves, Spotlight, Cinema, Grid, Wheel, and more), with your own covers, colours, fonts, and menus.
 - **Share them:** seven built-in themes, or export yours as a `.heronite-theme.json` file.
 - **Light when off:** nothing loads until you turn it on. It can open at startup or when a controller connects.
 
