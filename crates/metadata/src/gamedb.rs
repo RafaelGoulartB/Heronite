@@ -3,6 +3,7 @@
 mod aliases;
 mod bucket_cache;
 mod localized;
+mod membership;
 mod model;
 mod store_index;
 
@@ -290,6 +291,7 @@ struct Gate {
     next: Option<Instant>,
     blocked: Option<Instant>,
     title_cache: bucket_cache::BucketCache,
+    memberships: membership::Cache,
 }
 
 enum Recovery {
@@ -751,7 +753,9 @@ pub(crate) struct GameDbState {
 
 impl GameDbState {
     pub(crate) fn clear_cache(&self) {
-        self.gate.lock().title_cache.clear();
+        let mut gate = self.gate.lock();
+        gate.title_cache.clear();
+        gate.memberships = Default::default();
     }
 
     pub(crate) fn media(&self, ctx: &SourceContext<'_>, id: u64) -> Lookup<StoreMedia> {
@@ -790,10 +794,7 @@ impl MetadataSource for GameDbSource {
             return Lookup::Skipped;
         }
         let mut gate = self.state.gate.lock();
-        as_lookup(gate.lookup(ctx, game, own_id(game))).map(|(row, how)| {
-            let platforms = gate.platforms(ctx, !row.platforms.is_empty());
-            row.candidate(&game.app_name, &game.runner, how, &platforms)
-        })
+        as_lookup(gate.lookup(ctx, game, own_id(game))).map(|(row, how)| gate.import_candidate(ctx, game, &row, how))
     }
 
     fn lookup_id(&self, ctx: &SourceContext<'_>, game: &SourceGame, id: &str) -> Lookup<MetadataCandidate> {
@@ -802,10 +803,7 @@ impl MetadataSource for GameDbSource {
             return Lookup::Skipped;
         }
         let mut gate = self.state.gate.lock();
-        as_lookup(gate.detail(ctx, id)).map(|row| {
-            let platforms = gate.platforms(ctx, !row.platforms.is_empty());
-            row.candidate(&game.app_name, &game.runner, MatchedBy::SourceId, &platforms)
-        })
+        as_lookup(gate.detail(ctx, id)).map(|row| gate.import_candidate(ctx, game, &row, MatchedBy::SourceId))
     }
 
     fn search(&self, ctx: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {

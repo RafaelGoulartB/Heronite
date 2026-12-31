@@ -37,11 +37,12 @@ pub struct SourceContext<'a> {
     pub paths: &'a DataPaths,
     pub http: &'a Http,
     settings: OnceLock<MetadataSettings>,
+    pub(crate) resolve_gamedb_series: bool,
 }
 
 impl<'a> SourceContext<'a> {
     pub fn new(paths: &'a DataPaths, http: &'a Http) -> Self {
-        Self { paths, http, settings: OnceLock::new() }
+        Self { paths, http, settings: OnceLock::new(), resolve_gamedb_series: false }
     }
 
     /// The effective `settings.metadata` (credentials, options), read on

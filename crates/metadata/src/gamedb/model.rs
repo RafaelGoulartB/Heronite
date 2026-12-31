@@ -275,6 +275,40 @@ impl Game {
         release_year(self.original_release().as_deref())
     }
 
+    /// GameDB can repeat the primary franchise in both fields. Only an
+    /// identical mirror is corroboration, never a second franchise.
+    pub(super) fn collection_candidates(&self) -> Option<Vec<(u64, &str)>> {
+        let franchise = match (self.franchises.as_slice(), &self.franchise) {
+            ([one], None) | ([], Some(one)) => one,
+            ([one], Some(other)) if one.id == other.id && one.name == other.name => one,
+            _ => return None,
+        };
+        let name = franchise.name.as_deref()?.trim();
+        let key = normalize_title(name);
+        let count = self.collections.len() + usize::from(self.collection.is_some());
+        if self.id == 0 || franchise.id? == 0 || key.is_empty() || !(2..=4).contains(&count) {
+            return None;
+        }
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        let mut rows = Vec::new();
+        let mut parent = None;
+        for collection in self.collections.iter().chain(&self.collection) {
+            let id = collection.id?;
+            let label = collection.name.as_deref()?.trim();
+            let normalized = normalize_title(label);
+            if id == 0 || !ids.insert(id) || normalized.is_empty() || !names.insert(normalized.clone()) {
+                return None;
+            }
+            if normalized == key && super::compatible_plus(name, label) {
+                parent = Some(rows.len());
+            }
+            rows.push((id, label));
+        }
+        rows.swap(0, parent?);
+        Some(rows)
+    }
+
     pub(super) fn ratings(&self) -> Vec<AgeRating> {
         let rows: Vec<_> = self
             .age_ratings
