@@ -34,7 +34,63 @@ pub(super) fn start(tr: Translator) -> Option<(Source, UnboundedReceiver<PadMsg>
 
 /// Devices that only look like gamepads (the "joystick" interface of some wireless keyboards) have no south (A) button.
 fn is_gamepad(pad: &gilrs::Gamepad<'_>) -> bool {
+    has_south(pad) || is_numbered(pad)
+}
+
+fn has_south(pad: &gilrs::Gamepad<'_>) -> bool {
     pad.button_code(gilrs::Button::South).is_some()
+}
+
+/// What a numbered pad is called, whatever name it gives itself: the buttons shown follow the name.
+const PRO_CONTROLLER: &str = "Nintendo Switch Pro Controller";
+
+/// A Switch Pro Controller, in practice a clone, whose buttons only have numbers (`BTN_TRIGGER` onwards). gilrs names them
+/// for the versions of the controller in its list, and drops the names for any other version; SDL, which games use, looks
+/// again without the version.
+fn is_numbered(pad: &gilrs::Gamepad<'_>) -> bool {
+    is_numbered_pro(pad.uuid(), has_south(pad))
+}
+
+/// Over Bluetooth only: by cable the same numbers cover the timer and the battery of another report, not the buttons.
+fn is_numbered_pro(uuid: [u8; 16], has_south: bool) -> bool {
+    /// The bus (Bluetooth), the vendor and the product, as gilrs lays them out; the version follows.
+    const ID: [u8; 12] = [0x05, 0, 0, 0, 0x7e, 0x05, 0, 0, 0x09, 0x20, 0, 0];
+    uuid.starts_with(&ID) && !has_south
+}
+
+fn name(pad: &gilrs::Gamepad<'_>) -> String {
+    if is_numbered(pad) { PRO_CONTROLLER } else { pad.name() }.to_string()
+}
+
+/// The button of an [`is_numbered`] pad, from gilrs' code for it: in the order of the controller's simple Bluetooth report
+/// (0x3f), as gilrs has it for the version it knows.
+fn numbered_button(code: u32) -> Option<PadButton> {
+    use PadButton as B;
+    /// `EV_KEY` and `BTN_TRIGGER`, the first button.
+    const FIRST: u32 = 0x0001_0120;
+    const ORDER: [Option<PadButton>; 13] = [
+        // B, A, Y, X.
+        Some(B::South),
+        Some(B::East),
+        Some(B::West),
+        Some(B::North),
+        Some(B::LB),
+        Some(B::RB),
+        Some(B::LT),
+        Some(B::RT),
+        Some(B::Select),
+        Some(B::Start),
+        // The sticks pressed in.
+        None,
+        None,
+        Some(B::Guide),
+    ];
+    *ORDER.get(code.checked_sub(FIRST)? as usize)?
+}
+
+/// The button of an event: gilrs' name for it, or the number's on an [`is_numbered`] pad.
+fn pressed(b: gilrs::Button, code: u32, numbered: bool) -> Option<PadButton> {
+    button(b).or_else(|| if numbered { numbered_button(code) } else { None })
 }
 
 fn button(b: gilrs::Button) -> Option<PadButton> {
@@ -121,12 +177,12 @@ fn run(tx: UnboundedSender<PadMsg>, stop: Arc<AtomicBool>, mut tr: Translator) {
     // The pads whose top and left buttons arrive swapped.
     let mut swapped: HashSet<gilrs::GamepadId> = HashSet::new();
     for (id, pad) in gilrs.gamepads().filter(|(_, p)| is_gamepad(p)) {
-        log::info!("controller: {}", pad.name());
+        log::info!("controller: {}", name(&pad));
         if swaps_north_west(&pad) {
             log::info!("controller {}: X and Y read as the kernel names them, swapped back", pad.name());
             swapped.insert(id);
         }
-        send(PadMsg::Connected(pad.name().to_string(), false));
+        send(PadMsg::Connected(name(&pad), false));
     }
     while !stop.load(Ordering::Relaxed) {
         let now = Instant::now();
@@ -145,13 +201,14 @@ fn run(tx: UnboundedSender<PadMsg>, stop: Arc<AtomicBool>, mut tr: Translator) {
         }
         use gilrs::EventType as E;
         let fixed = swapped.contains(&ev.id);
+        let numbered = is_numbered(&gilrs.gamepad(ev.id));
         let raw = match ev.event {
-            E::ButtonPressed(b, _) => button(b).map(|b| RawEvent::Button(face(b, fixed), true)),
-            E::ButtonReleased(b, _) => button(b).map(|b| RawEvent::Button(face(b, fixed), false)),
+            E::ButtonPressed(b, code) => pressed(b, code.into_u32(), numbered).map(|b| RawEvent::Button(face(b, fixed), true)),
+            E::ButtonReleased(b, code) => pressed(b, code.into_u32(), numbered).map(|b| RawEvent::Button(face(b, fixed), false)),
             E::AxisChanged(a, v, _) => axis(a).map(|a| RawEvent::Axis(a, v)),
             E::Connected => {
                 let pad = gilrs.gamepad(ev.id);
-                let name = pad.name().to_string();
+                let name = name(&pad);
                 log::info!("controller connected: {name}");
                 if swaps_north_west(&pad) {
                     log::info!("controller {name}: X and Y read as the kernel names them, swapped back");
@@ -161,7 +218,7 @@ fn run(tx: UnboundedSender<PadMsg>, stop: Arc<AtomicBool>, mut tr: Translator) {
             }
             E::Disconnected => {
                 swapped.remove(&ev.id);
-                let remaining = gilrs.gamepads().find(|(_, p)| p.is_connected() && is_gamepad(p)).map(|(_, p)| p.name().to_string());
+                let remaining = gilrs.gamepads().find(|(_, p)| p.is_connected() && is_gamepad(p)).map(|(_, p)| name(&p));
                 log::info!("controller disconnected; left: {remaining:?}");
                 Some(RawEvent::Disconnected { remaining })
             }
@@ -195,6 +252,42 @@ mod tests {
         assert_eq!(button(B::C), None);
         assert_eq!(axis(gilrs::Axis::DPadY), Some(StickAxis::DPadY));
         assert_eq!(axis(gilrs::Axis::LeftZ), None);
+    }
+
+    #[test]
+    fn only_a_bluetooth_pro_controller_without_named_buttons_is_numbered() {
+        let uuid = |bus, vendor: u16, product: u16, version: u16| {
+            let ([v0, v1], [p0, p1], [n0, n1]) = (vendor.to_le_bytes(), product.to_le_bytes(), version.to_le_bytes());
+            [bus, 0, 0, 0, v0, v1, 0, 0, p0, p1, 0, 0, n0, n1, 0, 0]
+        };
+        assert!(is_numbered_pro(uuid(5, 0x057e, 0x2009, 0x0100), false));
+        assert!(is_numbered_pro(uuid(5, 0x057e, 0x2009, 0x8001), false), "whatever the version");
+        assert!(!is_numbered_pro(uuid(3, 0x057e, 0x2009, 0x0111), false), "by cable");
+        assert!(!is_numbered_pro(uuid(5, 0x057e, 0x2009, 0x0100), true), "its buttons have names");
+        assert!(!is_numbered_pro(uuid(5, 0x057e, 0x2006, 0x0100), false), "a Joy-Con");
+        assert!(!is_numbered_pro(uuid(5, 0x1234, 0x2009, 0x0100), false));
+    }
+
+    #[test]
+    fn numbered_buttons_are_read_on_numbered_pads_only() {
+        let unknown = |n: u32, numbered| pressed(gilrs::Button::Unknown, 0x1_0120 + n, numbered);
+        let read: Vec<_> = (0..14).map(|n| unknown(n, true)).collect();
+        use PadButton as B;
+        let named = [B::South, B::East, B::West, B::North, B::LB, B::RB, B::LT, B::RT, B::Select, B::Start].map(Some);
+        assert_eq!(read[..10], named);
+        assert_eq!(read[10..], [None, None, Some(B::Guide), None], "the sticks pressed in, Home, Capture");
+        assert_eq!(unknown(0, false), None);
+        assert_eq!(pressed(gilrs::Button::DPadUp, 0x1_0220, true), Some(B::Up));
+        assert_eq!(pressed(gilrs::Button::Unknown, 0x3_0120, true), None, "an axis");
+    }
+
+    #[test]
+    fn a_numbered_pad_confirms_with_its_a_as_nintendo_s_own_does() {
+        use crate::console::{look::glyphs_for_controller, Pad};
+        use heronite_data::console_theme::Glyphs;
+        assert_eq!(glyphs_for_controller(PRO_CONTROLLER), Glyphs::Nintendo);
+        let press = |n: u32| super::super::button_pad(numbered_button(0x1_0120 + n).unwrap(), true);
+        assert_eq!([0, 1, 2, 3].map(press), [Pad::B, Pad::A, Pad::X, Pad::Y].map(Some), "B, A, Y, X as printed");
     }
 
     #[test]
