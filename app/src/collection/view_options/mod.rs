@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::settings::EffectiveSettings;
 use heronite_i18n::tr;
 
 use super::header::Menu;
@@ -28,6 +27,7 @@ use crate::ui::{glass, icon, scroll_of, with_scrollbar};
 use sections::{Dragged, Follow};
 use sliders::{LookField, LookSlider};
 pub(super) use state::LookState;
+use state::Saved;
 use widgets::{faded, link, Pick};
 
 pub(super) const MENU_W: f32 = 440.;
@@ -103,8 +103,7 @@ pub(super) struct LookMenu {
     base: Option<LookState>,
     /// The look to go back to while [`Self::base`] shows.
     comparing: Option<LookState>,
-    /// The settings the menu saved since the library was loaded.
-    saved: Option<Box<EffectiveSettings>>,
+    saved: Saved,
     drag: Option<Dragged>,
     /// Changes with the order of the sections and with what is shown.
     epoch: u64,

@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedReceiver;
@@ -54,11 +55,30 @@ impl CollectionView {
                 // triggering a full library reload every 2 seconds.
                 let meta_busy =
                     cx.try_global::<crate::dialogs::metadata_update::hub::HubGlobal>().is_some_and(|h| h.0.read(cx).service.is_busy());
-                !this.refreshing && !meta_busy && this.lib.as_ref().is_some_and(|l| l.changed_on_disk())
+                // Nor while a slider or "Hold to compare" shows what is not saved.
+                let lib = this.lib.clone().filter(|_| !this.refreshing && !meta_busy && !this.background_in_hand())?;
+                this.disk_seen.as_ref().map_or_else(|| lib.changed_on_disk(), |s| s.changed_on_disk()).then_some(lib)
             }) else {
                 break;
             };
-            if changed && this.update(cx, |this, cx| this.reload(cx)).is_err() {
+            let Some(lib) = changed else { continue };
+            // A slider of the background writes the same file as the settings
+            // the library is built with, but no game depends on it.
+            let read = lib.clone();
+            let background = cx.background_spawn(async move { read.background_change() }).await;
+            let told = this.update(cx, |this, cx| {
+                // Something began meanwhile: the next look finds the change again.
+                if this.refreshing || this.background_in_hand() || !this.lib.as_ref().is_some_and(|l| Arc::ptr_eq(l, &lib)) {
+                    return;
+                }
+                let Some((seen, settings)) = background.filter(|_| !this.saved_beyond_background()) else {
+                    return this.reload(cx);
+                };
+                this.disk_seen = Some(seen);
+                this.background_changed(&settings);
+                cx.notify();
+            });
+            if told.is_err() {
                 break;
             }
         })

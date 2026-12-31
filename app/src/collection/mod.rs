@@ -250,6 +250,9 @@ pub struct CollectionView {
     refreshing: bool,
     /// A reload was asked for while one ran: load again when it ends.
     reload_again: bool,
+    /// The library's files as last looked at, when they changed since it was
+    /// read without asking for another read (see `spawn_disk_watch`).
+    disk_seen: Option<heronite_data::LibraryStamp>,
     runtime: Arc<GameRuntime>,
     /// app_name -> started tracking (Launching/Running).
     playing: HashMap<String, bool>,
@@ -517,6 +520,7 @@ impl CollectionView {
             view_menu,
             refreshing: false,
             reload_again: false,
+            disk_seen: None,
             runtime,
             playing: HashMap::new(),
             preparing: HashMap::new(),
@@ -954,6 +958,10 @@ impl CollectionView {
             None if self.stage_enabled && self.stage_is_solid() => stage::solid(self.scrim),
             None => stage::stage(None, self.scrim, 1.),
         };
+        // Solid panels put an opaque veil under a page: the picture and its
+        // full-window gradients would be drawn for nothing in every frame.
+        // They stay in the tree, or their fade would start again after it.
+        let covered = on_page && theme::page_backdrop().a >= 1.;
         // Under a page only the stage shows: the library side is not built
         // (every frame of the page would build and throw it away).
         let library = if on_page {
@@ -1011,9 +1019,15 @@ impl CollectionView {
             .font_family(theme::font_body())
             .text_color(theme::text_bright())
             // The desktop theme's backdrop under the stage, its vignette over it.
-            .children(stage::theme_gradient())
-            .child(stage_el)
-            .children(stage::vignette())
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .when(covered, |d| d.invisible())
+                    .children(stage::theme_gradient())
+                    .child(stage_el)
+                    .children(stage::vignette()),
+            )
             .children(page_el)
             .children(library)
             .children(self.compare_badge())

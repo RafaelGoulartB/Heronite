@@ -4,6 +4,7 @@ use crate::ui::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{INTERFACE_BLUR_RANGE, INTERFACE_BLUR_STEP, INTERFACE_OPACITY_RANGE, LIST_ROW_HEIGHT_RANGE};
+use heronite_data::settings::PartialBackground;
 use heronite_data::ui_state::GRID_COVER_W;
 
 use super::Held;
@@ -54,6 +55,19 @@ impl LookField {
         !matches!(self, Self::PanelOpacity | Self::PanelBlur)
     }
 
+    /// What letting go at `v` saves in `local_library/settings.json`: only
+    /// this field, since another process may have changed the others meanwhile.
+    pub(super) fn background_patch(self, v: f32) -> Option<PartialBackground> {
+        let (v, none) = (Some(v as f64), PartialBackground::default());
+        match self {
+            Self::Dimming => Some(PartialBackground { dimming: v, ..none }),
+            Self::Blur => Some(PartialBackground { blur: v, ..none }),
+            Self::Saturation => Some(PartialBackground { saturation: v, ..none }),
+            Self::Scrim => Some(PartialBackground { scrim: v, ..none }),
+            Self::GridCover | Self::ListRowHeight | Self::Opacity | Self::PanelOpacity | Self::PanelBlur => None,
+        }
+    }
+
     /// A step needs the background drawn again, not only composed again.
     fn redraws_stage(self) -> bool {
         matches!(self, Self::Dimming | Self::Blur | Self::Saturation)
@@ -75,6 +89,16 @@ impl CollectionView {
     /// A slider that changes how the background is drawn is being dragged.
     pub(in crate::collection) fn stage_look_in_hand(&self) -> bool {
         matches!(self.view_look.held, Some(Held::Slider(f)) if f.redraws_stage())
+    }
+
+    /// A slider of the background or "Hold to compare" is held: reading the
+    /// settings again would replace what it shows.
+    pub(in crate::collection) fn background_in_hand(&self) -> bool {
+        match self.view_look.held {
+            Some(Held::Slider(f)) => f.background_patch(0.).is_some(),
+            Some(Held::Compare) => true,
+            Some(Held::Sections) | None => false,
+        }
     }
 
     /// A slider between its name and its value.
@@ -168,10 +192,11 @@ impl CollectionView {
             s.seen = now;
         }
         if release {
-            match field {
-                LookField::GridCover => self.save_ui(),
-                LookField::Dimming | LookField::Scrim | LookField::Blur | LookField::Saturation => self.save_background(cx),
-                LookField::ListRowHeight | LookField::Opacity | LookField::PanelOpacity | LookField::PanelBlur => {}
+            if field == LookField::GridCover {
+                self.save_ui();
+            }
+            if let Some(patch) = field.background_patch(v) {
+                self.save_background_patch(patch, cx);
             }
         }
         cx.notify();

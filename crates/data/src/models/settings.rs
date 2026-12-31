@@ -44,7 +44,7 @@ pub struct CollectionSettingsFile {
     pub extra: Extra,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupSettings {
     #[serde(default)]
@@ -68,7 +68,7 @@ pub struct BackupSettings {
     pub extra: Extra,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LudusaviSettings {
     #[serde(default)]
@@ -129,7 +129,7 @@ impl Default for BackgroundSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenshotsSettings {
     #[serde(default)]
@@ -195,7 +195,7 @@ impl Default for ScreenshotsSettings {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataSettings {
     #[serde(default)]

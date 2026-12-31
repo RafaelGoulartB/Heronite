@@ -249,6 +249,8 @@ pub enum PageEvent {
     Uninstall(String),
     ResetPanelWidths,
     AppearanceChanged,
+    /// The settings as just saved, with another look of the background.
+    BackgroundChanged(Box<heronite_data::settings::EffectiveSettings>),
     ConsoleStartOptionsChanged,
     OpenConsoleExtensions,
     OpenExtensions,

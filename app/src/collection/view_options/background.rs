@@ -83,8 +83,7 @@ impl CollectionView {
             picture_choice("view-bg-none", tr!("None"), none, current.is_none())
                 .tooltip(crate::ui::tooltip(tr!("No picture behind the Collection")))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.stage_enabled = false;
-                    this.save_background(cx);
+                    this.enable_background(false, cx);
                     cx.notify();
                 })),
         );
@@ -127,8 +126,7 @@ impl CollectionView {
             return;
         }
         if !self.stage_enabled {
-            self.stage_enabled = true;
-            self.save_background(cx);
+            self.enable_background(true, cx);
         }
         self.set_look(|a| a.background = source, cx);
     }
@@ -138,8 +136,7 @@ impl CollectionView {
             Ok(()) => {
                 theme::bump_custom_background();
                 if !this.stage_enabled {
-                    this.stage_enabled = true;
-                    this.save_background(cx);
+                    this.enable_background(true, cx);
                 }
                 this.set_look(|a| a.background = BackgroundSource::Custom, cx);
             }
