@@ -24,9 +24,7 @@
   <img alt="Heronite's Collection in Focus view: picking CONTROL and back to ELDEN RING, a look at its Compatibility, Performance and GPU settings, then the Grid view and back to Focus" src="assets/screenshots/demo.webp" width="100%" />
 </p>
 
-Heronite brings your games from Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox and PC Game Pass, Battle.net, EA app, Ubisoft Connect, and Rockstar Games, plus emulated, native Linux, and Windows games, into one Collection. It launches them natively, through Wine/Proton on Linux, or through an emulator, records every session, and [stays light on your PC](#light-on-your-pc) as a native Rust app (GPUI, GPU rendered).
-
-Coming from Heroic, Lutris, Bottles, Faugus, GOG Galaxy, or Playnite? Heronite imports your games from them. You can also [import games and play time from RecompLauncher and Quiver Launcher](#recomp-launcher).
+Bring your store libraries, local games and ROMs together in one Collection. Play natively, through Wine or Proton on Linux, or with an emulator. Heronite tracks your play time and [stays light on your PC](#light-on-your-pc).
 
 ## 📥 Download
 
@@ -53,25 +51,19 @@ Coming from Heroic, Lutris, Bottles, Faugus, GOG Galaxy, or Playnite? Heronite i
 
 </div>
 
-The Windows files are not code-signed yet, so SmartScreen may warn about them: choose **More info**, then **Run anyway**.
+The Windows files are not code-signed yet, so SmartScreen may show a warning.
 
 ---
 
 ## Your library, organized
 
-- **Collection** lets you switch between Focus, Grid and List directly in the header. Click the active view to change its layout. With the keyboard, press <kbd>Ctrl</kbd> <kbd>L</kbd>, choose a view with the arrow keys and press <kbd>Enter</kbd>. Group or filter games by system, status, store, genre, series, game mode or year, and filter by Steam tags. Select a game for screenshots, How Long To Beat, achievements and a play timeline.
-- **List** puts playtime, ratings, install sizes and other details side by side. Open **Choose columns…** to add custom fields and HowLongToBeat estimates for Main Story, Main + Extras and Completionist. On Linux, enable **Download ratings for the whole library** in the ProtonDB metadata settings to add its column. Click a heading to sort, click again to reverse the order, or drag its edge to resize. Rows start at 46 px. Adjust [row height in **List → Layout**](assets/screenshots/collection-list.webp) or **Settings → Appearance → Layout**.
-- **Ratings:** give a game half stars or a grade out of 100, and sort, group or build smart categories by it.
-- **Journal:** notes on your play days, screenshots and replays.
-- **Local achievements** let you choose a save folder, scan a game for JSON or INI progress and see which files Heronite found.
-- [**Achievement moments**](assets/screenshots/achievement-moments.webp) are off by default. In **Settings → Achievements → Moments**, choose a screenshot before the notification or the last 30 seconds of an active Linux replay. Find captures in the game’s Journal and your year in review, even with notifications off. The rare filter includes only achievements unlocked by less than 15% of players and skips those with no percentage.
-  The source must report an unlock in the current session within the last 10 seconds. A late update still counts toward your achievements. Heronite checks that the game is in focus. Screenshots use the game window on Windows or `grim` on Hyprland and Sway. When Hyprland provides a window ID, `grim -T` is required even in fullscreen. Without a window ID, the game must fill the monitor. Replay needs 30 uninterrupted seconds of that game on the recorded monitor with the audio you selected. Heronite skips automatic clips while the recorder is saving another replay or if any frame predates verified gameplay. When the recorder includes extra frames, Heronite uses FFmpeg to trim the clip to 30 seconds. Choosing Moments never starts the recorder.
-- **Views:** filter, sort, and save presets like Playing now or Backlog. Search forgives typos.
-  Use the [arrow button next to **Group by**](assets/screenshots/collection-groups.webp) in the view menu or quick toolbar. Inward arrows collapse all groups (<kbd>Ctrl</kbd> <kbd>↑</kbd>) and outward arrows expand them (<kbd>Ctrl</kbd> <kbd>↓</kbd>). Only groups matching your search and filters change.
-- **Bulk edits:** change many games at once, with undo.
-- **Command palette:** <kbd>Ctrl</kbd> <kbd>K</kbd> opens any page, action, or game.
-- **Add any game:** programs, browser games, scripts, or ROM folders, with art from Steam, SteamGridDB, IGDB, and more.
-- **Experimental PC metadata:** opt-in, keyless PC metadata and artwork from IGDB via LizardByte GameDB, with verified store IDs where available.
+- Browse your **Collection** in Focus, Grid or [List](assets/screenshots/collection-list.webp) view. Compare play time, ratings and HowLongToBeat estimates side by side.
+- **Group and filter** games by platform, store, genre or status. Save views like *Playing now* or *Backlog*.
+- Add **local games**, browser games, scripts or entire ROM folders. Find covers and artwork on Steam, SteamGridDB and IGDB.
+- Rate games and add **custom fields**. Edit several games at once and undo changes.
+- Track **achievements** from stores and local saves. You can also [capture the moment you unlock one](assets/screenshots/achievement-moments.webp).
+- Keep notes, screenshots and replays in each game’s **Journal**.
+- Open any game, page or action from the **command palette** with <kbd>Ctrl</kbd> <kbd>K</kbd>.
 
 <table>
   <tr>
@@ -82,44 +74,24 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ## Stores and launchers
 
-In **Stores and apps**, select a store and click the gear in the upper-right corner of [**Your library**](assets/screenshots/store-library.webp) to open [**Library settings**](assets/screenshots/store-library-settings.webp). Turn off **Read my Ubisoft Connect library**, for example, to stop automatic imports and keep the games already in your Collection. To clear those imports too, choose **Remove games imported from Ubisoft Connect** and confirm. This turns off reading and removes those games and their play history without uninstalling anything. Games you added yourself stay.
+Choose which stores Heronite syncs with.
 
-- **Epic Games, GOG, and Amazon Games:** log in and install, update, repair, or move games from one download queue. On Windows, games from their official launchers come in without downloading again.
-  - On Windows, open **Stores and apps → Epic Games** and use [**Game launcher**](assets/screenshots/epic-launcher.webp) to choose **Legendary** (the default) or the **Epic Games Launcher** installed on your PC. If you choose Epic, it handles new downloads and launches games it recognizes in the same folder. Games installed only through Legendary keep using it. Heronite uses Legendary to read your library and can import games from both the classic and new Epic launchers.
-  - For games installed by the new Epic Games Launcher, **Uninstall** opens Epic's confirmation even when you play through Legendary. Heronite keeps the game marked as installed until Epic removes it.
-- **itch.io** lets you install, update, and uninstall games you bought or claimed. Log in with your browser (Linux) or an API key. Heronite uses butler, itch.io's own download tool. Windows-only games run under Wine/Proton on Linux.
-  - Already using the itch app? Choose its games folder under **Stores and apps → itch.io → Install folder**. If itch.io uses the default folder, changing it in **Settings → General** also starts a scan.
-  - Heronite uses itch receipts to match installed games to your library and add missing ones, even when you're signed out. Use [**Scan folder**](assets/screenshots/itch-app.webp) to check again.
-  - In **Files and versions**, pick which copy **Play** starts. The itch app keeps managing its own copies. **Unlink** removes the connection without deleting any files.
-- **Steam** reads your library from the Steam app on this PC by default, including Steam Families. You don't need to sign in to Heronite.
-  - To sync your own games, playtime and last played dates without the Steam app, open **Stores and apps → Steam → [Other methods](assets/screenshots/steam-library-source.webp)**. Choose **Set up** beside [**Steam Web API**](assets/screenshots/steam-web-api.webp) and enter your [SteamID64](https://store.steampowered.com/account/) and [personal API key](https://steamcommunity.com/dev/apikey). Select **Verify**, check the account and game count, then choose **Use Web API**. Steam must allow access to your game details.
-  - In Flatpak, choose **Read library now** or **Settings → Achievements → Update now** to unlock the key for the session. Automatic reads can then run without password prompts.
-  - Only one source syncs at a time. Heronite remembers your choice when Steam opens. When you switch sources, your Collection keeps the higher playtime for each game. **Use this PC** switches back and keeps the key for achievements. **Forget key** removes the saved key. Both sources detect local installations from Steam's files. Installing and launching games still requires Steam.
-- **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
-- **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.
-- **Other launchers** can keep games in sync with Heroic, Lutris, Bottles, and Faugus on Linux, and with Heroic, GOG Galaxy, and Playnite on Windows. Open **Settings → Connected apps → Other launchers**.
-  - **GOG Galaxy on Windows** reads your local Galaxy 2 library without a separate GOG sign-in. If more than one account is available, choose the account number first. Turn on [**GOG Galaxy**](assets/screenshots/gog-galaxy.webp) for installed GOG games and games added by hand. You can include uninstalled games and games from linked platforms separately. Galaxy starts installed games.
-  - [Games imported from Galaxy](assets/screenshots/gog-galaxy-games.webp) keep cached covers, play time, last played dates, ratings and tags. Tags become categories. You can change ratings, categories and hidden games in Heronite without changing Galaxy. Use **Bring in now** to refresh after Galaxy updates its library.
-  - **Playnite on Windows** can import directly. When Heronite detects Playnite, turn on the Playnite switch to import and sync your games. The ZIP backup is optional.
-  - **Playnite ZIP backups** work on both Linux and Windows, even without Playnite installed. Click **Choose ZIP…**, [review the game count and filters](assets/screenshots/playnite-backup.webp), then click **Import**. Use a Playnite 10 backup containing the game library (`library/games.db`). A ZIP containing only app settings has no games to import.
-  - Games keep their details, notes, categories, ratings, completion status and play time. Include library files and extension data in the backup to bring artwork and Game Activity sessions too. New games appear as uninstalled. Use **Edit game** to choose a local executable. The import skips scripts, launch commands and global Playnite settings.
-  - If a damaged picture or session file stops an import, keep the original backup and make a separate ZIP containing just the `library` folder with its `.db` files. You can import a complete backup later to fill in missing images and sessions.
-- **Games you already have:** add one by hand, or a whole folder at once.
-- **Software:** keep OBS, a mod manager, or a controller mapper one click away in the ☰ menu. Pick them from the programs Heronite finds on your PC (Start menu and Microsoft Store apps on Windows; `.desktop` entries, Flatpak and Snap included, on Linux) or add any other, and list them in the library too if you want.
+- Heronite reads your **Steam** library from the local client, including games shared through Steam Families. The Steam Web API is optional.
+- **Epic Games, GOG and Amazon Games** share one download queue for installs, updates and repairs. On Windows, choose between Legendary and the Epic Games Launcher.
+- **itch.io** lets you install and update games or play copies already installed by the itch app.
+- **Xbox and PC Game Pass** games appear in your Collection on Windows.
+- **Battle.net, EA app, Ubisoft Connect and Rockstar Games** work through their own clients on Windows and Wine on Linux.
+- Sync with **Heroic** on either platform, **Lutris, Bottles and Faugus** on Linux, or **GOG Galaxy and Playnite** on Windows.
+- Import [Playnite 10 backups](assets/screenshots/playnite-backup.webp) on Linux or Windows.
 
 ## Configure and play
 
-- **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free, downloaded by Heronite when you pick it and changed from the in-game overlay while you play, or Lossless Scaling through lsfg-vk.
-- **Wine Manager (Linux):** download Proton-CachyOS, GE-Proton, and other builds, and manage prefixes.
-- **Launching:** scripts before and after, programs alongside (like trainers), and presets to reuse.
-- **Hooks:** your own scripts or programs when Heronite opens, closes, comes to the front or leaves it, and when any game starts or ends (Settings → Hooks).
-- **Sandbox (Linux):** run untrusted games without network or access to your home folder.
-- **ROM titles.** Scanning puts trailing articles first, so `Legend of Zelda, The (USA) (Rev 1).nes` appears as **The Legend of Zelda**. For titles from reliable matches such as LaunchBox, turn on **Settings → Metadata → When details arrive → Use metadata titles for emulated games** (off by default). For games already in your collection, choose [**Update metadata → ROM titles**](assets/screenshots/rom-titles.webp). You can undo the batch. Custom titles, sort names and files stay unchanged.
-- **Emulators:** detected by themselves, installed from inside Heronite (AppImage, Flatpak, your distribution's packages, winget or Scoop), or added with RetroArch cores, with ROM scanning and save states. [Browse PS1 and PS2 memory cards](assets/screenshots/memory-cards.webp) and export individual saves.
-- **GOG achievements without GOG Galaxy:** [Comet](https://github.com/imLinguin/comet) runs beside GOG games on Windows and Linux, so what they unlock counts on your GOG account and shows over the game as it happens.
-- **In-game overlay:** volume, screenshots and notes over the game, with the tabs you choose; Linux also has live FPS limits and frame generation (MAKO) and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
-- **MangoHud (Linux):** choose what its HUD shows over every game (frame rate, frame times, temperatures, load) and how it looks, with a live preview and presets (Settings → MangoHud). When MangoHud is missing, Heronite installs it with your distribution's package manager or shows the command. Game defaults → MangoHud → Also in Steam games puts it in Steam games too, whose launch options Steam keeps: each gets it once, and starting hidden or shown follows the defaults.
-- **Replay (Linux):** save the last seconds of play with Guide + X, recorded by [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/).
+- Manage **Wine and Proton** builds and prefixes on Linux. Choose a version per game and enable frame generation with [MAKO](https://github.com/eugeniosegala/MAKO) or Lossless Scaling.
+- Install **emulators**, scan ROMs, manage save states and export individual saves from [PS1 and PS2 memory cards](assets/screenshots/memory-cards.webp).
+- Customise **launch settings** with presets, scripts and companion apps. On Linux, you can restrict a game’s access to the network and your home folder.
+- Unlock **GOG achievements** without Galaxy through [Comet](https://github.com/imLinguin/comet).
+- Adjust volume, take screenshots and write notes in the **in-game overlay**. On Windows, use windowed or borderless mode.
+- On Linux, monitor performance with **MangoHud** and save instant replays with [GPU Screen Recorder](https://git.dec05eba.com/gpu-screen-recorder/about/).
 
 <table>
   <tr>
@@ -130,10 +102,9 @@ In **Stores and apps**, select a store and click the gear in the upper-right cor
 
 ## Look back at what you played
 
-- **Statistics:** play time by week, month, or year, plus a yearly backlog goal.
-- **Year in review:** your year as full-screen stories, with a card to share.
-- **Sessions:** every launch is recorded, and screenshots are matched to the game.
-- **Games you open elsewhere:** [count play time from other stores, shortcuts and game executables](#games-started-outside-heronite) while Heronite is open or in the tray.
+- See your **play time** by week, month or year and set a yearly backlog goal.
+- You can also track **games launched elsewhere** while Heronite is open or in the tray.
+- Relive your **year in review** and share a card with your highlights.
 
 <table>
   <tr>
@@ -146,37 +117,11 @@ In **Stores and apps**, select a store and click the gear in the upper-right cor
   </tr>
 </table>
 
-### Games started outside Heronite
-
-Under [**Settings → General → Games**](assets/screenshots/outside-games.webp), turn on **Count games started outside Heronite** to follow Steam. Turn on **Also check running programs** for other ways of starting a game. Both switches start off. If you already enabled Steam tracking, the second switch stays off until you choose it.
-
-Keep Heronite open or in the tray. Every five seconds, it looks for installed games in your Collection. You can start a game from a store, a desktop shortcut, a terminal, a mod manager or the executable itself. Time starts when Heronite recognizes the game. As with games started from Heronite, the timeline and statistics skip sessions shorter than two minutes.
-
-- On Linux and Windows, Heronite matches the game program or its installation folder. This works with Battle.net, the EA app, Ubisoft Connect, Rockstar, Epic, GOG, Amazon, itch.io, Zoom, Steam and games you added or imported from other launchers.
-- On Linux, it also recognizes Wine and Proton paths, AppImages, Flatpak app IDs and Snap games. On Windows, it can identify Microsoft Store and Xbox games by application or package ID.
-- Emulated games need a known emulator and a ROM visible in its launch arguments. Choosing a ROM inside an open emulator may leave no way to identify it.
-
-If a game is missed or a tool in its folder counts as play, open **Game settings → Start**. Choose the exact game program to follow (emulators still need a ROM), or enable **Ignore this game when started outside Heronite**. Turning off tracking keeps the time recorded so far and leaves the game running.
-
-Heronite skips ambiguous matches. Browser and streaming sessions, protected processes, games outside the sandbox's view and very short launches can go undetected. Detecting a session does not run your launch scripts or start companion programs.
-
 ## Console mode
 
-A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, the palette, or with `--console`.
+Play from the couch with a controller. Console mode can open automatically when you connect one.
 
-[**View all**](assets/screenshots/console-view-all.webp) at the end of a shelf opens a grid of that shelf’s games. The chips show the active filters. Clear the shelf filter to browse the rest of the tab, or press B to return to the shelf.
-
-In **Customize → Screens**, [add a tab for each system, genre or collection](assets/screenshots/console-many-tabs.webp). Under [**Edit shelves for**](assets/screenshots/console-tab-shelves.webp), choose a tab and turn on **Custom shelves** to give it its own rows. Other tabs keep the shared rows. See [how to set up tabs and shelves](docs/extension/console-themes.md#rows-for-individual-tabs).
-
-With the [**Worlds** theme](docs/extension/console-themes.md#worlds), pick a [system](assets/screenshots/console-worlds.webp) or [genre](assets/screenshots/console-worlds-gallery.webp) to open its [home screen](assets/screenshots/console-worlds-home.webp). Use LB and RB to browse all its games or [narrow the list](assets/screenshots/console-worlds-grid.webp). For example, choose Nintendo Switch and then Adventure, or start with Adventure and pick Nintendo Switch.
-
-To keep the original proportions of mixed box art, choose [**Customize → Covers → Cover fit → Whole cover**](assets/screenshots/console-whole-covers.webp). Each Console theme saves this choice separately from the desktop.
-
-Whenever the [on-screen keyboard](assets/screenshots/console-keyboard.webp) opens, you can also type on a physical keyboard. Press Enter to confirm or Esc to cancel. In notes and game descriptions, Shift+Enter starts a new line.
-
-- **Themes:** nine layouts (Shelves, Spotlight, Cinema, Grid, Wheel, Worlds and more), with your own covers, colours, fonts, and menus.
-- **Share them:** seven built-in themes, or export yours as a `.heronite-theme.json` file.
-- **Light when off:** nothing loads until you turn it on. It can open at startup or when a controller connects.
+Choose a theme, customise tabs and shelves, or explore your library by system and genre with [Worlds](assets/screenshots/console-worlds.webp).
 
 <table>
   <tr>
@@ -187,9 +132,7 @@ Whenever the [on-screen keyboard](assets/screenshots/console-keyboard.webp) open
 
 ## Recomp launcher
 
-Search [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/) together for fan-made recompilations and native PC ports. You’ll need your own copy of each game.
-
-Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heronite.app/features/recomp-launcher/), [import games and play time](https://heronite.app/guides/import-recomps/), or **update all recomps**. Imported games and saves stay in their original folders.
+Browse, install and update fan-made PC ports from [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/), or [import your games and play time](https://heronite.app/guides/import-recomps/). You’ll need your own copy of each game.
 
 <p align="center">
   <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="680" alt="Heronite’s recomp catalog with game covers, console filters, and a Linux build filter" /></a>
@@ -197,12 +140,11 @@ Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heron
 
 ## Make it yours
 
-- **Appearance:** dark or light, accent colour, fonts, density, and a background picture.
-- **Language:** English, Portuguese (Brazil), Spanish, German, French, Chinese (Simplified), Russian, Turkish, and Polish.
-- **Saves and backups:** Ludusavi save backups after each session (and, if you choose, every 15 minutes to 2 hours while you play), and scheduled Collection backups.
-- **Sync:** status, ratings, notes, and play time stay the same across your PCs or both sides of a dual boot, through a shared folder or a cloud account ([rclone](https://rclone.org/)), which can also keep your backups, saves, and screenshots.
-- **Storage:** see what your games take on each disk and clean up leftovers.
-- **Startup:** start with the system, and launch games from `heronite://` links.
+- Personalise your **desktop** with light and dark themes, animated covers, custom fonts and backgrounds.
+- Use Heronite in English, Brazilian Portuguese, Spanish, German, French, Simplified Chinese, Russian, Turkish, Japanese or Polish.
+- Schedule **backups** of your Collection and protect game saves with [Ludusavi](https://github.com/mtkennerly/ludusavi).
+- **Sync** progress, ratings, notes and saves across PCs or a dual boot through a shared folder or [rclone](https://rclone.org/).
+- Check **disk usage** by game and clean up leftover files.
 
 <table>
   <tr>
@@ -215,13 +157,11 @@ Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heron
 
 Install desktop themes, console themes, metadata sources and extensions made by the community from inside Heronite, or build your own and share them in [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons).
 
-**Docs:** [Desktop themes](docs/extension/themes.md) · [Console themes](docs/extension/console-themes.md) · [Metadata sources](docs/extension/metadata.md) · [Extensions](docs/extension/extensions.md)
-
-If an add-on keeps Heronite from opening, start it with `--safe-mode`: it starts without the desktop theme and the general extensions for that run (metadata sources and console themes still run), and both stay installed. After a start that does not stay up, Heronite also turns extensions off for the next start by itself and says so ([more](docs/extension/extensions.md#if-an-extension-breaks-heronite)).
+[Desktop themes](docs/extension/themes.md) · [Console themes](docs/extension/console-themes.md) · [Metadata sources](docs/extension/metadata.md) · [Extensions](docs/extension/extensions.md) · [Troubleshooting](docs/extension/extensions.md#if-an-extension-breaks-heronite)
 
 ## Light on your PC
 
-A single native process drawn on the GPU, with no bundled browser like Electron-based launchers carry. The idle numbers come from [`scripts/idle-cost.sh`](scripts/idle-cost.sh), so you can check them on your own PC. Usage from a collection with 200 games.
+Heronite is a native Rust app with a GPU-rendered interface. We [measured idle usage](scripts/idle-cost.sh) with a collection of 200 games.
 
 | | Heronite Usage |
 |---|---|
