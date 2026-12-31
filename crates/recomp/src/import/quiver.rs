@@ -59,7 +59,7 @@ struct Launch {
 pub(super) fn libraries(installed: Option<PathBuf>, installed_3: Option<PathBuf>, link: Option<&str>, log: &str) -> Vec<PathBuf> {
     let ran_from = portable::ran_from(log);
     // Installing Quiver takes the links from a portable copy, and uninstalling it leaves its library
-    // behind: while a portable copy has the links, no other Quiver 4 is installed.
+    // behind: a portable copy that has the links is most likely the one in use.
     let in_use = link.and_then(portable::registered);
     let portable = ran_from.iter().filter_map(|root| portable::library(root));
     // An install adopted by Quiver 4 can still be in the old library. Prefer the new record.
