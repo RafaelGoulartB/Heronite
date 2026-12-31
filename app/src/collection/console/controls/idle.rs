@@ -172,9 +172,7 @@ impl CollectionView {
             let games = themes::read(&self.app_paths, |p| p.idle_games);
             let keys = self.idle_order(games, IdleLayout::Showcase);
             let idle = self.console.controls.idle.as_mut()?;
-            let was_dim = idle.mode == IdleMode::Dim;
-            idle.reload_showcase(self.art.clone(), keys, &mut self.images);
-            if was_dim && idle.mode == IdleMode::Attract {
+            if idle.reload_showcase(self.art.clone(), keys, &mut self.images) {
                 idle._slides = Self::slide_timer(showcase::RETRY, cx);
             }
         }

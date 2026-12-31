@@ -332,7 +332,7 @@ fn a_reload_changes_only_the_unvisited_part_of_a_round() {
     assert_eq!(show.cur.as_ref().unwrap().key, "second");
     let lib = Arc::new(heronite_data::Library::load(&data).unwrap());
     let source = ArtChains::new(lib);
-    show.reload_showcase(source.clone(), keys(&["new", "first", "kept", "broken"]), &mut store);
+    assert!(!show.reload_showcase(source.clone(), keys(&["new", "first", "kept", "broken"]), &mut store));
     assert!(show.showcase.as_ref().unwrap().source.same_as(&source));
     assert_eq!(show.order, keys(&["first", "second", "kept", "new"]));
     assert_eq!(show.at, 1);
@@ -370,7 +370,7 @@ fn reload_retries_the_pending_key_and_ignores_its_old_result() {
     show.resolve(next, |_, _| Candidate::Loading(old.clone()));
     show.pin_slides(&mut store);
     store.recheck_sources();
-    show.reload_showcase(ArtChains::default(), keys(&["c", "a", "b"]), &mut store);
+    assert!(!show.reload_showcase(ArtChains::default(), keys(&["c", "a", "b"]), &mut store));
     assert_eq!(show.cur.as_ref().unwrap().key, "a");
     assert_eq!(show.at, 1);
     let generation = show.showcase.as_ref().unwrap().generation;
@@ -399,12 +399,14 @@ fn dim_can_gain_a_first_picture_but_does_not_retry_failed_games() {
     let mut show = idle(&["broken"]);
     show.resolve(Instant::now(), |_, _| Candidate::Failed);
     assert_eq!(show.mode, IdleMode::Dim);
-    show.reload_showcase(ArtChains::default(), keys(&["broken", "a"]), &mut store);
+    assert!(!show.reload_showcase(ArtChains::default(), keys(&["broken"]), &mut store));
+    assert_eq!(show.mode, IdleMode::Dim);
+    assert!(show.reload_showcase(ArtChains::default(), keys(&["broken", "a"]), &mut store));
     assert_eq!(show.mode, IdleMode::Attract);
     assert_eq!(show.order, keys(&["a"]));
     show.resolve(Instant::now(), ready);
     assert_eq!(show.cur.as_ref().unwrap().key, "a");
-    show.reload_showcase(ArtChains::default(), keys(&["broken"]), &mut store);
+    assert!(!show.reload_showcase(ArtChains::default(), keys(&["broken"]), &mut store));
     assert_eq!(show.mode, IdleMode::Dim);
     assert!(show.cur.is_none() && show.prev.is_none() && show.order.is_empty());
 }

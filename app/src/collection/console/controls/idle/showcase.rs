@@ -122,8 +122,10 @@ pub(super) enum Step {
 impl Idle {
     /// Refresh only the unvisited tail. A removed slide can finish its turn,
     /// but must not come back at the next shuffle.
-    pub(super) fn reload_showcase(&mut self, source: ArtChains, keys: Vec<SharedString>, images: &mut ImageStore) {
-        let Some(show) = &mut self.showcase else { return };
+    /// Returns whether the slide timer needs restarting after Dim.
+    pub(super) fn reload_showcase(&mut self, source: ArtChains, keys: Vec<SharedString>, images: &mut ImageStore) -> bool {
+        let Some(show) = &mut self.showcase else { return false };
+        let was_dim = self.mode == IdleMode::Dim;
         show.source = source;
         // A replacement may share a key with the picture still under the fade.
         show.generation += 1;
@@ -155,6 +157,7 @@ impl Idle {
         // those still displayed. The same candidate can be retried immediately.
         self.pin_slides(images);
         images.invalidate(&[PREFIX.into()]);
+        was_dim && self.mode == IdleMode::Attract
     }
 
     pub(super) fn needs_pair(&self) -> bool {
