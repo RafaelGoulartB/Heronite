@@ -223,7 +223,7 @@ pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> 
 /// hit and keeps only the Steam hero as fallback; here every step is kept), in
 /// order:
 pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
-    let mut chain = backdrop_art(ctx, game);
+    let mut chain = backdrop_chain(ctx, game, metadata_hero(game));
     for value in stage_covers(game) {
         if let Some(item) = ctx.resolve(value) {
             push_unique(&mut chain, item);
@@ -243,12 +243,25 @@ fn stage_covers(game: &CollectionGame) -> impl Iterator<Item = &str> {
     .filter(|v| !is_managed_art(v))
 }
 
+fn metadata_hero(game: &CollectionGame) -> Option<&str> {
+    game.metadata.as_ref()?.hero_url.as_deref()
+}
+
+// Store metadata can reuse the game's portrait cover when it has no background.
+fn showcase_hero(game: &CollectionGame) -> Option<&str> {
+    metadata_hero(game).filter(|url| Some(*url) != game.game.art_square.as_deref())
+}
+
 /// Heroes and backgrounds only. A missing hero must not turn a cover into a full-screen picture.
 pub fn backdrop_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
+    backdrop_chain(ctx, game, showcase_hero(game))
+}
+
+fn backdrop_chain(ctx: &ArtContext<'_>, game: &CollectionGame, metadata: Option<&str>) -> Vec<ImageRef> {
     let info = &game.game;
     let mut chain = Vec::new();
 
-    let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), game.metadata.as_deref().and_then(|m| m.hero_url.as_deref())];
+    let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), metadata];
     for value in managed.into_iter().flatten().filter(|v| !v.is_empty()) {
         if let Some(item) = ctx.resolve(value) {
             push_unique(&mut chain, item);
@@ -280,24 +293,25 @@ pub fn backdrop_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef
 
 /// A possible hero or background for Showcase, without checking every file.
 pub fn has_stage_source(game: &CollectionGame) -> bool {
-    has_backdrop(None, game)
+    has_backdrop(None, game, showcase_hero(game))
 }
 
 /// Fast check equivalent to `!stage_art(ctx, game).is_empty()` without
 /// allocating the URL list.
 pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
-    has_backdrop_art(ctx, game) || stage_covers(game).any(|value| !ArtContext::is_local(value) || ctx.local_file(value).is_some())
+    has_backdrop(Some(ctx), game, metadata_hero(game))
+        || stage_covers(game).any(|value| !ArtContext::is_local(value) || ctx.local_file(value).is_some())
 }
 
 /// Like [`has_stage_art`], excluding cover fallbacks.
 pub fn has_backdrop_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
-    has_backdrop(Some(ctx), game)
+    has_backdrop(Some(ctx), game, showcase_hero(game))
 }
 
-fn has_backdrop(ctx: Option<&ArtContext<'_>>, game: &CollectionGame) -> bool {
+fn has_backdrop(ctx: Option<&ArtContext<'_>>, game: &CollectionGame, metadata: Option<&str>) -> bool {
     let available = |value| ctx.is_none_or(|ctx| !ArtContext::is_local(value) || ctx.local_file(value).is_some());
     let info = &game.game;
-    let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), game.metadata.as_deref().and_then(|m| m.hero_url.as_deref())];
+    let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), metadata];
     for value in managed.into_iter().flatten().filter(|v| !v.is_empty()) {
         if available(value) {
             return true;
@@ -550,6 +564,34 @@ mod tests {
             assert!(!has_stage_source(&game));
             assert!(!has_backdrop_art(&ctx, &game));
             assert!(backdrop_art(&ctx, &game).is_empty());
+        }
+    }
+
+    #[test]
+    fn showcase_skips_a_square_reused_as_a_metadata_hero_but_keeps_a_custom_one() {
+        let (_d, paths) = setup();
+        let ctx = ArtContext::new(&paths, None);
+        let square = "https://cdn/square.jpg";
+        let hero = "https://cdn/hero.jpg";
+        let cover = "https://cdn/override.jpg";
+        let urls = |values: &[&str]| values.iter().map(|s| ImageRef::Url((*s).into())).collect::<Vec<_>>();
+        for (custom, fetched, showcase, classic) in [
+            (None, square, urls(&[]), urls(&[square, cover])),
+            (None, hero, urls(&[hero]), urls(&[hero, cover, square])),
+            (Some(square), hero, urls(&[square, hero]), urls(&[square, hero, cover])),
+        ] {
+            let game = game_with("x", "legendary", |info, art, metadata, _, overrides| {
+                info.art_square = Some(square.into());
+                info.art_cover = Some(square.into());
+                overrides.art_cover = Some(cover.into());
+                art.hero_url = custom.map(str::to_owned);
+                metadata.hero_url = Some(fetched.into());
+            });
+            assert!(has_stage_art(&ctx, &game));
+            assert_eq!(stage_art(&ctx, &game), classic);
+            assert_eq!(has_stage_source(&game), !showcase.is_empty());
+            assert_eq!(has_backdrop_art(&ctx, &game), !showcase.is_empty());
+            assert_eq!(backdrop_art(&ctx, &game), showcase);
         }
     }
 
