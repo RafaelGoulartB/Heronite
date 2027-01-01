@@ -552,7 +552,14 @@ fn grid(p: &mut Pic, layer: Div) -> Div {
             rows = rows.child(row);
         }
     }
-    out = out.child(p.at(26., top, rows));
+    // Clip the partial last row above the controls, including auto-hidden hints
+    // that the preview draws faintly. Keep space for the ring above row one.
+    let grid = p.at(26., top, rows);
+    out = out.child(if p.t.compact_grid(p.tab) {
+        div().absolute().top_0().left_0().right_0().h(p.u(p.bottom() - 16.)).overflow_hidden().child(grid)
+    } else {
+        grid
+    });
     if panel {
         let art = match p.t.layouts.grid_panel_art {
             GridPanelArt::Background => p.picture_box(0, None, 160., 90., 8.),
