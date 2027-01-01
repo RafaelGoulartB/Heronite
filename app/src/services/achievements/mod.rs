@@ -1,4 +1,6 @@
 mod emulators;
+#[cfg(target_os = "linux")]
+mod file_watch;
 mod local;
 mod moments;
 
@@ -188,7 +190,18 @@ struct Live {
     poll_every: Duration,
     poll_at: Instant,
     failures: live::Failures,
+    #[cfg(target_os = "linux")]
+    relocate: Option<futures::channel::mpsc::Sender<()>>,
     _task: Task<()>,
+}
+
+#[cfg(target_os = "linux")]
+impl Live {
+    fn relocate(&mut self, source: Source) {
+        if let Some(tx) = self.relocate.as_mut().filter(|_| self.sources.contains(&source)) {
+            let _ = tx.try_send(());
+        }
+    }
 }
 
 /// "Update now" of Settings: how far it got.
@@ -452,6 +465,10 @@ impl Achievements {
     }
 
     fn filter_steam_games(&mut self) {
+        #[cfg(target_os = "linux")]
+        for live in self.lives.values_mut() {
+            live.relocate(Source::Steam);
+        }
         let player = self.steam_client.as_ref().map(|p| p.id.as_str());
         for entry in self.games.values_mut().filter(|e| e.game.set(Source::Steam).is_some()) {
             if steam::discard_other_player(Arc::make_mut(&mut entry.game), &self.accounts, player) {
@@ -593,6 +610,10 @@ impl Achievements {
         entry.loaded = true;
         entry.refreshing = false;
         if entry.local.finish(out.local) {
+            #[cfg(target_os = "linux")]
+            for live in self.lives.values_mut().filter(|l| l.key == key) {
+                live.relocate(Source::Local);
+            }
             // The local scan did not ask any of the game's other sources.
             entry.problems.retain(|(source, _)| *source != Source::Local);
             entry.problems.extend(out.problems);
@@ -702,8 +723,21 @@ impl Achievements {
         let since = self.started_at.get(&app_name).copied().unwrap_or_else(Utc::now);
         let labels: Vec<&str> = sources.iter().map(|s| s.label()).collect();
         log::info!("achievements: checking {key} while it runs ({})", labels.join(", "));
-        let targets = known.available.iter().filter(|t| sources.contains(&t.source())).cloned().collect();
-        let task = self.poll_files(app_name.clone(), known, targets, cx);
+        #[cfg(target_os = "linux")]
+        let (task, relocate) = {
+            let files = live::with_files(&sources);
+            if files.is_empty() {
+                (self.poll_files(app_name.clone(), known, Vec::new(), cx), None)
+            } else {
+                let (monitor, tx) = file_watch::Monitor::new();
+                (self.watch_files(app_name.clone(), files, monitor, cx), Some(tx))
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
+        let task = {
+            let targets = known.available.iter().filter(|t| sources.contains(&t.source())).cloned().collect();
+            self.poll_files(app_name.clone(), known, targets, cx)
+        };
         let polled = live::polled(&sources);
         let moments = moments::Session::new(since.max(armed_at), &key, &app_name, &self.prefs, cx);
         self.lives.insert(
@@ -719,12 +753,14 @@ impl Achievements {
                 // Not at once: the game's launch may still be signing in to its store.
                 poll_at: Instant::now() + live::NETWORK_POLL,
                 failures: live::Failures::default(),
+                #[cfg(target_os = "linux")]
+                relocate,
                 _task: task,
             },
         );
     }
 
-    /// Looks at the game's files every few seconds, and a change that settles asks for a check of the sources with files; the sources kept on a server are checked every [`live::NETWORK_POLL`].
+    /// A settled file change asks for a live read. Server sources have their own deadlines.
     fn poll_files(&self, app_name: String, known: Known, targets: Vec<SourceTarget>, cx: &mut Context<Self>) -> Task<()> {
         let (paths, accounts, http) = (self.data_paths.clone(), self.accounts.clone(), self.http.clone());
         let on_change = live::with_files(&targets.iter().map(SourceTarget::source).collect::<Vec<_>>());
@@ -782,6 +818,51 @@ impl Achievements {
                 if !go_on {
                     return;
                 }
+            }
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn watch_files(&self, app_name: String, sources: Vec<Source>, mut monitor: file_watch::Monitor, cx: &mut Context<Self>) -> Task<()> {
+        let (paths, http) = (self.data_paths.clone(), self.http.clone());
+        let locate = Arc::new(move |known: Known, accounts: &Accounts| {
+            let ctx = Ctx { paths: &paths, http: &http, accounts, lang: "en" };
+            let pin = store::read(&paths, &known.runner, &known.app_name).local;
+            known
+                .available
+                .iter()
+                .filter(|t| sources.contains(&t.source()))
+                .map(|t| (t.source(), live::watched_files(&ctx, t, pin.as_ref())))
+                .collect()
+        });
+        cx.spawn(async move |this, cx| {
+            let mut changed = Vec::new();
+            loop {
+                let Ok(Some((server, lookup))) = this.update(cx, |this, cx| {
+                    if !enabled() {
+                        this.sync_live(cx);
+                    }
+                    let session = this.lives.get(&app_name)?;
+                    let lookup =
+                        if monitor.needs_paths() { Some((this.known.get(&session.key)?.clone(), this.accounts.clone())) } else { None };
+                    if !changed.is_empty() {
+                        this.live_check(&app_name, &changed, cx);
+                    }
+                    Some((this.poll_servers(&app_name, cx), lookup))
+                }) else {
+                    return;
+                };
+                let executor = cx.background_executor().clone();
+                let locate = locate.clone();
+                (monitor, changed) = cx
+                    .background_spawn(async move {
+                        if let Some((known, accounts)) = lookup {
+                            monitor.locate(locate(known, &accounts));
+                        }
+                        let changed = monitor.next(server, |wait| executor.timer(wait)).await;
+                        (monitor, changed)
+                    })
+                    .await;
             }
         })
     }

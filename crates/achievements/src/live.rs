@@ -1,9 +1,6 @@
-//! The live check of a running game: its local achievement files are looked
-//! at every few seconds (their modified time and size only: nothing is held
-//! open), and when they change the game's local sources are read again
-//! (`sync::refresh_live`), so a new unlock shows while the game runs. Epic
-//! Games, which keeps a game's unlocks only on its servers, is asked on a
-//! timer instead ([`polled`]).
+//! Live checks compare metadata without holding the game's files open.
+//! Linux also wakes on directory events. Sources kept on servers have
+//! their own timer ([`polled`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -94,21 +91,11 @@ pub fn watched_files(ctx: &Ctx, target: &SourceTarget, pin: Option<&LocalPin>) -
             }
             let mut t = t.clone();
             t.pin = pin.cloned();
-            let mut found = local::locate::locate(&t, &local::places(ctx, &t));
-            found.candidates.extend(found.schema);
-            found.candidates
+            local::locate::watched_files(&t, &local::places(ctx, &t))
         }
         SourceTarget::Steam { app_id } => {
             let locator = SteamLocator::detect(&GlobalSettings::load(ctx.paths), &SystemProbe);
-            locator
-                .installs()
-                .into_iter()
-                .filter_map(|root| {
-                    let account =
-                        steam::selected_account(ctx.accounts).or_else(|| heronite_steam::files::current_user(&root, &locator.home))?;
-                    Some(steam::local::user_file(&root, &account, app_id))
-                })
-                .collect()
+            steam::watched_files(&locator, ctx.accounts, app_id)
         }
         SourceTarget::Gog { product_id } => {
             comet::database_of(ctx.paths, product_id).map(|db| comet::watched_files(&db)).unwrap_or_default()
@@ -118,21 +105,38 @@ pub fn watched_files(ctx: &Ctx, target: &SourceTarget, pin: Option<&LocalPin>) -
     }
 }
 
-/// What the watched files look like: each one's modified time and size,
-/// `None` while it does not exist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    modified: SystemTime,
+    len: u64,
+    // A replacement can preserve both the size and the modification time.
+    #[cfg(target_os = "linux")]
+    identity: (u64, u64),
+    // Some writers restore mtime even on an in-place update.
+    #[cfg(target_os = "linux")]
+    changed: (i64, i64),
+}
+
+/// Metadata of each watched file, `None` while it does not exist.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Stamp(Vec<(PathBuf, Option<(SystemTime, u64)>)>);
+pub struct Stamp(Vec<(PathBuf, Option<FileStamp>)>);
 
 pub fn stamp(files: &[PathBuf]) -> Stamp {
-    Stamp(
-        files
-            .iter()
-            .map(|f| {
-                let meta = std::fs::metadata(f).ok().filter(|m| m.is_file());
-                (f.clone(), meta.and_then(|m| Some((m.modified().ok()?, m.len()))))
-            })
-            .collect(),
-    )
+    #[cfg(target_os = "linux")]
+    use std::os::unix::fs::MetadataExt;
+
+    let look = |path: &PathBuf| {
+        let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+        Some(FileStamp {
+            modified: meta.modified().ok()?,
+            len: meta.len(),
+            #[cfg(target_os = "linux")]
+            identity: (meta.dev(), meta.ino()),
+            #[cfg(target_os = "linux")]
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        })
+    };
+    Stamp(files.iter().map(|path| (path.clone(), look(path))).collect())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,6 +264,39 @@ impl Sessions {
 mod tests {
     use super::*;
     use crate::target::LocalTarget;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn atomic_replacement_with_the_same_size_and_mtime_is_a_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("achievements.ini");
+        let tmp = dir.path().join("saving");
+        std::fs::write(&file, "Achieved=0").unwrap();
+        let mtime = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let files = [file.clone()];
+        let mut poll = Poll::default();
+        assert_eq!(poll.see(stamp(&files)), Seen::Baseline);
+
+        std::fs::write(&tmp, "Achieved=1").unwrap();
+        std::fs::File::open(&tmp).unwrap().set_modified(mtime).unwrap();
+        std::fs::rename(&tmp, &file).unwrap();
+        assert_eq!(poll.see(stamp(&files)), Seen::Changed);
+        assert_eq!(poll.see(stamp(&files)), Seen::Same);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_in_place_write_that_restores_mtime_is_still_visible_to_the_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("UserGameStats_7_480.bin");
+        std::fs::write(&file, b"0").unwrap();
+        let mtime = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let before = stamp(std::slice::from_ref(&file));
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&file, b"1").unwrap();
+        std::fs::File::open(&file).unwrap().set_modified(mtime).unwrap();
+        assert_ne!(before, stamp(&[file]));
+    }
 
     #[test]
     fn the_options_pick_the_sources() {

@@ -206,7 +206,7 @@ fn state_files(target: &LocalTarget, places: &Places, emulator: Option<&Path>, i
     files
 }
 
-pub fn locate(target: &LocalTarget, places: &Places) -> Located {
+fn candidates(target: &LocalTarget, places: &Places) -> Located {
     let emulator = emulator_dir(&target.folders);
     let settings = emulator.as_ref().map(|e| named(e, "steam_settings")).filter(|s| s.is_dir());
     let pin = target.pin.as_ref();
@@ -220,9 +220,23 @@ pub fn locate(target: &LocalTarget, places: &Places) -> Located {
         .or_else(|| settings.iter().chain(&emulator).chain(&target.folders).find_map(|dir| id_in(dir)))
         .or_else(|| places.env_app_id.as_deref().and_then(app_id).map(|id| (id, AppIdFrom::LaunchSettings)))
         .or_else(|| target.steam_app_id.as_deref().and_then(app_id).map(|id| (id, AppIdFrom::Collection)));
-    let schema = settings.as_deref().map(|s| named(s, "achievements.json")).filter(|p| p.is_file());
+    let schema = settings.as_deref().map(|s| named(s, "achievements.json"));
     let candidates = state_files(target, places, emulator.as_deref(), id.as_ref().map(|(id, _)| id.as_str()));
-    let mut saves: Vec<_> = candidates
+    Located { app_id: id, schema, candidates, ..Default::default() }
+}
+
+pub(crate) fn watched_files(target: &LocalTarget, places: &Places) -> Vec<PathBuf> {
+    let mut found = candidates(target, places);
+    // On Linux the definitions can appear after the first save.
+    found.candidates.extend(found.schema.filter(|path| cfg!(target_os = "linux") || path.is_file()));
+    found.candidates
+}
+
+pub fn locate(target: &LocalTarget, places: &Places) -> Located {
+    let mut found = candidates(target, places);
+    found.schema = found.schema.filter(|path| path.is_file());
+    let mut saves: Vec<_> = found
+        .candidates
         .iter()
         .filter_map(|f| {
             let meta = fs::metadata(f).ok()?;
@@ -231,7 +245,9 @@ pub fn locate(target: &LocalTarget, places: &Places) -> Located {
         .collect();
     saves.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
     let mut saves = saves.into_iter().map(|(_, f)| f);
-    Located { app_id: id, schema, state: saves.next(), alternatives: saves.collect(), candidates }
+    found.state = saves.next();
+    found.alternatives = saves.collect();
+    found
 }
 
 /// The users' AppData/Roaming folders and shared Documents, including a
