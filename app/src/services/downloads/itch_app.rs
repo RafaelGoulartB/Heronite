@@ -1,8 +1,11 @@
 use std::path::Path;
 
 use gpui_kit::*;
+use heronite_data::DataPaths;
 use heronite_data::{game_config, store_folders};
 use heronite_i18n::{tr, trn};
+use heronite_launch::itch_launcher;
+use heronite_launch::store_launcher::{Stamp, StoreLauncher};
 
 use super::{Downloads, DownloadsEvent, Store};
 
@@ -11,6 +14,53 @@ pub(super) enum Scan {
     Manual,
     Automatic,
     RefreshLinks,
+    /// The games the app itself lists, when it is chosen in place of butler.
+    App,
+}
+
+/// What was last read of the itch app's list of installed games.
+#[derive(Clone, Default)]
+pub(super) struct Seen {
+    stamp: Option<Stamp>,
+    /// A game of it was not on any drive here.
+    waiting: bool,
+}
+
+/// How many games were found; `None`: nothing changed.
+fn look(paths: &DataPaths, scan: Scan, seen: &mut Seen) -> anyhow::Result<Option<usize>> {
+    use heronite_itch::itch_app;
+
+    match scan {
+        Scan::RefreshLinks => itch_app::refresh(paths).map(|changed| changed.then_some(0)),
+        Scan::App => {
+            StoreLauncher::Itch.available();
+            let db = itch_launcher::database();
+            let stamp = Some(db.as_deref().map(Stamp::of).unwrap_or_default());
+            let same = seen.stamp == stamp;
+            let Some(db) = db.filter(|_| !same || seen.waiting) else {
+                let changed = itch_app::refresh(paths)?;
+                if !same {
+                    heronite_itch::library::write_library(paths)?;
+                }
+                *seen = Seen { stamp, waiting: false };
+                return Ok((changed || !same).then_some(0));
+            };
+            let done = itch_app::follow_app(paths, &db, !same)?;
+            *seen = Seen { stamp, waiting: done.waiting };
+            Ok((!same || done.changed || done.added > 0).then_some(done.added))
+        }
+        Scan::Manual | Scan::Automatic => {
+            let home = crate::env::home().unwrap_or_default();
+            let settings = game_config::load_global(paths, &home);
+            let folder = store_folders::install_dir(&settings, store_folders::ITCH, &home);
+            let root = Path::new(&folder);
+            if scan == Scan::Automatic {
+                itch_app::scan_if_available(paths, root).map(Some)
+            } else {
+                itch_app::scan(paths, root).map(Some)
+            }
+        }
+    }
 }
 
 impl Downloads {
@@ -23,7 +73,13 @@ impl Downloads {
     }
 
     pub(super) fn itch_refresh_links(&mut self, cx: &mut Context<Self>) {
-        self.itch_scan(Scan::RefreshLinks, cx);
+        let chosen = self.uses_launcher(StoreLauncher::Itch);
+        self.itch_scan(if chosen { Scan::App } else { Scan::RefreshLinks }, cx);
+    }
+
+    /// Back from the chosen itch app: what it installed, updated or removed meanwhile.
+    pub(super) fn recheck_itch_app(&mut self, cx: &mut Context<Self>) {
+        self.itch_scan(Scan::App, cx);
     }
 
     /// A folder change during a scan schedules one more pass, with the latest settings.
@@ -32,7 +88,7 @@ impl Downloads {
             return;
         }
         if self.itch_scanning {
-            if scan != Scan::RefreshLinks {
+            if scan != Scan::RefreshLinks && (scan != Scan::App || self.itch_rescan.is_none()) {
                 self.itch_rescan = Some(scan);
             }
             return;
@@ -40,24 +96,18 @@ impl Downloads {
         self.itch_scanning = true;
         cx.notify();
         let paths = self.data_paths.clone();
+        let mut seen = self.itch_app_seen.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, seen) = cx
                 .background_spawn(async move {
-                    if scan == Scan::RefreshLinks {
-                        return heronite_itch::itch_app::refresh(&paths).map(|changed| changed.then_some(0));
-                    }
-                    let home = crate::env::home().unwrap_or_default();
-                    let settings = game_config::load_global(&paths, &home);
-                    let folder = store_folders::install_dir(&settings, store_folders::ITCH, &home);
-                    let root = Path::new(&folder);
-                    if scan == Scan::Automatic {
-                        heronite_itch::itch_app::scan_if_available(&paths, root).map(Some)
-                    } else {
-                        heronite_itch::itch_app::scan(&paths, root).map(Some)
-                    }
+                    let result = look(&paths, scan, &mut seen);
+                    (result, seen)
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if scan == Scan::App {
+                    this.itch_app_seen = seen;
+                }
                 this.itch_scanning = false;
                 match result {
                     Ok(None) => {}

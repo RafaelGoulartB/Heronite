@@ -35,8 +35,8 @@ impl LauncherChoice {
             _ => None,
         };
         let launcher = match fake {
-            Some(_) if runner == "gog" => StoreLauncher::Galaxy,
-            _ => StoreLauncher::of(runner)?,
+            Some(_) => StoreLauncher::of_store(runner)?,
+            None => StoreLauncher::of(runner)?,
         };
         Some(cx.new(|cx| {
             // Installed or removed while Heronite was behind.

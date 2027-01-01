@@ -58,6 +58,16 @@ pub fn galaxy_entries() -> Vec<Entry> {
     }
 }
 
+/// Whether GOG Galaxy has a game in `folder` or inside it.
+pub fn owns_folder(folder: &str) -> bool {
+    galaxy_entries().iter().any(|e| heronite_data::install_origins::is_within(e.get("path"), folder))
+}
+
+/// Whether GOG Galaxy has `app_name` installed, wherever it is.
+pub fn has_installed(app_name: &str) -> bool {
+    galaxy_entries().iter().any(|e| e.id == app_name && !e.get("path").is_empty())
+}
+
 /// Whether GOG Galaxy has installed games on this PC (no files read).
 pub fn has_games() -> bool {
     #[cfg(windows)]

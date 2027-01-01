@@ -145,7 +145,7 @@ impl<K: StoreKind> StorePage<K> {
         if !official {
             rows.extend(self.folder.read(cx).console_rows());
         }
-        if store == Store::Itch && self.reading.enabled(cx) {
+        if store == Store::Itch && self.reading.enabled(cx) && !official {
             let busy = self.svc.read(cx).itch_scanning();
             rows.push(
                 Row::action("itch-scan", if busy { tr!("Scanning…") } else { tr!("Scan folder") })

@@ -543,6 +543,9 @@ struct RawInstall {
     is_dlc: Option<bool>,
     install_path: Option<String>,
     install_size: Option<String>,
+    /// Kept in `InstallInfo::rest`: [`crate::models::ITCH_APP`].
+    #[serde(rename = "itchApp")]
+    itch_app: Option<Value>,
 }
 
 impl From<RawGame> for GameInfo {
@@ -563,7 +566,7 @@ impl From<RawGame> for GameInfo {
                 is_dlc: g.install.is_dlc,
                 install_path: g.install.install_path,
                 install_size: g.install.install_size,
-                rest: Default::default(),
+                rest: g.install.itch_app.map(|mark| (crate::models::ITCH_APP.to_string(), mark)).into_iter().collect(),
             },
             folder_name: g.folder_name,
             is_linux_native: g.is_linux_native,

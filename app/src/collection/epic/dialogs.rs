@@ -133,7 +133,9 @@ impl CollectionView {
 
     pub(super) fn epic_open_uninstall(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
-        if heronite_itch::itch_app::has_links(&game.game) {
+        let svc = self.epic_service(cx);
+        let in_the_app = svc.read(cx).launcher_of(&game.runner, &game.app_name) == Some(StoreLauncher::Itch);
+        if !in_the_app && heronite_itch::itch_app::has_links(&game.game) {
             self.itch_open_files(key, cx);
             return;
         }

@@ -7,6 +7,7 @@ use heronite_gog::cmd::Gogdl;
 use heronite_gog::installed::Installed;
 use heronite_i18n::{tr, trn};
 use heronite_itch::butler::Butler;
+use heronite_launch::store_launcher::StoreLauncher;
 use serde_json::Value;
 
 use super::{Account, Downloads, DownloadsEvent, Store, StoreState};
@@ -53,7 +54,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 installed: stats.installed,
                 updates: if reading { heronite_amazon::updates::cached_updates(paths) } else { Vec::new() },
                 pinned: Vec::new(),
-                from_launcher: Vec::new(),
+                from_launcher: heronite_amazon::amazon_app::from_app(paths, heronite_amazon::amazon_app::database().as_deref()),
             }
         }
         Store::Itch => {
@@ -68,7 +69,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 installed: stats.installed,
                 updates: if reading { heronite_itch::ops::cached_updates(paths) } else { Vec::new() },
                 pinned: Vec::new(),
-                from_launcher: Vec::new(),
+                from_launcher: heronite_itch::library::of_the_app(paths),
             }
         }
     }
@@ -472,6 +473,11 @@ impl Downloads {
                 .await;
             this.update(cx, |this, cx| {
                 this.store_mut(store).refreshing = false;
+                // With the library up to date, and not while nile writes.
+                if store == Store::Amazon && this.uses_launcher(StoreLauncher::Amazon) {
+                    this.amazon_app_seen = None;
+                    this.recheck_amazon_app(cx);
+                }
                 if !crate::services::store_libraries::enabled(store.source(), cx) {
                     cx.notify();
                     return;

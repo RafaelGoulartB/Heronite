@@ -1,6 +1,7 @@
 //! Launching games and tracking playtime.
 
 pub mod actions;
+pub mod amazon_games;
 pub mod anticheat_data;
 pub mod antimicrox;
 mod args;
@@ -31,12 +32,14 @@ pub mod host;
 #[cfg(target_os = "linux")]
 pub mod input_setup;
 pub mod install_state;
+pub mod itch_launcher;
 pub mod keep_awake;
 pub mod known_fixes;
 pub mod launch_option;
 pub mod legendary;
 pub mod legendary_install;
 pub mod legendary_windows;
+mod link_handler;
 pub mod live_fps;
 pub mod log_reader;
 pub mod log_writer;

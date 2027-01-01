@@ -3,6 +3,8 @@
   "Install {launcher}, or choose {tool} in Stores and apps → {store}.": "{launcher} をインストールするか、「ストアとアプリ → {store}」で {tool} を選択してください。",
   "Install, update and play games directly in Heronite.": "Heronite で直接ゲームをインストール、更新、起動します。",
   "Manage in {launcher}": "{launcher} で管理",
+  "The itch app's list of installed games could not be read. Try again.": "itch アプリのインストール済みゲームの一覧を読み込めませんでした。もう一度お試しください。",
   "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "新しいダウンロードと {launcher} でインストールしたゲームには {launcher} を使います。他のゲームは引き続き {tool} で管理します。",
+  "{launcher} installed this game: manage it there": "このゲームは {launcher} でインストールされました。{launcher} で管理してください",
   "{launcher} is not installed on this computer. Install it to use it here.": "{launcher} はこのコンピューターにインストールされていません。ここで使うにはインストールしてください。"
 }

@@ -83,6 +83,9 @@ const HELD_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(60)
 /// Blocking check (it may probe the network): `true` when offline.
 pub type OfflineCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// Blocking check: `true` for a folder whose files are no longer a download's.
+pub type FolderCheck = Arc<dyn Fn(&std::path::Path) -> bool + Send + Sync>;
+
 struct Shared {
     data_paths: DataPaths,
     /// In-memory only (debug fakes): never reads or writes download-manager.json.
@@ -92,6 +95,8 @@ struct Shared {
     inner: Mutex<Inner>,
     /// Asked on the worker thread after a failed element; see [`DownloadManager::set_offline_check`].
     offline: Mutex<Option<OfflineCheck>>,
+    /// Asked before a cancelled download is deleted; see [`DownloadManager::set_folder_check`].
+    keep: Mutex<Option<FolderCheck>>,
 }
 
 #[derive(Clone)]
@@ -128,6 +133,7 @@ impl DownloadManager {
                 notify: Arc::new(notify),
                 inner: Mutex::new(Inner { state: DmState::Idle, queue, finished, current: None, worker: false, user_paused, held: None }),
                 offline: Mutex::new(None),
+                keep: Mutex::new(None),
             }),
         }
     }
@@ -162,14 +168,23 @@ impl DownloadManager {
         *self.shared.offline.lock() = Some(check);
     }
 
+    /// A store's launcher may have installed the game in the folder of a paused download: "Stop,
+    /// delete files" leaves what `check` names.
+    pub fn set_folder_check(&self, check: FolderCheck) {
+        *self.shared.keep.lock() = Some(check);
+    }
+
     /// Deletes a cancelled download's folder; tells when it is still there.
     fn remove_partial(&self, title: String, path: &str, folder: &str) {
         // A pretend download has nothing of its own there: the folder may be a real game's.
         if self.shared.ephemeral {
             return;
         }
-        remove_partial_download(path, folder);
         let left = std::path::Path::new(path.trim_matches('\'')).join(folder);
+        let keep = self.shared.keep.lock().clone();
+        if !keep.is_some_and(|keep| keep(&left)) {
+            remove_partial_download(path, folder);
+        }
         if left.exists() {
             log::error!("could not delete the cancelled download in {}", left.display());
             self.emit(Event::RemoveFailed { title, folder: left.display().to_string() });
@@ -648,6 +663,31 @@ mod tests {
         let s = m.snapshot();
         assert!(!s.finished.iter().any(|e| e.params.app_name == "dlc1"));
         assert!(!job.runs.lock().contains(&"dlc1".to_string()));
+    }
+
+    #[test]
+    fn deleting_a_paused_download_leaves_a_folder_that_is_a_launchers_by_now() {
+        let (m, rx, dir) = manager(FakeJob::new(&[], &[]));
+        m.pause_by_user();
+        let launchers = dir.path().join("Theirs");
+        let check = launchers.clone();
+        m.set_folder_check(Arc::new(move |folder| folder == check));
+        for name in ["Theirs", "Partial"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+            let mut element = el(name);
+            element.params.path = dir.path().to_string_lossy().into_owned();
+            element.params.game_info = serde_json::json!({"app_name": name, "title": name, "folder_name": name});
+            m.add(element);
+            m.cancel_current(name, true);
+        }
+        let told = rx.iter().find_map(|e| if let Event::RemoveFailed { folder, .. } = e { Some(folder) } else { None });
+        assert_eq!(told.as_deref(), launchers.to_str());
+        let partial = dir.path().join("Partial");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while partial.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(launchers.is_dir() && !partial.exists());
     }
 
     #[test]

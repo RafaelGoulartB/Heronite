@@ -3,6 +3,8 @@
   "Install {launcher}, or choose {tool} in Stores and apps → {store}.": "请安装 {launcher}，或在“商店和应用 → {store}”中选择 {tool}。",
   "Install, update and play games directly in Heronite.": "直接在 Heronite 中安装、更新和游玩游戏。",
   "Manage in {launcher}": "在 {launcher} 中管理",
+  "The itch app's list of installed games could not be read. Try again.": "无法读取 itch 应用的已安装游戏列表。请重试。",
   "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "{launcher} 负责新的下载和由它安装的游戏。其他副本仍由 {tool} 管理。",
+  "{launcher} installed this game: manage it there": "此游戏由 {launcher} 安装：请在那里管理",
   "{launcher} is not installed on this computer. Install it to use it here.": "此电脑未安装 {launcher}。安装后即可在这里使用。"
 }

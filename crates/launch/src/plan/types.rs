@@ -122,6 +122,9 @@ pub struct Handoff {
     pub client: Option<ClientHandoff>,
     /// The command's exit code says nothing: `explorer.exe` returns 1 after passing the request on.
     pub exit_ignored: bool,
+    /// The launcher may ask the user before it starts the game: it has longer to show up, and the
+    /// user is told when it does not.
+    pub asks_first: bool,
 }
 
 /// A Windows store client (Battle.net, the EA app...) that starts the game in its own Wine prefix
@@ -212,6 +215,9 @@ pub struct PrepSpec {
     /// A game Epic's Linux launcher starts, and its folder: looked for again right before, when it
     /// may no longer be the launcher that opens Epic's links (see [`crate::epic_launcher::has`]).
     pub epic_launcher: Option<(String, String)>,
+    /// A game the itch app starts: the app is looked for again right before, off the UI thread (see
+    /// [`crate::itch_launcher::available`]).
+    pub itch_app: bool,
 }
 
 /// What a game needs the first time it runs in a Wine prefix (the prefix remembers it in its
