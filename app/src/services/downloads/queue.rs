@@ -547,7 +547,7 @@ impl Job for LazyJob {
         let failed = |err: anyhow::Error| JobResult::error(format!("{err:#}"));
         // Queued before the store's launcher was chosen.
         if let Some(launcher) = super::store_launcher::owner_of_update(&paths, element) {
-            return JobResult::error(tr!("{launcher} installed this game: update it there", launcher = launcher.name()));
+            return JobResult::error(tr!("{launcher} installed this game: manage it there", launcher = launcher.name()));
         }
         match element.params.runner.as_str() {
             "gog" => match Gogdl::locate_or_install(&paths) {

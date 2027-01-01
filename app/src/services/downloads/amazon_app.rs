@@ -27,8 +27,8 @@ impl Downloads {
 
     /// Back from the Amazon Games app: what it installed, moved or removed meanwhile.
     pub(super) fn recheck_amazon_app(&mut self, cx: &mut Context<Self>) {
-        // nile writes its list of installed games too.
-        if self.busy.is_empty() && self.snapshot.queue.is_empty() && !self.store(Store::Amazon).refreshing {
+        // Looked at again after a refresh. While nile works it fails, and the next time tries again.
+        if !self.store(Store::Amazon).refreshing {
             self.amazon_look_in_app(Look::Recheck, cx);
         }
     }

@@ -616,6 +616,15 @@ fn the_app_wins_a_reused_folder_and_a_missing_drive_is_looked_for_again() {
     assert_eq!(follow(), Followed { added: 1, changed: true, waiting: true });
     assert!(installed("4") && !installed("1"));
 
+    // And once more, with a receipt being written: the old link waits for it.
+    app.execute("UPDATE caves SET game_id = 1 WHERE id = 'new'", []).unwrap();
+    fs::remove_file(shared.join(".itch/receipt.json.gz")).unwrap();
+    file(&shared, ".itch/receipt.json.gz", b"half");
+    assert_eq!(follow(), Followed { waiting: true, ..Default::default() });
+    game(&shared, 1);
+    assert_eq!(follow(), Followed { added: 1, changed: true, waiting: true });
+    assert!(installed("1") && !installed("4"));
+
     // A receipt the app has not written yet.
     fs::create_dir_all(&drive).unwrap();
     assert_eq!(follow(), Followed { waiting: true, ..Default::default() });

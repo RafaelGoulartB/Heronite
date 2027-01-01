@@ -305,9 +305,14 @@ pub fn follow_app(paths: &DataPaths, db: &Path, rewrite: bool) -> Result<Followe
     // First: the app may have put another game in the folder of one it removed.
     let mut done = Followed { changed: follow_links(paths)?, ..Default::default() };
     done.added = json_store::update_if_changed::<Links, _>(&links_file(paths), |links| {
-        let known: HashSet<_> = links.installs.iter().map(|i| folder_key(&i.folder)).collect();
+        let known: HashMap<_, _> = links.installs.iter().map(|i| (folder_key(&i.folder), i.game.id)).collect();
         let mut added = 0;
-        for cave in caves.iter().filter(|c| c.folder.to_str().is_some() && !known.contains(&folder_key(&c.folder))) {
+        for cave in caves.iter().filter(|c| c.folder.to_str().is_some()) {
+            if let Some(game) = known.get(&folder_key(&cave.folder)) {
+                // Another game's link stays while the receipt of this one cannot be read.
+                done.waiting |= *game != cave.game_id;
+                continue;
+            }
             match read_install(&cave.folder) {
                 Ok(Some(install)) if install.game.id == cave.game_id => {
                     links.installs.push(install);

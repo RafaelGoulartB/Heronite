@@ -9,6 +9,8 @@ use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use heronite_launch::amazon_games::{imported_folder, installed_by_app};
+use heronite_launch::settings::GlobalSettings;
+use heronite_launch::store_launcher::StoreLauncher;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
@@ -237,15 +239,19 @@ pub fn from_app(paths: &DataPaths, db: Option<&Path>) -> Vec<String> {
     installed::load(paths).into_iter().filter(is).map(|g| g.id).collect()
 }
 
-/// Whether nile must leave the files of `app` alone: they are the app's, or `db` cannot tell.
-pub fn is_the_apps(paths: &DataPaths, db: Option<&Path>, app: &str) -> bool {
-    if is_from_app(paths, app) {
-        return true;
+/// With the app chosen, nile must not change files of `folder` that are the app's.
+pub(crate) fn ensure_niles(paths: &DataPaths, app: &str, folder: &str) -> Result<()> {
+    if StoreLauncher::Amazon.selected(&GlobalSettings::load(paths)) && is_the_apps(paths, database().as_deref(), app, folder) {
+        anyhow::bail!(tr!("{launcher} installed this game: manage it there", launcher = StoreLauncher::Amazon.name()));
     }
-    let Some(db) = db else { return false };
-    let Ok(list) = read_installs(db) else { return true };
-    let known = installed::get(paths, app);
-    known.is_some_and(|k| list.iter().any(|g| g.id == app && same_install_path(&g.folder, &k.path)))
+    Ok(())
+}
+
+/// Whether `folder` is the app's: brought in from it, or in its database `db`, also when that one
+/// cannot be read to tell.
+fn is_the_apps(paths: &DataPaths, db: Option<&Path>, app: &str, folder: &str) -> bool {
+    installed_by_app(paths, app, folder)
+        || db.is_some_and(|db| read_installs(db).map_or(true, |list| list.iter().any(|g| same_install_path(&g.folder, folder))))
 }
 
 /// Forgets that the game came from the app (it is no longer installed with nile).
@@ -475,13 +481,14 @@ mod tests {
         // The app's own folder, imported by hand: known at once, and while nile works too.
         let other = Env::new();
         let db = app_database(&other, &[(a, &new, "Cool Game", 1), (c, &own, "Third", 1)]);
-        assert!(!is_the_apps(&env.paths, None, c) && is_the_apps(&env.paths, Some(&db), c));
+        assert!(!is_the_apps(&env.paths, None, c, &own) && is_the_apps(&env.paths, Some(&db), c, &own));
+        assert!(!is_the_apps(&env.paths, Some(&db), c, "/nile/Third"), "nile's copy of a game the app has too");
         assert_eq!(from_app(&env.paths, Some(&db)), [a, c]);
         let working = installed::in_use(&env.paths);
         assert!(follow(&env.paths, &db, || panic!("nothing to import")).is_err());
         drop(working);
         assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 1);
         assert_eq!(from_app(&env.paths, None), [a, c]);
-        assert!(is_the_apps(&env.paths, Some(&env.root().join("no.sqlite")), "unknown"), "a list that cannot be read");
+        assert!(is_the_apps(&env.paths, Some(&env.root().join("no.sqlite")), c, "/nile/Third"), "a list that cannot be read");
     }
 }

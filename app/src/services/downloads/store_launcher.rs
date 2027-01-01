@@ -2,7 +2,6 @@
 //! keeps ownership of downloads that were already in it when the choice changed.
 
 use gpui_kit::*;
-use heronite_amazon::amazon_app;
 use heronite_data::{game_config, models::GameInfo};
 use heronite_epic::queue::{DmElement, ElementKind, InstallParams};
 use heronite_i18n::tr;
@@ -28,9 +27,8 @@ pub(super) fn owner_of_update(paths: &DataPaths, el: &DmElement) -> Option<Store
         StoreLauncher::Epic => {
             serde_json::from_value::<GameInfo>(el.params.game_info.clone()).is_ok_and(|game| epic_launcher::manages(&settings, &game))
         }
-        // gogdl's updates look at it themselves, whatever the choice.
-        StoreLauncher::Galaxy => false,
-        StoreLauncher::Amazon => amazon_app::is_the_apps(paths, amazon_app::database().as_deref(), app),
+        // gogdl's and nile's updates look at it themselves.
+        StoreLauncher::Galaxy | StoreLauncher::Amazon => false,
         StoreLauncher::Itch => heronite_itch::library::of_the_app(paths).iter().any(|a| a == app),
     };
     (launcher.selected(&settings) && owns()).then_some(launcher)

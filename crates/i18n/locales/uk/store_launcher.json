@@ -5,6 +5,6 @@
   "Manage in {launcher}": "Керування в {launcher}",
   "The itch app's list of installed games could not be read. Try again.": "Не вдалося прочитати список встановлених ігор застосунку itch. Спробуйте ще раз.",
   "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "{launcher} керує новими завантаженнями та іграми, які він встановив. Інші копії залишаються під управлінням {tool}.",
-  "{launcher} installed this game: update it there": "Цю гру встановив {launcher}: оновіть її там",
+  "{launcher} installed this game: manage it there": "Цю гру встановив {launcher}: керуйте нею там",
   "{launcher} is not installed on this computer. Install it to use it here.": "{launcher} не встановлено на цьому комп’ютері. Встановіть його, щоб користуватися ним тут."
 }

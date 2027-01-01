@@ -5,6 +5,6 @@
   "Manage in {launcher}": "Gestionar en {launcher}",
   "The itch app's list of installed games could not be read. Try again.": "No se pudo leer la lista de juegos instalados de la app de itch. Inténtalo de nuevo.",
   "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "{launcher} gestiona las nuevas descargas y los juegos que instaló. Las demás copias siguen con {tool}.",
-  "{launcher} installed this game: update it there": "{launcher} instaló este juego: actualízalo allí",
+  "{launcher} installed this game: manage it there": "{launcher} instaló este juego: gestiónalo allí",
   "{launcher} is not installed on this computer. Install it to use it here.": "{launcher} no está instalado en este equipo. Instálalo para usarlo aquí."
 }
