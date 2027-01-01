@@ -61,6 +61,11 @@ impl Downloads {
                 if ((first && on_startup) || auto) && this.update(cx, |this, cx| this.check_for_updates(true, cx)).is_err() {
                     break;
                 }
+                if heronite_platform::supported(heronite_platform::Feature::EpicStore)
+                    && this.update(cx, |this, cx| this.free_games_idle_tick(first, cx)).is_err()
+                {
+                    break;
+                }
                 first = false;
                 cx.background_executor().timer(periodic_interval()).await;
             }

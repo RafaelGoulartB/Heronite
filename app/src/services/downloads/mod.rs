@@ -5,6 +5,7 @@ mod debug;
 mod eos;
 mod epic_launcher;
 mod ext;
+mod free_games;
 mod gog_galaxy;
 mod gog_saves;
 mod itch_app;
@@ -37,6 +38,7 @@ use eos::EosEntry;
 use queue::LazyJob;
 
 pub use eos::global as eos_global;
+pub use free_games::FreeGamesState;
 pub use launch_setup::EpicLaunchSetup;
 pub use library_file::library_entry;
 pub use ops::LAUNCHER_IMPORT;
@@ -81,6 +83,7 @@ pub struct Downloads {
     pub last_error: Option<String>,
     eos: EosStatus,
     eos_games: HashMap<String, EosEntry>,
+    free_games: FreeGamesState,
     gog: StoreState,
     amazon: StoreState,
     itch: StoreState,
@@ -151,6 +154,7 @@ impl Downloads {
         manager.set_folder_check(Arc::new(move |folder| store_launcher::holds_a_launchers_game(&paths, folder)));
         let snapshot = manager.snapshot();
         let launchers = store_launcher::chosen(&data_paths);
+        let free_games = free_games::initial_state(&data_paths);
         let mut this = Self {
             data_paths,
             launchers,
@@ -177,6 +181,7 @@ impl Downloads {
             last_error: None,
             eos: EosStatus::default(),
             eos_games: HashMap::new(),
+            free_games,
             gog: StoreState::default(),
             amazon: StoreState::default(),
             itch: StoreState::default(),

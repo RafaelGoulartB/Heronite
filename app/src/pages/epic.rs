@@ -1,4 +1,5 @@
 mod console;
+mod free_games;
 mod palette;
 
 use heronite_i18n::{tr, trc};
@@ -12,7 +13,7 @@ use heronite_epic::eos_overlay;
 use heronite_epic::user::BROWSER_LOGIN_URL;
 
 use super::launcher_choice::LauncherChoice;
-use super::shelf::{covers_width, Of, Shelf};
+use super::shelf::{covers_width, GameArt, Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
 use super::store_reading::StoreReading;
 use super::{columns, stores, Page, PageCtx, PageEvent};
@@ -42,6 +43,7 @@ pub struct EpicPage {
     folder: Entity<StoreFolder>,
     reading: StoreReading,
     shelf: Shelf,
+    free_art: Entity<GameArt>,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
 }
@@ -72,6 +74,8 @@ impl EpicPage {
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Store(heronite_data::store_folders::EPIC, "Epic Games"), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
         let shelf = Shelf::new(Of::Store("Epic Games"), &ctx.data_paths, &ctx.app, cx);
+        let free_art = GameArt::get(&ctx.data_paths, &ctx.app, cx);
+        cx.observe(&free_art, |_, _, cx| cx.notify()).detach();
         let mut this = Self {
             ctx,
             svc,
@@ -88,6 +92,7 @@ impl EpicPage {
             folder,
             reading: StoreReading::new(Source::Epic, cx),
             shelf,
+            free_art,
             console_list: Default::default(),
             layer: Default::default(),
         };
@@ -111,6 +116,7 @@ impl EpicPage {
             launcher.update(cx, |l, cx| l.refresh(cx));
         }
         self.folder.update(cx, |f, cx| f.reload(cx));
+        self.svc.update(cx, |s, cx| s.free_games_on_shown(cx));
     }
 
     /// Epic's launcher asks where to install, and manages what it installed.
@@ -505,8 +511,15 @@ impl Render for EpicPage {
             }
         }
         let wide = stores::content_width(window) >= 910.;
-        let body =
-            div().flex().flex_col().children(notes).child(games).children(self.launcher.clone()).child(columns(wide, [column, side]));
+        let free_games = account.logged_in.then(|| self.free_games_card(window, cx));
+        let body = div()
+            .flex()
+            .flex_col()
+            .children(notes)
+            .child(games)
+            .children(free_games)
+            .children(self.launcher.clone())
+            .child(columns(wide, [column, side]));
         let lead = if account.logged_in || official {
             tr!("Your account, library and the EOS Overlay.")
         } else {

@@ -35,6 +35,7 @@ impl Downloads {
                 match res {
                     Ok((info, refresh_error, updates, stats)) => {
                         let name = info.display_name.clone();
+                        this.free_games_reset();
                         this.apply_account(Some(info));
                         this.updates = updates.into_iter().collect();
                         this.stats = stats;
@@ -49,6 +50,7 @@ impl Downloads {
                             this.last_error = Some(e);
                         }
                         this.emit(cx, DownloadsEvent::LibraryChanged);
+                        this.free_games_on_shown(cx);
                     }
                     Err(err) => {
                         let msg = format!("{err:#}");
@@ -83,6 +85,7 @@ impl Downloads {
                         this.last_error = None;
                         this.updates.clear();
                         this.stats = stats;
+                        this.free_games_reset();
                         this.toast(cx, tr!("Logged out of Epic Games"), false);
                         this.emit(cx, DownloadsEvent::LibraryChanged);
                     }

@@ -6,6 +6,7 @@ pub mod cmd;
 pub mod disk;
 pub mod egl;
 pub mod eos_overlay;
+pub mod freegames;
 pub mod info;
 pub mod launch_options;
 pub mod library;

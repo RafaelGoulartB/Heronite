@@ -21,6 +21,8 @@ regex.workspace = true
 ureq.workspace = true
 parking_lot.workspace = true
 chrono.workspace = true
+base64.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 heronite-testing = { path = "../testing" }

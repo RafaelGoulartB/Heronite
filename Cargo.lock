@@ -3621,6 +3621,7 @@ name = "heronite-epic"
 version = "2.6.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "heronite-data",
  "heronite-i18n",
@@ -3634,6 +3635,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+ "url",
 ]
 
 [[package]]
