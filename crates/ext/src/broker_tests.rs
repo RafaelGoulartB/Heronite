@@ -596,6 +596,20 @@ fn http_redirect_is_follow_or_manual() {
 }
 
 #[test]
+fn resolver_call_failures_do_not_record_private_data() {
+    let r = rig("[permissions.network]\nhosts = [\"store.test\"]");
+    let noted = Arc::new(Mutex::new(Vec::new()));
+    let sink = noted.clone();
+    r.broker.set_activity_recorders(|_, _| {}, move |_, msg| sink.lock().push(msg.to_owned()));
+    let args = json!({"url":"https://store.test/", "redirect":"secret"});
+    let err = r.broker.handle_private_call_in("gate-demo", "http.request", args.clone(), 1).unwrap_err();
+    assert!(!err.contains("secret"));
+    assert!(noted.lock().is_empty());
+    assert!(r.call("http.request", args, 2).unwrap_err().contains("secret"));
+    assert_eq!(noted.lock().len(), 1, "ordinary calls still report errors");
+}
+
+#[test]
 fn store_sync_ignores_a_last_played_that_is_not_a_date_and_syncs_the_rest() {
     let r = rig("\n[permissions.library]\nstore = true\n\n[library]\nstore = \"demo\"\nname = \"Demo\"\n");
     let noted = Arc::new(Mutex::new(Vec::new()));
@@ -713,6 +727,35 @@ fn store_sync_refuses_a_download_plan_the_manifest_does_not_list_or_a_bad_one() 
     game["installPlan"]["sha256"] = json!("nope");
     let e = r.call("store.sync", json!({ "games": [game] }), 1).unwrap_err();
     assert_eq!(e, "game \"x\": installPlan: sha256 is not 64 hexadecimal digits");
+}
+
+#[test]
+fn store_sync_refuses_handoffs_outside_the_declared_hosts() {
+    let r = rig(r#"
+[permissions.library]
+store = true
+[permissions.network]
+hosts = ["store.test"]
+[library]
+store = "demo"
+name = "Demo"
+install = ["handoff"]
+"#);
+    let sync = |uri: &str| {
+        r.call(
+            "store.sync",
+            json!({"games": [{
+                "storeGameId":"one", "title":"One", "installPlan":{"kind":"handoff", "uri":uri}
+            }]}),
+            1,
+        )
+    };
+    for bad in ["https://other.test/secret", "https://store.test.evil.test/", "https://store.test/keys?token=secret"] {
+        assert!(!sync(bad).unwrap_err().contains("secret"));
+        assert!(r.host.synced.lock().is_empty());
+    }
+    sync("https://store.test/keys").unwrap();
+    assert_eq!(r.host.synced.lock().len(), 1);
 }
 
 #[test]

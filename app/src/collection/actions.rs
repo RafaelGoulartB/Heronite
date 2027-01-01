@@ -361,6 +361,20 @@ impl CollectionView {
             }
             return;
         }
+        if !game.installed && crate::services::extensions::pc_plan(game).is_some() {
+            // Console shortcuts and the store flyout reach here without a Window.
+            // Open the same dialog once the current window update has finished.
+            let (view, key) = (cx.weak_entity(), game.key.clone());
+            cx.defer(move |cx| {
+                view.update_in(cx, |this, window, cx| {
+                    if let Some(game) = this.game_for(&key) {
+                        this.open_pc_install(&game, None, window, cx);
+                    }
+                })
+                .ok();
+            });
+            return;
+        }
         if self.epic_primary(game, cx) {
             return;
         }

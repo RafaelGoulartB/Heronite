@@ -101,7 +101,16 @@ impl Downloads {
                 self.tell_extensions(true, cx);
             }
             DmEvent::Changed => {
-                self.snapshot = self.manager.snapshot();
+                let next = self.manager.snapshot();
+                for el in &self.snapshot.queue {
+                    if let Some(id) = el.params.game_info.get("pcJob") {
+                        if !next.queue.iter().any(|q| q.params.game_info.get("pcJob") == Some(id)) {
+                            let old = el.clone();
+                            cx.background_spawn(async move { crate::services::extensions::pc_cleanup(&old) }).detach();
+                        }
+                    }
+                }
+                self.snapshot = next;
                 let alive: HashSet<&str> = self.snapshot.queue.iter().map(|e| e.params.app_name.as_str()).collect();
                 self.progress.retain(|app, _| alive.contains(app.as_str()));
                 // How far it was is gone with its files.
@@ -120,7 +129,10 @@ impl Downloads {
                 match element.status {
                     Some(DmStatus::Done) => {
                         self.auto_failed.remove(&element.params.app_name);
-                        let done = if install {
+                        let staged = crate::services::extensions::pc_staged(&self.data_paths, &element);
+                        let done = if staged {
+                            tr!("{title} was downloaded. Select Install to finish setup.", title = title.clone())
+                        } else if install {
                             tr!("{title}: installation finished", title = title.clone())
                         } else {
                             tr!("{title}: update finished", title = title.clone())
@@ -129,13 +141,19 @@ impl Downloads {
                         if !crate::system::has_window(cx) {
                             crate::system::notify::send(
                                 title.clone(),
-                                if install { tr!("Installation finished") } else { tr!("Update finished") },
+                                if staged {
+                                    tr!("Select Install to finish setup.")
+                                } else if install {
+                                    tr!("Installation finished")
+                                } else {
+                                    tr!("Update finished")
+                                },
                             );
                         }
                         self.progress.remove(&element.params.app_name);
                         self.emit(cx, DownloadsEvent::LibraryChanged);
                         self.reload_local(cx);
-                        if element.kind == ElementKind::Install {
+                        if install && !staged {
                             // Desktop / menu / Steam shortcuts from the General settings.
                             let runner = if element.params.runner.is_empty() { "legendary" } else { element.params.runner.as_str() };
                             crate::system::shortcuts::spawn_on_game_added(
@@ -253,6 +271,26 @@ impl Downloads {
             return;
         }
         let Some(params) = crate::services::extensions::queue_element(game) else { return };
+        let manager = self.manager.clone();
+        cx.background_spawn(async move { manager.add(DmElement::new(ElementKind::Install, params)) }).detach();
+        self.toast(cx, tr!("Added to the download queue"), false);
+    }
+
+    pub fn queue_pc_download(
+        &mut self,
+        game: &heronite_data::CollectionGame,
+        folder: &std::path::Path,
+        platform: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.queued(&game.app_name).is_some() {
+            self.toast(cx, tr!("{title} is already in the download queue", title = game.title.clone()), false);
+            return;
+        }
+        let Some(params) = crate::services::extensions::pc_queue_element(game, folder, platform) else {
+            self.toast(cx, tr!("Check the install folder and platform."), true);
+            return;
+        };
         let manager = self.manager.clone();
         cx.background_spawn(async move { manager.add(DmElement::new(ElementKind::Install, params)) }).detach();
         self.toast(cx, tr!("Added to the download queue"), false);

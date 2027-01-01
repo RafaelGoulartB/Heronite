@@ -16,12 +16,14 @@ mod library_write;
 mod lifecycle;
 mod lists;
 mod off;
+pub(crate) mod pc_client;
 mod revocations;
 mod search;
 mod settings;
 mod store_covers;
 mod store_download;
 mod store_emulated;
+pub(crate) mod store_pc;
 mod structure_write;
 mod surfaces;
 mod view_follow;
@@ -67,6 +69,10 @@ pub use store_download::{
     can_remove_rom, has_download_plan, queue_element, remove_rom, run_job as run_download_job, store_of, RUNNER as STORE_RUNNER,
 };
 pub(crate) use store_emulated::{missing_emulator, store_rom_present};
+pub(crate) use store_pc::{
+    pc_cleanup, pc_clear, pc_download_allowed, pc_handoff_allowed, pc_has_record, pc_install_root, pc_link, pc_pending, pc_plan,
+    pc_queue_element, pc_select, pc_staged,
+};
 pub use surfaces::{ActiveSurface, ActiveSurfaceId};
 pub use view_follow::ViewFollow;
 

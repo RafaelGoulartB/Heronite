@@ -5,6 +5,7 @@ pub mod exec;
 pub mod files;
 pub mod finish;
 pub mod fsops;
+pub mod pc;
 pub mod runners;
 pub mod script;
 pub mod steps;

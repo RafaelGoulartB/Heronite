@@ -1171,6 +1171,8 @@ pub enum PlaytimePolicy {
 #[serde(rename_all = "lowercase")]
 pub enum InstallMethod {
     Download,
+    #[serde(rename = "pc-download")]
+    PcDownload,
     Handoff,
 }
 

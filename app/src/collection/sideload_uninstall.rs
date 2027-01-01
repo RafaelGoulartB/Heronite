@@ -1,3 +1,5 @@
+mod pc_finish;
+
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -24,6 +26,8 @@ struct Job {
     others: Vec<PathBuf>,
     /// Heronite downloaded it: `folder` is its own, and only what was downloaded goes unless asked.
     recomp: bool,
+    /// Never allow editing the folder of a managed game or deleting linked files.
+    pc: bool,
 }
 
 impl Job {
@@ -39,6 +43,9 @@ impl Job {
 }
 
 pub(crate) fn can_uninstall_local(game: &CollectionGame) -> bool {
+    if crate::services::extensions::pc_has_record(game) {
+        return true;
+    }
     if game.client().is_some() || game.is_xbox() {
         return game.installed;
     }
@@ -77,6 +84,16 @@ fn other_paths(lib: &Library, app_name: &str) -> Vec<PathBuf> {
     out
 }
 
+fn uninstall_pc(paths: &DataPaths, job: &Job, delete_files: bool, delete_prefix: bool) -> anyhow::Result<UninstallOutcome> {
+    let _guard = crate::services::extensions::store_pc::commit_guard();
+    if crate::services::extensions::pc_install_root(paths, &job.app_name) != job.folder || (delete_files && job.folder.is_none()) {
+        anyhow::bail!(tr!("The game folder changed. Try again."));
+    }
+    let out = uninstall(paths, &job.input(), delete_files, delete_prefix)?;
+    crate::services::extensions::pc_clear(paths, &job.app_name)?;
+    Ok(out)
+}
+
 fn job_for(lib: &Library, game: &CollectionGame) -> Job {
     let exe = executable(game).unwrap_or_default();
     let folder = guess_game_folder(Path::new(exe.trim()));
@@ -90,6 +107,7 @@ fn job_for(lib: &Library, game: &CollectionGame) -> Job {
         windows,
         others: other_paths(lib, &game.app_name),
         recomp: false,
+        pc: false,
     }
 }
 
@@ -103,6 +121,19 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
         ),
     );
     match &plan.files {
+        Some(t) if job.pc => {
+            spec.toggles.push(Toggle {
+                label: tr!("Delete the downloaded game folder and its contents").into(),
+                value: t.removable(),
+                disabled: !t.removable(),
+                note: t.blocked.clone(),
+            });
+            spec.text = Some(t.path.display().to_string());
+        }
+        None if job.pc => {
+            spec.message = tr!("Unlink {title} from this installation? Its files stay on disk.", title = job.title);
+            spec.confirm = Some(tr!("Unlink").into());
+        }
         Some(t) if job.recomp => {
             let kept = tr!("Otherwise what you and the game put in {path} stays there.", path = t.path.display());
             spec.toggles.push(Toggle {
@@ -141,7 +172,7 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
             }),
         });
     }
-    spec.confirm = Some(tr!("Uninstall").into());
+    spec.confirm.get_or_insert_with(|| tr!("Uninstall").into());
     spec.danger = true;
     spec
 }
@@ -180,6 +211,10 @@ impl CollectionView {
         }
         if crate::services::extensions::can_remove_rom(&game) {
             self.ask_store_rom_uninstall(&game, window, cx);
+            return;
+        }
+        if crate::services::extensions::pc_has_record(&game) {
+            self.ask_pc_uninstall(&game, window, cx);
             return;
         }
         let mut job = job_for(&lib, &game);
@@ -301,6 +336,28 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
+    fn ask_pc_uninstall(&mut self, game: &CollectionGame, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(lib) = &self.lib else { return };
+        let mut job = job_for(lib, game);
+        job.pc = true;
+        let paths = self.data_paths.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (job, p) = cx
+                .background_spawn(async move {
+                    job.folder = crate::services::extensions::pc_install_root(&paths, &job.app_name);
+                    // A linked install belongs to its client, including its prefix.
+                    if job.folder.is_none() {
+                        job.windows = false;
+                    }
+                    let p = plan(&paths, &job.input());
+                    (job, p)
+                })
+                .await;
+            this.update_in(cx, |this, window, cx| this.ask_sideload_uninstall(job, p, window, cx)).ok();
+        })
+        .detach();
+    }
+
     fn ask_sideload_uninstall(&mut self, job: Job, plan: UninstallPlan, window: &mut Window, cx: &mut Context<Self>) {
         let spec = confirm_spec(&job, &plan);
         let has_files = plan.files.is_some();
@@ -314,7 +371,7 @@ impl CollectionView {
                     let delete_files = has_files && toggles.next().unwrap_or(false);
                     let delete_prefix = has_prefix && toggles.next().unwrap_or(false);
                     let mut job = job.clone();
-                    if has_files && !job.recomp {
+                    if has_files && !job.recomp && !job.pc {
                         job.folder = Some(PathBuf::from(choice.path.trim()));
                     }
                     weak.update(cx, |this, cx| this.run_sideload_uninstall(job, delete_files, delete_prefix, cx)).ok();
@@ -332,9 +389,12 @@ impl CollectionView {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let out = match job.recomp {
-                        true => uninstall_recomp(&paths, &job, delete_files, delete_prefix),
-                        false => uninstall(&paths, &job.input(), delete_files, delete_prefix),
+                    let out = if job.pc {
+                        uninstall_pc(&paths, &job, delete_files, delete_prefix)
+                    } else if job.recomp {
+                        uninstall_recomp(&paths, &job, delete_files, delete_prefix)
+                    } else {
+                        uninstall(&paths, &job.input(), delete_files, delete_prefix)
                     };
                     let out = out.map_err(|e| format!("{e:#}"))?;
                     // Its launcher still has it: the page does not offer it again by itself.

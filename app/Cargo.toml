@@ -37,7 +37,9 @@ heronite-metadata-ext = { path = "../crates/metadata-ext" }
 heronite-package = { path = "../crates/package" }
 heronite-themes = { path = "../crates/themes" }
 semver.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 heronite-media = { path = "../crates/media" }
 heronite-mods = { path = "../crates/mods" }
 heronite-platform = { path = "../crates/platform" }
@@ -95,11 +97,11 @@ raw-window-handle = "0.6"
 # Console mode's UI sounds (winmm's PlaySound).
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Media_Audio"] }
 
-[dev-dependencies]
-tempfile.workspace = true
-
 [lints]
 workspace = true
 
 [build-dependencies]
 embed-resource.workspace = true
+
+[dev-dependencies]
+zip.workspace = true

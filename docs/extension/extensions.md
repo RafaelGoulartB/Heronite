@@ -2562,11 +2562,6 @@ with its play time and status, Install downloads it again, and extensions
 get `game.uninstalled`. A store ROM with no plan has no Uninstall, and its
 Install still says the store has not downloaded its ROM yet.
 
-The other kinds (`script`, `handoff`, `copy`) are read and do nothing yet:
-Install of such a game behaves as if it had no plan. `[library] install`
-can list `download` and `handoff` only, so a `script` or `copy` plan fails
-the sync.
-
 `download` plans as described here are new in the Heronite release after
 2.2. Heronite 2.2 and older read a different `download` shape (`urls`), so
 there an entry with this plan fails the whole `store.sync` ("invalid store
@@ -2574,6 +2569,73 @@ games: ... `urls`"). An extension that should also run there catches that
 failure and syncs again without `installPlan`; its games then list as not
 installed until the user puts the ROM in the folder. Heronite 2.2 already
 accepts `[library] install = ["download"]`.
+
+### Installing a PC game
+
+Declare `install = ["pc-download"]` in `[library]` and add the store and
+download hosts to `[permissions.network]`. This requires a host newer than
+2.6.0. Keep an earlier release in the catalog for older hosts. Heronite
+shows the permission to offer games and installers during installation
+and on updates that add it.
+
+Sync the available builds with a stable product ID and a `none` launch.
+Use one or both of the two platform names, each at most once.
+
+```js
+{
+  storeGameId: "product-17",
+  title: "Example",
+  launch: { kind: "none" },
+  installPlan: { kind: "pc-download", platforms: ["linux", "windows"] }
+}
+```
+
+When the user chooses a build and directory, the queue calls the extension
+for a fresh HTTPS URL. Export this handler from the entry module. In this
+example `findOwnedBuild` is the store's own lookup in the signed-in account.
+
+```js
+export async function onResolveInstall({ storeGameId, platform }, ctx) {
+  const build = await findOwnedBuild(storeGameId, platform, ctx)
+  if (!build) return { error: "unavailable" }
+  return { url: build.signedUrl, format: "zip" }
+}
+```
+
+Return `zip`, `tar` (plain or gzip), or `installer` (Windows setup EXE).
+Optional fields are `size` in bytes, `sha256` as 64 hex digits and
+`executable` as a relative path with forward slashes. Omit unknown fields.
+Return `{ error: "expired" }` for a session that needs a new sign-in or
+`{ error: "failed" }` for other failures. Keep signed addresses, order
+tokens and keys out of sync data, logs, storage and error messages.
+
+Heronite checks the allowed host, downloads without browser credentials
+and unpacks files into a new directory. A partial download can resume
+when a checksum is available and the server accepts byte ranges. Otherwise
+it starts over. The executable must be a detected program inside the game
+folder. If the choice is ambiguous, open Install again to select a program.
+Setup runs only on user confirmation. A user can also link an existing
+program. Uninstall can remove the managed folder or leave it in place.
+Linking an external program gives Heronite no ownership of its folder.
+
+### Opening another store
+
+Declare `handoff` in `[library] install` and allow the destination host.
+For example, a key-only product can provide the following plan.
+
+```js
+installPlan: {
+  kind: "handoff", uri: "https://store.example/library",
+  label: "Manage your Steam key", provider: "steam", productId: "123"
+}
+```
+
+Use a stable HTTPS page without credentials, query or fragment. The
+optional label can contain up to 64 characters. Omit both `provider`
+and `productId` unless you have an exact numeric Steam or GOG product
+ID. Heronite can offer a matching owned game or ask before opening the
+store page. Redemption stays with the user. The reserved `script` and
+`copy` plans fail validation.
 
 ### Covers from your own server
 

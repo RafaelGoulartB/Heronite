@@ -91,7 +91,7 @@ impl RomPlan {
     }
 }
 
-fn store_label(meta: &LocalGameMeta) -> String {
+pub(super) fn store_label(meta: &LocalGameMeta) -> String {
     heronite_data::library::ext_store_label(&meta.source).unwrap_or(meta.source.trim_start_matches("ext:")).to_owned()
 }
 
@@ -149,7 +149,7 @@ pub fn store_of(el: &DmElement) -> Option<String> {
 }
 
 /// Why a download failed, in a sentence for the user (`Err`), or that it was stopped (`Ok`).
-type Outcome = Result<(), Option<String>>;
+pub(super) type Outcome = Result<(), Option<String>>;
 
 /// Runs the queued download of a store game (on the queue's thread).
 pub fn run_job(paths: &DataPaths, el: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
@@ -163,7 +163,7 @@ pub fn run_job(paths: &DataPaths, el: &DmElement, cancel: &Cancel, on_progress: 
     }
 }
 
-fn read_meta(paths: &DataPaths, app_name: &str) -> Option<LocalGameMeta> {
+pub(super) fn read_meta(paths: &DataPaths, app_name: &str) -> Option<LocalGameMeta> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).ok()?;
     metas.games.get(app_name).cloned()
 }
@@ -174,6 +174,10 @@ fn download(paths: &DataPaths, el: &DmElement, cancel: &Cancel, on_progress: &mu
     // The store's name as it was queued: the extensions' own names are not
     // known while they are off.
     let store = store_of(el).filter(|s| !s.is_empty()).unwrap_or_else(|| store_label(&meta));
+    if el.params.game_info.get("pcJob").is_some() {
+        let manager = running_extensions(cancel, &store)?;
+        return super::store_pc::run(paths, el, &manager, cancel, on_progress);
+    }
     let plan = RomPlan::of(&meta).ok_or_else(|| Some(tr!("{store} gives no download for this game any more", store = store.clone())))?;
     let manager = running_extensions(cancel, &store)?;
     let ctx = manager
@@ -194,7 +198,7 @@ fn download(paths: &DataPaths, el: &DmElement, cancel: &Cancel, on_progress: &mu
 }
 
 /// The extensions once they are read: a job resumed at start waits for them (it may be stopped meanwhile).
-fn running_extensions(cancel: &Cancel, store: &str) -> Result<Arc<ExtManager>, Option<String>> {
+pub(super) fn running_extensions(cancel: &Cancel, store: &str) -> Result<Arc<ExtManager>, Option<String>> {
     let started = Instant::now();
     loop {
         let state = EXTENSIONS.read().unwrap_or_else(|e| e.into_inner()).clone();
@@ -261,7 +265,7 @@ fn why(e: &DownloadError, store: &str) -> String {
     }
 }
 
-fn progress(p: DownloadProgress) -> Progress {
+pub(super) fn progress(p: DownloadProgress) -> Progress {
     const MIB: f64 = 1024. * 1024.;
     let secs = p.elapsed.as_secs_f64().max(0.001);
     let speed = p.done as f64 / secs;

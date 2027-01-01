@@ -73,6 +73,7 @@ struct CallCtx {
     invocation: u64,
     gesture: Option<UserGesture>,
     budget: Arc<CallBudget>,
+    private: bool,
 }
 
 struct Bucket {
@@ -1151,7 +1152,7 @@ impl RuntimeBroker {
             "store.sync" => {
                 let lib_plugin = self.need_store(ctx, call)?;
                 let raw = args.get("games").cloned().ok_or_else(|| "store.sync requires \"games\"".to_owned())?;
-                if let Some((n, why)) = crate::store_sync::ignored_last_played(&raw) {
+                if let Some((n, why)) = crate::store_sync::ignored_last_played(&raw).filter(|_| !call.private) {
                     let note = format!("store.sync: the lastPlayed of {n} game(s) was ignored, the rest synced: {why}");
                     log::info!("extension {ext_id}: {note}");
                     self.record_error(ext_id, &note);
@@ -1161,6 +1162,11 @@ impl RuntimeBroker {
                     games.into_iter().filter(|g| !ctx.removed_store_games.is_removed(&g.store_game_id)).collect();
                 for entry in &mut filtered {
                     check_install_plan(entry, &lib_plugin.install)?;
+                    if let Some(crate::InstallPlan::Handoff { uri, .. }) = &entry.install_plan {
+                        if heronite_package::net::check(uri, &ctx.manifest.permissions.network.hosts).is_err() {
+                            return Err("installPlan: the handoff host must be declared in [permissions.network] hosts".into());
+                        }
+                    }
                     check_cover(entry)?;
                     confine_rom(ctx, entry)?;
                 }
@@ -1485,7 +1491,7 @@ impl RuntimeBroker {
                 Ok(json!(true))
             }
             "log.info" | "log.warn" | "log.error" | "log.debug" => {
-                if !self.allow_rate(ext_id, "log", LOG_BURST, LOG_PER_SEC) {
+                if call.private || !self.allow_rate(ext_id, "log", LOG_BURST, LOG_PER_SEC) {
                     return Ok(Value::Null);
                 }
                 let msg = args.as_str().or_else(|| opt_str(&args, "message")).unwrap_or("");
@@ -1521,7 +1527,7 @@ impl RuntimeBroker {
     /// `{ status, headers, body, url }`. Blocking: a worker thread's.
     pub fn effect_http(&self, ext_id: &str, request: Value) -> Result<Value, String> {
         let ctx = self.context(ext_id).ok_or_else(|| format!("{ext_id} is not enabled"))?;
-        let call = CallCtx { invocation: 0, gesture: None, budget: Arc::new(CallBudget::default()) };
+        let call = CallCtx { invocation: 0, gesture: None, budget: Arc::new(CallBudget::default()), private: false };
         self.handle_http(&ctx, None, request, false, &call)
     }
 
@@ -1716,7 +1722,12 @@ impl RuntimeBroker {
     }
 
     fn call_ctx(&self, ext_id: &str, invocation: u64) -> CallCtx {
-        CallCtx { invocation, gesture: self.gestures.current_for(ext_id, invocation), budget: self.budget_for(ext_id, invocation) }
+        CallCtx {
+            invocation,
+            gesture: self.gestures.current_for(ext_id, invocation),
+            budget: self.budget_for(ext_id, invocation),
+            private: false,
+        }
     }
 }
 
@@ -1739,6 +1750,13 @@ impl HostBroker for RuntimeBroker {
                 Err(clean)
             }
         }
+    }
+
+    fn handle_private_call_in(&self, ext_id: &str, op: &str, args: Value, invocation: u64) -> Result<Value, String> {
+        let ctx = self.context(ext_id).ok_or("The store is no longer available.")?;
+        let mut call = self.call_ctx(ext_id, invocation);
+        call.private = true;
+        self.dispatch(&ctx, op, args, &call).map_err(|_| "The store download request failed.".to_owned())
     }
 
     fn invocation_ended(&self, ext_id: &str, invocation: u64) {

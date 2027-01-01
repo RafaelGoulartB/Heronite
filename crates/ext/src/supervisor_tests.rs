@@ -78,6 +78,22 @@ fn fake_host(dir: &std::path::Path, name: &str, after_ready: &str) -> std::path:
 
 #[cfg(unix)]
 #[test]
+fn resolver_exceptions_never_reach_activity_or_the_caller() {
+    let dir = tempfile::tempdir().unwrap();
+    let reply = r#"read line
+echo '{"type":"invokeResult","reqId":1,"result":{"Err":"https://store.test/secret-path?key=value"},"heapBytes":1}'
+read line"#;
+    let sup = ExtensionSupervisor::new(config(fake_host(dir.path(), "resolver", reply)), Arc::new(DenyAll));
+    sup.register(spec("pc-test"));
+    let error = sup.invoke("pc-test", crate::store_pc::RESOLVE_INSTALL, json!({}), InvokeOptions::job()).unwrap_err();
+    assert!(matches!(error, ExtError::Script(ref text) if !text.contains("secret-path")));
+    let stats = sup.stats("pc-test").unwrap();
+    assert_eq!(stats.errors.len(), 1);
+    assert!(!stats.errors[0].message.contains("secret-path"));
+}
+
+#[cfg(unix)]
+#[test]
 fn the_watchdog_kills_a_host_that_stops_answering() {
     let dir = tempfile::tempdir().unwrap();
     let sup = ExtensionSupervisor::new(config(fake_host(dir.path(), "stuck", "exec sleep 30")), Arc::new(DenyAll));

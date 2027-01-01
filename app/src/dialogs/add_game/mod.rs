@@ -31,6 +31,7 @@ use crate::icons::Icon;
 use crate::ui::controls::{action_button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{meta_text, new_input};
+pub(crate) use actions::run_setup;
 use logic::*;
 pub(crate) use logic::{clean_title, init_wine, install_folder, suggested_prefix};
 use picker::{ImagePicker, Slot};

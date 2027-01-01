@@ -41,6 +41,7 @@ pub mod mod_installer;
 pub mod mod_link_game;
 pub mod mods;
 pub mod onboarding;
+pub mod pc_install;
 pub mod pick_rom;
 pub mod play_choice;
 pub mod quit_confirm;
