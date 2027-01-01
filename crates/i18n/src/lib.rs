@@ -1,13 +1,13 @@
 //! Interface language. The English text is the key: `tr!("Play")` is "Play"
 //! in English and its entry in `locales/<lang>/*.json` in the other languages
-//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `ja`, `pl`; English again when there is none, so nothing
+//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `ja`, `pl`, `uk`; English again when there is none, so nothing
 //! ever shows up empty).
 //!
 //! - `tr!("Play")` gives a `&'static str`;
 //! - `tr!("{n} of {total} games", n = done, total)` fills named placeholders
 //!   (`name` alone stands for `name = name`) and gives a `String`;
 //! - `trn!(count, "{n} game", "{n} games")` picks the language-appropriate
-//!   plural form, `{n}` being `count` (Polish has four plural categories);
+//!   plural form, `{n}` being `count` (Polish and Ukrainian have four plural categories);
 //! - `trc!("verb", "Play")` is a key with a context, for the rare English text
 //!   that needs two translations (`"verb|Play"` in the JSON);
 //! - `n_!("Slate")` marks a literal translated later with [`tr()`] (constant
@@ -35,12 +35,15 @@ pub enum Lang {
     Tr,
     Ja,
     Pl,
+    Uk,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 10] = [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl];
+    pub const ALL: [Lang; 11] =
+        [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
     /// The languages with a `locales/` folder.
-    pub const TRANSLATED: [Lang; 9] = [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl];
+    pub const TRANSLATED: [Lang; 10] =
+        [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
 
     /// BCP 47 tag, also what the settings file stores.
     pub fn code(self) -> &'static str {
@@ -55,6 +58,7 @@ impl Lang {
             Lang::Tr => "tr",
             Lang::Ja => "ja",
             Lang::Pl => "pl",
+            Lang::Uk => "uk",
         }
     }
 
@@ -71,13 +75,14 @@ impl Lang {
             Lang::Tr => "Türkçe",
             Lang::Ja => "日本語",
             Lang::Pl => "Polski",
+            Lang::Uk => "Українська",
         }
     }
 
     /// A language or locale code (`pt-BR`, `pt_BR.UTF-8`, `en_US`, `es_MX`,
     /// `de_AT`...); any Portuguese is Brazilian Portuguese, any Spanish the
     /// neutral `es`, any German `de`, any French `fr`, any Chinese `zh-CN`,
-    /// any Russian `ru`, any Turkish `tr`, Japanese `ja` or Polish `pl`.
+    /// any Russian `ru`, any Turkish `tr`, Japanese `ja`, Polish `pl` or Ukrainian `uk`.
     pub fn parse(code: &str) -> Option<Lang> {
         let base = code.trim().split(['.', '@']).next().unwrap_or("");
         let lang = base.split(['_', '-']).next().unwrap_or("").to_ascii_lowercase();
@@ -92,6 +97,7 @@ impl Lang {
             "tr" => Some(Lang::Tr),
             "ja" => Some(Lang::Ja),
             "pl" => Some(Lang::Pl),
+            "uk" => Some(Lang::Uk),
             _ => None,
         }
     }
@@ -107,6 +113,7 @@ impl Lang {
             7 => Lang::Tr,
             8 => Lang::Ja,
             9 => Lang::Pl,
+            10 => Lang::Uk,
             _ => Lang::En,
         }
     }
@@ -115,14 +122,14 @@ impl Lang {
     /// (German capitalizes them, like English).
     pub fn lowercase_names(self) -> bool {
         // Chinese has no letter case: either answer is a no-op there.
-        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Ja | Lang::Pl)
+        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Ja | Lang::Pl | Lang::Uk)
     }
 
     /// Decimal separator (`1.5` / `1,5`).
     pub fn decimal_separator(self) -> char {
         match self {
             Lang::En | Lang::ZhCn | Lang::Ja => '.',
-            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr | Lang::Ru | Lang::Tr | Lang::Pl => ',',
+            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr | Lang::Ru | Lang::Tr | Lang::Pl | Lang::Uk => ',',
         }
     }
 
@@ -283,6 +290,7 @@ fn embedded_table(lang: Lang) -> &'static str {
         Lang::Tr => TR_TABLE,
         Lang::Ja => JA_TABLE,
         Lang::Pl => PL_TABLE,
+        Lang::Uk => UK_TABLE,
     }
 }
 
@@ -296,6 +304,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<&'static str, &'static st
     static TR_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     static JA_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     static PL_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static UK_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     let cell = match lang {
         Lang::En => return None,
         Lang::PtBr => &PT_BR_MAP,
@@ -307,6 +316,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<&'static str, &'static st
         Lang::Tr => &TR_MAP,
         Lang::Ja => &JA_MAP,
         Lang::Pl => &PL_MAP,
+        Lang::Uk => &UK_MAP,
     };
     Some(cell.get_or_init(|| {
         let mut map = HashMap::new();
@@ -453,16 +463,55 @@ fn polish_plural_index(displayed: &str) -> usize {
     }
 }
 
-type PolishPluralCatalog = std::collections::HashMap<String, std::collections::HashMap<String, [String; 4]>>;
+type PluralCatalog = HashMap<String, HashMap<String, [String; 4]>>;
 
-static POLISH_PLURALS: std::sync::OnceLock<PolishPluralCatalog> = std::sync::OnceLock::new();
+static POLISH_PLURALS: std::sync::OnceLock<PluralCatalog> = std::sync::OnceLock::new();
 
-fn polish_plural_catalog() -> &'static PolishPluralCatalog {
+fn polish_plural_catalog() -> &'static PluralCatalog {
     POLISH_PLURALS.get_or_init(|| serde_json::from_str(PL_PLURALS_JSON).expect("valid embedded Polish plural catalog"))
+}
+
+static UKRAINIAN_PLURALS: std::sync::OnceLock<PluralCatalog> = std::sync::OnceLock::new();
+
+fn ukrainian_plural_catalog() -> &'static PluralCatalog {
+    UKRAINIAN_PLURALS.get_or_init(|| serde_json::from_str(UK_PLURALS_JSON).expect("valid embedded Ukrainian plural catalog"))
+}
+
+/// Ukrainian cardinal categories: one, few, many, other.
+/// Decimal values use the fourth form; integer rules inspect only the last two digits.
+fn ukrainian_plural_index(displayed: &str) -> usize {
+    let digits = displayed.strip_prefix('-').or_else(|| displayed.strip_prefix('+')).unwrap_or(displayed);
+
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return 3;
+    }
+
+    let digits = digits.trim_start_matches('0');
+    if digits.is_empty() {
+        return 2;
+    }
+
+    let mut reversed = digits.bytes().rev();
+    let last = reversed.next().unwrap_or(b'0') - b'0';
+    let tens = reversed.next().unwrap_or(b'0') - b'0';
+    let last_two = tens * 10 + last;
+
+    if last == 1 && last_two != 11 {
+        0
+    } else if (2..=4).contains(&last) && !(12..=14).contains(&last_two) {
+        1
+    } else {
+        2
+    }
 }
 
 #[doc(hidden)]
 pub fn plural_key<T: Count + std::fmt::Display>(n: &T, one: &'static str, other: &'static str) -> &'static str {
+    if current() == Lang::Uk {
+        if let Some(forms) = ukrainian_plural_catalog().get(one).and_then(|pairs| pairs.get(other)) {
+            return &forms[ukrainian_plural_index(&n.to_string())];
+        }
+    }
     if current() == Lang::Pl {
         if let Some(forms) = polish_plural_catalog().get(one).and_then(|pairs| pairs.get(other)) {
             return &forms[polish_plural_index(&n.to_string())];
@@ -470,6 +519,60 @@ pub fn plural_key<T: Count + std::fmt::Display>(n: &T, one: &'static str, other:
     }
 
     plural(n, tr(one), tr(other))
+}
+
+#[cfg(test)]
+mod ukrainian_plural_tests {
+    use super::*;
+
+    #[test]
+    fn ukrainian_integer_categories() {
+        for (number, expected) in [
+            ("0", 2),
+            ("1", 0),
+            ("2", 1),
+            ("3", 1),
+            ("4", 1),
+            ("5", 2),
+            ("10", 2),
+            ("11", 2),
+            ("12", 2),
+            ("13", 2),
+            ("14", 2),
+            ("15", 2),
+            ("20", 2),
+            ("21", 0),
+            ("22", 1),
+            ("23", 1),
+            ("24", 1),
+            ("25", 2),
+            ("101", 0),
+            ("102", 1),
+            ("111", 2),
+            ("112", 2),
+            ("121", 0),
+            ("122", 1),
+            ("-1", 0),
+            ("-22", 1),
+            ("-12", 2),
+            ("340282366920938463463374607431768211455", 2),
+        ] {
+            assert_eq!(ukrainian_plural_index(number), expected, "{number}");
+        }
+    }
+
+    #[test]
+    fn ukrainian_decimal_categories() {
+        for number in ["0.5", "1.5", "2.0", "2.5", "1,5", "NaN", "inf"] {
+            assert_eq!(ukrainian_plural_index(number), 3, "{number}");
+        }
+    }
+
+    #[test]
+    fn ukrainian_catalog_parses() {
+        // The coverage module checks all entries against every trn! pair.
+        assert!(!ukrainian_plural_catalog().is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -546,7 +649,7 @@ fn grouped_text(text: &str, lang: Lang) -> String {
     let sep = match lang {
         Lang::En | Lang::ZhCn | Lang::Ja => ',',
         Lang::PtBr | Lang::Es | Lang::De | Lang::Tr => '.',
-        Lang::Fr | Lang::Ru | Lang::Pl => '\u{202f}',
+        Lang::Fr | Lang::Ru | Lang::Pl | Lang::Uk => '\u{202f}',
     };
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let (digits, rest) = unsigned.split_at(unsigned.find(['.', 'e', 'E']).unwrap_or(unsigned.len()));
@@ -589,24 +692,27 @@ pub fn month_name(month: u32) -> &'static str {
 
 /// Month name used within a calendar date.
 pub fn date_month_name(month: u32) -> &'static str {
-    if current() == Lang::Pl {
-        const MONTHS: [&str; 12] = [
-            "stycznia",
-            "lutego",
-            "marca",
-            "kwietnia",
-            "maja",
-            "czerwca",
-            "lipca",
-            "sierpnia",
-            "września",
-            "października",
-            "listopada",
-            "grudnia",
-        ];
-        MONTHS[(month.clamp(1, 12) - 1) as usize]
-    } else {
-        month_name(month)
+    const UK: [&str; 12] =
+        ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+    const PL: [&str; 12] = [
+        "stycznia",
+        "lutego",
+        "marca",
+        "kwietnia",
+        "maja",
+        "czerwca",
+        "lipca",
+        "sierpnia",
+        "września",
+        "października",
+        "listopada",
+        "grudnia",
+    ];
+    let index = (month.clamp(1, 12) - 1) as usize;
+    match current() {
+        Lang::Uk => UK[index],
+        Lang::Pl => PL[index],
+        _ => month_name(month),
     }
 }
 
@@ -733,11 +839,17 @@ mod tests {
         assert_eq!(Lang::parse("ja_JP"), Some(Lang::Ja));
         assert_eq!(Lang::parse("ja-JP"), Some(Lang::Ja));
         assert_eq!(Lang::Ja.native_name(), "日本語");
+        assert_eq!(Lang::parse("uk_UA.UTF-8"), Some(Lang::Uk));
+        assert_eq!(Lang::parse("uk-UA"), Some(Lang::Uk));
+        assert_eq!(Lang::Uk.native_name(), "Українська");
+        assert!(Lang::Uk.lowercase_names());
+        assert!(Lang::Uk.clock_24h());
         assert_eq!(Lang::parse("C"), None);
         assert_eq!(Preference::parse("pt-BR"), Preference::Fixed(Lang::PtBr));
         assert_eq!(Preference::parse("fr"), Preference::Fixed(Lang::Fr));
         assert_eq!(Preference::parse("de"), Preference::Fixed(Lang::De));
         assert_eq!(Preference::parse("es"), Preference::Fixed(Lang::Es));
+        assert_eq!(Preference::parse("uk"), Preference::Fixed(Lang::Uk));
         for p in [Preference::System].into_iter().chain(Lang::ALL.map(Preference::Fixed)) {
             assert_eq!(Preference::parse(p.as_str()), p);
         }
@@ -761,6 +873,7 @@ mod tests {
         assert_eq!(lang_from_env(env(&[("LANG", "es_AR.UTF-8")])), Lang::Es);
         assert_eq!(lang_from_env(env(&[("LANG", "tr_TR.UTF-8")])), Lang::Tr);
         assert_eq!(lang_from_env(env(&[("LANG", "ja_JP.UTF-8")])), Lang::Ja);
+        assert_eq!(lang_from_env(env(&[("LANG", "uk_UA.UTF-8")])), Lang::Uk);
         assert_eq!(lang_from_env(env(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "ja:es:en")])), Lang::Ja);
         assert_eq!(lang_from_env(env(&[("LANG", ""), ("LC_ALL", "")])), Lang::En);
     }
@@ -771,6 +884,7 @@ mod tests {
         assert_eq!(grouped_text("-0.0", Lang::De), "-0,0");
         assert_eq!(grouped_text("12345.670089", Lang::De), "12.345,670089");
         assert_eq!(grouped_text("-12345.670089", Lang::Fr), "-12\u{202f}345,670089");
+        assert_eq!(grouped_text("-12345.670089", Lang::Uk), "-12\u{202f}345,670089");
         assert_eq!(grouped_text("1.2345678901234567e+120", Lang::Pl), "1,2345678901234567e+120");
         assert_eq!(grouped_text("1e-308", Lang::En), "1e-308");
         assert_eq!(grouped_text(&i64::MIN.to_string(), Lang::En), "-9,223,372,036,854,775,808");
@@ -790,6 +904,46 @@ mod tests {
         set(Lang::En);
         assert_eq!(trc!("console action", "Type"), "Type");
         assert_eq!(tr!("Type"), "Type");
+    }
+
+    #[test]
+    fn ukrainian_calendar_dates_put_the_day_before_the_genitive_month() {
+        let _one = LANGUAGE.lock();
+        set(Lang::Uk);
+        assert_eq!(date_month_name(1), "січня");
+        assert_eq!(date_month_name(12), "грудня");
+        let weekday = weekday_name(6);
+        let month = date_month_name(7);
+        assert_eq!(tr!("{weekday}, {month} {d}", weekday, month, d = 5), "неділя, 5 липня");
+        assert_eq!(tr!("{month} {day}, {year}, {time}", month, day = 5, year = 2026, time = "15:30"), "5 липня 2026, 15:30");
+        set(Lang::En);
+    }
+
+    #[test]
+    fn ukrainian_labels_keep_context_out_of_the_display_text() {
+        let table = translations(Lang::Uk).unwrap();
+        for (&key, &value) in table {
+            if key.contains('|') {
+                assert!(!value.contains('|'), "{key}: {value}");
+            }
+            if key.starts_with(' ') {
+                assert!(value.starts_with(' '), "{key}: {value}");
+            }
+        }
+        assert_eq!(table["console action|Type"], "Тип");
+        assert_eq!(table["Type"], "Ввести");
+    }
+
+    #[test]
+    fn ukrainian_game_counts_use_the_catalog() {
+        let _one = LANGUAGE.lock();
+        set(Lang::Uk);
+        for (count, expected) in [(11, "11 ігор"), (21, "21 гра"), (22, "22 гри"), (25, "25 ігор")] {
+            assert_eq!(trn!(count, "{n} game", "{n} games"), expected);
+        }
+        // Unlike English, the singular form is also used for 21, 31, etc.
+        assert_eq!(trn!(21, "every day", "every {n} days"), "раз на 21 день");
+        set(Lang::En);
     }
 
     #[test]
@@ -906,8 +1060,10 @@ mod tests {
                 translations(lang).expect("translated language has map").iter().map(|(&k, &v)| (k.to_owned(), v.to_owned())).collect();
             assert_eq!(actual, expected, "mismatch for {}", lang.code());
         }
-        let plurals_raw = std::fs::read_to_string(root.join("plurals/pl.json")).unwrap();
-        let expected_plurals: PolishPluralCatalog = serde_json::from_str(&plurals_raw).unwrap();
-        assert_eq!(polish_plural_catalog(), &expected_plurals);
+        for (code, catalog) in [("pl", polish_plural_catalog()), ("uk", ukrainian_plural_catalog())] {
+            let raw = std::fs::read_to_string(root.join(format!("plurals/{code}.json"))).unwrap();
+            let expected: PluralCatalog = serde_json::from_str(&raw).unwrap();
+            assert_eq!(catalog, &expected, "{code}");
+        }
     }
 }

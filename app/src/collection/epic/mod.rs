@@ -21,6 +21,7 @@ use crate::services::widgets::{fmt_percent, progress_bar};
 use crate::theme;
 use crate::ui::icon;
 use heronite_i18n::tr;
+use heronite_launch::epic_launcher;
 
 /// Something a click asked for that needs a `Window` (handled from `render`).
 pub enum Request {
@@ -66,6 +67,7 @@ pub enum Request {
 /// The Epic items of a game's actions (context menu and palette).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EpicAction {
+    ManageInLauncher,
     ShowInDownloads,
     Import,
     Update,
@@ -281,6 +283,12 @@ impl CollectionView {
         });
     }
 
+    pub(super) fn recheck_epic_installs(&self, cx: &mut Context<Self>) {
+        if let Some(svc) = &self.epic.service {
+            svc.update(cx, |s, cx| s.recheck_epic_launcher(cx));
+        }
+    }
+
     /// The service, created and observed on first use.
     pub(super) fn epic_service(&mut self, cx: &mut Context<Self>) -> Entity<Downloads> {
         if let Some(s) = &self.epic.service {
@@ -312,6 +320,9 @@ impl CollectionView {
     pub(super) fn drive_epic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.epic_service(cx);
         let Some(req) = self.epic.pending.take() else { return };
+        if self.redirect_to_epic_launcher(&req, cx) {
+            return;
+        }
         match req {
             // The game's progress, and the Epic sign-in, are on Heronite's own pages.
             Request::OpenDownloads => self.navigate_own(Page::Downloads, window, cx),
@@ -367,6 +378,38 @@ impl CollectionView {
         let svc = self.epic_service(cx);
         let third_party = svc.read(cx).game_flags(&game.app_name).third_party;
         !third_party
+    }
+
+    /// All entry points, including file-health warnings and launch failures,
+    /// converge here before opening any Legendary dialogs.
+    fn redirect_to_epic_launcher(&mut self, req: &Request, cx: &mut Context<Self>) -> bool {
+        let key = match req {
+            Request::Install { key, import: false }
+            | Request::Verify(key)
+            | Request::FilesIncomplete(key)
+            | Request::Move(key)
+            | Request::Modify(key)
+            | Request::Forget(key)
+            | Request::Relocate(key)
+            | Request::FolderMissing(key) => key,
+            _ => return false,
+        };
+        let Some(game) = self.epic_game(key).filter(|game| game.runner == "legendary") else { return false };
+        let svc = self.epic_service(cx);
+        let uri = match req {
+            Request::Install { .. } if !game.store_installed() && svc.read(cx).uses_epic_launcher() => {
+                Some(epic_launcher::install_uri(&game.game))
+            }
+            _ if !svc.read(cx).epic_launcher_manages(&game.app_name) => return false,
+            Request::Verify(_) | Request::FilesIncomplete(_) => Some(epic_launcher::verify_uri(&game.game)),
+            _ => None,
+        };
+        svc.update(cx, |s, cx| s.open_epic_launcher(uri, cx));
+        true
+    }
+
+    fn manage_in_epic_launcher(&mut self, cx: &mut Context<Self>) {
+        self.epic_service(cx).update(cx, |s, cx| s.open_epic_launcher(None, cx));
     }
 
     /// Play/Install button of a store game.

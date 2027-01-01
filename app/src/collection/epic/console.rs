@@ -41,6 +41,14 @@ impl CollectionView {
         if busy || queued {
             return rows;
         }
+        let uninstall = || Row::action("epic:uninstall", tr!("Uninstall\u{2026}")).icon(Icon::DeleteForever).danger();
+        if game.runner == "legendary" && svc.read(cx).epic_launcher_manages(&game.app_name) {
+            rows.push(Row::action("epic:manage-in-launcher", tr!("Manage in Epic Games Launcher")).icon(Icon::OpenInNew));
+            if flags.uninstall_in_epic() {
+                rows.push(uninstall());
+            }
+            return rows;
+        }
         if itch {
             rows.push(
                 Row::action("epic:files", tr!("Files and versions\u{2026}"))
@@ -125,7 +133,7 @@ impl CollectionView {
             }
             return rows;
         }
-        rows.push(Row::action("epic:uninstall", tr!("Uninstall\u{2026}")).icon(Icon::DeleteForever).danger());
+        rows.push(uninstall());
         rows
     }
 
@@ -133,6 +141,10 @@ impl CollectionView {
     pub(in crate::collection) fn epic_console_activate(&mut self, id: &str, key: &str, cx: &mut Context<Self>) {
         let k = key.to_string();
         self.epic.pending = match id {
+            "epic:manage-in-launcher" => {
+                self.manage_in_epic_launcher(cx);
+                None
+            }
             "epic:downloads" => Some(Request::OpenDownloads),
             "epic:import" => Some(Request::Install { key: k, import: true }),
             "epic:verify" => Some(Request::Verify(k)),

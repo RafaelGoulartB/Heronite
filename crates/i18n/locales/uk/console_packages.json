@@ -1,0 +1,20 @@
+{
+  "A console theme to install": "Тема консолі для встановлення",
+  "An installed theme. Change it here, or make a copy of your own.": "Встановлена тема. Змініть її тут або створіть власну копію.",
+  "Console themes others made, to install.": "Теми консолі, створені іншими користувачами, для встановлення.",
+  "From a file": "З файлу",
+  "Get more console themes": "Отримати більше тем консолі",
+  "Installed ({n})": "Встановлено ({n})",
+  "It is in use: console mode goes back to Heronite's own look.": "Вона використовується: режим консолі повертається до стандартного вигляду Heronite.",
+  "It replaces version {installed}.": "Вона замінює версію {installed}.",
+  "Its console-theme.json has a mistake, so it cannot be used.": "У файлі console-theme.json є помилка, тому її неможливо використовувати.",
+  "Made one? How to share it here": "Створили власну? Як поділитися нею тут",
+  "Reading the list…": "Зчитування списку…",
+  "The theme is uninstalled.": "Тема видалена.",
+  "Themes others made for console mode. A theme only changes how console mode looks: nothing in it runs.": "Теми, створені іншими користувачами для консольного режиму. Тема змінює лише зовнішній вигляд консольного режиму: у ній нічого не виконується.",
+  "There are no console themes in the list yet.": "У списку ще немає тем для консолі.",
+  "This is not a console theme. Choose its .heronite-console-theme file, or the console-theme.json in its folder.": "Це не тема для консолі. Виберіть файл .heronite-console-theme або файл console-theme.json у її папці.",
+  "Uninstall “{name}”?": "Видалити «{name}»?",
+  "{error} The copy read before is shown.": "{error} Відображається текст, прочитаний раніше.",
+  "“{name}” is installed.": "«{name}» встановлено."
+}

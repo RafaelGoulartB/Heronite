@@ -132,6 +132,7 @@
   "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS, {mbps} Mbit/s, {codec}, enkoder: {encoder}",
   "Audio tracks": "Ścieżki dźwiękowe",
   "Add track": "Dodaj ścieżkę",
+  "Remove custom tracks, use game audio and turn off the microphone.": "Usuń niestandardowe ścieżki, użyj dźwięku z gry i wyłącz mikrofon.",
   "Choose at least one source for each audio track.": "Wybierz co najmniej jedno źródło dla każdej ścieżki dźwiękowej.",
   "Track {n}": "Ścieżka {n}",
   "Choose the outputs and microphones for each track. Recording needs every selected device.": "Wybierz wyjścia i mikrofony dla każdej ścieżki. Nagrywanie wymaga podłączenia wszystkich wybranych urządzeń.",

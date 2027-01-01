@@ -1,0 +1,16 @@
+{
+  "{client} is not installed on this PC. Set it up in Stores and apps → {client}.": "{client} не встановлено на цьому ПК. Налаштуйте його в розділі «Магазини та програми» → {client}.",
+  "{client} was not installed: the administrator prompt was declined.": "{client} не було встановлено: запит адміністратора було відхилено.",
+  "The installer of {client} closed before {client} was installed.": "Програма встановлення {client} закрилася до того, як було встановлено {client}.",
+  "The folder of this game was not found. Refresh the games of {client} in Stores and apps → {client}.": "Папку цієї гри не знайдено. Оновіть ігри {client} у розділі «Магазини та програми» → {client}.",
+  "Heronite downloads the official installer of {client} and runs it. Windows may ask you to allow it.": "Heronite завантажує офіційний інсталятор {client} і запускає його. Windows може попросити вас надати дозвіл.",
+  "Installed in": "Встановлено в",
+  "You sign in, install and update games in {client}; Heronite starts them through it and counts the play time for the game, not for {client}.": "Ви входите в систему, встановлюєте та оновлюєте ігри в {client}; Heronite запускає їх через цю програму та підраховує час гри саме для цієї гри, а не для {client}.",
+  "Downloads the official installer and runs it.": "Завантажує офіційний інсталятор і запускає його.",
+  "Download its installer and install it": "Завантажте його інсталятор і встановіть його",
+  "Closes it and its helper programs": "Закриває його та його допоміжні програми",
+  "Blizzard games": "Ігри Blizzard",
+  "EA games": "Ігри EA",
+  "Ubisoft games": "Ігри Ubisoft",
+  "Rockstar games": "Ігри Rockstar"
+}

@@ -125,6 +125,13 @@ impl Default for Options {
 }
 
 impl Options {
+    pub fn reset_audio(&mut self) {
+        let defaults = Self::default();
+        self.audio = defaults.audio;
+        self.microphone = defaults.microphone;
+        self.tracks = defaults.tracks;
+    }
+
     fn from_value(value: &Value) -> Self {
         let d = Self::default();
         let text = |key: &str| value.get(key).and_then(Value::as_str);
@@ -239,6 +246,19 @@ mod tests {
         let paths = AppPaths::for_data(&crate::DataPaths::at(dir.path().join("heroic")));
         std::fs::create_dir_all(paths.replay_prefs().parent().unwrap()).unwrap();
         (dir, paths)
+    }
+
+    #[test]
+    fn reset_audio_restores_game_sound_even_after_removing_the_last_track() {
+        let mut options = Options { seconds: 120, quality: Quality::High, audio: Audio::Custom, microphone: true, ..Options::default() };
+        let expected = Options { seconds: 120, quality: Quality::High, ..Options::default() };
+        options.reset_audio();
+        assert_eq!(options, expected);
+
+        options.audio = Audio::Custom;
+        options.tracks.push(Track { name: "Voice".into(), sources: vec![crate::audio_prefs::Device::Input("mic".into())] });
+        options.reset_audio();
+        assert_eq!(options, expected);
     }
 
     #[test]

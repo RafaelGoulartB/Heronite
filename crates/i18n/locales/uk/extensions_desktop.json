@@ -1,0 +1,12 @@
+{
+  "Allowed": "Дозволено",
+  "Allowing…": "Дозволяється…",
+  "Game not in the library": "Гри немає в бібліотеці",
+  "Must be a multiple of {step}.": "Повинно бути кратним {step}.",
+  "Not allowed": "Не дозволено",
+  "Pick a file, not a folder.": "Виберіть файл, а не папку.",
+  "Pick a folder, not a file.": "Виберіть папку, а не файл.",
+  "This option is no longer available.": "Ця опція більше недоступна.",
+  "This page is not available.": "Ця сторінка недоступна.",
+  "{extension} asks to download \"{title}\". It goes in the download queue.": "{extension} пропонує завантажити «{title}». Файл додається до черги завантаження."
+}

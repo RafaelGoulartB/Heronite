@@ -37,6 +37,8 @@ if [ "$2" = with-recommends ]; then
   missing=$(echo "$libs" | grep "not found" || true)
   [ -z "$missing" ] || { echo "heronite-epic-login: $missing"; exit 1; }
 fi
+icon=$(sed -n "s/^Icon=//p" /usr/share/applications/app.heronite.Heronite.desktop)
+test -s "/usr/share/icons/hicolor/256x256/apps/$icon.png"
 if [ "$1" = arch ]; then
   pacman -Qkk heronite
   (cd /licenses && find . -type f -exec sha256sum {} +) |
@@ -63,6 +65,8 @@ echo "ok: $1 on $(. /etc/os-release; echo "$PRETTY_NAME")"
 APPIMAGE_CHECK='
 set -e
 cd /tmp && /dist/Heronite-x86_64.AppImage --appimage-extract >/dev/null
+icon=$(sed -n "s/^Icon=//p" squashfs-root/app.heronite.Heronite.desktop)
+test -s "squashfs-root/$icon.png"
 for bin in heronite-rs heronite-ext-host; do
   libs=$(ldd squashfs-root/usr/bin/$bin)
   missing=$(echo "$libs" | grep "not found" || true)

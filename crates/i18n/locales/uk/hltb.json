@@ -1,0 +1,17 @@
+{
+  "Asks HowLongToBeat about the game you select, then again after a month.": "Запитує HowLongToBeat про вибрану вами гру, а потім ще раз через місяць.",
+  "Change match…": "Змінити гру…",
+  "Couldn't reach HowLongToBeat. Try again later.": "Не вдалося з’єднатися з HowLongToBeat. Спробуйте пізніше.",
+  "How long a game takes to beat, from howlongtobeat.com. Heronite is not affiliated with HowLongToBeat.": "Скільки часу потрібно, щоб пройти гру, за даними howlongtobeat.com. Heronite не пов’язаний із HowLongToBeat.",
+  "HowLongToBeat has no times for this game.": "HowLongToBeat не має даних про час проходження цієї гри.",
+  "HowLongToBeat match": "Збіг із HowLongToBeat",
+  "HowLongToBeat times updated.": "Час проходження на HowLongToBeat оновлено.",
+  "Match automatically": "Автоматичний підбір",
+  "Match picked by you": "Вибрано вами",
+  "Matched by a similar name": "Підібрано за схожою назвою",
+  "Matched by a similar name: {name}": "Підібрано за схожою назвою: {name}",
+  "No games found. Try another name.": "Ігор не знайдено. Спробуйте іншу назву.",
+  "Not on HowLongToBeat": "Немає на HowLongToBeat",
+  "Pick the game the times are of. Your pick is kept when the times are refreshed.": "Виберіть гру, до якої відносяться ці часові показники. Ваш вибір зберігається при оновленні показників.",
+  "Search HowLongToBeat": "Пошук на HowLongToBeat"
+}

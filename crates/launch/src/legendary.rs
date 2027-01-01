@@ -62,14 +62,13 @@ fn flag(rest: &heronite_data::models::Extra, key: &str) -> bool {
     rest.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn launch_args(app: &str, s: &GameSettings, opts: &LaunchOptions) -> (String, Vec<String>) {
+fn game_args(app: &str, s: &GameSettings, opts: &LaunchOptions) -> (String, Vec<String>) {
     use crate::launch_option::LaunchOption;
     let (launched, option_args) = match &s.launch_option {
         Some(LaunchOption::Dlc { app_name, .. }) => (app_name.as_str(), String::new()),
         Some(LaunchOption::Basic { parameters, .. }) => (app, parameters.clone()),
         None => (app, String::new()),
     };
-    let mut args: Vec<String> = vec!["launch".into(), launched.into()];
     let extra = Some(option_args)
         .into_iter()
         .chain(opts.extra_args.iter().cloned())
@@ -77,10 +76,14 @@ fn launch_args(app: &str, s: &GameSettings, opts: &LaunchOptions) -> (String, Ve
         .filter(|a| !a.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    if !extra.is_empty() {
-        args.extend(crate::args::split_windows_args(&extra));
-    }
-    (launched.to_string(), args)
+    (launched.to_string(), crate::args::split_windows_args(&extra))
+}
+
+fn launch_args(app: &str, s: &GameSettings, opts: &LaunchOptions) -> (String, Vec<String>) {
+    let (launched, extra) = game_args(app, s, opts);
+    let mut args = vec!["launch".into(), launched.clone()];
+    args.extend(extra);
+    (launched, args)
 }
 
 fn option_flags(ctx: &PlanContext, game: &GameInfo, s: &GameSettings, opts: &LaunchOptions) -> Vec<String> {
@@ -180,6 +183,10 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
     let third_party = game.rest.get("thirdPartyManagedApp").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
     if !third_party && (install_path.is_empty() || !probe.exists(install_path)) {
         return LaunchPlan::Unavailable(tr!("Install folder not found: {install_path}", install_path));
+    }
+    if crate::epic_launcher::manages(&ctx.global, game) {
+        let (launched, args) = game_args(app, settings, opts);
+        return crate::epic_launcher::build(game, &launched, &args, crate::epic_launcher::available());
     }
     let Some(legendary) = find_legendary(ctx, probe) else {
         return LaunchPlan::Unavailable(tr!("The legendary binary was not found").into());
