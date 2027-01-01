@@ -75,6 +75,7 @@ pub fn regions_for(lang: Lang) -> &'static [&'static str] {
         Lang::Ru => &["Russia", "Europe", "USA, Europe", "USA", "World", "Japan"],
         Lang::Ja => &["Japan", "USA", "Europe", "USA, Europe", "World"],
         Lang::Pl => &["Poland", "Europe", "USA, Europe", "USA", "World", "Japan"],
+        Lang::Uk => &["Ukraine", "Europe", "USA, Europe", "USA", "World", "Japan"],
         Lang::Tr => &["Turkey", "Europe", "USA, Europe", "USA", "World", "Japan"],
     }
 }

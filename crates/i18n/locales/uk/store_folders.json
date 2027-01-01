@@ -1,0 +1,16 @@
+{
+  "A store can have a folder of its own: choose it on the store's page, in Stores and apps.": "Кожен магазин може мати власну папку: виберіть її на сторінці магазину в розділі «Магазини та програми».",
+  "Choose a folder to keep the games of {client} out of its Wine prefix.": "Виберіть папку, щоб ігри {client} не зберігалися в префіксі Wine.",
+  "Choose the install folder of {store}": "Виберіть папку для встановлення {store}",
+  "Default install folder, from Settings → General": "Папка встановлення за замовчуванням у меню «Налаштування» → «Загальні»",
+  "Heronite sets this folder in {client} each time it opens it, so new games go here. Games already installed stay where they are.": "Heronite встановлює цю папку в {client} щоразу, коли відкриває її, тому нові ігри зберігаються саме тут. Вже встановлені ігри залишаються на своїх місцях.",
+  "Inside its Wine prefix": "Усередині префікса Wine",
+  "New {store} games are installed here. The install dialog can still put one somewhere else.": "Нові {store} ігри встановлюються сюди. Діалогове вікно встановлення все одно може розмістити гру деінде.",
+  "Only for {store}": "Тільки для {store}",
+  "Path in {client}": "Шлях у {client}",
+  "Use default": "Використовувати за замовчуванням",
+  "Use the default folder": "Використовувати папку за замовчуванням",
+  "{client} asks where to install each game: choose {path}. Games already installed stay where they are.": "{client} запитує, куди встановити кожну гру: виберіть {path}. Вже встановлені ігри залишаються на своїх місцях.",
+  "{client} is open: close it and open it again for the change to apply.": "Відкрито вікно {client}: закрийте його та відкрийте знову, щоб зміни набули чинності.",
+  "{client}'s own folder": "Власна папка {client}"
+}

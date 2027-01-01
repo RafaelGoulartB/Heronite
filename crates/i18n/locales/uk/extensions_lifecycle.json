@@ -1,0 +1,12 @@
+{
+  "Allow": "Дозволити",
+  "It would like to:": "Бажано:",
+  "Its list revoked this version: {reason}": "Цей список скасовано у цій версії: {reason}",
+  "Left out of {list}": "Вилучено з {list}",
+  "Not now": "Не зараз",
+  "Revoked": "Скасовано",
+  "You can take this permission back in the extension's settings.": "Ви можете скасувати цей дозвіл у налаштуваннях розширення.",
+  "withdrawn by its list": "скасовано його списком",
+  "{extension} asks for a permission": "{extension} запитує дозвіл",
+  "{extension} stopped the launch: {reason}": "{extension} зупинено запуск: {reason}"
+}

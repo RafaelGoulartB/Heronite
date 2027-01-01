@@ -1,0 +1,23 @@
+{
+  "Pick a random game": "Вибрати випадкову гру",
+  "Pick a random installed game": "Вибрати випадкову встановлену гру",
+  "Pick a random game you have not played": "Вибрати випадкову гру, у яку ви ще не грали",
+  "Pick a random favourite": "Вибрати випадкову улюблену гру",
+  "Pick a random game from the whole Collection": "Вибрати випадкову гру з усієї колекції",
+  "Pick a random game: {category}": "Вибрати випадкову гру: {category}",
+  "Pick another": "Вибрати іншу",
+  "No game to pick from": "Немає ігор для вибору",
+  "It is the only game to pick from": "Це єдина гра, яку можна вибрати",
+  "From the {n} game on screen": "З {n} гри на екрані",
+  "From the {n} games on screen": "З {n} ігор на екрані",
+  "From the whole Collection: {n} game": "З усієї колекції: {n} гра",
+  "From the whole Collection: {n} games": "З усієї колекції: ігри {n}",
+  "From your {n} installed game": "З вашої встановленої гри {n}",
+  "From your {n} installed games": "З ваших встановлених ігор {n}",
+  "From the {n} game you have not played": "З {n} гри, в яку ви ще не грали",
+  "From the {n} games you have not played": "З {n} ігор, в які ви ще не грали",
+  "From your {n} favourite": "З ваших {n} улюблених",
+  "From your {n} favourites": "З ваших {n} улюблених",
+  "From {name}: {n} game": "З {name}: гра {n}",
+  "From {name}: {n} games": "З {name}: {n} ігор"
+}

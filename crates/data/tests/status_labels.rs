@@ -38,3 +38,18 @@ fn russian_game_statuses_are_distinct_from_playtime_and_statistics() {
         assert_eq!(status_label(&status.name), status.name);
     }
 }
+
+#[test]
+fn ukrainian_statuses_round_trip_when_imported() {
+    if !heronite_testing::alone(concat!(module_path!(), "::ukrainian_statuses_round_trip_when_imported")) {
+        return;
+    }
+    set(Lang::Uk);
+    assert_eq!(status_label("Played"), "Зіграно");
+    assert_eq!(status_label("Beaten"), "Пройдено");
+    for status in default_statuses() {
+        let label = status_label(&status.name);
+        assert_eq!(slug_from_status_name(label), status.slug, "{label}");
+    }
+    set(Lang::En);
+}

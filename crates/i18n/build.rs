@@ -47,7 +47,7 @@ fn main() {
     // Store English keys once and each language's translations as NUL-separated
     // UTF-8 strings in matching order. Keeping the deduplicated tables
     // uncompressed lets outer package compressors (zstd, xz, LZMA2, Deflate)
-    // share matches across languages while eliminating 9x key duplication and
+    // share matches across languages while avoiding duplicate keys and
     // runtime JSON parsing.
     let keys: Vec<String> = all_keys.into_iter().collect();
     let keys_path = out_dir.join("keys.txt");
@@ -71,14 +71,16 @@ fn main() {
         writeln!(out, "pub(crate) const {const_name}_TABLE: &str = include_str!({:?});", lang_path.display().to_string()).unwrap();
     }
 
-    let plurals_src = manifest_dir.join("plurals/pl.json");
-    println!("cargo:rerun-if-changed={}", plurals_src.display());
-    let plurals_text = std::fs::read_to_string(&plurals_src).expect("read plurals/pl.json");
-    let plurals_val: serde_json::Value = serde_json::from_str(&plurals_text).expect("parse plurals/pl.json");
-    let plurals_compact = serde_json::to_string(&plurals_val).expect("minify plurals/pl.json");
-    let plurals_path = out_dir.join("pl_plurals.min.json");
-    std::fs::write(&plurals_path, plurals_compact).expect("write pl_plurals.min.json");
-    writeln!(out, "pub(crate) const PL_PLURALS_JSON: &str = include_str!({:?});", plurals_path.display().to_string()).unwrap();
+    for code in ["pl", "uk"] {
+        let src = manifest_dir.join(format!("plurals/{code}.json"));
+        println!("cargo:rerun-if-changed={}", src.display());
+        let text = std::fs::read_to_string(&src).unwrap_or_else(|e| panic!("reading {}: {e}", src.display()));
+        let catalog: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("parsing {}: {e}", src.display()));
+        let path = out_dir.join(format!("{code}_plurals.min.json"));
+        std::fs::write(&path, serde_json::to_vec(&catalog).unwrap()).expect("write plural catalog");
+        let name = code.to_ascii_uppercase();
+        writeln!(out, "pub(crate) const {name}_PLURALS_JSON: &str = include_str!({:?});", path.display().to_string()).unwrap();
+    }
 
     std::fs::write(out_dir.join("locales.rs"), out).unwrap();
 }
