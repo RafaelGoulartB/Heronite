@@ -171,5 +171,6 @@
   "{n} more from {host}": "{n} más de {host}",
   "{label} copied": "{label} copiado",
   "{source} linked this game to your copy of “{title}” on {store}.": "{source} vinculó este juego a tu copia de “{title}” en {store}.",
-  "{title} was downloaded. Select Install to finish setup.": "Se descargó {title}. Selecciona “Instalar” para finalizar la instalación."
+  "{title} was downloaded. Select Install to finish setup.": "Se descargó {title}. Selecciona “Instalar” para finalizar la instalación.",
+  "{title} was unlinked": "Se desvinculó {title}"
 }

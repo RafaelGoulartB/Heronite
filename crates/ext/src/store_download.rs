@@ -66,7 +66,7 @@ impl<'a> DownloadTarget<'a> {
 /// secret's value; addresses are [`shown`] (no query).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadError {
-    /// Cancelled (or paused): the partial file is gone.
+    /// Cancelled (or paused). PC packages with a digest can be resumed.
     Cancelled,
     /// The plan is not a `download` one, or no longer a valid one (the
     /// manifest's `[library] install`, a field): for the extension's developer.
@@ -441,7 +441,62 @@ fn write_file(
 pub(crate) struct PackageTransfer<'a> {
     pub offset: u64,
     pub max_bytes: u64,
+    pub free: Option<u64>,
     pub allowed: &'a dyn Fn() -> bool,
+}
+
+fn disk(e: io::Error) -> DownloadError {
+    DownloadError::Disk(e.to_string())
+}
+
+/// Read exactly the bounded prefix from a regular staging file. When resuming,
+/// writes continue on the same handle, at the first missing byte.
+pub(crate) fn hash_prefix(
+    path: &Path,
+    len: u64,
+    writable: bool,
+    cancel: &Cancel,
+    allowed: &dyn Fn() -> bool,
+) -> Result<(fs::File, Sha256), DownloadError> {
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(writable);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::fs_broker::o_nofollow());
+    }
+    let mut file = opts.open(path).map_err(disk)?;
+    let meta = file.metadata().map_err(disk)?;
+    if !meta.is_file() || meta.len() != len {
+        return Err(DownloadError::Checksum);
+    }
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; CHUNK];
+    let mut remaining = len;
+    let mut checked_at = Instant::now();
+    while remaining > 0 {
+        if cancel.is_requested() {
+            return Err(DownloadError::Cancelled);
+        }
+        if remaining == len || checked_at.elapsed() >= CANCEL_POLL {
+            if !allowed() {
+                return Err(DownloadError::NotAllowed(String::new()));
+            }
+            checked_at = Instant::now();
+        }
+        let n = remaining.min(CHUNK as u64) as usize;
+        file.read_exact(&mut buf[..n]).map_err(disk)?;
+        hash.update(&buf[..n]);
+        remaining -= n as u64;
+    }
+    if file.metadata().map_err(disk)?.len() != len {
+        return Err(DownloadError::Checksum);
+    }
+    Ok((file, hash))
+}
+
+pub(crate) fn matches_digest(hash: Sha256, expected: &str) -> bool {
+    format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected)
 }
 
 pub(crate) fn write_from(
@@ -454,33 +509,57 @@ pub(crate) fn write_from(
     progress: &mut dyn FnMut(DownloadProgress),
     package: Option<PackageTransfer<'_>>,
 ) -> Result<(), DownloadError> {
-    let disk = |e: io::Error| DownloadError::Disk(e.to_string());
     let part = part_of(dest);
     let offset = package.as_ref().map_or(0, |p| p.offset);
     let mut guard = PartGuard(None);
-    let mut file = if offset == 0 {
+    let (mut file, hasher) = if offset == 0 {
         remove_part(&part).map_err(disk)?;
-        create_part(&part).map_err(disk)?
+        (create_part(&part).map_err(disk)?, sha256.map(|_| Sha256::new()))
     } else {
-        let mut opts = OpenOptions::new();
-        // The prefix is read in full before the first write, leaving the
-        // cursor at the first missing byte on both Windows and Unix.
-        opts.read(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(crate::fs_broker::o_nofollow());
+        let p = package.as_ref().ok_or(DownloadError::Checksum)?;
+        if sha256.is_none() || offset > p.max_bytes || total.is_some_and(|len| offset >= len) {
+            let _ = remove_part(&part);
+            return Err(DownloadError::Checksum);
         }
-        opts.open(&part).map_err(disk)?
+        let (file, hash) = hash_prefix(&part, offset, true, cancel, p.allowed).inspect_err(|e| {
+            if !matches!(e, DownloadError::Cancelled) || !(p.allowed)() {
+                let _ = remove_part(&part);
+            }
+        })?;
+        (file, Some(hash))
     };
     guard.0 = Some(part.clone());
+    let result = receive_file(stream, &mut file, total, sha256, hasher, cancel, stall, progress, package.as_ref());
+    drop(file);
+    let report = result.inspect_err(|e| {
+        // Only a fresh digest on the next attempt can authenticate these bytes.
+        let interrupted = matches!(e, DownloadError::Cancelled | DownloadError::Network(_) | DownloadError::Stalled { .. })
+            || matches!(e, DownloadError::Incomplete { got, expected } if got < expected);
+        if interrupted && sha256.is_some() && package.is_some_and(|p| (p.allowed)()) {
+            guard.0 = None;
+        }
+    })?;
+    fs::rename(&part, dest).map_err(disk)?;
+    guard.0 = None;
+    progress(report);
+    Ok(())
+}
+
+fn receive_file(
+    stream: HttpStream,
+    file: &mut fs::File,
+    total: Option<u64>,
+    sha256: Option<&str>,
+    mut hasher: Option<Sha256>,
+    cancel: &Cancel,
+    stall: Duration,
+    progress: &mut dyn FnMut(DownloadProgress),
+    package: Option<&PackageTransfer<'_>>,
+) -> Result<DownloadProgress, DownloadError> {
+    let offset = package.map_or(0, |p| p.offset);
     let mut checked_at: Option<Instant> = None;
-    let mut check = |guard: &mut PartGuard, committing: bool| {
+    let mut check = |committing: bool| {
         if cancel.is_requested() {
-            // Only a freshly resolved digest can authenticate a saved prefix.
-            if package.is_some() && sha256.is_some() {
-                guard.0 = None;
-            }
             return Err(DownloadError::Cancelled);
         }
         if let Some(p) = &package {
@@ -495,22 +574,6 @@ pub(crate) fn write_from(
         }
         Ok(())
     };
-    let mut hasher = sha256.map(|_| Sha256::new());
-    if offset > 0 {
-        let h = hasher.as_mut().ok_or(DownloadError::Checksum)?;
-        let mut buf = vec![0u8; CHUNK];
-        let mut remaining = offset;
-        if file.metadata().map_err(disk)?.len() != remaining {
-            return Err(DownloadError::Checksum);
-        }
-        while remaining > 0 {
-            check(&mut guard, false)?;
-            let n = remaining.min(CHUNK as u64) as usize;
-            file.read_exact(&mut buf[..n]).map_err(disk)?;
-            h.update(&buf[..n]);
-            remaining -= n as u64;
-        }
-    }
     let HttpStream { length, url, body, .. } = stream;
     let length = if package.is_some() { total } else { length };
     let chunks = read_ahead(body).map_err(disk)?;
@@ -520,7 +583,7 @@ pub(crate) fn write_from(
     let mut done = offset;
     progress(DownloadProgress { done, total, elapsed: Duration::ZERO });
     loop {
-        check(&mut guard, false)?;
+        check(false)?;
         let chunk = match chunks.recv_timeout(CANCEL_POLL) {
             Ok(Ok(chunk)) => chunk,
             Ok(Err(e)) => {
@@ -544,6 +607,9 @@ pub(crate) fn write_from(
             if next > p.max_bytes || total.is_some_and(|len| next > len) {
                 return Err(DownloadError::Incomplete { got: next, expected: total.unwrap_or(p.max_bytes) });
             }
+            if let Some(free) = p.free.filter(|free| next - offset > *free) {
+                return Err(DownloadError::NoSpace { needed: next - offset, free });
+            }
         }
         file.write_all(&chunk).map_err(disk)?;
         if let Some(h) = hasher.as_mut() {
@@ -562,18 +628,16 @@ pub(crate) fn write_from(
         return Err(DownloadError::Incomplete { got: done, expected });
     }
     if let (Some(h), Some(want)) = (hasher, sha256) {
-        let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if !got.eq_ignore_ascii_case(want) {
+        if !matches_digest(h, want) {
             return Err(DownloadError::Checksum);
         }
     }
+    if package.is_some() && file.metadata().map_err(disk)?.len() != done {
+        return Err(DownloadError::Checksum);
+    }
     file.sync_all().map_err(disk)?;
-    drop(file);
-    check(&mut guard, true)?;
-    fs::rename(&part, dest).map_err(disk)?;
-    guard.0 = None;
-    progress(DownloadProgress { done, total: Some(done), elapsed: started.elapsed() });
-    Ok(())
+    check(true)?;
+    Ok(DownloadProgress { done, total: Some(done), elapsed: started.elapsed() })
 }
 
 #[cfg(test)]

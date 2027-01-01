@@ -20,6 +20,7 @@ use std::sync::{mpsc, Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
+use heronite_data::proc::Cancel;
 use heronite_ext_runtime::proto::{self, GuestToHost, HostToGuest, MAX_LINE};
 use heronite_ext_runtime::{Limit, ACTIVATE_BUDGET, DEFAULT_TURN_BUDGET, GRACE};
 use heronite_platform::sandbox::{attach_job_object, build_isolated_command, process_rss_bytes, HostSandboxSpec, JobGuard};
@@ -127,12 +128,21 @@ fn forget_user_wait(invocation: u64) {
 
 /// Waits on `rx` for at most `timeout`, plus whatever time `invocation`
 /// spends waiting for the user meanwhile.
-fn recv_within<T>(rx: &mpsc::Receiver<T>, timeout: Duration, invocation: u64) -> Result<T, mpsc::RecvTimeoutError> {
+fn recv_within<T>(
+    rx: &mpsc::Receiver<T>,
+    timeout: Duration,
+    invocation: u64,
+    cancel: Option<&Cancel>,
+) -> Result<T, mpsc::RecvTimeoutError> {
     let started = Instant::now();
     loop {
+        if cancel.is_some_and(Cancel::is_requested) {
+            return Err(mpsc::RecvTimeoutError::Timeout);
+        }
         let (waited, waiting) = user_waited(invocation);
         let left = (timeout + waited).saturating_sub(started.elapsed());
         let left = if waiting { left.max(USER_WAIT_POLL) } else { left };
+        let left = if cancel.is_some() { left.min(USER_WAIT_POLL) } else { left };
         match rx.recv_timeout(left) {
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let (waited, waiting) = user_waited(invocation);
@@ -1157,7 +1167,31 @@ impl ExtensionSupervisor {
 
     /// [`Self::invoke`] as request `invocation` (from [`next_invocation`]).
     pub fn invoke_as(&self, id: &str, handler: &str, args: Value, opts: InvokeOptions, invocation: u64) -> Result<Value, ExtError> {
-        self.request(id, opts, Some(handler), invocation, |req_id, turn_budget_ms| HostToGuest::Invoke {
+        self.invoke_request(id, handler, args, opts, invocation, None)
+    }
+
+    /// Stop a queued operation without ending other work in the same guest.
+    pub(crate) fn invoke_cancellable(
+        &self,
+        id: &str,
+        handler: &str,
+        args: Value,
+        opts: InvokeOptions,
+        cancel: &Cancel,
+    ) -> Result<Value, ExtError> {
+        self.invoke_request(id, handler, args, opts, next_invocation(), Some(cancel))
+    }
+
+    fn invoke_request(
+        &self,
+        id: &str,
+        handler: &str,
+        args: Value,
+        opts: InvokeOptions,
+        invocation: u64,
+        cancel: Option<&Cancel>,
+    ) -> Result<Value, ExtError> {
+        self.request(id, opts, Some(handler), invocation, cancel, |req_id, turn_budget_ms| HostToGuest::Invoke {
             req_id,
             handler: handler.to_owned(),
             args,
@@ -1168,7 +1202,7 @@ impl ExtensionSupervisor {
     /// Delivers event `name` to the listeners `id` registered; waits until
     /// they settle.
     pub fn event(&self, id: &str, name: &str, payload: Value, opts: InvokeOptions) -> Result<(), ExtError> {
-        self.request(id, opts, None, next_invocation(), |req_id, turn_budget_ms| HostToGuest::Event {
+        self.request(id, opts, None, next_invocation(), None, |req_id, turn_budget_ms| HostToGuest::Event {
             req_id,
             name: name.to_owned(),
             payload,
@@ -1183,6 +1217,7 @@ impl ExtensionSupervisor {
         opts: InvokeOptions,
         handler: Option<&str>,
         invocation: u64,
+        cancel: Option<&Cancel>,
         make: impl FnOnce(u64, u64) -> HostToGuest,
     ) -> Result<Value, ExtError> {
         let proc = self.inner.ensure_running(id)?;
@@ -1210,7 +1245,7 @@ impl ExtensionSupervisor {
             return Err(ExtError::Runtime(format!("cannot reach the extension process: {e}")));
         }
         // The time a host call spends waiting for the user is not counted.
-        let mut outcome = recv_within(&rx, opts.timeout, invocation);
+        let mut outcome = recv_within(&rx, opts.timeout, invocation, cancel);
         if outcome.is_err() {
             proc.pending.lock().remove(&req_id);
             // A result the reader sent before the entry went still counts.
@@ -1222,6 +1257,10 @@ impl ExtensionSupervisor {
             // The guest forgets it too: a request whose work was stopped
             // mid-way never settles, and would stay there.
             let _ = proc.send_as(&HostToGuest::Cancel { req_id }, opts.turn_budget, false);
+            // A paused download does not count against the circuit breaker.
+            if cancel.is_some_and(Cancel::is_requested) {
+                return Err(ExtError::Runtime("cancelled".into()));
+            }
         }
         // What to count, and the answer.
         // A resolver exception can contain a signed path or other credentials

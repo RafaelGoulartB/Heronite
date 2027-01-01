@@ -190,11 +190,90 @@ fn resuming_authenticates_the_prefix_and_reports_the_whole_file() {
     assert_eq!(reports.last(), Some(&(6, Some(6))));
     assert!(!part.exists());
     assert_eq!(fs::read(&file).unwrap(), b"abcdef");
+    fs::remove_file(&file).unwrap();
     fs::write(&part, b"bad").unwrap();
     let error = transfer(&package(), &file, &Cancel::new(), &mut |_, _| {}, resume, &|_| true).unwrap_err();
     assert!(error.contains("SHA-256"));
     assert!(!part.exists());
-    assert_eq!(fs::read(&file).unwrap(), b"abcdef");
+    assert!(!file.exists());
+}
+
+#[test]
+fn a_complete_package_or_exact_length_part_is_authenticated_without_another_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("package");
+    let part = part_of(&file);
+    for path in [&part, &file] {
+        fs::write(path, b"abcdef").unwrap();
+        let mut progress = Vec::new();
+        transfer(&package(), &file, &Cancel::new(), &mut |n, t| progress.push((n, t)), |_| panic!("already downloaded"), &|_| true)
+            .unwrap();
+        assert_eq!(progress, [(6, Some(6))]);
+        assert_eq!(fs::read(&file).unwrap(), b"abcdef");
+        assert!(!part.exists());
+        fs::remove_file(&file).unwrap();
+    }
+}
+
+#[test]
+fn a_changed_or_unverifiable_package_is_replaced_and_revocation_removes_saved_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("package");
+    let part = part_of(&file);
+    for path in [&file, &part] {
+        for checked in [true, false] {
+            let mut r = package();
+            if !checked {
+                r.sha256 = None;
+            }
+            fs::write(path, b"staler").unwrap();
+            let open = |n| {
+                assert_eq!(n, 0);
+                assert!(!file.exists() && !part.exists());
+                Ok((stream(200, b"abcdef"), None))
+            };
+            transfer(&r, &file, &Cancel::new(), &mut |_, _| {}, open, &|_| true).unwrap();
+            assert_eq!(fs::read(&file).unwrap(), b"abcdef");
+            fs::remove_file(&file).unwrap();
+        }
+        fs::write(path, b"abcdef").unwrap();
+        let result = transfer(&package(), &file, &Cancel::new(), &mut |_, _| {}, |_| panic!("no access"), &|_| false);
+        assert_eq!(result, Err(DISABLED));
+        assert!(!part.exists() && !file.exists());
+    }
+}
+
+#[test]
+fn short_checksummed_responses_resume_but_oversize_or_changed_prefixes_do_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("package");
+    let part = part_of(&file);
+    for body in [&b"abcdefg"[..], b"abc"] {
+        let open = |_| Ok((HttpStream { length: None, ..stream(200, body) }, None));
+        assert_eq!(transfer(&package(), &file, &Cancel::new(), &mut |_, _| {}, open, &|_| true), Err(SIZE));
+        assert_eq!(part.exists(), body.len() == 3);
+    }
+    assert_eq!(fs::read(&part).unwrap(), b"abc");
+    let open = |n| {
+        assert_eq!(n, 3);
+        fs::write(&part, b"abcd").unwrap();
+        Ok((stream(206, b"def"), Some("bytes 3-5/6".into())))
+    };
+    let err = transfer(&package(), &file, &Cancel::new(), &mut |_, _| {}, open, &|_| true).unwrap_err();
+    assert!(err.contains("SHA-256"));
+    assert!(!part.exists() && !file.exists());
+}
+
+#[test]
+fn an_unsized_stream_that_exhausts_available_disk_reports_no_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("package");
+    let package = PackageTransfer { offset: 0, max_bytes: MAX_PACKAGE_BYTES, free: Some(2), allowed: &|| true };
+    let reply = HttpStream { length: None, ..stream(200, b"abc") };
+    let err = write_from(reply, &file, None, None, &Cancel::new(), STALL_TIMEOUT, &mut |_| {}, Some(package)).unwrap_err();
+    assert_eq!(err, DownloadError::NoSpace { needed: 3, free: 2 });
+    assert_eq!(transfer_error(err), NO_SPACE);
+    assert!(!part_of(&file).exists() && !file.exists());
 }
 
 #[test]

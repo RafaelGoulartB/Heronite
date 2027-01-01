@@ -171,5 +171,6 @@
   "{n} more from {host}": "{host} からさらに {n} 件",
   "{label} copied": "{label} をコピーしました",
   "{source} linked this game to your copy of “{title}” on {store}.": "{source} がこのゲームを、{store} でお持ちの「{title}」にリンクしました。",
-  "{title} was downloaded. Select Install to finish setup.": "「{title}」をダウンロードしました。「インストール」を選択してセットアップを完了してください。"
+  "{title} was downloaded. Select Install to finish setup.": "「{title}」をダウンロードしました。「インストール」を選択してセットアップを完了してください。",
+  "{title} was unlinked": "{title} のリンクを解除しました"
 }

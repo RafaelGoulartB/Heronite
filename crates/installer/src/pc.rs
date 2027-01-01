@@ -247,29 +247,74 @@ fn bound_zip_directory(input: &mut (impl Read + Seek), size: u64) -> io::Result<
     input.seek(SeekFrom::Start(start))?;
     input.read_exact(&mut tail)?;
     let invalid = || io::Error::other("invalid or ambiguous ZIP directory");
-    let mut ends = tail.windows(4).enumerate().filter(|(_, magic)| *magic == b"PK\x05\x06");
-    let (end, _) = ends.next().ok_or_else(invalid)?;
-    if ends.next().is_some() || end + 22 > tail.len() {
+    // Stored JARs, .love files and ZIPs may have their own end markers in
+    // this window. Only the outer record's comment must end exactly at EOF.
+    let mut ends = tail
+        .windows(22)
+        .enumerate()
+        .rev()
+        .filter_map(|(i, record)| {
+            if !record.starts_with(b"PK\x05\x06") {
+                return None;
+            }
+            let stop = i + 22 + usize::from(u16::from_le_bytes([record[20], record[21]]));
+            (stop <= tail.len()).then_some((i, record, stop))
+        })
+        .peekable();
+    let (end, record, stop) = ends.next().ok_or_else(invalid)?;
+    // The ZIP reader also accepts trailing bytes. Don't let an apparent end
+    // record in the comment take priority over the one we checked.
+    let nested = ends.peek().is_some();
+    if stop != tail.len() || ends.any(|(_, _, stop)| stop == tail.len()) {
         return Err(invalid());
     }
-    let mut offset = u32::from_le_bytes(tail[end + 16..end + 20].try_into().unwrap()) as u64;
+    let mut offset = u32::from_le_bytes(record[16..20].try_into().unwrap()) as u64;
+    let mut span = u32::from_le_bytes(record[12..16].try_into().unwrap()) as u64;
+    let mut count = u16::from_le_bytes(record[10..12].try_into().unwrap()) as u64;
+    let mut directory_end = start + end as u64;
+    let wide = offset == u32::MAX as u64 || span == u32::MAX as u64 || count == u16::MAX as u64;
     if end >= 20 && &tail[end - 20..end - 16] == b"PK\x06\x07" {
         let at = end.checked_sub(76).ok_or_else(invalid)?;
         let field = |i: usize| u64::from_le_bytes(tail[i..i + 8].try_into().unwrap());
         if &tail[at..at + 4] != b"PK\x06\x06" || field(end - 12) != start + at as u64 || field(at + 4) != 44 {
             return Err(invalid());
         }
-        if field(at + 32) > MAX_ENTRIES as u64 {
+        count = field(at + 32);
+        if count > MAX_ENTRIES as u64 {
             return Err(io::Error::other(TOO_LARGE));
         }
-        let wide = field(at + 48);
-        if offset != u32::MAX as u64 && offset != wide {
+        if offset != u32::MAX as u64 && offset != field(at + 48) {
             return Err(invalid());
         }
-        offset = wide;
+        let single_disk = tail[end - 16..end - 12] == [0; 4] && tail[end - 4..end] == 1u32.to_le_bytes();
+        if nested && (!wide || !single_disk || field(at + 16) != 0 || field(at + 24) != count) {
+            return Err(invalid());
+        }
+        offset = field(at + 48);
+        span = field(at + 40);
+        directory_end = start + at as u64;
+    } else if nested && (record[4..8] != [0; 4] || record[8..10] != record[10..12]) {
+        return Err(invalid());
     }
     if offset > size || size - offset > MAX_DIRECTORY {
         return Err(io::Error::other(TOO_LARGE));
+    }
+    if !nested {
+        return Ok(());
+    }
+    // With a contiguous directory and a valid first header, a malformed
+    // directory fails closed in ZipArchive instead of falling back to a
+    // nested record whose allocation limits were never checked.
+    if offset.checked_add(span) != Some(directory_end) || count > span / 46 {
+        return Err(invalid());
+    }
+    if count > 0 {
+        input.seek(SeekFrom::Start(offset))?;
+        let mut magic = [0; 4];
+        input.read_exact(&mut magic)?;
+        if &magic != b"PK\x01\x02" {
+            return Err(invalid());
+        }
     }
     Ok(())
 }
@@ -293,10 +338,18 @@ fn unzip(mut input: impl Read + Seek, size: u64, out: &mut Output<'_>) -> io::Re
         if entry.encrypted() || attrs & 0x448 != 0 || (kind != 0 && kind != expected) {
             return Err(io::Error::other("encrypted or special ZIP entry"));
         }
-        if entry.size() > expanded_limit(entry.compressed_size()) {
+        // Game assets sometimes include large stretches of zero padding.
+        // Output::entry still charges every byte to the archive-wide limit.
+        if entry.size() > expanded_limit(entry.compressed_size()).max(64 << 20) {
             return Err(io::Error::other(TOO_LARGE));
         }
-        let name = entry.name()?.into_owned();
+        let mut name = entry.name()?.into_owned();
+        if name.contains('\\') {
+            if name.contains('/') {
+                return Err(io::Error::other("mixed separators in ZIP path"));
+            }
+            name = name.replace('\\', "/");
+        }
         out.entry(&name, dir, entry.size(), entry.unix_mode().unwrap_or_default(), &mut entry)?;
     }
     Ok(())
@@ -376,6 +429,13 @@ fn untar(input: impl Read, out: &mut Output<'_>) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a Windows launch candidate looks like an installer by filename.
+pub fn is_setup(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|s| s.to_str()) else { return false };
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".exe") && (name.contains("setup") || name.contains("installer") || name.starts_with("install"))
+}
+
 /// Programs relative to the private game folder, most likely game first.
 /// Setup programs sort last, including a standalone download's `setup.exe`.
 pub fn candidates(dest: &Path, platform: &str) -> Result<Vec<PathBuf>, String> {
@@ -412,7 +472,7 @@ fn discover(dest: &Path, platform: &str) -> io::Result<Vec<PathBuf>> {
                     dirs.push((rel, depth + 1));
                 }
             } else if meta.is_file() && platform_fs::hard_link_id(&meta).is_none() && program(&item.path(), &lower, &meta, linux)? {
-                let setup = lower.contains("setup") || lower.starts_with("install") || lower.contains("installer");
+                let setup = is_setup(&rel);
                 let tool = ["config", "settings", "editor", "benchmark", "launcher", "dedicatedserver"].iter().any(|s| lower.contains(s));
                 let stem = lower.rsplit_once('.').map_or(lower.as_str(), |(stem, _)| stem);
                 let play = matches!(stem, "play" | "game" | "start" | "run" | "launch")
@@ -574,6 +634,21 @@ mod tests {
     }
 
     #[test]
+    fn setup_detection_uses_the_exe_filename_and_sorts_installers_last() {
+        for name in ["setup.exe", "Game/Gold_SetUp_v2.EXE", "GameInstaller.exe", "Install-Game.Exe"] {
+            assert!(is_setup(Path::new(name)), "{name}");
+        }
+        for name in ["setup.sh", "install", "GameInstaller.run", "setup.exe.config", "setup/Game.exe"] {
+            assert!(!is_setup(Path::new(name)), "{name}");
+        }
+        let temp = fixture(&zip_files(&["Install-Game.EXE", "GameInstaller.exe", "bin/Play.exe"]), "zip", "windows").unwrap();
+        let found = candidates(&temp.path().join("out"), "windows").unwrap();
+        assert_eq!(found[0], Path::new("bin/Play.exe"));
+        assert_eq!(found.len(), 3);
+        assert!(found[1..].iter().all(|path| is_setup(path)));
+    }
+
+    #[test]
     fn plain_and_gzipped_tar_keep_native_programs_and_scripts() {
         let mut tar = Builder::new(Vec::new());
         append(&mut tar, "./", EntryType::Directory, 0o755, b"");
@@ -624,6 +699,20 @@ mod tests {
     }
 
     #[test]
+    fn zip_normalizes_windows_paths_before_validation_and_collision_checks() {
+        let bytes = zip_bytes(|z| {
+            z.add_directory("Game\\", SimpleFileOptions::default()).unwrap();
+            z.start_file(r"Game\bin\Play.exe", SimpleFileOptions::default()).unwrap();
+            z.write_all(b"MZgame").unwrap();
+        });
+        let temp = fixture(&bytes, "zip", "windows").unwrap();
+        let out = temp.path().join("out");
+        assert_eq!(fs::read(out.join("Game/bin/Play.exe")).unwrap(), b"MZgame");
+        assert_eq!(candidates(&out, "windows").unwrap(), [PathBuf::from("Game/bin/Play.exe")]);
+        assert!(fixture(&zip_files(&[r"Game\Play.exe", "Game/Play.exe"]), "zip", "windows").is_err());
+    }
+
+    #[test]
     fn rejects_unsafe_names_and_collisions_on_every_platform() {
         for name in [
             "../escape",
@@ -631,6 +720,13 @@ mod tests {
             "a/../b",
             "/escape",
             r"..\escape",
+            r"dir\..\escape",
+            r"\escape",
+            r"C:\escape",
+            r"dir\\escape",
+            r"dir\bin/escape",
+            r"dir/..\escape",
+            r"dir\CON.txt",
             r"\\host\share",
             "C:/escape",
             "a:b",
@@ -665,6 +761,62 @@ mod tests {
             z.write_all(&vec![0; 2 << 20]).unwrap();
         });
         assert_eq!(fixture(&bomb, "zip", "windows").unwrap_err(), TOO_LARGE);
+    }
+
+    #[test]
+    fn permits_highly_compressible_padding_within_the_whole_zip_budget() {
+        let bytes = zip_bytes(|z| {
+            z.start_file("assets", SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+            z.write_all(&[1; 16 << 10]).unwrap();
+            z.start_file("padding", SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+            z.write_all(&vec![0; 2 << 20]).unwrap();
+        });
+        let temp = fixture(&bytes, "zip", "windows").unwrap();
+        assert_eq!(temp.path().join("out/padding").metadata().unwrap().len(), 2 << 20);
+    }
+
+    #[test]
+    fn stored_nested_archives_are_data_even_when_their_end_markers_are_in_the_tail() {
+        let nested = zip_files(&["nested.exe"]);
+        let bytes = zip_bytes(|z| {
+            for name in ["game.jar", "game.love", "assets.zip"] {
+                z.start_file(name, SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+                z.write_all(&nested).unwrap();
+            }
+            z.set_comment("outer archive").unwrap();
+        });
+        let temp = fixture(&bytes, "zip", "windows").unwrap();
+        let out = temp.path().join("out");
+        for name in ["game.jar", "game.love", "assets.zip"] {
+            assert_eq!(fs::read(out.join(name)).unwrap(), nested);
+        }
+        assert!(!out.join("nested.exe").exists());
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_truncated_zip_end_records() {
+        let mut bytes = zip_files(&["game.exe"]);
+        let len = bytes.len();
+        bytes[len - 2..].copy_from_slice(&22u16.to_le_bytes());
+        assert!(fixture(&bytes, "zip", "windows").is_err());
+        // Both the outer end with its comment and the empty end inside
+        // that comment would terminate exactly at EOF.
+        bytes.extend_from_slice(b"PK\x05\x06");
+        bytes.extend_from_slice(&[0; 18]);
+        assert!(fixture(&bytes, "zip", "windows").is_err());
+        // The reader also accepts trailing garbage after the inner record.
+        bytes[len - 2..len].copy_from_slice(&23u16.to_le_bytes());
+        bytes.push(0);
+        assert!(fixture(&bytes, "zip", "windows").is_err());
+        // A broken outer directory must never allow fallback to an earlier
+        // record, even if that earlier directory is otherwise readable.
+        let mut damaged = zip_files(&["inner.exe"]);
+        let mut outer = [0u8; 22];
+        outer[..4].copy_from_slice(b"PK\x05\x06");
+        outer[8..12].copy_from_slice(&[1, 0, 1, 0]);
+        outer[12..16].copy_from_slice(&(damaged.len() as u32).to_le_bytes());
+        damaged.extend_from_slice(&outer);
+        assert!(fixture(&damaged, "zip", "windows").is_err());
     }
 
     #[test]

@@ -15,7 +15,7 @@ use heronite_epic::queue::{DmElement, InstallParams};
 use heronite_ext::store_download::DownloadProgress;
 use heronite_ext::{ext_store_app_name, store_pc, ExtManager, InstallPlan};
 use heronite_i18n::tr;
-use heronite_installer::pc;
+use heronite_installer::pc::{self, is_setup};
 use serde_json::{json, Value};
 
 use super::library_write::{INSTALL_PLAN_KEY, PC_INSTALL_KEY};
@@ -132,15 +132,21 @@ pub(crate) fn pc_cleanup(el: &DmElement) {
 
 pub(super) fn run(paths: &DataPaths, el: &DmElement, manager: &ExtManager, cancel: &Cancel, report: &mut dyn FnMut(Progress)) -> Outcome {
     let m = current(paths, el).ok_or_else(|| Some(GONE.into()))?;
+    if managed_root(&m).is_some() || has_program(&m) {
+        return Err(Some(tr!("This game already has an installation.").into()));
+    }
     let (owner, id) = identity(&m).ok_or_else(|| Some(GONE.into()))?;
     let platform = &el.params.platform_to_install;
     let stage = staging(el).ok_or_else(|| Some(GONE.into()))?;
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = fs::DirBuilder::new();
         builder.mode(0o700);
-    }
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = fs::DirBuilder::new();
     fs::create_dir_all(&el.params.path).map_err(|e| Some(e.to_string()))?;
     if let Err(e) = builder.create(&stage) {
         if e.kind() != std::io::ErrorKind::AlreadyExists || !plain_dir(&stage) {
@@ -152,8 +158,12 @@ pub(super) fn run(paths: &DataPaths, el: &DmElement, manager: &ExtManager, cance
     let mut update = |done, total| report(progress(DownloadProgress { done, total, elapsed: start.elapsed() }));
     let result = store_pc::download(manager, owner, id, platform, &file, cancel, &mut update)
         .and_then(|package| finish(paths, el, &file, package, cancel));
-    let _ = fs::remove_file(&file);
-    let _ = fs::remove_dir(&stage);
+    // The resolver verifies a retained package against a fresh checksum
+    // before reuse. Removing the job also clears its private staging folder.
+    if !cancel.is_requested() || result.is_ok() {
+        let _ = fs::remove_file(&file);
+        let _ = fs::remove_dir(&stage);
+    }
     result.map_err(|err| (!cancel.is_requested()).then_some(err))
 }
 
@@ -199,7 +209,7 @@ fn finish(paths: &DataPaths, el: &DmElement, file: &Path, package: store_pc::Pac
     if cancel.is_requested() {
         return Err("cancelled".into());
     }
-    if m.remapped_executable.as_deref().is_some_and(|s| Path::new(s).is_file()) || managed_root(&m).is_some() {
+    if has_program(&m) || managed_root(&m).is_some() {
         return Err(tr!("This game already has an installation.").into());
     }
     let record = json!({"root":root,"platform":platform,"file":program,"state":state});
@@ -209,10 +219,6 @@ fn finish(paths: &DataPaths, el: &DmElement, file: &Path, package: store_pc::Pac
         set_program(paths, name, &root.join(rel), platform)?;
     }
     Ok(())
-}
-
-fn is_setup(file: &Path) -> bool {
-    file.file_name().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("setup.exe"))
 }
 
 fn record_install(paths: &DataPaths, name: &str, record: Value) -> Result<(), String> {
@@ -246,7 +252,7 @@ fn root_of(m: &LocalGameMeta) -> Option<PathBuf> {
     root.is_absolute().then_some(root)
 }
 
-fn managed_root(m: &LocalGameMeta) -> Option<PathBuf> {
+pub(super) fn managed_root(m: &LocalGameMeta) -> Option<PathBuf> {
     let root = root_of(m)?;
     let marker = root.join(MARKER);
     if !plain_dir(&root) || !marker.symlink_metadata().is_ok_and(|md| md.is_file() && md.len() == m.app_name.len() as u64) {
@@ -255,8 +261,18 @@ fn managed_root(m: &LocalGameMeta) -> Option<PathBuf> {
     (fs::read_to_string(marker).ok()? == m.app_name).then_some(root)
 }
 
+fn has_program(m: &LocalGameMeta) -> bool {
+    m.remapped_executable.as_deref().is_some_and(|s| Path::new(s).is_file())
+}
+
+pub(super) fn local_program(m: &LocalGameMeta) -> bool {
+    m.launch_kind == "executable"
+        && m.remapped_executable.is_some()
+        && m.extra.get("extStoreExecutable").and_then(Value::as_str) != m.remapped_executable.as_deref()
+}
+
 pub(crate) fn pc_has_record(game: &CollectionGame) -> bool {
-    game.meta.as_deref().is_some_and(|m| identity(m).is_some() && m.extra.contains_key(PC_INSTALL_KEY))
+    game.meta.as_deref().is_some_and(|m| identity(m).is_some() && (m.extra.contains_key(PC_INSTALL_KEY) || local_program(m)))
 }
 
 pub(crate) fn pc_install_root(paths: &DataPaths, name: &str) -> Option<PathBuf> {

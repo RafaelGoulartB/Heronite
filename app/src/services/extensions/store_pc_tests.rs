@@ -72,6 +72,10 @@ fn pc_install_survives_sync_and_unlink_leaves_the_game_on_disk() {
     assert!(r.game().installed);
     assert_eq!(read_meta(paths, name).unwrap().remapped_executable.as_deref(), file.to_str());
     assert!(pc_queue_element(&r.game(), r.dir.path(), "windows").is_none());
+    assert_eq!(r.host.delete_owned_games("sample-library", std::slice::from_ref(name)).unwrap(), 0);
+    let entry = serde_json::from_value(json!({"storeGameId":"one","title":"Replacement"})).unwrap();
+    assert!(r.host.write_store_games("other-library", "sample", vec![entry]).is_err());
+    assert!(r.game().installed);
     fs::write(root.join(MARKER), "different").unwrap();
     assert!(pc_install_root(paths, name).is_none());
     pc_clear(paths, name).unwrap();
@@ -135,4 +139,30 @@ fn pc_cancel_and_stale_owner_leave_no_partial_installation() {
     assert!(r.zip(&job, &["game.exe"], &Cancel::default()).is_err());
     assert!(!r.game().installed && !pc_has_record(&r.game()));
     assert_eq!(fs::read_dir(r.dir.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn pc_setup_inside_an_archive_needs_explicit_confirmation() {
+    let r = Rig::new();
+    let job = r.job();
+    r.zip(&job, &["Game_Setup.exe"], &Cancel::default()).unwrap();
+    let game = r.game();
+    assert!(!game.installed && pc_staged(&r.host.paths, &job));
+    let (root, _, _) = pc_pending(&game).unwrap();
+    assert!(pc_select(&r.host.paths, &game.app_name, Path::new("Game_Setup.exe")).is_err());
+    assert!(pc_link(&r.host.paths, &game.app_name, &root.join("Game_Setup.exe")).is_err());
+}
+
+#[test]
+fn pc_download_after_a_manual_unlink_keeps_the_original_file() {
+    let r = Rig::new();
+    let name = r.game().app_name.clone();
+    let paths = &r.host.paths;
+    let copy = r.dir.path().join("copy.exe");
+    fs::write(&copy, b"MZgame").unwrap();
+    assert!(sideload::set_program(paths, &name, copy.to_str().unwrap(), SideloadPlatform::Windows).unwrap());
+    assert!(pc_has_record(&r.game()));
+    pc_clear(paths, &name).unwrap();
+    r.zip(&r.job(), &["game.exe"], &Cancel::default()).unwrap();
+    assert!(r.game().installed && copy.is_file());
 }

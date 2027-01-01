@@ -2618,6 +2618,12 @@ Setup runs only on user confirmation. A user can also link an existing
 program. Uninstall can remove the managed folder or leave it in place.
 Linking an external program gives Heronite no ownership of its folder.
 
+Publish regular files and directories with unique, portable paths.
+Archives containing symbolic or hard links, case collisions, special
+files, ambiguous directories, PAX size overrides or excessive expansion
+are rejected. Use stored or Deflate ZIP entries. Deflate64 and XZ are
+unsupported. A failed extraction leaves the existing game untouched.
+
 ### Opening another store
 
 Declare `handoff` in `[library] install` and allow the destination host.
@@ -2634,7 +2640,9 @@ Use a stable HTTPS page without credentials, query or fragment. The
 optional label can contain up to 64 characters. Omit both `provider`
 and `productId` unless you have an exact numeric Steam or GOG product
 ID. Heronite can offer a matching owned game or ask before opening the
-store page. Redemption stays with the user. The reserved `script` and
+store page. Redemption stays with the user. Older hosts ignored handoff
+plans. Remove custom schemes, queries and undeclared hosts before syncing
+with this version, since invalid plans now fail the sync. The reserved `script` and
 `copy` plans fail validation.
 
 ### Covers from your own server

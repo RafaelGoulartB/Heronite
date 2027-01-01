@@ -8,7 +8,7 @@ use gpui_kit::*;
 use heronite_data::collection::Game;
 use heronite_data::{game_config, CollectionGame, DataPaths};
 use heronite_i18n::tr;
-use heronite_installer::pc::candidates;
+use heronite_installer::pc::{candidates, is_setup};
 
 use super::CollectionView;
 use crate::console::browser::PickKind;
@@ -74,10 +74,6 @@ struct Download {
     programs: Vec<PathBuf>,
     setup: Option<PathBuf>,
     prefix: Option<PathBuf>,
-}
-
-fn is_setup(file: &Path) -> bool {
-    file.file_name().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("setup.exe"))
 }
 
 impl Download {
@@ -265,6 +261,7 @@ impl FinishDialog {
         let relative = self.download.as_ref().and_then(|d| d.relative(&file));
         let root = self.download.as_ref().map(|d| d.root.clone());
         let (paths, game, host) = (self.paths.clone(), self.game.clone(), self.host.clone());
+        let app_name = game.app_name.clone();
         self.busy = Some(tr!("Saving…"));
         self.error = None;
         cx.spawn(async move |this, cx| {
@@ -284,6 +281,16 @@ impl FinishDialog {
                     }
                 })
                 .await;
+            if result.is_ok() {
+                host.update(cx, |host, cx| {
+                    crate::system::shortcuts::spawn_on_game_added(cx, &host.data_paths, "sideload", &app_name, |host, outcome, cx| {
+                        if let Some(m) = outcome.summary() {
+                            host.show_toast(m.text, m.error, cx);
+                        }
+                    });
+                })
+                .ok();
+            }
             if this
                 .update(cx, |this, cx| {
                     this.busy = None;

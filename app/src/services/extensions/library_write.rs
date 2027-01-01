@@ -505,8 +505,13 @@ impl AppLibraryHost {
                         && m.plugin_id.as_deref() == Some(ext_id)
                         && m.source.strip_prefix("ext:") == Some(store.as_str())
                         && m.store_game_id.as_deref() == Some(entry.store_game_id.as_str())
-                        && (m.launch_kind == "executable" || m.extra.contains_key(PC_INSTALL_KEY))
+                        && (super::store_pc::local_program(m) || m.extra.contains_key(PC_INSTALL_KEY))
                 });
+            // Store sync may update a listing, but must not silently orphan a
+            // managed folder by assigning its game to another owner or launch.
+            if !local_install && metas.games.get(&app_name).and_then(super::store_pc::managed_root).is_some() {
+                return Err(format!("Uninstall {app_name} before changing its store or launch method."));
+            }
             if local_install {
                 flags.insert(app_name.clone(), InstallUpdate::Local(entry));
             } else if emulated_platform.is_none() {
@@ -579,6 +584,7 @@ impl AppLibraryHost {
             .games
             .values()
             .filter(|m| m.plugin_id.as_deref() == Some(ext_id))
+            .filter(|m| super::store_pc::managed_root(m).is_none())
             .filter(|m| {
                 keys.iter().any(|k| {
                     *k == m.app_name
@@ -743,6 +749,11 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
                 }
                 if !g.emulated && !g.local_install {
                     not_emulated(m);
+                    if let Some(exe) = &m.remapped_executable {
+                        m.extra.insert("extStoreExecutable".into(), Value::String(exe.clone()));
+                    } else {
+                        m.extra.remove("extStoreExecutable");
+                    }
                     m.roms = g.rom.clone().map(|rom| vec![rom]);
                 }
             }
@@ -1242,7 +1253,11 @@ mod tests {
         assert_eq!(game.game.install.executable.as_deref(), Some(exe));
         assert_eq!(game.game.is_linux_native, Some(true));
         assert_eq!(game.meta.as_ref().unwrap().remapped_executable.as_deref(), Some(exe));
-        heronite_data::sideload_uninstall::mark_uninstalled(&host.paths, &app).unwrap();
+        let offline = heronite_launch::probe::FakeProbe::new("/home/test");
+        heronite_launch::install_state::refresh_local_install_states(&host.paths, &offline).unwrap();
+        assert!(sync().installed, "the local program is available again");
+        assert!(super::super::pc_has_record(&game));
+        super::super::store_pc::pc_clear(&host.paths, &app).unwrap();
         assert!(!sync().installed);
         assert!(!sync().installed);
     }

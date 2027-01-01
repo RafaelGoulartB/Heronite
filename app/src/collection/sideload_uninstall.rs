@@ -28,6 +28,7 @@ struct Job {
     recomp: bool,
     /// Never allow editing the folder of a managed game or deleting linked files.
     pc: bool,
+    external: bool,
 }
 
 impl Job {
@@ -108,6 +109,7 @@ fn job_for(lib: &Library, game: &CollectionGame) -> Job {
         others: other_paths(lib, &game.app_name),
         recomp: false,
         pc: false,
+        external: false,
     }
 }
 
@@ -122,6 +124,10 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
     );
     match &plan.files {
         Some(t) if job.pc => {
+            if job.external {
+                spec.message = tr!("Unlink {title} from this installation? Its files stay on disk.", title = job.title);
+                spec.confirm = Some(tr!("Unlink").into());
+            }
             spec.toggles.push(Toggle {
                 label: tr!("Delete the downloaded game folder and its contents").into(),
                 value: t.removable(),
@@ -340,13 +346,19 @@ impl CollectionView {
         let Some(lib) = &self.lib else { return };
         let mut job = job_for(lib, game);
         job.pc = true;
+        let program = executable(game).map(PathBuf::from);
         let paths = self.data_paths.clone();
         cx.spawn_in(window, async move |this, cx| {
             let (job, p) = cx
                 .background_spawn(async move {
                     job.folder = crate::services::extensions::pc_install_root(&paths, &job.app_name);
                     // A linked install belongs to its client, including its prefix.
-                    if job.folder.is_none() {
+                    job.external = job.folder.is_none()
+                        || program
+                            .as_deref()
+                            .zip(job.folder.as_deref())
+                            .is_some_and(|(file, folder)| !file.as_os_str().is_empty() && !file.starts_with(folder));
+                    if job.external {
                         job.windows = false;
                     }
                     let p = plan(&paths, &job.input());
@@ -386,6 +398,7 @@ impl CollectionView {
     fn run_sideload_uninstall(&mut self, job: Job, delete_files: bool, delete_prefix: bool, cx: &mut Context<Self>) {
         let paths: DataPaths = self.data_paths.clone();
         let title = job.title.clone();
+        let external = job.external;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -417,7 +430,8 @@ impl CollectionView {
                 match result {
                     Ok(out) => {
                         log::info!("uninstalled {title}: {out:?}");
-                        this.show_toast(tr!("{title} was uninstalled", title), false, cx);
+                        let message = if external { tr!("{title} was unlinked", title) } else { tr!("{title} was uninstalled", title) };
+                        this.show_toast(message, false, cx);
                     }
                     Err(err) => this.show_toast(tr!("Could not uninstall {title}: {err}", title, err), true, cx),
                 }

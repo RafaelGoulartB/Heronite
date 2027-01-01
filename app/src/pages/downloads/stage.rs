@@ -225,6 +225,7 @@ impl DownloadsPage {
                 Some(extension) => (Icon::Extension, theme::text_muted(), tr!("{extension} paused downloads", extension).into()),
                 None => {
                     let text = match o.snap.queue.first().and_then(starts_over) {
+                        Some(_) if o.snap.queue.first().is_some_and(|e| e.params.game_info.get("pcJob").is_some()) => tr!("Paused").into(),
                         Some(store) => tr!("Paused. A download from {store} starts over when it goes on.", store),
                         None => tr!("Paused. What is downloaded stays: it goes on where it stopped, even after closing the app.").into(),
                     };

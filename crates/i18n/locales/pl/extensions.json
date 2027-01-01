@@ -171,5 +171,6 @@
   "{n} more from {host}": "Dodatkowe pozycje z {host}: {n}",
   "{label} copied": "Skopiowano: {label}",
   "{source} linked this game to your copy of “{title}” on {store}.": "Rozszerzenie {source} powiązało tę grę z Twoją kopią „{title}” w sklepie {store}.",
-  "{title} was downloaded. Select Install to finish setup.": "Pobrano grę {title}. Wybierz „Zainstaluj”, aby dokończyć instalację."
+  "{title} was downloaded. Select Install to finish setup.": "Pobrano grę {title}. Wybierz „Zainstaluj”, aby dokończyć instalację.",
+  "{title} was unlinked": "Odłączono grę {title}"
 }

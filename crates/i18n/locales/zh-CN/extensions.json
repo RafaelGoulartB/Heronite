@@ -171,5 +171,6 @@
   "{n} more from {host}": "另有 {n} 个来自 {host}",
   "{label} copied": "已复制{label}",
   "{source} linked this game to your copy of “{title}” on {store}.": "{source} 已将此游戏与你在 {store} 拥有的《{title}》关联。",
-  "{title} was downloaded. Select Install to finish setup.": "《{title}》已下载。请选择“安装”以完成设置。"
+  "{title} was downloaded. Select Install to finish setup.": "《{title}》已下载。请选择“安装”以完成设置。",
+  "{title} was unlinked": "已取消关联 {title}"
 }

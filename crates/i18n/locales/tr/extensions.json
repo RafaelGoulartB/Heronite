@@ -171,5 +171,6 @@
   "{n} more from {host}": "{host} kaynağından {n} öğe daha",
   "{label} copied": "{label} kopyalandı",
   "{source} linked this game to your copy of “{title}” on {store}.": "{source} bu oyunu {store} mağazasındaki “{title}” kopyanıza bağladı.",
-  "{title} was downloaded. Select Install to finish setup.": "“{title}” indirildi. Kurulumu tamamlamak için “Yükle”yi seçin."
+  "{title} was downloaded. Select Install to finish setup.": "“{title}” indirildi. Kurulumu tamamlamak için “Yükle”yi seçin.",
+  "{title} was unlinked": "{title} bağlantısı kaldırıldı"
 }

@@ -171,5 +171,6 @@
   "{n} more from {host}": "и ещё {n} из {host}",
   "{label} copied": "{label}: скопировано",
   "{source} linked this game to your copy of “{title}” on {store}.": "Расширение {source} связало эту игру с вашей копией «{title}» в {store}.",
-  "{title} was downloaded. Select Install to finish setup.": "Игра «{title}» скачана. Чтобы завершить установку, выберите «Установить»."
+  "{title} was downloaded. Select Install to finish setup.": "Игра «{title}» скачана. Чтобы завершить установку, выберите «Установить».",
+  "{title} was unlinked": "Связь с {title} удалена"
 }

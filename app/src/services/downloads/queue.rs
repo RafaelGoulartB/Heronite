@@ -43,8 +43,8 @@ fn disk_left(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
     }
 }
 
-/// Whether the download of `el` keeps nothing of a run that was cut short, by
-/// a pause too: butler's and the ones of extensions.
+/// Whether removing the job discards its files. A pause can still retain
+/// verified PC packages for the same job.
 pub fn starts_over(el: &DmElement) -> bool {
     matches!(el.params.runner.as_str(), "itch" | crate::services::extensions::STORE_RUNNER)
 }

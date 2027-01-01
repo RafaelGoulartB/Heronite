@@ -113,12 +113,6 @@ fn next_install_state_with_mounts(
         return InstallState { is_installed: installed, executable: if exe_ok || store_rom { executable } else { String::new() } };
     }
 
-    // Uninstall can leave a linked program on disk, especially in another client's
-    // library. Only installing or linking it again should undo that choice.
-    if !game.is_installed && meta.launch_kind == "executable" && meta.source.starts_with("ext:") && meta.plugin_id.is_some() {
-        return InstallState { is_installed: false, executable: game.install.executable.clone().unwrap_or_default() };
-    }
-
     if meta.source.starts_with("ext:") && !matches!(meta.launch_kind.as_str(), "executable" | "emulator") {
         // Listed for an emulator or a profile the user does not have: installed while its ROM is there.
         if meta.roms.as_ref().is_some_and(|r| !r.is_empty()) {

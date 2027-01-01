@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::manifest::InstallMethod;
 use crate::net_broker::HttpStream;
-use crate::store_download::{part_of, remove_part, write_from, DownloadError, PackageTransfer, STALL_TIMEOUT};
+use crate::store_download::{hash_prefix, matches_digest, part_of, remove_part, write_from, DownloadError, PackageTransfer, STALL_TIMEOUT};
 use crate::store_sync::{handoff_uri, pc_platform, safe_https};
 use crate::{ExtManager, ExtRuntimeContext, InvokeOptions};
 
@@ -23,6 +23,7 @@ const INVALID: &str = "The store returned an invalid download.";
 const DISABLED: &str = "The store is disabled or no longer has permission to install this game.";
 const CANCELLED: &str = "cancelled";
 const DISK: &str = "The game download could not be written to disk.";
+const NO_SPACE: &str = "There is not enough free space for the game download.";
 const RANGE: &str = "The server returned an invalid download range.";
 const SIZE: &str = "The game download does not match the expected size.";
 
@@ -104,7 +105,7 @@ pub fn download_allowed(manager: &ExtManager, ext_id: &str) -> bool {
 
 /// Resolves and downloads one PC package to an app-owned file in a private
 /// staging directory. Reuse the directory and filename after a pause. Only
-/// checksummed downloads keep a .part on pause. The caller owns cleanup of
+/// checksummed downloads can reuse a prefix or a complete package. The caller owns cleanup of
 /// the directory when the job is discarded.
 pub fn download(
     manager: &ExtManager,
@@ -121,9 +122,9 @@ pub fn download(
     if !pc_platform(platform) || store_game_id.trim().is_empty() {
         return Err("Invalid game or download platform.".into());
     }
-    let ctx = active_store(manager, ext_id, InstallMethod::PcDownload).ok_or(DISABLED)?;
+    let ctx = active_store(manager, ext_id, InstallMethod::PcDownload).ok_or_else(|| discard_disabled(file))?;
     let args = json!({ "storeGameId": store_game_id, "platform": platform });
-    let answer = manager.invoke(ext_id, RESOLVE_INSTALL, args, InvokeOptions::job());
+    let answer = manager.supervisor().invoke_cancellable(ext_id, RESOLVE_INSTALL, args, InvokeOptions::job(), cancel);
     if cancel.is_requested() {
         return Err(CANCELLED.into());
     }
@@ -135,7 +136,7 @@ pub fn download(
             && ctx.public_http.store_host_allowed(&resolved.url)
     };
     if !active() {
-        return Err(DISABLED.into());
+        return Err(discard_disabled(file).into());
     }
     transfer(
         &resolved,
@@ -147,6 +148,12 @@ pub fn download(
     )
     .map_err(|e| if cancel.is_requested() { CANCELLED } else { e })?;
     Ok(Package { format: resolved.format, executable: resolved.executable })
+}
+
+fn discard_disabled(file: &Path) -> &'static str {
+    let _ = remove_part(file);
+    let _ = remove_part(&part_of(file));
+    DISABLED
 }
 
 /// A partial response must cover exactly the rest of this representation.
@@ -179,6 +186,62 @@ fn response_size(stream: &HttpStream, range: Option<&str>, requested: u64, size:
     Ok((offset, total))
 }
 
+fn transfer_error(error: DownloadError) -> &'static str {
+    match error {
+        DownloadError::Cancelled => CANCELLED,
+        DownloadError::NotAllowed(_) => DISABLED,
+        DownloadError::Checksum => "The game download failed its SHA-256 check.",
+        DownloadError::Incomplete { .. } => SIZE,
+        DownloadError::Stalled { .. } => "The download server stopped responding.",
+        DownloadError::NoSpace { .. } => NO_SPACE,
+        DownloadError::Disk(_) => DISK,
+        _ => "The game download was interrupted.",
+    }
+}
+
+/// A completed package can survive a pause during extraction. Only the new
+/// resolver's digest can authenticate it, even when its length is unchanged.
+fn reuse(
+    resolved: &Resolution,
+    file: &Path,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+    allowed: &dyn Fn() -> bool,
+) -> Result<bool, &'static str> {
+    let part = part_of(file);
+    for path in [file, part.as_path()] {
+        let Ok(meta) = fs::symlink_metadata(path) else { continue };
+        let len = meta.len();
+        let limit = resolved.size.unwrap_or(MAX_PACKAGE_BYTES);
+        if let Some(digest) = resolved.sha256.as_deref().filter(|_| meta.is_file() && (1..=limit).contains(&len)) {
+            if path == part && len < limit {
+                // A prefix will be hashed on its open handle before appending.
+                continue;
+            }
+            if resolved.size.is_none_or(|size| size == len) {
+                let (_, hash) = hash_prefix(path, len, false, cancel, allowed).map_err(transfer_error)?;
+                if matches_digest(hash, digest) {
+                    if cancel.is_requested() {
+                        return Err(CANCELLED);
+                    }
+                    if !allowed() {
+                        return Err(DISABLED);
+                    }
+                    if path == part {
+                        fs::rename(&part, file).map_err(|_| DISK)?;
+                    } else {
+                        remove_part(&part).map_err(|_| DISK)?;
+                    }
+                    progress(len, Some(len));
+                    return Ok(true);
+                }
+            }
+        }
+        remove_part(path).map_err(|_| DISK)?;
+    }
+    Ok(false)
+}
+
 fn transfer(
     resolved: &Resolution,
     file: &Path,
@@ -188,6 +251,13 @@ fn transfer(
     allowed: &dyn Fn(&str) -> bool,
 ) -> Result<(), &'static str> {
     let part = part_of(file);
+    let active = || allowed(&resolved.url);
+    if !active() {
+        return Err(discard_disabled(file));
+    }
+    if reuse(resolved, file, cancel, progress, &active).map_err(|e| if e == DISABLED { discard_disabled(file) } else { e })? {
+        return Ok(());
+    }
     let mut requested = fs::symlink_metadata(&part)
         .ok()
         .filter(|m| m.is_file() && resolved.sha256.is_some() && m.len() < resolved.size.unwrap_or(MAX_PACKAGE_BYTES))
@@ -195,7 +265,7 @@ fn transfer(
     if requested == 0 {
         remove_part(&part).map_err(|_| DISK)?;
     }
-    let (mut stream, mut range) = open(requested)?;
+    let (mut stream, mut range) = open(requested).map_err(|e| if active() { e } else { discard_disabled(file) })?;
     if requested > 0 && stream.status == 416 {
         drop(stream);
         remove_part(&part).map_err(|_| DISK)?;
@@ -206,30 +276,21 @@ fn transfer(
         return Err(CANCELLED);
     }
     let (offset, total) = response_size(&stream, range.as_deref(), requested, resolved.size).inspect_err(|_| {
-        let _ = remove_part(&part);
+        if !matches!(stream.status, 408 | 429 | 500..=599) || !allowed(&stream.url) {
+            let _ = remove_part(&part);
+        }
     })?;
     if offset == 0 && requested > 0 {
         remove_part(&part).map_err(|_| DISK)?;
     }
-    let mut max_bytes = MAX_PACKAGE_BYTES;
-    if let Some((_, free)) = file.parent().and_then(heronite_platform::fs::disk_space) {
-        max_bytes = max_bytes.min(free.saturating_add(offset));
-        if total.is_some_and(|n| n > max_bytes) {
-            return Err("There is not enough free space for the game download.");
-        }
+    let free = file.parent().and_then(heronite_platform::fs::disk_space).map(|(_, free)| free);
+    if total.zip(free).is_some_and(|(size, free)| size - offset > free) {
+        return Err(NO_SPACE);
     }
     let origin = stream.url.clone();
-    let package = PackageTransfer { offset, max_bytes, allowed: &|| allowed(&origin) };
+    let package = PackageTransfer { offset, max_bytes: MAX_PACKAGE_BYTES, free, allowed: &|| allowed(&origin) };
     write_from(stream, file, total, resolved.sha256.as_deref(), cancel, STALL_TIMEOUT, &mut |p| progress(p.done, p.total), Some(package))
-        .map_err(|e| match e {
-            DownloadError::Cancelled => CANCELLED,
-            DownloadError::NotAllowed(_) => DISABLED,
-            DownloadError::Checksum => "The game download failed its SHA-256 check.",
-            DownloadError::Incomplete { .. } => SIZE,
-            DownloadError::Stalled { .. } => "The download server stopped responding.",
-            DownloadError::Disk(_) => DISK,
-            _ => "The game download was interrupted.",
-        })
+        .map_err(transfer_error)
 }
 
 #[cfg(test)]
