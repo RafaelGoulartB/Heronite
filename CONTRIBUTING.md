@@ -68,6 +68,17 @@ The three release binaries require Rust 1.95.0 or newer. CI checks the [workspac
   - On Nix/NixOS, run `nix develop` (from [`flake.nix`](flake.nix)).
 - **Windows:** stable Rust (`x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc` on Windows 11 ARM64), Visual Studio Build Tools with "Desktop development with C++" (MSVC + Windows SDK for your architecture), and [CMake](https://cmake.org) on `PATH` (`heronite-platform` builds SDL statically for console mode controllers). Run tests from PowerShell or `cmd`, not Git Bash (Git Bash adds Unix tools to `PATH` and sets `HOME`, masking Windows-only failures).
 
+### Reusing dependencies in a new Linux worktree
+
+Before the first debug build, you can seed the new worktree from a **trusted, idle** checkout on the same copy-on-write filesystem. Use matching Cargo versions, flags and profiles for the best reuse.
+
+```bash
+python3 scripts/seed-cargo.py /path/to/other/Heronite/target
+cargo check --locked -p heronite-ext-runtime
+```
+
+This needs Python 3.11+, GNU `cp` with reflink support and Cargo's per-package `target/debug/build/<package>/<hash>` layout (tested with Cargo 1.100). It clones registry dependencies, including executable build tools, so only use a cache you would run directly. Local crates rebuild, and each worktree keeps its own locks and outputs. Pass `--target-dir PATH` if using a custom target directory. If the source is busy, the layout is unsupported or the destination already has a debug build, just run Cargo normally.
+
 ### Trying changes safely
 
 - Set `HERONITE_DATA_DIR` to a copy of a data folder: UI state and cache automatically go to a sibling `<folder>.heronite/` directory, so your real library and config are never touched.
