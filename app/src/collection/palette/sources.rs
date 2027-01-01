@@ -617,6 +617,7 @@ pub(super) fn view_entries(
         (SortMode::TimesPlayed, "times-played", tr!("Sort by times played")),
         (SortMode::InstallSize, "install-size", tr!("Sort by install size")),
         (SortMode::ReleaseDate, "release-date", tr!("Sort by release date")),
+        (SortMode::SeriesRelease, "series-release", tr!("Sort by series, then release date")),
         (SortMode::Rating, "rating", tr!("Sort by your rating")),
         (SortMode::CriticScore, "critic-score", tr!("Sort by critic score")),
         (SortMode::ProtonDb, "protondb", tr!("Sort by ProtonDB")),
@@ -648,7 +649,7 @@ pub(super) fn view_entries(
     } else if let Some(field) = ui.column_sort.as_ref().filter(|field| field.available(custom, protondb_on)) {
         field.descending(ui.sort_descending)
     } else {
-        (ui.sort != SortMode::Title) != ui.sort_descending
+        ui.sort.natural_descending() != ui.sort_descending
     };
     v.push(cmd(
         ViewCmd::SortDirection,
@@ -1207,6 +1208,15 @@ mod tests {
             |ui: &UiState| view_entries(ui, &FacetOptions::default(), &CustomFields::default(), &Categories::default(), &[], false);
         let direction = |ui: &UiState| entries(ui).into_iter().find(|e| e.id.as_ref() == "view:sort:direction").unwrap().title;
         let mut ui = UiState::default();
+        for mode in [CollectionMode::Grid, CollectionMode::List, CollectionMode::Focus] {
+            ui.mode = mode;
+            let series = entries(&ui).into_iter().find(|e| e.id.as_ref() == "view:sort:series-release").unwrap();
+            assert_eq!(series.act, Act::View(ViewCmd::Sort(SortMode::SeriesRelease)));
+        }
+        ui.set_sort(SortMode::SeriesRelease);
+        assert_eq!(direction(&ui).as_ref(), "Sort descending");
+        ui.sort_descending = true;
+        assert_eq!(direction(&ui).as_ref(), "Sort ascending");
         assert!(entries(&ui).iter().any(|e| e.id.as_ref() == "view:list"));
         ui.mode = CollectionMode::List;
         let list = entries(&ui);

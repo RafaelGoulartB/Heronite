@@ -957,26 +957,47 @@ impl Default for ConsolePrefs {
 
 /// The console filters that outlast console mode. The Grid's (and the
 /// Filters panel's) Show (index in All / Installed / Not installed), Sort
-/// (Title / Last played / Playtime) and Favourites only; Status and Category
-/// are left out, as they point into statuses and categories that change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// and Favourites only. Status and Category are left out, as they point
+/// into statuses and categories that change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct KeptFilters {
     pub show: usize,
-    /// Title, Last played (the default: what was played last first) or Playtime.
+    /// Title (0), Last played (1, the default), Most played (2),
+    /// Recently added (3), Series then release date (4).
     pub sort: usize,
     pub favourites: bool,
     pub carousel: usize,
+    /// Main rows sorted by series, independent of the Grid and its results.
+    /// Identify tabs by layout, source and name so reordering tabs or editing shelves is harmless.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub series_tabs: Vec<(Layout, String, String)>,
 }
 
 /// [`KeptFilters::sort`]: by when it was last played.
 pub const SORT_LAST_PLAYED: usize = 1;
+/// [`KeptFilters::sort`]: series A–Z, then release date within a series.
+pub const SORT_SERIES_RELEASE: usize = 4;
 /// [`KeptFilters::carousel`]: the installed games.
 pub const CAROUSEL_INSTALLED: usize = 1;
 
 impl Default for KeptFilters {
     fn default() -> Self {
-        Self { show: 0, sort: SORT_LAST_PLAYED, favourites: false, carousel: CAROUSEL_INSTALLED }
+        Self { show: 0, sort: SORT_LAST_PLAYED, favourites: false, carousel: CAROUSEL_INSTALLED, series_tabs: Vec::new() }
+    }
+}
+
+impl KeptFilters {
+    pub fn series_in(&self, tab: &TabSpec) -> bool {
+        self.series_tabs.iter().any(|(layout, source, name)| *layout == tab.layout && *source == tab.source && *name == tab.name)
+    }
+
+    pub fn set_series_in(&mut self, tab: &TabSpec, on: bool) {
+        let key = (tab.layout, tab.source.clone(), tab.name.clone());
+        self.series_tabs.retain(|t| *t != key);
+        if on {
+            self.series_tabs.push(key);
+        }
     }
 }
 

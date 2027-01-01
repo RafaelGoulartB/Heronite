@@ -4,7 +4,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::art::CoverOrigin;
 use heronite_data::console_theme::{
-    CarouselStyle, HeroTitle, KeptFilters, Layout, TabBar, TabSpec, TileShape, TileSize, CAROUSEL_INSTALLED,
+    CarouselStyle, HeroTitle, KeptFilters, Layout, TabBar, TabSpec, TileShape, TileSize, CAROUSEL_INSTALLED, SORT_SERIES_RELEASE,
 };
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::CollectionGame;
@@ -13,9 +13,8 @@ use heronite_images::{Variant, REFLECTION_PART};
 
 use super::super::super::CollectionView;
 use super::super::hero::{fitted_title, played_time, HeroSize};
-use super::super::sources::{by_title, keys};
 use super::super::tile;
-use super::grid::{jump_letter, letter_of};
+use super::grid::{game_letter, jump_letter};
 use crate::collection::data::played_ago;
 use crate::collection::whole_cover;
 use crate::console::kit::{self, u};
@@ -132,7 +131,7 @@ pub(crate) struct Nav {
 }
 
 impl Nav {
-    pub(crate) fn from_kept(k: KeptFilters) -> Self {
+    pub(crate) fn from_kept(k: &KeptFilters) -> Self {
         Self { filter: if k.carousel < FILTERS.len() { k.carousel } else { CAROUSEL_INSTALLED }, ..Self::default() }
     }
 
@@ -506,7 +505,7 @@ impl CollectionView {
         self.tab_nav(tab).carousel.set_filter(pill, at);
     }
 
-    /// The games of the tab that pass pill `filter`, sorted A–Z.
+    /// The games of the tab that pass pill `filter`.
     fn carousel_keys(&self, spec: &TabSpec, filter: usize) -> Vec<SharedString> {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         let playing = |g: &CollectionGame| {
@@ -525,12 +524,13 @@ impl CollectionView {
                 _ => true,
             })
             .collect();
-        keys(by_title(self.collapse_copies(lib, picked)))
+        self.browse_keys(spec, self.collapse_copies(lib, picked))
     }
 
-    /// The rail letter of `key`'s game (`#` for digits and symbols).
-    fn carousel_letter(&self, key: &str) -> char {
-        self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| letter_of(&g.sort_key))
+    /// Use the same initials for the rail and LT/RT, looking up the tab's order once.
+    fn carousel_letter(&self, spec: &TabSpec) -> impl Fn(&SharedString) -> char + '_ {
+        let sort = if self.console.kept_filters.series_in(spec) { SORT_SERIES_RELEASE } else { 0 };
+        move |key| self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| game_letter(g, sort))
     }
 
     fn carousel_floor(&mut self, key: &SharedString, family: CoverFamily, pw: u32, ph: u32, priority: i32) -> Option<ImageSource> {
@@ -545,7 +545,11 @@ impl CollectionView {
         let all = self.carousel_keys(spec, filter);
         let n = all.len();
         let loaded = self.lib.is_some();
-        let nav = &mut self.tab_nav(tab).carousel;
+        let tab_nav = self.tab_nav(tab);
+        if let Some(i) = tab_nav.sorted_position(&all, tab_nav.carousel.index) {
+            tab_nav.carousel.index = i;
+        }
+        let nav = &mut tab_nav.carousel;
         nav.index = nav.index.min(n.saturating_sub(1));
         let shown = *nav.shown.get_or_insert_with(Instant::now);
         // Nothing to turn: the filters have the focus (worked out, not kept:
@@ -779,7 +783,7 @@ impl CollectionView {
             });
             stage = stage.child(cover);
         }
-        let letter = self.carousel_letter(&focused);
+        let letter = self.carousel_letter(spec)(&focused);
         if jumps > 0 && motion::on() {
             let flash = letter_flash(SharedString::from(format!("cr-letter-{tab}-{jumps}")), letter);
             stage = stage.child(div().absolute().top_0().left_0().right_0().h(px(chp)).child(flash));
@@ -899,7 +903,7 @@ impl CollectionView {
             };
         }
         let letters: Vec<char> =
-            if matches!(pad, Pad::LT | Pad::RT) { all.iter().map(|k| self.carousel_letter(k)).collect() } else { Vec::new() };
+            if matches!(pad, Pad::LT | Pad::RT) { all.iter().map(self.carousel_letter(spec)).collect() } else { Vec::new() };
         let nav = &mut self.tab_nav(tab).carousel;
         let to = match pad {
             Pad::Left | Pad::Right => super::step(i, n, pad.dir(), theme.nav.wrap),

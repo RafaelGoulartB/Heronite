@@ -385,6 +385,8 @@
   "Sort by date added": "追加日で並べ替え",
   "Sort by install size": "インストールサイズで並べ替え",
   "Sort by release date": "発売日で並べ替え",
+  "Series → release date": "シリーズ名 → 発売日",
+  "Sort by series, then release date": "シリーズ名順、次に発売日順で並べ替え",
   "Sort by times played": "プレイ回数で並べ替え",
   "Sort by your rating": "自分の評価で並べ替え",
   "Stop grouping": "グループ化を解除",

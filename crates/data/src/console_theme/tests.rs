@@ -257,6 +257,32 @@ fn audio_output_button_is_opt_in_and_stays_out_of_shared_themes() {
 }
 
 #[test]
+fn series_choices_survive_restart_without_inheriting_the_library_sort() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    let mut p = ConsolePrefs {
+        kept_filters: serde_json::from_value(json!({"sort": SORT_SERIES_RELEASE, "carousel": 2})).unwrap(),
+        ..Default::default()
+    };
+    let cinema = TabSpec::new("Cinema", Layout::Cinema, "all");
+    let xbox = TabSpec::new("Home", Layout::Xbox, "all");
+    assert!(serde_json::to_value(&p.kept_filters).unwrap().get("seriesTabs").is_none());
+    assert!(!p.kept_filters.series_in(&cinema));
+    assert!(!p.kept_filters.series_in(&xbox));
+    p.kept_filters.set_series_in(&cinema, true);
+    p.kept_filters.set_series_in(&xbox, true);
+    p.kept_filters.set_series_in(&xbox, false);
+    p.save(&paths).unwrap();
+    let saved = ConsolePrefs::load(&paths).kept_filters;
+    assert_eq!((saved.sort, saved.carousel), (SORT_SERIES_RELEASE, 2));
+    assert!(saved.series_in(&cinema));
+    assert!(!saved.series_in(&xbox));
+    assert!(!saved.series_in(&TabSpec::new("Cinema", Layout::Cinema, "installed")));
+    assert!(!saved.series_in(&TabSpec::new("Home", Layout::Cinema, "all")));
+    assert!(!saved.series_in(&TabSpec::new("Cinema", Layout::Carousel, "all")));
+}
+
+#[test]
 fn prefs_and_store_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
@@ -264,9 +290,11 @@ fn prefs_and_store_on_disk() {
     let p = ConsolePrefs { theme: presets::cinema(), based_on: "cinema".into(), ..ConsolePrefs::default() };
     p.save(&paths).unwrap();
     assert_eq!(ConsolePrefs::load(&paths).theme.tabs[0].layout, Layout::Cinema);
-    let kept = KeptFilters { show: 1, sort: 2, favourites: true, carousel: 1 };
-    ConsolePrefs { kept_filters: kept, ..p.clone() }.save(&paths).unwrap();
-    assert_eq!(ConsolePrefs::load(&paths).kept_filters, kept);
+    for sort in 0..=SORT_SERIES_RELEASE {
+        let kept = KeptFilters { show: 1, sort, favourites: true, carousel: 1, ..Default::default() };
+        ConsolePrefs { kept_filters: kept.clone(), ..p.clone() }.save(&paths).unwrap();
+        assert_eq!(ConsolePrefs::load(&paths).kept_filters, kept);
+    }
 
     let mut mine = presets::pulse();
     mine.name = "Meu Tema Ção".into();

@@ -9,7 +9,7 @@ use heronite_i18n::tr;
 
 use super::super::super::CollectionView;
 use super::super::hero::{logo_element, played_time};
-use super::super::sources::{by_last_played, by_title, keys, Shelf};
+use super::super::sources::Shelf;
 use super::super::tile::label_room;
 use crate::collection::data::played_ago;
 use crate::console::kit::{self, u};
@@ -156,18 +156,9 @@ pub(super) fn block_shade(w: f32, h: f32) -> Div {
     }])
 }
 
-fn order(source: &str, games: &[std::sync::Arc<CollectionGame>]) -> Vec<SharedString> {
-    let all: Vec<&CollectionGame> = games.iter().map(|g| g.as_ref()).collect();
-    if source.starts_with("status:not-played") {
-        keys(by_title(all))
-    } else {
-        keys(by_last_played(all))
-    }
-}
-
 impl CollectionView {
     fn cinema_keys(&self, spec: &TabSpec) -> Vec<SharedString> {
-        order(&spec.source, &self.console_games(&spec.source))
+        self.browse_keys(spec, self.console_games(&spec.source).iter().map(|g| g.as_ref()).collect())
     }
 
     fn cinema_facts(&self, g: &CollectionGame) -> Div {
@@ -342,7 +333,12 @@ impl CollectionView {
         }
         let shelves = self.cinema_shelves(tab, spec);
         let n = all.len();
-        let nav = &mut self.tab_nav(tab).cinema;
+        let tab_nav = self.tab_nav(tab);
+        if let Some(i) = tab_nav.sorted_position(&all, tab_nav.cinema.index) {
+            tab_nav.cinema.index = i;
+            tab_nav.cinema.row.jump(Goal::Start(i));
+        }
+        let nav = &mut tab_nav.cinema;
         nav.index = nav.index.min(n - 1);
         nav.fit(&shelves);
         let moving = nav.moving_until.is_some_and(|t| Instant::now() < t);

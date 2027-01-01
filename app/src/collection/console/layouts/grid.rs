@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
-use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, TabSpec, TileShape};
+use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, TabSpec, TileShape, SORT_SERIES_RELEASE};
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::{n_, tr};
@@ -168,7 +168,7 @@ impl Filters {
         (k.show, k.sort, k.favourites) = (self.show, self.sort, self.favourites);
     }
 
-    pub(crate) fn from_kept(k: KeptFilters) -> Self {
+    pub(crate) fn from_kept(k: &KeptFilters) -> Self {
         let pick = |v: usize, n: usize| if v < n { v } else { 0 };
         Self { show: pick(k.show, SHOW.len()), sort: pick(k.sort, SORT.len()), favourites: k.favourites, ..Self::default() }
     }
@@ -194,7 +194,9 @@ impl Default for Filters {
 }
 
 pub(crate) const SHOW: [&str; 3] = [n_!("All games"), n_!("Installed"), n_!("Not installed")];
-pub(crate) const SORT: [&str; 4] = [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added")];
+/// The orders of `Filters::sort`, in persisted index order.
+pub(crate) const SORT: [&str; 5] =
+    [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added"), n_!("Series A–Z, then release date")];
 const SHOW_STEPS: [(usize, bool); 4] = [(0, false), (1, false), (0, true), (2, false)];
 /// A chip of the filter bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -339,7 +341,12 @@ fn rail_letters() -> impl Iterator<Item = char> {
     std::iter::once('#').chain('A'..='Z')
 }
 
-pub(super) fn letter_of(key: &str) -> char {
+pub(super) fn game_letter(game: &CollectionGame, sort: usize) -> char {
+    let name = if sort == SORT_SERIES_RELEASE { heronite_data::organize::series_sort_name(game) } else { &game.sort_key };
+    letter_of(name)
+}
+
+fn letter_of(key: &str) -> char {
     let first = key.trim_start().chars().next().unwrap_or('#');
     heronite_data::fuzzy::fold(first.encode_utf8(&mut [0; 4]))
         .chars()
@@ -419,7 +426,7 @@ impl CollectionView {
     fn grid_letters(&self, tab: usize) -> bool {
         look::theme().layouts.jump_letters
             && self.console.search.is_empty()
-            && self.console.tab_navs.get(tab).is_none_or(|n| n.grid.filters.sort == 0)
+            && self.console.tab_navs.get(tab).is_none_or(|n| matches!(n.grid.filters.sort, 0 | SORT_SERIES_RELEASE))
     }
 
     fn grid_packing(&self, tab: usize, keys: &[SharedString], room: f32, window: &Window) -> Option<Rc<Packing>> {
@@ -461,6 +468,7 @@ impl CollectionView {
         nav.set_rows(cols, packed, keys.len(), th);
         let grid_focus = nav.toolbar.is_none();
         let index = nav.index;
+        let sort = nav.filters.sort;
         let focused = keys.get(index).cloned();
         self.console_focus_game(focused.clone(), cx);
 
@@ -507,7 +515,7 @@ impl CollectionView {
             if self.images.fronts.revision != revision {
                 cx.notify();
             }
-            let current = game.as_ref().map_or('#', |g| letter_of(&g.sort_key));
+            let current = game.as_ref().map_or('#', |g| game_letter(g, sort));
             div()
                 .flex()
                 .flex_1()
@@ -827,8 +835,8 @@ impl CollectionView {
             Pad::Up => nav.index = vertical(-1),
             Pad::Down => nav.index = vertical(1),
             Pad::RT | Pad::LT if by_letter => {
-                let letters: Vec<char> = keys.iter().map(|k| lib.get(k).map_or('#', |g| letter_of(&g.sort_key))).collect();
                 nav.aim = None;
+                let letters: Vec<char> = keys.iter().map(|k| lib.get(k).map_or('#', |g| game_letter(g, nav.filters.sort))).collect();
                 nav.index = jump_letter(&letters, i, pad == Pad::RT);
             }
             Pad::ScrollDown | Pad::RT => nav.index = vertical(3),
@@ -936,11 +944,58 @@ mod tests {
         let f = Filters { show: 1, sort: 3, favourites: true, status: 3, category: 2, genre: Some("RPG".into()), ..Filters::default() };
         let mut k = KeptFilters { carousel: 2, ..KeptFilters::default() };
         f.keep_in(&mut k);
-        assert_eq!(k, KeptFilters { show: 1, sort: 3, favourites: true, carousel: 2 });
-        assert_eq!(Filters::from_kept(k), Filters { status: 0, category: 0, genre: None, ..f.clone() });
-        assert_eq!(Filters::from_kept(KeptFilters::default()), Filters::default());
-        let odd = Filters::from_kept(KeptFilters { show: 9, sort: 7, ..KeptFilters::default() });
+        assert_eq!(k, KeptFilters { show: 1, sort: 3, favourites: true, carousel: 2, ..Default::default() });
+        assert_eq!(Filters::from_kept(&k), Filters { status: 0, category: 0, genre: None, ..f.clone() });
+        assert_eq!(Filters::from_kept(&KeptFilters::default()), Filters::default());
+        let odd = Filters::from_kept(&KeptFilters { show: 9, sort: 7, ..KeptFilters::default() });
         assert_eq!((odd.show, odd.sort), (0, 0));
+    }
+
+    #[test]
+    fn saved_sort_indices_keep_their_meaning() {
+        use heronite_data::console_theme::{SORT_LAST_PLAYED, SORT_SERIES_RELEASE};
+
+        assert_eq!(SORT, ["A–Z", "Last played", "Most played", "Recently added", "Series A–Z, then release date"]);
+        assert_eq!(SORT[SORT_SERIES_RELEASE], "Series A–Z, then release date");
+        assert_eq!(Filters::default().sort, SORT_LAST_PLAYED);
+        for sort in 0..SORT.len() {
+            let filters = Filters::from_kept(&KeptFilters { sort, ..KeptFilters::default() });
+            assert_eq!(filters.sort, sort);
+            let mut kept = KeptFilters::default();
+            filters.keep_in(&mut kept);
+            assert_eq!(kept.sort, sort);
+        }
+        assert_eq!(Filters::from_kept(&KeptFilters { sort: SORT.len(), ..KeptFilters::default() }).sort, 0);
+    }
+
+    #[test]
+    fn series_letter_jumps_follow_the_group_and_standalone_sorting_name() {
+        use heronite_data::{json_store, DataPaths};
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let names = ["Zenith", "Dawn", "Quartz", "Venus", "Ivory", "The Witness", "Xenon"];
+        let games = names.map(|name| serde_json::json!({"runner":"sideload", "app_name":name, "title":name, "install":{}}));
+        json_store::write(&paths.sideload_library(), &serde_json::json!({"games":games})).unwrap();
+        json_store::write(
+            &paths.metadata(),
+            &serde_json::json!({"games":{
+                "sideload:Zenith":{"appName":"Zenith","runner":"sideload","series":"  Órbit "},
+                "sideload:Dawn":{"appName":"Dawn","runner":"sideload","series":"Orbit"},
+                "sideload:Quartz":{"appName":"Quartz","runner":"sideload","sortName":"Tide"},
+                "sideload:Ivory":{"appName":"Ivory","runner":"sideload","series":"The Witcher"}
+            }}),
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let letters = |sort| names.map(|name| game_letter(lib.get(&format!("sideload_{name}")).unwrap(), sort));
+        assert_eq!(letters(0), ['Z', 'D', 'T', 'V', 'I', 'W', 'X']);
+        let series = letters(SORT_SERIES_RELEASE);
+        assert_eq!(series, ['O', 'O', 'T', 'V', 'W', 'W', 'X']);
+        assert_eq!(jump_letter(&series, 0, true), 2);
+        assert_eq!(jump_letter(&series, 3, true), 4);
+        assert_eq!(jump_letter(&series, 4, true), 6);
+        assert_eq!(jump_letter(&series, 6, false), 4);
     }
 
     #[test]

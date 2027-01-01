@@ -305,7 +305,7 @@ impl Column {
     /// A to Z, dates newest first and flags with matching games first.
     pub fn descending(&self, reversed: bool) -> bool {
         let natural = match self.sort_mode() {
-            Some(mode) => mode != SortMode::Title,
+            Some(mode) => mode.natural_descending(),
             None => matches!(
                 self,
                 Self::FirstPlayed

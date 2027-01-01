@@ -177,7 +177,7 @@ impl Nav {
 impl ConsoleUi {
     /// Each world starts with all its games and the library's preferred sort.
     pub(super) fn world_filters(&self) -> Filters {
-        Filters { sort: Filters::from_kept(self.kept_filters).sort, ..Filters::default() }
+        Filters { sort: Filters::from_kept(&self.kept_filters).sort, ..Filters::default() }
     }
 
     pub(super) fn exit_world(&mut self) {
