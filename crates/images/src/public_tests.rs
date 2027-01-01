@@ -78,6 +78,47 @@ fn only_public_addresses_are_public() {
     }
 }
 
+#[test]
+fn only_the_catalog_accepts_github_fake_ip_answers() {
+    let fake = "198.18.0.144:443".parse().unwrap();
+    let other = "198.19.255.255:443".parse().unwrap();
+    let public = "185.199.108.133:443".parse().unwrap();
+    for url in [
+        "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/extensions/index.json",
+        "https://github.com/owner/repo/releases/download/v1/package.heronite-ext",
+        "https://release-assets.githubusercontent.com/asset",
+    ] {
+        let uri = url.parse().unwrap();
+        assert!(PublicResolver::Catalog.check(&uri, &[fake]).is_ok(), "{url}");
+        assert!(PublicResolver::Catalog.check(&uri, &[public, other]).is_ok(), "{url}");
+        assert!(PublicResolver::Strict.check(&uri, &[fake]).is_err(), "{url}");
+    }
+    for url in [
+        "https://198.18.0.144/",
+        "http://raw.githubusercontent.com/",
+        "https://raw.githubusercontent.com:8443/",
+        "https://raw.githubusercontent.com.example.org/",
+        "https://other.githubusercontent.com/",
+        "https://example.org/",
+    ] {
+        let uri = url.parse().unwrap();
+        assert!(PublicResolver::Catalog.check(&uri, &[fake]).is_err(), "{url}");
+    }
+}
+
+#[test]
+fn a_single_local_answer_still_blocks_the_whole_github_download() {
+    let uri = "https://raw.githubusercontent.com/".parse().unwrap();
+    let fake = "198.18.0.144:443".parse().unwrap();
+    for ip in
+        ["127.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "::ffff:198.18.0.144", "64:ff9b::198.18.0.144"]
+    {
+        let local = SocketAddr::new(ip.parse().unwrap(), 443);
+        let error = PublicResolver::Catalog.check(&uri, &[fake, local]).unwrap_err();
+        assert_eq!(not_public(&error), Some(NotPublic("raw.githubusercontent.com".into())), "{ip}");
+    }
+}
+
 fn serve(routes: Vec<(&'static str, u16, String)>) -> SocketAddr {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
@@ -106,7 +147,7 @@ impl Resolver for TestResolver {
             out.push(self.0);
             return Ok(out);
         }
-        PublicResolver.resolve(uri, config, timeout)
+        PublicResolver::Strict.resolve(uri, config, timeout)
     }
 }
 
