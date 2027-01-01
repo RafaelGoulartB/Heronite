@@ -62,6 +62,17 @@ pub fn list(data_paths: &DataPaths, app_name: &str) -> Vec<LaunchOption> {
     out
 }
 
+/// The folder of the installed game the DLC `dlc_app` is of: where it installs.
+pub fn base_game_folder(data_paths: &DataPaths, dlc_app: &str) -> Option<String> {
+    let dir = data_paths.legendary_config_dir();
+    let dlc = metadata(&dir, dlc_app)?;
+    let game_id = dlc.pointer("/mainGameItem/id")?.as_str()?;
+    let installed = json_store::read_value(&dir.join("installed.json")).ok()?;
+    let is_it = |app: &str| metadata(&dir, app).is_some_and(|meta| meta.get("id").and_then(Value::as_str) == Some(game_id));
+    let (_, game) = installed.as_object()?.iter().find(|(app, entry)| entry["is_dlc"] != true && is_it(app))?;
+    game["install_path"].as_str().map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,7 +94,7 @@ mod tests {
             &dir,
             "installed.json",
             serde_json::json!({
-                "Penguin": {"title": "GNOG", "platform": "Windows", "executable": "GNOG.exe"},
+                "Penguin": {"title": "GNOG", "platform": "Windows", "executable": "GNOG.exe", "install_path": "/g/GNOG"},
                 "Editor": {"title": "GNOG Editor", "is_dlc": true, "executable": "Editor.exe"},
                 "Story": {"title": "Story Mode", "is_dlc": true, "executable": ""},
                 "Other": {"title": "Not ours", "is_dlc": true, "executable": "x.exe"},
@@ -114,5 +125,9 @@ mod tests {
         assert_eq!(all[2], LaunchOption::Dlc { app_name: "Editor".into(), title: "GNOG Editor".into() });
         assert_eq!(all[3], LaunchOption::Basic { name: "Story Mode".into(), parameters: "-story".into() });
         assert!(list(&paths, "Missing").is_empty(), "not installed");
+
+        assert_eq!(base_game_folder(&paths, "Editor").as_deref(), Some("/g/GNOG"));
+        assert_eq!(base_game_folder(&paths, "Other"), None, "its game is not installed");
+        assert_eq!(base_game_folder(&paths, "Penguin"), None, "no DLC");
     }
 }

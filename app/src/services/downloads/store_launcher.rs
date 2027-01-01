@@ -58,8 +58,12 @@ pub(super) fn owner_of_download(paths: &DataPaths, el: &DmElement) -> Option<Sto
             return Some(own);
         }
         // A folder that is not there yet is nobody's. A list that cannot be read only stops its own store's.
-        let (path, folder) = el.partial_folder()?;
-        let target = Path::new(path.trim_matches('\'')).join(folder);
+        let target = match el.partial_folder() {
+            Some((path, folder)) => Path::new(path.trim_matches('\'')).join(folder),
+            // An Epic DLC goes into its game's folder.
+            None if el.params.is_dlc() => heronite_epic::launch_options::base_game_folder(paths, app)?.into(),
+            None => return None,
+        };
         let owns = |l: &StoreLauncher| owns_folder(*l, paths, &target).unwrap_or(own == Some(*l));
         return if target.is_dir() { chosen.into_iter().find(owns) } else { None };
     }

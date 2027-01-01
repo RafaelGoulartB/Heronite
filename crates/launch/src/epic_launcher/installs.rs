@@ -42,6 +42,12 @@ pub struct Installs {
     pub read_error: bool,
 }
 
+impl Installs {
+    pub(super) fn has(&self, app: &str) -> bool {
+        self.pending.contains_key(app) || self.games.iter().any(|g| g.app_name == app)
+    }
+}
+
 #[derive(Default)]
 pub struct Sources {
     pub manifests: Option<PathBuf>,
@@ -349,6 +355,7 @@ mod tests {
             [("Fortnite", "2"), ("Reinstalled", "1")]
         );
         assert!(snapshot.pending.contains_key("Updating"));
+        assert!(snapshot.has("Updating") && !snapshot.has("Nothing"), "one being installed counts");
         assert_eq!(snapshot.registration("Fortnite", &dir.path().to_string_lossy()), Some(Registration::V2));
         assert_eq!(snapshot.registration("Updating", &dir.path().to_string_lossy()), Some(Registration::Pending));
         assert_eq!(snapshot.registration("Updating", &dir.path().join("Other").to_string_lossy()), None);

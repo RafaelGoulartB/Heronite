@@ -58,9 +58,9 @@ pub fn owns_folder(folder: &str) -> Option<bool> {
     (!lists.iter().any(|list| list.read_error)).then_some(false)
 }
 
-/// Whether the launcher that opens Epic's links has `app` installed, wherever it is.
+/// Whether the launcher that opens Epic's links has `app` installed, or is installing it, wherever it is.
 pub fn has_installed(app: &str) -> bool {
-    installs::Sources::detect().is_some_and(|list| list.read().games.iter().any(|g| g.app_name == app))
+    installs::Sources::detect().map(|list| list.read()).is_some_and(|list| list.has(app))
 }
 
 /// Whether the launcher that opens Epic's links now has the copy of `app` in `folder`: another one
