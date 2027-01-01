@@ -20,7 +20,7 @@ struct Library {
 struct Installed {
     name: String,
     game: String,
-    /// `owner/name`, empty for a folder the player added.
+    /// `owner/name`, or `server/owner/name` on a developer's own server. Empty for a folder the player added.
     repo: String,
     tag: String,
     version: String,
@@ -40,6 +40,15 @@ struct Installed {
     proton: bool,
 }
 
+/// The project's page. A GitHub owner has no dot in its name: a server does.
+fn address(repo: &str) -> String {
+    match repo.split_once('/') {
+        Some((first, _)) if first.contains('.') => format!("https://{repo}"),
+        Some(_) => format!("https://github.com/{repo}"),
+        None => String::new(),
+    }
+}
+
 pub(super) fn read(data: &Path) -> Vec<Entry> {
     let library: Library = super::json(&data.join("library.json"));
     let games = library.installed.into_iter();
@@ -53,7 +62,7 @@ fn entry(id: String, game: Installed, data: &Path) -> Entry {
     Entry {
         reference: Some(Ref { source: Source::RecompLauncher, id: id.clone() }),
         id,
-        repo: if game.repo.contains('/') { format!("https://github.com/{}", game.repo) } else { String::new() },
+        repo: address(&game.repo),
         name: game.name,
         game: game.game,
         version: if game.tag.is_empty() { game.version } else { game.tag },
