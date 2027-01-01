@@ -91,7 +91,7 @@ in **All options** and export.
 
 | Key | What it sets |
 | --- | --- |
-| `tabs` | One or more tabs, each with a `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`…) and optional `shelves` |
+| `tabs` | One or more tabs, each with a `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`…) and optional `sort` and `shelves` |
 | `shelves`, `shelfLimit`, `dimOthers` | The shared rows of covers in Shelves, Cinema, Series X and Worlds. Use `statuses` for one row per status and `systems` for one per emulated system. |
 | `hero` | the focused game's name or logo, facts and overview |
 | `tiles` | `shape`, `fit` (`crop` by default or `whole` to show the full cover in its original proportions), `compactGrid`, `size`, `titles`, `badges`, `corners`, `focus` |
@@ -106,6 +106,22 @@ in **All options** and export.
 
 The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,
 `wheel`, `carousel`, `xbox` (shown as Series X) and `worlds`.
+
+### Main row order
+
+In **Customize → Screens → Tabs (LB / RB)**, expand a Cinema or Spotlight
+tab and choose **Sort**. For example, set `"source": "installed"` and
+`"sort": "recentActivity"` to show both newly added and recently played
+games first. Each game uses the later of its date added and its last play.
+Spotlight keeps the first 40 games in the chosen order. If you turn on
+**Series A–Z, then release date** in **Filters**, it rearranges the games
+already selected for the row. Turn it off to see the tab's order again.
+Cinema shelves keep their own order.
+
+Other values are `title`, `lastPlayed`, `playtime` and `dateAdded`. Omit
+`sort` for **Default order**. This puts the last played games first, except
+for Cinema's **Not played yet** tab, which defaults to A–Z. Grid has its own
+**Sort** control, which also offers **Recent activity**.
 
 ### Rows for individual tabs
 

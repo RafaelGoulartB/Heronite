@@ -120,6 +120,28 @@ fn a_broken_shelf_in_a_theme_does_not_lose_the_tabs() {
 }
 
 #[test]
+fn tab_sort_round_trips_and_unknown_orders_keep_the_tab() {
+    let theme = ConsoleTheme::from_json(
+        r#"{"tabs":[
+        {"name":"Old","layout":"cinema"},
+        {"name":"New","layout":"spotlight","sort":"recentActivity"},
+        {"name":"Future","sort":"unknown"},
+        {"name":"Invalid","sort":42},
+        {"name":"Desktop","sort":"protonDb"}
+    ]}"#,
+    )
+    .unwrap();
+    assert_eq!(theme.tabs.len(), 5);
+    assert_eq!(theme.tabs[1].sort, Some(SortMode::RecentActivity));
+    let json = serde_json::to_value(&theme).unwrap();
+    assert_eq!(json["tabs"][1]["sort"], "recentActivity");
+    for i in [0, 2, 3, 4] {
+        assert!(json["tabs"][i].get("sort").is_none());
+    }
+    assert_eq!(ConsoleTheme::from_json(&theme.to_json().unwrap()).unwrap(), theme);
+}
+
+#[test]
 fn each_tab_inherits_or_replaces_the_shared_shelves_and_round_trips() {
     let text = json!({
         "format": 1,
@@ -290,7 +312,7 @@ fn prefs_and_store_on_disk() {
     let p = ConsolePrefs { theme: presets::cinema(), based_on: "cinema".into(), ..ConsolePrefs::default() };
     p.save(&paths).unwrap();
     assert_eq!(ConsolePrefs::load(&paths).theme.tabs[0].layout, Layout::Cinema);
-    for sort in 0..=SORT_SERIES_RELEASE {
+    for sort in 0..CONSOLE_SORTS.len() {
         let kept = KeptFilters { show: 1, sort, favourites: true, carousel: 1, ..Default::default() };
         ConsolePrefs { kept_filters: kept.clone(), ..p.clone() }.save(&paths).unwrap();
         assert_eq!(ConsolePrefs::load(&paths).kept_filters, kept);

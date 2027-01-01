@@ -157,10 +157,6 @@ pub(super) fn block_shade(w: f32, h: f32) -> Div {
 }
 
 impl CollectionView {
-    fn cinema_keys(&self, spec: &TabSpec) -> Vec<SharedString> {
-        self.browse_keys(spec, self.console_games(&spec.source).iter().map(|g| g.as_ref()).collect())
-    }
-
     fn cinema_facts(&self, g: &CollectionGame) -> Div {
         let dash = || "\u{2014}".to_string();
         let played = played_time(g).unwrap_or_else(dash);
@@ -327,7 +323,7 @@ impl CollectionView {
     }
 
     pub(super) fn render_cinema(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let all = self.cinema_keys(spec);
+        let all = self.main_row(spec);
         if all.is_empty() {
             return super::no_games();
         }
@@ -515,7 +511,7 @@ impl CollectionView {
     }
 
     pub(super) fn cinema_pad(&mut self, tab: usize, spec: &TabSpec, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let all = self.cinema_keys(spec);
+        let all = self.main_row(spec);
         let n = all.len();
         if n == 0 {
             return false;

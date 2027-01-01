@@ -126,7 +126,7 @@ pub(super) fn tabs_line(t: &ConsoleTheme) -> String {
 pub(super) fn picture(d: &mut SettingsPage, t: &ConsoleTheme, w: f32, window: &Window) -> Div {
     let scale = window.scale_factor();
     let Some(s) = d.console_mode.as_mut() else { return div() };
-    let mut art = Art { samples: &s.samples, covers: s.covers.as_mut(), scale };
+    let mut art = Art { samples: s.samples.for_tab(t, 0), covers: s.covers.as_mut(), scale };
     preview::picture(t, w, PIC_R, &mut art, s.theme.prefs.audio_output_button)
 }
 
@@ -134,7 +134,11 @@ pub(super) fn picture(d: &mut SettingsPage, t: &ConsoleTheme, w: f32, window: &W
 pub(super) fn draw(d: &mut SettingsPage, t: &ConsoleTheme, shown: Shown, w: f32, window: &Window) -> Div {
     let scale = window.scale_factor();
     let Some(s) = d.console_mode.as_mut() else { return div() };
-    let mut art = Art { samples: &s.samples, covers: s.covers.as_mut(), scale };
+    let tab = match shown {
+        Shown::Tab(i) => i,
+        _ => 0,
+    };
+    let mut art = Art { samples: s.samples.for_tab(t, tab), covers: s.covers.as_mut(), scale };
     let screen = match shown {
         Shown::Tab(i) => preview::Screen::Tab(i),
         Shown::GamePage => preview::Screen::GamePage,

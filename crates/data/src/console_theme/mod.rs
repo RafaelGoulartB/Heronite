@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use anyhow::Result;
+use heronite_i18n::n_;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -12,6 +13,7 @@ use serde_json::{Map, Value};
 use crate::appearance::CoverFit;
 use crate::json_store;
 use crate::paths::AppPaths;
+use crate::SortMode;
 
 /// Version of the theme format this app writes. A theme with a higher
 /// `format` is refused on import (it may rely on things this app lacks).
@@ -336,6 +338,22 @@ pub const IDLE_MINUTES: (u16, u16) = (1, 60);
 /// Seconds the slideshow shows each picture.
 pub const IDLE_SLIDE_SECS: (u16, u16) = (5, 120);
 
+/// Shared by the Grid and the main rows of Cinema and Spotlight.
+/// Grid preferences store the index, so append new choices.
+pub const CONSOLE_SORTS: &[(SortMode, &str)] = &[
+    (SortMode::Title, n_!("A\u{2013}Z")),
+    (SortMode::LastPlayed, n_!("Last played")),
+    (SortMode::Playtime, n_!("Most played")),
+    (SortMode::DateAdded, n_!("Recently added")),
+    (SortMode::SeriesRelease, n_!("Series A–Z, then release date")),
+    (SortMode::RecentActivity, n_!("Recent activity")),
+];
+
+/// The series toggle in Filters reorders the selected games separately.
+pub fn tab_sorts() -> impl Iterator<Item = (SortMode, &'static str)> {
+    CONSOLE_SORTS.iter().copied().filter(|(mode, _)| *mode != SortMode::SeriesRelease)
+}
+
 /// One LB / RB tab: a layout showing a set of games.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -343,9 +361,17 @@ pub struct TabSpec {
     pub name: String,
     pub layout: Layout,
     pub source: String,
+    /// Main row in Cinema and Spotlight. Omit to keep the layout's own order.
+    #[serde(default, deserialize_with = "tab_sort", skip_serializing_if = "Option::is_none")]
+    pub sort: Option<SortMode>,
     /// Tabs without this option inherit the theme's shelves. An empty list hides all of them.
     #[serde(default, deserialize_with = "tab_shelves", skip_serializing_if = "Option::is_none")]
     pub shelves: Option<Vec<ShelfSpec>>,
+}
+
+fn tab_sort<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<SortMode>, D::Error> {
+    let value = Value::deserialize(de)?;
+    Ok(value.as_str().and_then(SortMode::parse).filter(|sort| tab_sorts().any(|(mode, _)| mode == *sort)))
 }
 
 /// A malformed optional list in an imported file must not make serde
@@ -363,13 +389,13 @@ fn tab_shelves<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Vec<She
 
 impl Default for TabSpec {
     fn default() -> Self {
-        Self { name: String::new(), layout: Layout::Shelves, source: "all".into(), shelves: None }
+        Self { name: String::new(), layout: Layout::Shelves, source: "all".into(), sort: None, shelves: None }
     }
 }
 
 impl TabSpec {
     pub fn new(name: &str, layout: Layout, source: &str) -> Self {
-        Self { name: name.into(), layout, source: source.into(), shelves: None }
+        Self { name: name.into(), layout, source: source.into(), ..Self::default() }
     }
 }
 
@@ -963,8 +989,7 @@ impl Default for ConsolePrefs {
 #[serde(default, rename_all = "camelCase")]
 pub struct KeptFilters {
     pub show: usize,
-    /// Title (0), Last played (1, the default), Most played (2),
-    /// Recently added (3), Series then release date (4).
+    /// Index in [`CONSOLE_SORTS`].
     pub sort: usize,
     pub favourites: bool,
     pub carousel: usize,

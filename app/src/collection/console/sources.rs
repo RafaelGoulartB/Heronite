@@ -3,16 +3,17 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::categories::Categories;
-use heronite_data::console_theme::{ShelfSpec, WorldAxis};
+use heronite_data::console_theme::{Layout, ShelfSpec, TabSpec, WorldAxis};
 use heronite_data::hltb::WikiCache;
 use heronite_data::organize::{GameExtras, Organize};
 use heronite_data::smart_groups::SmartGroups;
-use heronite_data::{CollectionGame, Library};
+use heronite_data::{CollectionGame, Library, SortMode};
 use heronite_ext::ExtSnapshot;
 
 use super::super::CollectionView;
 use super::worlds;
 use crate::console::ext_surface::{ext_shelf_game_keys, ext_shelf_surface};
+use crate::console::order::main_sort;
 use crate::console::theme_rows;
 use crate::ui::hui::cached_snapshot;
 
@@ -155,6 +156,7 @@ pub(super) struct SourceCache {
     /// The library as the console's lists see it ([`console_view`]).
     view: Option<Arc<Vec<Arc<CollectionGame>>>>,
     games: HashMap<String, Arc<Vec<Arc<CollectionGame>>>>,
+    main_rows: HashMap<(String, Layout, SortMode, bool), Arc<[SharedString]>>,
     shelves: HashMap<(Option<usize>, String), Arc<Vec<Shelf>>>,
     values: HashMap<String, Arc<Vec<String>>>,
     /// Only the currently open computed shelf needs a copy lookup.
@@ -173,6 +175,7 @@ impl SourceCache {
         self.built_from = None;
         self.view = None;
         self.games.clear();
+        self.main_rows.clear();
         self.shelves.clear();
         self.values.clear();
         self.copies = None;
@@ -275,6 +278,26 @@ impl CollectionView {
 
     pub(super) fn console_games(&self, source: &str) -> Vec<Arc<CollectionGame>> {
         self.cached_games(source).to_vec()
+    }
+
+    /// Rendering, controller input and hints must all refer to the same games.
+    /// Reuse the order until the library, dates or theme change.
+    pub(super) fn main_row(&self, spec: &TabSpec) -> Arc<[SharedString]> {
+        let Some(lib) = self.lib.as_ref() else { return Arc::default() };
+        let kept = &self.console.kept_filters;
+        let key = (spec.source.clone(), spec.layout, main_sort(spec), kept.series_in(spec));
+        {
+            let mut cache = self.console.sources.borrow_mut();
+            cache.check(self, lib);
+            if let Some(row) = cache.main_rows.get(&key) {
+                return row.clone();
+            }
+        }
+        let games = self.cached_games(&spec.source);
+        let games = games.iter().map(Arc::as_ref).collect();
+        let row: Arc<[_]> = super::layouts::ordered_row(spec, games, kept, &self.organize()).into();
+        self.console.sources.borrow_mut().main_rows.insert(key, row.clone());
+        row
     }
 
     fn cached_games(&self, source: &str) -> Arc<Vec<Arc<CollectionGame>>> {

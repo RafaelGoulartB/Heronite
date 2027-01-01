@@ -271,7 +271,7 @@ impl CollectionView {
 
     pub(super) fn filters_hints(&self) -> Vec<Hint> {
         let mut h = match self.focused_filter() {
-            Some(Item::Series) => return vec![hint(Btn::A, tr!("Change")), hint(Btn::X, tr!("Default order")), hint(Btn::B, tr!("Done"))],
+            Some(Item::Series) => return vec![hint(Btn::A, tr!("Change")), hint(Btn::X, tr!("Turn off")), hint(Btn::B, tr!("Done"))],
             Some(Item::Search) => vec![hint(Btn::A, tr!("Type"))],
             Some(Item::Shelf) => vec![hint(Btn::A, tr!("Clear"))],
             Some(Item::Favourites) => vec![hint(Btn::A, tr!("Change"))],
@@ -373,7 +373,7 @@ impl CollectionView {
             children.push(kit::caption(format!("{} · {}", super::tab_label(tab), tr!("Sort"))).truncate().into_any_element());
             children.push(row(
                 Item::Series,
-                heronite_i18n::tr(layouts::SORT[SORT_SERIES_RELEASE]),
+                heronite_i18n::tr(layouts::SORT[SORT_SERIES_RELEASE].1),
                 Icon::ViewList,
                 kit::toggle_pill(self.console.kept_filters.series_in(tab), focus == Item::Series).into_any_element(),
             ));
