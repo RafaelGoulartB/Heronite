@@ -1,4 +1,5 @@
 use super::*;
+use crate::launchers::LAUNCH_KIND;
 use crate::library::tests_support::game_with;
 use crate::num::JsNum;
 
@@ -16,6 +17,79 @@ fn keys(groups: &CopyGroups) -> Vec<Vec<&str>> {
     let mut v: Vec<Vec<&str>> = groups.groups.iter().map(|g| g.members.iter().map(String::as_str).collect()).collect();
     v.sort();
     v
+}
+
+#[test]
+fn galaxy_trusts_the_store_release_not_the_title_and_respects_unlinking() {
+    for (release, runner, name) in [("gog_17", "gog", "17"), ("epic_Moon", "legendary", "Moon"), ("steam_23", "sideload", "steam_23")] {
+        let mut store = game_with(name, runner, |_, _, _, meta, _| {
+            if runner == "sideload" {
+                meta.source = "steam".into();
+                meta.launch_kind = "steam-uri".into();
+                meta.steam_app_id = Some("23".into());
+            }
+        });
+        let mut galaxy = game_with("galaxy_1", "sideload", |info, _, _, meta, _| {
+            info.title = "Edited in Galaxy".into();
+            meta.source = "galaxy".into();
+            meta.launch_kind = LAUNCH_KIND.into();
+            meta.store_game_id = Some(release.into());
+        });
+        Arc::get_mut(&mut store).unwrap().playtime_minutes = 50;
+        Arc::get_mut(&mut galaxy).unwrap().playtime_minutes = 80;
+        let apart = CopiesFile { apart: vec![[store.key.clone(), galaxy.key.clone()]], ..Default::default() };
+        let other = copy(runner, "99", "Edited in Galaxy", None, None);
+        let games = [store, galaxy, other];
+        let linked = groups(&games, &CopiesFile::default());
+        assert_eq!(linked.get(&games[0].key).unwrap().members.len(), 2);
+        assert_eq!(linked.get(&games[0].key).unwrap().members[0], games[0].key, "keep the store's Install action");
+        assert!(linked.get(&games[2].key).is_none());
+        assert_eq!(totals(games.iter().map(Arc::as_ref)).playtime_minutes, 80);
+        assert!(groups(&games, &apart).is_empty());
+    }
+}
+
+#[test]
+fn galaxy_mirrors_preserve_store_groups_even_when_the_steam_entry_was_folded_in() {
+    let gog = copy("gog", "17", "Moon", Some(123.), None);
+    let steam = game_with("steam_23", "sideload", |info, _, md, meta, _| {
+        info.title = "Moon".into();
+        md.igdb_id = Some(JsNum(123.));
+        meta.launch_kind = "steam-uri".into();
+        meta.steam_app_id = Some("23".into());
+    });
+    let mirror = |release: &str| {
+        game_with(&format!("galaxy_1_{release}"), "sideload", |info, _, md, meta, _| {
+            info.title = "Moon".into();
+            md.igdb_id = Some(JsNum(123.));
+            meta.source = "galaxy".into();
+            meta.launch_kind = LAUNCH_KIND.into();
+            meta.store_game_id = Some(release.into());
+        })
+    };
+    let mut games = vec![gog, mirror("gog_17"), mirror("steam_23"), steam];
+    let grouped = groups(&games, &CopiesFile::default());
+    assert_eq!(grouped.get("gog_17").unwrap().members.len(), 4);
+    let apart = CopiesFile { apart: vec![[games[1].key.clone(), games[3].key.clone()]], ..Default::default() };
+    assert_eq!(groups(&games, &apart).get("gog_17").unwrap().members.len(), 3);
+
+    let unmatched = [games[0].clone(), games[3].clone(), mirror("epic_Moon"), mirror("amazon_x")];
+    let grouped = groups(&unmatched, &CopiesFile::default());
+    assert_eq!(grouped.get("gog_17").unwrap().members.len(), 4);
+
+    games.pop();
+    let store = Arc::make_mut(&mut games[0]);
+    store.steam_link = Some(Box::new(crate::library::SteamLink { app_id: "23".into(), installed: true }));
+    store.via_steam = true;
+    store.steam_launch_id = Some("23".into());
+    store.playtime_minutes = 732;
+    Arc::make_mut(&mut games[1]).playtime_minutes = 1487;
+    Arc::make_mut(&mut games[2]).title = "Renamed Steam release".into();
+    Arc::make_mut(&mut games[2]).playtime_minutes = 182;
+    let grouped = groups(&games, &CopiesFile::default());
+    assert_eq!(grouped.get("gog_17").unwrap().members.len(), 3);
+    assert_eq!(totals(games.iter().map(Arc::as_ref)).playtime_minutes, 1487);
+    assert_eq!(totals(games.iter().rev().map(Arc::as_ref)).playtime_minutes, 1487);
 }
 
 #[test]
@@ -92,6 +166,16 @@ fn a_game_unlinked_from_steam_is_no_copy_of_a_steam_game() {
 
     let file = CopiesFile { links: vec![vec!["sideload_uni".into(), "sideload_steam_9".into()]], ..Default::default() };
     assert_eq!(keys(&groups(&games, &file)), [vec!["sideload_steam_9", "sideload_uni"]]);
+
+    let mirror = game_with("galaxy_1_steam_9", "sideload", |info, _, md, meta, _| {
+        info.title = "UNI".into();
+        md.igdb_id = Some(JsNum(77.0));
+        meta.source = "galaxy".into();
+        meta.launch_kind = LAUNCH_KIND.into();
+        meta.store_game_id = Some("steam_9".into());
+    });
+    assert!(!groups(&[mirror.clone(), uni(&[])], &CopiesFile::default()).is_empty());
+    assert!(groups(&[mirror, uni(&["steam"])], &CopiesFile::default()).is_empty());
 }
 
 fn paths() -> (tempfile::TempDir, DataPaths) {

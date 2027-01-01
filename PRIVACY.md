@@ -35,9 +35,10 @@ A few things are typed into Heronite itself:
 - **RetroAchievements:** you type your password once. Heronite sends it to RetroAchievements, keeps only the token it gets back, and writes that token into your emulators' settings so you don't have to sign in inside each one.
 - **FTP, SMB and WebDAV** (for sync): the password is saved in `rclone.conf` in the settings folder. rclone obscures it, but it is not encrypted.
 - **Sunshine:** the username, and the password sealed with DPAPI.
-- **API keys** you paste for Steam, SteamGridDB, IGDB and Nexus Mods are saved as plain text on your PC.
+- **Steam Web API** setup under **Stores and apps → Steam** protects your key with Windows DPAPI or the Linux keyring. Heronite saves your choice of library source locally. When available, the library and achievement records include the Steam account ID so progress from different players stays separate. Switching back to this PC keeps the key for achievements. Choose **Forget key** to remove it.
+- **API keys** you paste for SteamGridDB, IGDB and Nexus Mods, and Steam keys entered only in **Settings → Achievements**, are saved as plain text on your PC. Connecting the Steam Web API library moves the Steam key to protected storage.
 
-Steam needs no sign-in. Heronite reads the files Steam keeps on your PC. With **Count games started outside Heronite** on, it also follows Steam's local log and, on Windows, checks which game Steam reports in the registry.
+Heronite reads your Steam library from the local client by default. If you select the Steam Web API, it requests your owned games, playtime and last played dates directly from Valve. During setup it also requests your profile name so you can check the account before importing. Both sources read Steam's local files to detect installed games. Neither asks for a Steam password or QR sign-in. With **Count games started outside Heronite** on, it also follows Steam's local log and, on Windows, checks which game Steam reports in the registry.
 
 **Also check running programs** is a separate choice. Both switches are off by default. Every five seconds, Heronite compares the paths and package IDs of running programs with games in your Collection. It can read launch arguments to identify scripts, Wine programs, ROMs and games that share a launcher, and environment variables such as the Wine prefix, AppImage path and Flatpak ID on Linux. Matching happens on your PC. Heronite does not save or send the process list, command lines or environments. It keeps the matched game's session and the process IDs, start times and any matched ROM path needed to resume tracking after a restart. The usual settings for play time, add-ons and sync apply to these sessions too.
 
@@ -52,7 +53,8 @@ Heronite's own features connect to the services below. Each one sees your IP add
 | Service | When | What it receives |
 |---|---|---|
 | The stores you sign in to (Epic Games, GOG, Amazon, itch.io, Xbox, EA) | Listing, installing and updating your games, cloud saves, achievements | Your session for that store |
-| Steam store and Steam Community | Game details, achievement lists and the pictures of your DLC | The Steam ID of the game or DLC, plus your Steam ID and key if you added a Steam Web API key |
+| Steam store and Steam Community | Game details, public achievement lists and the pictures of your DLC | The Steam ID of the game or DLC |
+| Steam Web API | Account preview and owned games when selected, achievement data and rarity | Your SteamID64 for player data, the game ID for achievements and your API key in a request header for authenticated calls |
 | Game details and art: SteamGridDB, IGDB, LaunchBox, HowLongToBeat, ProtonDB and the others in **Settings → Metadata** | Filling in covers and details | A game's name or store ID, and your key where the service needs one. Without a SteamGridDB key, art searches go through Bottles' proxy at `steamgrid.usebottles.com` |
 | DuckDuckGo, Bing or Google | Only when you search for art in the art picker | Your search text |
 | RetroAchievements | Only if you connect your account | Your username, your token and the games you look up |
@@ -69,7 +71,7 @@ Games, and the store tools that install them, may collect data under their own t
 
 Both are off until you turn them on, and the data goes only to the folder or account you pick.
 
-- **Backups** go to a folder you choose. Every backup includes your Collection, which also holds your SteamGridDB and IGDB keys. By default it also includes your sign-ins: the store sessions, the RetroAchievements token, the Steam Web API key, the cloud account in `rclone.conf` and extension secrets. Keep that folder private, or turn off **Store sign-ins** in **Settings → Backups**.
+- **Backups** go to a folder you choose. Every backup includes your Collection, which also holds your SteamGridDB and IGDB keys. By default it also includes your sign-ins: the store sessions, the RetroAchievements token, Steam keys entered only in Achievements, the cloud account in `rclone.conf` and extension secrets. The protected Steam Web API key stays on this PC. After restoring elsewhere, enter it again. Keep that folder private, or turn off **Store sign-ins** in **Settings → Backups**.
 - **Sync between PCs** sends each game's status, favourite, rating, notes, hidden state, play time and sessions, along with your custom statuses, smart groups, extension data, and each PC's name, operating system and Heronite version. Store sign-ins, installed games and game settings stay on each PC.
 - **Cloud backups** can send Heronite backups, game saves, screenshots and replays, each only if you turn it on.
 

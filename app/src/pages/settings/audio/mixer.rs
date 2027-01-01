@@ -103,7 +103,7 @@ pub(in crate::pages::settings) fn render(d: &SettingsPage, window: &Window, cx: 
     div()
         .flex()
         .flex_col()
-        .child(heading(d, tr!("Audio mixer"), cx))
+        .child(heading(d, tr!("Audio mixer"), None, cx))
         .child(help_text(tr!("Control existing devices without changing where apps play.")).mx(px(4.)).mb(px(12.)))
         .child(card(rows))
         .child(div().mt(px(12.)).child(card([with_sub_rows(apps.into_any_element(), toggles)])))

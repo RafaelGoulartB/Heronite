@@ -143,7 +143,11 @@ impl StoreReading {
     }
 
     fn busy(&self, cx: &App) -> bool {
-        self.removing(cx) || matches!(&self.library, Library::Store(source, s) if s.read(cx).state(*source).saving)
+        self.removing(cx)
+            || match &self.library {
+                Library::Store(source, s) => s.read(cx).state(*source).saving,
+                Library::Steam(s) => s.read(cx).changing_source,
+            }
     }
 
     fn can_remove(&self, cx: &App) -> bool {

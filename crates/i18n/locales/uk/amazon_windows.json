@@ -1,0 +1,16 @@
+{
+  "The game's files belong to the Amazon Games app and were left in {folder}. Uninstall it there to delete them.": "Файли гри належать додатку Amazon Games і залишилися в {folder}. Видаліть їх, видаливши додаток звідти.",
+  "The game's files belong to the Amazon Games app: move the game there": "Файли гри належать додатку Amazon Games: перемістіть гру туди",
+  "The Amazon Games app was not found on this PC": "Додаток Amazon Games не знайдено на цьому ПК",
+  "{n} game of the Amazon Games app could not be added ({title}: {error})": "Не вдалося додати гру {n} із додатка Amazon Games ({title}: {error})",
+  "{n} games of the Amazon Games app could not be added ({title}: {error})": "{n} Не вдалося додати ігри з додатка Amazon Games ({title}: {error})",
+  "Added {n} game from the Amazon Games app": "Додано гру {n} з додатка Amazon Games",
+  "Added {n} games from the Amazon Games app": "Додано ігри {n} із додатка Amazon Games",
+  "The Amazon Games app has no other games to add": "У додатку Amazon Games немає інших ігор для додавання",
+  "Could not add the games of the Amazon Games app: {error}": "Не вдалося додати ігри з додатка Amazon Games: {error}",
+  "Games of the Amazon Games app": "Ігри з додатка Amazon Games",
+  "Add the games the Amazon Games app installed on this PC, without downloading them again.": "Додати ігри з додатка Amazon Games, встановлені на цьому ПК, без повторного завантаження.",
+  "Adding...": "Додавання...",
+  "Add games": "Додати ігри",
+  "Add the games of the Amazon Games app": "Додати ігри з додатка Amazon Games"
+}

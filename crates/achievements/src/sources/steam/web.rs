@@ -19,7 +19,11 @@ pub fn steam_id64(account: &str) -> Option<u64> {
 /// The answer of `url` as JSON; `secret` never shows in the error.
 fn get_json(http: &Http, url: &str, query: &[(&str, &str)], secret: &str) -> Result<Value, String> {
     let hide = |text: String| if secret.is_empty() { text } else { text.replace(secret, "***") };
-    let response = http.get(url).query(query).send().map_err(|e| hide(format!("{e:#}")))?;
+    let mut request = http.get(url).query(query);
+    if !secret.is_empty() {
+        request = request.header("x-webapi-key", secret).no_redirects();
+    }
+    let response = request.send().map_err(|e| hide(format!("{e:#}")))?;
     if !response.ok() {
         return Err(format!("HTTP {}", response.status));
     }
@@ -74,7 +78,7 @@ pub fn parse_schema(doc: &Value) -> Schema {
 
 pub fn schema(http: &Http, api: &str, key: &str, app_id: &str, lang: &str) -> Result<Schema, String> {
     let url = format!("{api}/ISteamUserStats/GetSchemaForGame/v2/");
-    let doc = get_json(http, &url, &[("key", key), ("appid", app_id), ("l", lang)], key)?;
+    let doc = get_json(http, &url, &[("appid", app_id), ("l", lang)], key)?;
     Ok(parse_schema(&doc))
 }
 
@@ -98,8 +102,8 @@ pub fn parse_player(doc: &Value) -> Result<Unlocks, String> {
 pub fn player(http: &Http, api: &str, key: &str, account: &str, app_id: &str, lang: &str) -> Result<Unlocks, String> {
     let steam_id = steam_id64(account).ok_or("the Steam account id is not a number")?.to_string();
     let url = format!("{api}/ISteamUserStats/GetPlayerAchievements/v1/");
-    let doc = get_json(http, &url, &[("key", key), ("steamid", &steam_id), ("appid", app_id), ("l", lang)], key)?;
-    parse_player(&doc)
+    let doc = get_json(http, &url, &[("steamid", &steam_id), ("appid", app_id), ("l", lang)], key)?;
+    parse_player(&doc).map_err(|e| e.replace(key, "***"))
 }
 
 #[cfg(test)]

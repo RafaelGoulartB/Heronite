@@ -546,6 +546,7 @@ pub(crate) fn store_facet_interned(
         ("bottles", _) => "Bottles",
         ("faugus", _) => "Faugus",
         ("playnite", _) => "Playnite",
+        ("galaxy", _) => "GOG Galaxy",
         ("battlenet", _) => "Battle.net",
         ("ea", _) => "EA app",
         ("ubisoft", _) => "Ubisoft Connect",

@@ -19,15 +19,19 @@ pub enum Launcher {
     Bottles,
     Faugus,
     Playnite,
+    Galaxy,
 }
 
 impl Launcher {
-    pub const ALL: [Launcher; 5] = [Launcher::Heroic, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus, Launcher::Playnite];
+    pub const ALL: [Launcher; 6] =
+        [Launcher::Heroic, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus, Launcher::Playnite, Launcher::Galaxy];
 
     /// Import sources in Settings. A Playnite ZIP works on both systems.
     pub fn here() -> &'static [Launcher] {
         if cfg!(windows) {
-            &[Launcher::Heroic, Launcher::Playnite]
+            &[Launcher::Heroic, Launcher::Galaxy, Launcher::Playnite]
+        } else if Self::Galaxy.can_sync() {
+            &[Launcher::Heroic, Launcher::Galaxy, Launcher::Playnite, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus]
         } else {
             &[Launcher::Heroic, Launcher::Playnite, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus]
         }
@@ -35,7 +39,11 @@ impl Launcher {
 
     /// Whether an installation can be detected and kept in sync on this PC.
     pub fn can_sync(self) -> bool {
-        self != Self::Playnite || cfg!(windows) || std::env::var("HERONITE_DEBUG_PLAYNITE").is_ok_and(|v| !v.is_empty() && v != "0")
+        match self {
+            Self::Galaxy => cfg!(windows) || galaxy_fixture().is_some(),
+            Self::Playnite => cfg!(windows) || std::env::var("HERONITE_DEBUG_PLAYNITE").is_ok_and(|v| !v.is_empty() && v != "0"),
+            _ => true,
+        }
     }
 
     /// Also the `source` of the Collection entries it brought in.
@@ -46,6 +54,7 @@ impl Launcher {
             Launcher::Bottles => "bottles",
             Launcher::Faugus => "faugus",
             Launcher::Playnite => "playnite",
+            Launcher::Galaxy => "galaxy",
         }
     }
 
@@ -57,6 +66,7 @@ impl Launcher {
             Launcher::Bottles => "Bottles",
             Launcher::Faugus => "Faugus",
             Launcher::Playnite => "Playnite",
+            Launcher::Galaxy => "GOG Galaxy",
         }
     }
 
@@ -74,10 +84,32 @@ impl Launcher {
     /// Whether the user picks if its games that are not installed, and the
     /// ones of the stores this app brings in itself, come in too
     /// ([`ImportPrefs::not_installed`], [`ImportPrefs::store_games`]):
-    /// Playnite.
+    /// Playnite and Galaxy (its connected platforms).
     pub fn brings_more(self) -> bool {
-        self == Launcher::Playnite
+        matches!(self, Self::Playnite | Self::Galaxy)
     }
+}
+
+/// A simulated GOG.com/Galaxy folder for exercising the Windows import in
+/// debug builds, including on a Linux development machine.
+pub fn galaxy_fixture() -> Option<PathBuf> {
+    cfg!(debug_assertions).then(|| std::env::var_os("HERONITE_DEBUG_GALAXY")).flatten().map(PathBuf::from).filter(|root| root.is_absolute())
+}
+
+/// Galaxy release keys double as cache path components and client arguments.
+/// Validate again at launch, including when reading a restored Collection.
+pub fn galaxy_release(key: &str) -> Option<(&str, &str)> {
+    let (platform, id) = key.split_once('_')?;
+    (!platform.is_empty()
+        && platform.len() <= 32
+        && platform.bytes().all(|b| b.is_ascii_alphanumeric())
+        && !id.is_empty()
+        && id.len() <= 180
+        && id != "."
+        && id != ".."
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:@".contains(&b))
+        && (!matches!(platform, "gog" | "steam") || id.bytes().all(|b| b.is_ascii_digit())))
+    .then_some((platform, id))
 }
 
 /// A Collection entry of a launcher's game that starts here, without it
@@ -93,6 +125,10 @@ pub fn brought_over(meta: &LocalGameMeta) -> bool {
 /// `launchKind` of the games another launcher starts (`launcherArgs` holds
 /// its command line).
 pub const LAUNCH_KIND: &str = "launcher";
+
+/// A retained entry outside the latest Galaxy sync, e.g. from another
+/// account. Prefer a current copy even when both are uninstalled.
+pub const GALAXY_ABSENT_KEY: &str = "heroniteGalaxyAbsent";
 /// `meta` key: the Wine prefix such a game runs in, to follow it when the
 /// launcher, already open, takes the request and returns at once.
 pub const PREFIX_KEY: &str = "heroniteLauncherPrefix";
@@ -133,6 +169,9 @@ pub struct ImportPrefs {
     pub not_installed: BTreeSet<Launcher>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub store_games: BTreeSet<Launcher>,
+    /// The selected Galaxy library. ProgramData can hold several accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub galaxy_user: Option<i64>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -253,6 +292,20 @@ impl ImportPrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn galaxy_is_a_windows_source_and_old_preferences_still_load() {
+        assert_eq!(Launcher::here().contains(&Launcher::Galaxy), cfg!(windows) || galaxy_fixture().is_some());
+        assert_eq!(Launcher::from_source("galaxy"), Some(Launcher::Galaxy));
+        assert_eq!(Launcher::Galaxy.name(), "GOG Galaxy");
+        let mut prefs: ImportPrefs = serde_json::from_str(r#"{"enabled":["playnite"],"other":true}"#).unwrap();
+        assert!(prefs.galaxy_user.is_none());
+        prefs.galaxy_user = Some(70_000_000_000_000_001);
+        prefs.enabled.insert(Launcher::Galaxy);
+        let data = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(data["other"], true);
+        assert_eq!(serde_json::from_value::<ImportPrefs>(data).unwrap(), prefs);
+    }
 
     fn write_collection(paths: &DataPaths, library: Value, meta: Value) {
         json_store::write(&paths.sideload_library(), &library).unwrap();

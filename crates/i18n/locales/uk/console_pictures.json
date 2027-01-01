@@ -1,0 +1,19 @@
+{
+  "All sources": "Усі джерела",
+  "Back to what the sources gave": "Повернутися до того, що надали джерела",
+  "No picture of its own, not even the sources'": "Немає власного зображення, навіть із джерел",
+  "COVERS": "ОБКЛАДИНКИ",
+  "Change logo…": "Змінити логотип…",
+  "Change pictures…": "Змінити зображення…",
+  "Covers, backgrounds and logos, from the web or a file": "Обкладинки, фони та логотипи з Інтернету або з файлу",
+  "Looking for pictures on the web.": "Пошук зображень в Інтернеті.",
+  "No pictures found": "Зображення не знайдено",
+  "Options": "Параметри",
+  "Press Y to type another search.": "Натисніть Y, щоб ввести інший запит.",
+  "Search pictures": "Пошук зображень",
+  "Search: {query}": "Пошук: {query}",
+  "Show pictures from": "Показати зображення з",
+  "Use picture": "Використати зображення",
+  "{n} picture": "{n} зображення",
+  "{n} pictures": "{n} зображення"
+}

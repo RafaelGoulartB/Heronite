@@ -246,6 +246,17 @@ fn the_classic_and_first_cinema_of_1_7_0_become_cinema() {
 }
 
 #[test]
+fn audio_output_button_is_opt_in_and_stays_out_of_shared_themes() {
+    let mut p: ConsolePrefs = lenient(json!({"fullscreen": false})).unwrap();
+    assert!(!p.audio_output_button);
+    p.audio_output_button = true;
+    let saved = serde_json::to_value(p).unwrap();
+    assert_eq!(saved["audioOutputButton"], true);
+    assert!(saved["theme"].get("audioOutputButton").is_none());
+    assert!(lenient::<ConsolePrefs>(saved).unwrap().audio_output_button);
+}
+
+#[test]
 fn prefs_and_store_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };

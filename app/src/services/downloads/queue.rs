@@ -27,9 +27,20 @@ const SPEED_SAMPLES: usize = 90;
 /// What an element still has to download, in bytes, when its size is known.
 pub fn left_bytes(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
     let size = el.params.size.as_deref().and_then(parse_size)?;
+    Some(size * remaining_fraction(progress))
+}
+
+fn remaining_fraction(progress: Option<&Progress>) -> f64 {
     // Not `downloaded_mib`: it leaves out what earlier runs brought.
-    let done = progress.map_or(0., |p| p.percent.clamp(0., 100.) / 100.);
-    Some(size * (1. - done))
+    1. - progress.map_or(0., |p| p.percent.clamp(0., 100.) / 100.)
+}
+
+/// Older queues and tools without an install size only have a download size.
+fn disk_left(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
+    match el.params.disk_bytes {
+        Some(size) if size > 0 => Some(size as f64 * remaining_fraction(progress)),
+        _ => left_bytes(el, progress),
+    }
 }
 
 /// Whether the download of `el` keeps nothing of a run that was cut short, by
@@ -48,13 +59,13 @@ impl Downloads {
         })
     }
 
-    /// What the queued downloads (all but `except`'s) still have to bring: `(install path, bytes)`, for the install dialogs' free space.
+    /// Remaining space on disk by install path, excluding the game in the dialog.
     pub fn queued_needs(&self, except: &str) -> Vec<(String, f64)> {
         self.snapshot
             .queue
             .iter()
             .filter(|e| e.params.app_name != except)
-            .filter_map(|e| Some((e.params.path.clone(), left_bytes(e, self.progress.get(&e.params.app_name))?)))
+            .filter_map(|e| Some((e.params.path.clone(), disk_left(e, self.progress.get(&e.params.app_name))?)))
             .collect()
     }
 
@@ -191,6 +202,9 @@ impl Downloads {
         let data_paths = self.data_paths.clone();
         let app_name = req.game_info.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
         let runner = req.game_info.get("runner").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("legendary").to_string();
+        if self.redirect_epic_transfer(&app_name, &runner, ElementKind::Install, &req.game_info, cx) {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -211,12 +225,12 @@ impl Downloads {
                         runner: runner.clone(),
                         platform_to_install: req.platform.clone(),
                         game_info: req.game_info.clone(),
-                        size: req.size.clone(),
                         ignore_free_space: req.ignore_free_space,
                         build: req.build.clone(),
                         upload: req.upload,
                         ..Default::default()
-                    };
+                    }
+                    .with_sizes(req.sizes);
                     add_install(&manager, &data_paths, base);
                     anyhow::Ok(())
                 })
@@ -258,6 +272,10 @@ impl Downloads {
             return;
         }
         let runner = game_info.get("runner").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("legendary").to_string();
+        // A background update plan may have started before the launcher changed.
+        if runner == "legendary" && self.epic_launcher_manages(&app) {
+            return;
+        }
         let path = game_info.pointer("/install/install_path").and_then(Value::as_str).unwrap_or_default().to_string();
         let platform = game_info.pointer("/install/platform").and_then(Value::as_str).unwrap_or("Windows").to_string();
         cx.background_spawn(async move {
@@ -430,6 +448,9 @@ impl Downloads {
                 return;
             }
         }
+        if self.redirect_epic_transfer(app_name, &el.params.runner, el.kind, &el.params.game_info, cx) {
+            return;
+        }
         self.manager.clear_finished_item(app_name);
         let (manager, data_paths) = (self.manager.clone(), self.data_paths.clone());
         cx.background_spawn(async move {
@@ -443,7 +464,7 @@ impl Downloads {
     }
 
     /// Installs one owned DLC of an installed game into the game's folder (Heroic's `DLC` row: a normal install of the DLC with the base game's path and platform, no components of its own).
-    pub fn install_dlc(&mut self, dlc_info: Value, base_path: &str, platform: &str, size: Option<String>, cx: &mut Context<Self>) {
+    pub fn install_dlc(&mut self, dlc_info: Value, base_path: &str, platform: &str, sizes: Option<(u64, u64)>, cx: &mut Context<Self>) {
         self.queue_install(
             InstallRequest {
                 game_info: dlc_info,
@@ -452,7 +473,7 @@ impl Downloads {
                 sdl_tags: Vec::new(),
                 dlcs: Vec::new(),
                 language: "en-US".into(),
-                size,
+                sizes,
                 wine_prefix: None,
                 wine_version: None,
                 ignore_free_space: false,
@@ -493,10 +514,18 @@ fn add_install(manager: &DownloadManager, data_paths: &DataPaths, mut base: Inst
             }
             info
         });
-        manager.add(DmElement::new(
-            ElementKind::Install,
-            InstallParams { app_name: dlc.clone(), install_dlcs: Vec::new(), game_info, size: None, ..base.clone() },
-        ));
+        // A DLC has a separate manifest. Base-game filters can omit its files,
+        // and forcing the base install says nothing about space for the DLC.
+        let sizes = heronite_epic::info::cached_install_info(data_paths, dlc).map(|info| info.full_size());
+        let params = InstallParams {
+            app_name: dlc.clone(),
+            install_dlcs: Vec::new(),
+            sdl_list: Vec::new(),
+            ignore_free_space: false,
+            game_info,
+            ..base.clone()
+        };
+        manager.add(DmElement::new(ElementKind::Install, params.with_sizes(sizes)));
     }
 }
 
@@ -508,7 +537,7 @@ pub(super) struct LazyJob {
 impl Job for LazyJob {
     fn run(&self, element: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
         let paths = self.data_paths.clone();
-        let failed = |err: anyhow::Error| JobResult { status: DmStatus::Error, error: Some(format!("{err:#}")) };
+        let failed = |err: anyhow::Error| JobResult::error(format!("{err:#}"));
         match element.params.runner.as_str() {
             "gog" => match Gogdl::locate_or_install(&paths) {
                 Ok(gogdl) => GogJob { paths, gogdl }.run(element, cancel, on_progress),
@@ -528,5 +557,67 @@ impl Job for LazyJob {
                 Err(err) => failed(err),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        add_install, disk_left, left_bytes, Arc, Cancel, DataPaths, DmElement, DownloadManager, ElementKind, InstallParams, Job, JobResult,
+        Progress,
+    };
+
+    #[test]
+    fn epic_dlcs_use_their_own_manifest_and_space_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        heronite_epic::queue::save(&paths, &[], &[], true).unwrap();
+        heronite_epic::cache_store::CacheStore::install_info(&paths)
+            .set("voices", serde_json::json!({"manifest":{"download_size":128, "disk_size":256}}))
+            .unwrap();
+        struct NoJob;
+        impl Job for NoJob {
+            fn run(&self, _: &DmElement, _: &Cancel, _: &mut dyn FnMut(Progress)) -> JobResult {
+                unreachable!("the queue is paused")
+            }
+        }
+        let manager = DownloadManager::new(paths.clone(), Arc::new(NoJob), |_| {});
+        let base = InstallParams {
+            runner: "legendary".into(),
+            app_name: "game".into(),
+            install_dlcs: vec!["voices".into(), "music".into()],
+            sdl_list: vec![String::new(), "core".into()],
+            ignore_free_space: true,
+            ..Default::default()
+        }
+        .with_sizes(Some((4096, 8192)));
+        add_install(&manager, &paths, base.clone());
+        let queue = manager.snapshot().queue;
+        assert_eq!(queue.len(), 3);
+        assert_eq!(queue[0].params, base);
+        for dlc in &queue[1..] {
+            assert!(dlc.params.sdl_list.is_empty());
+            assert!(!dlc.params.ignore_free_space);
+        }
+        assert_eq!(queue[1].params.size.as_deref(), Some("128 B"));
+        assert_eq!(queue[1].params.disk_bytes, Some(256));
+        assert_eq!(queue[2].params.size, None);
+        assert_eq!(queue[2].params.disk_bytes, None);
+    }
+
+    #[test]
+    fn the_queue_reserves_installed_bytes_but_times_the_transfer() {
+        let mut el = DmElement::new(
+            ElementKind::Install,
+            InstallParams { size: Some("24 MiB".into()), disk_bytes: Some(40 * 1024 * 1024), ..Default::default() },
+        );
+        let half = Progress { percent: 50., ..Default::default() };
+        assert_eq!(disk_left(&el, None), Some(40. * 1024. * 1024.));
+        assert_eq!(disk_left(&el, Some(&half)), Some(20. * 1024. * 1024.));
+        assert_eq!(left_bytes(&el, Some(&half)), Some(12. * 1024. * 1024.));
+        el.params.disk_bytes = None;
+        assert_eq!(disk_left(&el, Some(&half)), left_bytes(&el, Some(&half)));
+        el.params.size = None;
+        assert_eq!(disk_left(&el, None), None);
     }
 }

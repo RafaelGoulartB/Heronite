@@ -783,7 +783,13 @@ fn source_key(source: Source) -> &'static str {
 fn achievements_of(paths: &DataPaths, g: &CollectionGame, source: Option<&str>) -> Result<Vec<AchievementRecord>, String> {
     let prefs = heronite_achievements::prefs::read(&heronite_data::AppPaths::for_data(paths));
     let order = heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, &prefs));
-    let copy = heronite_achievements::store::read(paths, &g.runner, &g.app_name);
+    let mut copy = heronite_achievements::store::read(paths, &g.runner, &g.app_name);
+    if copy.set(Source::Steam).is_some() {
+        use heronite_achievements::{accounts, sources::steam};
+        let accounts = accounts::read(paths);
+        let client = if accounts.steam_web.as_ref().is_some_and(|web| web.library) { None } else { steam::client_account(paths) };
+        steam::discard_other_player(&mut copy, &accounts, client.as_ref().map(|p| p.id.as_str()));
+    }
     let set = match source {
         None | Some("primary") => copy.primary(&order),
         Some(name) => {

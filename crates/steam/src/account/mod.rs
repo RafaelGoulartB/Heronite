@@ -1,7 +1,8 @@
-//! A Steam sign-in saved by an earlier Heronite (the QR code of [`auth`]), which signed in as the Steam mobile app.
+//! Steam Web API access and cleanup of a sign-in saved by an earlier Heronite.
 
 pub mod auth;
 pub mod http;
+pub mod owned;
 
 use std::path::PathBuf;
 

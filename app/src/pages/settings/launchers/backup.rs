@@ -206,7 +206,7 @@ pub(super) fn render(d: &SettingsPage, live: bool, busy: bool, cx: &Context<Sett
                     .on_click(cx.listener(|d, _, _, cx| toggle(d, "zip-uninstalled", cx))),
             )
             .child(
-                toggle_row("zip-stores", store_games_label(), Some(stores()), p.include.store_games)
+                toggle_row("zip-stores", store_games_label(Launcher::Playnite), Some(stores()), p.include.store_games)
                     .py(px(5.))
                     .tab_index(0)
                     .focus_visible(|s| s.bg(theme::accent_tint()))
@@ -254,7 +254,7 @@ pub(super) fn rows(d: &SettingsPage, live: bool, cx: &App, rows: &mut Vec<Row>) 
     if let Some(p) = &state.preview {
         rows.push(Row::info("zip-preview", p.file.clone(), selected(p)).desc(installation()));
         rows.push(Row::toggle("zip-uninstalled", uninstalled(), p.include.not_installed));
-        rows.push(Row::toggle("zip-stores", store_games_label(), p.include.store_games).desc(stores()));
+        rows.push(Row::toggle("zip-stores", store_games_label(Launcher::Playnite), p.include.store_games).desc(stores()));
         rows.push(Row::action("zip-import", tr!("Import")).enabled(!busy && p.count > 0));
         rows.push(Row::action("zip-cancel", tr!("Cancel")));
     } else {

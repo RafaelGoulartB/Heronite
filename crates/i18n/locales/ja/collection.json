@@ -469,7 +469,6 @@
   "Steam is open but does not let Heronite read its library. Finish signing in, or restart Steam once.": "Steamは開いていますが、Heroniteがライブラリを読み取れません。サインインを完了するか、Steamを一度再起動してください。",
   "Restarting": "再起動中",
   "Steam is connected, but its library has no games yet.": "Steamは接続されていますが、ライブラリにゲームがまだありません。",
-  "Steam is not on this PC. Install it and sign in: Heronite notices by itself.": "このPCにSteamがありません。インストールしてサインインしてください。Heroniteが自動的に検出します。",
   "Steam is restarting. Your library comes in as soon as it is back.": "Steamを再起動しています。戻り次第、ライブラリが読み込まれます。",
   "Steam is starting. If it asks, sign in: the rest is automatic.": "Steamを起動しています。求められたらサインインしてください。あとは自動です。",
   "Steam page": "Steamページ",

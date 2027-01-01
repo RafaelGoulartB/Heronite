@@ -24,7 +24,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 |---|---|
 | `heronite-platform` | OS abstraction (Linux vs Windows): processes, paths, features (`Feature::*`), Flatpak detection, portals/keyring, Windows Win32/WinRT helpers, static SDL3 controller input. |
 | `heronite-data` | Base domain layer: `DataPaths`/`AppPaths`, atomic `json_store` (preserves unknown keys, tab-indented), `temps`, process guards, library/collection/sideload/settings/playtime/sessions/stats/journal/smart groups/appearance models, the user's own fields (`custom_fields`) and the formatting of the descriptions they write (`rich_text`). |
-| `heronite-i18n` | Interface localization (`tr!`, `trn!`, `trc!`, `n_!`). English is the source key; embedded JSON locales in `crates/i18n/locales/` (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `pl`). Polish plural forms are in `crates/i18n/plurals/pl.json`. `tests/coverage.rs` enforces full key and placeholder parity. |
+| `heronite-i18n` | Interface localization (`tr!`, `trn!`, `trc!`, `n_!`). English is the source key; embedded JSON locales in `crates/i18n/locales/` (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `ja`, `pl`, `uk`). Polish and Ukrainian plural forms are in `crates/i18n/plurals/pl.json` and `crates/i18n/plurals/uk.json`. `tests/coverage.rs` enforces full key and placeholder parity. |
 | `heronite-images` | Decode/resize/blur pipeline, thumbnail cache, and public-only image fetching for extensions. |
 | `heronite-launch` | Pure `LaunchPlan` builder, process-group `Launcher`, session/playtime/focus-only tracking, launch diagnostics, frame generation (`mako`, `lsfg`), ReShade, bubblewrap sandbox, Comet (GOG Galaxy shim), and the user's MangoHud config file and installing MangoHud (`mangohud`). |
 | `heronite-wine` | Wine/Proton build manager, detection, and automatic default/update selection (Linux). |
@@ -43,7 +43,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-clients` | Third-party store clients (Battle.net, EA app, Ubisoft Connect, Rockstar Games Launcher): native on Windows, managed Wine prefixes on Linux. |
 | `heronite-emulation` | Emulator detection/management, ROM scanning, disc IDs, save states, read-only PlayStation memory cards and individual save exports, and Ludusavi save backups. |
 | `heronite-recomp` | Fan recompilations and ports of console games (recomps): the RecompLauncher and Quiver catalogues merged by project, choosing the build for the PC, installing and updating it (over `heronite-emulation`'s downloads), the record of the installed ones, and importing those RecompLauncher and Quiver Launcher installed (`import/`). |
-| `heronite-import` | Library sync with Heroic, Lutris, Bottles and Faugus on Linux and Heroic and Playnite on Windows. One-time imports from Playnite 10 ZIP backups on both systems. |
+| `heronite-import` | Library sync with Heroic, Lutris, Bottles and Faugus on Linux and Heroic, GOG Galaxy and Playnite on Windows. One-time imports from Playnite 10 ZIP backups on both systems. |
 | `heronite-installer` | Installs local games from YAML/JSON install scripts. |
 
 ### Library, media, and system features

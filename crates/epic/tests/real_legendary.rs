@@ -38,7 +38,7 @@ fn account_library_refresh_and_info() {
             let with_sdl = over["sdl_config"].as_object().and_then(|m| m.keys().next().cloned());
             println!("api overrides ok; first sdl game: {with_sdl:?}");
             if let Some(app) = with_sdl {
-                let sdl = info::game_sdl(&data_paths, &app);
+                let sdl = info::game_sdl(&data_paths, &app).expect("game components");
                 println!("sdl of {app}: {:?}", sdl.iter().map(|s| (&s.name, s.required)).collect::<Vec<_>>());
             }
         }

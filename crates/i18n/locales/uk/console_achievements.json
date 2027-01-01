@@ -1,0 +1,8 @@
+{
+  "Default order": "Порядок за замовчуванням",
+  "Not unlocked": "Не розблоковано",
+  "Unlocked": "Розблоковано",
+  "{percent} of players": "{percent} гравців",
+  "{unlocked} of {total} unlocked": "{unlocked} із {total} розблоковано",
+  "{unlocked} of {total} unlocked · last on {date}": "{unlocked} із {total} розблоковано · останнє на {date}"
+}

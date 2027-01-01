@@ -132,6 +132,7 @@
   "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h}, {fps} FPS · {encoder} ile {mbps} Mbit/s {codec}",
   "Audio tracks": "Ses parçaları",
   "Add track": "Parça ekle",
+  "Remove custom tracks, use game audio and turn off the microphone.": "Özel ses parçalarını kaldır, oyun sesini kullan ve mikrofonu kapat.",
   "Choose at least one source for each audio track.": "Her ses parçası için en az bir kaynak seçin.",
   "Track {n}": "Parça {n}",
   "Choose the outputs and microphones for each track. Recording needs every selected device.": "Her parça için çıkışları ve mikrofonları seçin. Kayıt için seçilen tüm cihazlar bağlı olmalıdır.",

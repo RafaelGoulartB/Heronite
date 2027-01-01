@@ -77,6 +77,22 @@ impl Legendary {
         self.run_streaming(args, env, &Cancel::new(), |_| {})
     }
 
+    /// The optional file breakdown must not keep the install dialog waiting
+    /// indefinitely. The platform flag requests the current CDN manifest.
+    pub(crate) fn list_files(&self, app: &str, platform: &str, cancel: &Cancel) -> Result<Vec<u8>> {
+        use std::time::Duration;
+        let args = ["list-files", app, "--platform", platform, "--json"].map(str::to_owned);
+        log::info!("legendary {}", args.join(" "));
+        let out = Run::new()
+            .cancel(cancel)
+            .line_capture()
+            .timeout(Duration::from_secs(45))
+            .grace(Duration::from_secs(2))
+            .run(&mut self.command(&args, &[]))?;
+        anyhow::ensure!(out.success(), "legendary list-files failed for {app}");
+        Ok(out.stdout)
+    }
+
     pub fn run_streaming<S: AsRef<str>>(
         &self,
         args: &[S],

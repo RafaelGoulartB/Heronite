@@ -84,14 +84,14 @@ impl Screen {
 
 /// The picture of `t`'s first tab, `w` px wide (16:9), its corners rounded
 /// by `r` px.
-pub(super) fn picture(t: &ConsoleTheme, w: f32, r: f32, art: &mut Art) -> Div {
+pub(super) fn picture(t: &ConsoleTheme, w: f32, r: f32, art: &mut Art, audio_output_button: bool) -> Div {
     let which = crate::env::value("HERONITE_DEBUG_CONSOLE_SCREEN").and_then(|v| Screen::parse(&v)).unwrap_or(Screen::Tab(0));
-    screen(t, which, w, r, art)
+    screen(t, which, w, r, art, audio_output_button)
 }
 
 /// The picture of `which` screen of `t`, `w` px wide (16:9), its corners
 /// rounded by `r` px.
-pub(super) fn screen(t: &ConsoleTheme, which: Screen, w: f32, r: f32, art: &mut Art) -> Div {
+pub(super) fn screen(t: &ConsoleTheme, which: Screen, w: f32, r: f32, art: &mut Art, audio_output_button: bool) -> Div {
     let mut p = Pic::new(t, w, art);
     p.frame_r = r;
     if let Screen::Tab(i) = which {
@@ -106,7 +106,7 @@ pub(super) fn screen(t: &ConsoleTheme, which: Screen, w: f32, r: f32, art: &mut 
     // The rail keeps its column: the bars and the content sit beside it.
     let mut stage = div().absolute().top_0().bottom_0().left(p.u(left)).right(p.u(right)).child(body);
     if bars {
-        stage = stage.child(p.top_bar()).children(p.bottom_bar());
+        stage = stage.child(p.top_bar(audio_output_button && !page)).children(p.bottom_bar());
     }
     let overlay = match which {
         Screen::Menu => Some(menu::open(&mut p)),

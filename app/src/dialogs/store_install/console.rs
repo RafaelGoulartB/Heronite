@@ -1,7 +1,6 @@
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 
 use super::super::{text_of, DialogEvent};
@@ -16,16 +15,7 @@ use crate::theme;
 
 impl StoreInstallDialog {
     fn install_rows(&self, rows: &mut Vec<Row>, cx: &App) {
-        let sizes = match (&self.info, &self.info_error) {
-            (Some(_), _) => tr!(
-                "Download {download}  \u{b7}  On disk {disk}",
-                download = file_size_local(self.download_bytes()),
-                disk = file_size_local(self.disk_bytes())
-            ),
-            (None, Some(e)) => tr!("Could not read the sizes: {error}", error = e.lines().next().unwrap_or("")),
-            (None, None) => tr!("Getting the download and install size\u{2026}").into(),
-        };
-        rows.push(Row::info("sizes", tr!("Size"), sizes).icon(Icon::FaHardDrive));
+        rows.push(self.sizes.console_row());
         if self.store == Store::Gog {
             let names = self.platforms.iter().map(|p| SharedString::from(platform_name(p))).collect();
             let index = self.platforms.iter().position(|p| *p == self.platform).unwrap_or(0);
@@ -61,20 +51,7 @@ impl StoreInstallDialog {
             };
             rows.push(Row::choice("file", tr!("File"), names, self.file_index()).icon(Icon::Update).desc(note));
         }
-        rows.push(
-            Row::text("path", tr!("Install folder"), text_of(&self.path, cx)).icon(Icon::FolderOpen).desc(
-                self.space
-                    .as_ref()
-                    .map(|s| {
-                        if s.writable {
-                            tr!("Free space: {space}", space = s.message)
-                        } else {
-                            tr!("Free space: {space} (may not be writable)", space = s.message)
-                        }
-                    })
-                    .unwrap_or_default(),
-            ),
-        );
+        rows.push(self.sizes.path_row(text_of(&self.path, cx)));
         if !self.dlcs.is_empty() {
             rows.push(Row::header("DLC"));
             rows.push(Row::toggle("dlc-all", tr!("Install all DLCs"), self.dlcs.iter().all(|(_, on)| *on)));
@@ -194,17 +171,13 @@ impl PadTarget for StoreInstallDialog {
                 ("platform", Value::Choice { index, .. }) => self.set_platform(index, cx),
                 ("build", Value::Choice { index, .. }) => self.set_build(index, cx),
                 ("file", Value::Choice { index, .. }) => self.set_file(index, cx),
-                ("language", Value::Choice { index, .. }) => {
-                    if let Some(l) = self.languages().get(index).cloned() {
-                        self.language = l;
-                    }
-                }
-                ("dlc-all", Value::Toggle(on)) => self.dlcs.iter_mut().for_each(|d| d.1 = on),
+                ("language", Value::Choice { index, .. }) => self.set_language(index, cx),
+                ("dlc-all", Value::Toggle(on)) => self.set_dlc(None, on, cx),
                 ("shared", Value::Toggle(on)) => self.shared_prefix = on,
                 ("wine", Value::Choice { index, .. }) => self.wine_pick = index,
                 (id, Value::Toggle(on)) => {
-                    if let Some(d) = id.strip_prefix("dlc").and_then(|n| n.parse::<usize>().ok()).and_then(|i| self.dlcs.get_mut(i)) {
-                        d.1 = on;
+                    if let Some(index) = id.strip_prefix("dlc").and_then(|n| n.parse::<usize>().ok()) {
+                        self.set_dlc(Some(index), on, cx);
                     }
                 }
                 _ => {}

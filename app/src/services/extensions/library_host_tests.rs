@@ -148,6 +148,39 @@ fn filters(status: &str) -> Vec<Value> {
 }
 
 #[test]
+fn extensions_only_see_the_selected_steam_players_unlocks() {
+    use heronite_achievements::{accounts, store};
+
+    let dir = tempfile::tempdir().unwrap();
+    let host = synthetic_host(dir.path(), 1);
+    let mut game = (*host.library().unwrap().games[0]).clone();
+    game.meta = Some(Arc::new(LocalGameMeta { source: "steam".into(), ..Default::default() }));
+    game.steam_app_id = Some("620".into());
+    let mut set: heronite_achievements::AchievementSet = serde_json::from_value(json!({
+        "source":"steam", "externalId":"620", "fetchedAt":"2026-01-01T00:00:00Z", "steamAccountId":"7",
+        "achievements":[{"id":"A", "name":"Alpha", "unlocked":true}]
+    }))
+    .unwrap();
+    let save = |set| {
+        store::update(&host.paths, &game.runner, &game.app_name, &[Source::Steam], |copy| copy.sets = vec![set]).unwrap();
+    };
+    accounts::write(
+        &host.paths,
+        &serde_json::from_value(json!({
+            "steamWeb": {"steamId":"76561197960287930", "library":true, "slot":1}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    save(set.clone());
+    assert!(achievements_of(&host.paths, &game, None).unwrap().is_empty());
+    assert!(achievements_of(&host.paths, &game, Some("steam")).unwrap().is_empty());
+    set.unknown.insert("steamAccountId".into(), "22202".into());
+    save(set);
+    assert!(achievements_of(&host.paths, &game, Some("steam")).unwrap()[0].unlocked);
+}
+
+#[test]
 fn a_page_of_games_is_the_slice_of_the_whole_list() {
     let dir = tempfile::tempdir().unwrap();
     let host = synthetic_host(dir.path(), 300);

@@ -5,7 +5,7 @@ use heronite_data::json_store;
 use heronite_epic::cmd::Cancel;
 use heronite_epic::manager::{DownloadManager, Job, JobResult};
 use heronite_epic::progress::Progress;
-use heronite_epic::queue::{DmElement, DmStatus, ElementKind, InstallParams};
+use heronite_epic::queue::{DmElement, ElementKind, InstallParams};
 use heronite_epic::util::parse_size;
 use serde_json::Value;
 
@@ -32,7 +32,7 @@ impl Downloads {
             Some("install-dlc") => {
                 // `install-dlc:<dlcApp>:<base folder>`
                 if let Some(info) = library_entry(&self.data_paths, &app) {
-                    self.install_dlc(info, parts.get(2).copied().unwrap_or_default(), "Windows", Some("2 GiB".into()), cx);
+                    self.install_dlc(info, parts.get(2).copied().unwrap_or_default(), "Windows", Some((2 << 30, 2 << 30)), cx);
                 }
             }
             Some("eos-install") => self.eos_install(cx),
@@ -68,7 +68,7 @@ impl Downloads {
                 sdl_tags: Vec::new(),
                 dlcs,
                 language: String::new(),
-                size: Some("1 GiB".into()),
+                sizes: Some((1 << 30, 1 << 30)),
                 wine_prefix: None,
                 wine_version: None,
                 ignore_free_space: false,
@@ -152,6 +152,6 @@ impl Job for FakeJob {
             percent = (percent + 0.1).min(99.);
             std::thread::sleep(Duration::from_millis(tick));
         }
-        JobResult { status: DmStatus::Abort, error: None }
+        JobResult::abort()
     }
 }

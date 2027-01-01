@@ -38,6 +38,15 @@ pub struct Snapshot {
     pub sessions: Vec<Session>,
 }
 
+/// Active playback endpoints and the default multimedia endpoint ID.
+pub fn read_outputs() -> io::Result<(Vec<Device>, Option<String>)> {
+    with_audio(|enumerator| {
+        let default = default_device(enumerator, eRender)?.as_ref().map(device_id).transpose()?;
+        let outputs = devices(enumerator, eRender)?.into_iter().map(|(device, _)| device).collect();
+        Ok((outputs, default))
+    })
+}
+
 /// Output sessions, playing or silent for now (as Windows' Volume Mixer
 /// lists them), and the default multimedia endpoints.
 pub fn read(processes: &[ProcessEntry]) -> io::Result<Snapshot> {

@@ -136,6 +136,7 @@ pub fn read(install: &Install) -> Result<Found> {
         location: install.library.clone(),
         flatpak: false,
         games: Vec::new(),
+        galaxy: None,
         heroic: None,
         in_use: false,
     };

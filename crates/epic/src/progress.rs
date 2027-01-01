@@ -29,10 +29,13 @@ fn num(s: &str) -> Option<f64> {
 }
 
 /// Accumulates the lines of one report and emits a [`Progress`] when it is complete (the `Disk` line closes a report).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ProgressParser {
-    /// Full download size of the game (`manifest.download_size`), bytes.
+    /// Total download bytes for this selection, including previous runs.
     total_bytes: Option<f64>,
+    /// Only use an install estimate after Legendary confirms it reused files.
+    resume_only: bool,
+    known_selection: bool,
     /// `Download size:` of this run (smaller when resuming), MiB.
     run_download_mib: Option<f64>,
     eta: Option<String>,
@@ -47,6 +50,16 @@ impl ProgressParser {
         Self { total_bytes: total_download_bytes.filter(|b| *b > 0.), ..Default::default() }
     }
 
+    pub(crate) fn for_install(total: Option<f64>, known_selection: bool) -> Self {
+        Self { resume_only: true, known_selection, ..Self::new(total) }
+    }
+
+    /// Only a fresh run reports the size of the entire selection.
+    pub(crate) fn initial_download_bytes(&self) -> Option<u64> {
+        let mib = self.run_download_mib.filter(|n| self.resume_only && *n > 0.)?;
+        Some((mib * 1048576.).round() as u64)
+    }
+
     /// Feeds one output line.
     pub fn feed(&mut self, line: &str) -> Option<Progress> {
         static SIZE: OnceLock<Regex> = OnceLock::new();
@@ -56,14 +69,22 @@ impl ProgressParser {
         static DOWN: OnceLock<Regex> = OnceLock::new();
         static DISK: OnceLock<Regex> = OnceLock::new();
 
+        if line.contains(" files based on resume data.") && !line.contains("Skipping 0 files") {
+            self.resume_only = false;
+        }
+        // --skip-sdl can select just the required tags. In that case the
+        // manifest is too large even for a resumed install.
+        if !self.known_selection && line.contains(" files to skip based on install tag.") && !line.contains("Found 0 files") {
+            self.total_bytes = None;
+        }
         if let Some(c) = re(&SIZE, r"Download size: ([\d.]+) MiB").captures(line) {
             self.run_download_mib = num(&c[1]);
         }
-        if let Some(c) = re(&ETA, r"ETA: (\d\d:\d\d:\d\d)").captures(line) {
+        if let Some(c) = re(&ETA, r"ETA: (\d+:\d\d:\d\d)").captures(line) {
             self.eta = Some(c[1].to_string());
-            if let Some(p) = re(&PERC, r"Progress: ([\d.]+)%").captures(line) {
-                self.legendary_percent = num(&p[1]);
-            }
+        }
+        if let Some(p) = re(&PERC, r"Progress: ([\d.]+)%").captures(line) {
+            self.legendary_percent = num(&p[1]);
         }
         if let Some(c) = re(&DL, r"Downloaded: ([\d.]+) MiB").captures(line) {
             self.downloaded = num(&c[1]);
@@ -81,7 +102,7 @@ impl ProgressParser {
     fn take_report(&mut self) -> Option<Progress> {
         let report = (|| {
             let downloaded = self.downloaded?;
-            let percent = match self.total_bytes {
+            let percent = match self.total_bytes.filter(|_| !self.resume_only) {
                 // Heroic: (downloaded + what an earlier run already fetched) / total.
                 Some(total) => {
                     let total_mib = (total / 1024. / 1024. * 100.).round() / 100.;

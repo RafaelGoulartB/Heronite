@@ -13,6 +13,8 @@ use crate::queue::{self, now_ms, DmElement, DmFile, DmStatus, ElementKind};
 pub struct JobResult {
     pub status: DmStatus,
     pub error: Option<String>,
+    /// A fresh transfer can give a more precise total than the store's estimate.
+    pub initial_download_bytes: Option<u64>,
 }
 
 /// Runs one queue element.
@@ -264,6 +266,10 @@ impl DownloadManager {
 
             let mut ended = element.clone();
             ended.end_time = now_ms();
+            if let Some(bytes) = result.initial_download_bytes {
+                ended.params.initial_download_bytes = Some(bytes);
+                ended.params.size = Some(crate::util::file_size(bytes as f64));
+            }
             let (events, remove) = {
                 let mut g = self.shared.inner.lock();
                 let cur = g.current.take();
@@ -279,6 +285,7 @@ impl DownloadManager {
                 if pause || offline {
                     if let Some(first) = g.queue.iter_mut().find(|e| e.params.app_name == app) {
                         first.start_time = ended.start_time;
+                        first.params = ended.params.clone();
                     }
                     let mut events = Vec::new();
                     if offline && !pause {
@@ -558,12 +565,12 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 let status = if self.finishing.contains(&app) { DmStatus::Done } else { DmStatus::Abort };
-                return JobResult { status, error: None };
+                return JobResult { status, error: None, initial_download_bytes: Some(400 * 1048576) };
             }
             if self.fail.contains(&app) {
-                return JobResult { status: DmStatus::Error, error: Some("boom".into()) };
+                return JobResult::error("boom");
             }
-            JobResult { status: DmStatus::Done, error: None }
+            JobResult::done()
         }
     }
 
@@ -701,6 +708,9 @@ mod tests {
         let job2 = FakeJob::new(&[], &[]);
         let m2 = DownloadManager::new(DataPaths::at(dir.path()), job2.clone(), |_| {});
         assert!(m2.is_user_paused());
+        let paused = &m2.snapshot().queue[0].params;
+        assert_eq!(paused.initial_download_bytes, Some(400 * 1048576));
+        assert_eq!(paused.size.as_deref(), Some("400 MiB"));
         m2.start();
         assert_eq!(m2.snapshot().state, DmState::Paused);
         std::thread::sleep(Duration::from_millis(100));

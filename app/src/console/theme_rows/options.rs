@@ -306,6 +306,14 @@ pub(super) static OPTS: &[Opt] = &[
         &[],
         theme.interface.status_icons
     ),
+    tgl!(
+        "interface.audio_output_button",
+        Interface,
+        n_!("Audio output button"),
+        n_!("Switch system output with Select or Tab."),
+        &[],
+        audio_output_button
+    ),
     sel!("interface.motion", Interface, n_!("Animations"), "", &[], Motion, motion_name, theme.interface.motion),
     colour!("colors.background", n_!("Background colour"), theme.colors.background),
     colour!("colors.panel", n_!("Panels"), theme.colors.panel),

@@ -474,7 +474,6 @@
   "Steam is open but does not let Heronite read its library. Finish signing in, or restart Steam once.": "Steam запущен, но не даёт Heronite прочитать библиотеку. Завершите вход в аккаунт или перезапустите Steam один раз.",
   "Restarting": "Перезапуск",
   "Steam is connected, but its library has no games yet.": "Steam подключён, но в его библиотеке пока нет игр.",
-  "Steam is not on this PC. Install it and sign in: Heronite notices by itself.": "Steam не установлен на этом ПК. Установите его и войдите в аккаунт — Heronite определит его автоматически.",
   "Steam is restarting. Your library comes in as soon as it is back.": "Steam перезапускается. Библиотека загрузится сразу после его запуска.",
   "Steam is starting. If it asks, sign in: the rest is automatic.": "Steam запускается. Если потребуется, войдите в аккаунт — остальное произойдёт автоматически.",
   "Steam page": "Страница в Steam",

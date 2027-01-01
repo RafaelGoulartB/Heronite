@@ -7,7 +7,7 @@ use heronite_i18n::tr;
 use heronite_launch::host::{run_mode, Os, RunMode};
 use serde_json::Value;
 
-use crate::cmd::{last_json_object, Gogdl};
+use crate::cmd::{last_json_object, Cancel, Gogdl};
 use crate::gamesdb::id_text;
 use crate::library;
 
@@ -142,11 +142,20 @@ impl InstallInfo {
         }
     }
 
+    /// Linux installers have a single total for the arguments of `gogdl info`.
+    /// The initial lookup uses the default installer without any DLC.
+    pub fn needs_linux_size(&self, language: &str, dlcs: &[String]) -> bool {
+        self.platform == "linux"
+            && (!dlcs.is_empty()
+                || (self.languages.len() > 1 && language != crate::ops::DEFAULT_LANGUAGE)
+                || !matches!(self.sizes.get("*"), Some((1.., 1..))))
+    }
+
     /// `(download, disk)` bytes for `language` with the given DLC ids.
     pub fn size_for(&self, language: &str, dlcs: &[String]) -> (u64, u64) {
         let add = |table: &Sizes| {
             let shared = table.get("*").copied().unwrap_or_default();
-            let own = table.get(language).copied().unwrap_or_default();
+            let own = table.get(language).filter(|_| language != "*").copied().unwrap_or_default();
             (shared.0 + own.0, shared.1 + own.1)
         };
         let mut total = add(&self.sizes);
@@ -190,13 +199,7 @@ fn cache_key(app_name: &str, platform: &str, build: Option<&str>) -> String {
     }
 }
 
-/// Runs `gogdl info` (for `build`, else the latest) and returns its JSON. Network.
-fn fetch(gogdl: &Gogdl, app_name: &str, platform: &str, build: Option<&str>) -> Result<Value> {
-    let mut args = vec!["info", app_name, "--os", platform];
-    if let Some(build) = build {
-        args.extend(["--build", build]);
-    }
-    let out = gogdl.run(&args)?;
+fn read_info(out: heronite_epic::cmd::Output, platform: &str) -> Result<Value> {
     if out.stderr.contains("Game doesn't support content system api") {
         bail!(tr!("This game cannot be installed for {platform}", platform = platform));
     }
@@ -213,6 +216,23 @@ fn fetch(gogdl: &Gogdl, app_name: &str, platform: &str, build: Option<&str>) -> 
     }
 }
 
+/// The selected Linux installer and its DLCs, using the download's options.
+/// Keep this separate from the cached base game used to populate the choices.
+pub fn linux_size(gogdl: &Gogdl, app_name: &str, language: &str, dlcs: &[String], cancel: &Cancel) -> Result<(u64, u64)> {
+    let language = if language.is_empty() { crate::ops::DEFAULT_LANGUAGE } else { language };
+    let mut args = vec!["info".into(), app_name.into(), "--os".into(), "linux".into(), "--lang".into(), language.into()];
+    args.extend(crate::ops::dlc_args(dlcs));
+    let doc = read_info(gogdl.run_with(&args, cancel, |_| {}, Some(std::time::Duration::from_secs(45)))?, "linux")?;
+    installer_sizes(&doc).ok_or_else(|| anyhow!(tr!("gogdl could not read the install information")))
+}
+
+// A failed Linux installer lookup can exit successfully with zeros and
+// empty language and DLC lists. Don't keep those lists for six hours.
+fn installer_sizes(doc: &Value) -> Option<(u64, u64)> {
+    let sizes = (bytes(doc.get("download_size")), bytes(doc.get("disk_size")));
+    (sizes.0 > 0 && sizes.1 > 0).then_some(sizes)
+}
+
 /// Install information of the latest build, from the 6 hour cache when it has it.
 pub fn install_info(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str) -> Result<InstallInfo> {
     install_info_of(paths, gogdl, app_name, platform, None)
@@ -222,7 +242,8 @@ pub fn install_info(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: 
 pub fn install_info_of(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str, build: Option<&str>) -> Result<InstallInfo> {
     let platform = os_name(platform);
     let cache = CacheStore::new(paths, CACHE, Some(LIFESPAN_MINUTES));
-    if let Some(doc) = cache.get(&cache_key(app_name, platform, build)) {
+    if let Some(doc) = cache.get(&cache_key(app_name, platform, build)).filter(|doc| platform != "linux" || installer_sizes(doc).is_some())
+    {
         return Ok(InstallInfo::parse(platform, &doc));
     }
     fresh(paths, gogdl, app_name, platform, build)
@@ -234,11 +255,18 @@ pub fn install_info_fresh(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, plat
 }
 
 fn fresh(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str, build: Option<&str>) -> Result<InstallInfo> {
-    let doc = fetch(gogdl, app_name, platform, build)?;
-    if let Err(err) = CacheStore::new(paths, CACHE, Some(LIFESPAN_MINUTES)).set(&cache_key(app_name, platform, build), doc.clone()) {
-        log::warn!("saving the install information: {err:#}");
+    let mut args = vec!["info", app_name, "--os", platform];
+    if let Some(build) = build {
+        args.extend(["--build", build]);
     }
-    Ok(InstallInfo::parse(platform, &doc))
+    let doc = read_info(gogdl.run(&args)?, platform)?;
+    let info = InstallInfo::parse(platform, &doc);
+    if platform != "linux" || installer_sizes(&doc).is_some() {
+        if let Err(err) = CacheStore::new(paths, CACHE, Some(LIFESPAN_MINUTES)).set(&cache_key(app_name, platform, build), doc) {
+            log::warn!("saving the install information: {err:#}");
+        }
+    }
+    Ok(info)
 }
 
 /// Platforms the game can be installed for and run here: a Linux build is not offered on Windows.
@@ -271,6 +299,72 @@ mod tests {
             "buildId": "5555", "languages": ["en-US", "de-DE", "pt-BR"], "folder_name": "The Game",
             "dependencies": ["MSVC2010"], "versionEtag": "\"abc\"", "versionName": "2.1", "available_branches": [null], "builds": {}
         })
+    }
+
+    #[test]
+    fn sizes_include_shared_files_one_language_and_just_the_selected_dlcs() {
+        let info = InstallInfo::parse("windows", &windows_doc());
+        assert!(!info.needs_linux_size("pt-BR", &["222".into()]));
+        assert_eq!(info.size_for("pt-BR", &[]), (1050, 3080));
+        assert_eq!(info.size_for("en-US", &["222".into()]), (1301, 3702));
+        assert_eq!(info.size_for("de-DE", &["111".into()]), (1010, 3020));
+        assert_eq!(info.size_for("*", &[]), (1000, 3000));
+    }
+
+    #[test]
+    fn linux_info_uses_the_transfer_options_without_replacing_the_base_size() {
+        let (dir, paths) = setup();
+        let base = json!({"download_size": 100, "disk_size": 200, "languages":["en-US","de-DE"], "dlcs":[{"id":11},{"id":22}]});
+        let tool = fake_tool(dir.path())
+            .on(&["--with-dlcs"], Reply::new().out(r#"{"download_size":160,"disk_size":290}"#))
+            .on(&["--skip-dlcs"], Reply::new().out(r#"{"download_size":120,"disk_size":220}"#))
+            .otherwise(Reply::new().out(&base.to_string()));
+        let g = gogdl(&tool, &paths);
+        let info = install_info(&paths, &g, "42", "linux").unwrap();
+        let dlcs = ["11".to_string(), "22".to_string()];
+        assert!(!info.needs_linux_size("en-US", &[]));
+        assert!(info.needs_linux_size("de-DE", &[]));
+        assert!(info.needs_linux_size("en-US", &dlcs));
+        assert_eq!(linux_size(&g, "42", "en-US", &dlcs, &Cancel::new()).unwrap(), (160, 290));
+        assert_eq!(linux_size(&g, "42", "de-DE", &[], &Cancel::new()).unwrap(), (120, 220));
+        assert_eq!(install_info(&paths, &g, "42", "linux").unwrap().size_for("en-US", &[]), (100, 200));
+        assert_eq!(
+            calls_of(&tool),
+            [
+                "info 42 --os linux",
+                "info 42 --os linux --lang en-US --with-dlcs --dlcs 11,22",
+                "info 42 --os linux --lang de-DE --skip-dlcs"
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_linux_installer_sizes_are_unknown() {
+        let (dir, paths) = setup();
+        for doc in [json!({"download_size":0, "disk_size":0}), json!({"disk_size":200})] {
+            let tool = fake_tool(dir.path()).otherwise(Reply::new().out(&doc.to_string()));
+            let base = InstallInfo::parse("linux", &doc);
+            assert!(base.needs_linux_size("en-US", &[]));
+            assert!(linux_size(&gogdl(&tool, &paths), "42", "en-US", &[], &Cancel::new()).is_err());
+        }
+    }
+
+    #[test]
+    fn failed_linux_lookups_do_not_hide_choices_in_the_cache() {
+        let (dir, paths) = setup();
+        let invalid = json!({"download_size":0,"disk_size":0,"languages":[]});
+        let valid = json!({"download_size":100,"disk_size":200,"languages":["en-US","de-DE"]});
+        let cache = CacheStore::new(&paths, CACHE, Some(LIFESPAN_MINUTES));
+        cache.set("42_linux", invalid.clone()).unwrap();
+        let tool =
+            fake_tool(dir.path()).on(&["43"], Reply::new().out(&invalid.to_string())).otherwise(Reply::new().out(&valid.to_string()));
+        let g = gogdl(&tool, &paths);
+        for _ in 0..2 {
+            assert_eq!(install_info(&paths, &g, "42", "linux").unwrap().languages, ["en-US", "de-DE"]);
+            assert!(install_info(&paths, &g, "43", "linux").unwrap().languages.is_empty());
+        }
+        assert_eq!(calls_of(&tool), ["info 42 --os linux", "info 43 --os linux", "info 43 --os linux"]);
+        assert!(cache.get("43_linux").is_none());
     }
 
     #[test]

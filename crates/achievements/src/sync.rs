@@ -20,6 +20,8 @@ pub enum Problem {
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {
     pub game: GameAchievements,
+    /// Local player observed on this read, including failed and first reads.
+    pub steam_client: Option<sources::steam::ClientAccount>,
     /// Unlocked since the last refresh, by source.
     pub new_unlocks: Vec<(Source, Achievement)>,
     pub problems: Vec<(Source, Problem)>,
@@ -102,6 +104,10 @@ impl<'a> Read<'a> {
 
 fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], read: Read) -> Outcome {
     let mut game = store::read(ctx.paths, runner, app_name);
+    let steam = (game.set(Source::Steam).is_some() || targets.iter().any(|target| target.source() == Source::Steam))
+        .then(|| sources::steam::Reader::detect(ctx));
+    let client = steam.as_ref().and_then(|reader| reader.client.as_ref()).map(|p| p.id.as_str());
+    sources::steam::discard_other_player(&mut game, ctx.accounts, client);
     let local_before = LocalSnapshot::of(&game);
     let mut out = Outcome::default();
     let mut written = Vec::new();
@@ -154,12 +160,16 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
                 out.local = Some(report);
                 fetch
             }
-            _ => sources::fetch(ctx, &target),
+            _ => sources::fetch_with_steam(ctx, &target, steam.as_ref()),
         };
         match fetched {
             Fetch::Set(fresh) => {
                 let old = game.sets.iter().position(|s| s.source == source);
-                let old_set = old.map(|i| &game.sets[i]).filter(|s| source != Source::Local || s.external_id == fresh.external_id);
+                let old_set = old.map(|i| &game.sets[i]).filter(|s| match source {
+                    Source::Local => s.external_id == fresh.external_id,
+                    Source::Steam => sources::steam::same_player(s, &fresh),
+                    _ => true,
+                });
                 let (merged, new) = match (live, read) {
                     (Some(s), _) => merge_live(old_set, fresh, Utc::now(), s.since),
                     (None, Read::AfterSession(since)) if old_set.is_none() => merge_live(None, fresh, Utc::now(), since),
@@ -226,6 +236,10 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
             }
         }
     }
+    // A write for a different source returns the whole file, including the
+    // previous player's offline copy. Keep that record off the screen.
+    sources::steam::discard_other_player(&mut game, ctx.accounts, client);
+    out.steam_client = steam.and_then(|reader| reader.client);
     out.game = game;
     out.changed = !written.is_empty();
     out

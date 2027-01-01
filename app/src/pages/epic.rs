@@ -1,4 +1,5 @@
 mod console;
+mod launcher;
 mod palette;
 
 use heronite_i18n::{tr, trc};
@@ -33,7 +34,8 @@ pub struct EpicPage {
     confirm_eos_remove: bool,
     browser_login: bool,
     window_open: bool,
-    launcher: bool,
+    launcher_installs: bool,
+    launcher_choice: Option<launcher::LauncherChoice>,
     notice: Option<(SharedString, bool)>,
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
@@ -55,6 +57,16 @@ impl EpicPage {
         // Installed version and the latest one (Heroic asks when the settings open).
         svc.update(cx, |s, cx| s.eos_reload(true, cx));
         let debug = crate::env::value("HERONITE_DEBUG_EPIC_PAGE");
+        let launcher_choice = launcher::LauncherChoice::new(svc.read(cx).uses_epic_launcher(), debug.as_deref(), cx);
+        if cfg!(windows) {
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.refresh_launcher(cx);
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         let paths = ctx.data_paths.clone();
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Store(heronite_data::store_folders::EPIC, "Epic Games"), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
@@ -67,7 +79,8 @@ impl EpicPage {
             confirm_eos_remove: debug.as_deref() == Some("eos-remove"),
             browser_login: false,
             window_open: false,
-            launcher: heronite_epic::egl::manifests_dir().is_some(),
+            launcher_installs: heronite_epic::egl::has_install_list(),
+            launcher_choice,
             notice: None,
             dialog: None,
             dialog_sub: None,
@@ -92,7 +105,15 @@ impl EpicPage {
 
     /// The page came on screen: the default install folder may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
+        self.refresh_launcher(cx);
         self.folder.update(cx, |f, cx| f.reload(cx));
+    }
+
+    fn refresh_launcher(&mut self, cx: &mut Context<Self>) {
+        self.launcher_installs = heronite_epic::egl::has_install_list();
+        if cfg!(windows) {
+            self.launcher_choice = launcher::LauncherChoice::new(self.svc.read(cx).uses_epic_launcher(), None, cx);
+        }
     }
 
     fn open_dialog<V>(&mut self, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>)
@@ -370,7 +391,7 @@ impl Render for EpicPage {
                 )
                 .into_any_element(),
             );
-            if self.launcher && self.reading.enabled(cx) {
+            if self.launcher_installs && self.reading.enabled(cx) {
                 let importing = self.svc.read(cx).busy_of(services::downloads::LAUNCHER_IMPORT).is_some();
                 rows.push(
                     row(
@@ -473,14 +494,17 @@ impl Render for EpicPage {
         }
         let notes = stores::notes(self.notice.clone(), last_error.as_deref());
         let mut side = div().child(caption("EOS Overlay")).child(self.eos_panel(cx));
-        if account.logged_in {
-            column = column.child(self.folder.clone());
-        } else {
-            side = div().child(self.folder.clone()).child(side);
+        if !self.launcher_choice.as_ref().is_some_and(|c| c.official) {
+            if account.logged_in {
+                column = column.child(self.folder.clone());
+            } else {
+                side = div().child(self.folder.clone()).child(side);
+            }
         }
         let wide = stores::content_width(window) >= 910.;
-        let body = div().flex().flex_col().children(notes).child(games).child(columns(wide, [column, side]));
-        let lead = if account.logged_in {
+        let body =
+            div().flex().flex_col().children(notes).child(games).children(self.launcher_card(cx)).child(columns(wide, [column, side]));
+        let lead = if account.logged_in || self.launcher_choice.is_some() {
             tr!("Your account, library and the EOS Overlay.")
         } else {
             tr!("Games are installed, updated and verified with legendary.")

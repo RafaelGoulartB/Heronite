@@ -917,6 +917,8 @@ pub struct ConsolePrefs {
     pub console_button: ConsoleButton,
     pub open_in: OpenIn,
     pub fullscreen: bool,
+    /// A shortcut to the system output, independent of the theme's status icons.
+    pub audio_output_button: bool,
     pub idle: Idle,
     /// See [`IDLE_MINUTES`] and [`ConsolePrefs::idle_after`].
     pub idle_minutes: u16,
@@ -940,6 +942,7 @@ impl Default for ConsolePrefs {
             console_button: ConsoleButton::Off,
             open_in: OpenIn::Last,
             fullscreen: true,
+            audio_output_button: false,
             idle: Idle::Off,
             idle_minutes: 5,
             idle_games: IdleGames::All,

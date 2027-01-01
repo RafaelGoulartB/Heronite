@@ -1,0 +1,5 @@
+{
+  "Leave it empty to use the one in the data folder ({path}).": "Залиште поле порожнім, щоб використовувати дані з папки даних ({path}).",
+  "Windows programs do not run on {system} without Wine": "Програми Windows не працюють на {system} без Wine",
+  "{platform} programs do not run on {system}": "Програми {platform} не працюють на {system}"
+}

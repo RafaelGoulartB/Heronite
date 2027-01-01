@@ -25,11 +25,17 @@ fn pactl(args: &[&str]) -> Option<String> {
     Some(out.stdout_text())
 }
 
+/// Playback devices and the default sink name, without querying microphones or apps.
+pub fn read_outputs() -> Option<(Vec<Output>, Option<String>)> {
+    let outputs = parse_devices(&pactl(&["-f", "json", "list", "sinks"])?, false);
+    let default = pactl(&["get-default-sink"]).map(|s| s.trim().to_owned());
+    Some((outputs, default))
+}
+
 /// The current state; `None` when `pactl` is missing or no server answers.
 pub fn read(game_pid: Option<u32>, steam_app_id: Option<&str>) -> Option<AudioState> {
-    let outputs = parse_devices(&pactl(&["-f", "json", "list", "sinks"])?, false);
-    let default = pactl(&["get-default-sink"]).unwrap_or_default();
-    let default_output = outputs.iter().position(|s| s.name == default.trim());
+    let (outputs, default) = read_outputs()?;
+    let default_output = outputs.iter().position(|s| Some(&s.name) == default.as_ref());
     let inputs = pactl(&["-f", "json", "list", "sources"]).map(|t| parse_devices(&t, true)).unwrap_or_default();
     let default_source = pactl(&["get-default-source"]).unwrap_or_default();
     let default_input = inputs.iter().position(|s| s.name == default_source.trim());
@@ -92,8 +98,8 @@ pub fn set_device_muted(device: &Device, muted: bool) {
 /// Moves the default output's volume by `delta` percent, between 0 and 100
 /// (a volume boosted above 100 is not raised further). Returns the new one.
 pub fn step_volume(delta: i32) -> Option<u16> {
-    let sinks = parse_devices(&pactl(&["-f", "json", "list", "sinks"])?, false);
-    let default = pactl(&["get-default-sink"])?.trim().to_string();
+    let (sinks, default) = read_outputs()?;
+    let default = default?;
     let current = sinks.iter().find(|s| s.name == default)?.level?.volume;
     let next = stepped(current, delta);
     set_device_volume(&Device::Output(default), next);
@@ -105,8 +111,8 @@ fn stepped(current: u16, delta: i32) -> u16 {
     (i32::from(current) + delta).clamp(0, top) as u16
 }
 
-pub fn set_default_output(name: &str) {
-    pactl(&["set-default-sink", name]);
+pub fn set_default_output(name: &str) -> bool {
+    pactl(&["set-default-sink", name]).is_some()
 }
 
 /// Makes `name` (a source of [`AudioState::inputs`]) the microphone.

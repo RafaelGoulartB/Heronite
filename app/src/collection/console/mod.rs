@@ -2,6 +2,7 @@ mod achievements;
 mod actions;
 mod activity;
 mod art;
+mod audio_output;
 mod backdrop;
 mod captures;
 mod choices;
@@ -622,6 +623,7 @@ impl CollectionView {
             match pad {
                 Pad::LB => self.switch_tab(-1),
                 Pad::RB => self.switch_tab(1),
+                Pad::Select if self.show_audio_output_button() => self.open_audio_outputs(window, cx),
                 // An empty tab can return before the layout handles search.
                 Pad::Y => self.open_console_filters(window, cx),
                 Pad::B if self.console.results.is_some() => self.console.close_results(),
@@ -856,7 +858,7 @@ impl CollectionView {
         }
     }
 
-    fn console_top_bar(&self, right: Option<f32>) -> Div {
+    fn console_top_bar(&self, right: Option<f32>, width: f32) -> Div {
         let theme = look::theme();
         if let Some(bar) = self.world_top_bar() {
             return bar;
@@ -865,6 +867,18 @@ impl CollectionView {
         let label = theme.interface.label.trim().to_string();
         let tab = self.console.tab.min(names.len().saturating_sub(1));
         let tab_bar = theme.interface.tab_bar;
+        let space = self.show_audio_output_button().then(|| {
+            let clock = look::clock_text(chrono::Local::now()).map_or(0., |t| kit::text_w(t.chars().count(), 23.));
+            let end = right.unwrap_or(46.) + self.console_status_width() + 22. + clock;
+            let start = 46. + if label.is_empty() { 0. } else { kit::text_w(label.chars().count(), 18.) + 36. };
+            (width - start - end - 36., width - 2. * end.max(start))
+        });
+        let filters = self.layout_top_filters(space.map(|(room, _)| room));
+        let room = space.map_or(kit::vw() - 420., |(room, _)| room);
+        // Keep the navigation centred on the screen when it fits. At large UI
+        // scales, centre it in the space left by the clock and system controls.
+        let compact = space.is_some_and(|(_, center)| center < if filters.is_some() { 500. } else { 300. }) && self.tabs_centred();
+        let middle = |d: Div| if compact { d.relative().flex_1().min_w_0() } else { d };
         div()
             .relative()
             .flex()
@@ -875,15 +889,15 @@ impl CollectionView {
             .px(u(46.))
             .when_some(right, |d, r| d.pr(u(r)))
             .when(!label.is_empty(), |d| d.child(kit::wordmark(&label)))
-            .when(names.len() > 1 && tab_bar == TabBar::Top, |d| d.child(self.layout_tabs(&names, tab)))
-            .when(names.len() > 1 && tab_bar == TabBar::Names, |d| d.child(kit::tab_names(&names, tab)))
+            .when(names.len() > 1 && tab_bar == TabBar::Top, |d| d.child(middle(self.layout_tabs(&names, tab, room))))
+            .when(names.len() > 1 && tab_bar == TabBar::Names, |d| d.child(kit::tab_names(&names, tab, room)))
             .when_some(theme.tabs.get(tab).filter(|_| tab_bar == TabBar::Heading), |d, t| d.child(kit::tab_heading(&tab_label(t))))
-            .children(self.layout_top_filters())
+            .children(filters.map(middle))
             .when_some(theme.tabs.get(tab).filter(|_| tab_bar == TabBar::Title), |d, t| {
                 let title = kit::tab_title(&tab_label(t), kit::tab_icon(&t.source, t.layout), names.len() > 1);
-                d.child(div().absolute().top_0().bottom_0().left_0().right_0().flex().items_center().justify_center().child(title))
+                d.child(middle(div().absolute().inset_0().flex().items_center().justify_center().child(title)))
             })
-            .child(div().flex_1())
+            .when(!compact, |d| d.child(div().flex_1()))
             .children(self.activity_in_bar())
             .child(div().flex().flex_none().items_center().gap(u(22.)).children(self.console_status_icons()).child(self.layout_clock()))
     }
@@ -958,7 +972,7 @@ impl CollectionView {
         let tabs_input = self.tabs_in_focus() && self.console.results.is_none();
         let blocked = |d: Div| if tabs_input { d } else { d.child(div().absolute().inset_0().occlude()) };
         let bar_right = self.layout_hint_side(window);
-        let top_bar = keeps_tabs.then(|| blocked(self.console_top_bar(bar_right)));
+        let top_bar = keeps_tabs.then(|| blocked(self.console_top_bar(bar_right, layouts::body_width(window))));
         let bottom_tabs = if keeps_tabs { self.console_bottom_tabs().map(|d| blocked(d.relative())) } else { None };
         let scrim = if on_page {
             Scrim::Page

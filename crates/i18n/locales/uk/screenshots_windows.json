@@ -1,0 +1,6 @@
+{
+  "Shortcut registered with Windows and ready. The game's monitor is captured with DXGI Desktop Duplication.": "Ярлик зареєстровано в Windows і готово. Екран гри відображається за допомогою DXGI Desktop Duplication.",
+  "The shortcut {accelerator} could not be registered: {error}": "Ярлик {accelerator} не вдалося зареєструвати: {error}",
+  "The shortcut {accelerator} is already used by another program": "Ярлик {accelerator} вже використовується іншою програмою",
+  "While a game runs, Windows hands this shortcut to Heronite alone: the game does not receive it, so pick keys the game does not use.": "Під час роботи гри Windows передає цю комбінацію клавіш виключно Heronite: гра її не отримує, тому вибирайте клавіші, які гра не використовує."
+}

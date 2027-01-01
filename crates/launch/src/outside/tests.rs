@@ -93,6 +93,65 @@ fn store_installs_relative_programs_and_other_copies() {
 }
 
 #[test]
+fn galaxy_tracks_its_folder_without_displacing_the_store_or_explicit_tracking() {
+    let g = Games::new();
+    let folder = g.root.join("Amber Horizon");
+    let exe = folder.join("bin/Game.exe");
+    let mut details = meta("galaxy_1", "launcher", "galaxy");
+    details["storeGameId"] = json!("gog_42");
+    g.sideload(json!([game("galaxy_1", &folder, "")]), json!({"galaxy_1":details}));
+    assert_eq!(matched(&g.index(), &exe), Some("galaxy_1"));
+    write(&g.paths.gog_library(), &json!({"__timestamp":{"games":"1"},"games":[{"runner":"gog","app_name":"42","title":"Amber Horizon"}]}))
+        .unwrap();
+    write(&g.paths.gog_installed(), &json!({"installed":[{"appName":"42","install_path":folder}]})).unwrap();
+    assert_eq!(matched(&g.index(), &exe), Some("42"));
+    game_actions::set_tracking(&g.paths, "gog_42", &Tracking { ignore_outside: true, ..Default::default() }).unwrap();
+    assert_eq!(matched(&g.index(), &exe), None);
+    let track = Tracking { by: TrackBy::Chosen, target: exe.display().to_string(), ignore_outside: false };
+    game_actions::set_tracking(&g.paths, "gog_42", &track).unwrap();
+    assert_eq!(matched(&g.index(), &exe), Some("42"));
+    assert_eq!(matched(&g.index(), &folder.join("bin/Other.exe")), None);
+    game_actions::set_tracking(&g.paths, "gog_42", &Tracking::default()).unwrap();
+    game_actions::set_tracking(&g.paths, "sideload_galaxy_1", &track).unwrap();
+    assert_eq!(matched(&g.index(), &exe), Some("galaxy_1"));
+}
+
+#[test]
+fn a_game_added_to_galaxy_by_hand_does_not_claim_a_stores_binary_subfolder() {
+    let g = Games::new();
+    let folder = g.root.join("Moon");
+    let bin = folder.join("Binaries/Win64");
+    let mut epic = game("Moon", &folder, "Moon.exe");
+    epic["runner"] = json!("legendary");
+    write(&g.paths.legendary_library(), &json!({"__timestamp":{"library":"1"}, "library":[epic]})).unwrap();
+    let mut details = meta("galaxy_manual", "launcher", "galaxy");
+    details["storeGameId"] = json!("generic_123");
+    g.sideload(json!([game("galaxy_manual", &bin, "")]), json!({"galaxy_manual":details}));
+    assert_eq!(matched(&g.index(), &bin.join("Moon-Win64-Shipping.exe")), Some("Moon"));
+    game_actions::set_tracking(&g.paths, "legendary_Moon", &Tracking { by: TrackBy::Started, ..Default::default() }).unwrap();
+    let index = g.index();
+    assert_eq!(matched(&index, &folder.join("Moon.exe")), Some("Moon"));
+    assert_eq!(matched(&index, &bin.join("Moon-Win64-Shipping.exe")), None);
+}
+
+#[test]
+fn a_loose_galaxy_game_cannot_claim_a_store_game_excluded_from_tracking() {
+    let g = Games::new();
+    let parent = g.root.join("PC Games");
+    let mut details = meta("galaxy_manual", "launcher", "galaxy");
+    details["storeGameId"] = json!("generic_123");
+    g.sideload(json!([game("galaxy_manual", &parent, "")]), json!({"galaxy_manual":details}));
+    let mut epic = game("Moon", &parent.join("Moon"), "Moon.exe");
+    epic["runner"] = json!("legendary");
+    write(&g.paths.legendary_library(), &json!({"__timestamp":{"library":"1"}, "library":[epic]})).unwrap();
+    game_actions::set_tracking(&g.paths, "legendary_Moon", &Tracking { ignore_outside: true, ..Default::default() }).unwrap();
+    let index = g.index();
+    assert_eq!(matched(&index, &parent.join("Old.exe")), Some("galaxy_manual"));
+    assert_eq!(matched(&index, &parent.join("Moon/Moon.exe")), None);
+    assert_eq!(matched(&index, &parent.join("Moon/Win64/Shipping.exe")), None);
+}
+
+#[test]
 fn only_an_unambiguous_installed_game_counts_and_the_chosen_path_wins() {
     let g = Games::new();
     let shared = g.root.join("Title");

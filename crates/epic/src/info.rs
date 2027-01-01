@@ -1,5 +1,8 @@
 //! Install information (`legendary info --json`), selective downloads (SDL) and the per-game overrides published by the legendary API.
 
+mod sizes;
+pub use sizes::ComponentSizes;
+
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Result};
@@ -9,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cache_store::CacheStore;
-use crate::cmd::Legendary;
+use crate::cmd::{Cancel, Legendary};
 
 /// A DLC the account owns for a game (`game.owned_dlc`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,17 +57,15 @@ impl InstallInfo {
             .unwrap_or_default()
     }
 
-    /// Bytes to download / store for one install tag (SDL component).
-    pub fn tag_sizes(&self, tag: &str) -> (f64, f64) {
-        let find = |key: &str| {
-            self.0
-                .pointer(&format!("/manifest/{key}"))
-                .and_then(Value::as_array)
-                .and_then(|l| l.iter().find(|t| t.get("tag").and_then(Value::as_str) == Some(tag)))
-                .and_then(|t| t.get("size").and_then(Value::as_f64))
-                .unwrap_or(0.)
-        };
-        (find("tag_download_size"), find("tag_disk_size"))
+    pub fn has_install_tags(&self) -> bool {
+        let manifest = &self.0["manifest"];
+        manifest["install_tags"].as_array().is_some_and(|tags| tags.iter().any(|t| t.as_str().is_some_and(|s| !s.is_empty())))
+            || ["tag_download_size", "tag_disk_size"].iter().any(|k| manifest[k].as_array().is_some_and(|rows| !rows.is_empty()))
+    }
+
+    /// (Download, disk) bytes for the entire manifest, including optional files.
+    pub fn full_size(&self) -> (u64, u64) {
+        (self.download_size() as u64, self.disk_size() as u64)
     }
 
     /// `manifest.prerequisites`: the program (relative to the install folder) and its arguments the game wants run before it starts.
@@ -75,19 +76,35 @@ impl InstallInfo {
     }
 }
 
+pub fn cached_install_info(data_paths: &DataPaths, app_name: &str) -> Option<InstallInfo> {
+    CacheStore::install_info(data_paths).get(app_name).filter(|c| c.get("manifest").is_some_and(|m| !m.is_null())).map(InstallInfo)
+}
+
 /// `getInstallInfo`: the cached info (6 hours) or `legendary info`, retried a few times when the manifest is missing.
 pub fn install_info(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, platform: &str) -> Result<InstallInfo> {
-    let cache = CacheStore::install_info(data_paths);
-    if let Some(cached) = cache.get(app_name).filter(|c| c.get("manifest").is_some_and(|m| !m.is_null())) {
+    install_info_with_cancel(data_paths, legendary, app_name, platform, &Cancel::new())
+}
+
+pub(crate) fn install_info_with_cancel(
+    data_paths: &DataPaths,
+    legendary: &Legendary,
+    app_name: &str,
+    platform: &str,
+    cancel: &Cancel,
+) -> Result<InstallInfo> {
+    if let Some(cached) = cached_install_info(data_paths, app_name) {
         log::debug!("Using cached install info for {app_name}");
-        return Ok(InstallInfo(cached));
+        return Ok(cached);
     }
     let mut last = String::new();
     for attempt in 1..=3 {
-        let out = legendary.run(&["info", app_name, "--json", "--platform", platform], &[])?;
+        let out = legendary.run_streaming(&["info", app_name, "--json", "--platform", platform], &[], cancel, |_| {})?;
+        if out.aborted || cancel.is_requested() {
+            bail!(tr!("Cancelled"));
+        }
         match parse_info_output(&out.stdout) {
             Some(info) if info.get("manifest").is_some_and(|m| !m.is_null()) => {
-                cache.set(app_name, info.clone())?;
+                CacheStore::install_info(data_paths).set(app_name, info.clone())?;
                 return Ok(InstallInfo(info));
             }
             _ => {
@@ -121,19 +138,38 @@ pub struct Sdl {
     pub required: bool,
 }
 
+/// An empty list lets Legendary use its defaults. With SDL, even a selection
+/// with no named tags still explicitly includes the untagged files.
+pub fn selected_tags(components: &[(Sdl, bool)]) -> Vec<String> {
+    if components.is_empty() {
+        return Vec::new();
+    }
+    let mut tags = vec![String::new()];
+    for (component, on) in components {
+        if component.required || *on {
+            for tag in &component.tags {
+                if !tags.contains(tag) {
+                    tags.push(tag.clone());
+                }
+            }
+        }
+    }
+    tags
+}
+
 /// Port of `getGameSdl`'s response handling: the `__required` entry goes first.
 pub fn parse_sdl(doc: &Value) -> Vec<Sdl> {
     let Some(map) = doc.as_object() else { return Vec::new() };
     let mut out = Vec::new();
     for (key, value) in map {
+        // Do not send a partial filter to Legendary if the response lost
+        // required tags. An empty selection explicitly excludes tagged files.
+        let Some(tags) = value["tags"].as_array() else { return Vec::new() };
+        let Some(tags) = tags.iter().map(|t| t.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>() else { return Vec::new() };
         let entry = Sdl {
             name: value.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
             description: value.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
-            tags: value
-                .get("tags")
-                .and_then(Value::as_array)
-                .map(|t| t.iter().filter_map(|t| t.as_str().map(str::to_string)).collect())
-                .unwrap_or_default(),
+            tags,
             required: key == "__required",
         };
         if entry.required {
@@ -149,7 +185,7 @@ const API: &str = "https://heroic.legendary.gl/v1";
 
 fn get_text(url: &str) -> Result<(String, bool)> {
     let agent: ureq::Agent =
-        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).build().into();
+        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(4))).http_status_as_error(false).build().into();
     let mut resp = agent.get(url).call().map_err(|e| anyhow!("{url}: {e}"))?;
     let is_json = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json"));
     if !resp.status().is_success() {
@@ -160,36 +196,68 @@ fn get_text(url: &str) -> Result<(String, bool)> {
 
 /// `getGameOverride`: `game_overrides` of the legendary API, cached 7 days.
 pub fn game_override(data_paths: &DataPaths) -> Result<Value> {
+    load_overrides(data_paths, || {
+        let (body, _) = get_text(&format!("{API}/version.json"))?;
+        let doc: Value = serde_json::from_str(&body)?;
+        doc.get("game_overrides").filter(|v| v.is_object()).cloned().ok_or_else(|| anyhow!("Missing game overrides"))
+    })
+}
+
+fn load_overrides(data_paths: &DataPaths, fetch: impl FnOnce() -> Result<Value>) -> Result<Value> {
     let cache = CacheStore::games_override(data_paths);
-    if let Some(v) = cache.get("gamesOverride") {
+    let key = "gamesOverride";
+    if let Some(v) = cache.get(key) {
         return Ok(v);
     }
-    let (body, _) = get_text(&format!("{API}/version.json"))?;
-    let doc: Value = serde_json::from_str(&body)?;
-    let over = doc.get("game_overrides").cloned().unwrap_or(Value::Null);
-    if !over.is_null() {
-        cache.set("gamesOverride", over.clone())?;
-    }
+    let over = match fetch() {
+        Ok(v) => v,
+        // A saved index still distinguishes unfiltered games from a missing component list.
+        Err(err) => return cache.get_stale(key).ok_or(err),
+    };
+    cache.set(key, over.clone())?;
     Ok(over)
 }
 
-/// SDL components of a game, when the API's `sdl_config` lists it.
-pub fn game_sdl(data_paths: &DataPaths, app_name: &str) -> Vec<Sdl> {
-    let has_sdl = game_override(data_paths)
-        .ok()
-        .and_then(|o| o.get("sdl_config").and_then(|c| c.get(app_name)).cloned())
-        .is_some_and(|v| !v.is_null());
-    if !has_sdl {
-        return Vec::new();
-    }
-    match get_text(&format!("{API}/sdl/{app_name}.json")) {
-        Ok((body, true)) => serde_json::from_str(&body).map(|d| parse_sdl(&d)).unwrap_or_default(),
-        Ok((_, false)) => Vec::new(),
-        Err(err) => {
-            log::warn!("Error fetching Selective Download data for {app_name}: {err:#}");
-            Vec::new()
+/// Refresh the component list when opening the dialog. The overrides index
+/// is cached much longer than a manifest and can lag behind new required tags.
+pub fn game_sdl(data_paths: &DataPaths, app_name: &str) -> Result<Vec<Sdl>> {
+    load_sdl(data_paths, app_name, || {
+        let (body, is_json) = get_text(&format!("{API}/sdl/{app_name}.json"))?;
+        if !is_json {
+            bail!("Unexpected response for {app_name} components");
         }
+        Ok(serde_json::from_str(&body)?)
+    })
+}
+
+fn load_sdl(data_paths: &DataPaths, app_name: &str, fetch: impl FnOnce() -> Result<Value>) -> Result<Vec<Sdl>> {
+    let cache = CacheStore::games_override(data_paths);
+    let key = format!("sdl:{app_name}");
+    let overrides = game_override(data_paths)?;
+    let version = &overrides["sdl_config"][app_name];
+    if version.is_null() {
+        return Ok(Vec::new());
     }
+    let fallback = |err: anyhow::Error| {
+        log::warn!("Could not refresh components for {app_name}: {err:#}");
+        // Reuse the last known list offline, unless a newer version was advertised.
+        cache
+            .get_stale(&key)
+            .filter(|v| v["version"] == *version)
+            .map(|v| parse_sdl(&v["components"]))
+            .filter(|components| !components.is_empty())
+            .ok_or(err)
+    };
+    let doc = match fetch() {
+        Ok(doc) => doc,
+        Err(err) => return fallback(err),
+    };
+    let components = parse_sdl(&doc);
+    if components.is_empty() {
+        return fallback(anyhow!("No components returned for {app_name}"));
+    }
+    let _ = cache.set(&key, serde_json::json!({"version": version, "components": doc}));
+    Ok(components)
 }
 
 #[cfg(test)]
@@ -206,6 +274,69 @@ mod tests {
                 "tag_download_size": [{"tag": "voices_de", "count": 3, "size": 100}],
                 "tag_disk_size": [{"tag": "voices_de", "count": 3, "size": 150}]}
         })
+    }
+
+    #[test]
+    fn selective_install_counts_the_base_required_and_shared_tags_once() {
+        let i = InstallInfo(json!({"manifest": {
+            "download_size": 140, "disk_size": 172,
+            "install_tags": ["", "core", "high", "epic"],
+            "tag_download_size": [{"tag":"","size":2}, {"tag":"core","size":24}, {"tag":"high","size":34}, {"tag":"epic","size":80}],
+            "tag_disk_size": [{"tag":"","size":3}, {"tag":"core","size":28}, {"tag":"high","size":42}, {"tag":"epic","size":99}]
+        }}));
+        let sdl = parse_sdl(&json!({
+            "__required": {"tags":["core", "", "other-build"]},
+            "high_assets": {"tags":["high"]},
+            "epic_assets": {"tags":["high","epic"]}
+        }));
+        let mut components: Vec<_> = sdl.into_iter().map(|c| (c, false)).collect();
+        assert!(i.has_install_tags());
+        let dir = tempfile::tempdir().unwrap();
+        let i = i.component_sizes(&DataPaths::at(dir.path()), "game", "Windows").unwrap();
+        assert_eq!(i.size_for(&selected_tags(&components)), (26, 31));
+        components[1].1 = true;
+        assert_eq!(i.size_for(&selected_tags(&components)), (60, 73));
+        components[2].1 = true;
+        let tags = selected_tags(&components);
+        assert_eq!(tags, ["", "core", "other-build", "high", "epic"]);
+        assert_eq!(i.size_for(&tags), (140, 172));
+        assert_eq!(i.size_for(&["core".into(), "core".into()]), (26, 31));
+        assert_eq!(i.size_for(&[String::new()]), (2, 3));
+        assert_eq!(i.size_for(&selected_tags(&[])), (140, 172));
+    }
+
+    #[test]
+    fn an_expired_component_index_is_still_useful_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let cache = CacheStore::games_override(&paths);
+        let offline = || Err(anyhow!("offline"));
+        assert!(load_overrides(&paths, offline).is_err());
+        let index = json!({"sdl_config":{"game":3}});
+        // Old Heroic cache entries can lack a usable timestamp.
+        heronite_data::json_store::write(&cache.path(), &json!({"gamesOverride":index})).unwrap();
+        assert!(cache.get("gamesOverride").is_none());
+        assert_eq!(load_overrides(&paths, offline).unwrap(), index);
+        assert!(cache.get("gamesOverride").is_none());
+    }
+
+    #[test]
+    fn components_refresh_even_with_a_cached_index_and_survive_an_outage() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let cache = CacheStore::games_override(&paths);
+        cache.set("gamesOverride", json!({"sdl_config": {"A": 2}})).unwrap();
+        let offline = || Err(anyhow!("offline"));
+        assert!(load_sdl(&paths, "B", || panic!("no components")).unwrap().is_empty());
+        assert!(load_sdl(&paths, "A", offline).is_err());
+        assert!(load_sdl(&paths, "A", || Ok(json!({"__required":{}, "hd":{"tags":["extra"]}}))).is_err());
+        for tag in ["old", "new"] {
+            let result = load_sdl(&paths, "A", || Ok(json!({"__required":{"tags":[tag]}}))).unwrap();
+            assert_eq!(result[0].tags, [tag]);
+        }
+        assert_eq!(load_sdl(&paths, "A", offline).unwrap()[0].tags, ["new"]);
+        cache.set("gamesOverride", json!({"sdl_config": {"A": 3}})).unwrap();
+        assert!(load_sdl(&paths, "A", offline).is_err());
     }
 
     #[test]

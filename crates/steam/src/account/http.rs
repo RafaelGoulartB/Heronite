@@ -4,21 +4,22 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Request {
     pub method: &'static str,
     pub url: String,
     /// Form fields of a POST.
     pub form: Vec<(&'static str, String)>,
+    pub(super) api_key: Option<String>,
 }
 
 impl Request {
-    pub fn get(url: String) -> Self {
-        Self { method: "GET", url, form: Vec::new() }
+    pub(super) fn get(url: String, api_key: &str) -> Self {
+        Self { method: "GET", url, form: Vec::new(), api_key: Some(api_key.to_owned()) }
     }
 
     pub fn post(url: String, form: Vec<(&'static str, String)>) -> Self {
-        Self { method: "POST", url, form }
+        Self { method: "POST", url, form, api_key: None }
     }
 }
 
@@ -44,6 +45,8 @@ impl Default for Net {
     fn default() -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(20)))
+            // Never forward a credential to a redirect target.
+            .max_redirects(0)
             .http_status_as_error(false)
             .user_agent(concat!("Heronite/", env!("CARGO_PKG_VERSION")))
             .build()
@@ -59,11 +62,11 @@ impl Http for Net {
         let fail = |e: ureq::Error| anyhow!("{host}: {e}");
         let mut resp = match req.method {
             "POST" => self.agent.post(&req.url).send_form(req.form.iter().map(|(k, v)| (*k, v.as_str()))).map_err(fail)?,
-            _ => self.agent.get(&req.url).call().map_err(fail)?,
+            _ => self.agent.get(&req.url).header("x-webapi-key", req.api_key.as_deref().unwrap_or_default()).call().map_err(fail)?,
         };
         let eresult = resp.headers().get("x-eresult").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
         let status = resp.status().as_u16();
-        let body = resp.body_mut().read_to_string().map_err(fail)?;
+        let body = resp.body_mut().with_config().limit(32 * 1024 * 1024).read_to_string().map_err(fail)?;
         Ok(Response { status, eresult, body })
     }
 }
@@ -99,5 +102,31 @@ impl Http for Fake {
     fn send(&self, req: Request) -> Result<Response> {
         self.sent.lock().unwrap().push(req);
         self.answers.lock().unwrap().pop_front().ok_or_else(|| anyhow!("no answer left"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn the_web_api_key_travels_in_the_header_and_redirects_are_not_followed() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/games", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let lines: Vec<_> = BufReader::new(&socket).lines().map_while(std::io::Result::ok).take_while(|l| !l.is_empty()).collect();
+            socket
+                .write_all(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            lines
+        });
+        let response = Net::default().send(Request::get(url, "test-secret")).unwrap();
+        assert_eq!(response.status, 302);
+        let headers = server.join().unwrap();
+        assert_eq!(headers[0], "GET /games HTTP/1.1");
+        assert!(headers.iter().any(|l| l.eq_ignore_ascii_case("x-webapi-key: test-secret")));
     }
 }

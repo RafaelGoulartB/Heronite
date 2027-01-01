@@ -1,21 +1,25 @@
 mod console;
 mod render;
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_amazon::cmd::Nile;
 use heronite_data::game_config;
 use heronite_data::DataPaths;
-use heronite_epic::disk::{self, DiskSpace};
-use heronite_epic::util::{file_size, remove_special_characters};
-use heronite_gog::cmd::Gogdl;
+use heronite_epic::disk;
+use heronite_epic::util::remove_special_characters;
+use heronite_gog::cmd::{Cancel, Gogdl};
 use heronite_gog::info::{Build, Dlc, InstallInfo as GogInfo};
 use heronite_i18n::{tr, Lang};
 use heronite_itch::files::{GameFile, System};
 use heronite_wine::WineInstallation;
 use serde_json::Value;
 
+use super::install_sizes::InstallSizes;
 use super::{text_of, DialogEvent};
 use crate::services;
 use crate::services::downloads::{InstallRequest, Store};
@@ -33,6 +37,19 @@ enum Loaded {
     Itch(heronite_itch::ops::InstallInfo),
 }
 
+/// Changing selection or closing the dialog cancels both the pending UI
+/// update and the gogdl process if it already started.
+struct SizeLookup {
+    _task: Task<()>,
+    cancel: Arc<Cancel>,
+}
+
+impl Drop for SizeLookup {
+    fn drop(&mut self) {
+        self.cancel.request();
+    }
+}
+
 pub struct StoreInstallDialog {
     data_paths: DataPaths,
     store: Store,
@@ -44,7 +61,8 @@ pub struct StoreInstallDialog {
     platforms: Vec<String>,
     platform_open: bool,
     info: Option<Loaded>,
-    info_error: Option<String>,
+    sizes: InstallSizes,
+    size_task: Option<SizeLookup>,
     load_token: u64,
     language: String,
     language_open: bool,
@@ -57,8 +75,6 @@ pub struct StoreInstallDialog {
     file: Option<i64>,
     file_open: bool,
     path: Entity<InputState>,
-    space: Option<DiskSpace>,
-    reserved: u64,
     wine_list: Vec<WineInstallation>,
     wine_loaded: bool,
     wine_pick: usize,
@@ -88,6 +104,7 @@ fn ui_language() -> &'static str {
         Lang::Tr => "tr-TR",
         Lang::Ja => "ja-JP",
         Lang::Pl => "pl-PL",
+        Lang::Uk => "uk-UA",
     }
 }
 
@@ -206,7 +223,8 @@ impl StoreInstallDialog {
             platforms: vec![platform.into()],
             platform_open: false,
             info: None,
-            info_error: None,
+            sizes: InstallSizes::default(),
+            size_task: None,
             load_token: 0,
             language: String::new(),
             language_open: false,
@@ -218,8 +236,6 @@ impl StoreInstallDialog {
             file,
             file_open: crate::env::value("HERONITE_DEBUG_OPEN_SELECT").as_deref() == Some("store-file"),
             path,
-            space: None,
-            reserved: 0,
             wine_list: Vec::new(),
             wine_loaded: false,
             wine_pick: 0,
@@ -247,8 +263,8 @@ impl StoreInstallDialog {
         this.load_wine(cx);
         let path = text_of(&this.path, cx);
         let queued = services::downloads_started(cx).map(|s| s.read(cx).queued_needs(&this.app_name)).unwrap_or_default();
-        this.space = disk::check(&path);
-        this.reserved = disk::reserved_on(&path, &queued);
+        this.sizes.space = disk::check(&path);
+        this.sizes.reserved = disk::reserved_on(&path, &queued);
         this
     }
 
@@ -281,7 +297,9 @@ impl StoreInstallDialog {
 
     fn load_info(&mut self, cx: &mut Context<Self>) {
         self.info = None;
-        self.info_error = None;
+        self.sizes.bytes = None;
+        self.size_task = None;
+        self.sizes.error = None;
         self.dlcs.clear();
         self.load_token += 1;
         let token = self.load_token;
@@ -308,8 +326,8 @@ impl StoreInstallDialog {
                     return;
                 }
                 match res {
-                    Ok(i) => this.apply_info(i),
-                    Err(err) => this.info_error = Some(format!("{err:#}")),
+                    Ok(i) => this.apply_info(i, cx),
+                    Err(err) => this.sizes.error = Some(format!("{err:#}")),
                 }
                 this.check_space(cx);
                 cx.notify();
@@ -319,7 +337,7 @@ impl StoreInstallDialog {
         .detach();
     }
 
-    fn apply_info(&mut self, loaded: Loaded) {
+    fn apply_info(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
         if let Loaded::Gog(i) = &loaded {
             log::info!("install info of {}: {} languages, {} DLCs", self.app_name, i.languages.len(), i.dlcs.len());
             self.dlcs = i.dlcs.iter().cloned().map(|d| (d, true)).collect();
@@ -337,12 +355,12 @@ impl StoreInstallDialog {
             self.files = i.files.clone();
             self.file = Some(i.file);
             if i.problem.is_some() {
-                self.info_error = i.problem.clone();
+                self.sizes.error = i.problem.clone();
                 return;
             }
         }
         self.info = Some(loaded);
-        self.info_error = None;
+        self.update_sizes(cx);
     }
 
     fn load_wine(&mut self, cx: &mut Context<Self>) {
@@ -373,8 +391,8 @@ impl StoreInstallDialog {
         cx.spawn(async move |this, cx| {
             let (space, reserved) = cx.background_spawn(async move { (disk::check(&path), disk::reserved_on(&path, &queued)) }).await;
             this.update(cx, |this, cx| {
-                this.space = space;
-                this.reserved = reserved;
+                this.sizes.space = space;
+                this.sizes.reserved = reserved;
                 cx.notify();
             })
             .ok();
@@ -426,27 +444,65 @@ impl StoreInstallDialog {
         self.dlcs.iter().filter(|(_, on)| *on).map(|(d, _)| d.id.clone()).collect()
     }
 
-    fn sizes(&self) -> Option<(f64, f64)> {
-        Some(match self.info.as_ref()? {
-            Loaded::Gog(i) => {
-                let (download, disk) = i.size_for(&self.language, &self.selected_dlcs());
-                (download as f64, disk as f64)
+    fn set_language(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(language) = self.languages().get(index).cloned() {
+            self.language = language;
+            self.update_sizes(cx);
+        }
+    }
+
+    fn set_dlc(&mut self, index: Option<usize>, on: bool, cx: &mut Context<Self>) {
+        for (i, (_, selected)) in self.dlcs.iter_mut().enumerate() {
+            if index.is_none_or(|index| i == index) {
+                *selected = on;
             }
-            Loaded::Amazon(i) => (i.download_size as f64, i.disk_size as f64),
-            Loaded::Itch(i) => (i.download_size as f64, i.disk_size as f64),
-        })
+        }
+        self.update_sizes(cx);
     }
 
-    fn download_bytes(&self) -> f64 {
-        self.sizes().map_or(0., |s| s.0)
+    fn update_sizes(&mut self, cx: &mut Context<Self>) {
+        // Dropping the previous task also discards late results for an older choice.
+        self.size_task = None;
+        self.sizes.error = None;
+        self.sizes.bytes = match &self.info {
+            Some(Loaded::Gog(i)) => {
+                let dlcs = self.selected_dlcs();
+                if i.needs_linux_size(&self.language, &dlcs) {
+                    self.size_task = Some(self.load_linux_size(dlcs, cx));
+                    None
+                } else {
+                    Some(i.size_for(&self.language, &dlcs))
+                }
+            }
+            Some(Loaded::Amazon(i)) => Some((i.download_size, i.disk_size)),
+            Some(Loaded::Itch(i)) => Some((i.download_size, i.disk_size)),
+            None => None,
+        };
     }
 
-    fn disk_bytes(&self) -> f64 {
-        self.sizes().map_or(0., |s| s.1)
-    }
-
-    fn free_after_queue(&self) -> Option<f64> {
-        self.space.as_ref().map(|s| s.free.saturating_sub(self.reserved) as f64)
+    fn load_linux_size(&self, dlcs: Vec<String>, cx: &mut Context<Self>) -> SizeLookup {
+        let (paths, app, language) = (self.data_paths.clone(), self.app_name.clone(), self.language.clone());
+        let cancel = Cancel::new();
+        let worker_cancel = cancel.clone();
+        let task = cx.spawn(async move |this, cx| {
+            // Allow several DLCs to be toggled without starting a process for each.
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let result = cx
+                .background_spawn(async move {
+                    let gogdl = Gogdl::locate(&paths)?;
+                    heronite_gog::info::linux_size(&gogdl, &app, &language, &dlcs, &worker_cancel)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(sizes) => this.sizes.bytes = Some(sizes),
+                    Err(err) => this.sizes.error = Some(format!("{err:#}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        SizeLookup { _task: task, cancel }
     }
 
     fn languages(&self) -> &[String] {
@@ -469,7 +525,7 @@ impl StoreInstallDialog {
     }
 
     fn can_install(&self, cx: &App) -> bool {
-        self.info.is_some() && !text_of(&self.path, cx).is_empty()
+        self.info.is_some() && (self.sizes.bytes.is_some() || self.sizes.error.is_some()) && !text_of(&self.path, cx).is_empty()
     }
 
     fn install(&mut self, cx: &mut Context<Self>) {
@@ -490,7 +546,7 @@ impl StoreInstallDialog {
             sdl_tags: Vec::new(),
             dlcs: self.selected_dlcs(),
             language: self.language.clone(),
-            size: Some(file_size(self.download_bytes())),
+            sizes: self.sizes.bytes,
             wine_prefix,
             wine_version,
             ignore_free_space: false,
@@ -514,7 +570,7 @@ impl StoreInstallDialog {
 
     fn toggle_mode(&mut self, cx: &mut Context<Self>) {
         self.mode = if self.importing() { StoreInstallMode::Install } else { StoreInstallMode::Import };
-        if self.mode == StoreInstallMode::Install && self.info.is_none() && self.info_error.is_none() && self.load_token == 0 {
+        if self.mode == StoreInstallMode::Install && self.info.is_none() && self.sizes.error.is_none() && self.load_token == 0 {
             self.load_info(cx);
         }
         cx.notify();

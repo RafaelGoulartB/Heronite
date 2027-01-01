@@ -21,6 +21,9 @@ libc.workspace = true
 ashpd = { workspace = true, features = ["async-io", "notification"] }
 oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
 pollster.workspace = true
+# Bound unattended keyring operations. Both are already used by oo7.
+async-io = "2"
+futures-lite = "2"
 # Feral GameMode (`gamemode`). Already in the tree through ashpd.
 zbus.workspace = true
 
