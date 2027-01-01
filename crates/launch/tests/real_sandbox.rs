@@ -237,6 +237,7 @@ mkdir -p "$HOME/state-test"
 touch "$HOME/state-test/write-allowed.txt"
 [ -z "${TEST_API_TOKEN-}" ]
 if grep -aq 'TEST_API_TOKEN=' /proc/1/environ; then exit 14; fi
+[ "$DBUS_SESSION_BUS_ADDRESS" = unix:path=/dev/null/bus ]
 echo SANDBOX_MATRIX_OK
 "#,
     )
@@ -266,7 +267,8 @@ echo SANDBOX_MATRIX_OK
             { "key": "TEST_DENIED", "value": denied },
             { "key": "TEST_HOST_PATH", "value": host_secret },
             { "key": "TEST_FILE", "value": single_file },
-            { "key": "TEST_API_TOKEN", "value": "sensitive-test-value" }
+            { "key": "TEST_API_TOKEN", "value": "sensitive-test-value" },
+            { "key": "DBUS_SESSION_BUS_ADDRESS", "value": "unix:path=/run/user/1000/bus" }
         ]
     });
     let settings = GameSettings::from_map(settings.as_object().unwrap(), &home().to_string_lossy());
