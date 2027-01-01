@@ -191,6 +191,7 @@
   "Captures the focused game before the achievement notification.": "Başarım bildiriminden önce etkin oyunun ekran görüntüsünü alır.",
   "Screenshot method on niri": "niri’de ekran görüntüsü alma yöntemi",
   "Native IPC": "Yerleşik IPC",
+  "Automatic screenshots are unavailable. Both methods need access to the niri 26.12 event stream.": "Otomatik ekran görüntüsü alınamıyor. Her iki yöntem de niri 26.12 olay akışına erişim gerektirir.",
   "Native IPC requires niri 26.12 and overwrites your clipboard with the screenshot, even if Heronite later discards it.": "Yerleşik IPC için niri 26.12 gerekir. Heronite daha sonra ekran görüntüsünü atsa bile panonuzun içeriği bu görüntüyle değiştirilir.",
   "Your saved replay preference is inactive on niri.": "Kayıtlı tekrar tercihiniz niri üzerinde etkin değil.",
   "Replay is unavailable on niri because fullscreen play can’t be verified.": "niri üzerinde tam ekran modu doğrulanamadığından tekrar kullanılamıyor.",

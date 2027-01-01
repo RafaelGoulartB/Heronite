@@ -191,6 +191,7 @@
   "Captures the focused game before the achievement notification.": "実績の通知が表示される前に、操作中のゲームを撮影します。",
   "Screenshot method on niri": "niri での撮影方法",
   "Native IPC": "ネイティブ IPC",
+  "Automatic screenshots are unavailable. Both methods need access to the niri 26.12 event stream.": "自動スクリーンショットは利用できません。どちらの方法でも niri 26.12 のイベントストリームへのアクセスが必要です。",
   "Native IPC requires niri 26.12 and overwrites your clipboard with the screenshot, even if Heronite later discards it.": "ネイティブ IPC には niri 26.12 が必要です。Heronite が後で画像を破棄した場合でも、クリップボードの内容はスクリーンショットで上書きされます。",
   "Your saved replay preference is inactive on niri.": "保存済みのリプレイ設定は niri では適用されません。",
   "Replay is unavailable on niri because fullscreen play can’t be verified.": "niri では全画面表示の継続を確認できないため、リプレイは使えません。",

@@ -175,15 +175,16 @@ pub(super) fn supports_path(reader: impl BufRead) -> bool {
             let Some(build) = build.strip_suffix(')') else { return false };
             let commit = if let Some(commit) = build.strip_prefix("git commit ") {
                 commit
-            } else {
-                // Packaged builds may report a short commit hash and a local build tag.
-                let Some((hash, tag)) = build.split_once('-') else { return false };
-                if !(7..=40).contains(&hash.len()) || tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            } else if let Some((hash, tag)) = build.split_once('-') {
+                if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric()) {
                     return false;
                 }
                 hash
+            } else {
+                // niri's NIRI_BUILD_COMMIT (including its Nix flake) can be just the hash.
+                build
             };
-            if commit.is_empty() || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if !(7..=40).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return false;
             }
             release

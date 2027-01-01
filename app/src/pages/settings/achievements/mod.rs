@@ -400,6 +400,8 @@ fn moments(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> D
         Some(tr!("Your saved replay preference is inactive on niri."))
     } else if !available {
         Some(tr!("Replay is only available on Linux. Your saved choice is inactive here."))
+    } else if niri && d.achievements.can_identify_game == Some(false) {
+        Some(tr!("Automatic screenshots are unavailable. Both methods need access to the niri 26.12 event stream."))
     } else if d.achievements.can_identify_game == Some(false) {
         Some(tr!("Heronite cannot identify the focused game on this desktop. Automatic capture is unavailable."))
     } else {

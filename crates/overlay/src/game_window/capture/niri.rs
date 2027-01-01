@@ -173,8 +173,8 @@ impl Window {
     }
 }
 
-fn query() -> Option<Option<Window>> {
-    let reader = request(b"\"FocusedWindow\"\n", None)?;
+fn query(same_as: Option<&Socket>) -> Option<Option<Window>> {
+    let reader = request(b"\"FocusedWindow\"\n", same_as)?;
     let compositor = reader.get_ref().compositor;
     let mut window = read_focus(reader)?;
     if let Some(w) = &mut window {
@@ -203,11 +203,14 @@ fn read_focus(reader: impl BufRead) -> Option<Option<Window>> {
 }
 
 pub(super) fn supported() -> bool {
-    query().is_some()
+    // Older niri versions answer FocusedWindow but lack the full event
+    // snapshot required by both methods. Probe without capturing any pixels.
+    let Some(mut events) = request(EVENT_STREAM, None) else { return false };
+    initial_focus(&mut events).is_some() && query(Some(events.get_ref())).is_some()
 }
 
 pub(super) fn foreground(game: impl FnMut(u32) -> bool) -> Option<Foreground> {
-    query()??.target(game)
+    query(None)??.target(game)
 }
 
 // Require both tags, including the inner object with one named field.
@@ -240,7 +243,8 @@ enum Field {
 
 /// The acknowledgement and the initial state can arrive in the same read
 /// as a focus change. Preserve the reader (and any unread bytes) throughout.
-fn initial(reader: &mut impl BufRead) -> Option<Window> {
+/// A complete snapshot with no focused window is valid for the settings probe.
+fn initial_focus(reader: &mut impl BufRead) -> Option<Option<Window>> {
     let mut reader = reader.take(MAX_SNAPSHOT);
     let mut line = Vec::new();
     reader.read_until(b'\n', &mut line).ok()?;
@@ -260,8 +264,10 @@ fn initial(reader: &mut impl BufRead) -> Option<Window> {
         return None;
     }
     let mut active = windows.into_iter().filter(|w| w.is_focused);
-    let window = active.next()?;
-    window.owner()?;
+    let window = active.next();
+    if let Some(w) = &window {
+        w.owner()?;
+    }
     if active.next().is_some() {
         return None;
     }
@@ -294,6 +300,11 @@ fn read_events(reader: &mut impl BufRead, expected: &Window, pending: Option<&st
         // one naming this window again, means focus moved.
         match message(&line) {
             Some(Event::WindowOpenedOrChanged(Field::Window(mut w))) => {
+                // A title change in another window (e.g. a music player)
+                // doesn't interrupt the game unless that window takes focus.
+                if w.id != expected.id && !w.is_focused {
+                    continue;
+                }
                 // Updates arrive on the original subscription.
                 w.focus.compositor = expected.focus.compositor;
                 if w != *expected {
@@ -339,7 +350,7 @@ fn subscribe(authorized: &impl Fn() -> bool) -> Option<Guard<BufReader<Socket>>>
         return None;
     }
     let mut reader = request(EVENT_STREAM, None)?;
-    let mut window = initial(&mut reader)?;
+    let mut window = initial_focus(&mut reader)??;
     window.focus.compositor = Some(reader.get_ref().compositor);
     reader.get_mut().deadline = None;
     Some(window.guard(reader))

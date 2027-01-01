@@ -130,6 +130,23 @@ fn native() -> Option<Vec<u8>> {
 }
 
 #[test]
+fn settings_require_the_full_event_protocol_but_no_focused_game() {
+    if !heronite_testing::alone(concat!(module_path!(), "::settings_require_the_full_event_protocol_but_no_focused_game")) {
+        return;
+    }
+    let probe = || capture::supported().then(Vec::new);
+    assert!(simulate(probe, |server| {
+        server.subscribe(&snapshot(""));
+        server.focus("null");
+    })
+    .is_some());
+
+    // niri 26.04 stops after CastsChanged and keeps the subscription open.
+    let old = snapshot(WINDOW).replace("{\"TouchpadToggled\":{\"on\":true}}\n", "");
+    assert!(simulate(probe, |server| server.subscribe(&old)).is_none());
+}
+
+#[test]
 fn native_uses_the_approved_window_and_waits_for_its_own_event_even_without_grim() {
     if !heronite_testing::alone(concat!(module_path!(), "::native_uses_the_approved_window_and_waits_for_its_own_event_even_without_grim"))
     {

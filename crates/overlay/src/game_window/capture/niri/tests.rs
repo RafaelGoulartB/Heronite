@@ -30,7 +30,15 @@ fn target(window: &str) -> Option<Foreground> {
 #[test]
 fn only_a_complete_version_reply_can_identify_niris_window_path_protocol() {
     let supports = |data: &str| native::supports_path(data.as_bytes());
-    for version in ["26.12", "26.12.0", "26.12 (git commit 1234567)", "26.12.1 (unknown commit)", "26.12 (916ab0a-iris1)"] {
+    for version in [
+        "26.12",
+        "26.12.0",
+        "26.12 (git commit 1234567)",
+        "26.12.1 (unknown commit)",
+        "26.12 (916ab0a-iris1)",
+        "26.12 (916ab0a)",
+        "26.12.1 (916ab0abcf2f5cb1021fd9c8e10689c01908aa54)",
+    ] {
         let line = format!("{{\"Ok\":{{\"Version\":\"{version}\"}}}}\n");
         assert!(supports(&line), "{version}");
         assert!(!supports(line.trim_end()));
@@ -40,7 +48,16 @@ fn only_a_complete_version_reply_can_identify_niris_window_path_protocol() {
     for version in ["", "25.11", "26.11.9", "26.120", "26.12-rc1", "26.12.", "26.12.0-rc1", "git", "25.11 (26.12)", "26.12 garbage"] {
         assert!(!supports(&format!("{{\"Ok\":{{\"Version\":\"{version}\"}}}}\n")), "{version}");
     }
-    for version in ["26.12 (rc1)", "26.12 (25.11)", "26.12 (git commit )", "26.12 (unknown commit) (25.11)"] {
+    for version in [
+        "26.12 (rc1)",
+        "26.12 (25.11)",
+        "26.12 (git commit )",
+        "26.12 (unknown commit) (25.11)",
+        "26.12 (916ab0)",
+        "26.12 (916ab0x)",
+        "26.12 (916ab0a-)",
+        "26.04 (916ab0a)",
+    ] {
         assert!(!supports(&format!("{{\"Ok\":{{\"Version\":\"{version}\"}}}}\n")), "{version}");
     }
     for response in [
@@ -166,7 +183,7 @@ fn a_new_focus_timestamp_is_a_switch_even_if_the_focus_event_has_not_arrived() {
     let changed = focused_at(11);
     let pending = snapshot(&original);
     let mut stream = BufReader::new(Subscription { pending: pending.as_bytes(), during_capture: &[] });
-    let mut guard = initial(&mut stream).unwrap().guard(stream);
+    let mut guard = initial_focus(&mut stream).unwrap().unwrap().guard(stream);
     assert!(guard.uninterrupted(&target(&original).unwrap()));
     assert!(!guard.uninterrupted(&target(&changed).unwrap()));
     assert_ne!(target(&original), target(&changed));
@@ -230,7 +247,7 @@ fn snapshot(window: &str) -> String {
 
 fn uninterrupted(events: &str) -> bool {
     let mut stream = BufReader::new(Subscription { pending: events.as_bytes(), during_capture: &[] });
-    let Some(initial) = initial(&mut stream) else { return false };
+    let Some(Some(initial)) = initial_focus(&mut stream) else { return false };
     initial.guard(stream).uninterrupted(&target(WINDOW).unwrap())
 }
 
@@ -282,7 +299,7 @@ fn niri_requires_the_subscription_ack_and_an_unambiguous_matching_initial_focus(
     let mut invalid = ok.replace(r#""workspaces":[]"#, r#""workspaces":[{"name":"!"}]"#).into_bytes();
     let marker = invalid.iter().position(|byte| *byte == b'!').unwrap();
     invalid[marker] = 0xff;
-    assert!(initial(&mut invalid.as_slice()).is_none(), "invalid UTF-8 in an ignored field");
+    assert!(initial_focus(&mut invalid.as_slice()).is_none(), "invalid UTF-8 in an ignored field");
     for bad in [
         ok.replace(HANDLED, ""),
         ok.replace("Handled", "Error"),
@@ -310,6 +327,23 @@ fn niri_requires_the_subscription_ack_and_an_unambiguous_matching_initial_focus(
     ] {
         assert!(!uninterrupted(&bad));
     }
+}
+
+#[test]
+fn background_updates_only_interrupt_capture_if_the_other_window_takes_focus() {
+    let background = r#"{"id":12,"pid":800,"is_focused":false,"title":"One"}"#;
+    let state = snapshot(&format!("{background},{WINDOW}"));
+    let updated = background.replace("One", "Two");
+    let event = format!("{{\"WindowOpenedOrChanged\":{{\"window\":{updated}}}}}\n");
+    let switched = event.replace("false", "true");
+    assert!(uninterrupted(&format!("{state}{event}")));
+    assert!(!uninterrupted(&format!("{state}{switched}{event}")));
+
+    let window = focused(WINDOW).unwrap().unwrap();
+    let done = "{\"ScreenshotCaptured\":{\"path\":\"/private/window.png\"}}\n";
+    let wait = |events: &str| read_events(&mut events.as_bytes(), &window, Some("/private/window.png"));
+    assert!(wait(&format!("{event}{done}")));
+    assert!(!wait(&format!("{switched}{event}{done}")));
 }
 
 #[test]
@@ -346,7 +380,7 @@ fn niri_drops_even_transient_focus_changes_and_incomplete_or_disconnected_stream
     }
     assert!(!uninterrupted(&format!("{initial_state}{}", update.trim_end())));
     let mut closed = Cursor::new(initial_state);
-    let window = initial(&mut closed).unwrap();
+    let window = initial_focus(&mut closed).unwrap().unwrap();
     assert!(!read_events(&mut closed, &window, None));
 }
 
@@ -362,7 +396,7 @@ fn niri_skips_the_pixel_read_if_focus_or_the_session_changed_during_setup() {
         (snapshot(WINDOW), true, None),
     ] {
         let mut stream = BufReader::new(Subscription { pending: pending.as_bytes(), during_capture: &[] });
-        let guard = initial(&mut stream).unwrap().guard(stream);
+        let guard = initial_focus(&mut stream).unwrap().unwrap().guard(stream);
         assert!(guard.capture(|| current.cloned(), || permitted, |_, _| panic!("capture after a failed precondition")).is_none());
     }
 }
@@ -386,7 +420,7 @@ fn the_frame_requires_the_same_window_and_permission_on_both_sides_of_the_read()
     ] {
         let read = Cell::new(false);
         let mut stream = BufReader::new(Subscription { pending: snapshot.as_bytes(), during_capture: during_capture.as_bytes() });
-        let guard = initial(&mut stream).unwrap().guard(stream);
+        let guard = initial_focus(&mut stream).unwrap().unwrap().guard(stream);
         let current = || if read.get() { after.cloned() } else { Some(game.clone()) };
         let frame = guard.capture(
             current,
