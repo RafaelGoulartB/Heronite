@@ -37,6 +37,13 @@ pub fn registration(game: &GameInfo) -> Option<installs::Registration> {
     installs::Sources::detect()?.read().registration(&game.app_name, folder)
 }
 
+/// The [`registration`] of `game` with any Epic launcher here: also with one that no longer opens
+/// Epic's links, its files are not Legendary's to delete.
+pub fn owner(game: &GameInfo) -> Option<installs::Registration> {
+    let folder = game.install.install_path.as_deref()?;
+    installs::Sources::all().iter().find_map(|list| list.read().registration(&game.app_name, folder))
+}
+
 /// Whether the launcher that opens Epic's links now has the copy of `app` in `folder`: another one
 /// would download it again. Call it off the UI thread.
 pub(crate) fn has(app: &str, folder: &str) -> bool {
@@ -92,12 +99,15 @@ fn found() -> Option<bool> {
 
 #[cfg(not(windows))]
 fn look() -> Option<bool> {
+    use crate::probe::Probe;
+
     let argv = heronite_platform::desktop_entry::link_handler(SCHEME)?.argv()?;
     let program = native_program(&argv)?;
     // An AppImage can be deleted and leave its entry behind. The sandbox of
     // Heronite's Flatpak does not see the host's programs.
     let path = std::path::Path::new(program);
-    let gone = path.is_absolute() && !heronite_platform::flatpak::active() && !path.is_file();
+    let here = || if path.is_absolute() { path.is_file() } else { crate::probe::SystemProbe.which(program).is_some() };
+    let gone = !heronite_platform::flatpak::active() && !here();
     (!gone).then(|| path.file_name().is_some_and(|name| name == "flatpak"))
 }
 

@@ -146,7 +146,7 @@ impl CollectionView {
         }
         if game.runner == "legendary" {
             let svc = self.epic_service(cx);
-            let live = epic_launcher::registration(&game.game);
+            let live = epic_launcher::owner(&game.game);
             // The install may have changed since the menu was opened.
             let listed = svc.read(cx).game_flags(&game.app_name).uninstall_in_epic();
             if live == Some(Registration::V2) {

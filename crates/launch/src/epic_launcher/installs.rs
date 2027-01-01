@@ -69,6 +69,19 @@ impl Sources {
         (manifests.is_some() || journal.is_some()).then_some(Self { manifests, journal })
     }
 
+    /// The lists of every Epic launcher here, also of one that does not open Epic's links.
+    pub(super) fn all() -> Vec<Self> {
+        if cfg!(windows) {
+            return Self::detect().into_iter().collect();
+        }
+        linux_data_dirs().map(Self::in_folders).unwrap_or_default()
+    }
+
+    fn in_folders(data: [PathBuf; 2]) -> Vec<Self> {
+        let journals = data.into_iter().filter_map(|dir| newest_journal(vec![dir]));
+        journals.map(|journal| Self { manifests: None, journal: Some(journal) }).collect()
+    }
+
     pub fn read(&self) -> Installs {
         let mut installs = Installs::default();
         let mut seen_ids = HashSet::new();
@@ -276,6 +289,23 @@ mod tests {
             File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
             assert_eq!(newest_journal(dirs()), Some(file));
         }
+    }
+
+    #[test]
+    fn a_game_of_the_launcher_without_the_links_still_has_an_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let [package, flatpak] = ["package", "flatpak"].map(|d| dir.path().join(d));
+        for data in [&package, &flatpak] {
+            fs::create_dir(data).unwrap();
+        }
+        let game = json!({"installationId":"A", "artifactId":"Fortnite", "dir":dir.path(), "complete":true, "platform":"Windows"});
+        fs::write(package.join("installations.jsonl"), game.to_string()).unwrap();
+        fs::write(flatpak.join("installations.jsonl"), r#"{"version":1,"entries":0}"#).unwrap();
+        let folder = dir.path().to_string_lossy();
+        let owners = |app: &str| {
+            Sources::in_folders([package.clone(), flatpak.clone()]).iter().filter_map(|s| s.read().registration(app, &folder)).count()
+        };
+        assert_eq!((owners("Fortnite"), owners("Other")), (1, 0));
     }
 
     #[test]
