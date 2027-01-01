@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use heronite_data::json_store;
 use serde_json::Value;
 
+/// The Linux launcher's Flatpak.
+pub(super) const FLATPAK_ID: &str = "com.epicgames.launcher";
+const DATA: &str = "com.epicgames.eglv2";
+
 fn text(doc: &Value, key: &str) -> String {
     doc.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
@@ -47,7 +51,15 @@ pub struct Sources {
 impl Sources {
     pub fn detect() -> Option<Self> {
         if !cfg!(windows) {
-            return None;
+            let [package, flatpak] = linux_data_dirs()?;
+            // Only the list of the launcher that gets Epic's links: the other one's games are not
+            // there to start or remove.
+            let journal = newest_journal(match super::found() {
+                Some(true) => vec![flatpak],
+                Some(false) => vec![package],
+                None => vec![package, flatpak],
+            });
+            return journal.map(|journal| Self { manifests: None, journal: Some(journal) });
         }
         let program_data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
         let manifests = program_data.join("Epic").join("EpicGamesLauncher").join("Data").join("Manifests");
@@ -78,6 +90,25 @@ impl Sources {
     }
 }
 
+/// The launcher's data as a package or AppImage, and as a Flatpak.
+fn linux_data_dirs() -> Option<[PathBuf; 2]> {
+    let home = heronite_platform::dirs::home()?;
+    let own = if heronite_platform::flatpak::active() {
+        heronite_platform::flatpak::host_xdg("XDG_DATA_HOME", ".local/share")
+    } else {
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+    };
+    let own = own.unwrap_or_else(|| home.join(".local/share"));
+    Some([own.join(DATA), home.join(".var/app").join(FLATPAK_ID).join("data").join(DATA)])
+}
+
+/// The launcher rewrites its journal when it starts: the newest one is of the
+/// launcher used last.
+fn newest_journal(data: Vec<PathBuf>) -> Option<PathBuf> {
+    let files = data.into_iter().map(|dir| dir.join("installations.jsonl"));
+    files.filter_map(|f| Some((f.metadata().ok().filter(|m| m.is_file())?.modified().ok()?, f))).max().map(|(_, f)| f)
+}
+
 #[cfg(windows)]
 fn registered_data_path() -> Option<PathBuf> {
     use heronite_platform::registry::{string, Hive};
@@ -91,7 +122,7 @@ fn registered_data_path() -> Option<PathBuf> {
 }
 
 fn journal_path(registered: Option<PathBuf>, local: Option<PathBuf>) -> Option<PathBuf> {
-    registered.into_iter().chain(local.map(|p| p.join("com.epicgames.eglv2"))).map(|p| p.join("installations.jsonl")).find(|p| p.is_file())
+    registered.into_iter().chain(local.map(|p| p.join(DATA))).map(|p| p.join("installations.jsonl")).find(|p| p.is_file())
 }
 
 fn valid_id(id: &str) -> bool {
@@ -229,6 +260,21 @@ mod tests {
             let file = folder.join("installations.jsonl");
             fs::write(&file, "").unwrap();
             assert_eq!(find(), Some(file));
+        }
+    }
+
+    #[test]
+    fn the_journal_of_the_linux_launcher_used_last_wins_over_a_leftover() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = || ["package", "flatpak"].map(|d| dir.path().join(d)).to_vec();
+        assert_eq!(newest_journal(dirs()), None);
+        for (folder, age) in [("flatpak", 60), ("package", 5)] {
+            let file = dir.path().join(folder).join("installations.jsonl");
+            fs::create_dir(file.parent().unwrap()).unwrap();
+            fs::write(&file, "").unwrap();
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+            assert_eq!(newest_journal(dirs()), Some(file));
         }
     }
 

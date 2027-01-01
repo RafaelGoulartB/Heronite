@@ -1,23 +1,30 @@
-//! The Windows launcher registered for Epic's protocol starts the game,
-//! handles sign-in, updates and cloud saves. Both versions share the scheme.
+//! The launcher registered for Epic's protocol starts the game, handles
+//! sign-in, updates and cloud saves. Both Windows versions and the Linux one
+//! share the scheme.
 
 pub mod installs;
 
 use std::fmt::Write;
+use std::sync::Mutex;
 
 use heronite_data::models::GameInfo;
-use heronite_i18n::tr;
 
 use crate::plan::{ClientHandoff, Command, Handoff, LaunchPlan, ProcessPlan};
 use crate::settings::GlobalSettings;
+use crate::store_launcher::StoreLauncher;
 
-pub const KEY: &str = "heroniteUseEpicGamesLauncher";
+/// Each system has its own: a preference restored from the other one must not
+/// hand the games to a launcher nobody chose here.
+pub const KEY: &str = if cfg!(windows) { "heroniteUseEpicGamesLauncher" } else { "heroniteUseEpicGamesLauncherLinux" };
+pub const NAME: &str = "Epic Games Launcher";
+pub const LIBRARY: &str = "com.epicgames.launcher://library";
 const SCHEME: &str = "com.epicgames.launcher";
 const PROGRAM: &str = "epicgameslauncher.exe";
+/// The Linux launcher's program, which is no Windows one.
+const NATIVE_PROGRAM: &str = "epicgameslauncher";
 
-/// Never use a Windows preference restored on Linux.
 pub fn selected(settings: &GlobalSettings) -> bool {
-    cfg!(windows) && settings.flag(KEY)
+    settings.flag(KEY)
 }
 
 /// Opening an unrecognized game with Epic can start a second download.
@@ -47,9 +54,64 @@ pub fn available() -> bool {
         .is_some_and(|exe| std::path::Path::new(&exe).is_file())
 }
 
+/// Asks the desktop who opens Epic's links: call it off the UI thread.
 #[cfg(not(windows))]
 pub fn available() -> bool {
-    false
+    let found = look();
+    *FOUND.lock().unwrap() = Some(found);
+    found.is_some()
+}
+
+/// [`available`] as it was last looked for, for the UI thread.
+pub fn available_now() -> bool {
+    if cfg!(windows) {
+        available()
+    } else {
+        found().is_some()
+    }
+}
+
+/// What [`available`] found last: whether the launcher is the Flatpak.
+static FOUND: Mutex<Option<Option<bool>>> = Mutex::new(None);
+
+/// The Linux launcher that opens Epic's links (`true`: the Flatpak), looked for the first time. The
+/// package and the Flatpak can both be installed, each with games the other knows nothing of.
+fn found() -> Option<bool> {
+    let known = *FOUND.lock().unwrap();
+    known.unwrap_or_else(|| {
+        available();
+        FOUND.lock().unwrap().flatten()
+    })
+}
+
+#[cfg(not(windows))]
+fn look() -> Option<bool> {
+    let argv = heronite_platform::desktop_entry::link_handler(SCHEME)?.argv()?;
+    let program = native_program(&argv)?;
+    // An AppImage can be deleted and leave its entry behind. The sandbox of
+    // Heronite's Flatpak does not see the host's programs.
+    let path = std::path::Path::new(program);
+    let gone = path.is_absolute() && !heronite_platform::flatpak::active() && !path.is_file();
+    (!gone).then(|| path.file_name().is_some_and(|name| name == "flatpak"))
+}
+
+/// The program of an entry's command when it is Epic's Linux launcher: the
+/// package, the AppImage (under any name that starts like it) or the Flatpak.
+/// The Windows one registers itself too, through Wine, and its games are not
+/// in the list of installs read here.
+#[cfg(any(not(windows), test))]
+fn native_program(argv: &[String]) -> Option<&str> {
+    let mut words = argv.iter().map(String::as_str);
+    let program = match words.next()? {
+        env if env.rsplit('/').next() == Some("env") => words.find(|w| !w.contains('='))?,
+        program => program,
+    };
+    let name = program.rsplit('/').next().unwrap_or_default();
+    if name == "flatpak" {
+        return words.any(|w| w == installs::FLATPAK_ID).then_some(program);
+    }
+    let plain: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+    plain.to_ascii_lowercase().starts_with(NATIVE_PROGRAM).then_some(program)
 }
 
 #[cfg(any(windows, test))]
@@ -58,13 +120,9 @@ fn launcher_program(command: &str) -> Option<String> {
     exe.rsplit(['/', '\\']).next()?.eq_ignore_ascii_case(PROGRAM).then_some(exe)
 }
 
-pub fn unavailable_message() -> &'static str {
-    tr!("Install the Epic Games Launcher or choose Legendary in Stores and apps → Epic Games.")
-}
-
 /// Encode each value individually so neither a game id nor an argument
 /// can add an action to the link.
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
@@ -100,9 +158,15 @@ pub fn uninstall_uri(game: &GameInfo) -> String {
     app_uri(game, &game.app_name, "uninstall")
 }
 
+/// The prefix the Linux launcher runs the Windows game `app` in.
+fn prefix(app: &str) -> Option<String> {
+    let data = installs::Sources::detect()?.journal?.parent()?.to_path_buf();
+    Some(data.join("compat").join("compatdata").join(app).to_string_lossy().into_owned())
+}
+
 pub(crate) fn build(game: &GameInfo, app: &str, args: &[String], available: bool) -> LaunchPlan {
     if !available {
-        return LaunchPlan::Unavailable(unavailable_message().into());
+        return LaunchPlan::Unavailable(StoreLauncher::Epic.missing_or_choose());
     }
     let mut uri = app_uri(game, app, "launch");
     uri.push_str("&silent=true");
@@ -110,11 +174,16 @@ pub(crate) fn build(game: &GameInfo, app: &str, args: &[String], available: bool
         uri.push_str("&arg=");
         uri.push_str(&encode(arg));
     }
+    // The host's processes are out of sight of Heronite's Flatpak: the game
+    // is opened and not followed.
+    if heronite_platform::flatpak::active() {
+        return LaunchPlan::Browser { url: uri };
+    }
     let command = crate::clients::link_command(&uri);
-    let folder = game.install.install_path.clone().filter(|p| !p.is_empty());
     // Epic can hand partner titles to another client without a known game
     // folder. In that case there is no process to follow after the request.
-    let handoff = folder.map(|folder| handoff(folder, &command));
+    let folder = game.install.install_path.clone().filter(|p| !p.is_empty());
+    let handoff = folder.map(|folder| handoff(folder, prefix(app).filter(|_| !cfg!(windows)), &command));
     LaunchPlan::Native(ProcessPlan {
         command,
         handoff,
@@ -123,16 +192,17 @@ pub(crate) fn build(game: &GameInfo, app: &str, args: &[String], available: bool
     })
 }
 
-fn handoff(folder: String, command: &Command) -> Handoff {
+fn handoff(folder: String, prefix: Option<String>, command: &Command) -> Handoff {
     let client = ClientHandoff {
-        name: "Epic Games Launcher".into(),
+        name: NAME.into(),
         programs: vec![PROGRAM.into(), "epicwebhelper.exe".into()],
         main: PROGRAM.into(),
+        native: (!cfg!(windows)).then(|| NATIVE_PROGRAM.into()),
         join: command.clone(),
         quiet: true,
         ..Default::default()
     };
-    Handoff { folder: Some(folder), client: Some(client), ..Default::default() }
+    Handoff { folder: Some(folder), prefix, client: Some(client), ..Default::default() }
 }
 
 #[cfg(test)]
@@ -183,10 +253,9 @@ mod tests {
         let plan = build(&game, &game.app_name, &["-dx11".into(), "a&b".into()], true);
         let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
         assert!(!p.ask_legendary && p.prep.is_empty());
-        assert_eq!(p.command.program, "rundll32.exe");
         let uri =
             "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true&arg=-dx11&arg=a%26b";
-        assert_eq!(p.command.args, ["url.dll,FileProtocolHandler", uri]);
+        assert_eq!(p.command, crate::clients::link_command(uri));
         let h = p.handoff.unwrap();
         assert_eq!(h.folder, game.install.install_path);
         let client = h.client.unwrap();
@@ -194,19 +263,24 @@ mod tests {
         assert_eq!(client.main, "epicgameslauncher.exe");
         assert!(matches!(build(&game, "Fortnite", &[], false), LaunchPlan::Unavailable(_)));
         let dlc = build(&game, "Editor", &[], true);
-        assert_eq!(dlc.process().unwrap().command.args[1], "com.epicgames.launcher://apps/Editor?action=launch&silent=true");
+        let link = dlc.process().unwrap().command.args.last().cloned();
+        assert_eq!(link.as_deref(), Some("com.epicgames.launcher://apps/Editor?action=launch&silent=true"));
     }
 
     #[test]
-    fn legendary_is_the_default_and_the_setting_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path());
-        assert!(!selected(&GlobalSettings::load(&paths)));
-        for on in [true, false] {
-            heronite_data::game_config::set_global_setting(&paths, "", KEY, on.into()).unwrap();
-            let global = GlobalSettings::load(&paths);
-            assert_eq!(global.flag(KEY), on);
-            assert_eq!(selected(&global), cfg!(windows) && on);
+    fn the_linux_launcher_is_told_from_the_windows_one_in_wine() {
+        let program = |exec: &str| native_program(&exec.split(' ').map(String::from).collect::<Vec<_>>()).map(String::from);
+        for (exec, found) in [
+            ("EpicGamesLauncher", Some("EpicGamesLauncher")),
+            ("env A=1 /usr/bin/epic-games-launcher", Some("/usr/bin/epic-games-launcher")),
+            ("/home/me/Apps/EpicGamesLauncher-x86_64.AppImage", Some("/home/me/Apps/EpicGamesLauncher-x86_64.AppImage")),
+            ("/usr/bin/flatpak run --command=EpicGamesLauncher com.epicgames.launcher @@u @@", Some("/usr/bin/flatpak")),
+            ("flatpak run com.usebottles.bottles", None),
+            ("env WINEPREFIX=/home/me/.wine wine start /ProgIDOpen com.epicgames.launcher", None),
+            (r"wine C:\EpicGamesLauncher.exe", None),
+            ("heroic", None),
+        ] {
+            assert_eq!(program(exec).as_deref(), found, "{exec}");
         }
     }
 }

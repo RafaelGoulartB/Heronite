@@ -403,6 +403,21 @@ impl Procs for SystemProcs {
         out
     }
 
+    fn native_running(&self, name: &str) -> bool {
+        // Not `comm`: it keeps 15 characters, and is a wrapped program's own.
+        let called = |path: &std::path::Path| path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name));
+        let Ok(rd) = std::fs::read_dir("/proc") else { return false };
+        rd.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).any(|pid| {
+            let started = || {
+                let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+                let argv0 = String::from_utf8_lossy(cmdline.split(|b| *b == 0).next()?).into_owned();
+                Some(called(std::path::Path::new(&argv0)))
+            };
+            let file = || std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| called(&exe));
+            (started() == Some(true) || file()) && self.is_alive(pid)
+        })
+    }
+
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
         let value = env.split(|b| *b == 0).find_map(|kv| kv.strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;

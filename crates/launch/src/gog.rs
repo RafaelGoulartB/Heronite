@@ -17,12 +17,17 @@ use crate::plan::{
 };
 use crate::probe::Probe;
 use crate::settings::GameSettings;
+use crate::store_launcher::StoreLauncher;
 use crate::wine;
 
 /// `defaultSettings` switch: GOG Galaxy starts the games it installed. On by default.
 pub const KEY_LAUNCH_WITH_GALAXY: &str = "heroniteLaunchWithGalaxy";
 
-const GALAXY_NAME: &str = "GOG Galaxy";
+/// `defaultSettings` switch: GOG Galaxy installs, updates and starts GOG's games in place of gogdl.
+/// Off by default.
+pub const KEY_USE_GALAXY: &str = "heroniteUseGogGalaxy";
+
+pub const GALAXY_NAME: &str = "GOG Galaxy";
 /// GOG Galaxy's own programs (lowercase): never the game. Not its services, which outlive the
 /// client: a Galaxy closed before it started the game would look open.
 const GALAXY_PROGRAMS: [&str; 3] = ["galaxyclient.exe", "galaxyclient helper.exe", "gog galaxy notifications renderer.exe"];
@@ -156,8 +161,18 @@ fn through_galaxy(
 ) -> Result<LaunchPlan, Option<String>> {
     let from_galaxy = install_origins::get(&ctx.paths, "gog", app)
         .is_some_and(|o| o.origin == Origin::GogGalaxy && install_origins::same_install_path(&o.install_path, install_path));
-    if !from_galaxy || !ctx.global.flag_or(KEY_LAUNCH_WITH_GALAXY, true) {
+    // Chosen for the whole store: Heronite never starts its games by itself.
+    let chosen = StoreLauncher::Galaxy.selected(&ctx.global);
+    if !from_galaxy || !(chosen || ctx.global.flag_or(KEY_LAUNCH_WITH_GALAXY, true)) {
         return Err(None);
+    }
+    if chosen {
+        let Some(exe) = galaxy_client(probe) else { return Ok(LaunchPlan::Unavailable(StoreLauncher::Galaxy.missing_or_choose())) };
+        let mut plan = galaxy_plan(exe, app, install_path);
+        if let (true, Some(process)) = (own_start, plan.process_mut()) {
+            process.notes.push("GOG Galaxy does not take the program or the arguments set for the game".into());
+        }
+        return Ok(plan);
     }
     if own_start {
         return Err(Some("GOG Galaxy installed the game, but it cannot start it with another program or arguments".into()));
@@ -216,6 +231,15 @@ fn galaxy_plan(exe: String, app: &str, install_path: &str) -> LaunchPlan {
         handoff: Some(Handoff { folder: Some(install_path.to_string()), client: Some(client), ..Default::default() }),
         ..Default::default()
     })
+}
+
+pub(crate) fn galaxy_installed() -> bool {
+    galaxy_client(&crate::probe::SystemProbe).is_some()
+}
+
+/// Galaxy's own link to a page about the game `id`.
+pub(crate) fn galaxy_uri(page: &str, id: &str) -> String {
+    format!("goggalaxy://{page}/{}", crate::epic_launcher::encode(id))
 }
 
 /// `GalaxyClient.exe`: where Galaxy's registry key says, else its usual folders.
@@ -498,6 +522,15 @@ mod tests {
             let mut off = ctx.clone();
             off.global.defaults.insert(KEY_LAUNCH_WITH_GALAXY.into(), false.into());
             assert!(direct(&plan(&off, &with_galaxy(), &sync)), "turned off");
+
+            // Chosen for the store, it starts its games whatever else is set.
+            off.global.defaults.insert(KEY_USE_GALAXY.into(), true.into());
+            for settings in [&sync, &args] {
+                assert_eq!(plan(&off, &with_galaxy(), settings).process().unwrap().command.program, galaxy);
+            }
+            assert!(matches!(plan(&off, &probe(), &sync), LaunchPlan::Unavailable(_)));
+            install_origins::forget(&paths, "gog", "42");
+            assert!(direct(&plan(&off, &with_galaxy(), &sync)), "Heronite's own copy stays with it");
         }
     }
 }

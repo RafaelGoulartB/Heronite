@@ -10,6 +10,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trc};
 
+use super::launcher_choice::LauncherChoice;
 use super::shelf::{Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
 use super::store_reading::StoreReading;
@@ -66,6 +67,7 @@ pub struct StorePage<K: StoreKind> {
     gog_playtime_sync: bool,
     /// GOG Galaxy starts the games it installed (`heronite_launch::gog::KEY_LAUNCH_WITH_GALAXY`).
     galaxy_launch: bool,
+    launcher: Option<Entity<LauncherChoice>>,
     /// The library also has the games of the itch.io collections (`heronite_itch::library::KEY_COLLECTION_GAMES`).
     collection_games: bool,
     notice: Option<(SharedString, bool)>,
@@ -157,6 +159,11 @@ impl<K: StoreKind> StorePage<K> {
             Store::Amazon => "Amazon Games",
             Store::Itch => "itch.io",
         };
+        let debug = crate::env::value("HERONITE_DEBUG_STORE_PAGE");
+        let launcher = LauncherChoice::of(K::STORE.runner(), debug.as_deref(), window, cx);
+        if let Some(launcher) = &launcher {
+            cx.observe(launcher, |_, _, cx| cx.notify()).detach();
+        }
         let shelf = Shelf::new(Of::Store(games), &ctx.data_paths, &ctx.app, cx);
         let mut this = Self {
             ctx,
@@ -173,6 +180,7 @@ impl<K: StoreKind> StorePage<K> {
                 && heronite_gog::galaxy::has_games(),
             gog_playtime_sync,
             galaxy_launch,
+            launcher,
             collection_games,
             notice: None,
             dialog: None,
@@ -193,8 +201,8 @@ impl<K: StoreKind> StorePage<K> {
             })
             .detach();
         }
-        // Screenshots: `HERONITE_DEBUG_STORE_PAGE=import|logout`.
-        match crate::env::value("HERONITE_DEBUG_STORE_PAGE").as_deref() {
+        // Screenshots: `HERONITE_DEBUG_STORE_PAGE=import|logout` (and [`LauncherChoice::of`]'s).
+        match debug.as_deref() {
             Some("import") => this.open_import(window, cx),
             Some("logout") => this.confirm_logout = true,
             _ => {}
@@ -206,11 +214,19 @@ impl<K: StoreKind> StorePage<K> {
         K::STORE
     }
 
+    /// The store's launcher asks where to install, and starts and manages what it installed.
+    fn official(&self, cx: &App) -> bool {
+        self.launcher.as_ref().is_some_and(|l| l.read(cx).official())
+    }
+
     /// The page came on screen: the default install folder may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         if self.store() == Store::Gog {
             self.gog_playtime_sync = heronite_gog::playtime::sync_enabled(&self.ctx.data_paths);
             self.galaxy_launch = galaxy_launch_enabled(&self.ctx.data_paths);
+        }
+        if let Some(launcher) = &self.launcher {
+            launcher.update(cx, |l, cx| l.refresh(cx));
         }
         if self.store() == Store::Itch {
             self.collection_games = heronite_itch::library::collection_games_shown(&self.ctx.data_paths);

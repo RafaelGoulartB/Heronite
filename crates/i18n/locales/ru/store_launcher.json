@@ -1,0 +1,8 @@
+{
+  "Game launcher": "Лаунчер игр",
+  "Install {launcher}, or choose {tool} in Stores and apps → {store}.": "Установите {launcher} или выберите {tool} в разделе «Магазины и приложения → {store}».",
+  "Install, update and play games directly in Heronite.": "Устанавливайте, обновляйте и запускайте игры прямо в Heronite.",
+  "Manage in {launcher}": "Управлять в {launcher}",
+  "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "{launcher} управляет новыми загрузками и играми, которые установил. Остальные копии остаются в {tool}.",
+  "{launcher} is not installed on this computer. Install it to use it here.": "{launcher} не установлен на этом компьютере. Установите его, чтобы использовать здесь."
+}

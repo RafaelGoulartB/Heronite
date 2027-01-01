@@ -136,6 +136,9 @@ pub struct ClientHandoff {
     /// The client's main program (`Client::main_program()`): while it runs in the prefix, `join` is
     /// spawned instead of the command.
     pub main: String,
+    /// The lowercase name of a client that is a Linux program itself and runs its Windows games in
+    /// prefixes of its own, where it is never seen.
+    pub native: Option<String>,
     /// Asks the client that already runs to start the game.
     pub join: Command,
     /// The game's own settings the client is started with ([`crate::client_game::mark`]); `None`:

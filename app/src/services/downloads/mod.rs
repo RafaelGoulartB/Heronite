@@ -13,6 +13,7 @@ mod library_file;
 mod ops;
 mod queue;
 mod relocate;
+mod store_launcher;
 mod stores;
 mod types;
 mod updates;
@@ -30,6 +31,7 @@ use heronite_epic::queue::DmElement;
 use heronite_epic::user::UserInfo;
 use heronite_epic::{library, user};
 use heronite_i18n::tr;
+use heronite_launch::store_launcher::StoreLauncher;
 
 use eos::EosEntry;
 use queue::LazyJob;
@@ -52,7 +54,8 @@ pub struct Downloads {
     /// Pauses the queue while the connection is down.
     offline: connectivity::OfflineWatch,
     updates: HashSet<String>,
-    epic_launcher: bool,
+    /// The stores' own launchers the user chose in place of Heronite's tools.
+    launchers: Vec<StoreLauncher>,
     launcher_recheck: heronite_epic::egl::Recheck,
     /// `HERONITE_DEBUG_FAKE_UPDATE=<appName>`: shows an update for screenshots.
     fake_update: Option<String>,
@@ -142,11 +145,10 @@ impl Downloads {
         .detach();
 
         let snapshot = manager.snapshot();
-        let epic_launcher =
-            cfg!(windows) && heronite_launch::epic_launcher::selected(&heronite_launch::settings::GlobalSettings::load(&data_paths));
+        let launchers = store_launcher::chosen(&data_paths);
         let mut this = Self {
             data_paths,
-            epic_launcher,
+            launchers,
             launcher_recheck: Default::default(),
             manager,
             snapshot,
@@ -223,7 +225,7 @@ impl Downloads {
     }
 
     pub(super) fn healthy_epic_updates(&self) -> impl Iterator<Item = &String> {
-        self.updates.iter().filter(|a| !self.epic_launcher_manages(a) && self.is_healthy("legendary", a))
+        self.updates.iter().filter(|a| self.launcher_of("legendary", a).is_none() && self.is_healthy("legendary", a))
     }
 
     pub(super) fn healthy_store_updates(&self, store: Store) -> impl Iterator<Item = &String> {
@@ -271,7 +273,7 @@ impl Downloads {
     }
 
     fn has_real_update(&self, app_name: &str) -> bool {
-        (!self.epic_launcher_manages(app_name) && self.updates.contains(app_name) && self.is_healthy("legendary", app_name))
+        (self.launcher_of("legendary", app_name).is_none() && self.updates.contains(app_name) && self.is_healthy("legendary", app_name))
             || (self.gog.updates.contains(app_name) && self.is_healthy("gog", app_name))
             || (self.amazon.updates.contains(app_name) && self.is_healthy("nile", app_name))
             || (self.itch.updates.contains(app_name) && self.is_healthy("itch", app_name))
@@ -320,7 +322,7 @@ impl Downloads {
         cx.emit(ev);
     }
 
-    fn toast(&self, cx: &mut Context<Self>, text: impl Into<String>, error: bool) {
+    pub fn toast(&self, cx: &mut Context<Self>, text: impl Into<String>, error: bool) {
         let text = text.into();
         log::info!("downloads: {text}");
         self.emit(cx, DownloadsEvent::Toast(text, error));

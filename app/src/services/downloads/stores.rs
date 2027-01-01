@@ -4,6 +4,7 @@ use heronite_data::DataPaths;
 use heronite_epic::cmd::Cancel;
 use heronite_epic::ops::{self as epic_ops, OpResult};
 use heronite_gog::cmd::Gogdl;
+use heronite_gog::installed::Installed;
 use heronite_i18n::{tr, trn};
 use heronite_itch::butler::Butler;
 use serde_json::Value;
@@ -17,6 +18,7 @@ struct Local {
     installed: usize,
     updates: Vec<String>,
     pinned: Vec<String>,
+    from_launcher: Vec<String>,
 }
 
 fn read_local(paths: &DataPaths, store: Store) -> Local {
@@ -24,6 +26,8 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
     match store {
         Store::Gog => {
             let stats = heronite_gog::library::stats(paths);
+            let installed = heronite_gog::installed::load(paths);
+            let apps = |of: fn(&Installed) -> bool| installed.iter().filter(|g| of(g)).map(|g| g.app_name.clone()).collect();
             Local {
                 account: heronite_gog::user::account(paths).filter(|_| heronite_gog::user::is_logged_in(paths)).map(|a| Account {
                     logged_in: true,
@@ -33,7 +37,8 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 owned: stats.owned,
                 installed: stats.installed,
                 updates: if reading { heronite_gog::updates::cached_updates(paths) } else { Vec::new() },
-                pinned: heronite_gog::installed::load(paths).into_iter().filter(|g| g.pinned_version).map(|g| g.app_name).collect(),
+                pinned: apps(|g| g.pinned_version),
+                from_launcher: apps(Installed::from_galaxy),
             }
         }
         Store::Amazon => {
@@ -48,6 +53,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 installed: stats.installed,
                 updates: if reading { heronite_amazon::updates::cached_updates(paths) } else { Vec::new() },
                 pinned: Vec::new(),
+                from_launcher: Vec::new(),
             }
         }
         Store::Itch => {
@@ -62,6 +68,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 installed: stats.installed,
                 updates: if reading { heronite_itch::ops::cached_updates(paths) } else { Vec::new() },
                 pinned: Vec::new(),
+                from_launcher: Vec::new(),
             }
         }
     }
@@ -169,6 +176,7 @@ impl Downloads {
         st.installed = local.installed;
         st.updates = local.updates.into_iter().collect();
         st.pinned = local.pinned.into_iter().collect();
+        st.from_launcher = local.from_launcher.into_iter().collect();
     }
 
     /// Account, counts and known updates of `store` from its files.

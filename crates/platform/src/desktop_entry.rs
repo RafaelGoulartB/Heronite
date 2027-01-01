@@ -221,6 +221,22 @@ pub fn read(path: &Path) -> Option<DesktopEntry> {
     DesktopEntry::parse(path, &String::from_utf8_lossy(&bytes), &languages())
 }
 
+/// The program the desktop opens `scheme:` links with. Runs `xdg-mime`.
+pub fn link_handler(scheme: &str) -> Option<DesktopEntry> {
+    let mut cmd = Command::new("xdg-mime");
+    cmd.args(["query", "default", &format!("x-scheme-handler/{scheme}")]);
+    let out = crate::flatpak::host(cmd).output().ok()?;
+    let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !id.ends_with(".desktop") || id.contains('/') {
+        return None;
+    }
+    // The user's own entries are not where the variables of a sandbox say.
+    let host = crate::flatpak::active().then(|| crate::flatpak::host_xdg("XDG_DATA_HOME", ".local/share")).flatten();
+    let files: Vec<PathBuf> = host.into_iter().chain(share_dirs()).map(|d| d.join("applications").join(&id)).collect();
+    let (path, bytes) = read_first(&files)?;
+    DesktopEntry::parse(&path, &String::from_utf8_lossy(&bytes), &languages())
+}
+
 /// Every program's entry of this computer, hidden ones included. An entry
 /// takes the place of the ones with its name in the folders after it.
 pub fn installed() -> Vec<DesktopEntry> {

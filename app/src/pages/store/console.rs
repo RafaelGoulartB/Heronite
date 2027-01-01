@@ -5,14 +5,14 @@ use heronite_i18n::{tr, trn};
 use super::{installed_count, StoreKind, StorePage, Then};
 use crate::console::kit::{self, u};
 use crate::console::layers::HasLayer;
-use crate::console::list::{Outcome, Row};
+use crate::console::list::{Outcome, Row, Value};
 use crate::console::osk::{Osk, OskEvent};
 use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::Layer;
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::pages::store_folder::StoreFolder;
-use crate::pages::{stores, PageEvent};
+use crate::pages::{launcher_choice, stores, PageEvent};
 use crate::services::downloads::Store;
 
 impl<K: StoreKind> HasLayer for StorePage<K> {
@@ -27,7 +27,9 @@ impl<K: StoreKind> StorePage<K> {
         let s = self.svc.read(cx);
         let state = s.store(store).clone();
         let updates = s.store_updates_count(store);
+        let official = self.official(cx);
         let mut rows = self.reading.console_rows(cx);
+        rows.extend(self.launcher.as_ref().map(|l| l.read(cx).console_row()));
         rows.push(Row::header(tr!("Account")));
         if state.account.logged_in {
             rows.push(Row::info("account", state.account.name.clone(), tr!("Signed in")).icon(Icon::AccountCircle));
@@ -70,7 +72,9 @@ impl<K: StoreKind> StorePage<K> {
                         .icon(Icon::FolderOpen)
                         .enabled(!busy),
                 );
-                rows.push(Row::toggle("galaxy-launch", tr!("Start with GOG Galaxy"), self.galaxy_launch).desc(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")));
+                if !official {
+                    rows.push(Row::toggle("galaxy-launch", tr!("Start with GOG Galaxy"), self.galaxy_launch).desc(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")));
+                }
             }
             if store == Store::Itch && self.reading.enabled(cx) {
                 rows.push(
@@ -138,7 +142,9 @@ impl<K: StoreKind> StorePage<K> {
                 )),
             );
         }
-        rows.extend(self.folder.read(cx).console_rows());
+        if !official {
+            rows.extend(self.folder.read(cx).console_rows());
+        }
         if store == Store::Itch && self.reading.enabled(cx) {
             let busy = self.svc.read(cx).itch_scanning();
             rows.push(
@@ -265,6 +271,12 @@ impl<K: StoreKind> PadTarget for StorePage<K> {
         }
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
+            Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == launcher_choice::ROW => {
+                if let Some(launcher) = self.launcher.clone() {
+                    launcher.update(cx, |l, cx| l.choose(index == 1, cx));
+                }
+                true
+            }
             Outcome::Activate(id) | Outcome::Changed(id, _) => {
                 self.console_activate(&id, window, cx);
                 true
