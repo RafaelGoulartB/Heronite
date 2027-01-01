@@ -2,6 +2,7 @@
 //! of a store's or an emulator's games, and the tiles Settings → Library is
 //! made of. All of them share one texture cache.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
 
@@ -64,13 +65,17 @@ pub struct GameArt {
     covers: Option<Covers>,
 }
 
-struct GameArtGlobal(Entity<GameArt>);
+struct GameArtGlobal {
+    art: Entity<GameArt>,
+    /// Filled once per library, only if a store extension is shown.
+    extension_counts: OnceCell<HashMap<String, (usize, usize)>>,
+}
 impl Global for GameArtGlobal {}
 
 impl GameArt {
     pub fn get(data_paths: &DataPaths, app: &AppPaths, cx: &mut App) -> Entity<Self> {
         if let Some(g) = cx.try_global::<GameArtGlobal>() {
-            return g.0.clone();
+            return g.art.clone();
         }
         let entity = cx.new(|_| Self {
             lib: Weak::new(),
@@ -80,7 +85,7 @@ impl GameArt {
             paths: (data_paths.clone(), app.clone()),
             covers: None,
         });
-        cx.set_global(GameArtGlobal(entity.clone()));
+        cx.set_global(GameArtGlobal { art: entity.clone(), extension_counts: OnceCell::new() });
         entity
     }
 
@@ -94,6 +99,19 @@ impl GameArt {
             }
             cx.notify();
         });
+        cx.global_mut::<GameArtGlobal>().extension_counts.take();
+    }
+
+    /// The store list needs fresh counts on a reload, even on pages without a shelf.
+    pub fn watch_library<V: 'static>(cx: &mut Context<V>) {
+        cx.observe_global::<GameArtGlobal>(|_, cx| cx.notify()).detach();
+    }
+
+    /// Games visible on this extension's shelf and how many are installed.
+    pub fn extension_counts(ext_id: &str, cx: &App) -> Option<(usize, usize)> {
+        let lib = Self::library(cx)?;
+        let counts = cx.global::<GameArtGlobal>().extension_counts.get_or_init(|| count_extensions(&lib));
+        Some(counts.get(ext_id).copied().unwrap_or_default())
     }
 
     /// The games of `of`: read off the UI thread (a picture on a slow disk is
@@ -128,7 +146,7 @@ impl GameArt {
 
     /// The library on screen in the Collection; `None` while it loads.
     pub fn library(cx: &App) -> Option<Arc<Library>> {
-        cx.try_global::<GameArtGlobal>()?.0.read(cx).lib.upgrade()
+        cx.try_global::<GameArtGlobal>()?.art.read(cx).lib.upgrade()
     }
 
     /// Where to look for the covers of `keys` (`runner_appName`), read off the
@@ -190,7 +208,7 @@ impl GameArt {
 
     /// The page that showed covers went out of sight: frees them all.
     pub fn release(window: &mut Window, cx: &mut App) {
-        if let Some(art) = cx.try_global::<GameArtGlobal>().map(|g| g.0.clone()) {
+        if let Some(art) = cx.try_global::<GameArtGlobal>().map(|g| g.art.clone()) {
             art.update(cx, |a, _| {
                 if let Some(covers) = &mut a.covers {
                     covers.forget(window);
@@ -222,12 +240,32 @@ pub fn cover_tile(src: Option<ImageSource>, title: Option<&str>, w: f32) -> Div 
     }
 }
 
+/// A store sync tags its games with both the owner and an `ext:` source.
+/// A plain sideload made by the same extension is not one of them.
+pub(crate) fn extension_owner(g: &CollectionGame) -> Option<&str> {
+    g.meta.as_ref().filter(|m| m.source.starts_with("ext:"))?.plugin_id.as_deref()
+}
+
+fn count_extensions(lib: &Library) -> HashMap<String, (usize, usize)> {
+    let mut counts = HashMap::new();
+    for game in lib.games.iter().filter(|g| !g.hidden) {
+        if let Some(id) = extension_owner(game) {
+            let (total, installed) = counts.entry(id.to_owned()).or_insert((0, 0));
+            *total += 1;
+            *installed += usize::from(game.installed);
+        }
+    }
+    counts
+}
+
 /// Which games a [`Shelf`] shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Of {
     /// The ones the Collection's Store filter lists under this name, the games
     /// of other stores linked to Steam included.
     Store(&'static str),
+    /// The extension's own games. The Collection's Store filter uses the display name.
+    Extension { id: String, name: &'static str },
     /// The ones one emulator starts.
     Emulator(String),
     /// Every emulated game.
@@ -240,6 +278,7 @@ impl Of {
         let emulator = || g.meta.as_deref().filter(|_| emulated)?.emulator_id.as_deref().filter(|id| !id.is_empty());
         match self {
             Of::Store(name) => g.facets[FacetKind::Store.index()].iter().any(|i| i.value.as_ref() == *name),
+            Of::Extension { id, .. } => extension_owner(g) == Some(id.as_str()),
             Of::Emulator(id) => emulator() == Some(id.as_str()),
             Of::Emulated => emulator().is_some(),
         }
@@ -250,7 +289,7 @@ impl Of {
     pub fn filter(&self, lib: &Library, emulators: &HashMap<String, String>, ui: &mut UiState) {
         ui.clear_filters();
         match self {
-            Of::Store(name) => ui.facet_filters.store = vec![name.to_string()],
+            Of::Store(name) | Of::Extension { name, .. } => ui.facet_filters.store = vec![name.to_string()],
             Of::Emulator(_) | Of::Emulated => {
                 let names = lib.games.iter().filter(|g| self.has(g)).filter_map(|g| emulators.get(&g.key).cloned());
                 ui.emulators = names.collect::<BTreeSet<_>>().into_iter().collect();
@@ -281,6 +320,17 @@ struct Read {
 
 /// The most covers a row can need (an ultrawide window's column is not wider).
 const MOST: usize = 16;
+
+/// How many covers fit, reserving the last tile for "See all" when needed.
+fn layout(total: usize, width: f32) -> (usize, f32) {
+    let (per, w) = fit(width, TILE_MIN, GAP);
+    let per = per.min(MOST);
+    (if total > per { per - 1 } else { per }, w)
+}
+
+pub(super) fn has_more_tile(total: usize, width: f32) -> bool {
+    total > layout(total, width).0
+}
 
 impl Row {
     /// The installed games of `of`, then the ones played last, then by name.
@@ -340,10 +390,7 @@ impl Shelf {
     /// The row, `width` wide; nothing while the library has none of its games.
     pub fn render<V: EventEmitter<PageEvent> + 'static>(&self, width: f32, window: &mut Window, cx: &mut Context<V>) -> Option<Div> {
         let games = self.art.update(cx, |a, cx| a.row(&self.of, cx)).filter(|r| !r.games.is_empty())?;
-        let (per, w) = fit(width, TILE_MIN, GAP);
-        let per = per.min(MOST);
-        // The last tile opens the Collection with all of them.
-        let shown = if games.total > per { per - 1 } else { per };
+        let (shown, w) = layout(games.total, width);
         let scale = window.scale_factor();
         let mut row = div().flex().gap(px(GAP));
         for g in games.games.iter().take(shown) {
@@ -459,7 +506,43 @@ mod tests {
             let (n, w) = fit(room, 92., 12.);
             let taken = n as f32 * w + (n - 1) as f32 * 12.;
             assert!(w >= 92. && taken <= room && room - taken < n as f32, "{room}: {n} of {w}");
+            let full = n.min(super::MOST);
+            assert!(!super::has_more_tile(full, room));
+            assert!(super::has_more_tile(full + 1, room));
         }
+    }
+
+    #[test]
+    fn extension_counts_and_covers_follow_the_owner_and_skip_hidden_games_and_plain_sideloads() {
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let ids = ["installed", "listed", "hidden", "other", "manual"];
+        let games: Vec<_> = ids.iter().map(|id| json!({"runner": "sideload", "app_name": id, "title": id})).collect();
+        json_store::write(&paths.sideload_library(), &json!({ "games": games })).unwrap();
+        let mut meta = json!({"games": {}});
+        for id in ids {
+            let owner = if id == "other" { "other-library" } else { "my-library" };
+            let source = if id == "manual" { "manual" } else { "ext:mine" };
+            meta["games"][id] = json!({"appName": id, "runner": "sideload", "pluginId": owner, "source": source});
+        }
+        json_store::write(&paths.local_meta(), &meta).unwrap();
+        let mut lib = Library::load(&paths).unwrap();
+        for game in &mut lib.games {
+            let g = Arc::make_mut(game);
+            g.installed = g.app_name == "installed";
+            g.hidden = g.app_name == "hidden";
+        }
+        let counts = super::count_extensions(&lib);
+        assert_eq!(counts["my-library"], (2, 1));
+        assert_eq!(counts["other-library"], (1, 0));
+        let of = Of::Extension { id: "my-library".into(), name: "My Store" };
+        let visible: Vec<_> = lib.games.iter().filter(|g| !g.hidden && of.has(g)).map(|g| g.app_name.as_str()).collect();
+        assert_eq!(visible, ["installed", "listed"]);
+        let mut ui = UiState::default();
+        of.filter(&lib, &HashMap::new(), &mut ui);
+        assert_eq!(ui.facet_filters.store, ["My Store"]);
     }
 
     #[test]

@@ -98,8 +98,23 @@ impl CollectionView {
     }
 
     pub(super) fn filters_target(&self) -> (usize, TabSpec) {
-        let (tab, spec) = self.console_tab_spec();
+        let (tab, mut spec) = self.console_tab_spec();
+        if let Some((source, _)) = self.console.tab_navs.get(tab).and_then(|nav| nav.grid.store_scope.as_ref()) {
+            spec.source.clone_from(source);
+        }
         target_for(tab, spec, &look::theme().tabs, self.viewing_scoped_grid())
+    }
+
+    /// Store pages can be reached from a game, world or another temporary
+    /// grid. Give See all the whole store and leave the underlying tab intact.
+    pub(in crate::collection) fn console_show_store_games(&mut self, id: &str, name: &'static str) {
+        self.console.achievements = None;
+        self.close_game_page();
+        self.console.exit_world();
+        self.console.close_results();
+        self.open_scoped_grid(self.console_tab_spec().1, self.console.world_filters());
+        self.tab_nav(self.console.tab).grid.store_scope = Some((format!("extension-store:{id}"), name));
+        self.console_show_filtered();
     }
 
     pub(super) fn open_scoped_grid(&mut self, origin: TabSpec, filters: Filters) {
@@ -514,6 +529,7 @@ mod tests {
             previous_search: "library query".into(),
         });
         console.search = "shelf query".into();
+        console.tab_navs[0].grid.store_scope = Some(("extension-store:games".into(), "Games"));
         assert!(!console.results_origin_changed(std::slice::from_ref(&origin), &[]));
         console.tab_navs[0].grid.filters.shelf = Some(("recent".into(), "Recent".into()));
         assert!(console.results_origin_changed(std::slice::from_ref(&origin), &[]));
@@ -531,6 +547,7 @@ mod tests {
         assert_eq!(console.search, "library query");
         assert_eq!(console.kept_filters.show, 2);
         assert_eq!(console.tab_navs[0].grid.index, 9);
+        assert_eq!(console.tab_navs[0].grid.store_scope, None);
         assert!(console.tab_navs[0].grid.filters.favourites);
         assert!(console.results.is_none());
     }

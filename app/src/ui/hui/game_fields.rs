@@ -416,6 +416,7 @@ from = "note"
             id: m.id.clone(),
             source: Some(m.clone()),
             manifest: Some(m),
+            store_icon: None,
             record: Some(InstallRecord { enabled: true, ..Default::default() }),
             error: None,
             status: ExtStatus::Running,

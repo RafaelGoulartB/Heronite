@@ -26,13 +26,29 @@ impl CollectionView {
             let read = service.read(cx);
             sync_ext_cache(read.snapshot(), read.installed());
         }
-        cx.subscribe_in(&service, window, |this, svc, ev: &ExtensionsEvent, window, cx| match ev {
+        // The initial debug route can name a page registered asynchronously.
+        let mut pending = crate::env::value("HERONITE_DEBUG_PAGE").filter(|route| route.starts_with("ext:"));
+        if !service.read(cx).loading() {
+            if let Some(page) = pending.take().and_then(|s| crate::pages::Page::from_debug(&s)) {
+                self.navigate(page, window, cx);
+            }
+        }
+        cx.subscribe_in(&service, window, move |this, svc, ev: &ExtensionsEvent, window, cx| match ev {
             ExtensionsEvent::Changed => {
                 let (proposal, snap, installed) = {
                     let read = svc.read(cx);
                     (read.grid_proposal().map(|(_, p)| *p).unwrap_or_default(), read.snapshot(), read.installed().to_vec())
                 };
                 sync_ext_cache(snap, &installed);
+                this.pages.refresh_extension_stores();
+                if matches!(this.page, crate::pages::Page::Ext(p) if p.is_store() && !p.available()) {
+                    this.navigate(this.pages.stores_page(), window, cx);
+                }
+                if !svc.read(cx).loading() {
+                    if let Some(page) = pending.take().and_then(|s| crate::pages::Page::from_debug(&s)) {
+                        this.navigate(page, window, cx);
+                    }
+                }
                 this.note_boot_intro(cx);
                 if proposal != this.ext_grid {
                     this.ext_grid = proposal;

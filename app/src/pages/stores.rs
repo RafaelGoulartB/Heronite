@@ -1,24 +1,29 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_clients::Account;
 use heronite_data::clients::Client;
 use heronite_data::store_libraries::Source;
+use heronite_ext::Manifest;
 use heronite_i18n::{n_, tr, trn};
 
+use super::ext_page::ExtPage;
 use super::settings::Section;
-use super::side_nav::{self, Dot};
+use super::shelf::GameArt;
+use super::side_nav::{self, Dot, Mark};
 use super::{Page, PageEvent};
 use crate::console::Pad;
 use crate::icons::Icon;
 use crate::services::clients::{Activity, ClientState};
 use crate::services::downloads::Store;
+use crate::services::extensions::{extensions_service, extensions_started, ExtensionsEvent};
 use crate::services::steam_library::{SteamState, Summary};
 use crate::services::xbox_library::Found;
 
-/// The pages of the list, in its order (and of LB / RB).
+/// The built-in pages, in list order.
 pub const PAGES: [Page; 11] = [
     Page::Steam,
     Page::Epic,
@@ -42,12 +47,25 @@ const GROUPS: [(&str, &[Page]); 3] = [
 /// Whether `page` is a store's: Software is on the list, with an entry of its
 /// own in the menus.
 pub fn is_store_page(page: Page) -> bool {
-    page != Page::Software && PAGES.contains(&page)
+    match page {
+        Page::Ext(p) => p.is_store(),
+        _ => page != Page::Software && PAGES.contains(&page),
+    }
 }
 
-/// The store pages this system has, in [`PAGES`] order.
+/// The sidebar and LB / RB use the same order. Only extensions currently
+/// contributing to the UI are passed in, including stores with no nav page.
+fn groups(manifests: &[Arc<Manifest>]) -> [(&'static str, Vec<Page>); GROUPS.len()] {
+    let mut groups = GROUPS.map(|(name, pages)| (name, pages.iter().copied().filter(|p| p.available()).collect::<Vec<_>>()));
+    let mut stores: Vec<_> = manifests.iter().filter_map(|m| Some((ExtPage::store(m)?, &m.id))).collect();
+    stores.sort_by_cached_key(|(page, id)| (page.title().to_lowercase(), *id));
+    groups[0].1.extend(stores.into_iter().map(|(page, _)| Page::Ext(page)));
+    groups
+}
+
+/// All available pages, including enabled store extensions.
 pub fn shown() -> Vec<Page> {
-    PAGES.into_iter().filter(|p| p.available()).collect()
+    groups(&crate::ui::hui::cached_manifests()).into_iter().flat_map(|(_, pages)| pages).collect()
 }
 
 /// Title of the store pages' list.
@@ -72,6 +90,15 @@ fn glance(dot: Dot, line: impl Into<String>) -> Glance {
 /// "80 games · 1 installed".
 fn counts(games: usize, installed: usize) -> String {
     format!("{} \u{b7} {}", trn!(games, "{n} game", "{n} games"), super::store::installed_count(installed))
+}
+
+/// The same counts next to the store's name and above its covers.
+pub(super) fn extension_line(id: &str, cx: &App) -> String {
+    match GameArt::extension_counts(id, cx) {
+        None => tr!("Loading\u{2026}").to_owned(),
+        Some((0, _)) => tr!("No games yet").to_owned(),
+        Some((total, installed)) => counts(total, installed),
+    }
 }
 
 /// A store Heronite signs in to (Epic Games, GOG, Amazon Games, itch.io).
@@ -188,6 +215,8 @@ fn glance_of(page: Page, cx: &App) -> Glance {
         Page::Ea => client(Client::Ea),
         Page::Ubisoft => client(Client::Ubisoft),
         Page::Rockstar => client(Client::Rockstar),
+        // Synced games do not imply that the user is still signed in.
+        Page::Ext(p) => p.ids().map_or(UNKNOWN, |(id, _)| Glance { dot: None, line: extension_line(&id, cx) }),
         Page::Software => crate::services::software_started(cx).map_or_else(unknown, |s| {
             let count = s.read(cx).tools().len();
             glance(if count == 0 { Dot::Off } else { Dot::On }, super::software::count_line(count))
@@ -201,7 +230,7 @@ fn glance_of(page: Page, cx: &App) -> Glance {
 pub fn connected(cx: &App) -> (Vec<Icon>, bool) {
     let mut logos = vec![];
     let mut expired = false;
-    for page in shown().into_iter().filter(|p| is_store_page(*p)) {
+    for page in PAGES.into_iter().filter(|p| p.available() && is_store_page(*p)) {
         let dot = glance_of(page, cx).dot;
         // Of the accounts Heronite signs in to, only an ended one asks for attention.
         expired |= dot == Some(Dot::Attention) && matches!(page, Page::Epic | Page::Gog | Page::Amazon | Page::Itch);
@@ -218,6 +247,14 @@ fn glances(cx: &App) -> Vec<Glance> {
 
 /// Follows what the list says of every store, for a page that shows it.
 pub fn watch<V: 'static>(cx: &mut Context<V>) {
+    GameArt::watch_library(cx);
+    let service = extensions_service(cx);
+    cx.subscribe(&service, |_, _, ev: &ExtensionsEvent, cx| {
+        if matches!(ev, ExtensionsEvent::Changed) {
+            cx.notify();
+        }
+    })
+    .detach();
     let libraries = crate::services::store_libraries::get(cx);
     cx.observe(&libraries, |_, _, cx| cx.notify()).detach();
     crate::services::software(cx);
@@ -264,24 +301,41 @@ fn other_launchers<V: EventEmitter<PageEvent> + 'static>(rail: bool, cx: &mut Co
     }))
 }
 
+/// Both the list and the sheet use the current package's logo when available.
+fn mark(page: Page, cx: &App) -> Mark {
+    let image = match page {
+        Page::Ext(p) => p.ids().and_then(|(id, _)| extensions_started(cx)?.read(cx).installed_ext(&id)?.store_icon.clone()),
+        _ => None,
+    };
+    image.map_or_else(|| page.icon().into(), Mark::Image)
+}
+
 /// The list of the stores and what goes with them.
 fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, window: &mut Window, cx: &mut Context<V>) -> Div {
     let rail = side_nav::compact(window);
     let item = |p: Page| {
         let g = glance_of(p, cx);
         let page = cx.entity().downgrade();
-        side_nav::item(rail, SharedString::from(format!("stores-nav-{p:?}")), p.icon(), p.title(), g.line, g.dot, p == active).on_click(
-            move |_, _, cx| {
+        let extension = matches!(p, Page::Ext(_));
+        // A compact item's title is only in its tooltip.
+        let tip = || format!("{} · {}", p.title(), tr!("Extension"));
+        let title: SharedString = if rail && extension { tip().into() } else { p.title().into() };
+        side_nav::item(rail, SharedString::from(format!("stores-nav-{p:?}")), mark(p, cx), title, g.line, g.dot, p == active)
+            .when(extension, |row| {
+                row.when(!rail, |r| r.tooltip(crate::ui::tooltip(tip()))).child(
+                    crate::ui::icon(Icon::Extension, px(14.), crate::theme::text_muted())
+                        .when(rail, |i| i.absolute().bottom(px(2.)).right(px(2.))),
+                )
+            })
+            .on_click(move |_, _, cx| {
                 if p != active {
                     page.update(cx, |_, cx| cx.emit(PageEvent::Navigate(p))).ok();
                 }
-            },
-        )
+            })
     };
     let mut items = Vec::new();
     let mut selected = None;
-    for (group, pages) in GROUPS {
-        let visible = pages.iter().copied().filter(|p| p.available()).collect::<Vec<_>>();
+    for (group, visible) in groups(&crate::ui::hui::cached_manifests()) {
         if visible.is_empty() {
             continue;
         }
@@ -315,16 +369,20 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     // How many games there are is said by the page's first card.
     let status = glance_of(active, cx);
     let told = status.dot == Some(Dot::On) || status.line.is_empty();
-    let tags = (!told && matches!(active, Page::Steam | Page::Epic | Page::Gog | Page::Amazon | Page::Itch | Page::Xbox)).then(|| {
+    let tags = if matches!(active, Page::Ext(_)) {
+        Some(super::status_pill(tr!("Extension"), crate::theme::accent()).into_any_element())
+    } else if !told && matches!(active, Page::Steam | Page::Epic | Page::Gog | Page::Amazon | Page::Itch | Page::Xbox) {
         let color = match status.dot {
             Some(Dot::Busy) => crate::theme::accent(),
             Some(Dot::Attention) => crate::theme::warning(),
             Some(Dot::Broken) => crate::theme::danger_text(),
             _ => crate::theme::text_muted(),
         };
-        super::status_pill(status.line, color).into_any_element()
-    });
-    let header = side_nav::header(active.icon(), active.title(), tags, lead, None);
+        Some(super::status_pill(status.line, color).into_any_element())
+    } else {
+        None
+    };
+    let header = side_nav::header(mark(active, cx), active.title(), tags, lead, None);
     let nav = nav(active, window, cx);
     side_nav::sheet(id, Some(nav), header, window, cx, body)
 }
@@ -457,6 +515,33 @@ fn switch_in(pages: &[Page], active: Page, pad: Pad) -> Option<Page> {
 #[cfg(test)]
 mod tests {
     use super::{is_store_page, Pad, Page, PAGES};
+
+    #[test]
+    fn extension_stores_follow_native_stores_and_share_their_bumper_order() {
+        use super::{groups, switch_in, Arc, ExtPage, Icon};
+        let manifest = |id: &str, store: Option<&str>| {
+            let mut text = format!("api = 1\nid = \"{id}\"\nname = \"Test\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n");
+            if let Some(name) = store {
+                text.push_str(&format!("[permissions.library]\nstore = true\n[library]\nstore = \"{id}\"\nname = \"{name}\"\n"));
+            }
+            Arc::new(heronite_ext::manifest::parse(&text).unwrap())
+        };
+        let a = manifest("test-a-store", Some("alpha"));
+        let b = manifest("test-b-store", Some("Beta"));
+        let other = manifest("test-exporter", None);
+        let alpha = Page::Ext(ExtPage::store(&a).unwrap());
+        let beta = Page::Ext(ExtPage::store(&b).unwrap());
+        let mut expected = groups(&[]);
+        expected[0].1.extend([alpha, beta]);
+        let listed = groups(&[b, other, a]);
+        assert_eq!(listed, expected);
+        let pages: Vec<_> = listed.into_iter().flat_map(|(_, pages)| pages).collect();
+        assert!(is_store_page(alpha));
+        assert!(!is_store_page(Page::Ext(ExtPage::of("test-a-store", "account", "Account", Icon::Extension))));
+        assert_eq!(switch_in(&pages, alpha, Pad::RB), Some(beta));
+        assert_eq!(switch_in(&pages, beta, Pad::LB), Some(alpha));
+        assert!(groups(&[])[0].1.iter().all(|p| !matches!(p, Page::Ext(_))));
+    }
 
     #[test]
     fn lb_and_rb_cycle_through_the_stores() {

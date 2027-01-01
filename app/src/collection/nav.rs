@@ -29,11 +29,11 @@ pub struct Pages {
     software: Option<AnyView>,
     stats: Option<AnyView>,
     settings: Option<AnyView>,
-    /// The extensions' pages (`nav_pages`), created when first shown.
+    /// Extension pages, including store sheets, created when first shown.
     ext: std::collections::HashMap<pages::ext_page::ExtPage, AnyView>,
     subs: Vec<Subscription>,
     pub(super) meta: NavMeta,
-    /// The store page "Stores" opens: the one shown last (Epic at first).
+    /// The store page "Stores" opens: the one shown last (Steam at first).
     last_store: Option<Page>,
     /// The page the lifecycle hooks last treated as shown (`sync_shown`).
     shown: Option<Page>,
@@ -61,7 +61,21 @@ impl Pages {
 
     /// The store page the "Stores" entry opens.
     pub(super) fn stores_page(&self) -> Page {
-        self.last_store.or_else(|| pages::stores::shown().first().copied()).unwrap_or(Page::Steam)
+        self.last_store.filter(|p| p.available()).unwrap_or(Page::Steam)
+    }
+
+    /// Drop a disabled store's view and its controller hook together.
+    pub(super) fn refresh_extension_stores(&mut self) {
+        self.ext.retain(|p, _| {
+            if p.is_store() && !p.available() {
+                self.hooks.remove(&Page::Ext(*p));
+                if self.last_store == Some(Page::Ext(*p)) {
+                    self.last_store = None;
+                }
+                return false;
+            }
+            true
+        });
     }
 }
 
@@ -284,6 +298,7 @@ impl CollectionView {
             Page::Statistics => self.pages.stats.is_none(),
             Page::Settings => self.pages.settings.is_none(),
             // A page that ended (closed itself) opens again on the next visit.
+            Page::Ext(p) if p.is_store() => !self.pages.ext.contains_key(&p),
             Page::Ext(p) => self
                 .pages
                 .ext
@@ -397,6 +412,12 @@ impl CollectionView {
                 self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
                 self.pages.hooks.insert(Page::Settings, crate::console::PadHook::new(&v));
                 self.pages.settings = Some(v.into());
+            }
+            Page::Ext(p) if p.is_store() => {
+                let v = cx.new(|cx| pages::ext_store::ExtStorePage::new(p, ctx, cx));
+                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
+                self.pages.hooks.insert(page, crate::console::PadHook::new(&v));
+                self.pages.ext.insert(p, v.into());
             }
             Page::Ext(p) => {
                 let v = cx.new(|cx| pages::ext_page::ExtPageView::new(p, cx));
@@ -685,6 +706,13 @@ impl CollectionView {
     /// the filters it had would hide some of them.
     fn show_games(&mut self, of: &pages::shelf::Of, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(Page::Collection, window, cx);
+        if crate::console::active() {
+            if let pages::shelf::Of::Extension { id, name } = of {
+                self.console_show_store_games(id, name);
+                cx.notify();
+                return;
+            }
+        }
         let Some(lib) = self.lib.clone() else { return };
         self.search_input.update(cx, |s, cx| s.set_value("", window, cx));
         self.search.clear();
