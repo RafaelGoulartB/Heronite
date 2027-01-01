@@ -121,7 +121,7 @@
   "gpu-screen-recorder was stopped by a signal": "gpu-screen-recorder було зупинено сигналом",
   "gpu-screen-recorder {found} is too old: {needed} or newer is needed": "gpu-screen-recorder {found} занадто стара версія: потрібна версія {needed} або новіша",
   "installed on the system": "встановлена в системі",
-  "recording quality|Light": "якість запису|Низька",
+  "recording quality|Light": "Низька",
   "{folder}/<game>/replays": "{folder}/<гра>/повтори",
   "{key} already opens the overlay.": "{key} вже відкриває оверлей.",
   "{key} already takes a screenshot.": "{key} вже робить знімок екрана.",

@@ -1,5 +1,5 @@
 {
-  " and {n} more": "та {n} ще",
+  " and {n} more": " та ще {n}",
   "100% · Completed": "100% · Завершено",
   "100% · Completed {date}": "100% · Завершено {date}",
   "Achievement unlocked": "Досягнення розблоковано",
@@ -182,8 +182,8 @@
   "achievements|Moments": "Моменти",
   "Achievement moments": "Моменти досягнень",
   "Automatic capture": "Автоматичне створення знімків",
-  "automatic capture|Disabled": "автоматичне створення знімків|Вимкнено",
-  "automatic capture|Screenshot": "автоматичне створення знімків|Знімок екрана",
+  "automatic capture|Disabled": "Вимкнено",
+  "automatic capture|Screenshot": "Знімок екрана",
   "Rare achievements only": "Тільки рідкісні досягнення",
   "Save recent unlocks locally in the Journal and your year in review, even with notifications off.": "Зберігайте нещодавно розблоковані досягнення локально в «Журналі» та у вашому річному огляді, навіть якщо сповіщення вимкнені.",
   "Unlocks reported after {seconds} seconds are skipped. Epic updates can take longer.": "Розблокування, про які повідомлено через {seconds} секунд, пропускаються. Оновлення Epic можуть тривати довше.",

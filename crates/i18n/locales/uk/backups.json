@@ -22,7 +22,7 @@
   "Left out, since they are downloaded or rebuilt again: {list}.": "Пропущено, оскільки вони завантажуються або відновлюються заново: {list}.",
   "No Heronite backup in {path}.": "У {path} немає резервної копії Heronite.",
   "No backups in this folder yet.": "У цій папці ще немає резервних копій.",
-  "No limit": "Обмеження відсутнє",
+  "No limit": "Без обмежень",
   "Only when I click Back up now": "Тільки коли я натискаю «Створити резервну копію зараз»",
   "Open a backup…": "Відкрити резервну копію…",
   "Pick a backup to see what it holds and put all or part of it back. What you have now is backed up first.": "Виберіть резервну копію, щоб переглянути її вміст і відновити її повністю або частково. Спочатку буде створено резервну копію того, що у вас є зараз.",

@@ -47,7 +47,7 @@
   "Paste your Nexus Mods API key first": "Спочатку вставте свій API-ключ Nexus Mods",
   "Personal API key": "Особистий API-ключ",
   "Premium": "Преміум",
-  "account plan|Free": "план облікового запису|Безкоштовний",
+  "account plan|Free": "Безкоштовний",
   "Something went wrong inside Heronite; the log has the details": "У Heronite сталася помилка; деталі наведено в журналі",
   "The \"Mod manager download\" button of Nexus Mods and \"Install with mod manager\" of Thunderstore start the download in Heronite.": "Кнопка «Завантажити через менеджер модифікацій» на Nexus Mods та «Встановити через менеджер модифікацій» у Thunderstore запускають завантаження в Heronite.",
   "The folder of {game} was not found on this computer, so its mods cannot be applied": "Папку {game} не знайдено на цьому комп’ютері, тому її моди не можна застосувати",

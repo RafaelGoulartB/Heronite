@@ -7,7 +7,7 @@
 //! - `tr!("{n} of {total} games", n = done, total)` fills named placeholders
 //!   (`name` alone stands for `name = name`) and gives a `String`;
 //! - `trn!(count, "{n} game", "{n} games")` picks the language-appropriate
-//!   plural form, `{n}` being `count` (Polish has four plural categories);
+//!   plural form, `{n}` being `count` (Polish and Ukrainian have four plural categories);
 //! - `trc!("verb", "Play")` is a key with a context, for the rare English text
 //!   that needs two translations (`"verb|Play"` in the JSON);
 //! - `n_!("Slate")` marks a literal translated later with [`tr()`] (constant
@@ -39,9 +39,11 @@ pub enum Lang {
 }
 
 impl Lang {
-    pub const ALL: [Lang; 11] = [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
+    pub const ALL: [Lang; 11] =
+        [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
     /// The languages with a `locales/` folder.
-    pub const TRANSLATED: [Lang; 10] = [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
+    pub const TRANSLATED: [Lang; 10] =
+        [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
 
     /// BCP 47 tag, also what the settings file stores.
     pub fn code(self) -> &'static str {
@@ -461,19 +463,17 @@ fn polish_plural_index(displayed: &str) -> usize {
     }
 }
 
-type PolishPluralCatalog = std::collections::HashMap<String, std::collections::HashMap<String, [String; 4]>>;
+type PluralCatalog = HashMap<String, HashMap<String, [String; 4]>>;
 
-static POLISH_PLURALS: std::sync::OnceLock<PolishPluralCatalog> = std::sync::OnceLock::new();
+static POLISH_PLURALS: std::sync::OnceLock<PluralCatalog> = std::sync::OnceLock::new();
 
-fn polish_plural_catalog() -> &'static PolishPluralCatalog {
+fn polish_plural_catalog() -> &'static PluralCatalog {
     POLISH_PLURALS.get_or_init(|| serde_json::from_str(PL_PLURALS_JSON).expect("valid embedded Polish plural catalog"))
 }
 
-type UkrainianPluralCatalog = std::collections::HashMap<String, std::collections::HashMap<String, [String; 4]>>;
+static UKRAINIAN_PLURALS: std::sync::OnceLock<PluralCatalog> = std::sync::OnceLock::new();
 
-static UKRAINIAN_PLURALS: std::sync::OnceLock<UkrainianPluralCatalog> = std::sync::OnceLock::new();
-
-fn ukrainian_plural_catalog() -> &'static UkrainianPluralCatalog {
+fn ukrainian_plural_catalog() -> &'static PluralCatalog {
     UKRAINIAN_PLURALS.get_or_init(|| serde_json::from_str(UK_PLURALS_JSON).expect("valid embedded Ukrainian plural catalog"))
 }
 
@@ -572,12 +572,6 @@ mod ukrainian_plural_tests {
     fn ukrainian_catalog_parses() {
         // The coverage module checks all entries against every trn! pair.
         assert!(!ukrainian_plural_catalog().is_empty());
-    }
-
-    #[test]
-    fn ukrainian_calendar_uses_genitive_month_names() {
-        assert_eq!(ukrainian_date_month_name(1), "січня");
-        assert_eq!(ukrainian_date_month_name(12), "грудня");
     }
 }
 
@@ -697,47 +691,28 @@ pub fn month_name(month: u32) -> &'static str {
 }
 
 /// Month name used within a calendar date.
-fn ukrainian_date_month_name(month: u32) -> &'static str {
-    const MONTHS: [&str; 12] = [
-        "січня",
-        "лютого",
-        "березня",
-        "квітня",
-        "травня",
-        "червня",
-        "липня",
-        "серпня",
-        "вересня",
-        "жовтня",
-        "листопада",
-        "грудня",
-    ];
-    MONTHS[(month.clamp(1, 12) - 1) as usize]
-}
-
-/// Month name used within a calendar date.
 pub fn date_month_name(month: u32) -> &'static str {
+    const UK: [&str; 12] =
+        ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+    const PL: [&str; 12] = [
+        "stycznia",
+        "lutego",
+        "marca",
+        "kwietnia",
+        "maja",
+        "czerwca",
+        "lipca",
+        "sierpnia",
+        "września",
+        "października",
+        "listopada",
+        "grudnia",
+    ];
     let index = (month.clamp(1, 12) - 1) as usize;
-    if current() == Lang::Uk {
-        ukrainian_date_month_name(month)
-    } else if current() == Lang::Pl {
-        const MONTHS: [&str; 12] = [
-            "stycznia",
-            "lutego",
-            "marca",
-            "kwietnia",
-            "maja",
-            "czerwca",
-            "lipca",
-            "sierpnia",
-            "września",
-            "października",
-            "listopada",
-            "grudnia",
-        ];
-        MONTHS[index]
-    } else {
-        month_name(month)
+    match current() {
+        Lang::Uk => UK[index],
+        Lang::Pl => PL[index],
+        _ => month_name(month),
     }
 }
 
@@ -932,6 +907,46 @@ mod tests {
     }
 
     #[test]
+    fn ukrainian_calendar_dates_put_the_day_before_the_genitive_month() {
+        let _one = LANGUAGE.lock();
+        set(Lang::Uk);
+        assert_eq!(date_month_name(1), "січня");
+        assert_eq!(date_month_name(12), "грудня");
+        let weekday = weekday_name(6);
+        let month = date_month_name(7);
+        assert_eq!(tr!("{weekday}, {month} {d}", weekday, month, d = 5), "неділя, 5 липня");
+        assert_eq!(tr!("{month} {day}, {year}, {time}", month, day = 5, year = 2026, time = "15:30"), "5 липня 2026, 15:30");
+        set(Lang::En);
+    }
+
+    #[test]
+    fn ukrainian_labels_keep_context_out_of_the_display_text() {
+        let table = translations(Lang::Uk).unwrap();
+        for (&key, &value) in table {
+            if key.contains('|') {
+                assert!(!value.contains('|'), "{key}: {value}");
+            }
+            if key.starts_with(' ') {
+                assert!(value.starts_with(' '), "{key}: {value}");
+            }
+        }
+        assert_eq!(table["console action|Type"], "Тип");
+        assert_eq!(table["Type"], "Ввести");
+    }
+
+    #[test]
+    fn ukrainian_game_counts_use_the_catalog() {
+        let _one = LANGUAGE.lock();
+        set(Lang::Uk);
+        for (count, expected) in [(11, "11 ігор"), (21, "21 гра"), (22, "22 гри"), (25, "25 ігор")] {
+            assert_eq!(trn!(count, "{n} game", "{n} games"), expected);
+        }
+        // Unlike English, the singular form is also used for 21, 31, etc.
+        assert_eq!(trn!(21, "every day", "every {n} days"), "раз на 21 день");
+        set(Lang::En);
+    }
+
+    #[test]
     fn polish_metadata_review_uses_all_four_plural_categories() {
         let _one = LANGUAGE.lock();
         set(Lang::Pl);
@@ -1045,8 +1060,10 @@ mod tests {
                 translations(lang).expect("translated language has map").iter().map(|(&k, &v)| (k.to_owned(), v.to_owned())).collect();
             assert_eq!(actual, expected, "mismatch for {}", lang.code());
         }
-        let plurals_raw = std::fs::read_to_string(root.join("plurals/pl.json")).unwrap();
-        let expected_plurals: PolishPluralCatalog = serde_json::from_str(&plurals_raw).unwrap();
-        assert_eq!(polish_plural_catalog(), &expected_plurals);
+        for (code, catalog) in [("pl", polish_plural_catalog()), ("uk", ukrainian_plural_catalog())] {
+            let raw = std::fs::read_to_string(root.join(format!("plurals/{code}.json"))).unwrap();
+            let expected: PluralCatalog = serde_json::from_str(&raw).unwrap();
+            assert_eq!(catalog, &expected, "{code}");
+        }
     }
 }

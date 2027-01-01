@@ -1,7 +1,7 @@
 {
   "VKD3D and DXVK-NVAPI need it: to turn it off, turn off VKD3D here and DXVK-NVAPI in Graphics": "Це потрібно для VKD3D та DXVK-NVAPI: щоб вимкнути цю функцію, вимкніть VKD3D тут, а DXVK-NVAPI — у розділі «Графіка»",
   "Read again": "Прочитати ще раз",
-  "category|Start": "Почати",
+  "category|Start": "Запуск",
   "Disable logs": "Вимкнути журнали",
   "Most log writes stop (critical information is always logged)": "Більшість записів у журнал припиняються (критична інформація завжди записується)",
   "Problem": "Проблема",

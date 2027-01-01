@@ -67,7 +67,7 @@
   "Steam restarted but did not turn on the access Heronite needs, so it is not asked again. Your installed Steam games still show in the Collection.": "Steam перезапустився, але не увімкнув доступ, необхідний Heronite, тому запит більше не з’являтиметься. Ваші встановлені ігри Steam все ще відображаються у колекції.",
   "Steam was open before Heronite could turn on the access it needs. Restart it once (games running from Steam close), or wait: your library comes in the next time Steam opens.": "Steam був відкритий до того, як Heronite встиг увімкнути необхідний доступ. Перезапустіть його один раз (ігри, що запущені через Steam, закриються) або зачекайте: ваша бібліотека з’явиться наступного разу, коли Steam відкриється.",
   "Could not connect": "Не вдалося підключитися",
-  "Open Steam": "Відкрийте Steam",
+  "Open Steam": "Відкрити Steam",
   "Store apps": "Додатки з магазину",
   "Not read yet: only your installed Steam games are in the Collection.": "Ще не прочитано: у колекції є лише ваші встановлені ігри Steam.",
   "one|{n} not installed": "{n} не встановлено",

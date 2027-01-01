@@ -7,7 +7,7 @@
   "Could not get gogdl, which Heronite uses for GOG: {error}": "Не вдалося отримати gogdl, який Heronite використовує для GOG: {error}",
   "Failed to log in with gogdl: {error}": "Не вдалося увійти за допомогою gogdl: {error}",
   "GOG did not accept that code": "GOG не прийняв цей код",
-  "Logged in, but the account information could not be read": "Увійшли, але не вдалося зчитати інформацію про обліковий запис",
+  "Logged in, but the account information could not be read": "Вхід виконано, але не вдалося зчитати дані облікового запису",
   "No GOG game was found in that folder": "У цій папці не знайдено жодної гри GOG",
   "Not enough disk space": "Недостатньо місця на диску",
   "Refusing to delete the game at {path}": "Відмова видалити гру за адресою {path}",

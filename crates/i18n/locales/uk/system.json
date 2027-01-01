@@ -207,7 +207,7 @@
   "Bring in games from Heroic, Playnite, Lutris, Bottles and Faugus": "Завантажити ігри з Heroic, Playnite, Lutris, Bottles та Faugus",
   "Bring in now": "Завантажити зараз",
   "Bring its games in": "Завантажити його ігри",
-  "Bringing in…": "Завантаження…",
+  "Bringing in…": "Імпортування…",
   "Its games, with their covers and play time. Faugus keeps starting them, with the settings you gave them there.": "Її ігри, з обкладинками та часом гри. Faugus постійно запускає їх із налаштуваннями, які ви там вказали.",
   "Its installed games, with their covers and play time. Lutris keeps starting them, with the settings you gave them there.": "Її встановлені ігри, з обкладинками та часом гри. Lutris постійно запускає їх із налаштуваннями, які ви там вказали.",
   "Looking…": "Шукає…",
@@ -231,7 +231,7 @@
   "You added these here by hand, and their launcher has them too. Merge keeps the launcher's game, which it keeps starting with its own settings, and moves your play time, sessions, status, notes and journal to it. Replace removes the one you added, with its play time. Neither deletes any file.": "Ви додали їх сюди вручну, і їх також є у запускачі. Опція «Об’єднати» зберігає гру із запускача, яку він продовжує запускати зі своїми налаштуваннями, і переносить до неї ваш ігровий час, сесії, статус, нотатки та щоденник. Опція «Замінити» видаляє ту, яку ви додали, разом із її ігровим часом. Жодна з опцій не видаляє жодних файлів.",
   "{mine} was merged into {theirs}.": "{mine} було об’єднано з {theirs}.",
   "{mine} was removed; {theirs} stays.": "{mine} було видалено; {theirs} залишається.",
-  "{n} game is in your Collection twice": "Гра {n} двічі присутня у вашій колекції\nІгри ⟦K00233⟧ ⟦P233_0⟧ двічі присутні у вашій колекції",
+  "{n} game is in your Collection twice": "{n} гра двічі присутня у вашій колекції",
   "The programs you added to its bottles, with the covers of its Library. Bottles keeps starting them, in their bottle and with its settings.": "Програми, які ви додали до його «пляшок», з обкладинками його бібліотеки. «Пляшки» продовжують запускати їх у своїх «пляшках» із власними налаштуваннями.",
   "The game to merge into is no longer in your Collection. Look again in Settings → Connected apps.": "Гра, з якою потрібно об’єднати, більше немає у вашій колекції. Перевірте ще раз у розділі «Налаштування» → «Підключені додатки».",
   "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.": "{n} гра з {launcher} залишає вашу колекцію разом зі своїм статусом та нотатками. Час гри та щоденник повернуться, якщо ви знову додасте її до колекції. У {launcher} нічого не змінюється.",
@@ -268,5 +268,5 @@
   "They show as not installed, with their details, covers, status, play time and rating.": "Вони відображаються як не встановлені, з їхніми деталями, обкладинками, статусом, часом гри та рейтингом.",
   "Bring in its Steam, Epic, GOG and other store games": "Додати ігри зі Steam, Epic, GOG та інших магазинів",
   "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "Їх запускає додаток відповідного магазину, або {launcher}, якщо це єдиний спосіб. Гра, яку ви також маєте з цього магазину, відображається двічі.",
-  "{n} games are in your Collection twice": "{n} ігри двічі присутні у вашій колекції"
+  "{n} games are in your Collection twice": "{n} ігор двічі присутні у вашій колекції"
 }
