@@ -69,8 +69,12 @@ pub(super) fn owner_of_download(paths: &DataPaths, el: &DmElement) -> Option<Sto
     }
     let launcher = own?;
     let owns = || match launcher {
+        // Where legendary would write now: the launcher may have moved the game since. A DLC is not in
+        // the launcher's list, but its game's folder is.
         StoreLauncher::Epic => {
-            serde_json::from_value::<GameInfo>(el.params.game_info.clone()).is_ok_and(|game| epic_launcher::manages(&settings, &game))
+            let installed = heronite_epic::library::installed_games(paths);
+            let folder = installed.get(app).and_then(|entry| entry["install_path"].as_str());
+            folder.is_some_and(|folder| epic_launcher::owns_folder(folder) == Some(true))
         }
         // gogdl's and nile's updates look at it themselves.
         StoreLauncher::Galaxy | StoreLauncher::Amazon => false,
