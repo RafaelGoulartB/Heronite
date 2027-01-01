@@ -118,22 +118,6 @@ fn external_install(root: Option<&Path>, program: Option<&Path>, prefix: Option<
     program.is_some_and(|file| !file.as_os_str().is_empty() && !file.starts_with(root) && !prefix.is_some_and(|p| file.starts_with(p)))
 }
 
-#[cfg(test)]
-mod pc_uninstall_tests {
-    use super::{external_install, Path};
-
-    #[test]
-    fn pc_setup_can_uninstall_its_own_prefix_but_external_links_stay_untouched() {
-        let root = Some(Path::new("games/setup"));
-        let prefix = Some(Path::new("wine/game"));
-        let installed = Some(Path::new("wine/game/drive_c/play.exe"));
-        assert!(!external_install(root, installed, prefix));
-        assert!(external_install(None, installed, prefix));
-        assert!(external_install(root, Some(Path::new("wine/game2/play.exe")), prefix));
-        assert!(!external_install(root, Some(Path::new("games/setup/play.exe")), None));
-    }
-}
-
 fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
     let mut spec = Confirm::new(
         "local-uninstall",
@@ -463,5 +447,21 @@ impl CollectionView {
             .ok();
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod pc_uninstall_tests {
+    use super::{external_install, Path};
+
+    #[test]
+    fn pc_setup_can_uninstall_its_own_prefix_but_external_links_stay_untouched() {
+        let root = Some(Path::new("games/setup"));
+        let prefix = Some(Path::new("wine/game"));
+        let installed = Some(Path::new("wine/game/drive_c/play.exe"));
+        assert!(!external_install(root, installed, prefix));
+        assert!(external_install(None, installed, prefix));
+        assert!(external_install(root, Some(Path::new("wine/game2/play.exe")), prefix));
+        assert!(!external_install(root, Some(Path::new("games/setup/play.exe")), None));
     }
 }
