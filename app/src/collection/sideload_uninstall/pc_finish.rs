@@ -575,6 +575,7 @@ impl Render for FinishDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn setup_is_never_a_game_and_only_the_expected_file_can_run_for_a_standalone_download() {

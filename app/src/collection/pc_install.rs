@@ -228,6 +228,7 @@ impl CollectionView {
 mod tests {
     use super::*;
     use crate::collection::install_options::{has_more_ways, store_install_label};
+    use core::prelude::v1::test;
     use heronite_data::{json_store, DataPaths};
     use serde_json::json;
 

@@ -365,6 +365,7 @@ impl Render for PcInstallDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn native_first_and_only_platforms_the_store_offers() {
