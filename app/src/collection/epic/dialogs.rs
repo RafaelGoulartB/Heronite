@@ -149,9 +149,7 @@ impl CollectionView {
             let live = epic_launcher::registration(&game.game);
             // The install may have changed since the menu was opened.
             let listed = svc.read(cx).game_flags(&game.app_name).uninstall_in_epic();
-            // A launcher that is gone leaves its list behind: Legendary removes the game then.
-            let here = (live.is_some() || listed) && epic_launcher::available_now();
-            if here && live == Some(Registration::V2) {
+            if live == Some(Registration::V2) {
                 let message = tr!("Open the Epic Games Launcher to uninstall \"{title}\"?", title = game.title);
                 let mut spec = Confirm::new("epic-uninstall", tr!("Uninstall"), message);
                 spec.confirm = Some(tr!("Yes").into());
@@ -162,7 +160,7 @@ impl CollectionView {
                 return;
             }
             let pending = live == Some(Registration::Pending);
-            if here && (pending || listed || svc.read(cx).uses_launcher(StoreLauncher::Epic)) {
+            if pending || listed || (live.is_some() && svc.read(cx).uses_launcher(StoreLauncher::Epic)) {
                 self.manage_in_launcher(&game, cx);
                 return;
             }

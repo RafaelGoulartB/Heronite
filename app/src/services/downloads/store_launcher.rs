@@ -5,6 +5,7 @@ use gpui_kit::*;
 use heronite_data::{game_config, models::GameInfo};
 use heronite_epic::queue::ElementKind;
 use heronite_i18n::tr;
+use heronite_launch::epic_launcher;
 use heronite_launch::settings::GlobalSettings;
 use heronite_launch::store_launcher::StoreLauncher;
 use serde_json::Value;
@@ -83,13 +84,22 @@ impl Downloads {
         self.open_launcher_at(launcher, move || uri, cx);
     }
 
+    /// Opens `uri` only while the launcher that gets it has this copy of `game`, else its library.
+    pub fn open_launcher_for(&self, launcher: StoreLauncher, game: &GameInfo, uri: String, cx: &mut Context<Self>) {
+        let game = game.clone();
+        let has_it = move || launcher != StoreLauncher::Epic || epic_launcher::registration(&game).is_some();
+        self.open_launcher_at(launcher, move || if has_it() { uri } else { epic_launcher::LIBRARY.into() }, cx);
+    }
+
     /// `uri` is asked in the background, once it is known which launcher opens it.
     pub(super) fn open_launcher_at(&self, launcher: StoreLauncher, uri: impl FnOnce() -> String + Send + 'static, cx: &mut Context<Self>) {
+        // EGLv2 removes its own games with Legendary chosen too.
+        let chosen = self.uses_launcher(launcher);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     if !launcher.available() {
-                        return Err(launcher.missing_or_choose());
+                        return Err(if chosen { launcher.missing_or_choose() } else { launcher.missing() });
                     }
                     heronite_platform::shell::open(uri())
                         .map_err(|e| tr!("Could not open {client}: {error}", client = launcher.name(), error = e))

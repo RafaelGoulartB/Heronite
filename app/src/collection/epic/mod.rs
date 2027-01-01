@@ -397,13 +397,19 @@ impl CollectionView {
         let Some(game) = self.epic_game(key) else { return false };
         let Some(launcher) = StoreLauncher::of(&game.runner) else { return false };
         let svc = self.epic_service(cx);
+        let installs = matches!(req, Request::Install { .. }) && !game.store_installed() && svc.read(cx).uses_launcher(launcher);
+        if installs {
+            svc.update(cx, |s, cx| s.open_launcher(launcher, launcher.install_uri(&game.game), cx));
+            return true;
+        }
+        if svc.read(cx).launcher_of(&game.runner, &game.app_name).is_none() {
+            return false;
+        }
         let uri = match req {
-            Request::Install { .. } if !game.store_installed() && svc.read(cx).uses_launcher(launcher) => launcher.install_uri(&game.game),
-            _ if svc.read(cx).launcher_of(&game.runner, &game.app_name).is_none() => return false,
             Request::Verify(_) | Request::FilesIncomplete(_) => launcher.verify_uri(&game.game),
             _ => launcher.manage_uri(&game.game),
         };
-        svc.update(cx, |s, cx| s.open_launcher(launcher, uri, cx));
+        svc.update(cx, |s, cx| s.open_launcher_for(launcher, &game.game, uri, cx));
         true
     }
 

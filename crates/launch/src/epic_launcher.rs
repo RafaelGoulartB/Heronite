@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use heronite_data::models::GameInfo;
 
-use crate::plan::{ClientHandoff, Command, Handoff, LaunchPlan, ProcessPlan};
+use crate::plan::{ClientHandoff, Command, Handoff, LaunchPlan, PrepSpec, ProcessPlan};
 use crate::settings::GlobalSettings;
 use crate::store_launcher::StoreLauncher;
 
@@ -35,6 +35,12 @@ pub fn manages(settings: &GlobalSettings, game: &GameInfo) -> bool {
 pub fn registration(game: &GameInfo) -> Option<installs::Registration> {
     let folder = game.install.install_path.as_deref()?;
     installs::Sources::detect()?.read().registration(&game.app_name, folder)
+}
+
+/// Whether the launcher that opens Epic's links now has the copy of `app` in `folder`: another one
+/// would download it again. Call it off the UI thread.
+pub(crate) fn has(app: &str, folder: &str) -> bool {
+    available() && installs::Sources::detect().is_some_and(|s| s.read().registration(app, folder).is_some())
 }
 
 #[cfg(windows)]
@@ -110,8 +116,15 @@ fn native_program(argv: &[String]) -> Option<&str> {
     if name == "flatpak" {
         return words.any(|w| w == installs::FLATPAK_ID).then_some(program);
     }
-    let plain: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
-    plain.to_ascii_lowercase().starts_with(NATIVE_PROGRAM).then_some(program)
+    is_named(name, NATIVE_PROGRAM).then_some(program)
+}
+
+/// `EpicGamesLauncher`, `epic-games-launcher` and `EpicGamesLauncher-x86_64.AppImage` are all
+/// `epicgameslauncher`.
+#[cfg(any(not(windows), test))]
+pub(crate) fn is_named(file: &str, program: &str) -> bool {
+    let plain: String = file.chars().filter(char::is_ascii_alphanumeric).collect();
+    plain.to_ascii_lowercase().starts_with(program)
 }
 
 #[cfg(any(windows, test))]
@@ -183,10 +196,14 @@ pub(crate) fn build(game: &GameInfo, app: &str, args: &[String], available: bool
     // Epic can hand partner titles to another client without a known game
     // folder. In that case there is no process to follow after the request.
     let folder = game.install.install_path.clone().filter(|p| !p.is_empty());
+    // Windows was asked just now; here the answer is the last one.
+    let again = folder.clone().filter(|_| !cfg!(windows)).map(|folder| (game.app_name.clone(), folder));
+    let prep = PrepSpec { epic_launcher: again, ..Default::default() };
     let handoff = folder.map(|folder| handoff(folder, prefix(app).filter(|_| !cfg!(windows)), &command));
     LaunchPlan::Native(ProcessPlan {
         command,
         handoff,
+        prep,
         notes: vec!["Epic Games Launcher controls the executable, environment, language, offline mode and cloud saves.".into()],
         ..Default::default()
     })
@@ -252,7 +269,9 @@ mod tests {
         let game = game();
         let plan = build(&game, &game.app_name, &["-dx11".into(), "a&b".into()], true);
         let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
-        assert!(!p.ask_legendary && p.prep.is_empty());
+        let again = (!cfg!(windows)).then(|| ("Fortnite".to_string(), r"D:\Epic Games\Fortnite".to_string()));
+        assert!(!p.ask_legendary);
+        assert_eq!(p.prep, PrepSpec { epic_launcher: again, ..Default::default() });
         let uri =
             "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true&arg=-dx11&arg=a%26b";
         assert_eq!(p.command, crate::clients::link_command(uri));

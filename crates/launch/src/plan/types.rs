@@ -209,6 +209,9 @@ pub struct PrepSpec {
     /// Epic game with `USE_FAKE_EPIC_EXE` enabled: download and stage `EpicGamesLauncher.exe` so
     /// `LEGENDARY_WRAPPER_EXE` can run the game under it (see [`crate::fake_epic`]).
     pub fake_epic_exe: bool,
+    /// A game Epic's Linux launcher starts, and its folder: looked for again right before, when it
+    /// may no longer be the launcher that opens Epic's links (see [`crate::epic_launcher::has`]).
+    pub epic_launcher: Option<(String, String)>,
 }
 
 /// What a game needs the first time it runs in a Wine prefix (the prefix remembers it in its

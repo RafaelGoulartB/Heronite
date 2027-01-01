@@ -155,14 +155,18 @@ fn native_windows(
 fn through_galaxy(
     ctx: &PlanContext,
     probe: &dyn Probe,
-    app: &str,
+    game: &GameInfo,
     install_path: &str,
     own_start: bool,
 ) -> Result<LaunchPlan, Option<String>> {
+    let app = game.app_name.as_str();
     let from_galaxy = install_origins::get(&ctx.paths, "gog", app)
         .is_some_and(|o| o.origin == Origin::GogGalaxy && install_origins::same_install_path(&o.install_path, install_path));
     // Chosen for the whole store: Heronite never starts its games by itself.
     let chosen = StoreLauncher::Galaxy.selected(&ctx.global);
+    // Imports older than the origins only have the mark of the installed list.
+    let marked = || game.install.rest.get("galaxy").and_then(Value::as_bool) == Some(true);
+    let from_galaxy = from_galaxy || (chosen && marked());
     if !from_galaxy || !(chosen || ctx.global.flag_or(KEY_LAUNCH_WITH_GALAXY, true)) {
         return Err(None);
     }
@@ -287,7 +291,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
             return native_plan(ctx, probe, game, settings, &exe, extra, "gog");
         }
         (RunMode::Native, _) => {
-            let note = match through_galaxy(ctx, probe, app, install_path, override_exe.is_some() || !extra.is_empty()) {
+            let note = match through_galaxy(ctx, probe, game, install_path, override_exe.is_some() || !extra.is_empty()) {
                 Ok(plan) => return plan,
                 Err(note) => note,
             };
@@ -531,6 +535,10 @@ mod tests {
             assert!(matches!(plan(&off, &probe(), &sync), LaunchPlan::Unavailable(_)));
             install_origins::forget(&paths, "gog", "42");
             assert!(direct(&plan(&off, &with_galaxy(), &sync)), "Heronite's own copy stays with it");
+            let mut older = game("windows");
+            older.install.rest.insert("galaxy".into(), true.into());
+            let started = build_plan_with_settings(&off, &with_galaxy(), &older, None, &sync, &Default::default());
+            assert_eq!(started.process().unwrap().command.program, galaxy);
         }
     }
 }

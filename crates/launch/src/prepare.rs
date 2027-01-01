@@ -168,6 +168,12 @@ impl Prep<'_> {
     /// in place.
     pub fn before_prefix(&self, app_name: &str, spec: &PrepSpec) -> Flow {
         self.recover_reshade(app_name);
+        if spec.epic_launcher.as_ref().is_some_and(|(app, folder)| !crate::epic_launcher::has(app, folder)) {
+            return Flow::Fail(Notice::warn(
+                "the launcher that opens Epic's links does not have this copy of the game",
+                crate::store_launcher::StoreLauncher::Epic.missing_or_choose(),
+            ));
+        }
         if let Some(saves) = &spec.cloud_saves {
             self.sync_saves(app_name, saves, "--skip-upload", "downloaded");
             if (self.cancel)() {

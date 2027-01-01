@@ -405,7 +405,7 @@ impl Procs for SystemProcs {
 
     fn native_running(&self, name: &str) -> bool {
         // Not `comm`: it keeps 15 characters, and is a wrapped program's own.
-        let called = |path: &std::path::Path| path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name));
+        let called = |path: &std::path::Path| path.file_name().is_some_and(|n| crate::epic_launcher::is_named(&n.to_string_lossy(), name));
         let Ok(rd) = std::fs::read_dir("/proc") else { return false };
         rd.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).any(|pid| {
             let started = || {
