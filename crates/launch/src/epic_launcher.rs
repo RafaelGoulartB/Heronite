@@ -44,15 +44,23 @@ pub fn owner(game: &GameInfo) -> Option<installs::Registration> {
     installs::Sources::all().iter().find_map(|list| list.read().registration(&game.app_name, folder))
 }
 
-/// Whether an Epic launcher here has a game in `folder` or inside it, or cannot tell.
-pub fn owns_folder(folder: &str) -> bool {
+/// Whether an Epic launcher here has a game in `folder` or inside it; `None`: it cannot tell.
+pub fn owns_folder(folder: &str) -> Option<bool> {
     use heronite_data::install_origins::is_within;
 
-    installs::Sources::all().iter().map(installs::Sources::read).any(|list| {
-        list.read_error
-            || list.games.iter().any(|g| is_within(&g.install_location, folder))
-            || list.pending.values().any(|path| is_within(path, folder))
-    })
+    let lists: Vec<_> = installs::Sources::all().iter().map(installs::Sources::read).collect();
+    let has = |list: &installs::Installs| {
+        list.games.iter().any(|g| is_within(&g.install_location, folder)) || list.pending.values().any(|path| is_within(path, folder))
+    };
+    if lists.iter().any(has) {
+        return Some(true);
+    }
+    (!lists.iter().any(|list| list.read_error)).then_some(false)
+}
+
+/// Whether the launcher that opens Epic's links has `app` installed, wherever it is.
+pub fn has_installed(app: &str) -> bool {
+    installs::Sources::detect().is_some_and(|list| list.read().games.iter().any(|g| g.app_name == app))
 }
 
 /// Whether the launcher that opens Epic's links now has the copy of `app` in `folder`: another one

@@ -608,7 +608,11 @@ fn the_app_wins_a_reused_folder_and_a_missing_drive_is_looked_for_again() {
     leave_known(&mut caves, &db).unwrap();
     assert!(caves.is_empty(), "butler leaves the app's files alone");
     let owns = |folder: &Path| owns_folder_in(&db, &folder.to_string_lossy());
-    assert!(owns(&shared) && owns(shared.parent().unwrap()) && !owns(&shared.join("save")));
+    assert_eq!([owns(&shared), owns(shared.parent().unwrap()), owns(&shared.join("save"))], [Some(true), Some(true), Some(false)]);
+    assert_eq!(owns_folder_in(&dir.path().join("none.db"), "/games"), None);
+    app.execute("UPDATE caves SET upload_id = 71 WHERE id = 'new'", []).unwrap();
+    let has = |id: &str, upload| has_installed_in(&db, id, upload);
+    assert!(has("1", None) && has("1", Some(71)) && !has("1", Some(72)) && !has("9", None));
     assert!(leave_known(&mut old(), &dir.path().join("none.db")).is_err(), "nor when the app's list cannot be read");
 
     // Another game of the app in the folder of butler's record.

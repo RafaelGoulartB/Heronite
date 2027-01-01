@@ -284,14 +284,28 @@ fn leave_known(caves: &mut Vec<Cave>, db: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Whether the itch app has a game in `folder` or inside it, or cannot tell.
-pub fn owns_folder(folder: &str) -> bool {
-    itch_launcher::database().is_some_and(|db| owns_folder_in(&db, folder))
+/// Whether the itch app has a game in `folder` or inside it; `None`: it cannot tell.
+pub fn owns_folder(folder: &str) -> Option<bool> {
+    let Some(db) = itch_launcher::database() else { return Some(false) };
+    owns_folder_in(&db, folder)
 }
 
-fn owns_folder_in(db: &Path, folder: &str) -> bool {
-    let caves = db::open_file(db).and_then(|conn| db::caves(&conn));
-    caves.map_or(true, |list| list.iter().any(|c| is_within(&c.folder.to_string_lossy(), folder)))
+fn owns_folder_in(db: &Path, folder: &str) -> Option<bool> {
+    Some(apps_caves(db)?.iter().any(|c| is_within(&c.folder.to_string_lossy(), folder)))
+}
+
+/// Whether the itch app has `app_name` installed, wherever it is: its file `upload`, when one was chosen.
+pub fn has_installed(app_name: &str, upload: Option<i64>) -> bool {
+    itch_launcher::database().is_some_and(|db| has_installed_in(&db, app_name, upload))
+}
+
+fn has_installed_in(db: &Path, app_name: &str, upload: Option<i64>) -> bool {
+    let same = |c: &Cave| c.game_id.to_string() == app_name && upload.is_none_or(|id| id == c.upload_id);
+    apps_caves(db).is_some_and(|list| list.iter().any(same))
+}
+
+fn apps_caves(db: &Path) -> Option<Vec<Cave>> {
+    db::open_file(db).and_then(|conn| db::caves(&conn)).ok()
 }
 
 /// What [`follow_app`] did.

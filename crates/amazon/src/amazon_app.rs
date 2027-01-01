@@ -241,21 +241,29 @@ pub fn from_app(paths: &DataPaths, db: Option<&Path>) -> Vec<String> {
 
 /// With the app chosen, nile must not change files of `folder` that are the app's.
 pub(crate) fn ensure_niles(paths: &DataPaths, folder: &str) -> Result<()> {
-    if StoreLauncher::Amazon.selected(&GlobalSettings::load(paths)) && owns_folder(paths, folder) {
+    if StoreLauncher::Amazon.selected(&GlobalSettings::load(paths)) && owns_folder(paths, folder) != Some(false) {
         anyhow::bail!(tr!("{launcher} installed this game: manage it there", launcher = StoreLauncher::Amazon.name()));
     }
     Ok(())
 }
 
-/// Whether the app has a game in `folder` or inside it: brought in from it, or in its database, also
-/// when that one cannot be read to tell.
-pub fn owns_folder(paths: &DataPaths, folder: &str) -> bool {
+/// Whether the app has a game in `folder` or inside it: brought in from it, or in its database.
+/// `None`: that one cannot be read to tell.
+pub fn owns_folder(paths: &DataPaths, folder: &str) -> Option<bool> {
     owns_folder_in(paths, database().as_deref(), folder)
 }
 
-fn owns_folder_in(paths: &DataPaths, db: Option<&Path>, folder: &str) -> bool {
-    remembered_all(paths).iter().any(|(_, from)| is_within(from, folder))
-        || db.is_some_and(|db| read_installs(db).map_or(true, |list| list.iter().any(|g| is_within(&g.folder, folder))))
+fn owns_folder_in(paths: &DataPaths, db: Option<&Path>, folder: &str) -> Option<bool> {
+    if remembered_all(paths).iter().any(|(_, from)| is_within(from, folder)) {
+        return Some(true);
+    }
+    let Some(db) = db else { return Some(false) };
+    read_installs(db).ok().map(|list| list.iter().any(|g| is_within(&g.folder, folder)))
+}
+
+/// Whether the app has `app_name` installed, wherever it is.
+pub fn has_installed(app_name: &str) -> bool {
+    database().is_some_and(|db| read_installs(&db).is_ok_and(|list| list.iter().any(|g| g.id == app_name)))
 }
 
 /// Forgets that the game came from the app (it is no longer installed with nile).
@@ -485,14 +493,14 @@ mod tests {
         // The app's own folder, imported by hand: known at once, and while nile works too.
         let other = Env::new();
         let db = app_database(&other, &[(a, &new, "Cool Game", 1), (c, &own, "Third", 1)]);
-        assert!(!owns_folder_in(&env.paths, None, &own) && owns_folder_in(&env.paths, Some(&db), &own));
-        assert!(!owns_folder_in(&env.paths, Some(&db), "/nile/Third"), "nile's copy of a game the app has too");
+        assert!(owns_folder_in(&env.paths, None, &own) == Some(false) && owns_folder_in(&env.paths, Some(&db), &own) == Some(true));
+        assert_eq!(owns_folder_in(&env.paths, Some(&db), "/nile/Third"), Some(false), "nile's copy of a game the app has too");
         assert_eq!(from_app(&env.paths, Some(&db)), [a, c]);
         let working = installed::in_use(&env.paths);
         assert!(follow(&env.paths, &db, || panic!("nothing to import")).is_err());
         drop(working);
         assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 1);
         assert_eq!(from_app(&env.paths, None), [a, c]);
-        assert!(owns_folder_in(&env.paths, Some(&env.root().join("no.sqlite")), "/nile/Third"), "a list that cannot be read");
+        assert_eq!(owns_folder_in(&env.paths, Some(&env.root().join("no.sqlite")), "/nile/Third"), None, "a list that cannot be read");
     }
 }
