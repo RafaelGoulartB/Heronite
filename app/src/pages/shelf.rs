@@ -240,16 +240,10 @@ pub fn cover_tile(src: Option<ImageSource>, title: Option<&str>, w: f32) -> Div 
     }
 }
 
-/// A store sync tags its games with both the owner and an `ext:` source.
-/// A plain sideload made by the same extension is not one of them.
-pub(crate) fn extension_owner(g: &CollectionGame) -> Option<&str> {
-    g.meta.as_ref().filter(|m| m.source.starts_with("ext:"))?.plugin_id.as_deref()
-}
-
 fn count_extensions(lib: &Library) -> HashMap<String, (usize, usize)> {
     let mut counts = HashMap::new();
     for game in lib.games.iter().filter(|g| !g.hidden) {
-        if let Some(id) = extension_owner(game) {
+        if let Some(id) = game.extension_store_owner() {
             let (total, installed) = counts.entry(id.to_owned()).or_insert((0, 0));
             *total += 1;
             *installed += usize::from(game.installed);
@@ -264,7 +258,7 @@ pub enum Of {
     /// The ones the Collection's Store filter lists under this name, the games
     /// of other stores linked to Steam included.
     Store(&'static str),
-    /// The extension's own games. The Collection's Store filter uses the display name.
+    /// The extension's own games, even if another store shares its name.
     Extension { id: String, name: &'static str },
     /// The ones one emulator starts.
     Emulator(String),
@@ -278,7 +272,7 @@ impl Of {
         let emulator = || g.meta.as_deref().filter(|_| emulated)?.emulator_id.as_deref().filter(|id| !id.is_empty());
         match self {
             Of::Store(name) => g.facets[FacetKind::Store.index()].iter().any(|i| i.value.as_ref() == *name),
-            Of::Extension { id, .. } => extension_owner(g) == Some(id.as_str()),
+            Of::Extension { id, .. } => g.extension_store_owner() == Some(id.as_str()),
             Of::Emulator(id) => emulator() == Some(id.as_str()),
             Of::Emulated => emulator().is_some(),
         }
@@ -289,7 +283,11 @@ impl Of {
     pub fn filter(&self, lib: &Library, emulators: &HashMap<String, String>, ui: &mut UiState) {
         ui.clear_filters();
         match self {
-            Of::Store(name) | Of::Extension { name, .. } => ui.facet_filters.store = vec![name.to_string()],
+            Of::Store(name) => ui.facet_filters.store = vec![name.to_string()],
+            Of::Extension { id, name } => {
+                ui.facet_filters.store = vec![name.to_string()];
+                ui.facet_filters.store_owner = Some(id.clone());
+            }
             Of::Emulator(_) | Of::Emulated => {
                 let names = lib.games.iter().filter(|g| self.has(g)).filter_map(|g| emulators.get(&g.key).cloned());
                 ui.emulators = names.collect::<BTreeSet<_>>().into_iter().collect();
@@ -543,6 +541,15 @@ mod tests {
         let mut ui = UiState::default();
         of.filter(&lib, &HashMap::new(), &mut ui);
         assert_eq!(ui.facet_filters.store, ["My Store"]);
+        // Both extensions have the same source and neither needs to agree
+        // with the name that was loaded for the store facet.
+        let saved = heronite_data::ui_state::ViewFilters::from_value(&ui.view_filters().to_value());
+        for game in &lib.games {
+            assert_eq!(heronite_data::collection::matches_facets(game, &saved.facet_filters), of.has(game));
+        }
+        ui.toggle_facet(heronite_data::collection::FacetKind::Store, "My Store");
+        assert!(ui.facet_filters.store_owner.is_none());
+        assert!(!ui.facet_filters.is_active());
     }
 
     #[test]

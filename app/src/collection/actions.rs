@@ -438,6 +438,7 @@ impl CollectionView {
         let Some(g) = self.lib.as_ref().and_then(|l| l.get(key)) else { return };
         let Some(store) = g.facets[FacetKind::Store.index()].first().map(|i| i.value.to_string()) else { return };
         self.ui.facet_filters.store = vec![store];
+        self.ui.facet_filters.store_owner = None;
         self.save_ui();
         self.refresh_groups();
         cx.notify();

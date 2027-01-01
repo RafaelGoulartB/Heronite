@@ -203,6 +203,10 @@ pub struct FacetFilters {
     pub genre: Vec<String>,
     pub platform: Vec<String>,
     pub store: Vec<String>,
+    /// "See all" on an extension store selects its owner. The visible
+    /// store name is still used for the chip and ordinary manual filters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_owner: Option<String>,
     pub theme: Vec<String>,
     pub feature: Vec<String>,
     #[serde(rename = "gameMode")]
@@ -269,6 +273,9 @@ impl FacetFilters {
     pub fn toggled(&self, kind: FacetKind, value: &str) -> Self {
         let mut next = self.clone();
         toggle_name(next.slot(kind), value);
+        if kind == FacetKind::Store {
+            next.store_owner = None;
+        }
         next
     }
 
@@ -288,6 +295,9 @@ impl FacetFilters {
             }
         }
         *slot = next;
+        if kind == FacetKind::Store {
+            self.store_owner = None;
+        }
         true
     }
 
@@ -296,12 +306,16 @@ impl FacetFilters {
         let slot = self.slot(kind);
         let before = slot.len();
         slot.retain(|v| !gone(v));
-        slot.len() != before
+        let changed = slot.len() != before;
+        if changed && kind == FacetKind::Store {
+            self.store_owner = None;
+        }
+        changed
     }
 
     /// The same values per kind, in any order or spelling.
     pub fn same_as(&self, other: &Self) -> bool {
-        FACET_KINDS.iter().all(|k| same_names(self.get(*k), other.get(*k)))
+        self.store_owner == other.store_owner && FACET_KINDS.iter().all(|k| same_names(self.get(*k), other.get(*k)))
     }
 }
 
@@ -570,6 +584,11 @@ pub fn matches_facets(game: &CollectionGame, filters: &FacetFilters) -> bool {
     }
     FACET_KINDS.iter().all(|kind| {
         let selected = filters.get(*kind);
+        if *kind == FacetKind::Store && selected.len() == 1 {
+            if let Some(owner) = filters.store_owner.as_deref() {
+                return game.extension_store_owner() == Some(owner);
+            }
+        }
         selected.is_empty()
             || selected.iter().any(|s| {
                 let wanted = facet_key(s);

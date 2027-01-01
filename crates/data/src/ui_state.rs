@@ -722,7 +722,16 @@ impl UiState {
             let obj = doc.as_object_mut().expect("object");
             // Not written when no group is picked (see `ViewFilters::to_value`):
             // the groups picked before would come back on the next start.
-            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, PROTONDB_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY, COLUMN_SORT_KEY] {
+            for key in [
+                SMART_GROUPS_KEY,
+                SYSTEMS_KEY,
+                EMULATORS_KEY,
+                PROTONDB_KEY,
+                EXT_FILTERS_KEY,
+                EXT_SORT_KEY,
+                COLUMN_SORT_KEY,
+                STORE_OWNER_KEY,
+            ] {
                 if !known.contains_key(key) {
                     obj.remove(key);
                 }
@@ -1197,6 +1206,9 @@ impl ViewFilters {
                 }
             }
         }
+        if v.facet_filters.store.len() == 1 {
+            v.facet_filters.store_owner = value.get(STORE_OWNER_KEY).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+        }
         let flag = |key: &str| value.get(key).and_then(Value::as_bool).unwrap_or(false);
         v.column_sort = value.get(COLUMN_SORT_KEY).and_then(Column::extra_sort);
         v.sort_descending = flag("sortDescending");
@@ -1279,6 +1291,9 @@ impl ViewFilters {
         if !self.ext_filters.is_empty() {
             doc[EXT_FILTERS_KEY] = json!(self.ext_filters);
         }
+        if let Some(owner) = &self.facet_filters.store_owner {
+            doc[STORE_OWNER_KEY] = json!(owner);
+        }
         if let Some(column) = &self.column_sort {
             doc[COLUMN_SORT_KEY] = json!(column);
         }
@@ -1294,6 +1309,7 @@ const SYSTEMS_KEY: &str = "systems";
 const EMULATORS_KEY: &str = "emulators";
 const PROTONDB_KEY: &str = "protonDb";
 const EXT_FILTERS_KEY: &str = "extFilters";
+const STORE_OWNER_KEY: &str = "storeOwner";
 const COLUMN_SORT_KEY: &str = "columnSort";
 const EXT_SORT_KEY: &str = "extSort";
 const EXT_SORT_BEFORE_LISTED_KEY: &str = "extSortBeforeListed";
@@ -1354,7 +1370,7 @@ pub struct SavedView {
     pub extra: Map<String, Value>,
 }
 
-const VIEW_KEYS: [&str; 22] = [
+const VIEW_KEYS: [&str; 23] = [
     "name",
     "installFilter",
     "facetFilters",
@@ -1373,6 +1389,7 @@ const VIEW_KEYS: [&str; 22] = [
     EMULATORS_KEY,
     PROTONDB_KEY,
     EXT_FILTERS_KEY,
+    STORE_OWNER_KEY,
     EXT_SORT_KEY,
     "groupBy",
     "groupByStatus",
@@ -1586,6 +1603,26 @@ mod tests {
             ..Default::default()
         };
         SavedView::new(name, filters)
+    }
+
+    #[test]
+    fn a_store_page_keeps_its_owner_until_the_store_filter_is_edited() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState::default();
+        state.toggle_facet(FacetKind::Store, "Games");
+        state.facet_filters.store_owner = Some("first-store".into());
+        state.saved_views.push(SavedView::new("First", state.view_filters()));
+        state.save(&paths).unwrap();
+        let mut restored = UiState::load(&paths);
+        assert_eq!(restored.facet_filters, state.facet_filters);
+        assert_eq!(restored.saved_views[0].filters.facet_filters, state.facet_filters);
+        restored.toggle_facet(FacetKind::Genre, "RPG");
+        assert_eq!(restored.facet_filters.store_owner.as_deref(), Some("first-store"));
+        restored.toggle_facet(FacetKind::Store, "Games");
+        restored.toggle_facet(FacetKind::Store, "Games");
+        restored.save(&paths).unwrap();
+        assert!(UiState::load(&paths).facet_filters.store_owner.is_none());
     }
 
     #[test]
