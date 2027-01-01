@@ -1,7 +1,7 @@
 //! RecompLauncher's catalogue: one JSON file with every recomp, its newest release and the
 //! checksum of each file of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
@@ -36,9 +36,19 @@ fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Re
 #[derive(Deserialize)]
 struct List {
     apps: Vec<App>,
+    /// Entries kept from RecompLauncher's older versions, grouped by the first version that has them.
+    #[serde(default, deserialize_with = "lenient")]
+    apps_min: Vec<Newer>,
     /// Entries that have another id now: the old one, then the new one.
     #[serde(default, deserialize_with = "lenient")]
     replaced: BTreeMap<String, String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Newer {
+    #[serde(deserialize_with = "lenient")]
+    apps: Vec<App>,
 }
 
 #[derive(Default, Deserialize)]
@@ -143,8 +153,12 @@ fn parse(list: impl std::io::Read) -> Result<Vec<Recomp>, String> {
     for (old, new) in list.replaced {
         before.entry(new).or_default().push(old);
     }
-    let apps = list.apps.into_iter().filter(|a| !a.soon && !a.id.is_empty() && !a.name.is_empty());
-    let mut recomps: Vec<Recomp> = apps.filter_map(recomp).collect();
+    let listed = |a: &App| !a.soon && !a.id.is_empty() && !a.name.is_empty();
+    let mut recomps: Vec<Recomp> = list.apps.into_iter().filter(listed).filter_map(recomp).collect();
+    // Most of the newer ones are for phones only: those have nothing to install here.
+    let mut ids: HashSet<String> = recomps.iter().map(|r| r.refs[0].id.clone()).collect();
+    let newer = list.apps_min.into_iter().flat_map(|n| n.apps).filter(listed).filter_map(recomp);
+    recomps.extend(newer.filter(|r| !r.builds.is_empty() && ids.insert(r.refs[0].id.clone())));
     for r in &mut recomps {
         let ids = before.remove(&r.refs[0].id).unwrap_or_default();
         r.refs.extend(ids.into_iter().map(|id| Ref { source: Source::RecompLauncher, id }));
