@@ -420,7 +420,10 @@ impl CollectionView {
             };
         }
         nav.shelves.go(Goal::Start(si));
-        nav.lines.glides[si].go(Goal::Reveal { ix: ci, margin: tw * 0.6 });
+        // +1: a shelves row leads with its SIDE spacer (see shelves.rs), so
+        // tile `ci` is scroll child `ci + 1`; revealing `ci` stops one tile
+        // short, leaving the last tile half off the right edge.
+        nav.lines.glides[si].go(Goal::Reveal { ix: ci + 1, margin: tw * 0.6 });
         true
     }
 
