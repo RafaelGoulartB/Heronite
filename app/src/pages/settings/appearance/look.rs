@@ -553,7 +553,7 @@ pub(super) fn picture_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> A
             d.appearance.picture_open = false;
             let source = picture_items()[i].0;
             if source == BackgroundSource::Custom && !d.ctx.app.custom_background().exists() {
-                pick_picture(PictureFor::Background, cx);
+                pick_picture(d, PictureFor::Background, cx);
                 return;
             }
             set_look(d, cx, |a| a.background = source);
@@ -580,7 +580,7 @@ pub(super) fn picture_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> A
                 tr!("Your picture"),
                 Some(tr!("Copied into Heronite's settings, so moving the file later does not matter.")),
                 button("bg-custom-pick", ButtonKind::Glass, tr!("Choose a picture…"))
-                    .on_click(cx.listener(|_, _, _, cx| pick_picture(PictureFor::Background, cx))),
+                    .on_click(cx.listener(|d, _, _, cx| pick_picture(d, PictureFor::Background, cx))),
             )
             .into_any_element(),
         ),
@@ -680,7 +680,7 @@ pub(super) fn home_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyE
             d.appearance.home_open = false;
             let source = home_items()[i].0;
             if source == HomeBackground::Custom && !d.ctx.app.home_background().exists() {
-                pick_picture(PictureFor::Home, cx);
+                pick_picture(d, PictureFor::Home, cx);
                 return;
             }
             set_look(d, cx, |a| a.home_background = source);
@@ -702,7 +702,7 @@ pub(super) fn home_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyE
                 tr!("Your picture"),
                 Some(tr!("Copied into Heronite's settings, so moving the file later does not matter.")),
                 button("bg-home-pick", ButtonKind::Glass, tr!("Choose a picture…"))
-                    .on_click(cx.listener(|_, _, _, cx| pick_picture(PictureFor::Home, cx))),
+                    .on_click(cx.listener(|d, _, _, cx| pick_picture(d, PictureFor::Home, cx))),
             )
             .into_any_element(),
         );
@@ -716,9 +716,10 @@ enum PictureFor {
     Home,
 }
 
-/// Asks for a picture, copies it into the settings and shows it.
-fn pick_picture(target: PictureFor, cx: &mut Context<SettingsPage>) {
-    let app = &cx.entity().read(cx).ctx.app;
+/// Asks for a picture, copies it into the settings and shows it. Takes the
+/// page itself: its entity cannot be read while a click on it is handled.
+fn pick_picture(d: &SettingsPage, target: PictureFor, cx: &mut Context<SettingsPage>) {
+    let app = &d.ctx.app;
     let dest = match target {
         PictureFor::Background => app.custom_background(),
         PictureFor::Home => app.home_background(),
