@@ -113,6 +113,27 @@ fn job_for(lib: &Library, game: &CollectionGame) -> Job {
     }
 }
 
+fn external_install(root: Option<&Path>, program: Option<&Path>, prefix: Option<&Path>) -> bool {
+    let Some(root) = root else { return true };
+    program.is_some_and(|file| !file.as_os_str().is_empty() && !file.starts_with(root) && !prefix.is_some_and(|p| file.starts_with(p)))
+}
+
+#[cfg(test)]
+mod pc_uninstall_tests {
+    use super::{external_install, Path};
+
+    #[test]
+    fn pc_setup_can_uninstall_its_own_prefix_but_external_links_stay_untouched() {
+        let root = Some(Path::new("games/setup"));
+        let prefix = Some(Path::new("wine/game"));
+        let installed = Some(Path::new("wine/game/drive_c/play.exe"));
+        assert!(!external_install(root, installed, prefix));
+        assert!(external_install(None, installed, prefix));
+        assert!(external_install(root, Some(Path::new("wine/game2/play.exe")), prefix));
+        assert!(!external_install(root, Some(Path::new("games/setup/play.exe")), None));
+    }
+}
+
 fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
     let mut spec = Confirm::new(
         "local-uninstall",
@@ -352,16 +373,15 @@ impl CollectionView {
             let (job, p) = cx
                 .background_spawn(async move {
                     job.folder = crate::services::extensions::pc_install_root(&paths, &job.app_name);
-                    // A linked install belongs to its client, including its prefix.
-                    job.external = job.folder.is_none()
-                        || program
-                            .as_deref()
-                            .zip(job.folder.as_deref())
-                            .is_some_and(|(file, folder)| !file.as_os_str().is_empty() && !file.starts_with(folder));
+                    // Setup may install into this game's Wine prefix rather
+                    // than the folder holding setup.exe. The normal prefix
+                    // plan still blocks shared/default folders.
+                    let mut p = plan(&paths, &job.input());
+                    job.external = external_install(job.folder.as_deref(), program.as_deref(), p.prefix.as_ref().map(|p| p.path.as_path()));
                     if job.external {
                         job.windows = false;
+                        p.prefix = None;
                     }
-                    let p = plan(&paths, &job.input());
                     (job, p)
                 })
                 .await;

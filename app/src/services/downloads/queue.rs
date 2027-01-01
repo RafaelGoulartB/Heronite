@@ -49,6 +49,17 @@ pub fn starts_over(el: &DmElement) -> bool {
     matches!(el.params.runner.as_str(), "itch" | crate::services::extensions::STORE_RUNNER)
 }
 
+fn expired_pc_jobs(before: &heronite_epic::manager::Snapshot, after: &heronite_epic::manager::Snapshot) -> Vec<DmElement> {
+    fn retained(s: &heronite_epic::manager::Snapshot) -> impl Iterator<Item = (&str, &DmElement)> {
+        s.queue
+            .iter()
+            .chain(s.finished.iter().filter(|e| e.status == Some(DmStatus::Error)))
+            .filter_map(|e| Some((e.params.game_info.get("pcJob")?.as_str()?, e)))
+    }
+    let alive: HashSet<_> = retained(after).map(|(id, _)| id).collect();
+    retained(before).filter(|(id, _)| !alive.contains(id)).map(|(_, el)| el.clone()).collect()
+}
+
 impl Downloads {
     pub fn queue_state(&self, app_name: &str) -> Option<QueueState> {
         let (index, _) = self.queued(app_name)?;
@@ -102,13 +113,10 @@ impl Downloads {
             }
             DmEvent::Changed => {
                 let next = self.manager.snapshot();
-                for el in &self.snapshot.queue {
-                    if let Some(id) = el.params.game_info.get("pcJob") {
-                        if !next.queue.iter().any(|q| q.params.game_info.get("pcJob") == Some(id)) {
-                            let old = el.clone();
-                            cx.background_spawn(async move { crate::services::extensions::pc_cleanup(&old) }).detach();
-                        }
-                    }
+                // A failed download can be retried from history with its original
+                // job id. Clear staging only once the job has actually gone.
+                for old in expired_pc_jobs(&self.snapshot, &next) {
+                    cx.background_spawn(async move { crate::services::extensions::pc_cleanup(&old) }).detach();
                 }
                 self.snapshot = next;
                 let alive: HashSet<&str> = self.snapshot.queue.iter().map(|e| e.params.app_name.as_str()).collect();
@@ -489,6 +497,11 @@ impl Downloads {
         if self.redirect_transfer(app_name, &el.params.runner, el.kind, &el.params.game_info, cx) {
             return;
         }
+        if el.params.game_info.get("pcJob").is_some() && el.status == Some(DmStatus::Error) {
+            self.manager.retry_failed(&el);
+            self.toast(cx, tr!("Added to the download queue"), false);
+            return;
+        }
         self.manager.clear_finished_item(app_name);
         let (manager, data_paths) = (self.manager.clone(), self.data_paths.clone());
         cx.background_spawn(async move {
@@ -604,6 +617,24 @@ mod tests {
         add_install, disk_left, left_bytes, Arc, Cancel, DataPaths, DmElement, DownloadManager, ElementKind, InstallParams, Job, JobResult,
         Progress,
     };
+
+    #[test]
+    fn pc_partial_survives_an_online_error_and_retry_until_cleared_or_replaced() {
+        use super::{expired_pc_jobs, DmStatus};
+        use heronite_epic::manager::{DmState, Snapshot};
+        let mut game = DmElement::new(ElementKind::Install, InstallParams::default());
+        game.params.game_info = serde_json::json!({"pcJob":"a"});
+        let empty = Snapshot { state: DmState::Idle, queue: vec![], finished: vec![], current: None };
+        let active = Snapshot { queue: vec![game.clone()], ..empty.clone() };
+        game.status = Some(DmStatus::Error);
+        let failed = Snapshot { finished: vec![game.clone()], ..empty.clone() };
+        assert!(expired_pc_jobs(&active, &failed).is_empty());
+        assert!(expired_pc_jobs(&failed, &active).is_empty());
+        assert_eq!(expired_pc_jobs(&failed, &empty), vec![game.clone()]);
+        let mut other = failed.clone();
+        other.finished[0].params.game_info["pcJob"] = serde_json::json!("b");
+        assert_eq!(expired_pc_jobs(&failed, &other), vec![game]);
+    }
 
     #[test]
     fn epic_dlcs_use_their_own_manifest_and_space_check() {
