@@ -6,6 +6,7 @@ pub mod downloads;
 pub mod emulators;
 pub mod epic;
 pub mod ext_page;
+mod launcher_choice;
 pub mod methods;
 pub mod recomps;
 pub mod settings;

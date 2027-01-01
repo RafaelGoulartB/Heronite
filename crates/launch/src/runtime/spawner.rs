@@ -195,6 +195,10 @@ impl SystemSpawner {
             }
             None => std::process::Command::new(&cmd.program),
         };
+        if cmd.program == "xdg-open" {
+            // The program it starts outlives the game: no Steam or AppImage variables of ours.
+            c.env_clear().envs(desktop_protocol_env(std::env::vars()));
+        }
         c.args(&cmd.args).envs(&cmd.env);
         crate::wine::drop_host_certs(cmd, &mut c);
         if let Some(dir) = cmd.cwd.as_deref().filter(|d| !d.is_empty()) {

@@ -188,7 +188,7 @@ impl CollectionView {
         }
         let uninstall =
             || item(EpicAction::Uninstall, "uninstall", Icon::DeleteForever, tr!("Uninstall"), "remove delete desinstalar remover excluir");
-        if game.runner == "legendary" && svc.read(cx).epic_launcher_manages(&game.app_name) {
+        if let Some(launcher) = svc.read(cx).launcher_of(&game.runner, &game.app_name) {
             if flags.uninstall_in_epic() {
                 v.push(uninstall());
             }
@@ -196,7 +196,7 @@ impl CollectionView {
                 EpicAction::ManageInLauncher,
                 "manage-in-launcher",
                 Icon::OpenInNew,
-                tr!("Manage in Epic Games Launcher"),
+                &tr!("Manage in {launcher}", launcher = launcher.name()),
                 "update verify move uninstall atualizar verificar mover desinstalar",
             ));
             return v;
@@ -339,7 +339,9 @@ impl CollectionView {
         let k = key.to_string();
         self.epic.pending = match action {
             EpicAction::ManageInLauncher => {
-                self.manage_in_epic_launcher(cx);
+                if let Some(game) = self.epic_game(key) {
+                    self.manage_in_launcher(&game, cx);
+                }
                 None
             }
             EpicAction::ShowInDownloads => Some(Request::OpenDownloads),

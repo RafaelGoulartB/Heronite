@@ -534,7 +534,7 @@ pub fn icon_tabs<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Div {
     let items = items.iter().map(|(value, label, ic)| (*value, label.clone(), Some(*ic)));
-    segments(id, items, active, true, on_select)
+    segments(id, items, active, true, None, on_select)
 }
 
 /// [`tabs`] that can be switched off (`enabled` false: dimmed, nothing happens on a click).
@@ -546,7 +546,20 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Div {
     let items = items.iter().map(|(value, label)| (*value, label.clone(), None));
-    segments(id, items, active, enabled, on_select)
+    segments(id, items, active, enabled, None, on_select)
+}
+
+/// [`segmented`] with one item (`locked`) that cannot be chosen now: it is dimmed, and a click on
+/// it still reaches `on_select`, which says why.
+pub fn segmented_locked<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
+    id: &str,
+    items: &[(T, L)],
+    active: T,
+    locked: Option<T>,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Div {
+    let items = items.iter().map(|(value, label)| (*value, label.clone(), None));
+    segments(id, items, active, true, locked, on_select)
 }
 
 fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
@@ -554,6 +567,7 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     items: impl Iterator<Item = (T, L, Option<Icon>)>,
     active: T,
     enabled: bool,
+    locked: Option<T>,
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Div {
     let on_select = std::rc::Rc::new(on_select);
@@ -570,6 +584,7 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
         .when(!enabled, |d| d.opacity(0.45));
     for (i, (v, label, ic)) in items.enumerate() {
         let is_active = v == active;
+        let is_locked = locked == Some(v);
         let cb = on_select.clone();
         track = track.child(
             div()
@@ -585,8 +600,9 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
                 .whitespace_nowrap()
                 .text_color(if is_active { theme::text_bright() } else { theme::seg_text().into() })
                 .when(is_active, |d| d.bg(theme::seg_active()))
+                .when(is_locked, |d| d.opacity(0.45))
                 .when(enabled, |d| d.cursor_pointer().on_click(move |_, w, cx| cb(v, w, cx)))
-                .when(enabled && !is_active, |d| d.hover(|s| s.text_color(theme::text_bright())))
+                .when(enabled && !is_active && !is_locked, |d| d.hover(|s| s.text_color(theme::text_bright())))
                 .children(ic.map(|ic| icon(ic, px(15.), if is_active { theme::accent() } else { theme::seg_text() })))
                 .child(label.into()),
         );

@@ -106,11 +106,13 @@ impl<K: StoreKind> StorePage<K> {
                 )
                 .into_any_element(),
             );
-            rows.push(
-                toggle_row(self.id("galaxy-launch"), tr!("Start with GOG Galaxy"), Some(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")), self.galaxy_launch)
+            if !self.official(cx) {
+                rows.push(
+                    toggle_row(self.id("galaxy-launch"), tr!("Start with GOG Galaxy"), Some(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")), self.galaxy_launch)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_galaxy_launch(cx)))
-                    .into_any_element(),
-            );
+                        .into_any_element(),
+                );
+            }
         }
         if store == Store::Itch && self.reading.enabled(cx) {
             let busy = self.svc.read(cx).itch_scanning();
@@ -273,7 +275,7 @@ impl<K: StoreKind> StorePage<K> {
 
     /// Under the title: before the login, how the store works here.
     fn lead(&self, logged_in: bool, cx: &App) -> &'static str {
-        if logged_in || !self.reading.enabled(cx) {
+        if logged_in || self.official(cx) || !self.reading.enabled(cx) {
             return tr!("Your account and library.");
         }
         match self.store() {
@@ -349,15 +351,17 @@ impl<K: StoreKind> Render for StorePage<K> {
         // Wide: the account and where the games go beside what the store
         // does while they run, under the library.
         let wide = stores::content_width(window) >= 910.;
-        let folder = self.folder.clone();
+        let folder = (!self.official(cx)).then(|| self.folder.clone());
         let extras: Vec<Div> =
             if logged_in { self.render_comet(cx).into_iter().chain(self.render_playtime_sync(cx)).collect() } else { Vec::new() };
-        let (column, side) = if extras.is_empty() { (column, div().child(folder)) } else { (column.child(folder), div().children(extras)) };
+        let (column, side) =
+            if extras.is_empty() { (column, div().children(folder)) } else { (column.children(folder), div().children(extras)) };
         let body = div()
             .flex()
             .flex_col()
             .children(stores::notes(self.notice.clone(), state.last_error.as_deref()))
             .child(games)
+            .children(self.launcher.clone())
             .child(columns(wide, [column, side]));
         div()
             .size_full()

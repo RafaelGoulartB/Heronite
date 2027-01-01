@@ -109,6 +109,11 @@ pub trait Procs: Send + Sync {
     /// The Windows programs (not Wine's own) running in the Wine prefix
     /// `prefix` or from `folder`.
     fn prefix_programs(&self, prefix: &str, folder: Option<&str>) -> Vec<WinProgram>;
+    /// Whether the Linux program `name` (lowercase) runs: the name it was started with, or its file's.
+    fn native_running(&self, name: &str) -> bool {
+        let _ = name;
+        false
+    }
     /// The variable `name` of the environment `pid` was started with (Linux).
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         let _ = (pid, name);
@@ -355,6 +360,10 @@ impl FakeProcs {
 }
 
 impl Procs for FakeProcs {
+    fn native_running(&self, name: &str) -> bool {
+        let s = self.inner.lock().unwrap();
+        s.alive.iter().any(|pid| s.comms.get(pid).is_some_and(|comm| comm.eq_ignore_ascii_case(name)))
+    }
     fn steam_client_running(&self) -> bool {
         let s = self.inner.lock().unwrap();
         cfg!(windows) && s.alive.iter().any(|pid| s.comms.get(pid).is_some_and(|name| name.eq_ignore_ascii_case("steam.exe")))

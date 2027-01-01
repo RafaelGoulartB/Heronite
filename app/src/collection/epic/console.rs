@@ -42,8 +42,9 @@ impl CollectionView {
             return rows;
         }
         let uninstall = || Row::action("epic:uninstall", tr!("Uninstall\u{2026}")).icon(Icon::DeleteForever).danger();
-        if game.runner == "legendary" && svc.read(cx).epic_launcher_manages(&game.app_name) {
-            rows.push(Row::action("epic:manage-in-launcher", tr!("Manage in Epic Games Launcher")).icon(Icon::OpenInNew));
+        if let Some(launcher) = svc.read(cx).launcher_of(&game.runner, &game.app_name) {
+            let label = tr!("Manage in {launcher}", launcher = launcher.name());
+            rows.push(Row::action("epic:manage-in-launcher", label).icon(Icon::OpenInNew));
             if flags.uninstall_in_epic() {
                 rows.push(uninstall());
             }
@@ -142,7 +143,9 @@ impl CollectionView {
         let k = key.to_string();
         self.epic.pending = match id {
             "epic:manage-in-launcher" => {
-                self.manage_in_epic_launcher(cx);
+                if let Some(game) = self.epic_game(key) {
+                    self.manage_in_launcher(&game, cx);
+                }
                 None
             }
             "epic:downloads" => Some(Request::OpenDownloads),

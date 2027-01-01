@@ -186,7 +186,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
     }
     if crate::epic_launcher::manages(&ctx.global, game) {
         let (launched, args) = game_args(app, settings, opts);
-        return crate::epic_launcher::build(game, &launched, &args, crate::epic_launcher::available());
+        return crate::epic_launcher::build(game, &launched, &args, crate::epic_launcher::available_now());
     }
     let Some(legendary) = find_legendary(ctx, probe) else {
         return LaunchPlan::Unavailable(tr!("The legendary binary was not found").into());
