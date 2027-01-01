@@ -254,6 +254,7 @@ fn emulated_covers_require_a_link() {
     let dir = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(dir.path());
     let server = Server::start(|req| match req.path() {
+        p if p.starts_with("/community/actions/SearchApps/Batman") => Resp::json(json!([{"appid":"502820","name":"Batman Arkham VR"}])),
         p if p.starts_with("/community/actions/SearchApps/Superman") => Resp::json(json!([{"appid":"1104270","name":"SuperManual"}])),
         p if p.starts_with("/community/actions/SearchApps/Dropzone") => Resp::json(json!([{"appid":"42","name":"Dropzone"}])),
         p if p.starts_with("/bottles/") => Resp::json("https://example.invalid/razor-freestyle-scooter.png"),
@@ -269,21 +270,35 @@ fn emulated_covers_require_a_link() {
         ("blank", "", "emulator", "emulator", Some(" ")),
         ("bad", "Dropzone", "emulator", "emulator", Some("0")),
         ("manual", "Custom", "emulator", "emulator", Some("42")),
+        ("bat", "Batman", "emulator", "emulator", None),
+        ("aof2", "Art of Fighting 2", "emulator", "emulator", None),
         ("port", "Linked port", "emulator", "emulator", Some("42")),
     ] {
         let mut game = json!({"runner":"sideload","app_name":app,"title":title,"install":{}});
         if app == "manual" {
             game["art_square"] = json!("my-cover.png");
         }
+        if app == "aof2" {
+            game["art_cover"] = json!("existing-arcade-cover.png");
+        }
         games.push(game);
         overlay[app] = json!({"appName":app,"runner":"sideload","title":title,"source":source,"launchKind":kind,"steamAppId":steam});
     }
+    // A known arcade hero does not identify a missing cover on another service.
+    overlay["bat"]["platformId"] = json!("arcade");
+    let metadata = json!({"games":{"sideload:bat":{
+        "runner":"sideload","appName":"bat","heroUrl":"https://example.invalid/arcade.jpg",
+        "fieldSources":{"hero":"launchbox"},"sourceMatches":{"launchbox":{"id":"10686","matchedBy":"fuzzyTitle"}}
+    }}});
+    json_store::write(&paths.metadata(), &metadata).unwrap();
     json_store::write(&paths.local_meta(), &json!({"games":overlay})).unwrap();
     json_store::write(&paths.sideload_library(), &json!({"games":games})).unwrap();
     assert_eq!(svc.refresh_missing_local_covers().unwrap(), 1);
     let saved = json_store::read_value(&paths.sideload_library()).unwrap();
-    assert_eq!(&saved["games"].as_array().unwrap()[..6], &games[..6]);
-    assert_eq!(saved["games"][6]["art_cover"], covers::steam_covers("42").art_cover.unwrap());
+    let port = games.len() - 1;
+    assert_eq!(json_store::read_value(&paths.metadata()).unwrap(), metadata);
+    assert_eq!(&saved["games"].as_array().unwrap()[..port], &games[..port]);
+    assert_eq!(saved["games"][port]["art_cover"], covers::steam_covers("42").art_cover.unwrap());
     json_store::write(&paths.global_config(), &json!({"defaultSettings":{"steamGridDbApiKey":"key"}})).unwrap();
     assert_eq!(svc.refresh_missing_local_covers().unwrap(), 0);
     assert_eq!(server.count(|_| true), 0);
