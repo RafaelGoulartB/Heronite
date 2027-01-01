@@ -1,4 +1,9 @@
 {
+  "Your saved replay preference is inactive on niri.": "Збережене налаштування повторів не діє в niri.",
+  "Replay is unavailable on niri because fullscreen play can’t be verified.": "У niri неможливо перевірити повноекранний режим, тому повтори недоступні.",
+  "Screenshot method on niri": "Спосіб створення знімків екрана в niri",
+  "Native IPC": "Вбудований IPC",
+  "Native IPC requires niri 26.12 and overwrites your clipboard with the screenshot, even if Heronite later discards it.": "Вбудований IPC потребує niri 26.12 і замінює вміст буфера обміну знімком екрана, навіть якщо Heronite згодом відкине його.",
   " and {n} more": " та ще {n}",
   "100% · Completed": "100% · Завершено",
   "100% · Completed {date}": "100% · Завершено {date}",

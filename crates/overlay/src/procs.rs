@@ -175,4 +175,18 @@ mod tests {
         assert!(!is_steam_reaper(b"/games/run.sh\0SteamLaunch\0AppId=2073850\0", "2073850"), "not the reaper");
         assert!(!is_steam_reaper(b"/x/reaper\0--\0SteamLaunch\0AppId=2073850\0", "2073850"), "the game's arguments");
     }
+
+    #[test]
+    fn a_proton_window_can_belong_to_the_launch_group_or_a_steam_reaper() {
+        let mut cache = ProcCache::default();
+        cache.stats.extend([(101, Some((100, 90))), (102, Some((1, 100))), (201, Some((200, 201))), (202, Some((1, 200)))]);
+        cache.reapers.extend([(200, true), (201, false), (202, false)]);
+        assert!(cache.belongs_to_game(100, Some(100), None));
+        assert!(cache.belongs_to_game(101, Some(100), None));
+        assert!(cache.belongs_to_game(102, Some(100), None));
+        assert!(cache.belongs_to_game(201, Some(100), Some("620")));
+        assert!(cache.belongs_to_game(202, Some(100), Some("620")));
+        assert!(!cache.belongs_to_game(202, Some(100), None));
+        assert!(!cache.belongs_to_game(202, Some(100), Some("620x")));
+    }
 }

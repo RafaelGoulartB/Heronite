@@ -18,7 +18,28 @@ pub enum MomentMode {
 impl MomentMode {
     /// Keep a saved choice from another platform without substituting a different capture.
     pub fn available(self) -> bool {
-        self != Self::Replay || (cfg!(target_os = "linux") && heronite_platform::supported(heronite_platform::Feature::Replay))
+        self != Self::Replay
+            || (cfg!(target_os = "linux")
+                && heronite_platform::supported(heronite_platform::Feature::Replay)
+                && !heronite_platform::features::niri_session())
+    }
+}
+
+/// Only an explicit choice of native IPC permits niri to replace the clipboard.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub enum NiriScreenshotBackend {
+    #[default]
+    Grim,
+    Native,
+}
+
+impl From<serde_json::Value> for NiriScreenshotBackend {
+    fn from(value: serde_json::Value) -> Self {
+        match value.as_str() {
+            Some("native") => Self::Native,
+            _ => Self::Grim,
+        }
     }
 }
 
@@ -40,6 +61,7 @@ pub struct Prefs {
     /// [`crate::live::NETWORK_POLL`] (Epic keeps them only on its servers).
     pub live_epic: bool,
     pub moments: MomentMode,
+    pub niri_screenshot_backend: NiriScreenshotBackend,
     pub rare_moments_only: bool,
     /// The achievements of each day on the Timeline.
     pub timeline: bool,
@@ -64,6 +86,14 @@ pub struct Prefs {
     pub emulator_trophies: bool,
     /// What the notices over the game show besides the name.
     pub notice: NoticeFields,
+}
+
+impl Prefs {
+    pub fn use_native_niri_screenshot(&self) -> bool {
+        self.moments == MomentMode::Screenshot
+            && self.niri_screenshot_backend == NiriScreenshotBackend::Native
+            && heronite_platform::features::niri_session()
+    }
 }
 
 /// The optional lines of an achievement's notice over the game; each one
@@ -100,6 +130,7 @@ impl Default for Prefs {
             live_steam: false,
             live_epic: true,
             moments: MomentMode::Off,
+            niri_screenshot_backend: NiriScreenshotBackend::Grim,
             rare_moments_only: false,
             timeline: true,
             hide_secrets: true,
@@ -141,6 +172,105 @@ pub fn write(app: &AppPaths, prefs: &Prefs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn niri_screenshots_require_an_explicit_persistent_choice_of_native_ipc() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_data(&heronite_data::DataPaths::at(dir.path().join("data")));
+        let path = paths.achievement_prefs();
+        assert_eq!(serde_json::to_value(read(&paths)).unwrap()["niriScreenshotBackend"], "grim");
+        for (choice, expected) in [(None, "grim"), (Some("native"), "native"), (Some("grim"), "grim"), (Some("unknown"), "grim")] {
+            let mut doc = serde_json::json!({"moments":"screenshot", "other":42});
+            if let Some(choice) = choice {
+                doc["niriScreenshotBackend"] = choice.into();
+            }
+            json_store::write(&path, &doc).unwrap();
+            let prefs = read(&paths);
+            assert_eq!(prefs.moments, MomentMode::Screenshot);
+            write(&paths, &prefs).unwrap();
+            let saved = json_store::read_value(&path).unwrap();
+            assert_eq!(saved["niriScreenshotBackend"], expected);
+            assert_eq!(saved["other"], 42);
+            assert_eq!(read(&paths), prefs);
+        }
+    }
+
+    #[test]
+    fn malformed_niri_choices_keep_the_other_settings_and_never_grant_clipboard_access() {
+        for value in [r#"{"native":null}"#, r#""Native""#, "true", "null", "1", r#"["native"]"#] {
+            let doc = format!(r#"{{"moments":"screenshot","notify":true,"niriScreenshotBackend":{value}}}"#);
+            let prefs: Prefs = serde_json::from_str(&doc).unwrap();
+            assert!(prefs.notify);
+            assert_eq!(prefs.moments, MomentMode::Screenshot);
+            assert_eq!(prefs.niri_screenshot_backend, NiriScreenshotBackend::Grim, "{value}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_niri_screenshot_can_use_the_saved_native_backend_even_when_grim_is_missing() {
+        if !heronite_testing::alone(concat!(
+            module_path!(),
+            "::only_a_niri_screenshot_can_use_the_saved_native_backend_even_when_grim_is_missing"
+        )) {
+            return;
+        }
+        let empty = tempfile::tempdir().unwrap();
+        std::env::set_var("PATH", empty.path());
+        std::env::set_var("XDG_CURRENT_DESKTOP", "niri");
+        let mut prefs = Prefs { moments: MomentMode::Screenshot, ..Prefs::default() };
+        assert!(!prefs.use_native_niri_screenshot());
+        prefs.niri_screenshot_backend = NiriScreenshotBackend::Native;
+        assert!(prefs.use_native_niri_screenshot());
+        for mode in [MomentMode::Off, MomentMode::Replay] {
+            prefs.moments = mode;
+            assert!(!prefs.use_native_niri_screenshot());
+        }
+        prefs.moments = MomentMode::Screenshot;
+        for desktop in ["Hyprland", "sway", "KDE"] {
+            std::env::set_var("XDG_CURRENT_DESKTOP", desktop);
+            assert!(!prefs.use_native_niri_screenshot());
+            assert_eq!(prefs.niri_screenshot_backend, NiriScreenshotBackend::Native);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn niri_keeps_a_saved_replay_inactive_without_substituting_screenshots() {
+        if !heronite_testing::alone(concat!(module_path!(), "::niri_keeps_a_saved_replay_inactive_without_substituting_screenshots")) {
+            return;
+        }
+        for name in ["HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "HERONITE_FEATURES"] {
+            std::env::remove_var(name);
+        }
+        std::env::set_var("NIRI_SOCKET", "/run/test/niri.sock");
+        std::env::set_var("XDG_CURRENT_DESKTOP", "niri");
+        std::env::set_var("WAYLAND_DISPLAY", "wayland-test");
+        let mut p = Prefs { moments: MomentMode::Replay, notify: false, overlay_notices: false, ..Prefs::default() };
+        assert!(!p.moments.available());
+        assert!(!crate::live::wanted(&p));
+        assert_eq!(p.moments, MomentMode::Replay);
+        p.moments = MomentMode::Screenshot;
+        assert!(p.moments.available() && crate::live::wanted(&p));
+        assert!(heronite_platform::supported(heronite_platform::Feature::Replay));
+        for (desktop, backend) in [("sway", "SWAYSOCK"), ("Hyprland", "HYPRLAND_INSTANCE_SIGNATURE")] {
+            std::env::set_var("XDG_CURRENT_DESKTOP", desktop);
+            std::env::set_var(backend, "existing");
+            assert!(MomentMode::Replay.available());
+            std::env::remove_var("XDG_CURRENT_DESKTOP");
+            assert!(MomentMode::Replay.available(), "keep compositor priority in an unnamed session");
+            std::env::remove_var(backend);
+        }
+        std::env::set_var("XDG_CURRENT_DESKTOP", "KDE");
+        assert!(MomentMode::Replay.available(), "ignore an inherited socket on another desktop");
+        std::env::remove_var("XDG_CURRENT_DESKTOP");
+        assert!(!MomentMode::Replay.available(), "only the niri socket is set");
+        std::env::remove_var("NIRI_SOCKET");
+        std::env::set_var("XDG_CURRENT_DESKTOP", "Niri:GNOME");
+        assert!(!MomentMode::Replay.available(), "a missing socket does not enable replay");
+        std::env::set_var("XDG_CURRENT_DESKTOP", "example: niri ");
+        assert!(!MomentMode::Replay.available());
+    }
 
     #[test]
     fn older_files_take_the_defaults_of_what_they_lack() {

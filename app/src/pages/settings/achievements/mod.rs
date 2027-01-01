@@ -3,7 +3,7 @@ mod retro;
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_achievements::prefs::{MomentMode, NoticeFields, Prefs};
+use heronite_achievements::prefs::{MomentMode, NiriScreenshotBackend, NoticeFields, Prefs};
 use heronite_achievements::AchievementSet;
 use heronite_data::appearance::Section;
 use heronite_i18n::{tr, trc};
@@ -360,17 +360,45 @@ fn files(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
         .into_any_element()]))
 }
 
+fn niri_screenshots(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> AnyElement {
+    let methods = [(NiriScreenshotBackend::Grim, "grim -T"), (NiriScreenshotBackend::Native, tr!("Native IPC"))];
+    let page = cx.entity().downgrade();
+    let choice = tabs("ach-niri-screenshots", &methods, prefs.niri_screenshot_backend, move |backend, _, cx| {
+        page.update(cx, |_, cx| set_prefs(cx, |p| p.niri_screenshot_backend = backend)).ok();
+    });
+    row(
+        tr!("Screenshot method on niri"),
+        Some(tr!("Native IPC requires niri 26.12 and overwrites your clipboard with the screenshot, even if Heronite later discards it.")),
+        choice,
+    )
+    .into_any_element()
+}
+
 fn moments(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
+    let niri = heronite_platform::features::niri_session();
+    let available = prefs.moments.available();
+    let active = prefs.moments != MomentMode::Off && available;
     let mut modes =
         vec![(MomentMode::Off, trc!("automatic capture", "Disabled")), (MomentMode::Screenshot, trc!("automatic capture", "Screenshot"))];
-    if MomentMode::Replay.available() {
+    if niri || MomentMode::Replay.available() {
         modes.push((MomentMode::Replay, tr!("Replay")));
     }
     let page = cx.entity().downgrade();
-    let choice = tabs("ach-moments", &modes, prefs.moments, move |mode, _, cx| {
-        page.update(cx, |_, cx| set_prefs(cx, |p| p.moments = mode)).ok();
-    });
-    let detail = if !prefs.moments.available() {
+    let choice = crate::ui::controls::segmented_locked(
+        "ach-moments",
+        &modes,
+        prefs.moments,
+        niri.then_some(MomentMode::Replay),
+        move |mode, _, cx| {
+            if !mode.available() {
+                return;
+            }
+            page.update(cx, |_, cx| set_prefs(cx, |p| p.moments = mode)).ok();
+        },
+    );
+    let detail = if !available && niri {
+        Some(tr!("Your saved replay preference is inactive on niri."))
+    } else if !available {
         Some(tr!("Replay is only available on Linux. Your saved choice is inactive here."))
     } else if d.achievements.can_identify_game == Some(false) {
         Some(tr!("Heronite cannot identify the focused game on this desktop. Automatic capture is unavailable."))
@@ -380,6 +408,13 @@ fn moments(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> D
             MomentMode::Screenshot => Some(tr!("Captures the focused game before the achievement notification.")),
             MomentMode::Replay => Some(tr!("Saves the last 30 seconds when Replay is already recording with the selected audio and the game has stayed in fullscreen on the recorded monitor. This option never starts recording.")),
         }
+    };
+    let requirements = if !niri && cfg!(target_os = "linux") && prefs.moments == MomentMode::Screenshot {
+        Some(tr!(
+            "Requires grim. If Hyprland reports a window ID, grim needs -T even in fullscreen. Without an ID, the game must be fullscreen."
+        ))
+    } else {
+        None
     };
     let capture = row(
         tr!("Automatic capture"),
@@ -399,29 +434,26 @@ fn moments(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> D
     let first = div()
         .child(capture)
         .children(detail.map(|text| meta_text(text).pb(px(12.))))
-        .when(cfg!(target_os = "linux") && prefs.moments == MomentMode::Screenshot && d.achievements.can_identify_game == Some(true), |d| {
-            d.child(meta_text(tr!("Requires grim. If Hyprland reports a window ID, grim needs -T even in fullscreen. Without an ID, the game must be fullscreen.")).pb(px(12.)))
+        .when(niri, |d| d.child(meta_text(tr!("Replay is unavailable on niri because fullscreen play can’t be verified.")).pb(px(12.))))
+        .when(d.achievements.can_identify_game == Some(true), |d| d.children(requirements.map(|text| meta_text(text).pb(px(12.)))))
+        .when(prefs.live_epic && active && d.achievements.can_identify_game == Some(true), |d| {
+            d.child(
+                meta_text(tr!(
+                    "Unlocks reported after {seconds} seconds are skipped. Epic updates can take longer.",
+                    seconds = service::MOMENT_MAX_AGE.num_seconds()
+                ))
+                .pb(px(12.)),
+            )
         })
-        .when(
-            prefs.live_epic
-                && prefs.moments != MomentMode::Off
-                && prefs.moments.available()
-                && d.achievements.can_identify_game == Some(true),
-            |d| {
-                d.child(
-                    meta_text(tr!(
-                        "Unlocks reported after {seconds} seconds are skipped. Epic updates can take longer.",
-                        seconds = service::MOMENT_MAX_AGE.num_seconds()
-                    ))
-                    .pb(px(12.)),
-                )
-            },
-        )
-        .when(prefs.moments != MomentMode::Off && d.settings.screenshots.folder.trim().is_empty(), |d| {
+        .when(active && d.settings.screenshots.folder.trim().is_empty(), |d| {
             d.child(meta_text(tr!("Choose a screenshots folder in {place}", place = super::Section::Screenshots.place())).pb(px(12.)))
         });
-    let mut rows = vec![first.into_any_element(), rare.into_any_element()];
-    if prefs.moments == MomentMode::Replay && super::Section::Replay.available() {
+    let mut rows = vec![first.into_any_element()];
+    if niri {
+        rows.push(niri_screenshots(prefs, cx));
+    }
+    rows.push(rare.into_any_element());
+    if prefs.moments == MomentMode::Replay && available && super::Section::Replay.available() {
         let (status, _) = super::replay::status_text(&d.replay, cx);
         let warning = crate::services::replay::get(cx).and_then(|s| s.read(cx).moment_warning());
         let open = button_sm("ach-open-replay", ButtonKind::Glass, tr!("Open"))
