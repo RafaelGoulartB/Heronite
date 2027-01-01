@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -41,6 +41,10 @@ pub fn is_public(ip: IpAddr) -> bool {
     }
 }
 
+fn is_benchmarking(a: Ipv4Addr) -> bool {
+    matches!(a.octets(), [198, 18 | 19, ..]) // 198.18.0.0/15
+}
+
 fn is_public_v4(a: Ipv4Addr) -> bool {
     let [o0, o1, o2, _] = a.octets();
     let refused = o0 == 0 // 0.0.0.0/8, "this network"
@@ -53,7 +57,7 @@ fn is_public_v4(a: Ipv4Addr) -> bool {
         || (o0 == 192 && o1 == 0 && o2 == 2) // 192.0.2.0/24, documentation
         || (o0 == 192 && o1 == 88 && o2 == 99) // 192.88.99.0/24, 6to4 relay (deprecated)
         || (o0 == 192 && o1 == 168) // 192.168.0.0/16, private
-        || (o0 == 198 && (o1 & 0xfe) == 18) // 198.18.0.0/15, benchmarking
+        || is_benchmarking(a)
         || (o0 == 198 && o1 == 51 && o2 == 100) // 198.51.100.0/24, documentation
         || (o0 == 203 && o1 == 0 && o2 == 113) // 203.0.113.0/24, documentation
         || o0 >= 224; // 224.0.0.0/4 multicast, 240.0.0.0/4 reserved, broadcast
@@ -94,7 +98,7 @@ impl fmt::Display for NotPublic {
 
 impl std::error::Error for NotPublic {}
 
-/// Whether `e`, from an agent of [`agent`], is a refusal of [`PublicResolver`].
+/// Whether the resolver of [`agent`] or [`catalog_agent`] refused the address.
 pub fn not_public(e: &Error) -> Option<NotPublic> {
     match e {
         Error::Io(io) => io.get_ref().and_then(|i| i.downcast_ref::<NotPublic>()).cloned(),
@@ -109,11 +113,41 @@ pub struct PublicResolver;
 
 impl Resolver for PublicResolver {
     fn resolve(&self, uri: &Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, Error> {
-        let addrs = DefaultResolver::default().resolve(uri, config, timeout)?;
-        if addrs.iter().any(|a| !is_public(a.ip())) {
+        DownloadResolver::Strict.resolve(uri, config, timeout)
+    }
+}
+
+#[derive(Debug)]
+enum DownloadResolver {
+    Strict,
+    Catalog,
+}
+
+impl DownloadResolver {
+    fn check(&self, uri: &Uri, addrs: &[SocketAddr]) -> Result<(), Error> {
+        // Some TUN proxies map names into the benchmarking range. Only catalog
+        // downloads from these exact GitHub hosts can use such a mapping.
+        // TLS still authenticates the original name on every hop.
+        const GITHUB_HOSTS: [&str; 3] = ["raw.githubusercontent.com", "github.com", "release-assets.githubusercontent.com"];
+        let allow_fake_ip = matches!(self, Self::Catalog)
+            && uri.scheme_str() == Some("https")
+            && matches!(uri.port_u16(), None | Some(443))
+            && uri.host().is_some_and(|host| GITHUB_HOSTS.iter().any(|name| host.eq_ignore_ascii_case(name)));
+        for addr in addrs {
+            if is_public(addr.ip()) || (allow_fake_ip && matches!(addr.ip(), IpAddr::V4(a) if is_benchmarking(a))) {
+                continue;
+            }
             let host = uri.host().unwrap_or("").to_owned();
             return Err(Error::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, NotPublic(host))));
         }
+        Ok(())
+    }
+}
+
+impl Resolver for DownloadResolver {
+    fn resolve(&self, uri: &Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, Error> {
+        let addrs = DefaultResolver::default().resolve(uri, config, timeout)?;
+        self.check(uri, &addrs)?;
         Ok(addrs)
     }
 }
@@ -122,6 +156,11 @@ impl Resolver for PublicResolver {
 /// through a proxy.
 pub fn agent(config: ConfigBuilder<AgentScope>) -> Agent {
     Agent::with_parts(config.proxy(None).build(), DefaultConnector::default(), PublicResolver)
+}
+
+/// Like [`agent`], with GitHub Fake-IP support for add-on lists and packages only.
+pub fn catalog_agent(config: ConfigBuilder<AgentScope>) -> Agent {
+    Agent::with_parts(config.proxy(None).build(), DefaultConnector::default(), DownloadResolver::Catalog)
 }
 
 fn picture_agent() -> &'static Agent {
