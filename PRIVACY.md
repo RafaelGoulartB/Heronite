@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: December 25, 2026
+Last updated: January 1, 2027
 
 Heronite is a game launcher that runs on your PC. It has no Heronite account, no server, no ads and no telemetry, so the Heronite project receives none of your data. This policy applies to Heronite on Linux and Windows.
 
@@ -20,6 +20,8 @@ A portable copy keeps all of it in its own folder. See [Files and folders](https
 - **Your Collection:** the games you own or added, play sessions and play time, statuses, favourites, ratings, notes, journal entries and per-game settings.
 - **Settings**, art you chose, and cached covers and game details.
 - **Screenshots and replays** you capture. Automatic achievement captures are off by default. When you turn on Moments, Heronite saves files in your captures folder and links each one to the game, achievement names, identifiers, sources and unlock times in the local Journal. This needs no account. On Linux, a fullscreen monitor capture can also include other apps’ notifications or overlays. Removing a file leaves the Journal entry and your notes in place.
+  - On niri, Moments captures only the focused game window. Heronite checks the window ID, the owning game process, focus and the active session before and after capture. It skips a screenshot if verification fails. The default uses `grim -T`. Heronite never switches methods automatically.
+  - If you choose **Native IPC**, niri 26.12 **overwrites your clipboard with the screenshot**. The image can stay in the clipboard or a clipboard manager’s history even if Heronite later discards the frame. Heronite requests a temporary PNG in a private directory under `XDG_RUNTIME_DIR` and removes that directory after each attempt. Only a verified frame goes into your captures folder and Journal.
 - **Logs.** They contain file paths and game names, and stay on your PC unless you attach them to a bug report yourself.
 - **Sign-ins, keys and passwords**, described next.
 

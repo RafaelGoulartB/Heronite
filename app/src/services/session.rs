@@ -126,15 +126,19 @@ impl MomentGame {
         Some(Self { game, root, pid, capture, runtime: s.runtime.clone() })
     }
 
-    pub fn foreground(&self) -> Option<heronite_overlay::game_window::capture::Foreground> {
+    pub fn active(&self) -> bool {
         let app = &self.game.app_name;
-        if crate::overlay::panel_open()
-            || !self.runtime.game_is_playing(app)
-            || self.runtime.pid_of(app) != Some(self.pid)
-            || self.capture.active_game().as_ref() != Some(&self.game)
-        {
+        !crate::overlay::panel_open()
+            && self.runtime.game_is_playing(app)
+            && self.runtime.pid_of(app) == Some(self.pid)
+            && self.capture.active_game().as_ref() == Some(&self.game)
+    }
+
+    pub fn foreground(&self) -> Option<heronite_overlay::game_window::capture::Foreground> {
+        if !self.active() {
             return None;
         }
+        let app = &self.game.app_name;
         let steam = if self.game.runner == "steam" { app.strip_prefix("steam_").or(self.game.steam_app_id.as_deref()) } else { None };
         heronite_overlay::game_window::capture::foreground(self.pid, steam)
     }

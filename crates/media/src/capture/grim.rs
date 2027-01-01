@@ -76,3 +76,38 @@ fn capture(target: Option<(&str, &str)>, timeout: Duration) -> Result<Vec<u8>, S
     }
     Ok(stdout)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn a_game_window_uses_grim_t_once_and_never_falls_back_to_an_output() {
+        if !heronite_testing::alone(concat!(module_path!(), "::a_game_window_uses_grim_t_once_and_never_falls_back_to_an_output")) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let grim = dir.path().join("grim");
+        let png = dir.path().join("grim.png");
+        image::RgbImage::new(2, 2).save(&png).unwrap();
+        fs::write(&grim, "#!/bin/sh\necho \"$@\" >> \"$0.calls\"\nexec /bin/cat \"$0.png\"\n").unwrap();
+        fs::set_permissions(&grim, fs::Permissions::from_mode(0o700)).unwrap();
+        std::env::set_var("PATH", dir.path());
+
+        let expected = fs::read(&png).unwrap();
+        assert_eq!(game_png(Some("4294967350"), None).unwrap(), expected);
+        assert_eq!(game_png(Some("hypr-id"), Some("DP-1")).unwrap(), expected);
+        assert_eq!(game_png(None, Some("DP-2")).unwrap(), expected);
+        assert!(game_png(None, None).is_err());
+        assert!(game_png(Some(""), Some("DP-1")).is_err());
+        fs::write(&png, b"bad image").unwrap();
+        assert!(game_png(Some("17"), None).is_err());
+        fs::remove_file(png).unwrap();
+        assert!(game_png(Some("18"), Some("DP-3")).is_err());
+        let calls = fs::read_to_string(dir.path().join("grim.calls")).unwrap();
+        assert_eq!(calls.lines().collect::<Vec<_>>(), ["-T 4294967350 -", "-T hypr-id -", "-o DP-2 -", "-T 17 -", "-T 18 -"]);
+    }
+}

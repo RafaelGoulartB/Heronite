@@ -13,6 +13,7 @@ use heronite_achievements::prefs::{MomentMode, Prefs};
 use heronite_achievements::{Achievement, AchievementSet, Source};
 use heronite_data::journal::{self, AchievementLink, Entry, SOURCE_ACHIEVEMENT};
 use heronite_media::capture::{self, CaptureEvent};
+use heronite_overlay::game_window::capture as window_capture;
 
 use super::{tell_extensions, Achievements, Unlock, MOMENT_MAX_AGE as MAX_AGE};
 use crate::services::replay::moments::Watch;
@@ -97,6 +98,7 @@ impl Batch {
 pub(super) struct Session {
     since: DateTime<Utc>,
     permission: Arc<()>,
+    screenshots: Arc<()>,
     seen: HashSet<(Source, String)>,
     recent: HashMap<i64, Capture>,
     replay: Option<Watch>,
@@ -109,11 +111,26 @@ impl Session {
         } else {
             None
         };
-        Self { since, permission: Arc::new(()), seen: HashSet::new(), recent: HashMap::new(), replay }
+        Self { since, permission: Arc::new(()), screenshots: Arc::new(()), seen: HashSet::new(), recent: HashMap::new(), replay }
     }
 
     pub(super) fn permission(&self) -> Weak<()> {
         Arc::downgrade(&self.permission)
+    }
+
+    fn capture_permission(&self, mode: MomentMode) -> Weak<()> {
+        if mode == MomentMode::Screenshot {
+            Arc::downgrade(&self.screenshots)
+        } else {
+            self.permission()
+        }
+    }
+
+    /// Revoke pending screenshots without restarting the game's live checks.
+    pub(super) fn change_screenshot_backend(&mut self, since: DateTime<Utc>) {
+        self.screenshots = Arc::new(());
+        self.since = self.since.max(since);
+        self.recent.clear();
     }
 
     fn capture(&mut self, key: &str, app: &str, prefs: &Prefs, unlocks: &[Unlock], cx: &mut Context<Achievements>) -> Vec<Batch> {
@@ -122,7 +139,7 @@ impl Session {
         self.recent.retain(|second, _| *second >= (now - MAX_AGE).timestamp());
         let (mut batches, links) = group(links, &self.recent);
         if let Some(latest) = latest_unlock(&links) {
-            if let Some(capture) = self.start(key, app, prefs.moments, latest, cx) {
+            if let Some(capture) = self.start(key, app, prefs, latest, cx) {
                 for link in &links {
                     self.recent.insert(link.unlocked_at.timestamp(), capture.clone());
                 }
@@ -132,18 +149,19 @@ impl Session {
         batches
     }
 
-    fn start(&self, key: &str, app: &str, mode: MomentMode, latest: DateTime<Utc>, cx: &mut Context<Achievements>) -> Option<Capture> {
+    fn start(&self, key: &str, app: &str, prefs: &Prefs, latest: DateTime<Utc>, cx: &mut Context<Achievements>) -> Option<Capture> {
         let Some(game) = MomentGame::current(cx, key, app) else {
             log::debug!("achievements: no active capture session for {key}");
             return None;
         };
-        let permission = self.permission();
+        let permission = self.capture_permission(prefs.moments);
         let authorized = move |now| permission.strong_count() > 0 && fresh(latest, now);
         let (done, ready) = oneshot::channel();
-        let saved = match mode {
+        let native = prefs.use_native_niri_screenshot();
+        let saved = match prefs.moments {
             MomentMode::Off => return None,
             MomentMode::Screenshot => cx.background_spawn(async move {
-                let png = screenshot(&game, || authorized(Utc::now()));
+                let png = screenshot(&game, native, || authorized(Utc::now()));
                 let at = Utc::now();
                 let _ = done.send(at);
                 if !authorized(at) {
@@ -212,43 +230,22 @@ fn select(
         .collect()
 }
 
-fn screenshot(game: &MomentGame, authorized: impl Fn() -> bool) -> Option<Vec<u8>> {
-    let Some(window) = game.foreground() else {
-        log::debug!("achievements: no verified foreground game window");
-        return None;
-    };
-    // A window-specific capture cannot switch targets. When the desktop
-    // only offers an output, also guard the interval while reading pixels.
+fn screenshot(game: &MomentGame, _native: bool, authorized: impl Fn() -> bool) -> Option<Vec<u8>> {
+    let foreground = || game.foreground();
+    let permitted = || authorized() && game.active();
     #[cfg(target_os = "linux")]
-    let guard = if window.toplevel.is_none() {
-        let guard = heronite_overlay::game_window::capture::Continuity::start()?;
-        if game.foreground()? != window {
-            return None;
-        }
-        Some(guard)
-    } else {
-        None
-    };
-    if !authorized() {
-        return None;
+    if _native {
+        return window_capture::native_niri_screenshot(foreground, permitted);
     }
-    #[cfg(target_os = "linux")]
-    let frame = capture::game_png(window.toplevel.as_deref(), window.fullscreen_output.as_deref());
-    #[cfg(windows)]
-    let frame = capture::game_png(window.window);
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let frame: Result<Vec<u8>, String> = Err("unsupported desktop".into());
-    let frame = frame.inspect_err(|e| log::warn!("achievements: capturing the game: {e}")).ok()?;
-    if game.foreground().as_ref() != Some(&window) || !authorized() {
-        log::debug!("achievements: the game or session changed while reading the frame");
-        return None;
-    }
-    #[cfg(target_os = "linux")]
-    if guard.is_some_and(|g| !g.unchanged(&window)) {
-        log::debug!("achievements: the fullscreen game was interrupted during capture");
-        return None;
-    }
-    Some(frame)
+    window_capture::screenshot(foreground, permitted, |window| {
+        #[cfg(target_os = "linux")]
+        let frame = capture::game_png(window.toplevel.as_deref(), window.fullscreen_output.as_deref());
+        #[cfg(windows)]
+        let frame = capture::game_png(window.window);
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let frame: Result<Vec<u8>, String> = Err("unsupported desktop".into());
+        frame.inspect_err(|e| log::warn!("achievements: capturing the game: {e}")).ok()
+    })
 }
 
 impl Achievements {

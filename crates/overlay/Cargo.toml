@@ -20,6 +20,11 @@ log = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"
 libc = { workspace = true }
+png = "0.18"
+# Nonblocking connect to niri, including when its accept queue is full.
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
+serde = { workspace = true }
+tempfile = { workspace = true }
 # `_NET_ACTIVE_WINDOW` for "Back to game" on X11 (`game_window`), and with
 # the X-Resource extension, which window has the focus; GPUI builds it on
 # Linux already.
@@ -31,6 +36,10 @@ zbus = { workspace = true }
 [dev-dependencies]
 heronite-testing = { path = "../testing" }
 tempfile = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Nonblocking replies and events in the simulated niri server.
+rustix = { version = "1", features = ["pipe"] }
 
 [lints]
 workspace = true
