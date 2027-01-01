@@ -265,7 +265,7 @@ fn flag(field: Field, g: &CollectionGame, facts: &Facts) -> bool {
         Field::HasUpdate => facts.updates.is_some_and(|u| u.contains(&g.app_name)),
         Field::Hidden => g.hidden,
         Field::HasNotes => g.notes().is_some_and(|n| !n.trim().is_empty()),
-        Field::AlsoOnSteam => g.steam_link.is_some(),
+        Field::AlsoOnSteam => g.steam_link.is_some() || g.steam_copy_key.is_some(),
         Field::FamilyShared => g.family.is_some(),
         _ => false,
     }

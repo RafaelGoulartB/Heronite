@@ -54,9 +54,15 @@ pub(super) fn pairs(games: &[Arc<CollectionGame>], index: &HashMap<&str, usize>)
     // Candidates by (title, id); entries of one store sharing a title and id
     // are ambiguous (maybe two editions) and link nothing.
     let mut buckets: HashMap<(String, String), Vec<usize>> = HashMap::new();
+    let mut twins = Vec::new();
     let mut mirrors = Vec::new();
     let steam_links = std::cell::OnceCell::new();
     for (i, g) in games.iter().enumerate().filter(|(_, g)| joinable(g)) {
+        // Steam also recognizes a unique title without an id and store
+        // editions with a known Steam id but a different title.
+        if let Some(&steam) = g.steam_copy_key.as_deref().and_then(|key| index.get(key)) {
+            twins.push((i, steam));
+        }
         if let Some(key) = galaxy_store_key(g) {
             // An unused automatic Steam entry can already have been
             // folded into its store twin by library::steam_joins.
@@ -108,5 +114,5 @@ pub(super) fn pairs(games: &[Arc<CollectionGame>], index: &HashMap<&str, usize>)
         let first = bucket[0];
         bucket.into_iter().skip(1).map(move |i| (first, i))
     });
-    direct.chain(mirrors)
+    twins.into_iter().chain(direct).chain(mirrors)
 }

@@ -138,6 +138,13 @@ pub fn forget(paths: &DataPaths, app_name: &str) -> Result<()> {
     })
 }
 
+/// Steam games explicitly removed from the Collection must not come
+/// back from the cached ownership list.
+pub fn steam_ids(paths: &DataPaths) -> HashSet<String> {
+    let file: RemovedFile = json_store::read(&paths.removed_games()).unwrap_or_default();
+    file.games.into_values().filter(|r| r.source == STEAM).filter_map(|r| r.steam_app_id).collect()
+}
+
 /// The games still kept out of the Collection, by title (the ones without
 /// one last). A game back in the Collection, or whose source no longer
 /// keeps it out (a store client that uninstalled it), is not listed.

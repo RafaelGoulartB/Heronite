@@ -3,7 +3,9 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{anyhow, bail, Result};
 use heronite_data::models::{away_minutes, store_minutes_played, LocalMetaFile, TimestampFile, AWAY_SECONDS_KEY};
 use heronite_data::status::PlayedGame;
-use heronite_data::steam_owned::{steamid64, unix_to_iso, FamilyShare, SteamOwnedFile, SteamOwnedGame, SteamSource, FAMILY_KEY};
+use heronite_data::steam_owned::{
+    separate_store, steamid64, unix_to_iso, FamilyShare, SteamOwnedFile, SteamOwnedGame, SteamSource, FAMILY_KEY,
+};
 use heronite_data::{json_store, DataPaths, Library};
 use heronite_i18n::tr;
 use heronite_launch::install_state::steam_sideload_entry;
@@ -181,11 +183,9 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
     if source == SteamSource::Account && steam_id.is_some() && steam_id == existing.steam_id {
         family.clone_from(&existing.family);
     }
-    let owned_ids: HashSet<String> = owned.iter().map(|g| g.app_id.clone()).collect();
+    let owned_ids: HashSet<_> = owned.iter().map(|g| &g.app_id).collect();
     // A game the account owns too is its own, not the family's.
     let family: Vec<SteamOwnedGame> = family.into_iter().filter(|g| g.share.is_some() && !owned_ids.contains(&g.app_id)).collect();
-    let family_ids: HashSet<String> = family.iter().map(|g| g.app_id.clone()).collect();
-    let mut report = ImportReport { owned: owned.len(), family: family.len(), ..Default::default() };
     // Avoid rewriting `steam_owned.json` on periodic 10-minute reads when the
     // library is unchanged; rewriting `updatedAt` alone trips the UI disk
     // watcher and forces an unnecessary full library reload.
@@ -204,31 +204,122 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
             Ok(())
         })?;
     }
+    let migrate = !existing.store_copies;
     drop(existing);
+    let report = import_entries(paths, owned, family, steam_bin, Some(source), migrate)?;
+    if migrate {
+        mark_store_copies(paths)?;
+    }
+    Ok(report)
+}
 
+/// Older imports skipped games already present in another store. Save their
+/// Steam entries before the first view, even when Steam is closed. Never
+/// expose a temporary entry that a status edit could turn into a manual game.
+pub fn migrate_store_copies(paths: &DataPaths) -> Result<()> {
+    let cache = SteamOwnedFile::read(paths);
+    if !cache.known() || cache.store_copies {
+        return Ok(());
+    }
+    import_entries(paths, cache.games, vec![], None, None, true)?;
+    mark_store_copies(paths)
+}
+
+fn mark_store_copies(paths: &DataPaths) -> Result<()> {
+    json_store::update::<SteamOwnedFile, _>(&paths.steam_owned(), |f| {
+        f.store_copies = true;
+        Ok(())
+    })
+}
+
+/// Find games with a Steam link but no corresponding entry, and which of
+/// them to add hidden. Local executables keep their existing Steam link.
+fn store_twins(
+    paths: &DataPaths,
+    gone: &HashSet<String>,
+    known: &mut HashSet<String>,
+    migrate: bool,
+) -> Result<(HashSet<String>, HashSet<String>)> {
+    let mut missing = HashSet::new();
+    let mut hidden = HashSet::new();
+    let lib = Library::load_with(paths, true)?;
+    let decisions = heronite_data::copies::CopiesFile::read(paths);
+    let mut hide = Vec::new();
+    for game in &lib.games {
+        if let Some(id) = game.app_name.strip_prefix("steam_").filter(|_| !gone.contains(&game.app_name)) {
+            known.insert(id.to_owned());
+        }
+        if let Some(link) = &game.steam_link {
+            if separate_store(&game.runner, game.meta.as_deref()) {
+                missing.insert(link.app_id.clone());
+                if game.hidden && !decisions.is_apart(&game.key, &format!("sideload_steam_{}", link.app_id)) {
+                    hidden.insert(link.app_id.clone());
+                }
+            } else {
+                known.insert(link.app_id.clone());
+            }
+        }
+        // Hiding the former single card also hid its unused Steam entry
+        // (#528). Carry that over once, then respect each copy's flag.
+        if !migrate || !game.hidden {
+            continue;
+        }
+        let Some(steam) = game.steam_copy_key.as_deref().and_then(|key| lib.get(key)) else { continue };
+        if !steam.hidden
+            && !steam.favourite
+            && steam.playtime_minutes == 0
+            && steam.sessions.as_ref().is_none_or(|s| s.is_empty())
+            && !decisions.is_apart(&game.key, &steam.key)
+        {
+            hide.push((steam.app_name.clone(), steam.title.clone(), true));
+        }
+    }
+    heronite_data::config_games::set_hidden(paths, &hide)?;
+    Ok((missing, hidden))
+}
+
+// With no live source, only backfill missing store twins from the cache.
+fn import_entries(
+    paths: &DataPaths,
+    mut owned: Vec<SteamOwnedGame>,
+    family: Vec<SteamOwnedGame>,
+    steam_bin: Option<&str>,
+    source: Option<SteamSource>,
+    migrate: bool,
+) -> Result<ImportReport> {
+    let owned_ids: HashSet<_> = owned.iter().map(|g| &g.app_id).collect();
+    let family_ids: HashSet<_> = family.iter().map(|g| &g.app_id).collect();
+    let mut report = ImportReport { owned: owned.len(), family: family.len(), ..Default::default() };
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
     // Only a full client read can say that sharing has ended. An account
     // read (including a different SteamID) must not delete Family entries.
     let gone: HashSet<String> = metas
         .games
         .values()
-        .filter(|_| source == SteamSource::Client)
+        .filter(|_| source == Some(SteamSource::Client))
         .filter(|m| m.launch_kind == "steam-uri" && m.extra.get(FAMILY_KEY) == Some(&Value::Bool(true)))
         .filter(|m| m.steam_app_id.as_ref().is_none_or(|id| !owned_ids.contains(id) && !family_ids.contains(id)))
         .map(|m| m.app_name.clone())
         .collect();
-    // Ids the Collection has already: Steam entries, ids other entries name,
-    // and the twins found by title (a game hidden in the Collection counts).
-    let mut known: HashSet<String> =
-        metas.games.values().filter(|m| !gone.contains(&m.app_name)).filter_map(|m| m.steam_app_id.clone()).collect();
-    known.extend(metas.games.keys().filter(|k| !gone.contains(*k)).filter_map(|k| k.strip_prefix("steam_")).map(str::to_string));
+    // An id on a different store's record does not replace a Steam entry.
+    let mut known: HashSet<String> = metas
+        .games
+        .values()
+        .filter(|m| !gone.contains(&m.app_name) && !separate_store(&m.runner, Some(m)))
+        .filter_map(|m| m.steam_app_id.clone())
+        .collect();
+    known.extend(heronite_data::removed_games::steam_ids(paths));
     drop(metas);
-    {
-        let lib = Library::load_with(paths, true)?;
-        known.extend(lib.games.iter().filter_map(|g| g.steam_link.as_ref().map(|l| l.app_id.clone())));
-        known.extend(
-            lib.games.iter().filter(|g| !gone.contains(&g.app_name)).filter_map(|g| g.app_name.strip_prefix("steam_").map(str::to_string)),
-        );
+    let (missing, hidden) = store_twins(paths, &gone, &mut known, migrate)?;
+    if source.is_none() {
+        let enabled = heronite_data::settings::read_steam_library(paths);
+        owned.retain(|g| enabled && missing.contains(&g.app_id) && !known.contains(&g.app_id));
+        if owned.is_empty() {
+            return Ok(report);
+        }
+    }
+    for game in &mut owned {
+        game.hidden |= hidden.contains(&game.app_id);
     }
 
     let statuses = heronite_data::status::load_statuses(paths).unwrap_or_else(|_| heronite_data::status::default_statuses());
@@ -278,7 +369,7 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
         json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
             file.games.retain(|app, _| !gone.contains(app));
             for (_, meta) in &new {
-                file.games.entry(meta.app_name.clone()).or_insert_with(|| meta.clone());
+                heronite_data::steam_owned::insert_meta(file, meta);
             }
             Ok(())
         })?;
@@ -476,7 +567,95 @@ mod tests {
     }
 
     #[test]
-    fn imports_new_games_once_and_joins_the_rest() {
+    fn backfills_skipped_store_copies_once_before_status_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        w(
+            paths.legendary_library(),
+            r#"{"library":[{"runner":"legendary","app_name":"Salt","title":"Celeste"}],"__timestamp":{"library":"x"}}"#,
+        );
+        w(
+            paths.steam_owned(),
+            r#"{"games":[{"appId":"504230","name":"Celeste","installed":true,"playtimeMinutes":90},{"appId":"400","name":"Portal"}],"updatedAt":"x"}"#,
+        );
+        heronite_data::config_games::add_favourite(&paths, "Salt", "Celeste").unwrap();
+        migrate_store_copies(&paths).unwrap();
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.games.len(), 2, "only the missing twin is backfilled");
+        let copies = lib.copies_of("legendary_Salt");
+        assert_eq!(copies.len(), 2);
+        assert!(copies[0].favourite && copies[0].key == "legendary_Salt");
+        assert_eq!(lib.launch_copy("legendary_Salt").unwrap().app_name, "steam_504230");
+        heronite_data::status::set_game_status(&paths, "steam_504230", "completed", &Default::default()).unwrap();
+        heronite_data::config_games::hide_game(&paths, "Salt", "Celeste").unwrap();
+        migrate_store_copies(&paths).unwrap();
+        let games = vec![owned("504230", "Celeste", false, 0, None)];
+        assert_eq!(import_owned(&paths, games, None).unwrap().added, 0);
+        let lib = Library::load(&paths).unwrap();
+        let steam = lib.get("sideload_steam_504230").unwrap();
+        assert_eq!(steam.status_raw.as_deref(), Some("completed"));
+        assert_eq!(steam.steam_launch_id.as_deref(), Some("504230"));
+        assert!(lib.get("legendary_Salt").is_none());
+    }
+
+    #[test]
+    fn cached_twins_respect_steam_opt_out_and_removals() {
+        use heronite_data::removed_games::{record, Origin, RemovedGame};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        w(
+            paths.legendary_library(),
+            r#"{"library":[{"runner":"legendary","app_name":"ctl","title":"Control"}],"__timestamp":{"library":"x"}}"#,
+        );
+        w(paths.steam_owned(), r#"{"games":[{"appId":"1","name":"Control"}],"updatedAt":"x"}"#);
+        heronite_data::settings::save_read_steam_library(&paths, false).unwrap();
+        migrate_store_copies(&paths).unwrap();
+        assert!(Library::load(&paths).unwrap().get("sideload_steam_1").is_none());
+
+        heronite_data::settings::save_read_steam_library(&paths, true).unwrap();
+        record(&paths, &[RemovedGame { app_name: "steam_1".into(), title: None, origin: Origin::Steam("1".into()) }]).unwrap();
+        let games = vec![owned("1", "Control", false, 0, None)];
+        assert_eq!(import_owned(&paths, games, None).unwrap().added, 0);
+        assert!(Library::load(&paths).unwrap().get("sideload_steam_1").is_none());
+    }
+
+    #[test]
+    fn formerly_hidden_store_cards_stay_hidden_including_after_steam_playtime_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        w(
+            paths.legendary_library(),
+            r#"{"library":[{"runner":"legendary","app_name":"ctl","title":"Control"},
+                          {"runner":"legendary","app_name":"hds","title":"Hades"}],"__timestamp":{"library":"x"}}"#,
+        );
+        w(paths.sideload_library(), r#"{"games":[{"runner":"sideload","app_name":"steam_2","title":"Hades"}]}"#);
+        w(
+            paths.local_meta(),
+            r#"{"games":{"steam_2":{"appName":"steam_2","runner":"sideload","launchKind":"steam-uri","steamAppId":"2","heroniteSteamAuto":true}}}"#,
+        );
+        w(paths.store_config(), r#"{"games":{"hidden":[{"appName":"ctl","title":"Control"},{"appName":"hds","title":"Hades"}]}}"#);
+        w(
+            paths.steam_owned(),
+            r#"{"games":[{"appId":"1","name":"Control","playtimeMinutes":90},{"appId":"2","name":"Hades"}],"updatedAt":"x"}"#,
+        );
+        migrate_store_copies(&paths).unwrap();
+        assert!(Library::load(&paths).unwrap().games.is_empty());
+        let lib = Library::load_with(&paths, true).unwrap();
+        assert_eq!(lib.games.len(), 4);
+        assert!(lib.games.iter().all(|g| g.hidden));
+        assert_eq!(lib.get("sideload_steam_1").unwrap().playtime_minutes, 90);
+
+        heronite_data::config_games::unhide_game(&paths, "steam_2").unwrap();
+        migrate_store_copies(&paths).unwrap();
+        let games = vec![owned("1", "Control", false, 120, None), owned("2", "Hades", false, 0, None)];
+        import_owned(&paths, games, None).unwrap();
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.games.len(), 1);
+        assert_eq!(lib.games[0].app_name, "steam_2");
+    }
+
+    #[test]
+    fn imports_one_steam_entry_even_when_epic_already_has_the_game() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
         w(
@@ -502,17 +681,19 @@ mod tests {
             owned("10", "Counter-Strike", true, 0, None),
         ];
         let report = import_owned(&paths, games.clone(), Some("/usr/bin/steam")).unwrap();
-        assert_eq!(report, ImportReport { owned: 4, added: 2, playtime: 2, promoted: 1, ..Default::default() });
+        assert_eq!(report, ImportReport { owned: 4, added: 3, playtime: 2, promoted: 1, ..Default::default() });
 
         let lib = Library::load(&paths).unwrap();
         let keys: Vec<_> = lib.games.iter().map(|g| g.key.as_str()).collect();
-        assert_eq!(keys, ["sideload_steam_620", "sideload_steam_400", "sideload_steam_10", "legendary_ctl"]);
+        assert_eq!(keys, ["sideload_steam_620", "sideload_steam_870780", "sideload_steam_400", "sideload_steam_10", "legendary_ctl"]);
         let portal = lib.get("sideload_steam_400").unwrap();
         assert!(!portal.installed);
         assert_eq!(portal.steam_launch_id.as_deref(), Some("400"));
         assert_eq!(portal.playtime_minutes, 30);
         assert!(lib.get("sideload_steam_10").unwrap().installed);
-        assert_eq!(lib.get("legendary_ctl").unwrap().steam_link.as_ref().map(|l| l.app_id.as_str()), Some("870780"));
+        let copies = lib.copies.get("legendary_ctl").unwrap();
+        assert_eq!(copies.members, ["legendary_ctl", "sideload_steam_870780"]);
+        heronite_data::copies::unlink(&paths, &copies.members).unwrap();
         let t: Value = json_store::read_value(&paths.timestamps()).unwrap();
         assert_eq!(t["steam_620"]["totalPlayed"], 90);
         assert_eq!(t["steam_620"]["lastPlayed"], "2017-07-06T20:45:07.000Z");
@@ -521,6 +702,9 @@ mod tests {
         assert_eq!(t["steam_620"]["x"], 1);
 
         assert_eq!(import_owned(&paths, games, Some("/usr/bin/steam")).unwrap(), ImportReport { owned: 4, ..Default::default() });
+        let lib = Library::load(&paths).unwrap();
+        assert!(lib.copies.get("legendary_ctl").is_none());
+        assert_eq!(lib.games.len(), 5);
     }
 
     fn client(loaded: bool) -> (heronite_testing::fake_steam::FakeSteam, SteamClient) {
