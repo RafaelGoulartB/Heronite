@@ -24,6 +24,10 @@ static PAGES: Mutex<Vec<Known>> = Mutex::new(Vec::new());
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ExtPage(u32);
 
+// A manifest's page id must start with a letter or digit. Even an extension
+// that already has a page called "store" gets its own, distinct store sheet.
+const STORE: &str = "@store";
+
 /// `ext:<extension id>/<page id>` into its two ids.
 pub fn parse_route(route: &str) -> Option<(&str, &str)> {
     let rest = route.strip_prefix("ext:")?;
@@ -32,6 +36,23 @@ pub fn parse_route(route: &str) -> Option<(&str, &str)> {
 }
 
 impl ExtPage {
+    /// A store has a native sheet even when it contributes no navigation pages.
+    pub fn store(m: &heronite_ext::Manifest) -> Option<Self> {
+        let library = m.library.as_ref()?;
+        let icon = match library.store.as_str() {
+            "psn" => Icon::BrandPlayStation,
+            "humble" | "humble-bundle" => Icon::BrandHumble,
+            "nintendo" => Icon::SportsEsports,
+            "google-play" => Icon::PlayArrow,
+            _ => Icon::Storefront,
+        };
+        Some(Self::of(&m.id, STORE, &library.name, icon))
+    }
+
+    pub fn is_store(self) -> bool {
+        self.with(|k| k.page_id == STORE).unwrap_or(false)
+    }
+
     /// The handle of the page `page_id` of `ext_id` (made the first time).
     pub fn of(ext_id: &str, page_id: &str, label: &str, icon: Icon) -> ExtPage {
         let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -60,6 +81,9 @@ impl ExtPage {
             if m.id != ext_id {
                 continue;
             }
+            if page_id == STORE {
+                return Self::store(&m);
+            }
             let page = m.contributes.nav_pages.iter().find(|p| p.id == page_id)?;
             let icon = page.icon.as_deref().map_or(Icon::Extension, hui::ext_icon);
             return Some(ExtPage::of(&m.id, &page.id, &page.label, icon));
@@ -86,7 +110,9 @@ impl ExtPage {
     /// The extension is enabled and still contributes the page.
     pub fn available(self) -> bool {
         let Some((ext_id, page_id)) = self.ids() else { return false };
-        hui::cached_manifests().iter().any(|m| m.id == ext_id && m.contributes.nav_pages.iter().any(|p| p.id == page_id))
+        hui::cached_manifests().iter().any(|m| {
+            m.id == ext_id && if page_id == STORE { m.library.is_some() } else { m.contributes.nav_pages.iter().any(|p| p.id == page_id) }
+        })
     }
 }
 
@@ -157,5 +183,41 @@ impl Render for ExtPageView {
             (_, Some(e)) => note(e.clone()).into_any_element(),
             _ => note(tr!("Loading\u{2026}").to_string()).into_any_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExtPage, Icon, Page};
+
+    #[test]
+    fn a_store_route_does_not_take_over_a_contributed_store_page() {
+        let manifest = heronite_ext::manifest::parse(
+            r#"api = 1
+id = "route-test"
+name = "Sample extension"
+version = "1.0.0"
+author = "Tests"
+main = "main.js"
+[permissions.library]
+store = true
+[library]
+store = "sample"
+name = "Sample Shop"
+[[contributes.nav_pages]]
+id = "store"
+label = "Account"
+surface = "account"
+"#,
+        )
+        .unwrap();
+        let store = ExtPage::store(&manifest).unwrap();
+        let page = ExtPage::of(&manifest.id, "store", "Account", Icon::Extension);
+        assert!(store.is_store());
+        assert!(!page.is_store());
+        assert_eq!(Page::Ext(store).route(), "ext:route-test/@store");
+        assert_eq!(Page::Ext(page).route(), "ext:route-test/store");
+        assert_eq!(store.title(), "Sample Shop");
+        assert_eq!(page.title(), "Account");
     }
 }

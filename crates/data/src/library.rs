@@ -165,6 +165,12 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
 }
 
 impl CollectionGame {
+    /// A store sync sets both the extension id and an `ext:` source. A
+    /// plain sideload made by the same extension is not a store game.
+    pub fn extension_store_owner(&self) -> Option<&str> {
+        self.meta.as_ref().filter(|m| m.source.starts_with("ext:"))?.plugin_id.as_deref()
+    }
+
     #[cfg(test)]
     pub(crate) fn build(input: BuildInputs<'_>) -> Self {
         let mut interner = FacetInterner::default();

@@ -265,6 +265,7 @@ impl CollectionView {
             "category" => self.categories.contains(value, &g.runner, &g.app_name),
             "smart" => self.in_smart(value, g),
             "store" => g.source_label == value,
+            "extension-store" => !g.hidden && g.extension_store_owner() == Some(value),
             "platform" => self.organize().platform(g) == value,
             "genre" => has_genre(g, value),
             // The games an extension published for `ext:<id>.<name>`.

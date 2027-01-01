@@ -944,6 +944,20 @@ pub(super) fn ext_command_entries() -> Vec<Entry> {
     let mut out = Vec::new();
     let keys = crate::collection::ext_keys::current();
     for m in crate::ui::hui::cached_manifests() {
+        if let Some(store) = crate::pages::ext_page::ExtPage::store(&m) {
+            let page = Page::Ext(store);
+            if !crate::ui::hidden_parts::page_hidden(page) {
+                out.push(Entry::new(
+                    Kind::Page,
+                    Act::Go(page),
+                    format!("go:{}", page.route()),
+                    page.title(),
+                    &format!("{} · {}", crate::pages::stores::title(), tr!("Extension")),
+                    page.icon(),
+                    &format!("{} store library extension loja biblioteca extensão", m.name),
+                ));
+            }
+        }
         for cmd in &m.contributes.commands {
             // Switched off in Settings → Extensions → UI & Activity.
             let (slot, item) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::Command, &m.id, &cmd.id);

@@ -640,9 +640,10 @@ impl CollectionView {
     pub(super) fn page_bar_tabs(&self, window: &Window, cx: &mut Context<Self>) -> PageBar {
         let tabs = self.nav_tabs();
         let controls = crate::ui::window_controls::controls(window, cx);
+        // A store sheet already has its own heading, like a built-in store.
+        let needs_title = matches!(self.page, Page::Ext(p) if !p.is_store());
         if tabs.is_empty() {
-            let title = matches!(self.page, Page::Ext(_));
-            return PageBar { strip: None, controls: controls.map(IntoElement::into_any_element), title, watch: None };
+            return PageBar { strip: None, controls: controls.map(IntoElement::into_any_element), title: needs_title, watch: None };
         }
         let controls = controls.map(|c| {
             div().relative().flex().flex_none().child(watch(self.nav_tab_room.controls.clone(), cx.entity_id())).child(c).into_any_element()
@@ -661,7 +662,7 @@ impl CollectionView {
         // An extension's page keeps its title when its tab is not among those
         // shown, and beside icons alone, which do not name it.
         let icons = icons_only();
-        let named = !matches!(self.page, Page::Ext(_));
+        let named = !needs_title;
         let strip = match self.nav_tabs_strip(&tabs, base, window, cx) {
             Some(s) if !named && (!s.current_shown || icons) => self.nav_tabs_strip(&tabs, base - MIN_TITLE - 10., window, cx),
             s => s,

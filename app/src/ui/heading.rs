@@ -1,6 +1,8 @@
 //! What a page, a dialog or a drawer says of itself, and the names of the
 //! groups in a list or a menu: the same on all of them.
 
+use std::sync::Arc;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -14,6 +16,7 @@ use crate::ui::{glass, icon};
 #[derive(Clone, Debug)]
 pub enum Mark {
     Icon(Icon),
+    Image(Arc<Image>),
     Letters(SharedString),
 }
 
@@ -28,6 +31,7 @@ pub fn mark_box(mark: impl Into<Mark>, tint: impl Into<Hsla>) -> Div {
     let tile = div().flex().flex_none().items_center().justify_center().size(px(32.)).rounded(px(9.)).bg(theme::ink_a(0.06));
     match mark.into() {
         Mark::Icon(ic) => tile.child(icon(ic, px(18.), tint)),
+        Mark::Image(image) => tile.child(img(ImageSource::Image(image)).size(px(24.)).object_fit(ObjectFit::Contain)),
         Mark::Letters(text) => {
             tile.font_family(theme::font_heading()).text_size(px(12.5)).font_weight(theme::W_BOLD).text_color(tint.into()).child(text)
         }
@@ -51,7 +55,7 @@ pub fn header(
         .gap(px(10.))
         .child(match mark.into() {
             Mark::Icon(ic) => icon(ic, px(20.), theme::accent()).into_any_element(),
-            letters => mark_box(letters, theme::accent()).into_any_element(),
+            mark => mark_box(mark, theme::accent()).into_any_element(),
         })
         .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(10.)).child(section_title(title)).children(tags));
     div()

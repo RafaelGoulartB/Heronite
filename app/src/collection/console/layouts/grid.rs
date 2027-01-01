@@ -29,6 +29,9 @@ pub(crate) struct Nav {
     pub toolbar: Option<usize>,
     pub index: usize,
     pub filters: Filters,
+    /// Temporary grid opened from a store. Its games are independent of
+    /// the tab underneath, even when that tab only shows installed games.
+    pub(in crate::collection::console) store_scope: Option<(String, &'static str)>,
     pub scroll: Glide,
     pub reveal: bool,
     /// The filters changed: back to the top at once.
@@ -38,7 +41,16 @@ pub(crate) struct Nav {
 
 impl Default for Nav {
     fn default() -> Self {
-        Self { toolbar: None, index: 0, filters: Filters::default(), scroll: Glide::new(Axis::Y), reveal: false, restart: false, cols: 6 }
+        Self {
+            toolbar: None,
+            index: 0,
+            filters: Filters::default(),
+            store_scope: None,
+            scroll: Glide::new(Axis::Y),
+            reveal: false,
+            restart: false,
+            cols: 6,
+        }
     }
 }
 
@@ -453,7 +465,7 @@ impl CollectionView {
         let group = nav.filters.group.checked_sub(1).and_then(|i| self.smart_groups.groups.get(i)).map(|g| g.name.as_str());
         let chips = nav.chips(lib, &self.categories, &self.console.search, group);
         let source = ((self.viewing_scoped_grid() || self.console.worlds.open()) && spec.source != "all")
-            .then(|| self.source_label(lib, &spec.source))
+            .then(|| nav.store_scope.as_ref().map_or_else(|| self.source_label(lib, &spec.source), |(_, name)| (*name).to_owned()))
             .filter(|s| !s.is_empty());
         let source_w = source.as_ref().map_or(0., |s| (kit::text_w(s.chars().count(), 16.) + 72.).min(width * 0.23));
         let wide: f32 = chips

@@ -1,7 +1,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::io::Cursor;
 use std::sync::{Arc, RwLock};
 
+use gpui_kit::{Image, ImageFormat};
 use heronite_ext::supervisor::ExtStatus;
 use heronite_ext::{ExtDataStore, ExtManager, ExtSnapshot};
 use heronite_themes::ExtThemeData;
@@ -121,6 +123,23 @@ pub(super) fn registered_ids(manager: &ExtManager) -> Vec<String> {
     manager.snapshot().installed_ids.iter().cloned().collect()
 }
 
+/// Packages bound the file size and check the signature. Bound the decoded
+/// image too, then keep just a static thumbnail for GPUI. A damaged icon
+/// leaves the store's ordinary mark in place.
+fn store_icon((name, bytes): (String, Vec<u8>)) -> Option<Arc<Image>> {
+    if name != "icon.png" {
+        return None;
+    }
+    let (w, h) = heronite_images::source_size(&bytes).ok()?;
+    if w.max(h) > 1024 {
+        return None;
+    }
+    let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    let mut png = Cursor::new(Vec::new());
+    decoded.thumbnail(96, 96).to_rgba8().write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(Arc::new(Image::from_bytes(ImageFormat::Png, png.into_inner())))
+}
+
 /// Every installed extension of `listed` (what [`heronite_ext::ExtStore::list`]
 /// read), with its texts in `language`. Blocking.
 pub(super) fn summaries(
@@ -141,12 +160,18 @@ pub(super) fn summaries(
                 });
             match loaded {
                 Ok(installed) => {
-                    shown_summary(id, Arc::new(installed.package.manifest), installed.record, status, stats, grants_count, language)
+                    let m = installed.package.manifest;
+                    let store_icon = installed.package.icon.filter(|_| m.library.is_some()).and_then(store_icon);
+                    InstalledExtSummary {
+                        store_icon,
+                        ..shown_summary(id, Arc::new(m), installed.record, status, stats, grants_count, language)
+                    }
                 }
                 Err(e) => InstalledExtSummary {
                     id,
                     manifest: None,
                     source: None,
+                    store_icon: None,
                     record,
                     error: Some(e.to_string()),
                     status,
@@ -176,7 +201,10 @@ pub(super) fn relocalized(installed: Vec<InstalledExtSummary>, language: &str) -
     let mut out: Vec<InstalledExtSummary> = installed
         .into_iter()
         .map(|e| match (e.source.clone(), e.record.clone()) {
-            (Some(source), Some(record)) => shown_summary(e.id, source, record, e.status, e.stats, e.grants_count, language),
+            (Some(source), Some(record)) => InstalledExtSummary {
+                store_icon: e.store_icon,
+                ..shown_summary(e.id, source, record, e.status, e.stats, e.grants_count, language)
+            },
             _ => e,
         })
         .collect();
@@ -224,6 +252,7 @@ fn shown_summary(
         has_settings: !m.settings.is_empty(),
         manifest: Some(Arc::new(m)),
         source: Some(source),
+        store_icon: None,
         record: Some(record),
         error: None,
         status,
@@ -239,6 +268,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn png(w: u32, h: u32) -> (String, Vec<u8>) {
+        let mut data = Cursor::new(Vec::new());
+        image::RgbaImage::new(w, h).write_to(&mut data, image::ImageFormat::Png).unwrap();
+        ("icon.png".into(), data.into_inner())
+    }
+
+    #[test]
+    fn store_logos_are_bounded_static_thumbnails_or_absent() {
+        let icon = store_icon(png(1024, 512)).unwrap();
+        assert_eq!(heronite_images::source_size(&icon.bytes).unwrap(), (96, 48));
+        assert!(store_icon(png(16, 1025)).is_none());
+        assert!(store_icon(("icon.svg".into(), png(16, 16).1)).is_none());
+        assert!(store_icon(("icon.png".into(), b"\x89PNG\r\n\x1a\n".to_vec())).is_none());
+    }
 
     const WORDS: &str = r#"
 api = 1
@@ -302,6 +346,7 @@ label = "Small page"
             id: "broken".into(),
             manifest: None,
             source: None,
+            store_icon: None,
             record: None,
             error: Some("its files changed since it was installed".into()),
             status: ExtStatus::Idle,
@@ -311,13 +356,15 @@ label = "Small page"
             grants_count: 0,
             has_settings: false,
         };
-        let english = vec![summary("en"), broken];
+        let icon = store_icon(png(96, 96)).unwrap();
+        let english = vec![InstalledExtSummary { store_icon: Some(icon.clone()), ..summary("en") }, broken];
         assert_eq!(english[0].manifest.as_ref().unwrap().contributes.commands[0].label, "Small test: copy");
 
         let pt = relocalized(english, "pt-BR");
         let ids: Vec<&str> = pt.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["broken", "capability-small"], "sorted by name, as a read is");
         let shown = &pt[1];
+        assert!(Arc::ptr_eq(shown.store_icon.as_ref().unwrap(), &icon));
         let fresh = summary("pt-BR");
         assert_eq!(shown.manifest, fresh.manifest, "as a read in that language gives");
         assert_eq!(shown.manifest.as_ref().unwrap().contributes.commands[0].label, "Teste pequeno: copiar");

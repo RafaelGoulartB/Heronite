@@ -597,7 +597,9 @@ impl CollectionView {
         this.apply_start_view();
         window.focus(&this.focus_handle, cx);
         this.console_init(window, cx);
-        if let Some(page) = crate::env::value("HERONITE_DEBUG_PAGE").and_then(|p| crate::pages::Page::from_debug(&p)) {
+        if let Some(page) =
+            crate::env::value("HERONITE_DEBUG_PAGE").filter(|p| !p.starts_with("ext:")).and_then(|p| crate::pages::Page::from_debug(&p))
+        {
             this.navigate(page, window, cx);
         }
         this.spawn_load(cx);

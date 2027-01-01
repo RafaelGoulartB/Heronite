@@ -264,6 +264,8 @@ pub struct InstalledExtSummary {
     /// The manifest as written, with its translations: what [`Self::manifest`]
     /// is made from in the interface's language.
     pub source: Option<Arc<Manifest>>,
+    /// A small PNG for the Stores list and header, from the checked package.
+    pub store_icon: Option<Arc<Image>>,
     pub record: Option<InstallRecord>,
     /// Why it cannot run (damaged, changed on disk, revoked).
     pub error: Option<String>,

@@ -2414,6 +2414,19 @@ name = "My Store"          # shown as the games' store (at most 40 characters)
 playtime = "raise"         # or "initial"
 ```
 
+While the extension is enabled, Heronite lists `library.name` alongside the
+built-in stores in **Stores and apps**, with an **Extension** badge. No
+navigation page is required. The store page (`ext:<extension id>/@store`)
+shows the extension's visible games, installed count and covers. Opening
+it does not initiate sign-in or sync.
+
+The page offers visible commands in manifest order, so put the primary
+action first. If there are no such commands, it offers visible navigation
+pages instead. Workflow replacements are excluded. To show a line of
+account or import status, declare a global `[[data]]` field with
+`key = "status"` and `type = "status"`, and publish its text with
+`data.set`. Keep private account details out of the text.
+
 `store.sync({ games })` adds or updates up to 5,000 games in one call and
 answers `{ added, updated, skippedRemoved, removed, notPlayable, missingRom }`
 (the last two below); each game keeps its key from one sync to
