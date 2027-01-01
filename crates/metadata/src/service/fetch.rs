@@ -148,6 +148,14 @@ pub(super) fn found(sources: &SourceRegistry, fields: Option<&[String]>, candida
     }
 }
 
+// Refetching an earlier title guess by its saved ID is not independent evidence.
+fn by_title(c: &MetadataCandidate, current: Option<&CollectionGameMetadata>) -> bool {
+    let title = |by| matches!(by, Some(MatchedBy::ExactTitle | MatchedBy::FuzzyTitle));
+    title(c.matched_by)
+        || (c.matched_by == Some(MatchedBy::SourceId)
+            && current.and_then(|md| record::source_match(md, &c.source)).is_some_and(|m| !m.pinned && title(m.matched_by)))
+}
+
 impl MetadataService {
     pub(super) fn fetch_fields(&self, args: &MetadataApplyArgs) -> Vec<String> {
         match &args.only_fields {
@@ -193,14 +201,8 @@ impl MetadataService {
             .filter(|c| sources.get(&c.source).and_then(|d| d.leads_for.as_ref()).is_some_and(|a| a.matches(&game)))
             .map(|c| c.source.clone())
             .collect();
-        let title = |by: Option<MatchedBy>| matches!(by, Some(MatchedBy::ExactTitle | MatchedBy::FuzzyTitle));
-        let by_title = |c: &&MetadataCandidate| {
-            title(c.matched_by)
-                || (c.matched_by == Some(MatchedBy::SourceId)
-                    && current.and_then(|md| record::source_match(md, &c.source)).is_some_and(|m| !m.pinned && title(m.matched_by)))
-        };
         let title_found: Vec<String> =
-            candidates.iter().filter(by_title).filter(|c| !leaders.contains(&c.source)).map(|c| c.source.clone()).collect();
+            candidates.iter().filter(|c| by_title(c, current)).filter(|c| !leaders.contains(&c.source)).map(|c| c.source.clone()).collect();
         sources.field_orders_led(settings, &leaders, &title_found)
     }
 
@@ -244,6 +246,22 @@ impl MetadataService {
         }
         let priority = with_preferred_source(&self.game_orders(sources, args, current, candidates, &settings), args.source.as_deref());
         let mut usable = Self::usable(&settings, candidates);
+        // These catalogues search across platforms. Keep the pictures in the
+        // preview, but only merge them for a known link, a pin or a field pick.
+        let emulated = std::cell::LazyCell::new(|| self.source_game(sources, args, current).emulated);
+        for c in candidates.iter().filter(|c| matches!(c.source.as_str(), "igdb" | "lutris")) {
+            let pin = args.pins.as_ref().and_then(|pins| pins.get(&c.source)).and_then(Option::as_ref);
+            if !by_title(c, current) || !*emulated || pin.is_some_and(|id| Some(id) == c.match_id.as_ref()) {
+                continue;
+            }
+            if let Some((_, md)) = usable.iter_mut().find(|(source, _)| *source == c.source) {
+                for field in ["cover", "hero"] {
+                    if args.field_picks.as_ref().and_then(|p| p.get(field)) != Some(&c.source) {
+                        clear_field(md, field);
+                    }
+                }
+            }
+        }
         let series_pick = args.field_picks.as_ref().and_then(|p| p.get("series"));
         for (source, md) in &mut usable {
             if candidates.iter().any(|c| c.source == *source && c.series_needs_review) && series_pick != Some(source) {

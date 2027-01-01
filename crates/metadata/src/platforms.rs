@@ -5,6 +5,10 @@ use std::path::Path;
 
 use heronite_data::models::LocalGameMeta;
 
+pub(crate) fn is_emulated(meta: &LocalGameMeta) -> bool {
+    meta.launch_kind == "emulator" || meta.source == "emulator"
+}
+
 /// A database a source matches platforms against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Database {

@@ -314,6 +314,10 @@ pub fn steam_id_alone(query: &str) -> Option<String> {
     app_id_digits(query).then(|| query.to_owned())
 }
 
+pub(crate) fn linked_steam_app(id: Option<&str>) -> Option<&str> {
+    id.filter(|s| app_id_digits(s) && !s.starts_with('0') && s.parse::<u32>().is_ok())
+}
+
 fn app_id_digits(s: &str) -> bool {
     !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -702,7 +706,7 @@ fn steamgrid_game(data: &Value, matched_by: MatchedBy) -> Option<SteamGridGame> 
     Some(SteamGridGame { id, name, year, matched_by })
 }
 
-fn steamgrid_by_steam_id(http: &Http, api_key: &str, steam_id: &str) -> Result<Option<SteamGridGame>> {
+pub(crate) fn steamgrid_by_steam_id(http: &Http, api_key: &str, steam_id: &str) -> Result<Option<SteamGridGame>> {
     let body = sgdb_get(http, api_key, &format!("/games/steam/{steam_id}"), &[])?;
     Ok(body.get("data").and_then(|d| steamgrid_game(d, MatchedBy::SteamId)))
 }
@@ -986,6 +990,9 @@ pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<us
         .filter(|g| g.art_cover.as_deref().unwrap_or("").is_empty() && g.art_square.as_deref().unwrap_or("").is_empty())
         .filter_map(|g| overlay.games.get(&g.app_name).map(|m| (g, m)))
         .filter(|(_, m)| !store_cover_pending(m))
+        // Title searches and the image-only proxy cannot establish a ROM's
+        // identity. Leave unlinked games to platform-aware metadata sources.
+        .filter(|(_, m)| !crate::platforms::is_emulated(m) || linked_steam_app(m.steam_app_id.as_deref()).is_some())
         // A Playnite ZIP leaves no source path on the sideload entry. Its
         // cover lives in metadata-art, and needs no online lookup.
         .filter(|(g, m)| {

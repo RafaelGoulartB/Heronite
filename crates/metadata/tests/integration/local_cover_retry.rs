@@ -87,6 +87,7 @@ fn deadline(paths: &DataPaths, stamp: i64) {
 // RUNNING is shared inside a process; exercise the cases sequentially.
 #[test]
 fn automatic_retries_are_bounded_and_explicit_searches_still_work() {
+    emulated_covers_require_a_link();
     let dir = tempfile::tempdir().unwrap();
     let paths = data(&dir);
     let mode = Arc::new(AtomicU8::new(PROXY_MISS));
@@ -246,4 +247,45 @@ fn automatic_retries_are_bounded_and_explicit_searches_still_work() {
     assert_eq!(blocked_svc.refresh_missing_local_covers().unwrap(), 0);
     assert_eq!(blocked_svc.refresh_missing_local_covers().unwrap(), 0);
     assert_eq!(calls(), n + 6);
+}
+
+// Share the sequential test above because refresh has one process-wide running flag.
+fn emulated_covers_require_a_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    let server = Server::start(|req| match req.path() {
+        p if p.starts_with("/community/actions/SearchApps/Superman") => Resp::json(json!([{"appid":"1104270","name":"SuperManual"}])),
+        p if p.starts_with("/community/actions/SearchApps/Dropzone") => Resp::json(json!([{"appid":"42","name":"Dropzone"}])),
+        p if p.starts_with("/bottles/") => Resp::json("https://example.invalid/razor-freestyle-scooter.png"),
+        _ => response(req, PROXY_MISS),
+    });
+    let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+    let mut games = Vec::new();
+    let mut overlay = json!({});
+    for (app, title, source, kind, steam) in [
+        ("gb", "Superman", "emulator", "emulator", None),
+        ("nes", "Dropzone", "emulator", "executable", None),
+        ("ps", "Razor Wing", "manual", "emulator", None),
+        ("blank", "", "emulator", "emulator", Some(" ")),
+        ("bad", "Dropzone", "emulator", "emulator", Some("0")),
+        ("manual", "Custom", "emulator", "emulator", Some("42")),
+        ("port", "Linked port", "emulator", "emulator", Some("42")),
+    ] {
+        let mut game = json!({"runner":"sideload","app_name":app,"title":title,"install":{}});
+        if app == "manual" {
+            game["art_square"] = json!("my-cover.png");
+        }
+        games.push(game);
+        overlay[app] = json!({"appName":app,"runner":"sideload","title":title,"source":source,"launchKind":kind,"steamAppId":steam});
+    }
+    json_store::write(&paths.local_meta(), &json!({"games":overlay})).unwrap();
+    json_store::write(&paths.sideload_library(), &json!({"games":games})).unwrap();
+    assert_eq!(svc.refresh_missing_local_covers().unwrap(), 1);
+    let saved = json_store::read_value(&paths.sideload_library()).unwrap();
+    assert_eq!(&saved["games"].as_array().unwrap()[..6], &games[..6]);
+    assert_eq!(saved["games"][6]["art_cover"], covers::steam_covers("42").art_cover.unwrap());
+    json_store::write(&paths.global_config(), &json!({"defaultSettings":{"steamGridDbApiKey":"key"}})).unwrap();
+    assert_eq!(svc.refresh_missing_local_covers().unwrap(), 0);
+    assert_eq!(server.count(|_| true), 0);
+    assert!(!retry_path(&paths).exists());
 }

@@ -295,3 +295,22 @@ fn a_failed_refresh_waits_before_the_next_try() {
 }
 
 mod rom_titles;
+
+#[test]
+fn an_emulated_title_match_can_offer_art_but_needs_a_choice_to_apply_it() {
+    let s = setup();
+    let mut a = args("sm", "Super Metroid");
+    a.only_sources = Some(vec!["lutris".into()]);
+    a.download_images = Some(false);
+    let p = s.svc.preview_game_metadata(&a).unwrap();
+    assert!(p.candidates[0].metadata.cover_url.is_some());
+    assert!(p.proposed.cover_url.is_none());
+    let saved = s.svc.apply_game_metadata(&a).unwrap();
+    assert!(saved.description.is_some());
+    assert!(s.svc.preview_game_metadata(&a).unwrap().proposed.cover_url.is_none());
+    a.field_picks = Some([("cover".to_owned(), "lutris".to_owned())].into_iter().collect());
+    assert!(s.svc.preview_game_metadata(&a).unwrap().proposed.cover_url.is_some());
+    a.field_picks = None;
+    a.pins = Some([("lutris".to_owned(), Some("super-metroid".to_owned()))].into_iter().collect());
+    assert!(s.svc.apply_game_metadata(&a).unwrap().cover_url.is_some());
+}

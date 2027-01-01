@@ -291,3 +291,37 @@ fn bulk_job_reports_progress_skips_fetched_and_can_be_cancelled() {
     let again = svc.run_bulk_metadata(&BulkArgs::default(), &|_| {});
     assert_eq!((again.state, again.percent), (BulkState::Done, 100));
 }
+
+#[test]
+fn emulated_art_needs_more_than_the_same_igdb_name_and_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = make_root(dir.path());
+    let (server, _) = mock();
+    json_store::write(
+        &paths.local_meta(),
+        &json!({"games":{"plain":{
+            "appName":"plain","runner":"sideload","title":"Portal 2","source":"emulator","launchKind":"emulator"
+        }}}),
+    )
+    .unwrap();
+    json_store::write(
+        &paths.metadata(),
+        &json!({"games":{"sideload:plain":{
+            "appName":"plain","runner":"sideload","releaseDate":"2011","coverUrl":"localart://metadata-art/sideload_plain/cover.jpg","fieldSources":{"cover":"manual"}
+        }}}),
+    )
+    .unwrap();
+    let svc = MetadataService::with_endpoints(paths, server.endpoints());
+    let mut a = args("plain", "Portal 2");
+    a.only_sources = Some(vec!["igdb".into()]);
+    a.preserve_manual = Some(true);
+    let p = svc.preview_game_metadata(&a).unwrap();
+    assert_eq!(p.candidates[0].matched_by, Some(MatchedBy::ExactTitle));
+    assert!(p.candidates[0].metadata.hero_url.is_some());
+    assert!(p.proposed.hero_url.is_none());
+    a.steam_app_id = Some("620".into());
+    let linked = svc.apply_game_metadata(&a).unwrap();
+    assert_eq!(linked.field_sources["hero"], "igdb");
+    assert_eq!(linked.cover_url.as_deref(), Some("localart://metadata-art/sideload_plain/cover.jpg"));
+    assert_eq!(linked.field_sources["cover"], "manual");
+}

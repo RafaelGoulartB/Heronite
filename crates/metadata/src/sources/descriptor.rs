@@ -290,7 +290,7 @@ impl SourceGame {
     /// thing an emulated game's platform is told by).
     pub fn new(args: &MetadataApplyArgs, overlay: Option<&LocalGameMeta>, record_platforms: &[String]) -> Self {
         let non_empty = |s: Option<&String>| s.filter(|s| !s.is_empty()).cloned();
-        let emulated = overlay.is_some_and(|m| m.launch_kind == "emulator" || m.source == "emulator");
+        let emulated = overlay.is_some_and(crate::platforms::is_emulated);
         let emulation = overlay.filter(|_| emulated);
         let rom_file = emulation.and_then(crate::platforms::rom_file);
         Self {

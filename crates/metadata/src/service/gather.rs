@@ -251,6 +251,13 @@ impl MetadataService {
                 {
                     return Plan::Not(NotAsked::NotChosen);
                 }
+                if pin.is_none()
+                    && d.id == crate::sources::ids::STEAMGRIDDB
+                    && game_view.emulated
+                    && crate::covers::linked_steam_app(game_view.steam_app_id.as_deref()).is_none()
+                {
+                    return Plan::Not(NotAsked::NotLinked);
+                }
                 let linkable = d.searchable && d.link_for.as_ref().is_some_and(|a| a.matches(game_view));
                 let not_on = d.searchable && (said_not_on(&d.id) || (linkable && unpinned(&d.id) && (d.id != record::STEAM || !own())));
                 if pin.is_none() && (not_on || !sources.applies(&self.paths, settings, d, game_view)) {
