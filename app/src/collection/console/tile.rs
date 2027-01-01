@@ -28,6 +28,13 @@ const LIFT: f32 = 0.045;
 /// Space above a packed row for the focus spring to grow into.
 pub(super) const COMPACT_HEADROOM: f32 = 16.;
 
+// A packed slot can round up past the row height. Budget the remaining
+// space in whole physical pixels so the scroller cannot shave off the ring.
+fn compact_headroom(row: f32, slot: f32, scale: f32) -> f32 {
+    let room = COMPACT_HEADROOM - (slot - row).max(0.);
+    (room.max(0.) * scale).floor() / scale
+}
+
 /// Height of the store strip above the art, and of the name bar under it (design px).
 const HEADER_H: f32 = 22.;
 const BAR_H: f32 = 28.;
@@ -238,11 +245,12 @@ impl CollectionView {
             TileTitles::Never | TileTitles::Bar => false,
         };
         let radius = look::tile_radius();
+        let headroom = compact_height.map(|row| u(compact_headroom(row, slot_h, kit::scale() * window.scale_factor())));
         let face = move |t: f32| {
             let inner = u((radius - 3.).max(1.));
             // The strip and the bar grow with the tile.
-            let zoom = compact_height.map(|_| {
-                let limit = f32::from(u(COMPACT_HEADROOM)) / (2. * f32::from(wpx.max(hpx)));
+            let zoom = headroom.map(|room| {
+                let limit = f32::from(room) / (2. * f32::from(wpx.max(hpx)));
                 (focus_grow(style) * t).clamp(0., limit)
             });
             let scale = 1. + 2. * zoom.unwrap_or_else(|| focus_grow(style) * t);
@@ -646,4 +654,22 @@ pub(super) fn focus_frame(id: impl Into<ElementId>, focused: bool, w: f32, h: f3
         });
         focus_chrome(d, style, t, wpx, hpx, None).child(content).children(bar)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compact_headroom, COMPACT_HEADROOM};
+
+    #[test]
+    fn compact_focus_stays_inside_the_row_after_pixel_rounding() {
+        // Medium at 4K and 100%: the row is 607.5 physical pixels, the slot is 608.
+        let scale = 2.7_f32;
+        let row = 225.;
+        let slot = (row * scale).round() / scale;
+        let growth = compact_headroom(row, slot, scale) * scale;
+        assert_eq!(growth.round(), 42.);
+        assert!(slot * scale + growth <= (row + COMPACT_HEADROOM) * scale);
+        assert_eq!(compact_headroom(row, row, 2.), COMPACT_HEADROOM);
+        assert_eq!(compact_headroom(row, 160., 2.), COMPACT_HEADROOM);
+    }
 }
