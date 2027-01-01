@@ -1,0 +1,13 @@
+{
+  "An optional Windows feature. Not used yet.": "Додаткова функція Windows. Поки що не використовується.",
+  "Could not put {file} into the game folder: {error}": "Не вдалося помістити {file} у папку гри: {error}",
+  "Could not set Heronite for the {scheme} links: {error}": "Не вдалося встановити Heronite для посилань {scheme}: {error}",
+  "Hard links and copies": "Жорсткі посилання та копії",
+  "Mods apply only when the game is started from Heronite. Their files are put into the game's folder while it runs and taken out when it ends; what the game writes there goes to the mods' overwrite folder.": "Моди застосовуються лише тоді, коли гру запускають із Heronite. Їхні файли поміщаються у папку гри під час її роботи та видаляються після завершення; те, що гра записує туди, потрапляє до папки перезапису модів.",
+  "Need Developer Mode or an administrator. Not used.": "Потрібен режим розробника або права адміністратора. Не використовується.",
+  "Projected File System": "Проектована файлова система",
+  "Symbolic links": "Символічні посилання",
+  "The game folder {path} is not there (an unplugged drive?)": "Папка гри {path} відсутня (можливо, диск від’єднано?)",
+  "The mods of an earlier run could not be taken out of the game folder: {error}": "Модифікації з попереднього запуску не вдалося вилучити з папки гри: {error}",
+  "While the game runs, the mods' files are in its folder: linked when they are on the same drive as the mods, copied otherwise. The game's own files a mod replaces are set aside and put back when it ends, or at the next start after a crash.": "Під час роботи гри файли модифікацій знаходяться в її папці: вони підключаються, якщо знаходяться на тому ж диску, що й модифікації, в іншому випадку — копіюються. Власні файли гри, які замінює модифікація, відкладаються вбік і повертаються на місце після завершення гри або під час наступного запуску після збою."
+}

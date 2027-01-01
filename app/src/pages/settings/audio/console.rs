@@ -79,6 +79,7 @@ pub(in crate::pages::settings) fn track_rows(d: &SettingsPage, o: &Options) -> V
         let ic = if source.is_input() { Icon::Mic } else { Icon::Headphones };
         rows.push(Row::action(format!("track-add-{i}"), tracks::source_label(d, source)).icon(ic).child_of("track-add"));
     }
+    rows.push(Row::action("tracks-reset", tr!("Reset")).icon(Icon::Undo).desc(tracks::reset_hint()));
     rows.push(refresh_row(d));
     rows
 }
@@ -129,6 +130,10 @@ pub(in crate::pages::settings) fn apply(
     };
     match (id, value) {
         ("audio-refresh", Value::Action) => refresh(d, cx),
+        ("tracks-reset", Value::Action) => {
+            tracks::reset(d, cx);
+            d.console.list.focus_id(&replay::console_rows(d, cx), "audio");
+        }
         ("mixer-apps", Value::Toggle(on)) => change_mixer(d, cx, |m| m.show_apps = *on),
         _ => {
             if let Some(source) = index(id, "track-add-").and_then(|i| tracks::sources(d).get(i).cloned()) {

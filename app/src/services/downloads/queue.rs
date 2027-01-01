@@ -202,6 +202,9 @@ impl Downloads {
         let data_paths = self.data_paths.clone();
         let app_name = req.game_info.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
         let runner = req.game_info.get("runner").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("legendary").to_string();
+        if self.redirect_epic_transfer(&app_name, &runner, ElementKind::Install, &req.game_info, cx) {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -269,6 +272,10 @@ impl Downloads {
             return;
         }
         let runner = game_info.get("runner").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("legendary").to_string();
+        // A background update plan may have started before the launcher changed.
+        if runner == "legendary" && self.epic_launcher_manages(&app) {
+            return;
+        }
         let path = game_info.pointer("/install/install_path").and_then(Value::as_str).unwrap_or_default().to_string();
         let platform = game_info.pointer("/install/platform").and_then(Value::as_str).unwrap_or("Windows").to_string();
         cx.background_spawn(async move {
@@ -440,6 +447,9 @@ impl Downloads {
                 self.toast(cx, tr!("Another operation is running for this game"), true);
                 return;
             }
+        }
+        if self.redirect_epic_transfer(app_name, &el.params.runner, el.kind, &el.params.game_info, cx) {
+            return;
         }
         self.manager.clear_finished_item(app_name);
         let (manager, data_paths) = (self.manager.clone(), self.data_paths.clone());

@@ -258,7 +258,8 @@ impl GameRuntime {
             return false;
         }
         let global = heronite_launch::settings::GlobalSettings::load(&self.paths);
-        !heronite_launch::settings::load_game_settings(&self.paths, &game.app_name, &global, &SystemProbe).offline_mode
+        !heronite_launch::epic_launcher::manages(&global, &game.game)
+            && !heronite_launch::settings::load_game_settings(&self.paths, &game.app_name, &global, &SystemProbe).offline_mode
     }
 
     fn launch_with(&self, game: &CollectionGame, rom: Option<String>, mut opts: LaunchOptions) -> Result<Option<String>, String> {

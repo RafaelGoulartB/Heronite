@@ -132,6 +132,7 @@
   "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h} a {fps} FPS, {mbps} Mbit/s {codec} con {encoder}",
   "Audio tracks": "Pistas de audio",
   "Add track": "Añadir pista",
+  "Remove custom tracks, use game audio and turn off the microphone.": "Eliminar las pistas personalizadas, usar el audio del juego y desactivar el micrófono.",
   "Choose at least one source for each audio track.": "Elige al menos una fuente para cada pista de audio.",
   "Track {n}": "Pista {n}",
   "Choose the outputs and microphones for each track. Recording needs every selected device.": "Elige las salidas y los micrófonos de cada pista. Conecta todos los dispositivos seleccionados para grabar.",

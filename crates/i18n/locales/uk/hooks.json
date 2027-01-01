@@ -1,0 +1,22 @@
+{
+  "A game or another program is in front, or the window closed to the tray.": "На передньому плані знаходиться інша гра або програма, або вікно згорнуто в системний трей.",
+  "Besides the script in the game's own settings.": "Крім скрипту у власних налаштуваннях гри.",
+  "Besides the script in the game's own settings. The game does not wait for it.": "Крім скрипту у власних налаштуваннях гри. Гра не чекає на його виконання.",
+  "Hooks": "Хуки",
+  "Its window gets the focus, also when it opens.": "Вікно програми отримує фокус, у тому числі під час відкриття.",
+  "Makes a script that does nothing yet and opens it for you to edit.": "Створює скрипт, який поки що нічого не робить, і відкриває його для редагування.",
+  "New script": "Новий скрипт",
+  "Not when only its window closes and it stays in the tray.": "Не працює, якщо закривається лише вікно програми, а сама вона залишається у треї.",
+  "Once per start, in the tray too.": "Один раз при запуску, також у системному лотку.",
+  "Scripts folder": "Папка скриптів",
+  "Stop running it. The file stays.": "Припинити його виконання. Файл залишається.",
+  "The scripts made here. What a hook prints goes to hooks.log, beside this app's own logs.": "Скрипти, створені тут. Те, що виводить хук, записується у файл hooks.log, окрім власних журналів цієї програми.",
+  "When Heronite closes": "Коли Heronite закривається",
+  "When Heronite comes to the front": "Коли Heronite виходить на передній план",
+  "When Heronite leaves the front": "Коли Heronite зникає з переднього плану",
+  "When Heronite opens": "Коли Heronite відкривається",
+  "When any game ends": "Коли закінчується будь-яка гра",
+  "When any game starts": "Коли починається будь-яка гра",
+  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "Ваші власні програми або скрипти, що запускаються під час відкриття чи закриття Heronite, коли програма виходить на передній план або зникає з нього, а також під час початку чи закінчення будь-якої гри. Heronite запускає їх і не чекає на їх виконання.",
+  "Your scripts when Heronite or a game opens or closes": "Ваші скрипти під час відкриття чи закриття Heronite або гри"
+}

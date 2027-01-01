@@ -511,6 +511,8 @@ struct RawGame {
     folder_name: Option<String>,
     /// Epic: a game and its DLCs have the same one.
     namespace: Option<String>,
+    #[serde(default, rename = "catalogItemId", deserialize_with = "crate::models::lenient::opt_string")]
+    catalog_item_id: Option<String>,
     is_linux_native: Option<bool>,
     description: Option<String>,
     extra: Option<Value>,
@@ -572,6 +574,11 @@ impl From<RawGame> for GameInfo {
             acquired: g.acquired,
             rest: {
                 let mut rest = crate::models::Extra::new();
+                // Epic's protocol addresses a game by namespace, item and app.
+                if let (Some(namespace), Some(item)) = (g.namespace, g.catalog_item_id) {
+                    rest.insert("namespace".into(), Value::String(namespace));
+                    rest.insert("catalogItemId".into(), Value::String(item));
+                }
                 if let Some(b) = g.cloud_save_enabled {
                     rest.insert("cloud_save_enabled".to_string(), Value::Bool(b));
                 }

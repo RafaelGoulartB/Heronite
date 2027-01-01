@@ -1,0 +1,19 @@
+{
+  "An update of Heronite is using {path}": "Оновлення Heronite використовує {path}",
+  "Could not move {path} to the Recycle Bin: {error}": "Не вдалося перемістити {path} до кошика: {error}",
+  "Deleted. Heronite downloads them again when needed.": "Видалено. Heronite завантажить їх знову, коли це буде потрібно.",
+  "Disk space of games, store tools, caches": "Місце на диску для ігор, інструментів магазину, кешів",
+  "GOG redistributables": "Розповсюджувальні пакети GOG",
+  "Heronite updates": "Оновлення Heronite",
+  "Leftover folders go to the Recycle Bin, where they can be restored; the rest is deleted.": "Залишкові папки потрапляють до Кошика, звідки їх можна відновити; решта видаляється.",
+  "Move to the Recycle Bin": "Перемістити до Кошика",
+  "No game points to these folders any more. They go to the Recycle Bin, where they can be restored.": "Жодна гра більше не посилається на ці папки. Вони потрапляють до Кошика, звідки їх можна відновити.",
+  "Old downloads": "Старі завантаження",
+  "Press A again to move it to the Recycle Bin": "Натисніть A ще раз, щоб перемістити до Кошика",
+  "Store tools": "Інструменти магазину",
+  "To the Recycle Bin": "У кошик",
+  "Unfinished download of {name}": "Незавершене завантаження {name}",
+  "{freed} freed, {trashed} moved to the Recycle Bin": "{freed} звільнено, {trashed} переміщено до кошика",
+  "{path} is on a removable drive, which has no Recycle Bin": "{path} знаходиться на знімному носії, який не має Кошика",
+  "{size} moved to the Recycle Bin": "{size} переміщено до Кошика"
+}

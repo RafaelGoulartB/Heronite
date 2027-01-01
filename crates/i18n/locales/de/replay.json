@@ -132,6 +132,7 @@
   "{w} × {h} at {fps} FPS, {mbps} Mbit/s {codec} through {encoder}": "{w} × {h} bei {fps} FPS, {mbps} Mbit/s {codec} über {encoder}",
   "Audio tracks": "Tonspuren",
   "Add track": "Spur hinzufügen",
+  "Remove custom tracks, use game audio and turn off the microphone.": "Eigene Tonspuren entfernen, Spielton verwenden und Mikrofon ausschalten.",
   "Choose at least one source for each audio track.": "Wähle für jede Tonspur mindestens eine Quelle.",
   "Track {n}": "Spur {n}",
   "Choose the outputs and microphones for each track. Recording needs every selected device.": "Wähle die Ausgänge und Mikrofone jeder Spur. Zum Aufnehmen müssen alle gewählten Geräte verbunden sein.",

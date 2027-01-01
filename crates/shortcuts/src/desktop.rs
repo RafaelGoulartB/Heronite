@@ -41,7 +41,8 @@ pub fn quote_exec_arg(arg: &str) -> String {
     out.replace('\\', "\\\\")
 }
 
-fn escape_value(value: &str) -> String {
+/// Escapes a string value such as a name or an icon path in a desktop entry.
+pub fn escape_value(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 

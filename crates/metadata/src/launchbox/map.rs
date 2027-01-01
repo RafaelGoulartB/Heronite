@@ -46,7 +46,7 @@ fn region_of(lang: Lang) -> &'static str {
         Lang::ZhCn => "World",
         Lang::Ru => "Russia",
         Lang::Ja => "Japan",
-        Lang::Tr | Lang::Pl => "Europe",
+        Lang::Tr | Lang::Pl | Lang::Uk => "Europe",
     }
 }
 
@@ -226,6 +226,7 @@ mod tests {
         assert_eq!(region_order("auto", Lang::De)[..4], ["Germany", "Europe", "World", ""]);
         assert_eq!(region_order("auto", Lang::PtBr)[..4], ["Brazil", "South America", "World", ""]);
         assert_eq!(region_order("Japan", Lang::En)[..4], ["Japan", "Asia", "World", ""]);
+        assert_eq!(region_order("auto", Lang::Uk)[0], "Europe");
         let order = region_order("Europe", Lang::En);
         assert_eq!(order.iter().filter(|r| *r == "Europe").count(), 1, "no region twice");
     }

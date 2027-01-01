@@ -28,6 +28,9 @@ impl EpicPage {
             (s.account().clone(), s.stats().clone(), s.epic_updates_count(), s.refreshing, s.logging_in);
         let (eos, busy) = (s.eos().clone(), s.busy_of(eos_overlay::APP_NAME).cloned());
         let mut rows = self.reading.console_rows(cx);
+        if let Some(choice) = &self.launcher_choice {
+            rows.push(choice.console_row());
+        }
         rows.push(Row::header(tr!("Account")));
         if account.logged_in {
             rows.push(Row::info("account", account.name.clone(), tr!("Signed in")).icon(Icon::AccountCircle));
@@ -51,7 +54,7 @@ impl EpicPage {
                     .desc(tr!("Add a game already on this PC without downloading it again"))
                     .icon(Icon::FolderOpen),
             );
-            if self.launcher && self.reading.enabled(cx) {
+            if self.launcher_installs && self.reading.enabled(cx) {
                 let importing = s.busy_of(crate::services::downloads::LAUNCHER_IMPORT).is_some();
                 rows.push(
                     Row::action(
@@ -136,7 +139,9 @@ impl EpicPage {
                     .icon(Icon::Download),
             ),
         }
-        rows.extend(self.folder.read(cx).console_rows());
+        if !self.launcher_choice.as_ref().is_some_and(|c| c.official) {
+            rows.extend(self.folder.read(cx).console_rows());
+        }
         rows
     }
 
@@ -283,6 +288,10 @@ impl PadTarget for EpicPage {
         }
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
+            Outcome::Changed(id, crate::console::list::Value::Choice { index, .. }) if id.as_ref() == "epic-launcher" => {
+                self.choose_launcher(index == 1, cx);
+                true
+            }
             Outcome::Activate(id) | Outcome::Changed(id, _) => {
                 self.console_activate(&id, window, cx);
                 true

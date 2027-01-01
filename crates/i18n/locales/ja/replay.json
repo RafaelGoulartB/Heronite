@@ -132,6 +132,7 @@
   "recording quality|Light": "軽量",
   "Audio tracks": "音声トラック",
   "Add track": "トラックを追加",
+  "Remove custom tracks, use game audio and turn off the microphone.": "カスタムトラックを削除し、ゲームの音声を使用してマイクをオフにします。",
   "Choose at least one source for each audio track.": "各音声トラックに少なくとも1つの音源を選択してください。",
   "Track {n}": "トラック {n}",
   "Choose the outputs and microphones for each track. Recording needs every selected device.": "各トラックの出力とマイクを選択します。録画には選択したすべてのデバイスの接続が必要です。",
