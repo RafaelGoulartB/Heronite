@@ -84,7 +84,7 @@ impl NileJob {
                     Some(p.path.clone()).filter(|p| !p.is_empty()).or_else(|| installed::get(&self.paths, &p.app_name).map(|g| g.path));
                 match path.filter(|p| !p.is_empty()) {
                     // Queued before the app was chosen, or an old one tried again.
-                    Some(path) => amazon_app::ensure_niles(&self.paths, &p.app_name, &path)
+                    Some(path) => amazon_app::ensure_niles(&self.paths, &path)
                         .map(|()| update_args(&p.app_name, &path, workers))
                         .map_err(|err| format!("{err:#}")),
                     None => Err(tr!("The game is not installed").to_string()),
@@ -153,7 +153,7 @@ fn errors_before_traceback(out: &Output) -> Vec<String> {
 pub fn verify(paths: &DataPaths, nile: &Nile, app_name: &str, cancel: &Cancel, on_percent: &mut dyn FnMut(f64)) -> Result<()> {
     let _nile = installed::in_use(paths);
     let Some(game) = installed::get(paths, app_name) else { bail!(tr!("The game is not installed")) };
-    amazon_app::ensure_niles(paths, app_name, &game.path)?;
+    amazon_app::ensure_niles(paths, &game.path)?;
     let mut parser = ToolProgressParser::new();
     // Something was checked: a progress report, or nile said it finished.
     let mut checked = false;
@@ -191,7 +191,7 @@ pub fn uninstall(paths: &DataPaths, nile: &Nile, app_name: &str) -> Result<Optio
         forget_now(paths, app_name)?;
         return Ok(Some(amazon_app::kept_files_note(&folder)));
     }
-    amazon_app::ensure_niles(paths, app_name, &folder)?;
+    amazon_app::ensure_niles(paths, &folder)?;
     let out = nile.run(&["uninstall", app_name])?;
     let mut problem = None;
     if !out.success() || installed::get(paths, app_name).is_some() {

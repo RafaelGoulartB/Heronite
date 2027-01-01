@@ -84,8 +84,8 @@ pub fn by_origin(paths: &DataPaths, origin: Origin) -> Vec<(String, String, Stri
 }
 
 /// Compares two install paths tolerating trailing slashes, Windows case/slash
-/// differences, and Linux system symlinks (such as `/home` -> `/var/home` on
-/// Fedora Atomic / Bazzite).
+/// differences, and links: Linux system symlinks (such as `/home` -> `/var/home`
+/// on Fedora Atomic / Bazzite), Windows junctions and short names.
 pub fn same_install_path(a: &str, b: &str) -> bool {
     let a = a.trim().trim_end_matches(['/', '\\']);
     let b = b.trim().trim_end_matches(['/', '\\']);
@@ -93,7 +93,9 @@ pub fn same_install_path(a: &str, b: &str) -> bool {
         return false;
     }
     if cfg!(windows) {
-        return a.replace('/', "\\").eq_ignore_ascii_case(&b.replace('/', "\\"));
+        let same = |a: &str, b: &str| a.replace('/', "\\").eq_ignore_ascii_case(&b.replace('/', "\\"));
+        let real = |p: &str| canonicalize_prefix(Path::new(p)).to_string_lossy().into_owned();
+        return same(a, b) || same(&real(a), &real(b));
     }
     if a == b {
         return true;
@@ -175,5 +177,18 @@ mod tests {
         let via_real = real.join("Games/DeletedGame");
         assert!(same_install_path(&via_link.to_string_lossy(), &via_real.to_string_lossy()));
         assert!(!same_install_path(&via_link.to_string_lossy(), &real.join("Games/Other").to_string_lossy()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn same_install_path_follows_a_junction() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("real"), dir.path().join("link"));
+        std::fs::create_dir_all(real.join("Game")).unwrap();
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&real).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let text = |p: PathBuf| p.to_string_lossy().into_owned();
+        assert!(same_install_path(&text(link.join("Game")), &text(real.join("Game"))));
+        assert!(!same_install_path(&text(link.join("Game")), &text(real.join("Other"))));
     }
 }

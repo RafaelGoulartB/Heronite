@@ -44,6 +44,17 @@ pub fn owner(game: &GameInfo) -> Option<installs::Registration> {
     installs::Sources::all().iter().find_map(|list| list.read().registration(&game.app_name, folder))
 }
 
+/// Whether an Epic launcher here has a game in `folder`, or cannot tell.
+pub fn owns_folder(folder: &str) -> bool {
+    use heronite_data::install_origins::same_install_path;
+
+    installs::Sources::all().iter().map(installs::Sources::read).any(|list| {
+        list.read_error
+            || list.games.iter().any(|g| same_install_path(&g.install_location, folder))
+            || list.pending.values().any(|path| same_install_path(path, folder))
+    })
+}
+
 /// Whether the launcher that opens Epic's links now has the copy of `app` in `folder`: another one
 /// would download it again. Call it off the UI thread.
 pub(crate) fn has(app: &str, folder: &str) -> bool {

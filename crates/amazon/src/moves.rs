@@ -30,7 +30,7 @@ fn move_with(
     if crate::amazon_app::is_from_app(paths, app_name) {
         bail!(tr!("The game's files belong to the Amazon Games app: move the game there"));
     }
-    crate::amazon_app::ensure_niles(paths, app_name, &game.path)?;
+    crate::amazon_app::ensure_niles(paths, &game.path)?;
     let old = PathBuf::from(&game.path);
     if new_base.trim().is_empty() {
         bail!(tr!("Pick a folder to move the game to"));

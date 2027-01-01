@@ -240,17 +240,21 @@ pub fn from_app(paths: &DataPaths, db: Option<&Path>) -> Vec<String> {
 }
 
 /// With the app chosen, nile must not change files of `folder` that are the app's.
-pub(crate) fn ensure_niles(paths: &DataPaths, app: &str, folder: &str) -> Result<()> {
-    if StoreLauncher::Amazon.selected(&GlobalSettings::load(paths)) && is_the_apps(paths, database().as_deref(), app, folder) {
+pub(crate) fn ensure_niles(paths: &DataPaths, folder: &str) -> Result<()> {
+    if StoreLauncher::Amazon.selected(&GlobalSettings::load(paths)) && owns_folder(paths, folder) {
         anyhow::bail!(tr!("{launcher} installed this game: manage it there", launcher = StoreLauncher::Amazon.name()));
     }
     Ok(())
 }
 
-/// Whether `folder` is the app's: brought in from it, or in its database `db`, also when that one
-/// cannot be read to tell.
-fn is_the_apps(paths: &DataPaths, db: Option<&Path>, app: &str, folder: &str) -> bool {
-    installed_by_app(paths, app, folder)
+/// Whether `folder` is the app's: brought in from it, or in its database, also when that one cannot
+/// be read to tell.
+pub fn owns_folder(paths: &DataPaths, folder: &str) -> bool {
+    owns_folder_in(paths, database().as_deref(), folder)
+}
+
+fn owns_folder_in(paths: &DataPaths, db: Option<&Path>, folder: &str) -> bool {
+    remembered_all(paths).iter().any(|(_, from)| same_install_path(from, folder))
         || db.is_some_and(|db| read_installs(db).map_or(true, |list| list.iter().any(|g| same_install_path(&g.folder, folder))))
 }
 
@@ -481,14 +485,14 @@ mod tests {
         // The app's own folder, imported by hand: known at once, and while nile works too.
         let other = Env::new();
         let db = app_database(&other, &[(a, &new, "Cool Game", 1), (c, &own, "Third", 1)]);
-        assert!(!is_the_apps(&env.paths, None, c, &own) && is_the_apps(&env.paths, Some(&db), c, &own));
-        assert!(!is_the_apps(&env.paths, Some(&db), c, "/nile/Third"), "nile's copy of a game the app has too");
+        assert!(!owns_folder_in(&env.paths, None, &own) && owns_folder_in(&env.paths, Some(&db), &own));
+        assert!(!owns_folder_in(&env.paths, Some(&db), "/nile/Third"), "nile's copy of a game the app has too");
         assert_eq!(from_app(&env.paths, Some(&db)), [a, c]);
         let working = installed::in_use(&env.paths);
         assert!(follow(&env.paths, &db, || panic!("nothing to import")).is_err());
         drop(working);
         assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 1);
         assert_eq!(from_app(&env.paths, None), [a, c]);
-        assert!(is_the_apps(&env.paths, Some(&env.root().join("no.sqlite")), c, "/nile/Third"), "a list that cannot be read");
+        assert!(owns_folder_in(&env.paths, Some(&env.root().join("no.sqlite")), "/nile/Third"), "a list that cannot be read");
     }
 }

@@ -1,6 +1,8 @@
 //! Handoff to the launcher the user chose for a store. The existing queue
 //! keeps ownership of downloads that were already in it when the choice changed.
 
+use std::path::Path;
+
 use gpui_kit::*;
 use heronite_data::{game_config, models::GameInfo};
 use heronite_epic::queue::{DmElement, ElementKind, InstallParams};
@@ -18,8 +20,22 @@ pub(super) fn chosen(paths: &DataPaths) -> Vec<StoreLauncher> {
     StoreLauncher::ALL.into_iter().filter(|l| l.selected(&settings)).collect()
 }
 
-/// The chosen launcher, when the copy a queued update is for is one of its own by now.
-pub(super) fn owner_of_update(paths: &DataPaths, el: &DmElement) -> Option<StoreLauncher> {
+/// The chosen launcher that has a game in `folder`. butler makes a folder of its own for each install.
+pub(super) fn owner_of_folder(paths: &DataPaths, folder: &Path) -> Option<StoreLauncher> {
+    let folder = folder.to_string_lossy();
+    chosen(paths).into_iter().find(|launcher| match launcher {
+        StoreLauncher::Epic => epic_launcher::owns_folder(&folder),
+        StoreLauncher::Galaxy => heronite_gog::galaxy::owns_folder(&folder),
+        StoreLauncher::Amazon => heronite_amazon::amazon_app::owns_folder(paths, &folder),
+        StoreLauncher::Itch => false,
+    })
+}
+
+/// The chosen launcher, when the copy a queued download is for, or its folder, is one of its own by now.
+pub(super) fn owner_of_download(paths: &DataPaths, el: &DmElement) -> Option<StoreLauncher> {
+    if let Some((path, folder)) = el.partial_folder() {
+        return owner_of_folder(paths, &Path::new(path.trim_matches('\'')).join(folder));
+    }
     let app = el.params.app_name.as_str();
     let launcher = StoreLauncher::of(&el.params.runner).filter(|_| el.kind == ElementKind::Update)?;
     let settings = GlobalSettings::load(paths);
@@ -149,7 +165,7 @@ impl Downloads {
 
 #[cfg(test)]
 mod tests {
-    use super::{owner_of_update, transfer_uri, DataPaths, DmElement, ElementKind, InstallParams, StoreLauncher};
+    use super::{owner_of_download, transfer_uri, DataPaths, DmElement, ElementKind, InstallParams, StoreLauncher};
     use heronite_data::{game_config, json_store};
     use serde_json::{json, Value};
 
@@ -166,11 +182,26 @@ mod tests {
         let game = |app: &str, install: Value| json!({"runner": "itch", "app_name": app, "is_installed": true, "install": install});
         let games = [game("1", json!({"itchApp": {"alone": true}})), game("2", json!({}))];
         json_store::write(&paths.itch_library(), &json!({"library": games})).unwrap();
-        assert_eq!(owner_of_update(&paths, &element(ElementKind::Update, "1")), None, "butler is the default");
+        assert_eq!(owner_of_download(&paths, &element(ElementKind::Update, "1")), None, "butler is the default");
         game_config::set_global_setting(&paths, "", StoreLauncher::Itch.key(), true.into()).unwrap();
-        assert_eq!(owner_of_update(&paths, &element(ElementKind::Update, "1")), Some(StoreLauncher::Itch));
-        assert_eq!(owner_of_update(&paths, &element(ElementKind::Update, "2")), None, "butler installed it");
-        assert_eq!(owner_of_update(&paths, &element(ElementKind::Install, "1")), None);
+        assert_eq!(owner_of_download(&paths, &element(ElementKind::Update, "1")), Some(StoreLauncher::Itch));
+        assert_eq!(owner_of_download(&paths, &element(ElementKind::Update, "2")), None, "butler installed it");
+        assert_eq!(owner_of_download(&paths, &element(ElementKind::Install, "1")), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_paused_install_leaves_the_folder_to_the_launcher_that_used_it_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let base = dir.path().to_string_lossy().into_owned();
+        let info = json!({"app_name": "a", "title": "A", "folder_name": "A"});
+        let params = InstallParams { runner: "legendary".into(), app_name: "a".into(), path: base, game_info: info, ..Default::default() };
+        let element = DmElement::new(ElementKind::Install, params);
+        assert_eq!(element.partial_folder().unwrap().1, "A");
+        assert_eq!(owner_of_download(&paths, &element), None, "nobody else has it");
+        game_config::set_global_setting(&paths, "", StoreLauncher::Epic.key(), true.into()).unwrap();
+        assert_eq!(owner_of_download(&paths, &element), None, "Epic's launcher has no game there");
     }
 
     #[test]

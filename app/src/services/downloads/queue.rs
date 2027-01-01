@@ -546,7 +546,7 @@ impl Job for LazyJob {
         let paths = self.data_paths.clone();
         let failed = |err: anyhow::Error| JobResult::error(format!("{err:#}"));
         // Queued before the store's launcher was chosen.
-        if let Some(launcher) = super::store_launcher::owner_of_update(&paths, element) {
+        if let Some(launcher) = super::store_launcher::owner_of_download(&paths, element) {
             return JobResult::error(tr!("{launcher} installed this game: manage it there", launcher = launcher.name()));
         }
         match element.params.runner.as_str() {
