@@ -78,13 +78,15 @@ pub struct Program {
 /// The database, when there is one.
 pub fn open(paths: &DataPaths) -> Result<Option<Connection>> {
     let db = paths.itch_db();
-    if !db.is_file() {
-        return Ok(None);
-    }
-    let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+    db.is_file().then(|| open_file(&db)).transpose()
+}
+
+/// A butler database, to read.
+pub(crate) fn open_file(db: &Path) -> Result<Connection> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
         .with_context(|| format!("opening {}", db.display()))?;
     conn.busy_timeout(std::time::Duration::from_secs(2))?;
-    Ok(Some(conn))
+    Ok(conn)
 }
 
 /// The account signed in last; `None` without a database or a sign-in.
@@ -299,7 +301,10 @@ pub(crate) mod tests {
     use serde_json::json;
 
     pub(crate) fn library(paths: &DataPaths) -> Connection {
-        let db = paths.itch_db();
+        library_at(&paths.itch_db())
+    }
+
+    pub(crate) fn library_at(db: &Path) -> Connection {
         std::fs::create_dir_all(db.parent().unwrap()).unwrap();
         let conn = Connection::open(db).unwrap();
         conn.execute_batch(

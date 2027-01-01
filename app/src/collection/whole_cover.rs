@@ -77,8 +77,20 @@ pub(crate) fn frame_size(src: Option<&ImageSource>, w: f32, h: f32, whole: bool)
     }
 }
 
+/// Balance a front's visual weight in the console grid and its settings preview.
+/// Tall boxes keep their height, wider ones get shorter. Excludes fixed strips.
+pub(crate) fn adaptive_size(source: Option<(u32, u32)>, height: f32, room: f32, scale: f32) -> (f32, f32) {
+    const PORTRAIT: f32 = 2. / 3.;
+    let ratio = source.filter(|&(w, h)| w > 0 && h > 0).map_or(PORTRAIT, |(w, h)| w as f32 / h as f32);
+    let height = height * (PORTRAIT / ratio).powf(0.6).min(1.);
+    let room = (room * scale).floor().max(1.) / scale;
+    let width = (height * ratio).min(room);
+    let snap = |v: f32| (v * scale).round().max(1.) / scale;
+    (snap(width), snap(width / ratio))
+}
+
 /// A decoded picture's size, px.
-pub(super) fn size_of(src: Option<&ImageSource>) -> Option<(u32, u32)> {
+pub(crate) fn size_of(src: Option<&ImageSource>) -> Option<(u32, u32)> {
     match src {
         Some(ImageSource::Render(img)) => {
             let s = img.size(0);

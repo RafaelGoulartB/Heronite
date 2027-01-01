@@ -8,6 +8,7 @@ use heronite_data::game_config;
 use heronite_data::models::GameInfo;
 use heronite_data::sideload_uninstall::prefix_shared_note;
 use heronite_launch::epic_launcher::{self, installs::Registration};
+use heronite_launch::store_launcher::StoreLauncher;
 use serde_json::Value;
 
 use super::Request;
@@ -132,7 +133,9 @@ impl CollectionView {
 
     pub(super) fn epic_open_uninstall(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
-        if heronite_itch::itch_app::has_links(&game.game) {
+        let svc = self.epic_service(cx);
+        let in_the_app = svc.read(cx).launcher_of(&game.runner, &game.app_name) == Some(StoreLauncher::Itch);
+        if !in_the_app && heronite_itch::itch_app::has_links(&game.game) {
             self.itch_open_files(key, cx);
             return;
         }
@@ -143,9 +146,11 @@ impl CollectionView {
             self.show_toast(tr!("{title} is running. Close the game to uninstall it.", title = game.title), true, cx);
             return;
         }
-        if cfg!(windows) && game.runner == "legendary" {
+        if game.runner == "legendary" {
             let svc = self.epic_service(cx);
-            let live = epic_launcher::registration(&game.game);
+            let live = epic_launcher::owner(&game.game);
+            // The install may have changed since the menu was opened.
+            let listed = svc.read(cx).game_flags(&game.app_name).uninstall_in_epic();
             if live == Some(Registration::V2) {
                 let message = tr!("Open the Epic Games Launcher to uninstall \"{title}\"?", title = game.title);
                 let mut spec = Confirm::new("epic-uninstall", tr!("Uninstall"), message);
@@ -156,16 +161,15 @@ impl CollectionView {
                 self.open_dialog(view, cx);
                 return;
             }
-            // The install may have changed since the menu was opened.
-            let service = svc.read(cx);
-            if live == Some(Registration::Pending)
-                || service.game_flags(&game.app_name).uninstall_in_epic()
-                || service.epic_launcher_manages(&game.app_name)
-                || (live.is_some() && service.uses_epic_launcher())
-            {
-                self.manage_in_epic_launcher(cx);
+            let pending = live == Some(Registration::Pending);
+            if pending || listed || (live.is_some() && svc.read(cx).uses_launcher(StoreLauncher::Epic)) {
+                self.manage_in_launcher(&game, cx);
                 return;
             }
+        }
+        if self.epic_service(cx).read(cx).launcher_of(&game.runner, &game.app_name).is_some() {
+            self.manage_in_launcher(&game, cx);
+            return;
         }
         let home = crate::env::home().unwrap_or_default();
         let settings = game_config::load_game(&self.data_paths, &game.app_name, &home);

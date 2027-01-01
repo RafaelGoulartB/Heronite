@@ -1,5 +1,4 @@
 mod console;
-mod launcher;
 mod palette;
 
 use heronite_i18n::{tr, trc};
@@ -12,6 +11,7 @@ use heronite_data::store_libraries::Source;
 use heronite_epic::eos_overlay;
 use heronite_epic::user::BROWSER_LOGIN_URL;
 
+use super::launcher_choice::LauncherChoice;
 use super::shelf::{covers_width, Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
 use super::store_reading::StoreReading;
@@ -35,7 +35,7 @@ pub struct EpicPage {
     browser_login: bool,
     window_open: bool,
     launcher_installs: bool,
-    launcher_choice: Option<launcher::LauncherChoice>,
+    launcher: Option<Entity<LauncherChoice>>,
     notice: Option<(SharedString, bool)>,
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
@@ -57,16 +57,17 @@ impl EpicPage {
         // Installed version and the latest one (Heroic asks when the settings open).
         svc.update(cx, |s, cx| s.eos_reload(true, cx));
         let debug = crate::env::value("HERONITE_DEBUG_EPIC_PAGE");
-        let launcher_choice = launcher::LauncherChoice::new(svc.read(cx).uses_epic_launcher(), debug.as_deref(), cx);
-        if cfg!(windows) {
-            cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() {
-                    this.refresh_launcher(cx);
-                    cx.notify();
-                }
-            })
-            .detach();
+        let launcher = LauncherChoice::of(Source::Epic.runner(), debug.as_deref(), window, cx);
+        if let Some(launcher) = &launcher {
+            cx.observe(launcher, |_, _, cx| cx.notify()).detach();
         }
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.launcher_installs = heronite_epic::egl::has_install_list();
+                cx.notify();
+            }
+        })
+        .detach();
         let paths = ctx.data_paths.clone();
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Store(heronite_data::store_folders::EPIC, "Epic Games"), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
@@ -80,7 +81,7 @@ impl EpicPage {
             browser_login: false,
             window_open: false,
             launcher_installs: heronite_epic::egl::has_install_list(),
-            launcher_choice,
+            launcher,
             notice: None,
             dialog: None,
             dialog_sub: None,
@@ -105,15 +106,16 @@ impl EpicPage {
 
     /// The page came on screen: the default install folder may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
-        self.refresh_launcher(cx);
+        self.launcher_installs = heronite_epic::egl::has_install_list();
+        if let Some(launcher) = &self.launcher {
+            launcher.update(cx, |l, cx| l.refresh(cx));
+        }
         self.folder.update(cx, |f, cx| f.reload(cx));
     }
 
-    fn refresh_launcher(&mut self, cx: &mut Context<Self>) {
-        self.launcher_installs = heronite_epic::egl::has_install_list();
-        if cfg!(windows) {
-            self.launcher_choice = launcher::LauncherChoice::new(self.svc.read(cx).uses_epic_launcher(), None, cx);
-        }
+    /// Epic's launcher asks where to install, and manages what it installed.
+    fn official(&self, cx: &App) -> bool {
+        self.launcher.as_ref().is_some_and(|l| l.read(cx).official())
     }
 
     fn open_dialog<V>(&mut self, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>)
@@ -395,7 +397,7 @@ impl Render for EpicPage {
                 let importing = self.svc.read(cx).busy_of(services::downloads::LAUNCHER_IMPORT).is_some();
                 rows.push(
                     row(
-                        tr!("Epic Games Launcher"),
+                        heronite_launch::epic_launcher::NAME,
                         Some(tr!("Add the games the Epic Games Launcher installed on this PC, without downloading them again. Its files are not moved or deleted.")),
                         action_button(
                             "epic-launcher-import",
@@ -494,7 +496,8 @@ impl Render for EpicPage {
         }
         let notes = stores::notes(self.notice.clone(), last_error.as_deref());
         let mut side = div().child(caption("EOS Overlay")).child(self.eos_panel(cx));
-        if !self.launcher_choice.as_ref().is_some_and(|c| c.official) {
+        let official = self.official(cx);
+        if !official {
             if account.logged_in {
                 column = column.child(self.folder.clone());
             } else {
@@ -503,8 +506,8 @@ impl Render for EpicPage {
         }
         let wide = stores::content_width(window) >= 910.;
         let body =
-            div().flex().flex_col().children(notes).child(games).children(self.launcher_card(cx)).child(columns(wide, [column, side]));
-        let lead = if account.logged_in || self.launcher_choice.is_some() {
+            div().flex().flex_col().children(notes).child(games).children(self.launcher.clone()).child(columns(wide, [column, side]));
+        let lead = if account.logged_in || official {
             tr!("Your account, library and the EOS Overlay.")
         } else {
             tr!("Games are installed, updated and verified with legendary.")

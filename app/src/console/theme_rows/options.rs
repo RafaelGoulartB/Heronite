@@ -204,6 +204,14 @@ pub(super) static OPTS: &[Opt] = &[
         theme.tiles.shape
     ),
     sel!("tiles.fit", Covers, n_!("Cover fit"), n_!("Whole cover fits without cropping."), &[], CoverFit, tile_fit_name, theme.tiles.fit),
+    tgl!(
+        "tiles.compact_grid",
+        Covers,
+        n_!("Adaptive grid"),
+        n_!("Align at the bottom and ignore Shape."),
+        &[Layout::Grid],
+        theme.tiles.compact_grid
+    ),
     sel!("tiles.size", Covers, n_!("Size"), "", &[], TileSize, tile_size_name, theme.tiles.size),
     sel!("tiles.titles", Covers, n_!("Name below the cover"), "", &[], TileTitles, tile_titles_name, theme.tiles.titles),
     sel!(

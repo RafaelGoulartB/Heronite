@@ -1,8 +1,9 @@
-//! Games the Epic Games Launcher installed on this PC (Windows), taken in without downloading them again.
+//! Games the Epic Games Launcher installed on this PC, taken in without downloading them again.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use heronite_data::install_origins::same_install_path;
 use heronite_data::store_libraries::Source;
 use heronite_data::{json_store, DataPaths};
 use heronite_i18n::{tr, trn};
@@ -48,7 +49,7 @@ fn importable_from(data_paths: &DataPaths, installs: &Installs) -> Vec<LauncherG
 /// and marks the install for verification, even if the local files are older.
 /// Show the local version without changing legendary's manifest cache.
 pub(crate) fn use_local_versions(installed: &mut BTreeMap<String, Value>) {
-    if !cfg!(windows) || !installed.values().any(|entry| entry["needs_verification"] == true) {
+    if !installed.values().any(|entry| entry["needs_verification"] == true) {
         return;
     }
     if let Some(mut sources) = Sources::detect().filter(|s| s.journal.is_some()) {
@@ -60,7 +61,7 @@ pub(crate) fn use_local_versions(installed: &mut BTreeMap<String, Value>) {
 fn use_journal_versions(installed: &mut BTreeMap<String, Value>, installs: &Installs) {
     for game in installs.games.iter().filter(|g| g.v2 && !g.version.is_empty()) {
         let Some(entry) = installed.get_mut(&game.app_name) else { continue };
-        if entry["needs_verification"] == true && same_folder(&text(entry, "install_path"), &game.install_location) {
+        if entry["needs_verification"] == true && same_install_path(&text(entry, "install_path"), &game.install_location) {
             entry["version"] = Value::String(game.version.clone());
         }
     }
@@ -85,7 +86,7 @@ fn updated_by_launcher_from(data_paths: &DataPaths, installs: &Installs) -> Vec<
                 // Linked by `legendary egl-sync`: legendary syncs it itself,
                 // and its uninstall would delete the launcher's manifest.
                 && text(entry, "egl_guid").is_empty()
-                && same_folder(&text(entry, "install_path"), &g.install_location)
+                && same_install_path(&text(entry, "install_path"), &g.install_location)
                 && !update_in_progress(Path::new(&g.install_location))
         })
         .cloned()
@@ -96,12 +97,6 @@ fn updated_by_launcher_from(data_paths: &DataPaths, installs: &Installs) -> Vec<
 fn latest_version<'a>(assets: &'a Value, app: &str) -> Option<&'a str> {
     let list = assets.get("Windows")?.as_array()?;
     list.iter().find(|a| a.get("app_name").and_then(Value::as_str) == Some(app))?.get("build_version")?.as_str()
-}
-
-/// legendary records the folder through Python's `abspath`, the launcher as it wrote it: Windows paths ignore case and take either slash.
-fn same_folder(a: &str, b: &str) -> bool {
-    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    !a.is_empty() && norm(a) == norm(b)
 }
 
 fn update_in_progress(folder: &Path) -> bool {
@@ -122,7 +117,7 @@ fn retake(data_paths: &DataPaths, legendary: &Legendary, games: &[LauncherGame])
         let had_dlcs = game.v2
             && library::installed_games(data_paths)
                 .values()
-                .any(|entry| entry["is_dlc"] == true && same_folder(&text(entry, "install_path"), &game.install_location));
+                .any(|entry| entry["is_dlc"] == true && same_install_path(&text(entry, "install_path"), &game.install_location));
         let forget = ["uninstall", app, "-y", "--keep-files", "--skip-uninstaller"];
         // legendary exits with 0 when another of it holds its lock: its record tells.
         let why = match legendary.run(&forget, &[]) {
@@ -236,7 +231,7 @@ pub fn reconcile_uninstalled(data_paths: &DataPaths) -> usize {
 
 fn reconcile_uninstalled_from(data_paths: &DataPaths, installs: &Installs, mounts: &heronite_data::install_health::Mounts) -> usize {
     use heronite_data::install_health::{is_path_storage_unavailable, MountCache};
-    use heronite_data::install_origins::{self, same_install_path, Origin};
+    use heronite_data::install_origins::{self, Origin};
 
     if installs.read_error || !Source::Epic.enabled(data_paths) {
         return 0;
@@ -269,7 +264,7 @@ fn reconcile_uninstalled_from(data_paths: &DataPaths, installs: &Installs, mount
         }
         let origin = origins.get(&heronite_data::models::game_key("legendary", app));
         let listed = present.get(app.as_str());
-        if let Some(game) = listed.filter(|game| same_folder(&game.install_location, &current_path)) {
+        if let Some(game) = listed.filter(|game| same_install_path(&game.install_location, &current_path)) {
             // Legendary syncs classic manifests itself. Once EGLv2 adopts
             // this folder the old GUID may remain in installed.json.
             if origin.is_none() && (!synced || game.v2) {
@@ -637,7 +632,11 @@ mod tests {
         std::fs::create_dir_all(at("Updating").join(".egstore").join("bps")).unwrap();
         std::fs::create_dir_all(at("Pending").join(".egstore").join("Pending")).unwrap();
         std::fs::write(at("Pending").join(".egstore").join("Pending").join("chunk"), "x").unwrap();
-        let fortnite = at("Fortnite").to_string_lossy().to_uppercase().replace('/', "\\") + "\\";
+        let fortnite = if cfg!(windows) {
+            at("Fortnite").to_string_lossy().to_uppercase().replace('/', "\\") + "\\"
+        } else {
+            at("Fortnite").to_string_lossy().into_owned() + "/"
+        };
         legendary_has(
             &data_paths,
             json!({

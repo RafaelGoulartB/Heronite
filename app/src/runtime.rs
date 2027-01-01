@@ -10,6 +10,7 @@ use heronite_launch::playtime_watch::RunningApp;
 use heronite_launch::prepare::CloudSync;
 use heronite_launch::runtime::PrepServices;
 use heronite_launch::steam::{open_steam_client_uri, SteamAction, SteamLocator};
+use heronite_launch::store_launcher::StoreLauncher;
 use heronite_launch::{
     build_plan, Active, AdoptedGame, ExitInfo, FocusProbe, LaunchEvent, LaunchOptions, LaunchPlan, LaunchRequest, Launcher, PlanContext,
     StopOptions, SystemProbe, SystemSpawner,
@@ -89,6 +90,15 @@ impl GameRuntime {
             .expect("spawning launch event thread");
         let ctx = PlanContext::load(&paths);
         let steam = SteamLocator::detect(&ctx.global, &SystemProbe);
+        // Looked for now, for the first Play not to wait for it.
+        let chosen: Vec<StoreLauncher> = StoreLauncher::ALL.into_iter().filter(|l| l.selected(&ctx.global)).collect();
+        if !chosen.is_empty() {
+            std::thread::spawn(move || {
+                for launcher in chosen {
+                    launcher.available();
+                }
+            });
+        }
         let launcher = Launcher::system(paths.clone(), steam, tx);
         launcher.set_prep_services(PrepServices {
             probe: Arc::new(SystemProbe),

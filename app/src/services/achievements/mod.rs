@@ -1144,6 +1144,12 @@ impl Achievements {
             self.prefs.emulator_trophies,
         );
         let user = self.signed_in_user();
+        if !live_changed && prefs.use_native_niri_screenshot() != self.prefs.use_native_niri_screenshot() {
+            let now = Utc::now();
+            for live in self.lives.values_mut() {
+                live.moments.change_screenshot_backend(now);
+            }
+        }
         self.prefs = prefs;
         if emulators_changed {
             self.sync_emulators(user, cx);

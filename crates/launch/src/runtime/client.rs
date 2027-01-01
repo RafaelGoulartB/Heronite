@@ -136,8 +136,9 @@ impl Session<'_> {
         let chosen = plan.tracking.chosen();
         let mut watch = Watch { handoff, client, ours, before: Vec::new(), chosen };
         // An entry of the client's own may be a game that runs already, asked for its window; so may
-        // what the user chose.
-        if plan.ask_legendary && chosen.is_none() {
+        // what the user chose. A Linux client has no such entries: what is open in the folder is a
+        // mod editor.
+        if (plan.ask_legendary || client.native.is_some()) && chosen.is_none() {
             watch.before = watch.look(&*shared.procs).game;
         }
         if control.stopped() {
@@ -382,7 +383,8 @@ impl Session<'_> {
             ));
         }
         // The command may be the client, still starting.
-        let exit = exit.filter(|_| !seen.client)?;
+        let native = self.plan.handoff.as_ref().and_then(|h| h.client.as_ref()?.native.as_deref());
+        let exit = exit.filter(|_| !seen.client && !native.is_some_and(|name| self.shared.procs.native_running(name)))?;
         if exit.signal.is_some() || exit.code.is_some_and(|c| c != 0) {
             return Some(Notice::warn(
                 format!("{name} {} before the game started", describe(exit)),

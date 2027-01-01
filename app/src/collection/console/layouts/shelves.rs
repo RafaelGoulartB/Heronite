@@ -22,6 +22,11 @@ const SIDE: f32 = 46.;
 const PAD: f32 = 10.;
 const SLIDE: (f32, f32) = (18., 12.);
 
+fn visible_columns(scroll: Pixels, tw: f32, view: Pixels) -> std::ops::RangeInclusive<usize> {
+    // Column zero starts after the leading spacer and its gap.
+    super::in_sight(scroll + u(SIDE), tw + GAP, view)
+}
+
 /// Height of the game shown on top, design px.
 fn hero_height(size: Size3) -> f32 {
     match size {
@@ -117,7 +122,6 @@ impl CollectionView {
             .gap(u(10.))
             .overflow_y_scroll()
             .track_scroll(shelves_glide.handle())
-            .px(u(SIDE - PAD))
             .pb(u(20.));
         let room = label_room();
         for (i, shelf) in shelves.iter().enumerate() {
@@ -125,14 +129,19 @@ impl CollectionView {
                 .id(("console-shelf", i))
                 .flex()
                 .gap(u(GAP))
-                .p(u(PAD))
+                .pt(u(PAD))
                 .pb(u(PAD + room))
                 .overflow_x_scroll()
-                .track_scroll(rows[i].handle());
+                .track_scroll(rows[i].handle())
+                // Spacers, not padding: padding inside a scroll container
+                // clips at the left once scrolled and stops the row short
+                // of the right edge. As content, the row runs edge to
+                // edge with SIDE of room at both ends of the list.
+                .child(div().flex_none().w(u(SIDE - GAP)));
             // On screen: the shelves around the focused one, the columns
             // each is scrolled to (and the focus, while it glides there).
             let near = i + 1 >= si && i <= si + 2;
-            let seen = super::in_sight(rows[i].handle().offset().x, tw + GAP, crate::ui::content_size(window).width);
+            let seen = visible_columns(rows[i].handle().offset().x, tw, crate::ui::content_size(window).width);
             for (c, key) in shelf.keys().iter().enumerate() {
                 let visible = near && super::loads(&seen, c, cols[i]);
                 let tile = self.console_tile(key, tw, th, i == si && c == cols[i], visible, window);
@@ -143,6 +152,7 @@ impl CollectionView {
                 let tile = more_tile(("shelf-more", i), i == si && cols[i] == c, shelf, tw, th);
                 row = row.child(tile.on_pads(super::shelf_click(si, &cols, i, c)));
             }
+            row = row.child(div().flex_none().w(u(SIDE - GAP)));
             row = row.child(rows[i].driver());
             let on = i == si;
             let dim = theme.dim_others;
@@ -151,7 +161,7 @@ impl CollectionView {
             list = list.child(motion::spring(("shelf-fx", i), div().flex().flex_col(), motion::SOFT, on, move |d, t| {
                 let t = if dim { t.clamp(0., 1.) } else { 1. };
                 d.opacity(0.5 + 0.5 * t)
-                    .child(div().px(u(PAD)).text_color(motion::mix(theme::text_muted(), theme::text_primary(), t)).child(shelf_heading(
+                    .child(div().px(u(SIDE)).text_color(motion::mix(theme::text_muted(), theme::text_primary(), t)).child(shelf_heading(
                         &title,
                         Some(count),
                         18.,
@@ -211,5 +221,20 @@ impl CollectionView {
         let mut h = vec![hint(Btn::A, tr!("View all")), hint(Btn::Y, tr!("Search"))];
         h.extend(self.console_tab_hints());
         h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{u, visible_columns, GAP, SIDE};
+
+    #[test]
+    fn scrolling_to_the_end_keeps_the_partial_cover_on_the_left() {
+        let tw = 150.;
+        let view = u(1580.);
+        let row = u(2. * SIDE + 12. * tw + 11. * GAP);
+        let seen = visible_columns(view - row, tw, view);
+        assert_eq!(*seen.start(), 2);
+        assert!(seen.contains(&11));
     }
 }

@@ -139,6 +139,7 @@ fn game(key: &str) -> Game {
         steam_app_id: None,
         steam_launch_id: None,
         steam_link: None,
+        steam_copy_key: None,
         family: None,
         via_steam: false,
         facets: Default::default(),

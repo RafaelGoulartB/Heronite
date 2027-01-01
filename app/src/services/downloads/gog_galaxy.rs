@@ -11,8 +11,18 @@ impl Downloads {
 
     /// Looks for the games of the library GOG Galaxy installed and shows them as installed (and takes off the ones Galaxy no longer has).
     pub fn gog_import_galaxy(&mut self, cx: &mut Context<Self>) {
+        self.gog_look_in_galaxy(false, cx);
+    }
+
+    /// Back from GOG Galaxy: only says what it added.
+    pub(super) fn recheck_gog_galaxy(&mut self, cx: &mut Context<Self>) {
+        self.gog_look_in_galaxy(true, cx);
+    }
+
+    fn gog_look_in_galaxy(&mut self, quiet: bool, cx: &mut Context<Self>) {
         if !crate::services::store_libraries::enabled(Store::Gog.source(), cx)
             || self.gog_galaxy_importing
+            || (quiet && self.store(Store::Gog).refreshing)
             || !self.store(Store::Gog).account.logged_in
         {
             return;
@@ -27,7 +37,7 @@ impl Downloads {
                 match res {
                     Ok(report) => {
                         let n = report.added.len();
-                        if n > 0 || !report.removed.is_empty() {
+                        if n > 0 || report.changed > 0 || !report.removed.is_empty() {
                             this.store_reload_local(Store::Gog, cx);
                             this.emit(cx, DownloadsEvent::LibraryChanged);
                         }
@@ -36,8 +46,11 @@ impl Downloads {
                         } else {
                             tr!("GOG Galaxy has no other games of your library").to_string()
                         };
-                        this.toast(cx, text, false);
+                        if n > 0 || !quiet {
+                            this.toast(cx, text, false);
+                        }
                     }
+                    Err(err) if quiet => log::warn!("gog: reading GOG Galaxy's games: {err:#}"),
                     Err(err) => this.toast(cx, tr!("Could not add the games of GOG Galaxy: {error}", error = format!("{err:#}")), true),
                 }
                 cx.notify();

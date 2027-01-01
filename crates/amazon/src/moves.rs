@@ -14,6 +14,7 @@ use crate::{installed, library};
 /// Moves the game's folder into `new_base` (it keeps its folder name) and
 /// returns the new install path.
 pub fn move_install(paths: &DataPaths, app_name: &str, new_base: &str, cancel: &Cancel, on_percent: &mut dyn FnMut(f64)) -> Result<String> {
+    let _nile = installed::in_use(paths);
     move_with(paths, app_name, new_base, cancel, on_percent, false)
 }
 
@@ -29,6 +30,7 @@ fn move_with(
     if crate::amazon_app::is_from_app(paths, app_name) {
         bail!(tr!("The game's files belong to the Amazon Games app: move the game there"));
     }
+    crate::amazon_app::ensure_niles(paths, &game.path)?;
     let old = PathBuf::from(&game.path);
     if new_base.trim().is_empty() {
         bail!(tr!("Pick a folder to move the game to"));
@@ -181,6 +183,7 @@ fn copy_file(from: &Path, to: &Path, cancel: &Cancel, progress: &mut dyn FnMut(u
 /// The game's folder was moved or renamed outside the app: checks that
 /// `folder` holds the game (its `fuel.json`) and points nile's record at it.
 pub fn relocate(paths: &DataPaths, app_name: &str, folder: &str) -> Result<String> {
+    let _nile = installed::in_use(paths);
     if installed::get(paths, app_name).is_none() {
         bail!(tr!("The game is not installed"));
     }

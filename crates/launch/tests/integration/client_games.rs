@@ -427,3 +427,30 @@ fn a_client_that_does_not_close_fails_the_launch_and_stopping_gives_up_at_once()
     assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Exited { stopped: true, .. } | LaunchEvent::Error { .. }));
     assert_eq!(r.spawner.spawned().len(), 1);
 }
+
+#[test]
+fn a_linux_client_seen_outside_the_prefix_is_still_starting_the_game() {
+    let mut plan = client_plan();
+    plan.handoff.as_mut().unwrap().client.as_mut().unwrap().native = Some("epicgameslauncher".into());
+    // Nothing of it runs: the request was lost with it.
+    let r = rig();
+    launch(&r, plan.clone());
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    r.spawner.finish(0, 0);
+    let LaunchEvent::Error { message, .. } = next_after_waiting(&r.rx) else { panic!() };
+    assert_eq!(message, "Battle.net was closed before it started the game");
+
+    let r = rig();
+    r.procs.start(700, "EpicGamesLauncher", None);
+    // A mod editor open in the game's folder before it is not the game.
+    r.procs.start(600, "editor.exe", None);
+    r.procs.set_prefix_programs(&[(600, "editor.exe")]);
+    launch(&r, plan);
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    r.spawner.finish(0, 0);
+    // Longer than `client_settle`: the first game also brings Proton.
+    std::thread::sleep(Duration::from_millis(450));
+    r.procs.start(900, "game.exe", None);
+    r.procs.set_prefix_programs(&[(600, "editor.exe"), (900, "game.exe")]);
+    assert_eq!(next_after_waiting(&r.rx), LaunchEvent::Running { app_name: "wow".into(), pid: 900 });
+}

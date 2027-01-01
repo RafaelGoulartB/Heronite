@@ -83,7 +83,10 @@ impl NileJob {
                 let path =
                     Some(p.path.clone()).filter(|p| !p.is_empty()).or_else(|| installed::get(&self.paths, &p.app_name).map(|g| g.path));
                 match path.filter(|p| !p.is_empty()) {
-                    Some(path) => Ok(update_args(&p.app_name, &path, workers)),
+                    // Queued before the app was chosen, or an old one tried again.
+                    Some(path) => amazon_app::ensure_niles(&self.paths, &path)
+                        .map(|()| update_args(&p.app_name, &path, workers))
+                        .map_err(|err| format!("{err:#}")),
                     None => Err(tr!("The game is not installed").to_string()),
                 }
             }
@@ -93,6 +96,7 @@ impl NileJob {
 
 impl Job for NileJob {
     fn run(&self, el: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
+        let _nile = installed::in_use(&self.paths);
         let app_name = &el.params.app_name;
         let args = match self.args(el) {
             Ok(args) => args,
@@ -147,7 +151,9 @@ fn errors_before_traceback(out: &Output) -> Vec<String> {
 
 /// `nile verify`: checks the files and downloads what is missing or damaged.
 pub fn verify(paths: &DataPaths, nile: &Nile, app_name: &str, cancel: &Cancel, on_percent: &mut dyn FnMut(f64)) -> Result<()> {
+    let _nile = installed::in_use(paths);
     let Some(game) = installed::get(paths, app_name) else { bail!(tr!("The game is not installed")) };
+    amazon_app::ensure_niles(paths, &game.path)?;
     let mut parser = ToolProgressParser::new();
     // Something was checked: a progress report, or nile said it finished.
     let mut checked = false;
@@ -178,12 +184,14 @@ pub fn verify(paths: &DataPaths, nile: &Nile, app_name: &str, cancel: &Cancel, o
 /// `nile uninstall`: nile deletes the files of the game's manifest and its
 /// entry.
 pub fn uninstall(paths: &DataPaths, nile: &Nile, app_name: &str) -> Result<Option<String>> {
+    let _nile = installed::in_use(paths);
     let folder = installed::get(paths, app_name).map(|g| g.path).unwrap_or_default();
     // The Amazon Games app's files are its own to delete.
     if amazon_app::is_from_app(paths, app_name) {
-        forget(paths, app_name)?;
+        forget_now(paths, app_name)?;
         return Ok(Some(amazon_app::kept_files_note(&folder)));
     }
+    amazon_app::ensure_niles(paths, &folder)?;
     let out = nile.run(&["uninstall", app_name])?;
     let mut problem = None;
     if !out.success() || installed::get(paths, app_name).is_some() {
@@ -216,6 +224,12 @@ fn forget_setup(paths: &DataPaths, app_name: &str) {
 }
 
 pub fn forget(paths: &DataPaths, app_name: &str) -> Result<()> {
+    let _nile = installed::in_use(paths);
+    forget_now(paths, app_name)
+}
+
+/// [`forget`] for who holds [`installed::lock`].
+pub(crate) fn forget_now(paths: &DataPaths, app_name: &str) -> Result<()> {
     installed::remove(paths, app_name)?;
     remove_manifest(paths, app_name);
     library::sync_logged(paths);
@@ -239,6 +253,12 @@ fn remove_manifest(paths: &DataPaths, app_name: &str) {
 
 /// `nile import`: registers a game already on disk after nile checked its files.
 pub fn import(paths: &DataPaths, nile: &Nile, app_name: &str, folder: &str) -> Result<()> {
+    let _nile = installed::in_use(paths);
+    import_now(paths, nile, app_name, folder)
+}
+
+/// [`import`] for who holds [`installed::lock`].
+pub(crate) fn import_now(paths: &DataPaths, nile: &Nile, app_name: &str, folder: &str) -> Result<()> {
     let out = nile.run(&["import", "--path", folder, app_name])?;
     if installed::get(paths, app_name).is_none() {
         let reasons: Vec<String> = out
@@ -384,5 +404,20 @@ mod tests {
         assert_eq!(left[0].id, "other");
         assert!(folder.join("keep.txt").exists());
         assert!(!env.nile_dir().join(format!("manifests/{ID}.raw")).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn nile_changes_nothing_in_a_folder_of_the_chosen_app() {
+        let env = Env::new();
+        installed_game(&env);
+        let folder = installed::get(&env.paths, ID).unwrap().path;
+        json_store::write(&env.paths.nile_store("amazon_app"), &json!({"imported": {ID: folder}})).unwrap();
+        heronite_data::game_config::set_global_setting(&env.paths, "", heronite_launch::amazon_games::KEY, true.into()).unwrap();
+        let job = make_job(&env, Reply::new());
+        let (result, _) = run(&job, &element(ElementKind::Update, &folder));
+        assert!(result.error.unwrap().contains("Amazon Games app"));
+        assert!(verify(&env.paths, &job.nile, ID, &Cancel::new(), &mut |_| {}).is_err());
+        assert!(env.calls().is_empty(), "nile was not run");
     }
 }

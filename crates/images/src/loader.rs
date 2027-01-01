@@ -53,7 +53,7 @@ impl LoaderConfig {
     }
 }
 
-type Callback = Box<dyn FnOnce(LoadResult) + Send + 'static>;
+type Callback = Box<dyn FnOnce(LoadResult, Option<&ImageRef>) + Send + 'static>;
 
 struct Entry {
     req: Request,
@@ -100,11 +100,16 @@ impl Loader {
 
     /// Queue `req`. `done` is called on a worker thread with the result.
     pub fn submit(&self, req: Request, done: impl FnOnce(LoadResult) + Send + 'static) -> RequestKey {
+        self.submit_with_source(req, move |result, _| done(result))
+    }
+
+    /// Like [`Self::submit`], also reporting the member of the chain that supplied the image.
+    pub fn submit_with_source(&self, req: Request, done: impl FnOnce(LoadResult, Option<&ImageRef>) + Send + 'static) -> RequestKey {
         let key = req.key();
         let mut st = self.lock();
         if st.shutdown {
             drop(st);
-            done(Err(ImageError::Panic("loader shut down".into())));
+            done(Err(ImageError::Panic("loader shut down".into())), None);
             return key;
         }
         let seq = st.next_seq;
@@ -213,9 +218,13 @@ fn worker(s: Arc<Shared>) {
             }
         };
 
+        let mut source = None;
         let result: LoadResult =
-            match catch_unwind(AssertUnwindSafe(|| crate::load(&req.chain, req.width, req.height, req.variant, &s.opts))) {
-                Ok(r) => r.map(Arc::new),
+            match catch_unwind(AssertUnwindSafe(|| crate::load_with_source(&req.chain, req.width, req.height, req.variant, &s.opts))) {
+                Ok(r) => r.map(|(image, winner)| {
+                    source = Some(winner);
+                    Arc::new(image)
+                }),
                 Err(p) => Err(ImageError::Panic(
                     p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default(),
                 )),
@@ -236,7 +245,7 @@ fn worker(s: Arc<Shared>) {
             // The last waiter gets the only Arc, so `Arc::try_unwrap` succeeds
             // in the common single-waiter case (zero-copy hand-off).
             let r = if i + 1 == n { result.take().unwrap() } else { result.as_ref().unwrap().clone() };
-            let _ = catch_unwind(AssertUnwindSafe(|| cb(r)));
+            let _ = catch_unwind(AssertUnwindSafe(|| cb(r, source.as_deref())));
         }
     }
 }

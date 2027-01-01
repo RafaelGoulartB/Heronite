@@ -67,7 +67,10 @@ fn is_store_client(path: &str) -> bool {
     let path = path.replace('\\', "/").to_lowercase();
     let name = file_name(&path);
     let of = |client: &Client| client.programs().contains(&name) && client_folders(*client).iter().any(|f| path.contains(f));
-    Client::ALL.iter().any(of) || (STEAM.contains(&name) && path.contains("/steam"))
+    // `~/.itch` or `%LOCALAPPDATA%\itch`, and its butler in its data folder: its games are in neither.
+    let itch = ["itch", "itch.exe", "butler", "butler.exe"].contains(&name)
+        && ["/.itch/app-", "/itch/app-", "/itch/broth/"].iter().any(|f| path.contains(f));
+    Client::ALL.iter().any(of) || (STEAM.contains(&name) && path.contains("/steam")) || itch
 }
 
 fn name_of(procs: &dyn Procs, pid: u32, path: Option<&str>) -> Option<String> {
@@ -210,6 +213,9 @@ mod tests {
         assert!(is_store_client(r"D:\Steam\steam.exe"));
         assert!(is_store_client(r"C:\Program Files\Rockstar Games\Launcher\Launcher.exe"));
         assert!(!is_store_client(r"D:\Games\My Game\Launcher.exe"), "a game's own launcher");
+        assert!(is_store_client("/home/me/.itch/app-26.22.0/itch"));
+        assert!(is_store_client(r"C:\Users\me\AppData\Roaming\itch\broth\butler\versions\15.32.0\butler.exe"));
+        assert!(!is_store_client("/home/me/.config/itch/apps/butler-game/butler"), "a game of the app");
         assert!(!is_store_client(r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\AC Syndicate\ACS.exe"));
     }
 

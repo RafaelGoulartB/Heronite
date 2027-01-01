@@ -458,7 +458,7 @@ impl CollectionView {
             if window.is_window_active() && this.playing.is_empty() && !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") {
                 this.scan_install_health(true, cx);
                 this.recheck_steam_installs(cx);
-                this.recheck_epic_installs(cx);
+                this.recheck_launcher_installs(cx);
             }
         });
 
