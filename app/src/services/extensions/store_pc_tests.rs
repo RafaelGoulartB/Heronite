@@ -66,7 +66,7 @@ fn pc_install_survives_sync_and_unlink_leaves_the_game_on_disk() {
     let paths = &r.host.paths;
     r.zip(&job, &["bin/play.exe", "unins000.exe"], &Cancel::default()).unwrap();
     let root = pc_install_root(paths, name).unwrap();
-    let file = root.join("bin/play.exe");
+    let file = root.join("bin").join("play.exe");
     assert!(r.game().installed);
     r.sync();
     assert!(r.game().installed);
