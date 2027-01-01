@@ -330,6 +330,9 @@ str_enum! {
     /// The games whose art the slideshow shows (as the console's sources name them).
     pub enum IdleGames { All = "all", Installed = "installed", Favourites = "favourites" } default All
 }
+str_enum! {
+    pub enum IdleLayout { Classic = "classic", Showcase = "showcase" } default Classic
+}
 
 /// Minutes without a press before the screen saver starts.
 pub const IDLE_MINUTES: (u16, u16) = (1, 60);
@@ -914,6 +917,7 @@ pub struct ConsolePrefs {
     /// See [`IDLE_MINUTES`] and [`ConsolePrefs::idle_after`].
     pub idle_minutes: u16,
     pub idle_games: IdleGames,
+    pub idle_layout: IdleLayout,
     /// See [`IDLE_SLIDE_SECS`] and [`ConsolePrefs::idle_slide`].
     pub idle_slide_secs: u16,
     pub last_tab: usize,
@@ -937,6 +941,7 @@ impl Default for ConsolePrefs {
             idle: Idle::Off,
             idle_minutes: 5,
             idle_games: IdleGames::All,
+            idle_layout: IdleLayout::Classic,
             idle_slide_secs: 15,
             last_tab: 0,
             kept_filters: KeptFilters::default(),

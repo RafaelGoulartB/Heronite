@@ -74,6 +74,18 @@ impl ArtChains {
         heronite_data::art::has_stage_art(&self.ctx(lib), g)
     }
 
+    pub fn backdrop(&self, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::backdrop_art(&self.ctx(lib), g))
+    }
+
+    pub fn has_backdrop(&self, key: &str) -> bool {
+        let Some(lib) = self.lib.as_deref() else { return false };
+        let Some(g) = lib.get(key) else { return false };
+        heronite_data::art::has_backdrop_art(&self.ctx(lib), g)
+    }
+
     /// A cover and its fallbacks, shared by the picture and its reflection.
     pub fn family(&self, family: CoverFamily, key: &str, cover_key: &str) -> Vec<heronite_images::ImageRef> {
         let tall = self.cover(cover_key);
@@ -168,6 +180,8 @@ pub struct ImageStore {
     evicted: Vec<Arc<RenderImage>>,
     /// When each ready texture was last asked for.
     used: HashMap<SharedString, Instant>,
+    /// Slides can draw the same RenderImage for minutes without another request.
+    pinned: HashSet<SharedString>,
     /// A hash of the chain each tracked texture was loaded from.
     sources: HashMap<SharedString, u64>,
     /// Textures whose chain is compared again at their next request (the
@@ -195,6 +209,7 @@ impl ImageStore {
             failed: HashSet::new(),
             evicted: Vec::new(),
             used: HashMap::new(),
+            pinned: HashSet::new(),
             sources: HashMap::new(),
             recheck: HashSet::new(),
         };
@@ -261,6 +276,12 @@ impl ImageStore {
         Some(img.clone())
     }
 
+    /// Keep these exact textures until the view releases them, even with no redraws.
+    pub fn set_pinned<'a>(&mut self, ids: impl IntoIterator<Item = &'a SharedString>) {
+        self.pinned.clear();
+        self.pinned.extend(ids.into_iter().cloned());
+    }
+
     /// Frees a texture made outside the store with the next evicted ones.
     pub fn retire(&mut self, img: Arc<RenderImage>) {
         self.evicted.push(img);
@@ -310,7 +331,7 @@ impl ImageStore {
     /// Drops the oldest textures over [`KEEP_LATEST`], then the oldest of the others over [`BUDGET_BYTES`]; never one still on screen ([`IN_USE`]), and the newest one always stays.
     fn evict(&mut self) {
         let now = Instant::now();
-        let in_use = |s: &Self, id: &SharedString| s.used.get(id).is_some_and(|t| now.duration_since(*t) < IN_USE);
+        let in_use = |s: &Self, id: &SharedString| s.pinned.contains(id) || s.used.get(id).is_some_and(|t| now.duration_since(*t) < IN_USE);
         for (prefix, keep) in KEEP_LATEST {
             let of_kind: Vec<SharedString> = self.order.iter().filter(|k| k.starts_with(prefix)).cloned().collect();
             for id in of_kind.iter().take(of_kind.len().saturating_sub(keep)) {
@@ -322,9 +343,10 @@ impl ImageStore {
             }
         }
         let size = |s: &Self, id: &SharedString| s.ready.get(id).map_or(0, |(_, n)| *n);
-        let mut budgeted: usize = self.order.iter().filter(|k| !kept_by_count(k)).map(|k| size(self, k)).sum();
+        let budgeted_id = |s: &Self, k: &SharedString| !kept_by_count(k) && !s.pinned.contains(k);
+        let mut budgeted: usize = self.order.iter().filter(|k| budgeted_id(self, k)).map(|k| size(self, k)).sum();
         while budgeted > BUDGET_BYTES {
-            let others = self.order.iter().filter(|k| !kept_by_count(k)).count();
+            let others = self.order.iter().filter(|k| budgeted_id(self, k)).count();
             let Some(at) = self.order.iter().position(|k| !kept_by_count(k) && !in_use(self, k)).filter(|_| others > 1) else { break };
             if let Some(old) = self.order.remove(at) {
                 budgeted -= size(self, &old);
@@ -344,6 +366,7 @@ impl ImageStore {
     /// Takes every texture out of the store, ready and evicted, for the caller to free from the GPU atlas (when the store's owner goes away).
     pub fn drain_all(&mut self) -> Vec<Arc<RenderImage>> {
         self.order.clear();
+        self.pinned.clear();
         self.used.clear();
         self.sources.clear();
         self.recheck.clear();
@@ -360,7 +383,7 @@ impl ImageStore {
 
     /// [`forget_prefix`](Self::forget_prefix) for the ids `hit` says yes to.
     pub fn forget_matching(&mut self, hit: impl Fn(&str) -> bool) {
-        let ids: Vec<SharedString> = self.ready.keys().filter(|k| hit(k)).cloned().collect();
+        let ids: Vec<SharedString> = self.ready.keys().filter(|k| !self.pinned.contains(*k) && hit(k)).cloned().collect();
         for id in ids {
             self.remove(&id);
             self.order.retain(|k| k != &id);
@@ -372,13 +395,14 @@ impl ImageStore {
         self.invalidate_matching(|k| prefixes.iter().any(|p| k.starts_with(p.as_str())));
     }
 
+    pub fn invalidate_ids(&mut self, ids: &[SharedString]) {
+        self.invalidate_matching(|k| ids.iter().any(|id| id.as_ref() == k));
+    }
+
     /// [`invalidate`](Self::invalidate) for the ids `hit` says yes to.
     fn invalidate_matching(&mut self, hit: impl Fn(&str) -> bool) {
-        let hit = |k: &SharedString| hit(k.as_ref());
+        let hit = |k: &SharedString| hit(k.as_ref()) && !(self.pinned.contains(k) && self.ready.contains_key(k));
         let ids: Vec<SharedString> = self.ready.keys().filter(|k| hit(k)).cloned().collect();
-        for id in &ids {
-            self.remove(id);
-        }
         self.used.retain(|k, _| !hit(k));
         self.order.retain(|k| !hit(k));
         self.failed.retain(|k| !hit(k));
@@ -386,6 +410,9 @@ impl ImageStore {
         self.recheck.retain(|k| !hit(k));
         let stale: Vec<RequestKey> = self.pending.iter().filter(|(k, _)| hit(k)).map(|(_, (_, key))| *key).collect();
         self.pending.retain(|k, _| !hit(k));
+        for id in &ids {
+            self.remove(id);
+        }
         for key in stale {
             // The same load another id still waits for goes on.
             if !self.pending.values().any(|(_, k)| *k == key) {
@@ -458,6 +485,63 @@ mod tests {
         s.pending.insert(id.into(), (generation, RequestKey(0)));
         s.on_loaded((id.into(), generation, Ok(Arc::new(decoded))));
         s.used.insert(id.into(), Instant::now() - IN_USE * 2);
+    }
+
+    #[test]
+    fn a_still_slide_survives_an_over_budget_load_until_released() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, _rx) = store(dir.path());
+        let ids = ["showcase:art:a:1920x1080", "showcase:logo:a:640x200"].map(SharedString::from);
+        for id in &ids {
+            ready(&mut s, id, 64);
+        }
+        s.set_pinned(&ids);
+        let art = s.ready[&ids[0]].0.clone();
+        // No redraws. Both timestamps have passed IN_USE when the next load arrives.
+        ready(&mut s, "incoming", 49 << 20);
+        assert!(ids.iter().all(|id| s.ready.contains_key(id)));
+        assert!(s.evicted.is_empty());
+        s.used.insert("incoming".into(), Instant::now());
+        s.set_pinned([]);
+        s.evict();
+        assert!(ids.iter().all(|id| !s.ready.contains_key(id)));
+        assert_eq!(s.evicted.len(), 2);
+        assert!(s.evicted.iter().any(|img| Arc::ptr_eq(img, &art)));
+    }
+
+    #[test]
+    fn only_held_slides_survive_a_full_grid() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, _rx) = store(dir.path());
+        for n in 0..48 {
+            ready(&mut s, &format!("c:{n}"), 1 << 20);
+        }
+        let mut slides = VecDeque::new();
+        for n in 0..100 {
+            for (key, used) in &mut s.used {
+                *used = if key.starts_with("c:") { Instant::now() } else { Instant::now() - 2 * IN_USE };
+            }
+            let ids = ["art", "logo"].map(|kind| SharedString::from(format!("showcase:{kind}:{n}:8x8")));
+            for id in &ids {
+                ready(&mut s, id, 256);
+                s.used.insert(id.clone(), Instant::now());
+            }
+            slides.push_front(ids);
+            slides.truncate(2);
+            s.set_pinned(slides.iter().flatten());
+            s.evict();
+            assert!(slides.iter().flatten().all(|id| s.ready.contains_key(id)));
+            assert_eq!(s.ready.len(), 48 + slides.len() * 2);
+            assert_eq!(s.order.len(), s.ready.len());
+            s.evicted.clear();
+        }
+        s.invalidate(&["showcase:".into()]);
+        assert_eq!(s.ready.len(), 52);
+        s.set_pinned([]);
+        s.invalidate(&["showcase:".into()]);
+        assert_eq!(s.ready.len(), 48);
+        assert_eq!(s.bytes, BUDGET_BYTES);
+        assert_eq!(s.evicted.len(), 4);
     }
 
     #[test]

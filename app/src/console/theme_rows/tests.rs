@@ -355,15 +355,21 @@ fn an_installed_theme_is_listed_and_picked_by_its_package_key() {
 
 #[test]
 fn the_screen_saver_options_wait_for_the_screen_saver() {
-    use heronite_data::console_theme::IdleGames;
+    use heronite_data::console_theme::{IdleGames, IdleLayout};
     let mut p = ConsolePrefs::default();
     let row = |p: &ConsolePrefs, id: &str| rows_of(p, Card::Startup).into_iter().find(|r| r.id.as_ref() == id).unwrap();
     assert!(!row(&p, "startup.idle_after").enabled && !row(&p, "startup.idle_slide").enabled, "off");
+    assert!(!row(&p, "startup.idle_layout").enabled);
     assert!(change(&mut p, "startup.idle", choice(2)));
     assert!(row(&p, "startup.idle_after").enabled, "dim waits too");
+    assert!(!row(&p, "startup.idle_layout").enabled);
     assert!(!row(&p, "startup.idle_games").enabled && !row(&p, "startup.idle_slide").enabled, "dimming shows no pictures");
     assert!(change(&mut p, "startup.idle", choice(1)));
     assert!(row(&p, "startup.idle_games").enabled && row(&p, "startup.idle_slide").enabled);
+    assert!(row(&p, "startup.idle_layout").enabled);
+    assert_eq!(p.idle_layout, IdleLayout::Classic);
+    assert!(change(&mut p, "startup.idle_layout", choice(1)));
+    assert_eq!(p.idle_layout, IdleLayout::Showcase);
     assert!(change(&mut p, "startup.idle_after", choice(0)));
     assert!(change(&mut p, "startup.idle_games", choice(1)));
     assert!(change(&mut p, "startup.idle_slide", choice(7)));
