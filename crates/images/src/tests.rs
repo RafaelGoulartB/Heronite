@@ -80,6 +80,31 @@ fn loader_with_png(dir: &std::path::Path, threads: usize) -> (Loader, ImageRef) 
 }
 
 #[test]
+fn loader_reports_the_decoded_file_even_after_a_broken_first_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let (loader, first) = loader_with_png(dir.path(), 1);
+    let broken = dir.path().join("broken.png");
+    std::fs::write(&broken, b"broken PNG").unwrap();
+    let other = dir.path().join("wide.png");
+    write_png(&other, 70, 50, |_, _| [200, 30, 10, 255]);
+    let find = ImageRef::Find { dir: dir.path().to_owned(), name: "wide.png".into() };
+
+    for (chain, winner, bgra) in [
+        (vec![first.clone(), find.clone()], first.clone(), [3, 2, 1, 255]),
+        (vec![ImageRef::File(broken), find, first], ImageRef::File(other), [10, 30, 200, 255]),
+    ] {
+        let (tx, rx) = mpsc::channel();
+        let request = Request { chain, width: 70, height: 70, variant: Variant::Fit { ink: None }, priority: 0 };
+        loader.submit_with_source(request, move |result, source| {
+            let _ = tx.send((result, source.cloned()));
+        });
+        let (result, source) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(source, Some(winner));
+        assert_eq!(result.unwrap().bgra[..4], bgra);
+    }
+}
+
+#[test]
 fn loader_runs_higher_priority_first_and_cancels() {
     let dir = tempfile::tempdir().unwrap();
     let (l, img) = loader_with_png(dir.path(), 1);

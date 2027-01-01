@@ -33,11 +33,46 @@ impl CollectionView {
             (CoverOrigin::Background, _) => format!("{background}:{key}:{pw}x{ph}"),
             _ => format!("c:{cover_key}:{pw}x{ph}"),
         };
+        self.family_image(id, origin, (pw, ph), priority, whole, None, |chains| chains.family(family, key, cover_key))
+    }
+
+    /// The normal card cover, at its own aspect, even on a Landscape theme.
+    /// Only try dedicated family fronts if the normal chain is exhausted.
+    /// A wide family's usual fallback can be the background, so never share
+    /// that chain or its texture with this last resort.
+    pub(super) fn compact_front(&mut self, key: &SharedString, side: u32, priority: i32) -> FamilyPick {
+        let id = format!("c:{key}:{side}x{side}");
+        let size = (side, side);
+        let front = self.family_image(id, CoverOrigin::Own, size, priority, true, Some(key), |art| art.cover(key));
+        if !front.failed {
+            return front;
+        }
+        let id = format!("c:{key}:{side}x{side}:families");
+        let fallback = self.family_image(id, CoverOrigin::Own, size, priority, true, Some(key), |art| {
+            let mut fronts = Vec::new();
+            art.append_fronts(key, &mut fronts);
+            fronts
+        });
+        if fallback.failed {
+            self.images.fronts.missing(key);
+        }
+        fallback
+    }
+
+    fn family_image(
+        &mut self,
+        id: String,
+        origin: CoverOrigin,
+        (pw, ph): (u32, u32),
+        priority: i32,
+        whole: bool,
+        measure: Option<&SharedString>,
+        chain: impl Fn(&crate::images::ArtChains) -> Vec<heronite_images::ImageRef>,
+    ) -> FamilyPick {
         let (variant, suffix) = super::whole_cover::variant(whole);
         let id: SharedString = format!("{id}{suffix}").into();
-        let chain = |chains: &crate::images::ArtChains| chains.family(family, key, cover_key);
         let art_chains = &self.art;
-        let still = self.images.get_or_request(&id, || chain(art_chains), pw, ph, variant, priority);
+        let still = self.images.request(&id, || chain(art_chains), pw, ph, variant, priority, measure);
         let src = match still {
             // A background standing in for a cover stays still.
             still if origin == CoverOrigin::Background => still,

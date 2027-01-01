@@ -81,6 +81,23 @@ fn cover_fit_can_be_changed_and_reset_independently_of_shape() {
 }
 
 #[test]
+fn compact_grid_needs_whole_covers_and_a_grid_tab() {
+    let mut prefs = classic();
+    let id = "tiles.compact_grid";
+    let enabled = |p: &ConsolePrefs| rows_of(p, Card::Covers).into_iter().find(|r| r.id.as_ref() == id).unwrap().enabled;
+    assert!(!enabled(&prefs));
+    assert!(change(&mut prefs, "tiles.fit", choice(1)));
+    assert!(enabled(&prefs));
+    assert!(change(&mut prefs, id, Value::Toggle(true)));
+    assert!(prefs.theme.tiles.compact_grid);
+    let reset = reset_command(id, &prefs, &presets::classic()).unwrap();
+    assert!(run(&mut prefs, &reset, &data()));
+    assert!(!prefs.theme.tiles.compact_grid && prefs.theme.tiles.whole_covers());
+    prefs.theme.tabs.retain(|t| t.layout != Layout::Grid);
+    assert!(!enabled(&prefs));
+}
+
+#[test]
 fn tabs_have_no_fixed_cap_and_keep_a_last_tab() {
     let mut p = classic();
     let add = Command::new("tab.add", Arg::Press);

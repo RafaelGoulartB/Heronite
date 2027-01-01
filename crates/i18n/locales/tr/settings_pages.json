@@ -579,6 +579,8 @@
   "Cover fit": "Kapağı sığdırma biçimi",
   "Crop": "Kırp",
   "Whole cover": "Tüm kapak",
+  "Adaptive grid": "Uyarlanabilir ızgara",
+  "Align at the bottom and ignore Shape.": "Alta hizala ve Şekil ayarını yok say.",
   "Whole cover fits without cropping.": "“Tüm kapak” resmi kırpmadan sığdırır.",
   "{real} with their own · {other} borrowed": "{real} kendi görselini kullanıyor · {other} başka görsel kullanıyor",
   "Logos": "Logolar",

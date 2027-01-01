@@ -449,6 +449,9 @@ impl Default for HeroOptions {
 pub struct TileOptions {
     pub shape: TileShape,
     pub fit: CoverFit,
+    /// Use the front cover's proportions for the Grid's column widths.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compact_grid: bool,
     pub size: TileSize,
     pub titles: TileTitles,
     pub badges: Badges,
@@ -470,6 +473,7 @@ impl Default for TileOptions {
         Self {
             shape: TileShape::Portrait,
             fit: CoverFit::default(),
+            compact_grid: false,
             size: TileSize::Medium,
             titles: TileTitles::Never,
             badges: Badges::Running,
@@ -863,6 +867,11 @@ impl ConsoleTheme {
                 && is_valid_ext_ref(v)
         });
         self
+    }
+
+    /// Other tabs borrow the Grid for Worlds and shelf results. Keep their usual slots.
+    pub fn compact_grid(&self, tab: usize) -> bool {
+        self.tiles.compact_grid && self.tiles.whole_covers() && self.tabs.get(tab).is_some_and(|t| t.layout == Layout::Grid)
     }
 
     /// The layouts its tabs use.
