@@ -122,7 +122,7 @@ pub fn importable(paths: &DataPaths, db: &Path) -> Result<(Vec<AppGame>, usize)>
     }
     let all = read_installs(db)?;
     let total = all.len();
-    let installed = installed::load(paths);
+    let installed = installed::try_load(paths)?;
     let games: Vec<AppGame> = all
         .into_iter()
         .filter(|g| !installed.iter().any(|i| i.id == g.id))
@@ -136,7 +136,7 @@ pub fn importable(paths: &DataPaths, db: &Path) -> Result<(Vec<AppGame>, usize)>
 /// Everything the app did by itself: its new games are imported (`nile` is only looked for when there
 /// are some), the ones it moved are followed and the ones it uninstalled leave the list.
 pub fn follow(paths: &DataPaths, db: &Path, nile: impl FnOnce() -> Result<Nile>) -> Result<Report> {
-    let changed = follow_moves(paths, db)? + reconcile_uninstalled_from(paths, db, &heronite_data::install_health::Mounts::current());
+    let changed = follow_folders(paths, db)? + reconcile_uninstalled_from(paths, db, &heronite_data::install_health::Mounts::current());
     if changed > 0 {
         library::sync_logged(paths);
     }
@@ -147,23 +147,31 @@ pub fn follow(paths: &DataPaths, db: &Path, nile: impl FnOnce() -> Result<Nile>)
     Ok(Report { changed, ..import_all(paths, &nile()?, db, &|| false)? })
 }
 
-/// Games the app has in another folder than the one they were brought in from.
-fn follow_moves(paths: &DataPaths, db: &Path) -> Result<usize> {
+/// Games the app has in another folder than the one they were brought in from, and its games that
+/// were imported by hand.
+fn follow_folders(paths: &DataPaths, db: &Path) -> Result<usize> {
     if !Source::Amazon.enabled(paths) {
         return Ok(0);
     }
-    let mut moved = 0;
+    let current = installed::try_load(paths)?;
+    let mut changed = 0;
     for game in read_installs(db)? {
-        let there = || Path::new(&game.folder).join("fuel.json").is_file();
-        if !is_from_app(paths, &game.id) || installed_by_app(paths, &game.id, &game.folder) || !there() {
+        let Some(known) = current.iter().find(|i| i.id == game.id) else { continue };
+        if installed_by_app(paths, &game.id, &game.folder) && same_install_path(&known.path, &game.folder) {
             continue;
         }
-        if installed::set_path(paths, &game.id, &game.folder)? {
+        if same_install_path(&known.path, &game.folder) {
+            remember(paths, &game.id, &known.path)?;
+            changed += 1;
+        } else if installed_by_app(paths, &game.id, &known.path)
+            && Path::new(&game.folder).join("fuel.json").is_file()
+            && installed::set_path(paths, &game.id, &game.folder)?
+        {
             remember(paths, &game.id, &game.folder)?;
-            moved += 1;
+            changed += 1;
         }
     }
-    Ok(moved)
+    Ok(changed)
 }
 
 /// Imports every game of [`importable`].
@@ -259,11 +267,13 @@ pub fn reconcile_uninstalled_from(paths: &DataPaths, db: &Path, mounts: &heronit
         return 0;
     }
     let Ok(present) = read_installs(db) else { return 0 };
+    // nile may be writing its list: a game missing from half of it is not forgotten.
+    let Ok(current) = installed::try_load(paths) else { return 0 };
     let present_ids: std::collections::HashSet<&str> = present.iter().map(|g| g.id.as_str()).collect();
     let cache = MountCache::load(paths);
     let mut removed = 0;
     for (id, folder) in remembered_all(paths) {
-        let Some(inst) = installed::get(paths, &id) else {
+        let Some(inst) = current.iter().find(|i| i.id == id) else {
             forget(paths, &id);
             continue;
         };
@@ -430,5 +440,19 @@ mod tests {
         assert_eq!(installed::get(&env.paths, c).unwrap().path, own);
         assert_eq!(from_app(&env.paths), [a]);
         assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 0);
+
+        // nile's list half written: nothing is forgotten, and the next look goes on.
+        let list = std::fs::read_to_string(installed::file(&env.paths)).unwrap();
+        env.write_nile_file("installed.json", &list[..list.len() / 2]);
+        assert!(follow(&env.paths, &db, || panic!("nothing to import")).is_err());
+        assert_eq!(reconcile_uninstalled_from(&env.paths, &db, &heronite_data::install_health::Mounts::current()), 0);
+        env.write_nile_file("installed.json", &list);
+        assert_eq!(from_app(&env.paths), [a]);
+
+        // The app's own folder, imported by hand.
+        let other = Env::new();
+        let db = app_database(&other, &[(a, &new, "Cool Game", 1), (c, &own, "Third", 1)]);
+        assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 1);
+        assert_eq!(from_app(&env.paths), [a, c]);
     }
 }

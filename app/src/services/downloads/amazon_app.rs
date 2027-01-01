@@ -94,6 +94,7 @@ impl Downloads {
                         }
                     }
                     Err(err) => {
+                        this.amazon_app_seen = None;
                         let msg = format!("{err:#}");
                         log::warn!("amazon: reading the Amazon Games app's games: {msg}");
                         if look == Look::Manual {

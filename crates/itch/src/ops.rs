@@ -310,7 +310,7 @@ pub fn cached_updates(paths: &DataPaths) -> Vec<String> {
 /// Asks itch.io which installed games have a newer download, and keeps the answer for [`cached_updates`].
 pub fn check_updates(paths: &DataPaths, butler: &Butler) -> Result<Vec<String>> {
     let caves = match db::open(paths)? {
-        Some(conn) => db::caves(&conn)?,
+        Some(conn) => itch_app::without_the_apps(paths, db::caves(&conn)?),
         None => Vec::new(),
     };
     if caves.is_empty() {

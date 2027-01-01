@@ -4,5 +4,6 @@
   "Install, update and play games directly in Heronite.": "Installez, mettez à jour et lancez vos jeux directement dans Heronite.",
   "Manage in {launcher}": "Gérer dans {launcher}",
   "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "{launcher} gère les nouveaux téléchargements et les jeux qu’il a installés. Les autres copies restent gérées par {tool}.",
+  "{launcher} installed this game: update it there": "{launcher} a installé ce jeu : mettez-le à jour là-bas",
   "{launcher} is not installed on this computer. Install it to use it here.": "{launcher} n’est pas installé sur cet ordinateur. Installez-le pour l’utiliser ici."
 }

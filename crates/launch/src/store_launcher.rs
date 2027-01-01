@@ -107,13 +107,13 @@ impl StoreLauncher {
         }
     }
 
-    /// Opens its own window to install `game`.
-    pub fn install_uri(self, game: &GameInfo) -> String {
+    /// Opens its own window to install `game` (itch.io: the file `upload` of it).
+    pub fn install_uri(self, game: &GameInfo, upload: Option<i64>) -> String {
         match self {
             Self::Epic => epic_launcher::install_uri(game),
             Self::Galaxy => gog::galaxy_uri("installationscreen", &game.app_name),
             Self::Amazon => amazon_games::install_uri(game),
-            Self::Itch => itch_launcher::install_uri(game),
+            Self::Itch => itch_launcher::install_uri(game, upload),
         }
     }
 
@@ -199,7 +199,7 @@ mod tests {
     fn galaxy_links_open_the_game_and_nothing_else() {
         let game = |id: &str| GameInfo { app_name: id.into(), runner: "gog".into(), ..Default::default() };
         let galaxy = StoreLauncher::Galaxy;
-        assert_eq!(galaxy.install_uri(&game("1207658995")), "goggalaxy://installationscreen/1207658995");
+        assert_eq!(galaxy.install_uri(&game("1207658995"), None), "goggalaxy://installationscreen/1207658995");
         assert_eq!(galaxy.manage_uri(&game("1207658995")), "goggalaxy://openGameView/1207658995");
         assert_eq!(galaxy.manage_uri(&game("1/../x?y")), "goggalaxy://openGameView/1%2F..%2Fx%3Fy");
     }

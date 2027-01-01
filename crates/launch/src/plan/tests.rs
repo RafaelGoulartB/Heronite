@@ -724,14 +724,17 @@ fn the_itch_app_starts_only_the_copies_it_lists_and_only_when_chosen() {
     let mut game = store_game("itch", "10", "/games/g", "linux");
     game.install.executable = Some("/games/g/game".into());
     let chosen = json!({ crate::itch_launcher::KEY: true });
-    let direct = |global: &serde_json::Value, game: &GameInfo| {
-        let plan = build_plan_with_settings(&ctx(global.clone()), &probe, game, None, &settings(json!({})), &Default::default());
-        plan.process().is_some_and(|p| p.command.program == "/games/g/game")
+    let plan = |global: &serde_json::Value, game: &GameInfo| {
+        build_plan_with_settings(&ctx(global.clone()), &probe, game, None, &settings(json!({})), &Default::default())
     };
-    assert!(direct(&chosen, &game), "butler installed it");
+    let program = |global: &serde_json::Value, game: &GameInfo| plan(global, game).process().unwrap().command.program.clone();
+    crate::itch_launcher::pretend(Some("/h/.itch/itch-setup"));
+    assert_eq!(program(&chosen, &game), "/games/g/game", "butler installed it");
     game.install.rest.insert(heronite_data::models::ITCH_APP.into(), json!({"alone": true}));
-    assert!(direct(&json!({}), &game), "butler is the default");
-    assert!(!direct(&chosen, &game));
+    assert_eq!(program(&json!({}), &game), "/games/g/game", "butler is the default");
+    assert_eq!(program(&chosen, &game), "/h/.itch/itch-setup");
+    crate::itch_launcher::pretend(None);
+    assert!(plan(&chosen, &game).unavailable_reason().unwrap().contains("butler"), "the app was removed");
 }
 
 #[cfg(unix)]

@@ -412,8 +412,11 @@ mod tests {
             heronite_data::json_store::write(&paths.nile_store("amazon_app"), &json!({"imported": {"amzn1.p": DIR}})).unwrap();
             assert!(direct(started()), "nile is the default");
             heronite_data::game_config::set_global_setting(&paths, "", amazon_games::KEY, true.into()).unwrap();
-            // A PC without the app is told so; one with it asks it.
-            assert!(!direct(started()));
+            // A PC with the app asks it; one without it is told so.
+            match started() {
+                LaunchPlan::Native(p) => assert_eq!(p.command.args.last().unwrap(), "amazon-games://play/amzn1.p"),
+                plan => assert!(plan.unavailable_reason().unwrap().contains(amazon_games::NAME)),
+            }
             heronite_data::json_store::write(&paths.nile_store("amazon_app"), &json!({"imported": {"amzn1.p": r"D:\Old"}})).unwrap();
             assert!(direct(started()), "nile installed this copy");
         }

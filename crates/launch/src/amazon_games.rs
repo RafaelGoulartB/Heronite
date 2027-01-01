@@ -73,8 +73,7 @@ pub(crate) fn open(uri: &str) -> std::io::Result<()> {
     let asked = Instant::now();
     while !ready() {
         if asked.elapsed() > READY {
-            log::warn!("the {NAME} did not finish opening: the game was not asked for");
-            return Ok(());
+            return Err(std::io::ErrorKind::TimedOut.into());
         }
         std::thread::sleep(Duration::from_secs(1));
     }

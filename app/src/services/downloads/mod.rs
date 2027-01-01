@@ -99,9 +99,9 @@ pub struct Downloads {
     gog_galaxy_importing: bool,
     itch_scanning: bool,
     itch_rescan: Option<itch_app::Scan>,
-    /// The launchers' lists of installed games as they were last read.
+    /// The Amazon Games app's list of installed games as it was last read.
     amazon_app_seen: Option<Stamp>,
-    itch_app_seen: Option<Stamp>,
+    itch_app_seen: itch_app::Seen,
 }
 
 impl EventEmitter<DownloadsEvent> for Downloads {}
@@ -149,6 +149,10 @@ impl Downloads {
 
         let snapshot = manager.snapshot();
         let launchers = store_launcher::chosen(&data_paths);
+        // Looked for now, for the first Play not to wait for it.
+        for launcher in launchers.iter().copied() {
+            cx.background_spawn(async move { launcher.available() }).detach();
+        }
         let mut this = Self {
             data_paths,
             launchers,
@@ -188,7 +192,7 @@ impl Downloads {
             itch_scanning: false,
             itch_rescan: None,
             amazon_app_seen: None,
-            itch_app_seen: None,
+            itch_app_seen: Default::default(),
         };
         this.reload_local(cx);
         this.eos_reload(false, cx);

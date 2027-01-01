@@ -202,7 +202,14 @@ impl Downloads {
         let data_paths = self.data_paths.clone();
         let app_name = req.game_info.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
         let runner = req.game_info.get("runner").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("legendary").to_string();
-        if self.redirect_transfer(&app_name, &runner, ElementKind::Install, &req.game_info, cx) {
+        let asked = InstallParams {
+            app_name: app_name.clone(),
+            runner: runner.clone(),
+            game_info: req.game_info.clone(),
+            upload: req.upload,
+            ..Default::default()
+        };
+        if self.redirect_transfer(ElementKind::Install, &asked, cx) {
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -448,7 +455,7 @@ impl Downloads {
                 return;
             }
         }
-        if self.redirect_transfer(app_name, &el.params.runner, el.kind, &el.params.game_info, cx) {
+        if self.redirect_transfer(el.kind, &el.params, cx) {
             return;
         }
         self.manager.clear_finished_item(app_name);
@@ -538,6 +545,10 @@ impl Job for LazyJob {
     fn run(&self, element: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
         let paths = self.data_paths.clone();
         let failed = |err: anyhow::Error| JobResult::error(format!("{err:#}"));
+        // Queued before the store's launcher was chosen.
+        if let Some(launcher) = super::store_launcher::owner_of_update(&paths, element) {
+            return JobResult::error(tr!("{launcher} installed this game: update it there", launcher = launcher.name()));
+        }
         match element.params.runner.as_str() {
             "gog" => match Gogdl::locate_or_install(&paths) {
                 Ok(gogdl) => GogJob { paths, gogdl }.run(element, cancel, on_progress),

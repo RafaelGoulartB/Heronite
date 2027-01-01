@@ -229,8 +229,13 @@ impl Listed {
         Self { folders: caves.ok().map(|list| list.into_iter().map(|c| (folder_key(&c.folder), (c.game_id, c.upload_id))).collect()) }
     }
 
+    /// The app's list wins over a record of Heronite's: one left by a copy deleted by hand, before the
+    /// app installed the game in the same folder.
     fn has(&self, cave: &Cave) -> bool {
-        linked(&cave.id) && self.folders.as_ref().is_none_or(|list| list.contains_key(&folder_key(&cave.folder)))
+        match &self.folders {
+            Some(list) => list.contains_key(&folder_key(&cave.folder)),
+            None => linked(&cave.id),
+        }
     }
 
     /// `main`: the copy Play starts; `others`: the game's other ones.
@@ -247,26 +252,54 @@ impl Listed {
     }
 }
 
+/// The copies butler may change: not the ones in a folder of the chosen itch app.
+pub(crate) fn without_the_apps(paths: &DataPaths, mut caves: Vec<Cave>) -> Vec<Cave> {
+    if let Some(app) = (!caves.is_empty()).then(|| Listed::of(paths)).flatten() {
+        caves.retain(|c| !app.has(c));
+    }
+    caves
+}
+
+/// What [`follow_app`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Followed {
+    pub added: usize,
+    /// A game was updated or removed by the app.
+    pub changed: bool,
+    /// A game's folder is not there now (its drive is disconnected) or its receipt cannot be read yet.
+    pub waiting: bool,
+}
+
 /// Adds the games the itch app has in its database `db`, wherever it installed them, and follows its
-/// updates and removals. Returns how many were added.
-pub fn follow_app(paths: &DataPaths, db: &Path) -> Result<usize> {
+/// updates and removals. `rewrite`: the library is written again even when none of them changed.
+pub fn follow_app(paths: &DataPaths, db: &Path, rewrite: bool) -> Result<Followed> {
     if !Source::Itch.enabled(paths) {
-        return Ok(0);
+        return Ok(Followed::default());
     }
     let caves = db::caves(&db::open_file(db)?)?;
+    // First: the app may have put another game in the folder of one it removed.
+    let mut done = Followed { changed: follow_links(paths)?, ..Default::default() };
     let mut known: HashSet<_> = db::all_caves(paths)?.iter().map(|c| folder_key(&c.folder)).collect();
-    let added = json_store::update_if_changed::<Links, _>(&links_file(paths), |links| {
+    done.added = json_store::update_if_changed::<Links, _>(&links_file(paths), |links| {
         known.extend(links.installs.iter().map(|i| folder_key(&i.folder)));
-        let new = caves.iter().filter(|c| c.folder.to_str().is_some() && !known.contains(&folder_key(&c.folder)));
-        let new: Vec<_> = new.filter_map(|c| read_install(&c.folder).ok().flatten().filter(|i| i.game.id == c.game_id)).collect();
-        let added = new.len();
-        links.installs.extend(new);
+        let mut added = 0;
+        for cave in caves.iter().filter(|c| c.folder.to_str().is_some() && !known.contains(&folder_key(&c.folder))) {
+            match read_install(&cave.folder) {
+                Ok(Some(install)) if install.game.id == cave.game_id => {
+                    links.installs.push(install);
+                    added += 1;
+                }
+                Err(Incomplete::Unreadable) => done.waiting = true,
+                _ => done.waiting |= !cave.folder.is_dir(),
+            }
+        }
         links.installs.sort_by(|a, b| a.folder.cmp(&b.folder));
         Ok(added)
     })?;
-    follow_links(paths)?;
-    library::write_library(paths)?;
-    Ok(added)
+    if rewrite || done.changed || done.added > 0 {
+        library::write_library(paths)?;
+    }
+    Ok(done)
 }
 
 /// Follow updates and removals by the itch app without re-importing a game

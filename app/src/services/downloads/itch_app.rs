@@ -18,8 +18,16 @@ pub(super) enum Scan {
     App,
 }
 
+/// What was last read of the itch app's list of installed games.
+#[derive(Clone, Default)]
+pub(super) struct Seen {
+    stamp: Option<Stamp>,
+    /// A game of it was not on any drive here.
+    waiting: bool,
+}
+
 /// How many games were found; `None`: nothing changed.
-fn look(paths: &DataPaths, scan: Scan, seen: &mut Option<Stamp>) -> anyhow::Result<Option<usize>> {
+fn look(paths: &DataPaths, scan: Scan, seen: &mut Seen) -> anyhow::Result<Option<usize>> {
     use heronite_itch::itch_app;
 
     match scan {
@@ -28,15 +36,18 @@ fn look(paths: &DataPaths, scan: Scan, seen: &mut Option<Stamp>) -> anyhow::Resu
             StoreLauncher::Itch.available();
             let db = itch_launcher::database();
             let stamp = Some(db.as_deref().map(Stamp::of).unwrap_or_default());
-            if *seen == stamp {
-                return itch_app::refresh(paths).map(|changed| changed.then_some(0));
-            }
-            let added = match db {
-                Some(db) => itch_app::follow_app(paths, &db)?,
-                None => heronite_itch::library::write_library(paths).map(|_| 0)?,
+            let same = seen.stamp == stamp;
+            let Some(db) = db.filter(|_| !same || seen.waiting) else {
+                let changed = itch_app::refresh(paths)?;
+                if !same {
+                    heronite_itch::library::write_library(paths)?;
+                }
+                *seen = Seen { stamp, waiting: false };
+                return Ok((changed || !same).then_some(0));
             };
-            *seen = stamp;
-            Ok(Some(added))
+            let done = itch_app::follow_app(paths, &db, !same)?;
+            *seen = Seen { stamp, waiting: done.waiting };
+            Ok((!same || done.changed || done.added > 0).then_some(done.added))
         }
         Scan::Manual | Scan::Automatic => {
             let home = crate::env::home().unwrap_or_default();
@@ -85,7 +96,7 @@ impl Downloads {
         self.itch_scanning = true;
         cx.notify();
         let paths = self.data_paths.clone();
-        let mut seen = self.itch_app_seen.clone().filter(|_| scan == Scan::App);
+        let mut seen = self.itch_app_seen.clone();
         cx.spawn(async move |this, cx| {
             let (result, seen) = cx
                 .background_spawn(async move {

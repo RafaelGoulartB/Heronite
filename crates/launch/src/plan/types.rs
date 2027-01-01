@@ -122,6 +122,9 @@ pub struct Handoff {
     pub client: Option<ClientHandoff>,
     /// The command's exit code says nothing: `explorer.exe` returns 1 after passing the request on.
     pub exit_ignored: bool,
+    /// The launcher may ask the user before it starts the game: it has longer to show up, and the
+    /// user is told when it does not.
+    pub asks_first: bool,
 }
 
 /// A Windows store client (Battle.net, the EA app...) that starts the game in its own Wine prefix

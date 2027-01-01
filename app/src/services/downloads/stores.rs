@@ -7,7 +7,6 @@ use heronite_gog::cmd::Gogdl;
 use heronite_gog::installed::Installed;
 use heronite_i18n::{tr, trn};
 use heronite_itch::butler::Butler;
-use heronite_launch::settings::GlobalSettings;
 use heronite_launch::store_launcher::StoreLauncher;
 use serde_json::Value;
 
@@ -104,13 +103,6 @@ fn refresh_blocking(paths: &DataPaths, store: Store) -> anyhow::Result<Local> {
             heronite_amazon::library::refresh(paths, &nile)?;
             if !store.source().enabled(paths) {
                 return Ok(read_local(paths, store));
-            }
-            if StoreLauncher::Amazon.selected(&GlobalSettings::load(paths)) {
-                if let Some(db) = heronite_amazon::amazon_app::database() {
-                    if let Err(err) = heronite_amazon::amazon_app::follow(paths, &db, || Ok(nile.clone())) {
-                        log::warn!("amazon: reading the Amazon Games app's games: {err:#}");
-                    }
-                }
             }
             if let Err(err) = heronite_amazon::updates::check(paths, &nile) {
                 log::warn!("amazon: checking for updates: {err:#}");
@@ -481,6 +473,11 @@ impl Downloads {
                 .await;
             this.update(cx, |this, cx| {
                 this.store_mut(store).refreshing = false;
+                // With the library up to date, and not while nile writes.
+                if store == Store::Amazon && this.uses_launcher(StoreLauncher::Amazon) {
+                    this.amazon_app_seen = None;
+                    this.recheck_amazon_app(cx);
+                }
                 if !crate::services::store_libraries::enabled(store.source(), cx) {
                     cx.notify();
                     return;

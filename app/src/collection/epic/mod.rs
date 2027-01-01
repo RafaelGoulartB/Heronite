@@ -385,6 +385,7 @@ impl CollectionView {
     fn redirect_to_launcher(&mut self, req: &Request, cx: &mut Context<Self>) -> bool {
         let key = match req {
             Request::Install { key, import: false }
+            | Request::InstallFile { key, .. }
             | Request::Verify(key)
             | Request::FilesIncomplete(key)
             | Request::Move(key)
@@ -397,9 +398,12 @@ impl CollectionView {
         let Some(game) = self.epic_game(key) else { return false };
         let Some(launcher) = StoreLauncher::of(&game.runner) else { return false };
         let svc = self.epic_service(cx);
-        let installs = matches!(req, Request::Install { .. }) && !game.store_installed() && svc.read(cx).uses_launcher(launcher);
-        if installs {
-            svc.update(cx, |s, cx| s.open_launcher(launcher, launcher.install_uri(&game.game), cx));
+        let (installs, file) = match req {
+            Request::InstallFile { file, .. } => (true, Some(*file)),
+            _ => (matches!(req, Request::Install { .. }) && !game.store_installed(), None),
+        };
+        if installs && svc.read(cx).uses_launcher(launcher) {
+            svc.update(cx, |s, cx| s.open_launcher(launcher, launcher.install_uri(&game.game, file), cx));
             return true;
         }
         if svc.read(cx).launcher_of(&game.runner, &game.app_name).is_none() {

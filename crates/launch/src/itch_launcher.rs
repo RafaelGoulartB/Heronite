@@ -116,8 +116,9 @@ pub fn database() -> Option<PathBuf> {
     }
 }
 
-pub(crate) fn install_uri(game: &GameInfo) -> String {
-    format!("{SCHEME}://install?game_id={}", crate::epic_launcher::encode(&game.app_name))
+pub(crate) fn install_uri(game: &GameInfo, upload: Option<i64>) -> String {
+    let upload = upload.map(|id| format!("&upload_id={id}")).unwrap_or_default();
+    format!("{SCHEME}://install?game_id={}{upload}", crate::epic_launcher::encode(&game.app_name))
 }
 
 /// The game's page in the app, with its updates and its uninstall.
@@ -138,10 +139,7 @@ pub(crate) fn build(probe: &dyn Probe, game: &GameInfo, mark: &Mark, own_start: 
 fn plan(app: Option<App>, game: &GameInfo, folder: &str, mark: &Mark, own_start: bool, sandboxed: bool) -> LaunchPlan {
     let Some(app) = app else { return LaunchPlan::Unavailable(StoreLauncher::Itch.missing_or_choose()) };
     let setup = app.setup.filter(|_| mark.upload.is_none());
-    let link = || {
-        let upload = mark.upload.map(|id| format!("&upload_id={id}")).unwrap_or_default();
-        format!("{}{upload}&launch", install_uri(game))
-    };
+    let link = || format!("{}&launch", install_uri(game, mark.upload));
     // The host's processes are out of sight of Heronite's Flatpak.
     if sandboxed {
         return LaunchPlan::Browser { url: link() };
@@ -165,9 +163,20 @@ fn plan(app: Option<App>, game: &GameInfo, folder: &str, mark: &Mark, own_start:
         command,
         notes,
         // A link, or a game that needs the app's window: the app starts it later.
-        handoff: Some(Handoff { folder: Some(folder.to_string()), exit_ignored: linked && cfg!(windows), ..Default::default() }),
+        handoff: Some(Handoff {
+            folder: Some(folder.to_string()),
+            exit_ignored: linked && cfg!(windows),
+            asks_first: linked,
+            ..Default::default()
+        }),
         ..Default::default()
     })
+}
+
+/// The app as if [`available`] had found it with this `itch-setup`, or not at all.
+#[cfg(test)]
+pub(crate) fn pretend(setup: Option<&str>) {
+    *FOUND.lock().unwrap() = Some(setup.map(|s| App { setup: Some(s.into()), flatpak: false }));
 }
 
 #[cfg(test)]
@@ -224,7 +233,11 @@ mod tests {
 
         // The app's shortcut picks the copy by itself: a link names it.
         let one_of_two = Mark { alone: true, upload: Some(7) };
-        let link = |plan: LaunchPlan| plan.process().unwrap().command.args.last().cloned().unwrap();
+        let link = |plan: LaunchPlan| {
+            let process = plan.process().unwrap();
+            assert!(process.handoff.as_ref().is_some_and(|h| h.asks_first), "the app asks before it starts one");
+            process.command.args.last().cloned().unwrap()
+        };
         assert_eq!(link(started(&setup, &one_of_two, false)), "itch://install?game_id=42&upload_id=7&launch");
         let flatpak = App { setup: None, flatpak: true };
         assert_eq!(link(started(&flatpak, &own, false)), "itch://install?game_id=42&launch");
@@ -237,7 +250,7 @@ mod tests {
     #[test]
     fn links_cannot_carry_another_action() {
         let game = GameInfo { app_name: "4&launch".into(), ..Default::default() };
-        assert_eq!(install_uri(&game), "itch://install?game_id=4%26launch");
+        assert_eq!(install_uri(&game, None), "itch://install?game_id=4%26launch");
         assert_eq!(manage_uri(&game), "itch://games/4%26launch");
     }
 }

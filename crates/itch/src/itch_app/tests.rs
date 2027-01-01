@@ -545,8 +545,9 @@ fn the_chosen_app_brings_its_games_from_any_folder_and_keeps_the_ones_it_lists()
     game(&managed, 3);
     cave(&conn, "h", 3, ("", managed.to_str().unwrap()), &found, "2026-01-01T00:00:00Z");
 
-    assert_eq!(follow_app(&paths, &db).unwrap(), 4, "not the one the app no longer lists");
-    assert_eq!(follow_app(&paths, &db).unwrap(), 0);
+    let follow = || follow_app(&paths, &db, false);
+    assert_eq!(follow().unwrap(), Followed { added: 4, ..Default::default() }, "not the one the app no longer lists");
+    assert_eq!(follow().unwrap(), Followed::default());
     assert!(library::of_the_app(&paths).is_empty(), "butler is the default");
 
     let mark = |id: &str| -> Option<Mark> {
@@ -565,7 +566,7 @@ fn the_chosen_app_brings_its_games_from_any_folder_and_keeps_the_ones_it_lists()
     // Uninstalled in the app, and one only forgotten by it.
     fs::remove_dir_all(&folders[0]).unwrap();
     app.execute("DELETE FROM caves WHERE id IN ('a0', 'a1')", []).unwrap();
-    assert_eq!(follow_app(&paths, &db).unwrap(), 0);
+    assert_eq!(follow().unwrap(), Followed { changed: true, ..Default::default() });
     assert_eq!(mark("1"), None);
     assert!(library::game_info(&paths, "1").is_none());
     let only = folders[2].to_str().unwrap();
@@ -576,6 +577,40 @@ fn the_chosen_app_brings_its_games_from_any_folder_and_keeps_the_ones_it_lists()
     drop(app);
     let _ = fs::remove_file(db.with_file_name("butler.db-wal"));
     fs::write(&db, b"not a database").unwrap();
-    assert!(follow_app(&paths, &db).is_err());
+    assert!(follow().is_err());
     assert_eq!(mark("2").map(|m| m.alone), Some(true), "unreadable: the receipts are believed");
+}
+
+#[test]
+fn the_app_wins_a_reused_folder_and_a_missing_drive_is_looked_for_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path().join("data"));
+    let db = dir.path().join("itch/butler.db");
+    let app = crate::db::tests::library_at(&db);
+    let conn = library(&paths);
+    conn.execute("INSERT INTO games (id,title) VALUES (1,'Installed again')", []).unwrap();
+    let found = verdict(&[("bin/game.exe", "windows", "amd64")]);
+    let (shared, drive) = (dir.path().join("Games/shared"), dir.path().join("drive/two"));
+    // Heronite's record of a copy deleted by hand, where the app then installed the game.
+    game(&shared, 1);
+    cave(&conn, "old", 1, ("", shared.to_str().unwrap()), &found, "2026-01-01T00:00:00Z");
+    cave(&app, "new", 1, ("", shared.to_str().unwrap()), &found, "2026-02-01T00:00:00Z");
+    cave(&app, "two", 2, ("", drive.to_str().unwrap()), &found, "2026-02-01T00:00:00Z");
+
+    let follow = || follow_app(&paths, &db, false).unwrap();
+    assert_eq!(follow(), Followed { waiting: true, ..Default::default() });
+    let listed = Listed::read(&db);
+    let old = db::all_caves(&paths).unwrap().remove(0);
+    assert!(!linked(&old.id) && listed.has(&old));
+    assert_eq!(listed.mark(&old, &[]), Some(Mark { alone: true, upload: None }));
+
+    game(&drive, 2);
+    assert_eq!(follow(), Followed { added: 1, ..Default::default() });
+    // The app replaced it with another game, in the same folder.
+    fs::remove_dir_all(&drive).unwrap();
+    game(&drive, 3);
+    app.execute("UPDATE caves SET game_id = 3 WHERE id = 'two'", []).unwrap();
+    assert_eq!(follow(), Followed { added: 1, changed: true, waiting: false });
+    assert!(library::game_info(&paths, "2").is_none());
+    assert_eq!(library::game_info(&paths, "3").unwrap()["is_installed"], true);
 }

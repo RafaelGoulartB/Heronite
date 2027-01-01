@@ -279,7 +279,8 @@ pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
 
 /// Only installs Heronite manages through butler.
 pub(crate) fn caves_of(paths: &DataPaths, game_id: i64) -> Result<Vec<Cave>> {
-    Ok(db::all_caves(paths)?.into_iter().filter(|c| c.game_id == game_id).collect())
+    let caves = db::all_caves(paths)?.into_iter().filter(|c| c.game_id == game_id).collect();
+    Ok(itch_app::without_the_apps(paths, caves))
 }
 
 /// Includes files the itch app manages, in the same order as the Collection.
