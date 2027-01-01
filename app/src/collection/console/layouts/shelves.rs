@@ -22,6 +22,11 @@ const SIDE: f32 = 46.;
 const PAD: f32 = 10.;
 const SLIDE: (f32, f32) = (18., 12.);
 
+fn visible_columns(scroll: Pixels, tw: f32, view: Pixels) -> std::ops::RangeInclusive<usize> {
+    // Column zero starts after the leading spacer and its gap.
+    super::in_sight(scroll + u(SIDE), tw + GAP, view)
+}
+
 /// Height of the game shown on top, design px.
 fn hero_height(size: Size3) -> f32 {
     match size {
@@ -136,7 +141,7 @@ impl CollectionView {
             // On screen: the shelves around the focused one, the columns
             // each is scrolled to (and the focus, while it glides there).
             let near = i + 1 >= si && i <= si + 2;
-            let seen = super::in_sight(rows[i].handle().offset().x, tw + GAP, crate::ui::content_size(window).width);
+            let seen = visible_columns(rows[i].handle().offset().x, tw, crate::ui::content_size(window).width);
             for (c, key) in shelf.keys().iter().enumerate() {
                 let visible = near && super::loads(&seen, c, cols[i]);
                 let tile = self.console_tile(key, tw, th, i == si && c == cols[i], visible, window);
@@ -216,5 +221,20 @@ impl CollectionView {
         let mut h = vec![hint(Btn::A, tr!("View all")), hint(Btn::Y, tr!("Search"))];
         h.extend(self.console_tab_hints());
         h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{u, visible_columns, GAP, SIDE};
+
+    #[test]
+    fn scrolling_to_the_end_keeps_the_partial_cover_on_the_left() {
+        let tw = 150.;
+        let view = u(1580.);
+        let row = u(2. * SIDE + 12. * tw + 11. * GAP);
+        let seen = visible_columns(view - row, tw, view);
+        assert_eq!(*seen.start(), 2);
+        assert!(seen.contains(&11));
     }
 }
