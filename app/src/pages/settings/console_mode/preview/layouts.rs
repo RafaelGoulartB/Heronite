@@ -12,7 +12,7 @@ use super::tile::Dress;
 use super::{Pic, CANVAS_H};
 use crate::collection::whole_cover;
 use crate::console::kit::spaced_caps;
-use crate::console::look::{case_size, CASE_FRAME, CASE_STRIP};
+use crate::console::look::{case_size, tile_size, CASE_FRAME, CASE_STRIP};
 use crate::console::theme_rows;
 use crate::icons::Icon;
 use crate::theme::{W_BOLD, W_REGULAR};
@@ -511,7 +511,6 @@ fn carousel(p: &mut Pic, layer: Div) -> Div {
 fn grid(p: &mut Pic, layer: Div) -> Div {
     let panel = p.t.layouts.grid_panel == GridPanel::Right;
     let mut top = p.top() + 8.;
-    let h = 72. * p.size();
     let titled = !panel;
     let mut out = layer.child(p.cover_all().bg(p.shade(0.45)));
     if titled {
@@ -519,16 +518,39 @@ fn grid(p: &mut Pic, layer: Div) -> Div {
         top += 26.;
     }
     let right = if panel { 200. } else { 26. };
-    let w = h * p.aspect(p.t.tiles.shape);
-    let cols = (((p.width() - 26. - right) + 10.) / (w + 10.)).floor().max(1.) as usize;
+    let room = p.width() - 26. - right;
     let mut rows = div().flex().flex_col().gap(p.u(12.));
-    for r in 0..3 {
-        let mut row = div().flex().gap(p.u(10.));
-        for c in 0..cols {
-            let i = r * cols + c;
-            row = row.child(p.tile(i, h, None, i == 0));
+    if p.t.compact_grid(p.tab) {
+        // Match the console's 800-unit canvas and portrait row height even on a Landscape theme.
+        let h = tile_size(TileShape::Portrait, p.t.tiles.size, 1.5).1 * (CANVAS_H / 800.) * p.s;
+        let mut i = 0;
+        for _ in 0..3 {
+            let mut row = div().flex().gap(p.u(10.));
+            let mut x = 0.;
+            while x < room {
+                let src = p.front(i, h);
+                let (tile, w) = p.adaptive_tile(i, h, room, src);
+                if x > 0. && x + w > room {
+                    break;
+                }
+                row = row.child(tile);
+                x += w + 10.;
+                i += 1;
+            }
+            rows = rows.child(row);
         }
-        rows = rows.child(row);
+    } else {
+        let h = 72. * p.size();
+        let w = h * p.aspect(p.t.tiles.shape);
+        let cols = ((room + 10.) / (w + 10.)).floor().max(1.) as usize;
+        for r in 0..3 {
+            let mut row = div().flex().gap(p.u(10.));
+            for c in 0..cols {
+                let i = r * cols + c;
+                row = row.child(p.tile(i, h, None, i == 0));
+            }
+            rows = rows.child(row);
+        }
     }
     out = out.child(p.at(26., top, rows));
     if panel {

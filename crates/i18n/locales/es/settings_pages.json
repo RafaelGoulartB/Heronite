@@ -579,7 +579,7 @@
   "Cover fit": "Ajuste de la portada",
   "Crop": "Recortar",
   "Whole cover": "Portada entera",
-  "Compact grid": "Cuadrícula compacta",
+  "Adaptive grid": "Cuadrícula adaptativa",
   "Align at the bottom and ignore Shape.": "Alinea abajo e ignora la forma.",
   "Whole cover fits without cropping.": "«Portada entera» evita recortes.",
   "{real} with their own · {other} borrowed": "{real} con imagen propia · {other} prestadas",

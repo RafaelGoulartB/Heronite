@@ -207,7 +207,7 @@ pub(super) static OPTS: &[Opt] = &[
     tgl!(
         "tiles.compact_grid",
         Covers,
-        n_!("Compact grid"),
+        n_!("Adaptive grid"),
         n_!("Align at the bottom and ignore Shape."),
         &[Layout::Grid],
         theme.tiles.compact_grid

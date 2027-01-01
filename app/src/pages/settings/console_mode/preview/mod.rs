@@ -28,6 +28,7 @@ pub(super) struct Sample {
     key: SharedString,
     title: SharedString,
     cover: Vec<ImageRef>,
+    fronts: Vec<ImageRef>,
     art: Vec<ImageRef>,
     square: Vec<ImageRef>,
     wide: Vec<ImageRef>,
@@ -45,13 +46,15 @@ pub(super) fn samples(lib: &Library, chains: &ArtChains) -> Vec<Sample> {
         }
         let g = &lib.games[i];
         let cover = chains.cover(&g.key);
-        if cover.is_empty() {
+        let mut fronts = cover.clone();
+        chains.append_fronts(&g.key, &mut fronts);
+        if fronts.is_empty() {
             continue;
         }
         let art = chains.stage(&g.key);
         let square = chains.family(CoverFamily::Square, &g.key, &g.key);
         let wide = chains.family(CoverFamily::Wide, &g.key, &g.key);
-        out.push(Sample { key: g.key.clone().into(), title: g.title.clone().into(), cover, art, square, wide });
+        out.push(Sample { key: g.key.clone().into(), title: g.title.clone().into(), cover, fronts, art, square, wide });
     }
     out
 }
@@ -331,6 +334,12 @@ impl<'a, 'b> Pic<'a, 'b> {
         let step = TEXTURE_STEP / self.art.scale;
         let up = |v: f32| ((v * self.k / step).ceil() * step).max(step);
         (up(w), up(h))
+    }
+
+    fn front(&mut self, i: usize, side: f32) -> Option<ImageSource> {
+        let sample = self.art.samples.get(i % self.n.max(1))?;
+        let (w, h) = self.texture_size(side, side);
+        self.art.covers.as_mut()?.get_cover(&format!("{}:front", sample.key), &sample.fronts, w, h, self.art.scale, true)
     }
 
     /// A shape requests the corresponding cover family. Without one the background fills its box.

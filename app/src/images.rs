@@ -94,6 +94,17 @@ impl ArtChains {
         to_chain(&heronite_data::art::family_art(&self.ctx(lib), g, family))
     }
 
+    /// Dedicated front covers only. A wide cover's usual chain can include a background.
+    pub fn append_fronts(&self, key: &str, chain: &mut Vec<heronite_images::ImageRef>) {
+        for family in [CoverFamily::Square, CoverFamily::Wide] {
+            for picture in self.family_own(family, key) {
+                if !chain.contains(&picture) {
+                    chain.push(picture);
+                }
+            }
+        }
+    }
+
     pub fn has_family_own(&self, family: CoverFamily, key: &str) -> bool {
         let Some(lib) = self.lib.as_deref() else { return false };
         let Some(g) = lib.get(key) else { return false };

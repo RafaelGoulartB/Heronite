@@ -49,12 +49,8 @@ impl CollectionView {
         }
         let id = format!("c:{key}:{side}x{side}:families");
         let fallback = self.family_image(id, CoverOrigin::Own, size, priority, true, Some(key), |art| {
-            let mut fronts = art.family_own(CoverFamily::Square, key);
-            for picture in art.family_own(CoverFamily::Wide, key) {
-                if !fronts.contains(&picture) {
-                    fronts.push(picture);
-                }
-            }
+            let mut fronts = Vec::new();
+            art.append_fronts(key, &mut fronts);
             fronts
         });
         if fallback.failed {

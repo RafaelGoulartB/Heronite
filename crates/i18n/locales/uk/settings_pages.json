@@ -579,7 +579,7 @@
   "Cover fit": "Обкладинка підходить",
   "Crop": "Обрізати",
   "Whole cover": "Повна обкладинка",
-  "Compact grid": "Компактна сітка",
+  "Adaptive grid": "Адаптивна сітка",
   "Align at the bottom and ignore Shape.": "Вирівнювати за нижнім краєм та ігнорувати форму.",
   "Whole cover fits without cropping.": "Вся обкладинка вписується без обрізки.",
   "{real} with their own · {other} borrowed": "{real} з власними · {other} запозиченими",

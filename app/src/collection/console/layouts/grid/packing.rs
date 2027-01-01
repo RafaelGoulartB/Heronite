@@ -23,16 +23,9 @@ impl Space {
         self.height + GAP + self.labels
     }
 
-    /// Balance visual weight continuously. Tall boxes keep their height,
-    /// wider ones get shorter. Fixed-height strips don't scale with the art.
     fn size(self, source: Option<(u32, u32)>) -> (f32, f32) {
-        const PORTRAIT: f32 = 2. / 3.;
-        let ratio = source.filter(|&(w, h)| w > 0 && h > 0).map_or(PORTRAIT, |(w, h)| w as f32 / h as f32);
-        let height = (self.height - self.strips) * (PORTRAIT / ratio).powf(0.6).min(1.);
-        let room = (self.room * self.scale).floor().max(1.) / self.scale;
-        let width = (height * ratio).min(room);
-        let snap = |v: f32| (v * self.scale).round().max(1.) / self.scale;
-        (snap(width), snap(width / ratio) + self.strips)
+        let (w, h) = crate::collection::whole_cover::adaptive_size(source, self.height - self.strips, self.room, self.scale);
+        (w, h + self.strips)
     }
 }
 
@@ -105,6 +98,11 @@ impl Packing {
         // Keep the starting column through uneven rows. A pointer or letter jump can change i between presses.
         let x = aim.filter(|(at, _)| *at == i).map_or(cell.centre, |(_, x)| x);
         let row = cell.row.saturating_add_signed(delta).min(self.rows.len() - 1);
+        // Loading covers may have moved the selection away from the starting
+        // column. At the edge, do not turn a vertical press into a sideways move.
+        if row == cell.row {
+            return i;
+        }
         let distance = |j: usize| (self.cells[j].centre - x).abs();
         let next = self.rows[row].clone().min_by(|&a, &b| distance(a).total_cmp(&distance(b))).unwrap_or(i);
         *aim = Some((next, x));
@@ -221,6 +219,21 @@ mod tests {
         let empty = Packing::new(&[], SPACE, 0, mixed);
         assert!(empty.rows.is_empty());
         assert_eq!(empty.vertical(0, -1, &mut None), 0);
+    }
+
+    #[test]
+    fn pressing_down_at_the_bottom_after_reflow_keeps_the_selected_game() {
+        let keys = games(4);
+        let cold = Packing::new(&keys, SPACE, 0, |_| None);
+        let wide = Packing::new(&keys, SPACE, 1, |_| Some((7, 5)));
+        let mut aim = None;
+        let last = cold.vertical(0, 1, &mut aim);
+        assert_eq!(last, 3);
+        // The last game was alone, then moved to the right of game 3.
+        assert_eq!(wide.rows, [0..2, 2..4]);
+        assert_eq!(wide.vertical(last, 1, &mut aim), last);
+        assert_eq!(wide.vertical(last, 3, &mut aim), last);
+        assert_eq!(wide.vertical(last, -1, &mut aim), 0);
     }
 
     #[test]

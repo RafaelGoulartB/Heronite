@@ -15,6 +15,7 @@ use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::Categories;
+use heronite_data::console_theme::{Layout, TabSpec};
 use heronite_data::organize::Organize;
 use heronite_data::paths::AppPaths;
 use heronite_data::{DataPaths, Library};
@@ -309,6 +310,17 @@ pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, 
 
 /// Turns the editor's picture to the screen the option `id` changes.
 pub(super) fn follow(s: &mut State, id: &str) {
+    if id == "tiles.compact_grid" {
+        let tabs = &s.theme.prefs.theme.tabs;
+        let grid = |t: &TabSpec| t.layout == Layout::Grid;
+        if matches!(s.screen, Shown::Tab(i) if tabs.get(i).is_some_and(grid)) {
+            return;
+        }
+        if let Some(i) = tabs.iter().position(grid) {
+            s.screen = Shown::Tab(i);
+        }
+        return;
+    }
     let tab = id
         .strip_prefix("tab.")
         .and_then(|r| r.split('.').next())
