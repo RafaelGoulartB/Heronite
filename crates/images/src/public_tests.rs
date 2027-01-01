@@ -1,5 +1,5 @@
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener};
+use std::net::TcpListener;
 
 use super::*;
 
@@ -85,24 +85,26 @@ fn only_the_catalog_accepts_github_fake_ip_answers() {
     let public = "185.199.108.133:443".parse().unwrap();
     for url in [
         "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/extensions/index.json",
+        "HTTPS://Raw.GitHubUserContent.com:443/index.json",
         "https://github.com/owner/repo/releases/download/v1/package.heronite-ext",
         "https://release-assets.githubusercontent.com/asset",
     ] {
         let uri = url.parse().unwrap();
-        assert!(PublicResolver::Catalog.check(&uri, &[fake]).is_ok(), "{url}");
-        assert!(PublicResolver::Catalog.check(&uri, &[public, other]).is_ok(), "{url}");
-        assert!(PublicResolver::Strict.check(&uri, &[fake]).is_err(), "{url}");
+        assert!(DownloadResolver::Catalog.check(&uri, &[fake]).is_ok(), "{url}");
+        assert!(DownloadResolver::Catalog.check(&uri, &[public, other]).is_ok(), "{url}");
+        assert!(DownloadResolver::Strict.check(&uri, &[fake]).is_err(), "{url}");
     }
     for url in [
         "https://198.18.0.144/",
         "http://raw.githubusercontent.com/",
         "https://raw.githubusercontent.com:8443/",
         "https://raw.githubusercontent.com.example.org/",
+        "https://Raw.GitHubUserContent.com.example.org:443/",
         "https://other.githubusercontent.com/",
         "https://example.org/",
     ] {
         let uri = url.parse().unwrap();
-        assert!(PublicResolver::Catalog.check(&uri, &[fake]).is_err(), "{url}");
+        assert!(DownloadResolver::Catalog.check(&uri, &[fake]).is_err(), "{url}");
     }
 }
 
@@ -114,7 +116,7 @@ fn a_single_local_answer_still_blocks_the_whole_github_download() {
         ["127.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "::ffff:198.18.0.144", "64:ff9b::198.18.0.144"]
     {
         let local = SocketAddr::new(ip.parse().unwrap(), 443);
-        let error = PublicResolver::Catalog.check(&uri, &[fake, local]).unwrap_err();
+        let error = DownloadResolver::Catalog.check(&uri, &[fake, local]).unwrap_err();
         assert_eq!(not_public(&error), Some(NotPublic("raw.githubusercontent.com".into())), "{ip}");
     }
 }
@@ -147,7 +149,7 @@ impl Resolver for TestResolver {
             out.push(self.0);
             return Ok(out);
         }
-        PublicResolver::Strict.resolve(uri, config, timeout)
+        PublicResolver.resolve(uri, config, timeout)
     }
 }
 

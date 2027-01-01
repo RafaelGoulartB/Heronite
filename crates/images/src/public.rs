@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -106,23 +106,33 @@ pub fn not_public(e: &Error) -> Option<NotPublic> {
     }
 }
 
-/// Each address is checked before connecting, including on redirects.
+/// Resolves like the default resolver (within the request's time), then
+/// refuses the name when any address is not public.
 #[derive(Debug, Default)]
-pub enum PublicResolver {
-    #[default]
+pub struct PublicResolver;
+
+impl Resolver for PublicResolver {
+    fn resolve(&self, uri: &Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, Error> {
+        DownloadResolver::Strict.resolve(uri, config, timeout)
+    }
+}
+
+#[derive(Debug)]
+enum DownloadResolver {
     Strict,
     Catalog,
 }
 
-impl PublicResolver {
-    fn check(&self, uri: &Uri, addrs: &[std::net::SocketAddr]) -> Result<(), Error> {
+impl DownloadResolver {
+    fn check(&self, uri: &Uri, addrs: &[SocketAddr]) -> Result<(), Error> {
         // Some TUN proxies map names into the benchmarking range. Only catalog
         // downloads from these exact GitHub hosts can use such a mapping.
         // TLS still authenticates the original name on every hop.
+        const GITHUB_HOSTS: [&str; 3] = ["raw.githubusercontent.com", "github.com", "release-assets.githubusercontent.com"];
         let allow_fake_ip = matches!(self, Self::Catalog)
             && uri.scheme_str() == Some("https")
             && matches!(uri.port_u16(), None | Some(443))
-            && matches!(uri.host(), Some("raw.githubusercontent.com" | "github.com" | "release-assets.githubusercontent.com"));
+            && uri.host().is_some_and(|host| GITHUB_HOSTS.iter().any(|name| host.eq_ignore_ascii_case(name)));
         for addr in addrs {
             if is_public(addr.ip()) || (allow_fake_ip && matches!(addr.ip(), IpAddr::V4(a) if is_benchmarking(a))) {
                 continue;
@@ -134,7 +144,7 @@ impl PublicResolver {
     }
 }
 
-impl Resolver for PublicResolver {
+impl Resolver for DownloadResolver {
     fn resolve(&self, uri: &Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, Error> {
         let addrs = DefaultResolver::default().resolve(uri, config, timeout)?;
         self.check(uri, &addrs)?;
@@ -145,12 +155,12 @@ impl Resolver for PublicResolver {
 /// An agent of `config` that connects to public addresses only, never
 /// through a proxy.
 pub fn agent(config: ConfigBuilder<AgentScope>) -> Agent {
-    Agent::with_parts(config.proxy(None).build(), DefaultConnector::default(), PublicResolver::Strict)
+    Agent::with_parts(config.proxy(None).build(), DefaultConnector::default(), PublicResolver)
 }
 
 /// Like [`agent`], with GitHub Fake-IP support for add-on lists and packages only.
 pub fn catalog_agent(config: ConfigBuilder<AgentScope>) -> Agent {
-    Agent::with_parts(config.proxy(None).build(), DefaultConnector::default(), PublicResolver::Catalog)
+    Agent::with_parts(config.proxy(None).build(), DefaultConnector::default(), DownloadResolver::Catalog)
 }
 
 fn picture_agent() -> &'static Agent {
