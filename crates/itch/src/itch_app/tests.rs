@@ -607,6 +607,8 @@ fn the_app_wins_a_reused_folder_and_a_missing_drive_is_looked_for_again() {
     let mut caves = old();
     leave_known(&mut caves, &db).unwrap();
     assert!(caves.is_empty(), "butler leaves the app's files alone");
+    let owns = |folder: &Path| owns_folder_in(&db, &folder.to_string_lossy());
+    assert!(owns(&shared) && owns(shared.parent().unwrap()) && !owns(&shared.join("save")));
     assert!(leave_known(&mut old(), &dir.path().join("none.db")).is_err(), "nor when the app's list cannot be read");
 
     // Another game of the app in the folder of butler's record.

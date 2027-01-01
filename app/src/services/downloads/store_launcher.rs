@@ -20,25 +20,33 @@ pub(super) fn chosen(paths: &DataPaths) -> Vec<StoreLauncher> {
     StoreLauncher::ALL.into_iter().filter(|l| l.selected(&settings)).collect()
 }
 
-/// The chosen launcher that has a game in `folder`. butler makes a folder of its own for each install.
-pub(super) fn owner_of_folder(paths: &DataPaths, folder: &Path) -> Option<StoreLauncher> {
+/// Whether `launcher` has a game in `folder` or inside it, or cannot tell.
+fn owns_folder(launcher: StoreLauncher, paths: &DataPaths, folder: &Path) -> bool {
     let folder = folder.to_string_lossy();
-    chosen(paths).into_iter().find(|launcher| match launcher {
+    match launcher {
         StoreLauncher::Epic => epic_launcher::owns_folder(&folder),
         StoreLauncher::Galaxy => heronite_gog::galaxy::owns_folder(&folder),
         StoreLauncher::Amazon => heronite_amazon::amazon_app::owns_folder(paths, &folder),
-        StoreLauncher::Itch => false,
-    })
+        StoreLauncher::Itch => heronite_itch::itch_app::owns_folder(&folder),
+    }
+}
+
+/// Whether deleting `folder` could take a game of a chosen launcher with it.
+pub(super) fn holds_a_launchers_game(paths: &DataPaths, folder: &Path) -> bool {
+    chosen(paths).into_iter().any(|launcher| owns_folder(launcher, paths, folder))
 }
 
 /// The chosen launcher, when the copy a queued download is for, or its folder, is one of its own by now.
 pub(super) fn owner_of_download(paths: &DataPaths, el: &DmElement) -> Option<StoreLauncher> {
-    if let Some((path, folder)) = el.partial_folder() {
-        return owner_of_folder(paths, &Path::new(path.trim_matches('\'')).join(folder));
-    }
     let app = el.params.app_name.as_str();
-    let launcher = StoreLauncher::of(&el.params.runner).filter(|_| el.kind == ElementKind::Update)?;
+    let launcher = StoreLauncher::of(&el.params.runner)?;
     let settings = GlobalSettings::load(paths);
+    if el.kind == ElementKind::Install {
+        // A folder that is not there yet is nobody's, whatever a list that cannot be read would say.
+        let (path, folder) = el.partial_folder()?;
+        let target = Path::new(path.trim_matches('\'')).join(folder);
+        return (launcher.selected(&settings) && target.is_dir() && owns_folder(launcher, paths, &target)).then_some(launcher);
+    }
     let owns = || match launcher {
         StoreLauncher::Epic => {
             serde_json::from_value::<GameInfo>(el.params.game_info.clone()).is_ok_and(|game| epic_launcher::manages(&settings, &game))
@@ -191,7 +199,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_paused_install_leaves_the_folder_to_the_launcher_that_used_it_meanwhile() {
+    fn an_install_into_a_folder_no_launcher_has_goes_on_with_one_chosen() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
         let base = dir.path().to_string_lossy().into_owned();

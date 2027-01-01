@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use heronite_data::install_origins::same_install_path;
+use heronite_data::install_origins::{is_within, same_install_path};
 use heronite_data::json_store;
 use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
@@ -247,15 +247,15 @@ pub(crate) fn ensure_niles(paths: &DataPaths, folder: &str) -> Result<()> {
     Ok(())
 }
 
-/// Whether `folder` is the app's: brought in from it, or in its database, also when that one cannot
-/// be read to tell.
+/// Whether the app has a game in `folder` or inside it: brought in from it, or in its database, also
+/// when that one cannot be read to tell.
 pub fn owns_folder(paths: &DataPaths, folder: &str) -> bool {
     owns_folder_in(paths, database().as_deref(), folder)
 }
 
 fn owns_folder_in(paths: &DataPaths, db: Option<&Path>, folder: &str) -> bool {
-    remembered_all(paths).iter().any(|(_, from)| same_install_path(from, folder))
-        || db.is_some_and(|db| read_installs(db).map_or(true, |list| list.iter().any(|g| same_install_path(&g.folder, folder))))
+    remembered_all(paths).iter().any(|(_, from)| is_within(from, folder))
+        || db.is_some_and(|db| read_installs(db).map_or(true, |list| list.iter().any(|g| is_within(&g.folder, folder))))
 }
 
 /// Forgets that the game came from the app (it is no longer installed with nile).

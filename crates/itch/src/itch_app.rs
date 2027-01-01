@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{ensure, Context, Result};
 use flate2::read::GzDecoder;
 use heronite_data::install_health::{is_path_storage_unavailable, MountCache, Mounts};
-use heronite_data::install_origins::canonicalize_prefix;
+use heronite_data::install_origins::{canonicalize_prefix, is_within};
 use heronite_data::models::{Extra, GameInfo};
 use heronite_data::scan_folder::{self, Kind, LaunchTarget};
 use heronite_data::scan_hidden::path_key;
@@ -282,6 +282,16 @@ fn leave_known(caves: &mut Vec<Cave>, db: &Path) -> Result<()> {
     ensure!(app.folders.is_some(), tr!("The itch app's list of installed games could not be read. Try again."));
     app.leave_butlers(caves);
     Ok(())
+}
+
+/// Whether the itch app has a game in `folder` or inside it, or cannot tell.
+pub fn owns_folder(folder: &str) -> bool {
+    itch_launcher::database().is_some_and(|db| owns_folder_in(&db, folder))
+}
+
+fn owns_folder_in(db: &Path, folder: &str) -> bool {
+    let caves = db::open_file(db).and_then(|conn| db::caves(&conn));
+    caves.map_or(true, |list| list.iter().any(|c| is_within(&c.folder.to_string_lossy(), folder)))
 }
 
 /// What [`follow_app`] did.

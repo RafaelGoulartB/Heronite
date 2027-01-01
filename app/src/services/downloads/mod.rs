@@ -148,7 +148,7 @@ impl Downloads {
         .detach();
 
         let paths = data_paths.clone();
-        manager.set_folder_check(Arc::new(move |folder| store_launcher::owner_of_folder(&paths, folder).is_some()));
+        manager.set_folder_check(Arc::new(move |folder| store_launcher::holds_a_launchers_game(&paths, folder)));
         let snapshot = manager.snapshot();
         let launchers = store_launcher::chosen(&data_paths);
         let mut this = Self {
