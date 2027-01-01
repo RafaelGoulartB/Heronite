@@ -1,4 +1,6 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Mutex, RwLock, RwLockReadGuard};
 
 use anyhow::Result;
 use heronite_data::json_store;
@@ -29,6 +31,18 @@ fn parse(entry: &Value) -> Option<Installed> {
     }
     let size = entry.get("size").and_then(|s| s.as_u64().or_else(|| s.as_f64().filter(|f| *f >= 0.).map(|f| f as u64)));
     Some(Installed { id, version: text("version"), path: text("path"), size })
+}
+
+/// Held shared by what runs nile or changes its list of installed games, and alone by
+/// [`crate::amazon_app::follow`], which starts by itself and changes the list of a game at a time.
+pub(crate) fn lock(paths: &DataPaths) -> &'static RwLock<()> {
+    static LOCKS: Mutex<BTreeMap<PathBuf, &'static RwLock<()>>> = Mutex::new(BTreeMap::new());
+    LOCKS.lock().unwrap_or_else(|e| e.into_inner()).entry(file(paths)).or_insert_with(|| Box::leak(Default::default()))
+}
+
+/// [`lock`], shared.
+pub(crate) fn in_use(paths: &DataPaths) -> RwLockReadGuard<'static, ()> {
+    lock(paths).read().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Every installed game. A missing or unreadable file gives an empty list.

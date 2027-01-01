@@ -215,6 +215,9 @@ pub struct PrepSpec {
     /// A game Epic's Linux launcher starts, and its folder: looked for again right before, when it
     /// may no longer be the launcher that opens Epic's links (see [`crate::epic_launcher::has`]).
     pub epic_launcher: Option<(String, String)>,
+    /// A game the itch app starts: the app is looked for again right before, off the UI thread (see
+    /// [`crate::itch_launcher::available`]).
+    pub itch_app: bool,
 }
 
 /// What a game needs the first time it runs in a Wine prefix (the prefix remembers it in its

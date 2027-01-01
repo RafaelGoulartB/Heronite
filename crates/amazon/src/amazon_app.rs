@@ -135,7 +135,9 @@ pub fn importable(paths: &DataPaths, db: &Path) -> Result<(Vec<AppGame>, usize)>
 
 /// Everything the app did by itself: its new games are imported (`nile` is only looked for when there
 /// are some), the ones it moved are followed and the ones it uninstalled leave the list.
+/// Only when nile is not working.
 pub fn follow(paths: &DataPaths, db: &Path, nile: impl FnOnce() -> Result<Nile>) -> Result<Report> {
+    let Ok(_nile) = installed::lock(paths).try_write() else { anyhow::bail!("nile is working") };
     let changed = follow_folders(paths, db)? + reconcile_uninstalled_from(paths, db, &heronite_data::install_health::Mounts::current());
     if changed > 0 {
         library::sync_logged(paths);
@@ -144,7 +146,7 @@ pub fn follow(paths: &DataPaths, db: &Path, nile: impl FnOnce() -> Result<Nile>)
     if games.is_empty() {
         return Ok(Report { skipped, changed, ..Default::default() });
     }
-    Ok(Report { changed, ..import_all(paths, &nile()?, db, &|| false)? })
+    Ok(Report { changed, ..import_games(paths, &nile()?, games, skipped, &|| false) })
 }
 
 /// Games the app has in another folder than the one they were brought in from, and its games that
@@ -177,6 +179,11 @@ fn follow_folders(paths: &DataPaths, db: &Path) -> Result<usize> {
 /// Imports every game of [`importable`].
 pub fn import_all(paths: &DataPaths, nile: &Nile, db: &Path, cancel: &dyn Fn() -> bool) -> Result<Report> {
     let (games, skipped) = importable(paths, db)?;
+    let _nile = installed::in_use(paths);
+    Ok(import_games(paths, nile, games, skipped, cancel))
+}
+
+fn import_games(paths: &DataPaths, nile: &Nile, games: Vec<AppGame>, skipped: usize, cancel: &dyn Fn() -> bool) -> Report {
     let mut report = Report { skipped, ..Default::default() };
     for game in games {
         if cancel() || !Source::Amazon.enabled(paths) {
@@ -184,7 +191,7 @@ pub fn import_all(paths: &DataPaths, nile: &Nile, db: &Path, cancel: &dyn Fn() -
         }
         let title = if game.title.is_empty() { game.id.clone() } else { game.title.clone() };
         log::info!("importing {} from the Amazon Games app ({})", game.id, game.folder);
-        match ops::import(paths, nile, &game.id, &game.folder) {
+        match ops::import_now(paths, nile, &game.id, &game.folder) {
             Ok(()) => {
                 if let Err(err) = remember(paths, &game.id, &game.folder) {
                     log::warn!("remembering {} as the Amazon Games app's: {err:#}", game.id);
@@ -198,7 +205,7 @@ pub fn import_all(paths: &DataPaths, nile: &Nile, db: &Path, cancel: &dyn Fn() -
             Err(err) => report.failed.push((title, format!("{err:#}"))),
         }
     }
-    Ok(report)
+    report
 }
 
 fn remember(paths: &DataPaths, app_name: &str, folder: &str) -> Result<()> {
@@ -219,11 +226,26 @@ pub fn is_from_app(paths: &DataPaths, app_name: &str) -> bool {
     installed::get(paths, app_name).is_some_and(|g| installed_by_app(paths, app_name, &g.path))
 }
 
-/// The games nile lists whose files are the app's.
-pub fn from_app(paths: &DataPaths) -> Vec<String> {
-    let imported = remembered_all(paths);
-    let of_app = |g: &installed::Installed| imported.iter().any(|(id, folder)| *id == g.id && same_install_path(folder, &g.path));
-    installed::load(paths).into_iter().filter(of_app).map(|g| g.id).collect()
+/// The games nile lists whose files are the app's: brought in from it, or in a folder of its database `db`.
+pub fn from_app(paths: &DataPaths, db: Option<&Path>) -> Vec<String> {
+    let mut of_app = remembered_all(paths);
+    match db.map(read_installs).transpose() {
+        Ok(list) => of_app.extend(list.into_iter().flatten().map(|g| (g.id, g.folder))),
+        Err(err) => log::warn!("reading the Amazon Games app's games: {err:#}"),
+    }
+    let is = |g: &installed::Installed| of_app.iter().any(|(id, folder)| *id == g.id && same_install_path(folder, &g.path));
+    installed::load(paths).into_iter().filter(is).map(|g| g.id).collect()
+}
+
+/// Whether nile must leave the files of `app` alone: they are the app's, or `db` cannot tell.
+pub fn is_the_apps(paths: &DataPaths, db: Option<&Path>, app: &str) -> bool {
+    if is_from_app(paths, app) {
+        return true;
+    }
+    let Some(db) = db else { return false };
+    let Ok(list) = read_installs(db) else { return true };
+    let known = installed::get(paths, app);
+    known.is_some_and(|k| list.iter().any(|g| g.id == app && same_install_path(&g.folder, &k.path)))
 }
 
 /// Forgets that the game came from the app (it is no longer installed with nile).
@@ -257,6 +279,7 @@ fn remembered_all(paths: &DataPaths) -> Vec<(String, String)> {
 /// installed and whose files are gone on a mounted volume.
 pub fn reconcile_uninstalled(paths: &DataPaths) -> usize {
     let Some(db) = database() else { return 0 };
+    let _nile = installed::in_use(paths);
     reconcile_uninstalled_from(paths, &db, &heronite_data::install_health::Mounts::current())
 }
 
@@ -289,7 +312,7 @@ pub fn reconcile_uninstalled_from(paths: &DataPaths, db: &Path, mounts: &heronit
             continue;
         }
         if !Path::new(&inst.path).join("fuel.json").is_file() {
-            if let Err(err) = ops::forget(paths, &id) {
+            if let Err(err) = ops::forget_now(paths, &id) {
                 log::warn!("forgetting uninstalled Amazon app game {id}: {err:#}");
             } else {
                 removed += 1;
@@ -428,7 +451,7 @@ mod tests {
         env.write_nile_file("installed.json", &json!([entry(a, &old), entry(b, &gone), entry(c, &own)]).to_string());
         remember(&env.paths, a, &old).unwrap();
         remember(&env.paths, b, &gone).unwrap();
-        assert_eq!(from_app(&env.paths), [a, b], "nile installed the third");
+        assert_eq!(from_app(&env.paths, None), [a, b], "nile installed the third");
 
         // The app has its own copy of the third too: nile's stays nile's.
         let other = game_folder(&env, "Third 2");
@@ -438,7 +461,7 @@ mod tests {
         assert_eq!(installed::get(&env.paths, a).unwrap().path, new);
         assert!(installed::get(&env.paths, b).is_none());
         assert_eq!(installed::get(&env.paths, c).unwrap().path, own);
-        assert_eq!(from_app(&env.paths), [a]);
+        assert_eq!(from_app(&env.paths, None), [a]);
         assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 0);
 
         // nile's list half written: nothing is forgotten, and the next look goes on.
@@ -447,12 +470,18 @@ mod tests {
         assert!(follow(&env.paths, &db, || panic!("nothing to import")).is_err());
         assert_eq!(reconcile_uninstalled_from(&env.paths, &db, &heronite_data::install_health::Mounts::current()), 0);
         env.write_nile_file("installed.json", &list);
-        assert_eq!(from_app(&env.paths), [a]);
+        assert_eq!(from_app(&env.paths, None), [a]);
 
-        // The app's own folder, imported by hand.
+        // The app's own folder, imported by hand: known at once, and while nile works too.
         let other = Env::new();
         let db = app_database(&other, &[(a, &new, "Cool Game", 1), (c, &own, "Third", 1)]);
+        assert!(!is_the_apps(&env.paths, None, c) && is_the_apps(&env.paths, Some(&db), c));
+        assert_eq!(from_app(&env.paths, Some(&db)), [a, c]);
+        let working = installed::in_use(&env.paths);
+        assert!(follow(&env.paths, &db, || panic!("nothing to import")).is_err());
+        drop(working);
         assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 1);
-        assert_eq!(from_app(&env.paths), [a, c]);
+        assert_eq!(from_app(&env.paths, None), [a, c]);
+        assert!(is_the_apps(&env.paths, Some(&env.root().join("no.sqlite")), "unknown"), "a list that cannot be read");
     }
 }

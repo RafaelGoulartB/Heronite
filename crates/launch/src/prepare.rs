@@ -174,6 +174,9 @@ impl Prep<'_> {
                 crate::store_launcher::StoreLauncher::Epic.missing_or_choose(),
             ));
         }
+        if spec.itch_app && !crate::itch_launcher::available() {
+            return Flow::Fail(Notice::warn("the itch app was not found", crate::store_launcher::StoreLauncher::Itch.missing_or_choose()));
+        }
         if let Some(saves) = &spec.cloud_saves {
             self.sync_saves(app_name, saves, "--skip-upload", "downloaded");
             if (self.cancel)() {

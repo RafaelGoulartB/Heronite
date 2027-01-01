@@ -149,10 +149,6 @@ impl Downloads {
 
         let snapshot = manager.snapshot();
         let launchers = store_launcher::chosen(&data_paths);
-        // Looked for now, for the first Play not to wait for it.
-        for launcher in launchers.iter().copied() {
-            cx.background_spawn(async move { launcher.available() }).detach();
-        }
         let mut this = Self {
             data_paths,
             launchers,

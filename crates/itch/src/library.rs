@@ -211,6 +211,9 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
 pub(crate) fn build_with(paths: &DataPaths, app: Option<itch_app::Listed>) -> Result<Vec<Value>> {
     let conn = db::open(paths)?;
     let mut installs = conn.as_ref().map(db::caves).transpose()?.unwrap_or_default();
+    if let Some(app) = &app {
+        app.leave_butlers(&mut installs);
+    }
     let mut linked = HashMap::new();
     for (game, cave) in itch_app::installs(paths, &installs)? {
         linked.entry(game.id).or_insert(game);

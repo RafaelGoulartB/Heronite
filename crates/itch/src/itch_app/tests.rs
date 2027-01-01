@@ -598,12 +598,28 @@ fn the_app_wins_a_reused_folder_and_a_missing_drive_is_looked_for_again() {
     cave(&app, "two", 2, ("", drive.to_str().unwrap()), &found, "2026-02-01T00:00:00Z");
 
     let follow = || follow_app(&paths, &db, false).unwrap();
-    assert_eq!(follow(), Followed { waiting: true, ..Default::default() });
-    let listed = Listed::read(&db);
-    let old = db::all_caves(&paths).unwrap().remove(0);
-    assert!(!linked(&old.id) && listed.has(&old));
-    assert_eq!(listed.mark(&old, &[]), Some(Mark { alone: true, upload: None }));
+    let shown = || library::build_with(&paths, Some(Listed::read(&db))).unwrap();
+    let installed =
+        |id: &str| shown().iter().any(|g| g["app_name"] == id && g["is_installed"] == true && g["install"]["itchApp"]["alone"] == true);
+    assert_eq!(follow(), Followed { added: 1, waiting: true, ..Default::default() });
+    assert!(installed("1"));
+    let old = || db::all_caves(&paths).unwrap();
+    let mut caves = old();
+    leave_known(&mut caves, &db).unwrap();
+    assert!(caves.is_empty(), "butler leaves the app's files alone");
+    assert!(leave_known(&mut old(), &dir.path().join("none.db")).is_err(), "nor when the app's list cannot be read");
 
+    // Another game of the app in the folder of butler's record.
+    fs::remove_dir_all(&shared).unwrap();
+    game(&shared, 4);
+    app.execute("UPDATE caves SET game_id = 4 WHERE id = 'new'", []).unwrap();
+    assert_eq!(follow(), Followed { added: 1, changed: true, waiting: true });
+    assert!(installed("4") && !installed("1"));
+
+    // A receipt the app has not written yet.
+    fs::create_dir_all(&drive).unwrap();
+    assert_eq!(follow(), Followed { waiting: true, ..Default::default() });
+    fs::remove_dir(&drive).unwrap();
     game(&drive, 2);
     assert_eq!(follow(), Followed { added: 1, ..Default::default() });
     // The app replaced it with another game, in the same folder.

@@ -10,7 +10,7 @@ use heronite_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::link_handler;
-use crate::plan::{Command, Handoff, LaunchPlan, ProcessPlan};
+use crate::plan::{Command, Handoff, LaunchPlan, PrepSpec, ProcessPlan};
 use crate::probe::Probe;
 use crate::store_launcher::StoreLauncher;
 
@@ -51,6 +51,22 @@ pub fn available() -> bool {
     let here = found.is_some();
     *FOUND.lock().unwrap() = Some(found);
     here
+}
+
+/// [`found`] for the UI thread: on Linux, where looking runs a program, a first look that is not over
+/// is not waited for ([`crate::plan::PrepSpec::itch_app`] looks again before the game starts).
+fn for_play() -> Option<App> {
+    if cfg!(windows) {
+        return found();
+    }
+    let known = FOUND.lock().unwrap().clone();
+    known.unwrap_or_else(|| {
+        let home = heronite_platform::dirs::home();
+        let only_one = !home.as_ref().is_some_and(|h| h.join(".var/app").join(FLATPAK_ID).exists());
+        let setup = home.map(|h| h.join(".itch").join(SETUP)).filter(|f| only_one && f.is_file());
+        // A link reaches the app whichever it is.
+        Some(App { setup: setup.map(|f| f.to_string_lossy().into_owned()), flatpak: false })
+    })
 }
 
 fn found() -> Option<App> {
@@ -133,7 +149,7 @@ pub(crate) fn build(probe: &dyn Probe, game: &GameInfo, mark: &Mark, own_start: 
     if folder.is_empty() || !probe.exists(folder) {
         return LaunchPlan::Unavailable(tr!("Install folder not found: {install_path}", install_path = folder));
     }
-    plan(found(), game, folder, mark, own_start, heronite_platform::flatpak::active())
+    plan(for_play(), game, folder, mark, own_start, heronite_platform::flatpak::active())
 }
 
 fn plan(app: Option<App>, game: &GameInfo, folder: &str, mark: &Mark, own_start: bool, sandboxed: bool) -> LaunchPlan {
@@ -162,6 +178,7 @@ fn plan(app: Option<App>, game: &GameInfo, folder: &str, mark: &Mark, own_start:
     LaunchPlan::Native(ProcessPlan {
         command,
         notes,
+        prep: PrepSpec { itch_app: !cfg!(windows), ..Default::default() },
         // A link, or a game that needs the app's window: the app starts it later.
         handoff: Some(Handoff {
             folder: Some(folder.to_string()),
@@ -174,7 +191,7 @@ fn plan(app: Option<App>, game: &GameInfo, folder: &str, mark: &Mark, own_start:
 }
 
 /// The app as if [`available`] had found it with this `itch-setup`, or not at all.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn pretend(setup: Option<&str>) {
     *FOUND.lock().unwrap() = Some(setup.map(|s| App { setup: Some(s.into()), flatpak: false }));
 }
@@ -227,6 +244,7 @@ mod tests {
         let started = |app: &App, mark: &Mark, own_start| plan(Some(app.clone()), &game, "/games/g", mark, own_start, false);
         let LaunchPlan::Native(p) = started(&setup, &own, true) else { panic!() };
         assert_eq!(p.command.program, "/home/me/.itch/itch-setup");
+        assert_eq!(p.prep.itch_app, !cfg!(windows), "looked for again in the background");
         assert_eq!(p.command.args, ["--appname", "itch", "--run-game", "42"]);
         assert_eq!(p.handoff, Some(Handoff { folder: Some("/games/g".into()), ..Default::default() }));
         assert!(p.notes.iter().any(|n| n.contains("arguments")), "{:?}", p.notes);

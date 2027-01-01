@@ -3,6 +3,7 @@
   "Install {launcher}, or choose {tool} in Stores and apps → {store}.": "{launcher} yükleyin veya Mağazalar ve uygulamalar → {store} bölümünde {tool} seçin.",
   "Install, update and play games directly in Heronite.": "Oyunları doğrudan Heronite’ta yükleyin, güncelleyin ve oynayın.",
   "Manage in {launcher}": "{launcher} içinde yönet",
+  "The itch app's list of installed games could not be read. Try again.": "itch uygulamasının yüklü oyunlar listesi okunamadı. Tekrar deneyin.",
   "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "Yeni indirmeleri ve kendi yüklediği oyunları {launcher} yönetir. Diğer kopyaları {tool} yönetmeye devam eder.",
   "{launcher} installed this game: update it there": "Bu oyunu {launcher} yükledi: oradan güncelleyin",
   "{launcher} is not installed on this computer. Install it to use it here.": "{launcher} bu bilgisayarda yüklü değil. Burada kullanmak için yükleyin."

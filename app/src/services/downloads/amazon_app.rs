@@ -2,7 +2,7 @@ use gpui_kit::*;
 use heronite_amazon::amazon_app;
 use heronite_amazon::cmd::Nile;
 use heronite_i18n::{tr, trn};
-use heronite_launch::store_launcher::Stamp;
+use heronite_launch::store_launcher::{Stamp, StoreLauncher};
 
 use super::{Downloads, DownloadsEvent, Store};
 
@@ -46,7 +46,9 @@ impl Downloads {
             }
             return;
         };
-        let stamp = Some(Stamp::of(&db));
+        // With nile chosen its list only grows, as the user asks.
+        let chosen = self.uses_launcher(StoreLauncher::Amazon);
+        let stamp = chosen.then(|| Stamp::of(&db));
         if look == Look::Recheck && self.amazon_app_seen == stamp {
             return;
         }
@@ -55,7 +57,15 @@ impl Downloads {
         cx.notify();
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { amazon_app::follow(&paths, &db, || Nile::locate_or_install(&paths)) }).await;
+            let res = cx
+                .background_spawn(async move {
+                    if chosen {
+                        amazon_app::follow(&paths, &db, || Nile::locate_or_install(&paths))
+                    } else {
+                        amazon_app::import_all(&paths, &Nile::locate_or_install(&paths)?, &db, &|| false)
+                    }
+                })
+                .await;
             this.update(cx, |this, cx| {
                 this.amazon_app_importing = false;
                 match res {

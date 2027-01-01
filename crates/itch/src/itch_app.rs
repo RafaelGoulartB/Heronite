@@ -158,7 +158,7 @@ pub fn scan(paths: &DataPaths, root: &Path) -> Result<usize> {
     }
     ensure!(root.is_absolute() && root.is_dir(), tr!("This folder does not exist."));
     let entries = fs::read_dir(root)?;
-    let taken: HashSet<_> = db::all_caves(paths)?.iter().map(|c| folder_key(&c.folder)).collect();
+    let taken: HashSet<_> = butlers(paths)?.iter().map(|c| folder_key(&c.folder)).collect();
     let file = links_file(paths);
     let count = json_store::update_if_changed::<Links, _>(&file, |links| {
         let mut found = Vec::new();
@@ -229,13 +229,19 @@ impl Listed {
         Self { folders: caves.ok().map(|list| list.into_iter().map(|c| (folder_key(&c.folder), (c.game_id, c.upload_id))).collect()) }
     }
 
-    /// The app's list wins over a record of Heronite's: one left by a copy deleted by hand, before the
-    /// app installed the game in the same folder.
+    /// Whether the app's list has the folder of `cave`. It wins over a record of Heronite's, left by a
+    /// copy deleted by hand before the app installed a game (this one or another) in its place.
+    fn has_folder(&self, cave: &Cave) -> bool {
+        self.folders.as_ref().is_some_and(|list| list.contains_key(&folder_key(&cave.folder)))
+    }
+
     fn has(&self, cave: &Cave) -> bool {
-        match &self.folders {
-            Some(list) => list.contains_key(&folder_key(&cave.folder)),
-            None => linked(&cave.id),
-        }
+        linked(&cave.id) && (self.folders.is_none() || self.has_folder(cave))
+    }
+
+    /// Takes the records of butler's that are not its copies any more out of `caves`.
+    pub(crate) fn leave_butlers(&self, caves: &mut Vec<Cave>) {
+        caves.retain(|c| !self.has_folder(c));
     }
 
     /// `main`: the copy Play starts; `others`: the game's other ones.
@@ -252,12 +258,30 @@ impl Listed {
     }
 }
 
-/// The copies butler may change: not the ones in a folder of the chosen itch app.
-pub(crate) fn without_the_apps(paths: &DataPaths, mut caves: Vec<Cave>) -> Vec<Cave> {
+/// The copies in butler's database, to show: without the ones in a folder of the chosen itch app.
+pub(crate) fn butlers(paths: &DataPaths) -> Result<Vec<Cave>> {
+    let mut caves = db::all_caves(paths)?;
     if let Some(app) = (!caves.is_empty()).then(|| Listed::of(paths)).flatten() {
-        caves.retain(|c| !app.has(c));
+        app.leave_butlers(&mut caves);
     }
-    caves
+    Ok(caves)
+}
+
+/// The same, to change or delete: fails when the app's list cannot tell which ones are its own.
+pub(crate) fn butlers_to_change(paths: &DataPaths) -> Result<Vec<Cave>> {
+    let mut caves = db::all_caves(paths)?;
+    let chosen = !caves.is_empty() && StoreLauncher::Itch.selected(&GlobalSettings::load(paths));
+    if let Some(db) = chosen.then(itch_launcher::database).flatten() {
+        leave_known(&mut caves, &db)?;
+    }
+    Ok(caves)
+}
+
+fn leave_known(caves: &mut Vec<Cave>, db: &Path) -> Result<()> {
+    let app = Listed::read(db);
+    ensure!(app.folders.is_some(), tr!("The itch app's list of installed games could not be read. Try again."));
+    app.leave_butlers(caves);
+    Ok(())
 }
 
 /// What [`follow_app`] did.
@@ -266,7 +290,8 @@ pub struct Followed {
     pub added: usize,
     /// A game was updated or removed by the app.
     pub changed: bool,
-    /// A game's folder is not there now (its drive is disconnected) or its receipt cannot be read yet.
+    /// A game could not be added: its drive is disconnected, or its receipt or its program is not
+    /// there yet. What is no game to start here waits too, which only costs reading the list again.
     pub waiting: bool,
 }
 
@@ -279,9 +304,8 @@ pub fn follow_app(paths: &DataPaths, db: &Path, rewrite: bool) -> Result<Followe
     let caves = db::caves(&db::open_file(db)?)?;
     // First: the app may have put another game in the folder of one it removed.
     let mut done = Followed { changed: follow_links(paths)?, ..Default::default() };
-    let mut known: HashSet<_> = db::all_caves(paths)?.iter().map(|c| folder_key(&c.folder)).collect();
     done.added = json_store::update_if_changed::<Links, _>(&links_file(paths), |links| {
-        known.extend(links.installs.iter().map(|i| folder_key(&i.folder)));
+        let known: HashSet<_> = links.installs.iter().map(|i| folder_key(&i.folder)).collect();
         let mut added = 0;
         for cave in caves.iter().filter(|c| c.folder.to_str().is_some() && !known.contains(&folder_key(&c.folder))) {
             match read_install(&cave.folder) {
@@ -289,8 +313,7 @@ pub fn follow_app(paths: &DataPaths, db: &Path, rewrite: bool) -> Result<Followe
                     links.installs.push(install);
                     added += 1;
                 }
-                Err(Incomplete::Unreadable) => done.waiting = true,
-                _ => done.waiting |= !cave.folder.is_dir(),
+                _ => done.waiting = true,
             }
         }
         links.installs.sort_by(|a, b| a.folder.cmp(&b.folder));

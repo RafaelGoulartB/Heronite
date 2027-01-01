@@ -54,7 +54,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 installed: stats.installed,
                 updates: if reading { heronite_amazon::updates::cached_updates(paths) } else { Vec::new() },
                 pinned: Vec::new(),
-                from_launcher: heronite_amazon::amazon_app::from_app(paths),
+                from_launcher: heronite_amazon::amazon_app::from_app(paths, heronite_amazon::amazon_app::database().as_deref()),
             }
         }
         Store::Itch => {
