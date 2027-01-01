@@ -15,7 +15,7 @@ use super::{DataPaths, Downloads};
 /// The launchers chosen in place of Heronite's tools.
 pub(super) fn chosen(paths: &DataPaths) -> Vec<StoreLauncher> {
     let settings = GlobalSettings::load(paths);
-    [StoreLauncher::Epic, StoreLauncher::Galaxy].into_iter().filter(|l| l.selected(&settings)).collect()
+    StoreLauncher::ALL.into_iter().filter(|l| l.selected(&settings)).collect()
 }
 
 /// A previously opened install dialog or a history entry may outlive a
@@ -40,6 +40,8 @@ impl Downloads {
         StoreLauncher::of(runner).filter(|l| self.uses_launcher(*l)).filter(|l| match l {
             StoreLauncher::Epic => self.game_flags(app).epic_install.is_some(),
             StoreLauncher::Galaxy => self.gog.from_launcher.contains(app),
+            StoreLauncher::Amazon => self.amazon.from_launcher.contains(app),
+            StoreLauncher::Itch => self.itch.from_launcher.contains(app),
         })
     }
 
@@ -57,8 +59,16 @@ impl Downloads {
                     self.epic_reload_local(cx);
                 }
             }
-            StoreLauncher::Galaxy if on => self.recheck_gog_galaxy(cx),
-            StoreLauncher::Galaxy => {}
+            _ if !on => {}
+            StoreLauncher::Galaxy => self.recheck_gog_galaxy(cx),
+            StoreLauncher::Amazon => {
+                self.amazon_app_seen = None;
+                self.recheck_amazon_app(cx);
+            }
+            StoreLauncher::Itch => {
+                self.itch_app_seen = None;
+                self.recheck_itch_app(cx);
+            }
         }
         cx.notify();
         Ok(())
@@ -69,6 +79,12 @@ impl Downloads {
         self.recheck_epic_launcher(cx);
         if self.uses_launcher(StoreLauncher::Galaxy) {
             self.recheck_gog_galaxy(cx);
+        }
+        if self.uses_launcher(StoreLauncher::Amazon) {
+            self.recheck_amazon_app(cx);
+        }
+        if self.uses_launcher(StoreLauncher::Itch) {
+            self.recheck_itch_app(cx);
         }
     }
 
@@ -101,8 +117,7 @@ impl Downloads {
                     if !launcher.available() {
                         return Err(if chosen { launcher.missing_or_choose() } else { launcher.missing() });
                     }
-                    heronite_platform::shell::open(uri())
-                        .map_err(|e| tr!("Could not open {client}: {error}", client = launcher.name(), error = e))
+                    launcher.open(&uri()).map_err(|e| tr!("Could not open {client}: {error}", client = launcher.name(), error = e))
                 })
                 .await;
             if let Err(why) = result {
@@ -120,16 +135,20 @@ mod tests {
 
     #[test]
     fn pending_install_dialogs_and_retry_follow_the_current_launcher() {
-        let (epic, galaxy) = (StoreLauncher::Epic, StoreLauncher::Galaxy);
+        let (epic, galaxy, itch) = (StoreLauncher::Epic, StoreLauncher::Galaxy, StoreLauncher::Itch);
         let game = |app: &str| json!({"app_name": app, "is_installed": false});
         let install = uri(epic, false, ElementKind::Install, &game("Fortnite"));
         assert_eq!(install.as_deref(), Some("com.epicgames.launcher://apps/Fortnite?action=installer"));
         let install = uri(galaxy, false, ElementKind::Install, &game("42"));
         assert_eq!(install.as_deref(), Some("goggalaxy://installationscreen/42"));
+        assert_eq!(uri(itch, false, ElementKind::Install, &game("42")).as_deref(), Some("itch://install?game_id=42"));
+        let amazon = uri(StoreLauncher::Amazon, false, ElementKind::Install, &game("amzn1.p"));
+        assert_eq!(amazon.as_deref(), Some("amazon-games://install/amzn1.p"));
         // Only the launcher's own copies are updated there.
+        assert_eq!(uri(itch, true, ElementKind::Update, &game("42")).as_deref(), Some("itch://games/42"));
         assert_eq!(uri(epic, true, ElementKind::Update, &game("Fortnite")).as_deref(), Some("com.epicgames.launcher://library"));
         assert_eq!(uri(galaxy, true, ElementKind::Update, &game("42")).as_deref(), Some("goggalaxy://openGameView/42"));
-        for launcher in [epic, galaxy] {
+        for launcher in StoreLauncher::ALL {
             assert_eq!(uri(launcher, false, ElementKind::Update, &game("42")), None);
             assert_eq!(uri(launcher, false, ElementKind::Install, &json!({"is_installed": true, "app_name": "42"})), None);
         }

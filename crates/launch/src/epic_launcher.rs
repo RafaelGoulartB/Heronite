@@ -52,19 +52,9 @@ pub(crate) fn has(app: &str, folder: &str) -> bool {
 
 #[cfg(windows)]
 pub fn available() -> bool {
-    use heronite_platform::registry::{string, Hive};
-
-    let association = format!(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{SCHEME}\UserChoice");
-    let choice = string(Hive::CurrentUser, &association, "ProgId");
-    let handler = choice.as_deref().filter(|s| !s.is_empty()).unwrap_or(SCHEME);
-    let key = format!(r"Software\Classes\{handler}\shell\open\command");
-    // A per-user association overrides the machine's, even when it belongs
-    // to a different client or points at a launcher that was removed.
-    [Hive::CurrentUser, Hive::LocalMachine]
-        .into_iter()
-        .find_map(|hive| string(hive, &key, ""))
-        .and_then(|command| launcher_program(&command))
-        .is_some_and(|exe| std::path::Path::new(&exe).is_file())
+    crate::link_handler::command(SCHEME)
+        .and_then(|argv| launcher_program(&argv).map(|exe| std::path::Path::new(exe).is_file()))
+        .unwrap_or_default()
 }
 
 /// Asks the desktop who opens Epic's links: call it off the UI thread.
@@ -99,16 +89,9 @@ fn found() -> Option<bool> {
 
 #[cfg(not(windows))]
 fn look() -> Option<bool> {
-    use crate::probe::Probe;
-
-    let argv = heronite_platform::desktop_entry::link_handler(SCHEME)?.argv()?;
+    let argv = crate::link_handler::command(SCHEME)?;
     let program = native_program(&argv)?;
-    // An AppImage can be deleted and leave its entry behind. The sandbox of
-    // Heronite's Flatpak does not see the host's programs.
-    let path = std::path::Path::new(program);
-    let here = || if path.is_absolute() { path.is_file() } else { crate::probe::SystemProbe.which(program).is_some() };
-    let gone = !heronite_platform::flatpak::active() && !here();
-    (!gone).then(|| path.file_name().is_some_and(|name| name == "flatpak"))
+    crate::link_handler::exists(program).then(|| crate::link_handler::file_name(program) == "flatpak")
 }
 
 /// The program of an entry's command when it is Epic's Linux launcher: the
@@ -117,14 +100,10 @@ fn look() -> Option<bool> {
 /// in the list of installs read here.
 #[cfg(any(not(windows), test))]
 fn native_program(argv: &[String]) -> Option<&str> {
-    let mut words = argv.iter().map(String::as_str);
-    let program = match words.next()? {
-        env if env.rsplit('/').next() == Some("env") => words.find(|w| !w.contains('='))?,
-        program => program,
-    };
-    let name = program.rsplit('/').next().unwrap_or_default();
+    let (program, args) = crate::link_handler::program(argv)?;
+    let name = crate::link_handler::file_name(program);
     if name == "flatpak" {
-        return words.any(|w| w == installs::FLATPAK_ID).then_some(program);
+        return args.iter().any(|w| w == installs::FLATPAK_ID).then_some(program);
     }
     is_named(name, NATIVE_PROGRAM).then_some(program)
 }
@@ -138,9 +117,8 @@ pub(crate) fn is_named(file: &str, program: &str) -> bool {
 }
 
 #[cfg(any(windows, test))]
-fn launcher_program(command: &str) -> Option<String> {
-    let exe = crate::args::split_windows_args(command).into_iter().next()?;
-    exe.rsplit(['/', '\\']).next()?.eq_ignore_ascii_case(PROGRAM).then_some(exe)
+fn launcher_program(argv: &[String]) -> Option<&str> {
+    argv.first().map(String::as_str).filter(|exe| crate::link_handler::file_name(exe).eq_ignore_ascii_case(PROGRAM))
 }
 
 /// Encode each value individually so neither a game id nor an argument
@@ -257,10 +235,11 @@ mod tests {
             r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
             r"C:\Users\me\AppData\Local\Epic Games\Launcher\EpicGamesLauncher.exe",
         ] {
-            assert_eq!(launcher_program(&format!(r#""{exe}" "%1""#)).as_deref(), Some(exe));
+            let argv = crate::args::split_windows_args(&format!(r#""{exe}" "%1""#));
+            assert_eq!(launcher_program(&argv), Some(exe));
         }
-        assert!(launcher_program(r#""C:\Other\App.exe" "%1""#).is_none());
-        assert!(launcher_program("").is_none());
+        assert!(launcher_program(&[r"C:\Other\App.exe".into(), "%1".into()]).is_none());
+        assert!(launcher_program(&[]).is_none());
     }
 
     #[test]

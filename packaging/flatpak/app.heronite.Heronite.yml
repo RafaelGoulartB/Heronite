@@ -46,8 +46,9 @@ finish-args:
   - --filesystem=~/.var/app/org.duckstation.DuckStation/data/duckstation:ro
   - --filesystem=~/.var/app/net.pcsx2.PCSX2/config/PCSX2:ro
   - --filesystem=~/.var/app/com.valvesoftware.Steam
-  # The games the Epic Games Launcher's Flatpak installs, and its list of them.
+  # The games the Flatpaks of the Epic Games Launcher and the itch app install, and their lists of them.
   - --filesystem=~/.var/app/com.epicgames.launcher
+  - --filesystem=~/.var/app/io.itch.itch
   - --filesystem=~/.var/app/com.heroicgameslauncher.hgl/config/heroic:ro
   - --filesystem=~/.var/app/net.lutris.Lutris/data/lutris:ro
   - --filesystem=~/.var/app/net.lutris.Lutris/config/lutris:ro

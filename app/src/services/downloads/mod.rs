@@ -31,7 +31,7 @@ use heronite_epic::queue::DmElement;
 use heronite_epic::user::UserInfo;
 use heronite_epic::{library, user};
 use heronite_i18n::tr;
-use heronite_launch::store_launcher::StoreLauncher;
+use heronite_launch::store_launcher::{Stamp, StoreLauncher};
 
 use eos::EosEntry;
 use queue::LazyJob;
@@ -99,6 +99,9 @@ pub struct Downloads {
     gog_galaxy_importing: bool,
     itch_scanning: bool,
     itch_rescan: Option<itch_app::Scan>,
+    /// The launchers' lists of installed games as they were last read.
+    amazon_app_seen: Option<Stamp>,
+    itch_app_seen: Option<Stamp>,
 }
 
 impl EventEmitter<DownloadsEvent> for Downloads {}
@@ -184,6 +187,8 @@ impl Downloads {
             gog_galaxy_importing: false,
             itch_scanning: false,
             itch_rescan: None,
+            amazon_app_seen: None,
+            itch_app_seen: None,
         };
         this.reload_local(cx);
         this.eos_reload(false, cx);
@@ -230,7 +235,7 @@ impl Downloads {
 
     pub(super) fn healthy_store_updates(&self, store: Store) -> impl Iterator<Item = &String> {
         let runner = store.runner();
-        self.store(store).updates.iter().filter(move |a| self.is_healthy(runner, a))
+        self.store(store).updates.iter().filter(move |a| self.launcher_of(runner, a).is_none() && self.is_healthy(runner, a))
     }
 
     /// Updates of `store` whose install is currently present on disk.
@@ -273,10 +278,10 @@ impl Downloads {
     }
 
     fn has_real_update(&self, app_name: &str) -> bool {
-        (self.launcher_of("legendary", app_name).is_none() && self.updates.contains(app_name) && self.is_healthy("legendary", app_name))
-            || (self.gog.updates.contains(app_name) && self.is_healthy("gog", app_name))
-            || (self.amazon.updates.contains(app_name) && self.is_healthy("nile", app_name))
-            || (self.itch.updates.contains(app_name) && self.is_healthy("itch", app_name))
+        let waits = |updates: &HashSet<String>, runner: &str| {
+            updates.contains(app_name) && self.launcher_of(runner, app_name).is_none() && self.is_healthy(runner, app_name)
+        };
+        waits(&self.updates, "legendary") || Store::ALL.into_iter().any(|s| waits(&self.store(s).updates, s.runner()))
     }
 
     /// Epic's updates only (the Epic page).

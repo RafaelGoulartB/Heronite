@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
 use anyhow::{anyhow, Context, Result};
-use heronite_data::models::OTHER_INSTALLS;
+use heronite_data::models::{ITCH_APP, OTHER_INSTALLS};
 use heronite_data::store_libraries::Source;
 use heronite_data::{json_store, DataPaths};
 use heronite_epic::cache_store::CacheStore;
@@ -205,6 +205,10 @@ pub(crate) fn after_unlink(paths: &DataPaths, app: &str, folder: &std::path::Pat
 }
 
 fn build(paths: &DataPaths) -> Result<Vec<Value>> {
+    build_with(paths, itch_app::Listed::of(paths))
+}
+
+pub(crate) fn build_with(paths: &DataPaths, app: Option<itch_app::Listed>) -> Result<Vec<Value>> {
     let conn = db::open(paths)?;
     let mut installs = conn.as_ref().map(db::caves).transpose()?.unwrap_or_default();
     let mut linked = HashMap::new();
@@ -212,15 +216,15 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
         linked.entry(game.id).or_insert(game);
         installs.push(cave);
     }
-    // Each game's installs, the one Play starts and the folders of its other ones.
+    // Each game's installs, the one Play starts and its other ones.
     let mut caves: HashMap<i64, Cave> = HashMap::new();
-    let mut others: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut others: HashMap<i64, Vec<Cave>> = HashMap::new();
     for cave in files::main_first(installs, &files::Picks::read(paths)) {
         match caves.entry(cave.game_id) {
             Entry::Vacant(e) => {
                 e.insert(cave);
             }
-            Entry::Occupied(_) => others.entry(cave.game_id).or_default().push(cave.folder.to_string_lossy().into_owned()),
+            Entry::Occupied(_) => others.entry(cave.game_id).or_default().push(cave),
         }
     }
     // butler on Linux keeps no program for a Windows-only game (the itch app
@@ -267,8 +271,12 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             if let Some(at) = acquired.get(&g.id).and_then(|at| instant(at)) {
                 info["acquired"] = json!(at);
             }
-            if let Some(folders) = others.get(&g.id) {
-                info[OTHER_INSTALLS] = json!(folders);
+            let others = others.get(&g.id);
+            if let Some(mark) = app.as_ref().zip(caves.get(&g.id)).and_then(|(a, main)| a.mark(main, others.map_or(&[], Vec::as_slice))) {
+                info["install"][ITCH_APP] = json!(mark);
+            }
+            if let Some(others) = others {
+                info[OTHER_INSTALLS] = others.iter().map(|c| c.folder.to_string_lossy()).collect();
             }
             if let Some(names) = collections.get(&g.id) {
                 info["extra"]["itchCollections"] = json!(names);
@@ -368,6 +376,12 @@ pub(crate) fn signed_out(paths: &DataPaths) -> Result<()> {
 
 pub fn game_info(paths: &DataPaths, app_name: &str) -> Option<Value> {
     cached(paths).into_iter().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name))
+}
+
+/// The installed games that are only the itch app's, when it is chosen in place of butler.
+pub fn of_the_app(paths: &DataPaths) -> Vec<String> {
+    let alone = |g: &Value| g["install"][ITCH_APP]["alone"] == true;
+    cached(paths).iter().filter(|g| alone(g)).filter_map(|g| g["app_name"].as_str().map(str::to_string)).collect()
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

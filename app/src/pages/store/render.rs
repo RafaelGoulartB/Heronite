@@ -114,7 +114,7 @@ impl<K: StoreKind> StorePage<K> {
                 );
             }
         }
-        if store == Store::Itch && self.reading.enabled(cx) {
+        if store == Store::Itch && self.reading.enabled(cx) && !self.official(cx) {
             let busy = self.svc.read(cx).itch_scanning();
             rows.push(
                 row(

@@ -719,6 +719,23 @@ fn a_program_picked_for_an_itch_file_does_not_start_in_place_of_another_one() {
 
 #[cfg(unix)]
 #[test]
+fn the_itch_app_starts_only_the_copies_it_lists_and_only_when_chosen() {
+    let probe = FakeProbe::new("/h").with_path("/games/g").with_path("/games/g/game");
+    let mut game = store_game("itch", "10", "/games/g", "linux");
+    game.install.executable = Some("/games/g/game".into());
+    let chosen = json!({ crate::itch_launcher::KEY: true });
+    let direct = |global: &serde_json::Value, game: &GameInfo| {
+        let plan = build_plan_with_settings(&ctx(global.clone()), &probe, game, None, &settings(json!({})), &Default::default());
+        plan.process().is_some_and(|p| p.command.program == "/games/g/game")
+    };
+    assert!(direct(&chosen, &game), "butler installed it");
+    game.install.rest.insert(heronite_data::models::ITCH_APP.into(), json!({"alone": true}));
+    assert!(direct(&json!({}), &game), "butler is the default");
+    assert!(!direct(&chosen, &game));
+}
+
+#[cfg(unix)]
+#[test]
 fn gog_windows_games_run_their_primary_task_in_wine() {
     let info = br#"{"playTasks": [{"category": "game", "isPrimary": true, "type": "FileTask", "path": "bin\\game.exe", "arguments": "-x", "workingDir": "bin"}]}"#;
     let probe = proton_probe().with_path("/games/gog").with_path("/games/gog/bin/game.exe").with_file("/games/gog/goggame-42.info", info);

@@ -166,6 +166,9 @@ pub struct InstallInfo {
 /// `GameInfo::rest`: the folders of an itch.io game's other installed files (its `install` is the one Play starts).
 pub const OTHER_INSTALLS: &str = "heroniteOtherInstalls";
 
+/// `InstallInfo::rest`: the copy is the itch app's, which is chosen to start it (`heronite_launch::itch_launcher::Mark`).
+pub const ITCH_APP: &str = "itchApp";
+
 impl GameInfo {
     /// The folders of the game's other installs, see [`OTHER_INSTALLS`].
     pub fn other_installs(&self) -> Vec<&str> {

@@ -13,6 +13,7 @@ use crate::native::{effective_platform, is_executable_game, Platform};
 use crate::probe::Probe;
 use crate::settings::{load_game_settings, GameSettings};
 use crate::steam;
+use crate::store_launcher::{own_start, StoreLauncher};
 use heronite_platform::Feature;
 
 /// Builds the plan for a game, reading its `GamesConfig` from disk.
@@ -130,6 +131,9 @@ fn build_browser(game: &GameInfo) -> LaunchPlan {
 fn build_itch(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &GameSettings, opts: &LaunchOptions) -> LaunchPlan {
     if !game.is_installed {
         return LaunchPlan::Unavailable(tr!("This itch.io game is not installed").into());
+    }
+    if let Some(mark) = crate::itch_launcher::mark(game).filter(|_| StoreLauncher::Itch.selected(&ctx.global)) {
+        return crate::itch_launcher::build(probe, game, &mark, own_start(settings, opts));
     }
     // A program picked in the game settings is of one of the game's installed files: another one starts its own.
     let picked = std::path::Path::new(&settings.target_exe);

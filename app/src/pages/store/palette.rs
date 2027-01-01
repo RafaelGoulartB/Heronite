@@ -2,6 +2,7 @@ use std::ops::Not;
 
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
+use heronite_launch::store_launcher::StoreLauncher;
 
 use super::{login_helper, StoreKind, StorePage};
 use crate::icons::Icon;
@@ -79,6 +80,8 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
         ];
         if store == Store::Itch {
             commands.retain(|c| c.id != "import");
+        }
+        if store == Store::Itch && !s.uses_launcher(StoreLauncher::Itch) {
             commands.push(
                 PageCommand::new(
                     "itch-scan",

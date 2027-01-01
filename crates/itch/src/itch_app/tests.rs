@@ -520,3 +520,62 @@ fn re_enabling_reading_restores_links_even_when_the_default_folder_does_not_exis
     assert!(Library::load(&paths).unwrap().get("itch_8").unwrap().store_installed());
     assert!(!default.exists());
 }
+
+#[test]
+fn the_chosen_app_brings_its_games_from_any_folder_and_keeps_the_ones_it_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path().join("data"));
+    let db = dir.path().join("config/itch/db/butler.db");
+    let app = crate::db::tests::library_at(&db);
+    // As the running app has it: what it wrote last is not in the file itself yet.
+    app.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(())).unwrap();
+    let conn = library(&paths);
+    conn.execute("INSERT INTO games (id,title) VALUES (3,'Both')", []).unwrap();
+    let (one, two) = (dir.path().join("One"), dir.path().join("Two"));
+    let folders = [one.join("solo"), two.join("twice"), two.join("twice 2"), one.join("both"), one.join("left behind")];
+    for (folder, id) in folders.iter().zip([1, 2, 2, 3, 4]) {
+        game(folder, id);
+    }
+    let found = verdict(&[("bin/game.exe", "windows", "amd64")]);
+    for (i, (folder, id)) in folders.iter().zip([1, 2, 2, 3]).enumerate() {
+        cave(&app, &format!("a{i}"), id, ("", folder.to_str().unwrap()), &found, &format!("2026-01-0{}T00:00:00Z", i + 1));
+        app.execute("UPDATE caves SET upload_id = ?1 WHERE id = ?2", rusqlite::params![i as i64 + 70, format!("a{i}")]).unwrap();
+    }
+    let managed = dir.path().join("Heronite/both");
+    game(&managed, 3);
+    cave(&conn, "h", 3, ("", managed.to_str().unwrap()), &found, "2026-01-01T00:00:00Z");
+
+    assert_eq!(follow_app(&paths, &db).unwrap(), 4, "not the one the app no longer lists");
+    assert_eq!(follow_app(&paths, &db).unwrap(), 0);
+    assert!(library::of_the_app(&paths).is_empty(), "butler is the default");
+
+    let mark = |id: &str| -> Option<Mark> {
+        // As the Collection reads it, and Play gets it.
+        let games = library::build_with(&paths, Some(Listed::read(&db))).unwrap();
+        json_store::write(&paths.itch_library(), &json!({"library": games, "__timestamp": {"library": "2026"}})).unwrap();
+        heronite_launch::itch_launcher::mark(&Library::load(&paths).unwrap().get(&format!("itch_{id}"))?.game)
+    };
+    assert_eq!(mark("1"), Some(Mark { alone: true, upload: None }));
+    assert!(matches!(mark("2"), Some(Mark { alone: true, upload: Some(71 | 72) })), "one of two");
+    assert_eq!(mark("3"), None, "Play starts Heronite's copy");
+    let link = files::installed(&paths, "3").unwrap().into_iter().find(|f| linked(&f.cave)).unwrap().cave;
+    files::set_main(&paths, "3", &link).unwrap();
+    assert_eq!(mark("3"), Some(Mark { alone: false, upload: None }));
+
+    // Uninstalled in the app, and one only forgotten by it.
+    fs::remove_dir_all(&folders[0]).unwrap();
+    app.execute("DELETE FROM caves WHERE id IN ('a0', 'a1')", []).unwrap();
+    assert_eq!(follow_app(&paths, &db).unwrap(), 0);
+    assert_eq!(mark("1"), None);
+    assert!(library::game_info(&paths, "1").is_none());
+    let only = folders[2].to_str().unwrap();
+    files::set_main(&paths, "2", &files::installed(&paths, "2").unwrap().iter().find(|f| f.folder == folders[2]).unwrap().cave).unwrap();
+    assert_eq!(library::game_info(&paths, "2").unwrap()["install"]["install_path"], only);
+    assert_eq!(mark("2"), Some(Mark { alone: false, upload: None }), "Heronite starts the other one itself");
+
+    drop(app);
+    let _ = fs::remove_file(db.with_file_name("butler.db-wal"));
+    fs::write(&db, b"not a database").unwrap();
+    assert!(follow_app(&paths, &db).is_err());
+    assert_eq!(mark("2").map(|m| m.alone), Some(true), "unreadable: the receipts are believed");
+}

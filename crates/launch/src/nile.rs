@@ -4,6 +4,7 @@ use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
 use serde_json::Value;
 
+use crate::amazon_games;
 use crate::args::split_windows_args;
 use crate::emulators::node_dirname;
 #[cfg(not(windows))]
@@ -13,6 +14,7 @@ use crate::legendary::{cached_umu_id, known_fixes_env, known_fixes_steps};
 use crate::plan::{windows_plan, FirstLaunch, LaunchOptions, LaunchPlan, PlanContext, SetupStep, WineRuntime};
 use crate::probe::Probe;
 use crate::settings::GameSettings;
+use crate::store_launcher::{own_start, StoreLauncher};
 use crate::wine;
 
 /// What `fuel.json` says.
@@ -198,6 +200,10 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
     let install_path = game.install.install_path.as_deref().unwrap_or("");
     if install_path.is_empty() || !probe.exists(install_path) {
         return LaunchPlan::Unavailable(tr!("Install folder not found: {install_path}", install_path));
+    }
+    if StoreLauncher::Amazon.selected(&ctx.global) && amazon_games::installed_by_app(&ctx.paths, app, install_path) {
+        let available = StoreLauncher::Amazon.available();
+        return amazon_games::build(game, install_path, own_start(settings, opts), available);
     }
     let fuel_path = path_in(install_path, "fuel.json");
     let Some(fuel) = probe.read_head(&fuel_path, 4 << 20).and_then(|b| parse_fuel(&String::from_utf8_lossy(&b))) else {
@@ -395,6 +401,21 @@ mod tests {
             assert_eq!(first.post_install[0].cwd.as_deref(), Some(DIR));
             assert!(!first.post_install[0].elevate, "Windows asks for administrator rights when the installer needs them");
             assert!(first.winetricks.is_empty() && first.run_in_prefix.is_empty());
+        }
+
+        #[test]
+        fn the_amazon_games_app_starts_only_its_own_games_and_only_when_chosen() {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = DataPaths::at(dir.path());
+            let started = || build(&PlanContext::load(&paths), &probe(), &game(), &settings(json!({})), &Default::default());
+            let direct = |plan: LaunchPlan| plan.process().is_some_and(|p| p.command.program.ends_with("Game.exe"));
+            heronite_data::json_store::write(&paths.nile_store("amazon_app"), &json!({"imported": {"amzn1.p": DIR}})).unwrap();
+            assert!(direct(started()), "nile is the default");
+            heronite_data::game_config::set_global_setting(&paths, "", amazon_games::KEY, true.into()).unwrap();
+            // A PC without the app is told so; one with it asks it.
+            assert!(!direct(started()));
+            heronite_data::json_store::write(&paths.nile_store("amazon_app"), &json!({"imported": {"amzn1.p": r"D:\Old"}})).unwrap();
+            assert!(direct(started()), "nile installed this copy");
         }
 
         #[test]

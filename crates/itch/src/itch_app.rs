@@ -17,6 +17,9 @@ use heronite_data::scan_hidden::path_key;
 use heronite_data::store_libraries::Source;
 use heronite_data::{json_store, DataPaths};
 use heronite_i18n::tr;
+use heronite_launch::itch_launcher::{self, Mark};
+use heronite_launch::settings::GlobalSettings;
+use heronite_launch::store_launcher::StoreLauncher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -206,14 +209,82 @@ pub fn scan(paths: &DataPaths, root: &Path) -> Result<usize> {
     Ok(count)
 }
 
+/// The copies the itch app has in its own database, when it is chosen in place of butler.
+pub(crate) struct Listed {
+    /// The game and the upload of each folder. `None`: the list could not be read, and the receipts are believed.
+    folders: Option<HashMap<String, (i64, i64)>>,
+}
+
+impl Listed {
+    pub(crate) fn of(paths: &DataPaths) -> Option<Self> {
+        if !StoreLauncher::Itch.selected(&GlobalSettings::load(paths)) {
+            return None;
+        }
+        Some(itch_launcher::database().map_or(Self { folders: Some(HashMap::new()) }, |db| Self::read(&db)))
+    }
+
+    pub(crate) fn read(db: &Path) -> Self {
+        let caves = db::open_file(db).and_then(|conn| db::caves(&conn));
+        let caves = caves.inspect_err(|err| log::warn!("itch: reading {}: {err:#}", db.display()));
+        Self { folders: caves.ok().map(|list| list.into_iter().map(|c| (folder_key(&c.folder), (c.game_id, c.upload_id))).collect()) }
+    }
+
+    fn has(&self, cave: &Cave) -> bool {
+        linked(&cave.id) && self.folders.as_ref().is_none_or(|list| list.contains_key(&folder_key(&cave.folder)))
+    }
+
+    /// `main`: the copy Play starts; `others`: the game's other ones.
+    pub(crate) fn mark(&self, main: &Cave, others: &[Cave]) -> Option<Mark> {
+        if !self.has(main) {
+            return None;
+        }
+        let own = self.folders.as_ref().and_then(|list| list.get(&folder_key(&main.folder)));
+        let copies = self.folders.iter().flatten().filter(|(_, (game, _))| *game == main.game_id).count();
+        Some(Mark {
+            alone: others.iter().all(|c| self.has(c)),
+            upload: own.map(|(_, upload)| *upload).filter(|upload| copies > 1 && *upload > 0),
+        })
+    }
+}
+
+/// Adds the games the itch app has in its database `db`, wherever it installed them, and follows its
+/// updates and removals. Returns how many were added.
+pub fn follow_app(paths: &DataPaths, db: &Path) -> Result<usize> {
+    if !Source::Itch.enabled(paths) {
+        return Ok(0);
+    }
+    let caves = db::caves(&db::open_file(db)?)?;
+    let mut known: HashSet<_> = db::all_caves(paths)?.iter().map(|c| folder_key(&c.folder)).collect();
+    let added = json_store::update_if_changed::<Links, _>(&links_file(paths), |links| {
+        known.extend(links.installs.iter().map(|i| folder_key(&i.folder)));
+        let new = caves.iter().filter(|c| c.folder.to_str().is_some() && !known.contains(&folder_key(&c.folder)));
+        let new: Vec<_> = new.filter_map(|c| read_install(&c.folder).ok().flatten().filter(|i| i.game.id == c.game_id)).collect();
+        let added = new.len();
+        links.installs.extend(new);
+        links.installs.sort_by(|a, b| a.folder.cmp(&b.folder));
+        Ok(added)
+    })?;
+    follow_links(paths)?;
+    library::write_library(paths)?;
+    Ok(added)
+}
+
 /// Follow updates and removals by the itch app without re-importing a game
 /// the user unlinked. An offline drive or unreadable receipt can wait.
 pub fn refresh(paths: &DataPaths) -> Result<bool> {
+    let changed = follow_links(paths)?;
+    if changed && Source::Itch.enabled(paths) {
+        library::write_library(paths)?;
+    }
+    Ok(changed)
+}
+
+fn follow_links(paths: &DataPaths) -> Result<bool> {
     let file = links_file(paths);
     if !file.is_file() || !Source::Itch.enabled(paths) {
         return Ok(false);
     }
-    let changed = json_store::update_if_changed::<Links, _>(&file, |links| {
+    json_store::update_if_changed::<Links, _>(&file, |links| {
         let mounts = Mounts::current();
         let mut cache = MountCache::load(paths);
         let mut online = HashSet::new();
@@ -239,11 +310,7 @@ pub fn refresh(paths: &DataPaths) -> Result<bool> {
         }
         cache.save(paths);
         Ok(changed)
-    })?;
-    if changed && Source::Itch.enabled(paths) {
-        library::write_library(paths)?;
-    }
-    Ok(changed)
+    })
 }
 
 #[derive(Default, Deserialize)]

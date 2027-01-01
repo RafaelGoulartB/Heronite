@@ -3,10 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use heronite_data::install_origins::same_install_path;
 use heronite_data::json_store;
 use heronite_data::store_libraries::Source;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
+use heronite_launch::amazon_games::{imported_folder, installed_by_app};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
@@ -108,18 +110,8 @@ pub struct Report {
     pub failed: Vec<(String, String)>,
     /// Installs left aside: already installed with nile, not in the library, or their folder is gone.
     pub skipped: usize,
-}
-
-fn same_folder(a: &str, b: &str) -> bool {
-    let norm = |s: &str| {
-        let s = s.trim().trim_end_matches(['/', '\\']);
-        if cfg!(windows) {
-            s.replace('/', "\\").to_lowercase()
-        } else {
-            s.to_string()
-        }
-    };
-    norm(a) == norm(b)
+    /// Games the app moved or uninstalled since the last time.
+    pub changed: usize,
 }
 
 /// The installs of `db` that `nile import` can take: in the library, not
@@ -139,6 +131,39 @@ pub fn importable(paths: &DataPaths, db: &Path) -> Result<(Vec<AppGame>, usize)>
         .collect();
     let skipped = total - games.len();
     Ok((games, skipped))
+}
+
+/// Everything the app did by itself: its new games are imported (`nile` is only looked for when there
+/// are some), the ones it moved are followed and the ones it uninstalled leave the list.
+pub fn follow(paths: &DataPaths, db: &Path, nile: impl FnOnce() -> Result<Nile>) -> Result<Report> {
+    let changed = follow_moves(paths, db)? + reconcile_uninstalled_from(paths, db, &heronite_data::install_health::Mounts::current());
+    if changed > 0 {
+        library::sync_logged(paths);
+    }
+    let (games, skipped) = importable(paths, db)?;
+    if games.is_empty() {
+        return Ok(Report { skipped, changed, ..Default::default() });
+    }
+    Ok(Report { changed, ..import_all(paths, &nile()?, db, &|| false)? })
+}
+
+/// Games the app has in another folder than the one they were brought in from.
+fn follow_moves(paths: &DataPaths, db: &Path) -> Result<usize> {
+    if !Source::Amazon.enabled(paths) {
+        return Ok(0);
+    }
+    let mut moved = 0;
+    for game in read_installs(db)? {
+        let there = || Path::new(&game.folder).join("fuel.json").is_file();
+        if !is_from_app(paths, &game.id) || installed_by_app(paths, &game.id, &game.folder) || !there() {
+            continue;
+        }
+        if installed::set_path(paths, &game.id, &game.folder)? {
+            remember(paths, &game.id, &game.folder)?;
+            moved += 1;
+        }
+    }
+    Ok(moved)
 }
 
 /// Imports every game of [`importable`].
@@ -181,20 +206,16 @@ fn remember(paths: &DataPaths, app_name: &str, folder: &str) -> Result<()> {
     })
 }
 
-/// The folder the game was imported from, when it came from the app.
-fn imported_folder(paths: &DataPaths, app_name: &str) -> Option<String> {
-    let file = paths.nile_store(STORE);
-    if !file.exists() {
-        return None;
-    }
-    let doc = json_store::read_value(&file).ok()?;
-    doc.pointer(&format!("/imported/{}", app_name.replace('~', "~0").replace('/', "~1"))).and_then(Value::as_str).map(str::to_string)
-}
-
 /// Whether the game's files are the Amazon Games app's: it was brought in from the app and nile still has it in that folder.
 pub fn is_from_app(paths: &DataPaths, app_name: &str) -> bool {
-    let Some(folder) = imported_folder(paths, app_name) else { return false };
-    installed::get(paths, app_name).is_some_and(|g| same_folder(&g.path, &folder))
+    installed::get(paths, app_name).is_some_and(|g| installed_by_app(paths, app_name, &g.path))
+}
+
+/// The games nile lists whose files are the app's.
+pub fn from_app(paths: &DataPaths) -> Vec<String> {
+    let imported = remembered_all(paths);
+    let of_app = |g: &installed::Installed| imported.iter().any(|(id, folder)| *id == g.id && same_install_path(folder, &g.path));
+    installed::load(paths).into_iter().filter(of_app).map(|g| g.id).collect()
 }
 
 /// Forgets that the game came from the app (it is no longer installed with nile).
@@ -246,7 +267,7 @@ pub fn reconcile_uninstalled_from(paths: &DataPaths, db: &Path, mounts: &heronit
             forget(paths, &id);
             continue;
         };
-        if !same_folder(&inst.path, &folder) {
+        if !same_install_path(&inst.path, &folder) {
             forget(paths, &id);
             continue;
         }
@@ -384,5 +405,30 @@ mod tests {
         assert!(installed::get(&env.paths, "amzn1.adg.product.AAA").is_some());
         assert!(installed::get(&env.paths, "amzn1.adg.product.BBB").is_none());
         assert!(installed::get(&env.paths, "amzn1.adg.product.CCC").is_some());
+    }
+
+    #[test]
+    fn moves_and_removals_by_the_app_are_followed_without_nile() {
+        let env = Env::new();
+        env.write_nile_file("library.json", LIBRARY);
+        let (old, new) = (env.root().join("old/Cool Game").to_string_lossy().into_owned(), game_folder(&env, "Cool Game"));
+        let (gone, own) = (env.root().join("gone").to_string_lossy().into_owned(), game_folder(&env, "Third"));
+        let entry = |id: &str, path: &str| json!({"id": id, "version": "1", "path": path});
+        let (a, b, c) = ("amzn1.adg.product.AAA", "amzn1.adg.product.BBB", "amzn1.adg.product.CCC");
+        env.write_nile_file("installed.json", &json!([entry(a, &old), entry(b, &gone), entry(c, &own)]).to_string());
+        remember(&env.paths, a, &old).unwrap();
+        remember(&env.paths, b, &gone).unwrap();
+        assert_eq!(from_app(&env.paths), [a, b], "nile installed the third");
+
+        // The app has its own copy of the third too: nile's stays nile's.
+        let other = game_folder(&env, "Third 2");
+        let db = app_database(&env, &[(a, &new, "Cool Game", 1), (c, &other, "Third", 1)]);
+        let report = follow(&env.paths, &db, || panic!("nothing to import")).unwrap();
+        assert_eq!((report.changed, report.skipped), (2, 2));
+        assert_eq!(installed::get(&env.paths, a).unwrap().path, new);
+        assert!(installed::get(&env.paths, b).is_none());
+        assert_eq!(installed::get(&env.paths, c).unwrap().path, own);
+        assert_eq!(from_app(&env.paths), [a]);
+        assert_eq!(follow(&env.paths, &db, || panic!("nothing to import")).unwrap().changed, 0);
     }
 }
