@@ -3,16 +3,17 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::categories::Categories;
-use heronite_data::console_theme::{ShelfSpec, WorldAxis};
+use heronite_data::console_theme::{Layout, ShelfSpec, TabSpec, WorldAxis};
 use heronite_data::hltb::WikiCache;
 use heronite_data::organize::{GameExtras, Organize};
 use heronite_data::smart_groups::SmartGroups;
-use heronite_data::{CollectionGame, Library};
+use heronite_data::{CollectionGame, Library, SortMode};
 use heronite_ext::ExtSnapshot;
 
 use super::super::CollectionView;
 use super::worlds;
 use crate::console::ext_surface::{ext_shelf_game_keys, ext_shelf_surface};
+use crate::console::order::main_sort;
 use crate::console::theme_rows;
 use crate::ui::hui::cached_snapshot;
 
@@ -73,11 +74,6 @@ fn forgotten(g: &CollectionGame, now: i64) -> bool {
 
 pub(super) fn by_last_played(mut v: Vec<&CollectionGame>) -> Vec<&CollectionGame> {
     v.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| heronite_data::organize::title_order(a, b)));
-    v
-}
-
-pub(super) fn by_title(mut v: Vec<&CollectionGame>) -> Vec<&CollectionGame> {
-    v.sort_by(|a, b| heronite_data::organize::title_order(a, b));
     v
 }
 
@@ -148,6 +144,15 @@ enum Selection {
     Candidates,
 }
 
+#[derive(Hash, PartialEq, Eq)]
+struct RowKey {
+    source: String,
+    layout: Layout,
+    sort: SortMode,
+    series: bool,
+    carousel_filter: usize,
+}
+
 /// The games and shelves of each source seen lately, for [`Inputs`].
 #[derive(Default)]
 pub(super) struct SourceCache {
@@ -155,6 +160,7 @@ pub(super) struct SourceCache {
     /// The library as the console's lists see it ([`console_view`]).
     view: Option<Arc<Vec<Arc<CollectionGame>>>>,
     games: HashMap<String, Arc<Vec<Arc<CollectionGame>>>>,
+    main_rows: HashMap<RowKey, Arc<[SharedString]>>,
     shelves: HashMap<(Option<usize>, String), Arc<Vec<Shelf>>>,
     values: HashMap<String, Arc<Vec<String>>>,
     /// Only the currently open computed shelf needs a copy lookup.
@@ -173,6 +179,7 @@ impl SourceCache {
         self.built_from = None;
         self.view = None;
         self.games.clear();
+        self.main_rows.clear();
         self.shelves.clear();
         self.values.clear();
         self.copies = None;
@@ -277,7 +284,43 @@ impl CollectionView {
         self.cached_games(source).to_vec()
     }
 
-    fn cached_games(&self, source: &str) -> Arc<Vec<Arc<CollectionGame>>> {
+    /// Rendering, controller input and hints must all refer to the same games.
+    /// Reuse the order until the library, dates or theme change.
+    pub(super) fn main_row(&self, spec: &TabSpec) -> Arc<[SharedString]> {
+        self.cached_row(spec, 0, || {
+            let games = self.cached_games(&spec.source);
+            let games = games.iter().map(Arc::as_ref).collect();
+            super::layouts::ordered_row(spec, games, &self.console.kept_filters, &self.organize())
+        })
+    }
+
+    pub(super) fn cached_row(
+        &self,
+        spec: &TabSpec,
+        carousel_filter: usize,
+        build: impl FnOnce() -> Vec<SharedString>,
+    ) -> Arc<[SharedString]> {
+        let Some(lib) = self.lib.as_ref() else { return Arc::default() };
+        let key = RowKey {
+            source: spec.source.clone(),
+            layout: spec.layout,
+            sort: main_sort(spec),
+            series: self.console.kept_filters.series_in(spec),
+            carousel_filter,
+        };
+        {
+            let mut cache = self.console.sources.borrow_mut();
+            cache.check(self, lib);
+            if let Some(row) = cache.main_rows.get(&key) {
+                return row.clone();
+            }
+        }
+        let row: Arc<[_]> = build().into();
+        self.console.sources.borrow_mut().main_rows.insert(key, row.clone());
+        row
+    }
+
+    pub(super) fn cached_games(&self, source: &str) -> Arc<Vec<Arc<CollectionGame>>> {
         let Some(lib) = self.lib.as_ref() else { return Arc::default() };
         {
             let mut cache = self.console.sources.borrow_mut();

@@ -19,12 +19,18 @@ use crate::ui::icon;
 /// The labels of the Grid's `SHOW`, short enough for a third of the panel.
 const SHOW_LABELS: [&str; 3] = [n_!("All"), n_!("Installed"), n_!("Not installed")];
 
+pub(super) enum Scope {
+    Shelf,
+    WorldSearch,
+}
+
 pub(super) enum Results {
     Search,
     /// View all and a search from the Worlds picker both open a temporary
     /// grid over the current tab, leaving the library as it was.
     Scoped {
         origin: TabSpec,
+        scope: Scope,
         previous_search: String,
         previous_grid: Box<layouts::GridNav>,
     },
@@ -70,6 +76,12 @@ fn target_for(tab: usize, spec: TabSpec, tabs: &[TabSpec], scoped: bool) -> (usi
 }
 
 impl ConsoleUi {
+    /// A search from the Worlds picker follows edits to its tab. View all
+    /// follows the shelf, even for a simple filter such as Installed.
+    pub(super) fn follows_tab_sort(&self, tab: usize) -> bool {
+        tab != self.tab || !matches!(self.results, Some(Results::Scoped { scope: Scope::Shelf, .. }))
+    }
+
     pub(super) fn results_origin_changed(&self, tabs: &[TabSpec], rows: &[heronite_data::console_theme::ShelfSpec]) -> bool {
         let Some(Results::Scoped { origin, .. }) = &self.results else { return false };
         let computed = self.tab_navs.get(self.tab).and_then(|nav| nav.grid.filters.shelf.as_ref());
@@ -105,9 +117,10 @@ impl CollectionView {
         target_for(tab, spec, &look::theme().tabs, self.viewing_scoped_grid())
     }
 
-    pub(super) fn open_scoped_grid(&mut self, origin: TabSpec, filters: Filters) {
+    pub(super) fn open_scoped_grid(&mut self, origin: TabSpec, scope: Scope, filters: Filters) {
         let previous_grid = Box::new(std::mem::take(&mut self.tab_nav(self.console.tab).grid));
-        self.console.results = Some(Results::Scoped { origin, previous_grid, previous_search: std::mem::take(&mut self.console.search) });
+        self.console.results =
+            Some(Results::Scoped { origin, scope, previous_grid, previous_search: std::mem::take(&mut self.console.search) });
         self.tab_nav(self.console.tab).grid.filters = filters;
     }
 
@@ -118,7 +131,8 @@ impl CollectionView {
             .then(|| spec.clone());
         let preview = spec.layout == Layout::Worlds && !self.console.worlds.open() && self.console.results.is_none();
         if preview {
-            self.open_scoped_grid(spec, self.console.world_filters());
+            let filters = self.console.world_filters(&spec);
+            self.open_scoped_grid(spec, Scope::WorldSearch, filters);
         }
         self.console.filters = Some(FiltersNav { focus: usize::from(row.is_some()), row, preview, ..Default::default() });
         cx.notify();
@@ -215,7 +229,11 @@ impl CollectionView {
         }
         let mut f = before.0.clone();
         match (pad, items[i]) {
-            (Pad::X, _) => f = Filters::default(),
+            (Pad::X, _) => {
+                let tab_sort = f.tab_sort;
+                f = Filters { tab_sort, ..Filters::default() };
+                f.sort = tab_sort.unwrap_or(f.sort);
+            }
             (Pad::A, Item::Shelf) => f.clear_shelf(),
             // ◀ ▶ stop at the ends; A goes round.
             (Pad::Left | Pad::Right, Item::Show) => f.show = layouts::step(f.show, SHOW.len(), pad.dir(), false),
@@ -271,7 +289,7 @@ impl CollectionView {
 
     pub(super) fn filters_hints(&self) -> Vec<Hint> {
         let mut h = match self.focused_filter() {
-            Some(Item::Series) => return vec![hint(Btn::A, tr!("Change")), hint(Btn::X, tr!("Default order")), hint(Btn::B, tr!("Done"))],
+            Some(Item::Series) => return vec![hint(Btn::A, tr!("Change")), hint(Btn::X, tr!("Turn off")), hint(Btn::B, tr!("Done"))],
             Some(Item::Search) => vec![hint(Btn::A, tr!("Type"))],
             Some(Item::Shelf) => vec![hint(Btn::A, tr!("Clear"))],
             Some(Item::Favourites) => vec![hint(Btn::A, tr!("Change"))],
@@ -373,7 +391,7 @@ impl CollectionView {
             children.push(kit::caption(format!("{} · {}", super::tab_label(tab), tr!("Sort"))).truncate().into_any_element());
             children.push(row(
                 Item::Series,
-                heronite_i18n::tr(layouts::SORT[SORT_SERIES_RELEASE]),
+                heronite_i18n::tr(layouts::SORT[SORT_SERIES_RELEASE].1),
                 Icon::ViewList,
                 kit::toggle_pill(self.console.kept_filters.series_in(tab), focus == Item::Series).into_any_element(),
             ));
@@ -524,7 +542,7 @@ fn segments(options: &[(SharedString, Option<usize>)], current: usize, focused: 
 
 #[cfg(test)]
 mod tests {
-    use super::{target_for, ConsoleUi, Layout, Results, TabSpec};
+    use super::{target_for, ConsoleUi, Layout, Results, Scope, TabSpec};
 
     #[test]
     fn a_picker_search_is_temporary_even_if_the_panel_closes_unchanged() {
@@ -534,9 +552,11 @@ mod tests {
             ui.tab_navs[0].grid.index = 4;
             ui.results = Some(Results::Scoped {
                 origin: TabSpec::new("Worlds", Layout::Worlds, "installed"),
+                scope: Scope::WorldSearch,
                 previous_search: "other tab".into(),
                 previous_grid: Box::new(std::mem::take(&mut ui.tab_navs[0].grid)),
             });
+            assert!(ui.follows_tab_sort(0));
             ui.filters = Some(super::FiltersNav { preview, ..Default::default() });
             ui.search = "picker only".into();
             ui.close_filters();
@@ -562,10 +582,13 @@ mod tests {
         console.tab_navs[0].grid.index = 9;
         console.tab_navs[0].grid.filters.favourites = true;
         console.results = Some(Results::Scoped {
+            scope: Scope::Shelf,
             previous_grid: Box::new(std::mem::take(&mut console.tab_navs[0].grid)),
             origin: origin.clone(),
             previous_search: "library query".into(),
         });
+        assert!(!console.follows_tab_sort(0));
+        assert!(console.follows_tab_sort(1));
         console.search = "shelf query".into();
         assert!(!console.results_origin_changed(std::slice::from_ref(&origin), &[]));
         console.tab_navs[0].grid.filters.shelf = Some(("recent".into(), "Recent".into()));

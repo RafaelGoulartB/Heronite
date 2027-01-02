@@ -45,7 +45,7 @@ impl InstallFilter {
 
 /// `CollectionSort` (stored as `title` / `lastPlayed` / `playtime`), and the
 /// sorts this app adds (see [`crate::organize`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum SortMode {
     #[default]
     #[serde(rename = "title")]

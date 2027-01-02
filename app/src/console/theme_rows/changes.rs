@@ -41,7 +41,7 @@ pub fn reset_command(id: &str, prefs: &ConsolePrefs, base: &ConsoleTheme) -> Opt
 
 pub(super) fn same_tabs(t: &ConsoleTheme, base: &ConsoleTheme) -> bool {
     t.tabs.len() == base.tabs.len()
-        && t.tabs.iter().zip(&base.tabs).all(|(a, b)| a.name == b.name && a.layout == b.layout && a.source == b.source)
+        && t.tabs.iter().zip(&base.tabs).all(|(a, b)| a.name == b.name && a.layout == b.layout && a.source == b.source && a.sort == b.sort)
 }
 
 /// How many options of `cards` differ from `base` (a changed list of tabs, shelves or menu items counts as one).

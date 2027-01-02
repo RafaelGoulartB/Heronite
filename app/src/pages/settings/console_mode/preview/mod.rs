@@ -4,13 +4,17 @@ mod layouts;
 mod menu;
 mod tile;
 
+use std::collections::HashMap;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
-    parse_hex, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, HintStyle, Hints, Side, TabBar, TileShape, TileSize,
+    parse_hex, tab_sorts, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, HintStyle, Hints, Layout, Side, TabBar,
+    TileShape, TileSize,
 };
 use heronite_data::cover_family::CoverFamily;
-use heronite_data::Library;
+use heronite_data::organize::{GameExtras, Organize};
+use heronite_data::{CollectionGame, Library, SortMode};
 use heronite_images::ImageRef;
 
 use crate::console::look::{self, ACCENTS, INK};
@@ -34,17 +38,41 @@ pub(super) struct Sample {
     wide: Vec<ImageRef>,
 }
 
-/// The games the pictures show: the ones played last that have a cover,
-/// then any with a cover.
-pub(super) fn samples(lib: &Library, chains: &ArtChains) -> Vec<Sample> {
-    let mut order: Vec<usize> = (0..lib.games.len()).filter(|&i| !lib.games[i].hidden).collect();
-    order.sort_by(|&a, &b| lib.games[b].last_played.as_deref().cmp(&lib.games[a].last_played.as_deref()));
+#[derive(Default)]
+pub(super) struct Samples(HashMap<SortMode, Vec<Sample>>);
+
+impl Samples {
+    pub(super) fn for_tab(&self, theme: &ConsoleTheme, tab: usize) -> &[Sample] {
+        let sort = theme
+            .tabs
+            .get(tab)
+            // The Worlds preview shows the group picker, not the games inside it.
+            .filter(|t| crate::console::order::has_tab_sort(t.layout) && t.layout != Layout::Worlds)
+            .map_or(SortMode::LastPlayed, crate::console::order::main_sort);
+        self.0.get(&sort).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Pick the covers after sorting so a new, unplayed game can enter the preview.
+/// Keep the results across edits and avoid disk access while drawing the editor.
+pub(super) fn samples(lib: &Library, chains: &ArtChains) -> Samples {
+    let extras = GameExtras { added: heronite_data::added::load(&lib.paths), ..Default::default() };
+    let org = Organize { extras: Some(&extras), ..Default::default() };
+    let mut games: Vec<_> = lib.games.iter().filter(|g| !g.hidden).map(|g| g.as_ref()).collect();
+    let mut rows = Samples::default();
+    for (mode, _) in tab_sorts() {
+        crate::console::order::sort_games(&mut games, mode, &org);
+        rows.0.insert(mode, covers(&games, chains));
+    }
+    rows
+}
+
+fn covers(games: &[&CollectionGame], chains: &ArtChains) -> Vec<Sample> {
     let mut out = Vec::with_capacity(SAMPLES);
-    for i in order {
+    for g in games {
         if out.len() >= SAMPLES {
             break;
         }
-        let g = &lib.games[i];
         let cover = chains.cover(&g.key);
         let mut fronts = cover.clone();
         chains.append_fronts(&g.key, &mut fronts);

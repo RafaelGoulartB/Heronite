@@ -3,16 +3,16 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::collection::{search_score, FacetKind};
-use heronite_data::console_theme::SORT_SERIES_RELEASE;
-use heronite_data::organize::{sort_series_release, title_order, Organize};
+use heronite_data::organize::Organize;
 use heronite_data::text::{facet_key, locale_cmp};
-use heronite_data::{CollectionGame, Library};
+use heronite_data::{CollectionGame, Library, SortMode};
 use heronite_i18n::tr;
 
 use super::super::CollectionView;
 use super::layouts::{category_options, status_options, Filters, SORT};
 use super::sources::{has_genre, keys};
 use crate::collection::view_filters::category_label;
+use crate::console::order::sort_games;
 use crate::console::picker::{Choice, Picked, Picker};
 use crate::icons::Icon;
 
@@ -117,27 +117,12 @@ fn search_tokens(search: &str) -> Vec<String> {
     heronite_data::fuzzy::tokens(&folded).into_iter().map(str::to_owned).collect()
 }
 
-/// Orders `games` as [`Filters::sort`] asks (see [`SORT`]); ties A–Z.
-fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
-    match sort {
-        1 => games.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| title_order(a, b))),
-        2 => games.sort_by(|a, b| b.playtime_minutes.cmp(&a.playtime_minutes).then_with(|| title_order(a, b))),
-        // The day each game entered the library (`heronite_data::added`), newest first; none last.
-        3 => {
-            games.sort_by(|a, b| title_order(a, b));
-            // Stable: the same day stays A–Z.
-            games.sort_by_cached_key(|g| std::cmp::Reverse(org.added(g)));
-        }
-        SORT_SERIES_RELEASE => sort_series_release(games, org),
-        _ => games.sort_by(|a, b| title_order(a, b)),
-    }
-}
-
 /// Order the filtered copies, preserving a shelf's own order until another
 /// sort is chosen. Search relevance takes precedence over either order.
 fn ordered_keys(mut games: Vec<&CollectionGame>, f: &Filters, org: &Organize, search: &str) -> Vec<SharedString> {
     if f.shelf_sort() != Some(f.sort) {
-        sort_games(&mut games, f.sort, org);
+        let sort = SORT.get(f.sort).map_or(SortMode::Title, |(mode, _)| *mode);
+        sort_games(&mut games, sort, org);
     }
     let tokens = search_tokens(search);
     if !tokens.is_empty() {
@@ -216,7 +201,7 @@ impl CollectionView {
         match pick {
             Pick::Sort => SORT
                 .iter()
-                .map(|s| SharedString::from(heronite_i18n::tr(s)))
+                .map(|(_, label)| SharedString::from(heronite_i18n::tr(label)))
                 .chain((f.shelf_sort() == Some(SORT.len())).then(|| SharedString::from(tr!("Default order"))))
                 .collect(),
             Pick::Status => status_options(lib),
@@ -417,10 +402,11 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    use heronite_data::console_theme::SORT_SERIES_RELEASE;
     use heronite_data::organize::{GameExtras, Organize};
-    use heronite_data::{CollectionGame, DataPaths, Library};
+    use heronite_data::{CollectionGame, DataPaths, Library, SortMode};
 
-    use super::{names_of, ordered_keys, sort_games, Check, Filters, Named, Pick, SORT, SORT_SERIES_RELEASE};
+    use super::{names_of, ordered_keys, sort_games, Check, Filters, Named, Pick, SORT};
 
     fn library() -> Library {
         let dir = tempfile::tempdir().unwrap();
@@ -649,9 +635,9 @@ mod tests {
         let extras = extras();
         let org = Organize { extras: Some(&extras), ..Default::default() };
         let mut games: Vec<&CollectionGame> = lib.games.iter().map(|g| g.as_ref()).collect();
-        sort_games(&mut games, 3, &org);
+        sort_games(&mut games, SortMode::DateAdded, &org);
         assert_eq!(titles(&games), ["Beta", "Delta", "Alpha", "Gamma"]);
-        sort_games(&mut games, 0, &org);
+        sort_games(&mut games, SortMode::Title, &org);
         assert_eq!(titles(&games), ["Alpha", "Beta", "Delta", "Gamma"]);
     }
 }

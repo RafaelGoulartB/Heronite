@@ -44,7 +44,7 @@ use super::super::super::focus::{hltb_hours, hltb_marker, hltb_note_text, HLTB_C
 use super::super::super::vm::{DetailField, DetailValue};
 use super::super::super::CollectionView;
 use super::super::hero::{fitted_title, logo_element, HeroSize};
-use super::{cinema, top_recent};
+use super::cinema;
 use crate::collection::focus_left::STAR;
 use crate::console::kit::{self, u};
 use crate::console::look;
@@ -54,8 +54,8 @@ use crate::icons::Icon;
 use crate::theme;
 use parts::{button, card, ring, section_title, BUTTON_H};
 
-/// The row of icons contains the most recently played games.
-const ROW_GAMES: usize = 40;
+/// Maximum games in the row of icons.
+pub(super) const ROW_GAMES: usize = 40;
 /// Height of the shell's top bar, design px (the page rises into it).
 const TOP_BAR: f32 = 76.;
 /// How the row glides: a touch under critical damping, ~280 ms.
@@ -268,12 +268,6 @@ fn debug_target() -> Option<(String, Option<String>)> {
 }
 
 impl CollectionView {
-    /// The tab's most recent games, ordered for browsing.
-    fn spotlight_keys(&self, spec: &TabSpec) -> Vec<SharedString> {
-        let games = self.console_games(&spec.source);
-        self.browse_keys(spec, top_recent(&games, ROW_GAMES).iter().map(|g| g.as_ref()).collect())
-    }
-
     pub(in crate::collection) fn console_wants_store_media(&self) -> bool {
         let theme = look::theme();
         let page = matches!(self.console.screen, super::super::Screen::Game(_)) && theme.game_page == GamePage::Showcase;
@@ -592,7 +586,7 @@ impl CollectionView {
     }
 
     pub(super) fn render_spotlight(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let found = self.spotlight_keys(spec);
+        let found = self.main_row(spec);
         let nav = self.tab_nav(tab);
         if let Some(i) = nav.sorted_position(&found, nav.spotlight.index) {
             nav.spotlight.index = i;
@@ -1470,7 +1464,7 @@ impl CollectionView {
     }
 
     pub(super) fn spotlight_pad(&mut self, tab: usize, spec: &TabSpec, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let found = self.spotlight_keys(spec);
+        let found = self.main_row(spec);
         if found.is_empty() {
             return false;
         }
@@ -1689,7 +1683,7 @@ impl CollectionView {
     }
 
     pub(super) fn spotlight_hints(&self, tab: usize, spec: &TabSpec) -> Vec<Hint> {
-        self.spot_page_hints(Host::Tab(tab), &self.spotlight_keys(spec))
+        self.spot_page_hints(Host::Tab(tab), &self.main_row(spec))
     }
 
     /// The hints of the page of `host`.

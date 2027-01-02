@@ -91,7 +91,7 @@ in **All options** and export.
 
 | Key | What it sets |
 | --- | --- |
-| `tabs` | One or more tabs, each with a `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`…) and optional `shelves` |
+| `tabs` | One or more tabs, each with a `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`…) and optional `sort` and `shelves` |
 | `shelves`, `shelfLimit`, `dimOthers` | The shared rows of covers in Shelves, Cinema, Series X and Worlds. Use `statuses` for one row per status and `systems` for one per emulated system. |
 | `hero` | the focused game's name or logo, facts and overview |
 | `tiles` | `shape`, `fit` (`crop` by default or `whole` to show the full cover in its original proportions), `compactGrid`, `size`, `titles`, `badges`, `corners`, `focus` |
@@ -106,6 +106,29 @@ in **All options** and export.
 
 The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,
 `wheel`, `carousel`, `xbox` (shown as Series X) and `worlds`.
+
+### Game order by tab
+
+In **Customize → Screens → Tabs (LB / RB)** or the [desktop theme editor](../../assets/screenshots/console-tab-sort.png),
+expand a tab and choose **Sort**. For example, set `"source": "installed"`
+and `"sort": "recentActivity"` to put newly added and recently played
+games first. Each game uses the later of its date added and its last play.
+Other values are `title`, `lastPlayed`, `playtime` and `dateAdded`.
+
+- **Cinema, Spotlight, Carousel and Series X** sort the main row. Spotlight
+  takes the first 40 games and Series X takes the first 12. Turning on
+  **Series A–Z, then release date** in **Filters** rearranges that selection.
+  Turn it off to see the tab's order again.
+- **Grid, Wheel and Worlds** use the tab's order when opening a game list.
+  With a tab order set, changing **Sort** in the filters affects only that
+  list for the session. In Worlds the system and genre pickers keep their
+  own order.
+- **Shelves** and **Dashboard** have no tab sort. Individual shelves and
+  widgets keep their own rules in every layout.
+
+Omit `sort` for **Default order**. Carousel and Cinema's **Not played yet**
+tab default to A–Z. The other main rows default to last played. Grid,
+Wheel and Worlds inherit the library's saved sort.
 
 ### Rows for individual tabs
 

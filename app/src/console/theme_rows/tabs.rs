@@ -83,7 +83,7 @@ pub fn follow_tab(list: &mut ListNav, rows: &[Row], m: TabMove, before: usize, a
 }
 
 /// Each tab's rows (`tab.<n>.*`, under their "Tab n" heading) as a group:
-/// closed, it shows the tab's name, layout and games in one line.
+/// closed, it shows the name, layout, games and any custom order.
 pub fn group_tabs(rows: Vec<Row>) -> Vec<Row> {
     let tab_of = |id: &str| id.strip_prefix("tab.").and_then(|r| r.split_once('.')).map(|(n, _)| n.to_string());
     let mut out: Vec<Row> = Vec::with_capacity(rows.len() + 4);
@@ -121,6 +121,7 @@ pub fn group_tabs(rows: Vec<Row>) -> Vec<Row> {
                 .iter()
                 .take_while(|k| k.parent.as_ref() == Some(&out[i].id))
                 .filter_map(|k| match &k.value {
+                    Value::Choice { index: 0, .. } if k.id.ends_with(".sort") => None,
                     Value::Choice { options, index } => options.get(*index).map(|o| o.to_string()),
                     _ => None,
                 })

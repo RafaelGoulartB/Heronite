@@ -90,6 +90,7 @@ pub(super) fn tabs(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<S
                         .child(up)
                         .child(remove),
                 )
+                .children(theme_rows::tab_sort_row(i, t).map(|r| option_row(d, &r, window, cx)))
                 .child(layouts),
         );
     }

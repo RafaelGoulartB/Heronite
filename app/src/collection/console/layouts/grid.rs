@@ -3,7 +3,8 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
-use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, TabSpec, TileShape, SORT_SERIES_RELEASE};
+pub(in crate::collection::console) use heronite_data::console_theme::CONSOLE_SORTS as SORT;
+use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, Layout, TabSpec, TileShape, SORT_SERIES_RELEASE};
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::{n_, tr};
@@ -70,6 +71,8 @@ pub(crate) struct Filters {
     pub favourites: bool,
     /// Index in [`SORT`].
     pub sort: usize,
+    /// The theme's starting order, separate from the player's live choice.
+    pub(in crate::collection::console) tab_sort: Option<usize>,
     /// 0 = any, else the library's status `status - 1`.
     pub status: usize,
     /// Index in [`category_options`].
@@ -165,7 +168,25 @@ impl Filters {
 
     /// Puts the part kept for the next time console mode starts in `k`.
     pub(crate) fn keep_in(&self, k: &mut KeptFilters) {
-        (k.show, k.sort, k.favourites) = (self.show, self.sort, self.favourites);
+        (k.show, k.favourites) = (self.show, self.favourites);
+        if self.tab_sort.is_none() {
+            k.sort = self.sort;
+        }
+    }
+
+    /// Apply a new tab default once. A subsequent choice in Filters stays
+    /// local to this tab, even while the user edits other theme settings.
+    pub(in crate::collection::console) fn sync_tab_sort(&mut self, tab: Option<&TabSpec>, kept: &KeptFilters) -> bool {
+        let sort = tab
+            .filter(|t| matches!(t.layout, Layout::Grid | Layout::Wheel | Layout::Worlds))
+            .and_then(|t| t.sort)
+            .and_then(|mode| SORT.iter().position(|(m, _)| *m == mode));
+        if self.tab_sort == sort {
+            return false;
+        }
+        self.tab_sort = sort;
+        self.sort = sort.unwrap_or_else(|| Self::from_kept(kept).sort);
+        true
     }
 
     pub(crate) fn from_kept(k: &KeptFilters) -> Self {
@@ -181,6 +202,7 @@ impl Default for Filters {
             show: 0,
             favourites: false,
             sort: heronite_data::console_theme::SORT_LAST_PLAYED,
+            tab_sort: None,
             status: 0,
             category: 0,
             group: 0,
@@ -194,9 +216,6 @@ impl Default for Filters {
 }
 
 pub(crate) const SHOW: [&str; 3] = [n_!("All games"), n_!("Installed"), n_!("Not installed")];
-/// The orders of `Filters::sort`, in persisted index order.
-pub(crate) const SORT: [&str; 5] =
-    [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added"), n_!("Series A–Z, then release date")];
 const SHOW_STEPS: [(usize, bool); 4] = [(0, false), (1, false), (0, true), (2, false)];
 /// A chip of the filter bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -321,7 +340,9 @@ impl Nav {
                 let (label, value) = match chip {
                     Chip::Shelf => (tr!("Shelves").into(), f.shelf.as_ref().unwrap().1.clone()),
                     Chip::Show => (tr!("Show").into(), show.clone().into()),
-                    Chip::Sort => (tr!("Sort").into(), SORT.get(f.sort).map_or(tr!("Default order"), |s| heronite_i18n::tr(s)).into()),
+                    Chip::Sort => {
+                        (tr!("Sort").into(), SORT.get(f.sort).map_or(tr!("Default order"), |(_, label)| heronite_i18n::tr(label)).into())
+                    }
                     Chip::Status => (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
                     Chip::Category => (tr!("Category").into(), category.clone().into()),
                     Chip::More => (field.into(), more.join(" \u{b7} ").into()),
@@ -454,6 +475,7 @@ impl CollectionView {
 
     pub(super) fn render_grid(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(lib) = self.lib.clone() else { return div().into_any_element() };
+        let keys = self.grid_keys(tab, spec);
         let panel = look::theme().layouts.grid_panel == GridPanel::Right;
         let rail = self.grid_letters(tab);
         let (tw, th) = self.console_tile_size();
@@ -461,7 +483,6 @@ impl CollectionView {
         let taken = if panel { panel_width(vw) + SIDE } else { 0. } + if rail { RAIL } else { 0. };
         let room = vw - 2. * SIDE - taken;
         let cols = (((room + GAP) / (tw + GAP)).floor() as usize).max(2);
-        let keys = self.grid_keys(tab, spec);
         let packed = self.grid_packing(tab, &keys, room, window);
         let bar = self.grid_bar(tab, spec, &lib, vw);
         let nav = &mut self.tab_nav(tab).grid;
@@ -791,7 +812,7 @@ impl CollectionView {
                     match chip {
                         Chip::Shelf => f.clear_shelf(),
                         Chip::Show => (f.show, f.favourites) = (0, false),
-                        Chip::Sort => f.sort = 0,
+                        Chip::Sort => f.sort = f.tab_sort.unwrap_or(0),
                         Chip::Status => f.status = 0,
                         Chip::Category => (f.category, f.group) = (0, 0),
                         Chip::More => (f.store, f.system, f.genre, f.shelf_pick) = (None, None, None, None),
@@ -940,6 +961,29 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_default_survives_live_filter_changes_without_changing_other_tabs() {
+        use heronite_data::SortMode;
+        for layout in [Layout::Grid, Layout::Wheel, Layout::Worlds] {
+            let mut kept = KeptFilters { sort: SORT_SERIES_RELEASE, ..Default::default() };
+            let mut tab = TabSpec::new("Library", layout, "all");
+            let mut filters = Filters::from_kept(&kept);
+            assert!(!filters.sync_tab_sort(Some(&tab), &kept));
+            tab.sort = Some(SortMode::RecentActivity);
+            assert!(filters.sync_tab_sort(Some(&tab), &kept));
+            assert_eq!(SORT[filters.sort].0, SortMode::RecentActivity);
+            filters.sort = 0;
+            filters.show = 1;
+            assert!(!filters.sync_tab_sort(Some(&tab), &kept));
+            assert_eq!(filters.sort, 0);
+            filters.keep_in(&mut kept);
+            assert_eq!((kept.sort, kept.show), (SORT_SERIES_RELEASE, 1));
+            tab.sort = None;
+            assert!(filters.sync_tab_sort(Some(&tab), &kept));
+            assert_eq!(filters.sort, SORT_SERIES_RELEASE);
+        }
+    }
+
+    #[test]
     fn kept_filters_round_trip() {
         let f = Filters { show: 1, sort: 3, favourites: true, status: 3, category: 2, genre: Some("RPG".into()), ..Filters::default() };
         let mut k = KeptFilters { carousel: 2, ..KeptFilters::default() };
@@ -954,9 +998,19 @@ mod tests {
     #[test]
     fn saved_sort_indices_keep_their_meaning() {
         use heronite_data::console_theme::{SORT_LAST_PLAYED, SORT_SERIES_RELEASE};
-
-        assert_eq!(SORT, ["A–Z", "Last played", "Most played", "Recently added", "Series A–Z, then release date"]);
-        assert_eq!(SORT[SORT_SERIES_RELEASE], "Series A–Z, then release date");
+        use heronite_data::SortMode::{DateAdded, LastPlayed, Playtime, RecentActivity, SeriesRelease, Title};
+        assert_eq!(
+            SORT,
+            [
+                (Title, "A–Z"),
+                (LastPlayed, "Last played"),
+                (Playtime, "Most played"),
+                (DateAdded, "Recently added"),
+                (SeriesRelease, "Series A–Z, then release date"),
+                (RecentActivity, "Recent activity"),
+            ]
+        );
+        assert_eq!(SORT[SORT_SERIES_RELEASE].1, "Series A–Z, then release date");
         assert_eq!(Filters::default().sort, SORT_LAST_PLAYED);
         for sort in 0..SORT.len() {
             let filters = Filters::from_kept(&KeptFilters { sort, ..KeptFilters::default() });
