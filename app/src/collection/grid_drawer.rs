@@ -513,7 +513,7 @@ fn number_tile(label: &'static str, value: SharedString) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{DrawerArt, BODY_MIN};
 
     #[test]
     fn art_grows_with_the_drawer_but_leaves_room_to_play() {

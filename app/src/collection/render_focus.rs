@@ -626,7 +626,7 @@ impl<F: Fn(&(), &mut Window, &mut App) + 'static> IntoFn for F {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{theme_hero_size, SharedString};
 
     #[test]
     fn banner_texture_is_stable_within_a_resize_step() {
