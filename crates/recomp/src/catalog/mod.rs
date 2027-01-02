@@ -46,7 +46,8 @@ impl Source {
 
     fn cache_format(self) -> u32 {
         match self {
-            Source::RecompLauncher => 1,
+            // The first format omitted the newer entries and developers' own servers.
+            Source::RecompLauncher => 2,
             // The first format omitted the ids Quiver uses for installs.
             Source::Quiver => 2,
         }

@@ -1,0 +1,18 @@
+{
+  "Add the Microsoft Store and PC Game Pass games installed on this PC": "Додати ігри з Microsoft Store та PC Game Pass, встановлені на цьому ПК",
+  "Could not open the Xbox app: {error}": "Не вдалося відкрити додаток Xbox: {error}",
+  "Get the Xbox app": "Завантажити додаток Xbox",
+  "Install PC Game Pass and Microsoft Store games": "Встановити ігри з PC Game Pass та Microsoft Store",
+  "Microsoft Store and PC Game Pass games": "Ігри з Microsoft Store та PC Game Pass",
+  "Microsoft Store games run on Windows only": "Ігри з Microsoft Store працюють лише в Windows",
+  "No games yet. Install them in the Xbox app or the Microsoft Store: they come into your Collection by themselves.": "Ігор ще немає. Встановіть їх у додатку Xbox або в Microsoft Store: вони автоматично потраплять до вашої колекції.",
+  "Open the Xbox app": "Відкрийте додаток Xbox",
+  "Read games now": "Переглянути ігри зараз",
+  "Read the Xbox games": "Переглянути ігри Xbox",
+  "The Collection already has every game installed from the Xbox app.": "У колекції вже є всі ігри, встановлені з додатка Xbox.",
+  "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "Додаток Xbox не знайдено на цьому ПК. Завантажте його з Microsoft Store, щоб встановити ігри PC Game Pass; ігри, які ви встановили з Microsoft Store, все одно з’являться тут.",
+  "Xbox app found": "Додаток Xbox знайдено",
+  "Xbox app not found": "Додаток Xbox не знайдено",
+  "{n} game installed": "{n} гра встановлена",
+  "{n} games installed": "{n} ігри встановлено"
+}

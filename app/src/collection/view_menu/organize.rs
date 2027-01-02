@@ -37,6 +37,7 @@ pub(in crate::collection) fn sort_label(mode: SortMode) -> &'static str {
         SortMode::TimesPlayed => tr!("Times played"),
         SortMode::InstallSize => tr!("Install size"),
         SortMode::ReleaseDate => tr!("Release date"),
+        SortMode::SeriesRelease => tr!("Series → release date"),
         SortMode::Rating => tr!("Your rating"),
         SortMode::ProtonDb => tr!("ProtonDB"),
         SortMode::CriticScore => tr!("Critic score"),
@@ -52,6 +53,7 @@ pub(super) fn sort_short(mode: SortMode) -> &'static str {
         SortMode::TimesPlayed => tr!("Sessions"),
         SortMode::InstallSize => tr!("Size"),
         SortMode::ReleaseDate => tr!("Release"),
+        SortMode::SeriesRelease => tr!("Series"),
         SortMode::Rating => tr!("Rating"),
         SortMode::CriticScore => tr!("Score"),
         SortMode::RecentActivity => tr!("Activity"),
@@ -68,6 +70,7 @@ pub(in crate::collection) fn sort_icon(mode: SortMode) -> Icon {
         SortMode::TimesPlayed => Icon::Replay,
         SortMode::InstallSize => Icon::FaHardDrive,
         SortMode::ReleaseDate => Icon::Event,
+        SortMode::SeriesRelease => Icon::Folder,
         SortMode::Rating => Icon::Star,
         SortMode::ProtonDb => Icon::BrandProtonDb,
         SortMode::CriticScore => Icon::BarChart,
@@ -77,7 +80,7 @@ pub(in crate::collection) fn sort_icon(mode: SortMode) -> Icon {
 
 pub(in crate::collection) fn sort_direction(mode: SortMode, descending: bool) -> &'static str {
     let (natural, turned) = match mode {
-        SortMode::Title => (tr!("A → Z"), tr!("Z → A")),
+        SortMode::Title | SortMode::SeriesRelease => (tr!("A → Z"), tr!("Z → A")),
         SortMode::LastPlayed | SortMode::RecentActivity => (tr!("Recent first"), tr!("Oldest first")),
         SortMode::Playtime | SortMode::TimesPlayed => (tr!("Most first"), tr!("Least first")),
         SortMode::DateAdded | SortMode::ReleaseDate => (tr!("Newest first"), tr!("Oldest first")),
@@ -94,7 +97,7 @@ pub(in crate::collection) fn sort_direction(mode: SortMode, descending: bool) ->
 
 pub(in crate::collection) fn sort_direction_icon(mode: SortMode, descending: bool) -> Icon {
     // Up for A → Z, down for "most / newest first", as the words say.
-    if (mode == SortMode::Title) == descending {
+    if mode.natural_descending() != descending {
         Icon::ArrowDownward
     } else {
         Icon::ArrowUpward
@@ -411,6 +414,8 @@ mod direction_tests {
     #[test]
     fn direction_follows_each_fields_natural_order() {
         assert_eq!(sort_direction(SortMode::Title, false), tr!("A → Z"));
+        assert_eq!(sort_direction(SortMode::SeriesRelease, false), tr!("A → Z"));
+        assert_eq!(sort_direction(SortMode::SeriesRelease, true), tr!("Z → A"));
         assert_eq!(sort_direction(SortMode::Playtime, false), tr!("Most first"));
         assert_eq!(sort_direction(SortMode::Playtime, true), tr!("Least first"));
         assert_eq!(sort_direction(SortMode::InstallSize, false), tr!("Largest first"));
@@ -418,7 +423,7 @@ mod direction_tests {
         assert_eq!(sort_direction(SortMode::ProtonDb, false), tr!("Best first"));
         assert_eq!(sort_direction(SortMode::ProtonDb, true), tr!("Worst first"));
         for mode in SortMode::ALL {
-            let natural = if mode == SortMode::Title { Icon::ArrowUpward } else { Icon::ArrowDownward };
+            let natural = if matches!(mode, SortMode::Title | SortMode::SeriesRelease) { Icon::ArrowUpward } else { Icon::ArrowDownward };
             assert_eq!(sort_direction_icon(mode, false), natural);
             assert_ne!(sort_direction_icon(mode, true), natural);
         }

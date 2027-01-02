@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use heronite_images::public::{agent as public_agent, not_public};
+use heronite_images::public::{agent as public_agent, catalog_agent, not_public};
 use heronite_package::id::{https_url, sha256_hex};
 use heronite_package::net::{check as check_host_rules, scrub, shown, HostRule, RateLimiter};
 use parking_lot::Mutex;
@@ -59,9 +59,8 @@ pub const RATE_LIMITED: &str = "rate limit exceeded for this extension";
 /// Secret-store service name for sealed extension cookie jars.
 pub const COOKIE_SECRET_SERVICE: &str = "heronite-ext-cookies";
 
-/// Concrete [`ListFetcher`] backed by [`heronite_images::public::agent`],
-/// enforcing HTTPS-only URLs, public IPs only (no proxies, no private ranges),
-/// redirect re-checks, and strict byte caps.
+/// Fetches lists and packages over HTTPS with [`catalog_agent`], checking
+/// every redirect and limiting the response size.
 #[derive(Debug, Clone)]
 pub struct UreqListFetcher {
     timeout: Duration,
@@ -81,7 +80,7 @@ impl UreqListFetcher {
     fn shared_agent() -> &'static Agent {
         static AGENT: OnceLock<Agent> = OnceLock::new();
         AGENT.get_or_init(|| {
-            public_agent(
+            catalog_agent(
                 Agent::config_builder()
                     .http_status_as_error(false)
                     .max_redirects(0)

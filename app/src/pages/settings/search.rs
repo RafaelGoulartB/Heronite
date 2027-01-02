@@ -164,7 +164,11 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
         Topic::Files,
         &["Game files", "Read achievements from game files", "Local achievements", "Emulator trophies", "Read trophies from emulators"],
     ),
-    (Section::Achievements, Topic::Moments, &["Achievement moments", "Automatic capture", "Rare achievements only"]),
+    (
+        Section::Achievements,
+        Topic::Moments,
+        &["Achievement moments", "Automatic capture", "Screenshot method on niri", "Rare achievements only"],
+    ),
     (
         Section::Achievements,
         Topic::Alerts,
@@ -653,6 +657,7 @@ fn settings_of(section: Section) -> Vec<Setting> {
         .flat_map(|(_, labels)| labels.iter().copied())
         .filter(|label| *label != labels::REPLAY && *label != "Save the replay" || Section::Replay.available())
         .filter(|label| *label != "Controller button" || super::overlay::pad_choosable())
+        .filter(|label| *label != "Screenshot method on niri" || heronite_platform::features::niri_session())
         .filter(|label| *label != "Close Heronite when a game starts" || crate::system::settings::can_close_on_launch())
         .map(|label| Setting { label, tab: None })
         .collect();
@@ -784,6 +789,15 @@ mod tests {
         for (query, label) in [("sandbox", "Sandbox"), ("system home", "Use system home directory")] {
             assert_eq!(search(query)[0].pick(), Pick::Setting(Section::GameDefaults, Setting { label, tab: Some(Tab::Sandbox) }));
         }
+    }
+
+    #[test]
+    fn niri_screenshot_method_is_searchable_in_moments_only_on_niri() {
+        use super::{settings_of, Section, Topic, TOPICS};
+        let label = "Screenshot method on niri";
+        assert!(TOPICS.iter().any(|(s, t, labels)| *s == Section::Achievements && *t == Topic::Moments && labels.contains(&label)));
+        let found = settings_of(Section::Achievements).iter().any(|s| s.label == label);
+        assert_eq!(found, heronite_platform::features::niri_session());
     }
 
     #[test]

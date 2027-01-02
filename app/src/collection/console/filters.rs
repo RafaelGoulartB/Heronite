@@ -1,6 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{Layout, TabSpec};
+use heronite_data::console_theme::{Layout, TabSpec, SORT_SERIES_RELEASE};
 use heronite_data::CollectionGame;
 use heronite_i18n::{n_, tr};
 
@@ -19,12 +19,18 @@ use crate::ui::icon;
 /// The labels of the Grid's `SHOW`, short enough for a third of the panel.
 const SHOW_LABELS: [&str; 3] = [n_!("All"), n_!("Installed"), n_!("Not installed")];
 
+pub(super) enum Scope {
+    Shelf,
+    WorldSearch,
+}
+
 pub(super) enum Results {
     Search,
     /// View all and a search from the Worlds picker both open a temporary
     /// grid over the current tab, leaving the library as it was.
     Scoped {
         origin: TabSpec,
+        scope: Scope,
         previous_search: String,
         previous_grid: Box<layouts::GridNav>,
     },
@@ -32,6 +38,7 @@ pub(super) enum Results {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
+    Series,
     Search,
     Shelf,
     Show,
@@ -42,6 +49,8 @@ enum Item {
 #[derive(Default)]
 pub(super) struct FiltersNav {
     focus: usize,
+    /// An optional main row above the Library controls. Search still opens on the text field.
+    row: Option<TabSpec>,
     // Cancel a search opened from the picker if no filter was changed.
     preview: bool,
     scroll: ScrollHandle,
@@ -67,6 +76,12 @@ fn target_for(tab: usize, spec: TabSpec, tabs: &[TabSpec], scoped: bool) -> (usi
 }
 
 impl ConsoleUi {
+    /// A search from the Worlds picker follows edits to its tab. View all
+    /// follows the shelf, even for a simple filter such as Installed.
+    pub(super) fn follows_tab_sort(&self, tab: usize) -> bool {
+        tab != self.tab || !matches!(self.results, Some(Results::Scoped { scope: Scope::Shelf, .. }))
+    }
+
     pub(super) fn results_origin_changed(&self, tabs: &[TabSpec], rows: &[heronite_data::console_theme::ShelfSpec]) -> bool {
         let Some(Results::Scoped { origin, .. }) = &self.results else { return false };
         let computed = self.tab_navs.get(self.tab).and_then(|nav| nav.grid.filters.shelf.as_ref());
@@ -102,20 +117,24 @@ impl CollectionView {
         target_for(tab, spec, &look::theme().tabs, self.viewing_scoped_grid())
     }
 
-    pub(super) fn open_scoped_grid(&mut self, origin: TabSpec, filters: Filters) {
+    pub(super) fn open_scoped_grid(&mut self, origin: TabSpec, scope: Scope, filters: Filters) {
         let previous_grid = Box::new(std::mem::take(&mut self.tab_nav(self.console.tab).grid));
-        self.console.results = Some(Results::Scoped { origin, previous_grid, previous_search: std::mem::take(&mut self.console.search) });
+        self.console.results =
+            Some(Results::Scoped { origin, scope, previous_grid, previous_search: std::mem::take(&mut self.console.search) });
         self.tab_nav(self.console.tab).grid.filters = filters;
     }
 
     /// Opens the panel with the search field focused.
     pub(super) fn open_console_filters(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let spec = self.console_tab_spec().1;
+        let (tab, spec) = self.console_tab_spec();
+        let row = (self.console.results.is_none() && self.console.tab_navs.get(tab).is_some_and(|n| n.can_sort_row(spec.layout)))
+            .then(|| spec.clone());
         let preview = spec.layout == Layout::Worlds && !self.console.worlds.open() && self.console.results.is_none();
         if preview {
-            self.open_scoped_grid(spec, self.console.world_filters());
+            let filters = self.console.world_filters(&spec);
+            self.open_scoped_grid(spec, Scope::WorldSearch, filters);
         }
-        self.console.filters = Some(FiltersNav { preview, ..Default::default() });
+        self.console.filters = Some(FiltersNav { focus: usize::from(row.is_some()), row, preview, ..Default::default() });
         cx.notify();
     }
 
@@ -123,6 +142,9 @@ impl CollectionView {
     pub(super) fn console_show_filtered(&mut self) {
         if let Some(panel) = &mut self.console.filters {
             panel.preview = false;
+            if panel.row.take().is_some() {
+                panel.focus = panel.focus.saturating_sub(1);
+            }
         }
         let (target, _) = self.filters_target();
         let nav = &mut self.tab_nav(target).grid;
@@ -141,13 +163,17 @@ impl CollectionView {
     }
 
     fn target_filters(&self, target: usize) -> Filters {
-        self.console.tab_navs.get(target).map_or_else(|| Filters::from_kept(self.console.kept_filters), |n| n.grid.filters.clone())
+        self.console.tab_navs.get(target).map_or_else(|| Filters::from_kept(&self.console.kept_filters), |n| n.grid.filters.clone())
     }
 
     fn filter_items(&self) -> Vec<Item> {
         let (target, spec) = self.filters_target();
         let f = self.target_filters(target);
-        let mut v = vec![Item::Search];
+        let mut v = Vec::new();
+        if self.console.filters.as_ref().is_some_and(|panel| panel.row.is_some()) {
+            v.push(Item::Series);
+        }
+        v.push(Item::Search);
         if f.shelf.is_some() {
             v.push(Item::Shelf);
         }
@@ -179,6 +205,17 @@ impl CollectionView {
                 self.filters_keyboard(window, cx);
                 return true;
             }
+            Pad::Left | Pad::Right | Pad::A | Pad::X if items[i] == Item::Series => {
+                let Some(spec) = nav.row.as_ref() else { return true };
+                let on = self.console.kept_filters.series_in(spec);
+                let next = pad == Pad::Right || (pad == Pad::A && !on);
+                if on != next {
+                    let spec = spec.clone();
+                    self.tab_nav(self.console.tab).row_focus = self.console.art_want.clone();
+                    self.keep_console_filters(|k| k.set_series_in(&spec, next));
+                }
+                return true;
+            }
             _ => {}
         }
         let (target, spec) = self.filters_target();
@@ -192,7 +229,11 @@ impl CollectionView {
         }
         let mut f = before.0.clone();
         match (pad, items[i]) {
-            (Pad::X, _) => f = Filters::default(),
+            (Pad::X, _) => {
+                let tab_sort = f.tab_sort;
+                f = Filters { tab_sort, ..Filters::default() };
+                f.sort = tab_sort.unwrap_or(f.sort);
+            }
             (Pad::A, Item::Shelf) => f.clear_shelf(),
             // ◀ ▶ stop at the ends; A goes round.
             (Pad::Left | Pad::Right, Item::Show) => f.show = layouts::step(f.show, SHOW.len(), pad.dir(), false),
@@ -248,6 +289,7 @@ impl CollectionView {
 
     pub(super) fn filters_hints(&self) -> Vec<Hint> {
         let mut h = match self.focused_filter() {
+            Some(Item::Series) => return vec![hint(Btn::A, tr!("Change")), hint(Btn::X, tr!("Turn off")), hint(Btn::B, tr!("Done"))],
             Some(Item::Search) => vec![hint(Btn::A, tr!("Type"))],
             Some(Item::Shelf) => vec![hint(Btn::A, tr!("Clear"))],
             Some(Item::Favourites) => vec![hint(Btn::A, tr!("Change"))],
@@ -271,6 +313,7 @@ impl CollectionView {
         };
         let counts = [count(&|_| true), count(&|g| g.installed), count(&|g| !g.installed)];
         let shown = self.grid_keys(target, &spec).len();
+        let tally = tr!("{shown} of {total} games", shown, total = counts[0]);
         let search = self.console.search.clone();
 
         let tint = |on: bool| -> Hsla {
@@ -308,7 +351,15 @@ impl CollectionView {
                 .on_hover_pads(to(item, &[]))
                 .on_pads(to(item, &[Pad::A]))
                 .child(div().relative().child(icon(ic, u(20.), tint(on))))
-                .child(div().relative().flex_1().min_w_0().truncate().text_size(u(17.)).child(label.to_string()))
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .when(item != Item::Series, |d| d.truncate())
+                        .text_size(u(17.))
+                        .child(label.to_string()),
+                )
                 .child(div().relative().child(value))
                 .into_any_element()
         };
@@ -333,8 +384,23 @@ impl CollectionView {
         };
 
         // The body's children, and where each item is among them (for the scroll).
-        let mut children: Vec<AnyElement> = vec![field.into_any_element()];
-        let mut places: Vec<(Item, usize)> = vec![(Item::Search, 0)];
+        let mut children: Vec<AnyElement> = Vec::new();
+        let mut places: Vec<(Item, usize)> = Vec::new();
+        if let Some(tab) = self.console.filters.as_ref().and_then(|panel| panel.row.as_ref()) {
+            places.push((Item::Series, children.len()));
+            children.push(kit::caption(format!("{} · {}", super::tab_label(tab), tr!("Sort"))).truncate().into_any_element());
+            children.push(row(
+                Item::Series,
+                heronite_i18n::tr(layouts::SORT[SORT_SERIES_RELEASE].1),
+                Icon::ViewList,
+                kit::toggle_pill(self.console.kept_filters.series_in(tab), focus == Item::Series).into_any_element(),
+            ));
+            // The game count and the controls below it belong to the search target, which can be a different tab.
+            let target_name = if target < look::theme().tabs.len() { super::tab_label(&spec) } else { tr!("Library").into() };
+            children.push(kit::caption(format!("{target_name} · {tally}")).truncate().into_any_element());
+        }
+        places.push((Item::Search, children.len()));
+        children.push(field.into_any_element());
         if let Some((_, title)) = &f.shelf {
             places.push((Item::Shelf, children.len()));
             children.push(row(
@@ -390,14 +456,17 @@ impl CollectionView {
             // Room for the focus pill's edge and glow, which the scroll clips.
             .p(u(4.))
             .children(children);
-        let head =
-            div().flex().flex_none().items_end().justify_between().gap(u(12.)).px(u(12.)).child(kit::title(tr!("Filters"), 30.)).child(
-                div().pb(u(3.)).flex_none().text_size(u(15.)).text_color(theme::text_muted()).child(tr!(
-                    "{shown} of {total} games",
-                    shown,
-                    total = counts[0]
-                )),
-            );
+        let head = div()
+            .flex()
+            .flex_none()
+            .items_end()
+            .justify_between()
+            .gap(u(12.))
+            .px(u(12.))
+            .child(kit::title(tr!("Filters"), 30.))
+            .when(nav.row.is_none(), |head| {
+                head.child(div().pb(u(3.)).flex_none().text_size(u(15.)).text_color(theme::text_muted()).child(tally))
+            });
         let panel = div()
             .absolute()
             .top_0()
@@ -473,7 +542,7 @@ fn segments(options: &[(SharedString, Option<usize>)], current: usize, focused: 
 
 #[cfg(test)]
 mod tests {
-    use super::{target_for, ConsoleUi, Layout, Results, TabSpec};
+    use super::{target_for, ConsoleUi, Layout, Results, Scope, TabSpec};
 
     #[test]
     fn a_picker_search_is_temporary_even_if_the_panel_closes_unchanged() {
@@ -483,9 +552,11 @@ mod tests {
             ui.tab_navs[0].grid.index = 4;
             ui.results = Some(Results::Scoped {
                 origin: TabSpec::new("Worlds", Layout::Worlds, "installed"),
+                scope: Scope::WorldSearch,
                 previous_search: "other tab".into(),
                 previous_grid: Box::new(std::mem::take(&mut ui.tab_navs[0].grid)),
             });
+            assert!(ui.follows_tab_sort(0));
             ui.filters = Some(super::FiltersNav { preview, ..Default::default() });
             ui.search = "picker only".into();
             ui.close_filters();
@@ -506,13 +577,18 @@ mod tests {
         let mut console = ConsoleUi::default();
         console.tab_navs.push(Default::default());
         console.kept_filters.show = 2;
+        console.kept_filters.sort = heronite_data::console_theme::SORT_SERIES_RELEASE;
+        console.tab_navs[0].grid.filters = super::Filters::from_kept(&console.kept_filters);
         console.tab_navs[0].grid.index = 9;
         console.tab_navs[0].grid.filters.favourites = true;
         console.results = Some(Results::Scoped {
+            scope: Scope::Shelf,
             previous_grid: Box::new(std::mem::take(&mut console.tab_navs[0].grid)),
             origin: origin.clone(),
             previous_search: "library query".into(),
         });
+        assert!(!console.follows_tab_sort(0));
+        assert!(console.follows_tab_sort(1));
         console.search = "shelf query".into();
         assert!(!console.results_origin_changed(std::slice::from_ref(&origin), &[]));
         console.tab_navs[0].grid.filters.shelf = Some(("recent".into(), "Recent".into()));
@@ -530,9 +606,30 @@ mod tests {
         console.close_results();
         assert_eq!(console.search, "library query");
         assert_eq!(console.kept_filters.show, 2);
+        assert_eq!(console.kept_filters.sort, heronite_data::console_theme::SORT_SERIES_RELEASE);
+        assert_eq!(console.tab_navs[0].grid.filters.sort, console.kept_filters.sort);
         assert_eq!(console.tab_navs[0].grid.index, 9);
         assert!(console.tab_navs[0].grid.filters.favourites);
         assert!(console.results.is_none());
+    }
+
+    #[test]
+    fn every_layout_routes_the_sort_picker_to_its_existing_game_list() {
+        let library = TabSpec::new("Library", Layout::Grid, "all");
+        for &layout in Layout::ALL {
+            let tab = TabSpec::new("Favourites", layout, "favourites");
+            let tabs = [tab.clone(), library.clone()];
+            let (i, target) = target_for(0, tab.clone(), &tabs, false);
+            match layout {
+                Layout::Grid | Layout::Wheel => assert_eq!((i, target), (0, tab)),
+                Layout::Worlds => assert_eq!((i, target.layout, target.source), (0, Layout::Grid, tab.source)),
+                Layout::Cinema | Layout::Carousel | Layout::Shelves | Layout::Xbox | Layout::Dashboard | Layout::Spotlight => {
+                    assert_eq!((i, target), (1, library.clone()));
+                    let (i, results) = target_for(0, tab.clone(), &tabs[..1], false);
+                    assert_eq!((i, results.layout, results.source), (1, Layout::Grid, tab.source));
+                }
+            }
+        }
     }
 
     #[test]

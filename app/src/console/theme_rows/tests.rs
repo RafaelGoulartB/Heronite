@@ -81,6 +81,59 @@ fn cover_fit_can_be_changed_and_reset_independently_of_shape() {
 }
 
 #[test]
+fn compact_grid_needs_whole_covers_and_a_grid_tab() {
+    let mut prefs = classic();
+    let id = "tiles.compact_grid";
+    let enabled = |p: &ConsolePrefs| rows_of(p, Card::Covers).into_iter().find(|r| r.id.as_ref() == id).unwrap().enabled;
+    assert!(!enabled(&prefs));
+    assert!(change(&mut prefs, "tiles.fit", choice(1)));
+    assert!(enabled(&prefs));
+    assert!(change(&mut prefs, id, Value::Toggle(true)));
+    assert!(prefs.theme.tiles.compact_grid);
+    let reset = reset_command(id, &prefs, &presets::classic()).unwrap();
+    assert!(run(&mut prefs, &reset, &data()));
+    assert!(!prefs.theme.tiles.compact_grid && prefs.theme.tiles.whole_covers());
+    prefs.theme.tabs.retain(|t| t.layout != Layout::Grid);
+    assert!(!enabled(&prefs));
+}
+
+#[test]
+fn main_row_sort_is_per_tab_and_default_restores_the_theme() {
+    use heronite_data::SortMode;
+    let mut p = classic();
+    p.theme.tabs = vec![
+        TabSpec::new("First", Layout::Cinema, "installed"),
+        TabSpec::new("Second", Layout::Spotlight, "installed"),
+        TabSpec::new("Grid", Layout::Grid, "installed"),
+    ];
+    let base = p.theme.clone();
+    let summary =
+        |p: &ConsolePrefs| group_tabs(rows_of(p, Card::Tabs)).into_iter().find(|r| r.id.as_ref() == "tab.1").unwrap().summary.unwrap();
+    assert!(!summary(&p).contains(tr!("Default order")));
+    let rows = rows_of(&p, Card::Tabs);
+    assert_eq!(rows.iter().filter(|r| r.id.ends_with(".sort")).count(), 3);
+    let row = rows.iter().find(|r| r.id.as_ref() == "tab.1.sort").unwrap();
+    let Value::Choice { options, index } = &row.value else { panic!() };
+    assert_eq!(*index, 0);
+    let recent = options.iter().position(|label| label.as_ref() == tr!("Recent activity")).unwrap();
+    assert!(change(&mut p, "tab.1.sort", choice(recent)));
+    assert_eq!(p.theme.tabs[0].sort, None);
+    assert_eq!(p.theme.tabs[1].sort, Some(SortMode::RecentActivity));
+    assert!(summary(&p).contains(tr!("Recent activity")));
+    for (index, &layout) in Layout::ALL.iter().enumerate() {
+        change(&mut p, "tab.1.layout", choice(index));
+        let visible = !matches!(layout, Layout::Shelves | Layout::Dashboard);
+        assert_eq!(tab_sort_row(1, &p.theme.tabs[1]).is_some(), visible, "{layout:?}");
+        assert_eq!(summary(&p).contains(tr!("Recent activity")), visible);
+    }
+    change(&mut p, "tab.1.layout", choice(Layout::ALL.iter().position(|l| *l == Layout::Spotlight).unwrap()));
+    assert_eq!(changed_in(&[Card::Tabs], &p, &base), 1);
+    assert!(!change(&mut p, "tab.1.sort", choice(99)));
+    assert!(change(&mut p, "tab.1.sort", choice(0)));
+    assert_eq!(p.theme, base);
+}
+
+#[test]
 fn tabs_have_no_fixed_cap_and_keep_a_last_tab() {
     let mut p = classic();
     let add = Command::new("tab.add", Arg::Press);

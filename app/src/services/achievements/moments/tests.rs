@@ -89,6 +89,40 @@ fn frame(at: DateTime<Utc>) -> Capture {
 }
 
 #[test]
+fn a_screenshot_backend_change_preserves_live_reads_and_prevents_reusing_an_earlier_frame() {
+    let now = Utc::now();
+    let before = now - Duration::seconds(1);
+    let mut session = Session {
+        since: before,
+        permission: Arc::new(()),
+        screenshots: Arc::new(()),
+        seen: HashSet::from([(Source::Local, "seen".to_owned())]),
+        recent: HashMap::from([(before.timestamp(), frame(before))]),
+        replay: None,
+    };
+    let live_read = session.permission();
+    let pending = session.capture_permission(MomentMode::Screenshot);
+    assert!(pending.upgrade().is_some());
+    session.change_screenshot_backend(now);
+    assert!(live_read.ptr_eq(&session.permission()));
+    assert!(live_read.upgrade().is_some());
+    assert!(pending.upgrade().is_none());
+    let new_capture = session.capture_permission(MomentMode::Screenshot);
+    assert!(new_capture.upgrade().is_some());
+    assert!(session.recent.is_empty());
+    let batch = [
+        unlock(Source::Local, "late", Some(before), None),
+        unlock(Source::Local, "seen", Some(now), None),
+        unlock(Source::Local, "new", Some(now), None),
+    ];
+    let picked = select(&batch, session.since, now, &settings(), &mut session.seen);
+    assert_eq!(picked.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["new"]);
+    drop(session);
+    assert!(live_read.upgrade().is_none());
+    assert!(new_capture.upgrade().is_none());
+}
+
+#[test]
 fn a_slow_capture_expires_only_the_old_links_in_the_batch() {
     let read = Utc::now();
     let at = read + Duration::milliseconds(500);

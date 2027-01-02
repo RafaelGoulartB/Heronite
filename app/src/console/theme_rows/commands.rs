@@ -280,6 +280,14 @@ fn apply_indexed(prefs: &mut ConsolePrefs, cmd: &Command, data: &Data) {
                 tab.source = source.clone();
             }
         }
+    } else if let Some(i) = tab_index(id, ".sort") {
+        if let (Arg::Value(Value::Choice { index, .. }), Some(tab)) = (&cmd.arg, t.tabs.get_mut(i)) {
+            if *index == 0 {
+                tab.sort = None;
+            } else if let Some((mode, _)) = tab_sorts().nth(*index - 1) {
+                tab.sort = Some(mode);
+            }
+        }
     } else if let Some(i) = tab_index(id, ".up") {
         shift(&mut t.tabs, i, -1);
     } else if let Some(i) = tab_index(id, ".remove") {

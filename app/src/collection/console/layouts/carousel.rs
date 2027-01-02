@@ -1,26 +1,27 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::art::CoverOrigin;
 use heronite_data::console_theme::{
-    CarouselStyle, HeroTitle, KeptFilters, Layout, TabBar, TabSpec, TileShape, TileSize, CAROUSEL_INSTALLED,
+    CarouselStyle, HeroTitle, KeptFilters, Layout, TabBar, TabSpec, TileShape, TileSize, CAROUSEL_INSTALLED, SORT_SERIES_RELEASE,
 };
 use heronite_data::cover_family::CoverFamily;
-use heronite_data::CollectionGame;
+use heronite_data::{CollectionGame, SortMode};
 use heronite_i18n::{n_, tr};
 use heronite_images::{Variant, REFLECTION_PART};
 
 use super::super::super::CollectionView;
 use super::super::hero::{fitted_title, played_time, HeroSize};
-use super::super::sources::{by_title, keys};
 use super::super::tile;
-use super::grid::{jump_letter, letter_of};
+use super::grid::{game_letter, jump_letter};
 use crate::collection::data::played_ago;
 use crate::collection::whole_cover;
 use crate::console::kit::{self, u};
 use crate::console::look::{self, case_size, CASE_FRAME, CASE_STRIP};
 use crate::console::motion;
+use crate::console::order::main_sort;
 use crate::console::pointer::{self, Clickable};
 use crate::console::{hint, Btn, Hint, Pad};
 use crate::icons::Icon;
@@ -29,6 +30,14 @@ use crate::theme;
 /// The pills by id (what `KeptFilters::carousel` keeps), and the order they show in.
 const FILTERS: [&str; 4] = [n_!("All"), n_!("Installed"), n_!("Favourites"), n_!("Playing")];
 const ORDER: [usize; 4] = [CAROUSEL_INSTALLED, 0, 2, 3];
+
+fn letter_sort(spec: &TabSpec, kept: &KeptFilters) -> Option<usize> {
+    if kept.series_in(spec) {
+        Some(SORT_SERIES_RELEASE)
+    } else {
+        (main_sort(spec) == SortMode::Title).then_some(0)
+    }
+}
 
 /// Where pill `id` shows in the row.
 fn place_of(id: usize) -> usize {
@@ -132,7 +141,7 @@ pub(crate) struct Nav {
 }
 
 impl Nav {
-    pub(crate) fn from_kept(k: KeptFilters) -> Self {
+    pub(crate) fn from_kept(k: &KeptFilters) -> Self {
         Self { filter: if k.carousel < FILTERS.len() { k.carousel } else { CAROUSEL_INSTALLED }, ..Self::default() }
     }
 
@@ -359,7 +368,7 @@ fn divider() -> Div {
     div().flex_none().w(px(1.)).h(u(28.)).mx(u(22.)).bg(kit::ink(0.2))
 }
 
-fn place(tab: usize, letter: char, index: usize, n: usize) -> Div {
+fn place(tab: usize, letter: Option<char>, index: usize, n: usize) -> Div {
     let k = kit::scale();
     let mark = (TRACK / n as f32).clamp(12., 44.);
     let at = if n > 1 { index as f32 / (n - 1) as f32 } else { 0. };
@@ -376,7 +385,14 @@ fn place(tab: usize, letter: char, index: usize, n: usize) -> Div {
         .items_center()
         .gap(u(14.))
         .text_size(u(13.5))
-        .child(side(96.).flex().justify_end().font_weight(theme::W_BOLD).text_color(theme::text_muted()).child(letter.to_string()))
+        .child(
+            side(96.)
+                .flex()
+                .justify_end()
+                .font_weight(theme::W_BOLD)
+                .text_color(theme::text_muted())
+                .children(letter.map(|c| c.to_string())),
+        )
         .child(line)
         .child(side(96.).text_color(theme::text_dim()).child(tr!("{index} of {total}", index = index + 1, total = n)))
 }
@@ -506,8 +522,17 @@ impl CollectionView {
         self.tab_nav(tab).carousel.set_filter(pill, at);
     }
 
-    /// The games of the tab that pass pill `filter`, sorted A–Z.
-    fn carousel_keys(&self, spec: &TabSpec, filter: usize) -> Vec<SharedString> {
+    /// The games of the tab that pass pill `filter`.
+    fn carousel_keys(&self, spec: &TabSpec, filter: usize) -> Arc<[SharedString]> {
+        // Running games can change independently of the library.
+        match filter {
+            0 => self.main_row(spec),
+            3 => self.carousel_games(spec, filter).into(),
+            _ => self.cached_row(spec, filter, || self.carousel_games(spec, filter)),
+        }
+    }
+
+    fn carousel_games(&self, spec: &TabSpec, filter: usize) -> Vec<SharedString> {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         let playing = |g: &CollectionGame| {
             self.playing.contains_key(&g.app_name)
@@ -525,12 +550,12 @@ impl CollectionView {
                 _ => true,
             })
             .collect();
-        keys(by_title(self.collapse_copies(lib, picked)))
+        super::ordered_row(spec, self.collapse_copies(lib, picked), &self.console.kept_filters, &self.organize())
     }
 
-    /// The rail letter of `key`'s game (`#` for digits and symbols).
-    fn carousel_letter(&self, key: &str) -> char {
-        self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| letter_of(&g.sort_key))
+    /// Use the same initials for the rail and LT/RT, looking up the tab's order once.
+    fn carousel_letter(&self, key: &SharedString, sort: usize) -> char {
+        self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| game_letter(g, sort))
     }
 
     fn carousel_floor(&mut self, key: &SharedString, family: CoverFamily, pw: u32, ph: u32, priority: i32) -> Option<ImageSource> {
@@ -545,7 +570,15 @@ impl CollectionView {
         let all = self.carousel_keys(spec, filter);
         let n = all.len();
         let loaded = self.lib.is_some();
-        let nav = &mut self.tab_nav(tab).carousel;
+        let initials = letter_sort(spec, &self.console.kept_filters);
+        let tab_nav = self.tab_nav(tab);
+        if let Some(i) = tab_nav.sorted_position(&all, tab_nav.carousel.index) {
+            tab_nav.carousel.index = i;
+        }
+        let nav = &mut tab_nav.carousel;
+        if initials.is_none() {
+            nav.jumps = 0;
+        }
         nav.index = nav.index.min(n.saturating_sub(1));
         let shown = *nav.shown.get_or_insert_with(Instant::now);
         // Nothing to turn: the filters have the focus (worked out, not kept:
@@ -779,8 +812,8 @@ impl CollectionView {
             });
             stage = stage.child(cover);
         }
-        let letter = self.carousel_letter(&focused);
-        if jumps > 0 && motion::on() {
+        let letter = initials.map(|sort| self.carousel_letter(&focused, sort));
+        if let Some(letter) = letter.filter(|_| jumps > 0 && motion::on()) {
             let flash = letter_flash(SharedString::from(format!("cr-letter-{tab}-{jumps}")), letter);
             stage = stage.child(div().absolute().top_0().left_0().right_0().h(px(chp)).child(flash));
         }
@@ -898,17 +931,23 @@ impl CollectionView {
                 _ => false,
             };
         }
-        let letters: Vec<char> =
-            if matches!(pad, Pad::LT | Pad::RT) { all.iter().map(|k| self.carousel_letter(k)).collect() } else { Vec::new() };
+        let letters = letter_sort(spec, &self.console.kept_filters)
+            .filter(|_| matches!(pad, Pad::LT | Pad::RT))
+            .map(|sort| all.iter().map(|key| self.carousel_letter(key, sort)).collect::<Vec<_>>());
         let nav = &mut self.tab_nav(tab).carousel;
         let to = match pad {
             Pad::Left | Pad::Right => super::step(i, n, pad.dir(), theme.nav.wrap),
             Pad::LT | Pad::RT => {
-                let j = jump_letter(&letters, i, pad == Pad::RT);
-                if j != i {
-                    nav.jumps += 1;
+                if let Some(letters) = letters {
+                    let j = jump_letter(&letters, i, pad == Pad::RT);
+                    if j != i {
+                        nav.jumps += 1;
+                    }
+                    j
+                } else {
+                    // Time and activity orders have no runs of letters. Page like Wheel.
+                    super::step(i, n, 10 * pad.dir(), false)
                 }
-                j
             }
             Pad::Up => {
                 nav.pills = true;
@@ -934,7 +973,7 @@ impl CollectionView {
         true
     }
 
-    pub(super) fn carousel_hints(&self, tab: usize, _spec: &TabSpec) -> Vec<Hint> {
+    pub(super) fn carousel_hints(&self, tab: usize, spec: &TabSpec) -> Vec<Hint> {
         if self.console.tab_navs.get(tab).is_some_and(|n| n.carousel.pills) {
             let mut h = vec![hint(Btn::LeftRight, tr!("Filter")), hint(Btn::B, tr!("Back"))];
             h.extend(self.console_tab_hints());
@@ -942,7 +981,9 @@ impl CollectionView {
         }
         let mut h = self.console_cover_hints();
         h.insert(0, hint(Btn::LeftRight, tr!("Move")));
-        h.insert(h.len() - self.console_tab_hints().len(), hint(Btn::LT, tr!("Letter")));
+        if letter_sort(spec, &self.console.kept_filters).is_some() {
+            h.insert(h.len() - self.console_tab_hints().len(), hint(Btn::LT, tr!("Letter")));
+        }
         if look::theme().tabs.len() < 2 {
             h.insert(h.len() - 1, hint(Btn::Bumpers, tr!("Filter")));
         }
@@ -955,6 +996,17 @@ mod tests {
     use super::*;
     // `gpui_kit::*` above brings gpui's own `test` macro.
     use core::prelude::v1::test;
+
+    #[test]
+    fn only_alphabetical_carousels_offer_letter_jumps() {
+        let mut tab = TabSpec::new("Browse", Layout::Carousel, "installed");
+        let mut kept = KeptFilters::default();
+        assert_eq!(letter_sort(&tab, &kept), Some(0));
+        tab.sort = Some(SortMode::RecentActivity);
+        assert_eq!(letter_sort(&tab, &kept), None);
+        kept.set_series_in(&tab, true);
+        assert_eq!(letter_sort(&tab, &kept), Some(SORT_SERIES_RELEASE));
+    }
 
     #[test]
     fn whole_art_keeps_its_aspect_inside_an_arc_case() {

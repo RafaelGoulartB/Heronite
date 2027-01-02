@@ -12,7 +12,7 @@ use super::tile::Dress;
 use super::{Pic, CANVAS_H};
 use crate::collection::whole_cover;
 use crate::console::kit::spaced_caps;
-use crate::console::look::{case_size, CASE_FRAME, CASE_STRIP};
+use crate::console::look::{case_size, tile_size, CASE_FRAME, CASE_STRIP};
 use crate::console::theme_rows;
 use crate::icons::Icon;
 use crate::theme::{W_BOLD, W_REGULAR};
@@ -35,6 +35,19 @@ pub(super) fn content(p: &mut Pic) -> Div {
 }
 
 impl Pic<'_, '_> {
+    // Wrap around the sorted samples, using placeholder tiles for an empty library.
+    fn cycle_len(&self) -> usize {
+        if self.n == 0 {
+            super::SAMPLES
+        } else {
+            self.n
+        }
+    }
+
+    fn cycle_index(&self, offset: i32) -> usize {
+        offset.rem_euclid(self.cycle_len() as i32) as usize
+    }
+
     /// `child` placed at `x`, `y`.
     pub(super) fn at(&self, x: f32, y: f32, child: impl IntoElement) -> Div {
         div().absolute().left(self.u(x)).top(self.u(y)).child(child)
@@ -352,7 +365,7 @@ fn carousel_arc(p: &mut Pic, layer: Div) -> Div {
             if d == 0 && side > 0. {
                 continue;
             }
-            let i = ((side as i32) * d as i32).rem_euclid(12) as usize;
+            let i = p.cycle_index(side as i32 * d as i32);
             // Fit the unturned picture, then project the face, frame and reflection together.
             let (tw, th) = if whole { (w, h) } else { (w * WIDTH[d], h * SCALE[d]) };
             let src = p.image(i, Some(p.t.tiles.shape), tw, th, whole);
@@ -433,7 +446,7 @@ fn carousel_arc(p: &mut Pic, layer: Div) -> Div {
             inset: false,
         }])
         .child(name)
-        .child(p.label(tr!("{index} of {total}", index = 1, total = 12), 6., rgb(0x4a4f57)));
+        .child(p.label(tr!("{index} of {total}", index = 1, total = p.cycle_len()), 6., rgb(0x4a4f57)));
     let under = top + h + h * 0.18;
     out.child(div().absolute().left_0().right_0().top(p.u(under)).flex().justify_center().child(plate))
 }
@@ -465,7 +478,7 @@ fn carousel(p: &mut Pic, layer: Div) -> Div {
                 off += cw / 2.;
                 x = p.width() / 2. + side as f32 * off - cw / 2.;
             }
-            let i = (side * d).rem_euclid(12) as usize;
+            let i = p.cycle_index(side * d);
             let r = p.radius(ch);
             let (mut cover, face_w, ch) = p.tile_frame(Dress::GREY, i, ch, shape, d == 0);
             let x = x + (cw - face_w) / 2.;
@@ -511,7 +524,6 @@ fn carousel(p: &mut Pic, layer: Div) -> Div {
 fn grid(p: &mut Pic, layer: Div) -> Div {
     let panel = p.t.layouts.grid_panel == GridPanel::Right;
     let mut top = p.top() + 8.;
-    let h = 72. * p.size();
     let titled = !panel;
     let mut out = layer.child(p.cover_all().bg(p.shade(0.45)));
     if titled {
@@ -519,18 +531,48 @@ fn grid(p: &mut Pic, layer: Div) -> Div {
         top += 26.;
     }
     let right = if panel { 200. } else { 26. };
-    let w = h * p.aspect(p.t.tiles.shape);
-    let cols = (((p.width() - 26. - right) + 10.) / (w + 10.)).floor().max(1.) as usize;
+    let room = p.width() - 26. - right;
     let mut rows = div().flex().flex_col().gap(p.u(12.));
-    for r in 0..3 {
-        let mut row = div().flex().gap(p.u(10.));
-        for c in 0..cols {
-            let i = r * cols + c;
-            row = row.child(p.tile(i, h, None, i == 0));
+    if p.t.compact_grid(p.tab) {
+        // Match the console's 800-unit canvas and portrait row height even on a Landscape theme.
+        let h = tile_size(TileShape::Portrait, p.t.tiles.size, 1.5).1 * (CANVAS_H / 800.) * p.s;
+        let mut i = 0;
+        for _ in 0..3 {
+            let mut row = div().flex().gap(p.u(10.));
+            let mut x = 0.;
+            while x < room {
+                let src = p.front(i, h);
+                let (tile, w) = p.adaptive_tile(i, h, room, src);
+                if x > 0. && x + w > room {
+                    break;
+                }
+                row = row.child(tile);
+                x += w + 10.;
+                i += 1;
+            }
+            rows = rows.child(row);
         }
-        rows = rows.child(row);
+    } else {
+        let h = 72. * p.size();
+        let w = h * p.aspect(p.t.tiles.shape);
+        let cols = ((room + 10.) / (w + 10.)).floor().max(1.) as usize;
+        for r in 0..3 {
+            let mut row = div().flex().gap(p.u(10.));
+            for c in 0..cols {
+                let i = r * cols + c;
+                row = row.child(p.tile(i, h, None, i == 0));
+            }
+            rows = rows.child(row);
+        }
     }
-    out = out.child(p.at(26., top, rows));
+    // Clip the partial last row above the controls, including auto-hidden hints
+    // that the preview draws faintly. Keep space for the ring above row one.
+    let grid = p.at(26., top, rows);
+    out = out.child(if p.t.compact_grid(p.tab) {
+        div().absolute().top_0().left_0().right_0().h(p.u(p.bottom() - 16.)).overflow_hidden().child(grid)
+    } else {
+        grid
+    });
     if panel {
         let art = match p.t.layouts.grid_panel_art {
             GridPanelArt::Background => p.picture_box(0, None, 160., 90., 8.),
@@ -601,9 +643,9 @@ fn worlds(p: &mut Pic, layer: Div) -> Div {
 fn wheel(p: &mut Pic, layer: Div) -> Div {
     let logos = p.t.layouts.wheel_items == WheelItems::Logo;
     let mut col = div().flex().flex_col().gap(p.u(9.));
-    for j in 0..7_usize {
-        let focused = j == 3;
-        let i = (j + 9) % 12;
+    for offset in -3..=3 {
+        let focused = offset == 0;
+        let i = p.cycle_index(offset);
         let size = if focused { 15. } else { 10. };
         let name = match p.title(i) {
             Some(t) => {
@@ -616,7 +658,7 @@ fn wheel(p: &mut Pic, layer: Div) -> Div {
             }
             None => p.line(if focused { 150. } else { 110. }, size * 0.6, if focused { 0.9 } else { 0.45 }),
         };
-        let fade = 1. - (j as f32 - 3.).abs() * 0.22;
+        let fade = 1. - offset.abs() as f32 * 0.22;
         col = col.child(div().opacity(fade).child(name));
     }
     let cover = p.tile_as(Dress::PLAIN, 0, 150. * p.s, Some(TileShape::Portrait), false);

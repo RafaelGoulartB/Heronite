@@ -16,6 +16,8 @@ pub fn library_entry(data_paths: &DataPaths, app_name: &str) -> Option<Value> {
 
 /// Owned (without DLC) and installed counts from the library file.
 pub(super) fn read_stats(data_paths: &DataPaths) -> Stats {
+    // The list to read is that of the launcher in use now.
+    heronite_launch::epic_launcher::available();
     read_stats_from(data_paths, Sources::detect().as_ref())
 }
 

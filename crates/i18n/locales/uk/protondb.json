@@ -1,0 +1,18 @@
+{
+  "Asks ProtonDB about the game you select, or your whole library when enabled below.": "Запитує ProtonDB про вибрану вами гру або про всю вашу бібліотеку, якщо ця опція увімкнена нижче.",
+  "Checking your library…": "Перевірка вашої бібліотеки…",
+  "Could not reach ProtonDB. Remaining games will be fetched later.": "Не вдалося підключитися до ProtonDB. Дані про решту ігор будуть отримані пізніше.",
+  "Download ratings for the whole library": "Завантажити рейтинги для всієї бібліотеки",
+  "Downloading ratings… {done} of {total}": "Завантаження рейтингів… {done} із {total}",
+  "Group by ProtonDB": "Групувати за ProtonDB",
+  "Lets you filter, sort, group and build smart categories by ProtonDB rating. Ratings are fetched gradually in the background and cached for a week.": "Дозволяє фільтрувати, сортувати, групувати та створювати розумні категорії за рейтингом ProtonDB. Рейтинги завантажуються поступово у фоновому режимі та зберігаються у кеші протягом тижня.",
+  "No ProtonDB rating": "Немає рейтингу ProtonDB",
+  "No rating": "Немає рейтингу",
+  "Pending": "Очікується",
+  "ProtonDB": "ProtonDB",
+  "ProtonDB was busy. Remaining games will be fetched later.": "ProtonDB був перевантажений. Решту ігор буде завантажено пізніше.",
+  "Sort by ProtonDB": "Сортувати за ProtonDB",
+  "{n} game rated": "{n} гра оцінена",
+  "{n} games rated": "{n} ігри оцінені",
+  "{rated} rated · {checked} checked": "{rated} оцінені · {checked} перевірені"
+}

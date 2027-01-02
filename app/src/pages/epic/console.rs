@@ -13,7 +13,7 @@ use crate::console::Layer;
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::pages::store_folder::StoreFolder;
-use crate::pages::{stores, Page, PageEvent};
+use crate::pages::{launcher_choice, stores, Page, PageEvent};
 
 impl HasLayer for EpicPage {
     fn layer_mut(&mut self) -> &mut Layer {
@@ -28,9 +28,7 @@ impl EpicPage {
             (s.account().clone(), s.stats().clone(), s.epic_updates_count(), s.refreshing, s.logging_in);
         let (eos, busy) = (s.eos().clone(), s.busy_of(eos_overlay::APP_NAME).cloned());
         let mut rows = self.reading.console_rows(cx);
-        if let Some(choice) = &self.launcher_choice {
-            rows.push(choice.console_row());
-        }
+        rows.extend(self.launcher.as_ref().map(|l| l.read(cx).console_row()));
         rows.push(Row::header(tr!("Account")));
         if account.logged_in {
             rows.push(Row::info("account", account.name.clone(), tr!("Signed in")).icon(Icon::AccountCircle));
@@ -139,7 +137,7 @@ impl EpicPage {
                     .icon(Icon::Download),
             ),
         }
-        if !self.launcher_choice.as_ref().is_some_and(|c| c.official) {
+        if !self.official(cx) {
             rows.extend(self.folder.read(cx).console_rows());
         }
         rows
@@ -288,8 +286,10 @@ impl PadTarget for EpicPage {
         }
         let rows = self.console_rows(cx);
         let used = match self.console_list.on_pad(pad, &rows) {
-            Outcome::Changed(id, crate::console::list::Value::Choice { index, .. }) if id.as_ref() == "epic-launcher" => {
-                self.choose_launcher(index == 1, cx);
+            Outcome::Changed(id, crate::console::list::Value::Choice { index, .. }) if id.as_ref() == launcher_choice::ROW => {
+                if let Some(launcher) = self.launcher.clone() {
+                    launcher.update(cx, |l, cx| l.choose(index == 1, cx));
+                }
                 true
             }
             Outcome::Activate(id) | Outcome::Changed(id, _) => {

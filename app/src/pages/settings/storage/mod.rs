@@ -100,8 +100,8 @@ impl State {
 
     /// The library the Collection handed over with its on-demand art chains,
     /// for the other sections' pictures.
-    pub(in crate::pages::settings) fn library_art(&self) -> Option<(&Library, &ArtChains)> {
-        self.lib.as_deref().map(|l| (l, &self.art))
+    pub(in crate::pages::settings) fn library_art(&self) -> Option<(Arc<Library>, ArtChains)> {
+        self.lib.clone().map(|l| (l, self.art.clone()))
     }
 
     /// The library the Collection handed over, for work off the UI thread.

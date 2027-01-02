@@ -15,6 +15,7 @@ use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::Categories;
+use heronite_data::console_theme::{Layout, TabSpec};
 use heronite_data::organize::Organize;
 use heronite_data::paths::AppPaths;
 use heronite_data::{DataPaths, Library};
@@ -63,7 +64,8 @@ pub struct State {
     pub(super) confirm_delete: Option<String>,
     pub(super) group: usize,
     pub(super) start_from: Option<String>,
-    samples: Vec<preview::Sample>,
+    samples: preview::Samples,
+    sample_task: Option<Task<()>>,
     covers: Option<Covers>,
 }
 
@@ -108,7 +110,8 @@ impl State {
             confirm_delete: None,
             group: 0,
             start_from: None,
-            samples: Vec::new(),
+            samples: preview::Samples::default(),
+            sample_task: None,
             covers: None,
         }
     }
@@ -174,7 +177,7 @@ fn create(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPa
         Some(("online", _)) => packages::open_online(d, cx),
         _ => {}
     }
-    library_changed(d);
+    library_changed(d, cx);
     theme_rows::load_saved(d, cx);
     let paths = d.ctx.data_paths.clone();
     cx.spawn(async move |this, cx| {
@@ -191,11 +194,20 @@ fn create(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPa
 }
 
 /// The Collection handed over its library: the pictures pick their games again.
-pub(super) fn library_changed(d: &mut SettingsPage) {
-    let samples = d.storage.library_art().map(|(lib, art)| preview::samples(lib, art));
-    if let (Some(s), Some(samples)) = (d.console_mode.as_mut(), samples) {
-        s.samples = samples;
-    }
+pub(super) fn library_changed(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    let Some(s) = d.console_mode.as_mut().filter(|s| s.covers.is_some()) else { return };
+    let Some((lib, art)) = d.storage.library_art() else { return };
+    // Replacing the task prevents a slower, older library from winning.
+    s.sample_task = Some(cx.spawn(async move |this, cx| {
+        let samples = cx.background_spawn(async move { preview::samples(&lib, &art) }).await;
+        this.update(cx, |d, cx| {
+            if let Some(s) = d.console_mode.as_mut() {
+                s.samples = samples;
+                cx.notify();
+            }
+        })
+        .ok();
+    }));
 }
 
 /// The section left the screen: the pictures' textures are freed (they load
@@ -309,6 +321,17 @@ pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, 
 
 /// Turns the editor's picture to the screen the option `id` changes.
 pub(super) fn follow(s: &mut State, id: &str) {
+    if id == "tiles.compact_grid" {
+        let tabs = &s.theme.prefs.theme.tabs;
+        let grid = |t: &TabSpec| t.layout == Layout::Grid;
+        if matches!(s.screen, Shown::Tab(i) if tabs.get(i).is_some_and(grid)) {
+            return;
+        }
+        if let Some(i) = tabs.iter().position(grid) {
+            s.screen = Shown::Tab(i);
+        }
+        return;
+    }
     let tab = id
         .strip_prefix("tab.")
         .and_then(|r| r.split('.').next())

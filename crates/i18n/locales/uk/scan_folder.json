@@ -1,0 +1,23 @@
+{
+  "A game with this name is in your Collection": "Гра з цією назвою є у вашій колекції",
+  "Add from folder": "Додати з папки",
+  "Add games from a folder": "Додати ігри з папки",
+  "Add games from a folder…": "Додати ігри з папки…",
+  "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "Оберіть папку, у якій знаходяться ваші ігри. Heronite шукає програми, що запускають їх, а ви обираєте ігри для додавання.",
+  "Could not add the games: {error}": "Не вдалося додати ігри: {error}",
+  "Find the games in a folder and add them at once": "Знайдіть ігри в папці та додайте їх одразу",
+  "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "Ігри знаходяться за програмами, які їх запускають (.exe). Спробуйте папку однієї гри або ту, що містить їх усі.",
+  "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "Ігри знаходяться за програмами, які їх запускають: програми Windows (.exe), AppImages, скрипти запуску та програми Linux. Спробуйте папку однієї гри або ту, що містить їх усі.",
+  "Games folder": "Папка з іграми",
+  "Give each Windows game its own Wine prefix": "Присвоїти кожній грі для Windows власний префікс Wine",
+  "Hidden from later searches": "Приховати від подальших пошуків",
+  "Hide from later searches": "Приховати від подальших пошуків",
+  "Looking for games…": "Пошук ігор…",
+  "No games were found in this folder.": "У цій папці не знайдено ігор.",
+  "Scan again": "Сканувати ще раз",
+  "Search the whole folder": "Шукати у всій папці",
+  "The folder your games are in": "Папка, у якій знаходяться ваші ігри",
+  "This folder does not exist.": "Ця папка не існує.",
+  "This folder is very big: only part of it was searched.": "Ця папка дуже велика: було проскановано лише її частину.",
+  "{n} already in Collection": "{n} вже є у колекції"
+}

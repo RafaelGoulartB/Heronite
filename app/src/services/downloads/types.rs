@@ -117,6 +117,8 @@ pub struct StoreState {
     pub updates: HashSet<String>,
     /// Games kept on an older build (GOG): no update is looked for.
     pub pinned: HashSet<String>,
+    /// Games its launcher installed, which owns their files.
+    pub(super) from_launcher: HashSet<String>,
     pub refreshing: bool,
     pub logging_in: bool,
     /// Last problem of login / refresh, for the store's page.

@@ -44,9 +44,23 @@ impl Pic<'_, '_> {
         let shape = shape.unwrap_or(t.tiles.shape);
         let (slot_w, slot_h) = (h * self.aspect(shape), h);
         let (frame, w, _) = self.tile_frame(dress, i, h, shape, focused);
-        let named = dress.titles && matches!((t.tiles.titles, focused), (TileTitles::Always, _) | (TileTitles::Focused, true));
+
         // Spotlight sets the name beside the bottom of its focused box.
         let align_bottom = if dress.titles { matches!(t.tiles.titles, TileTitles::Always | TileTitles::Focused) } else { focused };
+        self.tile_slot(i, frame, (slot_w, slot_h), w, dress.titles, focused, align_bottom)
+    }
+
+    fn tile_slot(
+        &self,
+        i: usize,
+        frame: Div,
+        (slot_w, slot_h): (f32, f32),
+        w: f32,
+        titles: bool,
+        focused: bool,
+        align_bottom: bool,
+    ) -> Div {
+        let named = titles && matches!((self.t.tiles.titles, focused), (TileTitles::Always, _) | (TileTitles::Focused, true));
         let slot = div().flex_none().flex().justify_center().w(self.u(slot_w)).h(self.u(slot_h));
         let slot = if align_bottom { slot.items_end() } else { slot.items_center() };
         let mut col = div().flex_none().flex().flex_col().gap(self.u(5.)).w(self.u(slot_w)).child(slot.child(frame));
@@ -63,16 +77,36 @@ impl Pic<'_, '_> {
     pub(super) fn tile_frame(&mut self, dress: Dress, i: usize, h: f32, shape: TileShape, focused: bool) -> (Div, f32, f32) {
         let t = self.t;
         let w = h * self.aspect(shape);
-        let r = self.radius(h);
-        // The strip and the bar are part of the tile: the art takes what is left.
-        let header = dress.header && t.tiles.header;
-        let bar = dress.titles && t.tiles.titles == TileTitles::Bar;
-        let (head_h, bar_h) = (if header { HEADER_H } else { 0. }, if bar { BAR_H } else { 0. });
+        let (header, bar) = self.strips(dress);
+        let art_h = h - header - bar;
+        let src = self.image(i, Some(shape), w, art_h, t.tiles.whole_covers());
+        self.decorated_frame(dress, i, focused, src, w, art_h)
+    }
+
+    fn strips(&self, dress: Dress) -> (f32, f32) {
+        let tiles = &self.t.tiles;
+        let header = if dress.header && tiles.header { HEADER_H } else { 0. };
+        let bar = if dress.titles && tiles.titles == TileTitles::Bar { BAR_H } else { 0. };
+        (header, bar)
+    }
+
+    pub(super) fn adaptive_tile(&self, i: usize, h: f32, room: f32, src: Option<ImageSource>) -> (Div, f32) {
+        let (header, bar) = self.strips(Dress::SHARED);
+        let height = h - header - bar;
+        let size = whole_cover::size_of(src.as_ref());
+        let (w, art_h) = whole_cover::adaptive_size(size, height, room, (self.k * self.art.scale).max(0.01));
+        let (frame, face_w, _) = self.decorated_frame(Dress::SHARED, i, i == 0, src, w, art_h);
+        (self.tile_slot(i, frame, (w, h), face_w, true, i == 0, true), w)
+    }
+
+    fn decorated_frame(&self, dress: Dress, i: usize, focused: bool, src: Option<ImageSource>, w: f32, art_h: f32) -> (Div, f32, f32) {
+        let t = self.t;
+        let (head_h, bar_h) = self.strips(dress);
+        let r = self.radius(art_h + head_h + bar_h);
+        let (header, bar) = (head_h > 0., bar_h > 0.);
         // A couple of the others stand for games that are not installed.
         let grey = dress.grey && t.tiles.grey_uninstalled && !focused && i % 4 == 2;
-        let art_h = h - head_h - bar_h;
         let whole = t.tiles.whole_covers();
-        let src = self.image(i, Some(shape), w, art_h, whole);
         let (w, art_h) = whole_cover::frame_size(src.as_ref(), w, art_h, whole);
         let h = art_h + head_h + bar_h;
         let art = self.picture_frame(i, src, w, art_h, r, (!header, !bar), grey, look::cover_fit(whole));
@@ -173,5 +207,34 @@ impl Pic<'_, '_> {
             row = row.child(self.tile(first + j, h, None, focus && j == 0));
         }
         row
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Art, Pic, CANVAS_W};
+    use gpui_kit::{ImageSource, RenderImage};
+    use heronite_data::appearance::CoverFit;
+    use heronite_data::console_theme::{presets, TileShape, TileTitles};
+    use std::sync::Arc;
+
+    #[test]
+    fn adaptive_preview_uses_the_front_instead_of_the_theme_shape() {
+        let mut theme = presets::classic();
+        theme.tiles.fit = CoverFit::Whole;
+        theme.tiles.shape = TileShape::Landscape;
+        theme.tiles.header = true;
+        theme.tiles.titles = TileTitles::Bar;
+        let mut art = Art { samples: &[], covers: None, scale: 1. };
+        let preview = Pic::new(&theme, CANVAS_W, &mut art);
+        let width = |w, h| {
+            let frame = image::Frame::new(image::RgbaImage::new(w, h));
+            let src = ImageSource::Render(Arc::new(RenderImage::new(smallvec::smallvec![frame])));
+            preview.adaptive_tile(0, 94., 300., Some(src)).1
+        };
+        // 72 units of art after the header and title bar.
+        assert_eq!(width(2, 3), 48.);
+        assert_eq!(width(1, 1), 56.);
+        assert_eq!(width(7, 5), 65.);
     }
 }

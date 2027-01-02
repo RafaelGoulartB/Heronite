@@ -177,6 +177,7 @@ pub fn join(cmd: &Command, pid: u32) -> Command {
         args.extend(["-u".into(), var]);
     }
     args.push(format!("{}=1", super::ENV_INSIDE));
+    args.push(super::script::NO_SESSION_BUS.join("="));
     args.push(cmd.program.clone());
     args.extend(cmd.args.iter().cloned());
     Command { program: "nsenter".into(), args, env: cmd.env.clone(), cwd: None }
@@ -221,6 +222,7 @@ mod tests {
         assert_eq!(j.args[..8], ["--target", "4242", "--user", "--mount", "--pid", "--net", "--uts", "--preserve-credentials"]);
         assert_eq!(j.args[8..13], ["--", "/bin/sh", "-c", r#"cd -- "$0" && exec env "$@""#, "/t"]);
         assert!(j.args.windows(2).any(|w| w == ["-u", "DBUS_SESSION_BUS_ADDRESS"]));
+        assert!(j.args.iter().any(|a| a == "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null/bus"));
         assert_eq!(j.args[j.args.len() - 3..], ["/p/GE/proton", "runinprefix", "/t/trainer.exe"]);
         assert!(j.args.windows(2).any(|w| w == ["-u", "EXAMPLE_API_TOKEN"]));
         assert_eq!(j.env["PROTON_VERB"], "runinprefix");

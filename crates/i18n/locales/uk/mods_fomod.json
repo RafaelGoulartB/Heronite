@@ -1,0 +1,11 @@
+{
+  "ModuleConfig.xml is not valid: {error}": "Файл ModuleConfig.xml є недійсним: {error}",
+  "The option {flag} is not set to {value}": "Параметр {flag} не встановлено на {value}",
+  "This mod has no FOMOD installer": "Цей мод не має інсталятора FOMOD",
+  "This mod uses a scripted installer (script.cs), which Heronite cannot run": "Цей мод використовує скриптовий інсталятор (script.cs), який Heronite не може запустити",
+  "could not read ModuleConfig.xml: {error}": "Не вдалося прочитати файл ModuleConfig.xml: {error}",
+  "{file} is installed but not enabled": "{file} встановлено, але не ввімкнено",
+  "{file} is not installed": "{file} не встановлено",
+  "{file} must be installed and not enabled": "{file} має бути встановлений і не ввімкнений",
+  "{file} must not be installed": "{file} не повинен бути встановлений"
+}

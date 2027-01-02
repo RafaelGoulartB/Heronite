@@ -13,6 +13,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{GridPanel, HintStyle, Hints, KeptFilters, Layout, TabBar, TabSpec};
+use heronite_data::organize::{sort_series_release, Organize};
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
@@ -21,12 +22,13 @@ pub(super) use spotlight::{Host as SpotHost, Nav as SpotNav};
 
 use super::super::CollectionView;
 use super::backdrop::Scrim;
-use super::filters::Results;
-use super::sources::Shelf;
+use super::filters::{Results, Scope};
+use super::sources::{keys, Shelf};
 use crate::console::kit::{self, u};
 use crate::console::motion::{Axis, Glide, Goal};
+use crate::console::order::{main_sort, sort_games};
 use crate::console::pointer;
-use crate::console::{look, Hint, Pad};
+use crate::console::{look, Btn, Hint, Pad};
 use crate::icons::Icon;
 
 /// Focus of one tab in every layout.
@@ -40,6 +42,27 @@ pub(crate) struct TabNav {
     pub wheel: wheel::Nav,
     pub carousel: carousel::Nav,
     pub xbox: xbox::Nav,
+    /// Move the focus with the selected game when its row is sorted.
+    pub row_focus: Option<SharedString>,
+}
+
+impl TabNav {
+    pub(super) fn can_sort_row(&self, layout: Layout) -> bool {
+        match layout {
+            Layout::Carousel => true,
+            Layout::Cinema => self.cinema.on_row(),
+            Layout::Spotlight => self.spotlight.on_row(),
+            Layout::Xbox => self.xbox.on_row(),
+            _ => false,
+        }
+    }
+
+    fn sorted_position(&mut self, games: &[SharedString], index: usize) -> Option<usize> {
+        let key = self.row_focus.take()?;
+        // "My games" and "All games" use the first game's art but stay at the end.
+        games.get(index)?;
+        games.iter().position(|k| *k == key)
+    }
 }
 
 /// The background shading a layout wants under it.
@@ -80,10 +103,11 @@ pub(crate) fn step(i: usize, n: usize, delta: isize, wrap: bool) -> usize {
 impl CollectionView {
     /// The focus state of tab `tab` (created on first use).
     pub(super) fn tab_nav(&mut self, tab: usize) -> &mut TabNav {
-        let kept = self.console.kept_filters;
+        let follows_tab = self.console.follows_tab_sort(tab);
+        let theme = look::theme();
+        let kept = &self.console.kept_filters;
         let navs = &mut self.console.tab_navs;
         if navs.len() <= tab {
-            let theme = look::theme();
             let grids = theme.tabs.iter().any(|t| t.layout == Layout::Grid);
             let carousels = theme.tabs.iter().any(|t| t.layout == Layout::Carousel);
             let pill_show = if !grids && carousels { carousel::show_for(carousel::Nav::from_kept(kept).filter()) } else { None };
@@ -98,7 +122,13 @@ impl CollectionView {
                 navs.push(nav);
             }
         }
-        &mut navs[tab]
+        let nav = &mut navs[tab];
+        if follows_tab && nav.grid.filters.sync_tab_sort(theme.tabs.get(tab), kept) {
+            nav.grid.index = 0;
+            nav.grid.restart = true;
+            nav.wheel.restart_list();
+        }
+        nav
     }
 
     pub(super) fn keep_grid_filters(&mut self, tab: usize, before: (usize, bool)) {
@@ -127,7 +157,7 @@ impl CollectionView {
     /// Changes the kept filters (in memory and in `console.json`).
     pub(super) fn keep_console_filters(&mut self, change: impl FnOnce(&mut KeptFilters)) {
         change(&mut self.console.kept_filters);
-        crate::console::themes::remember_filters(&self.app_paths, self.console.kept_filters);
+        crate::console::themes::remember_filters(&self.app_paths, self.console.kept_filters.clone());
     }
 
     pub(super) fn render_layout(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -230,7 +260,7 @@ impl CollectionView {
     }
 
     pub(super) fn layout_hints(&self, tab: usize, spec: &TabSpec) -> Vec<Hint> {
-        match spec.layout {
+        let mut hints = match spec.layout {
             Layout::Shelves => self.shelves_hints(tab, spec),
             Layout::Cinema => self.cinema_hints(tab, spec),
             Layout::Spotlight => self.spotlight_hints(tab, spec),
@@ -240,7 +270,13 @@ impl CollectionView {
             Layout::Carousel => self.carousel_hints(tab, spec),
             Layout::Xbox => self.xbox_hints(tab, spec),
             Layout::Worlds => self.world_hints(),
+        };
+        if self.console.tab_navs.get(tab).is_some_and(|nav| nav.can_sort_row(spec.layout)) {
+            if let Some(y) = hints.iter_mut().find(|hint| hint.btn == Btn::Y) {
+                y.label = format!("{} · {}", y.label, tr!("Sort")).into();
+            }
         }
+        hints
     }
 }
 
@@ -288,6 +324,25 @@ pub(in crate::collection::console) fn body_height(window: &Window, hints: bool) 
     const HINT_BAR: f32 = 60.;
     let bar = hints && look::theme().controls.hint_style == HintStyle::Bar;
     f32::from(crate::ui::content_size(window).height) / kit::scale() - TOP_BAR - if bar { HINT_BAR } else { 0. }
+}
+
+/// The tab selects the games first. The series toggle only rearranges that
+/// selection, so it never changes which games fit in the row.
+pub(super) fn ordered_row(spec: &TabSpec, mut games: Vec<&CollectionGame>, kept: &KeptFilters, org: &Organize) -> Vec<SharedString> {
+    let series = kept.series_in(spec);
+    let limit = match spec.layout {
+        Layout::Spotlight => spotlight::ROW_GAMES,
+        Layout::Xbox => xbox::ROW_GAMES,
+        _ => usize::MAX,
+    };
+    if !series || games.len() > limit {
+        sort_games(&mut games, main_sort(spec), org);
+        games.truncate(limit);
+    }
+    if series {
+        sort_series_release(&mut games, org);
+    }
+    keys(games)
 }
 
 fn top_recent(games: &[Arc<CollectionGame>], k: usize) -> Vec<Arc<CollectionGame>> {
@@ -420,7 +475,10 @@ impl CollectionView {
             };
         }
         nav.shelves.go(Goal::Start(si));
-        nav.lines.glides[si].go(Goal::Reveal { ix: ci, margin: tw * 0.6 });
+        // +1: a shelves row leads with its SIDE spacer (see shelves.rs), so
+        // tile `ci` is scroll child `ci + 1`; revealing `ci` stops one tile
+        // short, leaving the last tile half off the right edge.
+        nav.lines.glides[si].go(Goal::Reveal { ix: ci + 1, margin: tw * 0.6 });
         true
     }
 
@@ -431,7 +489,7 @@ impl CollectionView {
         }
         let Some(lib) = self.lib.as_ref() else { return };
         let filters = Filters::for_shelf(shelf, lib, &self.categories, &self.smart_groups);
-        self.open_scoped_grid(self.console_tab_spec().1, filters);
+        self.open_scoped_grid(self.console_tab_spec().1, Scope::Shelf, filters);
         self.console_show_filtered();
     }
 
@@ -449,10 +507,13 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, step, Filters, Shelf, ShelfLines};
+    use super::super::sources::by_last_played;
+    use super::{columns, ordered_row, step, Filters, KeptFilters, Layout, Organize, Shelf, ShelfLines, TabNav, TabSpec};
     use heronite_data::categories::Categories;
+    use heronite_data::console_theme::SORT_SERIES_RELEASE;
     use heronite_data::smart_groups::{SmartGroup, SmartGroups};
-    use heronite_data::{DataPaths, Library};
+    use heronite_data::{json_store, DataPaths, Library};
+    use serde_json::json;
 
     fn shelf(shown: usize, total: usize) -> Shelf {
         Shelf {
@@ -462,6 +523,131 @@ mod tests {
             kind: "installed".into(),
             surface: None,
         }
+    }
+
+    #[test]
+    fn spotlight_and_series_x_rank_all_games_before_cutting_the_row() {
+        use heronite_data::organize::GameExtras;
+        use heronite_data::SortMode;
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let games: Vec<_> =
+            (0..41).map(|i| serde_json::json!({"runner":"sideload","app_name":i.to_string(),"title":format!("Game {i}")})).collect();
+        json_store::write(&paths.sideload_library(), &serde_json::json!({"games":games})).unwrap();
+        let mut lib = Library::load(&paths).unwrap();
+        for g in &mut lib.games {
+            if g.app_name != "40" {
+                let day = if g.app_name == "8" { 5 } else { 1 };
+                Arc::make_mut(g).last_played = Some(format!("2026-12-{day:02}T12:00:00Z"));
+            }
+        }
+        let mut extras = GameExtras::default();
+        extras.added.insert("sideload_40".into(), "2026-12-10".into());
+        let org = Organize { extras: Some(&extras), ..Default::default() };
+        for (layout, limit) in [(Layout::Spotlight, 40), (Layout::Xbox, 12)] {
+            let mut tab = TabSpec::new("Home", layout, "all");
+            let mut kept = KeptFilters::default();
+            let games = || lib.games.iter().map(Arc::as_ref).collect();
+            let played = ordered_row(&tab, games(), &kept, &org);
+            assert_eq!(played[0].as_ref(), "sideload_8");
+            assert!(!played.iter().any(|key| key.as_ref() == "sideload_40"));
+            tab.sort = Some(SortMode::RecentActivity);
+            let activity = ordered_row(&tab, games(), &kept, &org);
+            assert_eq!(activity.len(), limit);
+            assert_eq!(activity[0].as_ref(), "sideload_40");
+            assert_eq!(activity[1].as_ref(), "sideload_8");
+            assert_eq!(activity[2].as_ref(), "sideload_0");
+
+            kept.set_series_in(&tab, true);
+            let by_series = ordered_row(&tab, games(), &kept, &org);
+            assert_ne!(by_series, activity);
+            assert_eq!(by_series.len(), activity.len());
+            assert!(activity.iter().all(|key| by_series.contains(key)));
+            kept.set_series_in(&tab, false);
+            assert_eq!(ordered_row(&tab, games(), &kept, &org), activity);
+        }
+    }
+
+    #[test]
+    fn series_on_a_main_row_retains_its_games_focus_and_default_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let names = ["Hollow", "Xenon", "Tide", "Valley", "The Witness", "Berry", "Thronebreaker"];
+        let games = names.map(|name| json!({"runner":"sideload", "app_name":name, "title":name, "install":{}}));
+        json_store::write(&paths.sideload_library(), &json!({"games":games})).unwrap();
+        json_store::write(
+            &paths.metadata(),
+            &json!({"games":{
+                "sideload:Thronebreaker":{"runner":"sideload","appName":"Thronebreaker","series":"The Witcher","releaseDate":"2018"},
+                "sideload:Berry":{"runner":"sideload","appName":"Berry","series":"THÉ WITCHER","releaseDate":"2019"},
+                "sideload:Hollow":{"runner":"sideload","appName":"Hollow","series":"The Witcher"}
+            }}),
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let games = names.map(|n| lib.get(&format!("sideload_{n}")).unwrap().as_ref());
+        let mut kept = KeptFilters { sort: SORT_SERIES_RELEASE, ..Default::default() };
+        let mut nav = TabNav::default();
+        for &layout in Layout::ALL {
+            let row = matches!(layout, Layout::Cinema | Layout::Carousel | Layout::Xbox | Layout::Spotlight);
+            assert_eq!(nav.can_sort_row(layout), row);
+            if !row {
+                continue;
+            }
+            let spec = TabSpec::new("Browse", layout, "genre:Quest");
+            let order = |k: &KeptFilters| ordered_row(&spec, games.to_vec(), k, &Organize::default());
+            let before = order(&kept);
+            kept.set_series_in(&spec, true);
+            let sorted = order(&kept);
+            assert_eq!(sorted, [2, 3, 6, 5, 0, 4, 1].map(|i| games[i].key.as_str()));
+            nav.row_focus = Some("sideload_Hollow".into());
+            assert_eq!(nav.sorted_position(&sorted, 0), Some(4));
+            nav.row_focus = Some(sorted[0].clone());
+            assert_eq!(nav.sorted_position(&sorted, sorted.len()), None);
+            kept.set_series_in(&spec, false);
+            assert_eq!(order(&kept), before);
+        }
+    }
+
+    #[test]
+    fn recent_rows_choose_members_before_series_sort_and_leave_home_in_last_played_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let mut times = json!({});
+        let games: Vec<_> = (1..=31)
+            .map(|i| {
+                let name = format!("Game {i}");
+                times[&name] = json!({"lastPlayed": format!("2026-08-{i:02}T12:00:00Z")});
+                json!({"runner":"sideload", "app_name":name, "title":name, "is_installed":true, "install":{}})
+            })
+            .collect();
+        json_store::write(&paths.sideload_library(), &json!({"games":games})).unwrap();
+        json_store::write(&paths.timestamps(), &times).unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let mut kept = KeptFilters { sort: SORT_SERIES_RELEASE, ..Default::default() };
+        let cinema = TabSpec::new("Cinema", Layout::Cinema, "all");
+        let xbox = TabSpec::new("Xbox", Layout::Xbox, "all");
+        let games: Vec<_> = lib.games.iter().filter(|g| g.installed).map(|g| g.as_ref()).collect();
+        let home = Shelf { all: super::keys(by_last_played(games.clone())).into(), ..shelf(20, 31) };
+        let keys = |range: std::ops::RangeInclusive<i32>| range.map(|n| format!("sideload_Game {n}")).collect::<Vec<_>>();
+        let most_recent: Vec<_> = keys(12..=31).into_iter().rev().collect();
+        assert_eq!(home.keys(), most_recent);
+        let org = Organize::default();
+        assert_eq!(ordered_row(&cinema, games.clone(), &kept, &org), &*home.all);
+        assert_eq!(ordered_row(&xbox, games.clone(), &kept, &org), keys(20..=31).into_iter().rev().collect::<Vec<_>>());
+        kept.set_series_in(&xbox, true);
+        assert_eq!(ordered_row(&xbox, games.clone(), &kept, &org), keys(20..=31));
+        assert_eq!(ordered_row(&cinema, games.clone(), &kept, &org), &*home.all);
+        let mut carousel = TabSpec::new("Carousel", Layout::Carousel, "all");
+        assert_eq!(ordered_row(&carousel, games.clone(), &kept, &org), keys(1..=31));
+        carousel.sort = Some(heronite_data::SortMode::LastPlayed);
+        assert_eq!(ordered_row(&carousel, games.clone(), &kept, &org), &*home.all);
+        kept.set_series_in(&cinema, true);
+        assert_eq!(ordered_row(&cinema, games, &kept, &org), keys(1..=31));
+        assert_eq!(home.keys(), most_recent);
+        let f = Filters::for_shelf(&home, &lib, &Categories::default(), &SmartGroups::default());
+        assert_eq!(f.sort, heronite_data::console_theme::SORT_LAST_PLAYED);
     }
 
     #[test]

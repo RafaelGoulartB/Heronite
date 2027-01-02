@@ -62,6 +62,9 @@ fn handoff(client: Client, folder: Option<String>, join: Command) -> Handoff {
 }
 
 pub(crate) fn link_command(uri: &str) -> Command {
+    if !cfg!(windows) {
+        return Command { program: "xdg-open".into(), args: vec![uri.to_string()], ..Default::default() };
+    }
     let args = vec!["url.dll,FileProtocolHandler".to_string(), uri.to_string()];
     Command { program: "rundll32.exe".into(), args, ..Default::default() }
 }

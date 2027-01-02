@@ -34,6 +34,38 @@ fn cover_fit_defaults_to_crop_and_round_trips_with_the_theme() {
 }
 
 #[test]
+fn compact_grid_is_opt_in_and_remembers_the_choice_when_cropped() {
+    let mut theme = presets::classic();
+    theme.tabs = vec![TabSpec::new("Library", Layout::Grid, "all")];
+    theme.tiles.fit = CoverFit::Whole;
+    let legacy = theme.to_json().unwrap();
+    assert!(!legacy.contains("compactGrid"));
+    assert!(!ConsoleTheme::from_json(&legacy).unwrap().compact_grid(0));
+    theme.tiles.compact_grid = true;
+    theme.tiles.fit = CoverFit::Crop;
+    let mut reloaded = ConsoleTheme::from_json(&theme.to_json().unwrap()).unwrap();
+    assert!(!reloaded.compact_grid(0));
+    reloaded.tiles.fit = CoverFit::Whole;
+    assert!(reloaded.compact_grid(0));
+}
+
+#[test]
+fn borrowed_grids_keep_their_normal_slots() {
+    let mut theme = presets::classic();
+    theme.tiles.fit = CoverFit::Whole;
+    theme.tiles.compact_grid = true;
+    theme.tabs = vec![
+        TabSpec::new("Worlds", Layout::Worlds, "all"),
+        TabSpec::new("Library", Layout::Grid, "all"),
+        TabSpec::new("Home", Layout::Shelves, "all"),
+    ];
+    assert!(!theme.compact_grid(0));
+    assert!(theme.compact_grid(1));
+    assert!(!theme.compact_grid(2));
+    assert!(!theme.compact_grid(theme.tabs.len()));
+}
+
+#[test]
 fn worlds_is_opt_in_and_picker_preferences_round_trip() {
     let default = presets::default_theme();
     assert!(!default.uses(Layout::Worlds));
@@ -85,6 +117,28 @@ fn a_broken_shelf_in_a_theme_does_not_lose_the_tabs() {
     assert_eq!(t.shelves_for(1), [ShelfSpec::new("added", true)]);
     assert_eq!(t.tabs[2].shelves, Some(Vec::new()));
     assert_eq!(t.tabs[3].shelves, None);
+}
+
+#[test]
+fn tab_sort_round_trips_and_unknown_orders_keep_the_tab() {
+    let theme = ConsoleTheme::from_json(
+        r#"{"tabs":[
+        {"name":"Old","layout":"cinema"},
+        {"name":"New","layout":"spotlight","sort":"recentActivity"},
+        {"name":"Future","sort":"unknown"},
+        {"name":"Invalid","sort":42},
+        {"name":"Desktop","sort":"protonDb"}
+    ]}"#,
+    )
+    .unwrap();
+    assert_eq!(theme.tabs.len(), 5);
+    assert_eq!(theme.tabs[1].sort, Some(SortMode::RecentActivity));
+    let json = serde_json::to_value(&theme).unwrap();
+    assert_eq!(json["tabs"][1]["sort"], "recentActivity");
+    for i in [0, 2, 3, 4] {
+        assert!(json["tabs"][i].get("sort").is_none());
+    }
+    assert_eq!(ConsoleTheme::from_json(&theme.to_json().unwrap()).unwrap(), theme);
 }
 
 #[test]
@@ -225,6 +279,32 @@ fn audio_output_button_is_opt_in_and_stays_out_of_shared_themes() {
 }
 
 #[test]
+fn series_choices_survive_restart_without_inheriting_the_library_sort() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    let mut p = ConsolePrefs {
+        kept_filters: serde_json::from_value(json!({"sort": SORT_SERIES_RELEASE, "carousel": 2})).unwrap(),
+        ..Default::default()
+    };
+    let cinema = TabSpec::new("Cinema", Layout::Cinema, "all");
+    let xbox = TabSpec::new("Home", Layout::Xbox, "all");
+    assert!(serde_json::to_value(&p.kept_filters).unwrap().get("seriesTabs").is_none());
+    assert!(!p.kept_filters.series_in(&cinema));
+    assert!(!p.kept_filters.series_in(&xbox));
+    p.kept_filters.set_series_in(&cinema, true);
+    p.kept_filters.set_series_in(&xbox, true);
+    p.kept_filters.set_series_in(&xbox, false);
+    p.save(&paths).unwrap();
+    let saved = ConsolePrefs::load(&paths).kept_filters;
+    assert_eq!((saved.sort, saved.carousel), (SORT_SERIES_RELEASE, 2));
+    assert!(saved.series_in(&cinema));
+    assert!(!saved.series_in(&xbox));
+    assert!(!saved.series_in(&TabSpec::new("Cinema", Layout::Cinema, "installed")));
+    assert!(!saved.series_in(&TabSpec::new("Home", Layout::Cinema, "all")));
+    assert!(!saved.series_in(&TabSpec::new("Cinema", Layout::Carousel, "all")));
+}
+
+#[test]
 fn prefs_and_store_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
@@ -232,9 +312,11 @@ fn prefs_and_store_on_disk() {
     let p = ConsolePrefs { theme: presets::cinema(), based_on: "cinema".into(), ..ConsolePrefs::default() };
     p.save(&paths).unwrap();
     assert_eq!(ConsolePrefs::load(&paths).theme.tabs[0].layout, Layout::Cinema);
-    let kept = KeptFilters { show: 1, sort: 2, favourites: true, carousel: 1 };
-    ConsolePrefs { kept_filters: kept, ..p.clone() }.save(&paths).unwrap();
-    assert_eq!(ConsolePrefs::load(&paths).kept_filters, kept);
+    for sort in 0..CONSOLE_SORTS.len() {
+        let kept = KeptFilters { show: 1, sort, favourites: true, carousel: 1, ..Default::default() };
+        ConsolePrefs { kept_filters: kept.clone(), ..p.clone() }.save(&paths).unwrap();
+        assert_eq!(ConsolePrefs::load(&paths).kept_filters, kept);
+    }
 
     let mut mine = presets::pulse();
     mine.name = "Meu Tema Ção".into();

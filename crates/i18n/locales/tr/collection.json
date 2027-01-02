@@ -390,6 +390,8 @@
   "Sort by date added": "Eklenme tarihine göre sırala",
   "Sort by install size": "Kurulum boyutuna göre sırala",
   "Sort by release date": "Çıkış tarihine göre sırala",
+  "Series → release date": "Seri → çıkış tarihi",
+  "Sort by series, then release date": "Önce seriye, ardından çıkış tarihine göre sırala",
   "Sort by times played": "Oynama sayısına göre sırala",
   "Sort by your rating": "Puanınıza göre sırala",
   "Stop grouping": "Gruplamayı durdur",

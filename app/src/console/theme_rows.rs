@@ -21,10 +21,10 @@ use gpui_kit::SharedString;
 use heronite_data::appearance::CoverFit;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
 use heronite_data::console_theme::{
-    parse_hex, presets, slug, AButton, AutoConsole, BackgroundMotion, BackgroundSource, Badges, Clock, ConfirmButton, ConsoleButton,
-    ConsoleFont, ConsolePrefs, ConsoleTheme, Corners, DashboardArt, FactStyle, FocusStyle, GamePage, Glyphs, GridPanel, GridPanelArt,
-    Headings, HeroAlign, HeroTitle, Hints, Idle, LaunchScreen, LaunchShade, Layout, MenuStyle, Motion, OpenIn, ShelfSpec, Side, Size3,
-    SoundStyle, SpotActions, StartOn, TabBar, TabSpec, TileShape, TileSize, TileTitles, WheelItems, MENU_LOCKED,
+    parse_hex, presets, slug, tab_sorts, AButton, AutoConsole, BackgroundMotion, BackgroundSource, Badges, Clock, ConfirmButton,
+    ConsoleButton, ConsoleFont, ConsolePrefs, ConsoleTheme, Corners, DashboardArt, FactStyle, FocusStyle, GamePage, Glyphs, GridPanel,
+    GridPanelArt, Headings, HeroAlign, HeroTitle, Hints, Idle, LaunchScreen, LaunchShade, Layout, MenuStyle, Motion, OpenIn, ShelfSpec,
+    Side, Size3, SoundStyle, SpotActions, StartOn, TabBar, TabSpec, TileShape, TileSize, TileTitles, WheelItems, MENU_LOCKED,
 };
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
@@ -245,6 +245,9 @@ fn opt_row(o: &Opt, cx: &Ctx) -> Row {
     if matches!(o.id, "controls.sound_style" | "controls.sound_volume") {
         row = row.enabled(p.theme.controls.sounds);
     }
+    if o.id == "tiles.compact_grid" {
+        row = row.enabled(p.theme.tiles.whole_covers());
+    }
     if o.id == "layouts.grid_panel_art" {
         row = row.enabled(p.theme.layouts.grid_panel == GridPanel::Right);
     }
@@ -341,6 +344,16 @@ fn layout_names() -> Vec<&'static str> {
     names(Layout::ALL, layout_name)
 }
 
+/// The same tab order in Customize and the desktop theme editor.
+pub fn tab_sort_row(i: usize, tab: &TabSpec) -> Option<Row> {
+    if !crate::console::order::has_tab_sort(tab.layout) {
+        return None;
+    }
+    let options = std::iter::once(tr!("Default order")).chain(tab_sorts().map(|(_, label)| tr(label))).map(SharedString::from).collect();
+    let index = tab_sorts().position(|(mode, _)| Some(mode) == tab.sort).map_or(0, |i| i + 1);
+    Some(Row::choice(format!("tab.{i}.sort"), tr!("Sort"), options, index))
+}
+
 fn tab_rows(cx: &Ctx) -> Vec<Row> {
     let tabs = &cx.prefs.theme.tabs;
     let mut v = Vec::new();
@@ -356,6 +369,7 @@ fn tab_rows(cx: &Ctx) -> Vec<Row> {
         let sources = source_options(&cx.data.facts, &t.source);
         let at = sources.iter().position(|(v, _)| *v == t.source).unwrap_or(0);
         v.push(Row::choice(format!("tab.{i}.source"), tr!("Games"), sources.into_iter().map(|(_, l)| l.into()).collect(), at));
+        v.extend(tab_sort_row(i, t));
         if i > 0 {
             v.push(Row::action(format!("tab.{i}.up"), tr!("Move earlier")).icon(Icon::ArrowUpward));
         }

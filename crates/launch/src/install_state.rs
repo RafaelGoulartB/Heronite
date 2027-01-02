@@ -257,9 +257,8 @@ fn launch_kind_for_local_exe(existing: &str) -> &'static str {
 
 /// `refreshLocalInstallStates`: recomputes `is_installed` and the executable of every sideloaded
 /// game with Collection metadata (a game uninstalled from Steam, a moved executable, a missing
-/// ROM...) and adds the Steam games installed since the last run, unless the game is already in the
-/// Collection from another source (its Steam twin, `heronite_data::steam_owned`) or reading Steam
-/// is turned off (`heronite_data::settings::read_steam_library`).
+/// ROM...) and adds the Steam games installed since the last run, unless a local entry already launches
+/// that Steam game or reading Steam is turned off (`heronite_data::settings::read_steam_library`).
 pub fn refresh_local_install_states(paths: &DataPaths, probe: &dyn Probe) -> anyhow::Result<RefreshReport> {
     let ctx = PlanContext::load(paths);
     let mounts = Mounts::current();
@@ -313,7 +312,13 @@ pub fn refresh_local_install_states(paths: &DataPaths, probe: &dyn Probe) -> any
         }
     }
 
-    let mut known: HashSet<String> = metas.games.values().filter_map(|m| m.steam_app_id.clone()).collect();
+    let mut known: HashSet<String> = metas
+        .games
+        .values()
+        .filter(|m| !heronite_data::steam_owned::separate_store(&m.runner, Some(m)))
+        .filter_map(|m| m.steam_app_id.clone())
+        .collect();
+    known.extend(heronite_data::removed_games::steam_ids(paths));
     for game in &entries {
         if let Some(id) = game.app_name.strip_prefix("steam_").filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
             known.insert(id.to_string());
@@ -341,9 +346,13 @@ pub fn refresh_local_install_states(paths: &DataPaths, probe: &dyn Probe) -> any
         }
     }
     if installed_games.iter().any(|g| !known.contains(&g.app_id)) {
-        // Installed through Steam for a game the Collection has from another source.
-        if let Ok(lib) = heronite_data::Library::load(paths) {
-            known.extend(lib.games.iter().filter_map(|g| g.steam_link.as_ref().map(|l| l.app_id.clone())));
+        let lib = heronite_data::Library::load_with(paths, true)?;
+        for game in &lib.games {
+            let Some(link) = &game.steam_link else { continue };
+            // Leave hidden twins to the library import, which can add them hidden.
+            if game.hidden || !heronite_data::steam_owned::separate_store(&game.runner, game.meta.as_deref()) {
+                known.insert(link.app_id.clone());
+            }
         }
     }
     if installed_games.iter().any(|g| !known.contains(&g.app_id)) {
@@ -360,7 +369,7 @@ pub fn refresh_local_install_states(paths: &DataPaths, probe: &dyn Probe) -> any
                 }
             }
             for (_, meta) in &new_steam {
-                file.games.entry(meta.app_name.clone()).or_insert_with(|| meta.clone());
+                heronite_data::steam_owned::insert_meta(file, meta);
             }
             Ok(())
         })?;
@@ -574,11 +583,11 @@ mod tests {
         .unwrap();
         std::fs::write(paths.steam_owned(), r#"{"games":[{"appId":"870780","name":"Control"}],"updatedAt":"x"}"#).unwrap();
         let report = refresh_local_install_states(&paths, &probe).unwrap();
-        assert_eq!(report, RefreshReport { updated: 1, added: 0 });
+        assert_eq!(report, RefreshReport { updated: 1, added: 1 });
         let owned = heronite_data::steam_owned::SteamOwnedFile::read(&paths);
         assert!(owned.games[0].installed);
         let doc = json_store::read_value(&paths.sideload_library()).unwrap();
-        assert_eq!(doc["games"].as_array().unwrap().len(), 2);
+        assert_eq!(doc["games"].as_array().unwrap().len(), 3);
 
         std::fs::write(
             steamapps.join("appmanifest_10.acf"),
@@ -592,7 +601,7 @@ mod tests {
         .unwrap();
         assert_eq!(refresh_local_install_states(&paths, &probe).unwrap().added, 0);
         let doc = json_store::read_value(&paths.sideload_library()).unwrap();
-        assert_eq!(doc["games"].as_array().unwrap().len(), 2);
+        assert_eq!(doc["games"].as_array().unwrap().len(), 3);
 
         // An unplayed free game may only have a local manifest. The client
         // still filters it until its next read. Web ownership isn't required.
@@ -617,7 +626,7 @@ mod tests {
         .unwrap();
         assert_eq!(refresh_local_install_states(&paths, &probe).unwrap().added, 1);
         let doc = json_store::read_value(&paths.sideload_library()).unwrap();
-        assert_eq!(doc["games"][2]["app_name"], "steam_440");
+        assert_eq!(doc["games"][3]["app_name"], "steam_440");
         assert!(!refresh_local_install_states(&paths, &probe).unwrap().changed());
     }
 

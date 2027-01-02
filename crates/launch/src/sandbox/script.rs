@@ -35,6 +35,12 @@ pub(super) const UNSET: [&str; 13] = [
     "TMPDIR",
 ];
 
+/// The session bus inside, which is hidden: an address that leads nowhere, not even to a file a
+/// program could make (nothing can be under `/dev/null`). With no address at all libdbus (SDL in
+/// Wine's `winebus`) starts a bus of its own with `dbus-launch`, whose daemon stays after the
+/// program and so keeps [`WAIT_ALL`] and the launch waiting forever.
+pub(super) const NO_SESSION_BUS: [&str; 2] = ["DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null/bus"];
+
 fn q(s: &str) -> String {
     shlex::try_quote(s).map(|c| c.into_owned()).unwrap_or_else(|_| "''".into())
 }
@@ -182,6 +188,8 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
         s += &format!("-u {} ", q(var));
     }
     a.extend(["--setenv".into(), super::ENV_INSIDE.into(), "1".into()]);
+    a.push("--setenv".into());
+    a.extend(NO_SESSION_BUS.map(String::from));
     a.extend(["--".into(), "/bin/sh".into(), "-c".into(), q(WAIT_ALL), "sh".into(), "\"$@\"".into()]);
     s += &a.join(" ");
     s
@@ -252,6 +260,7 @@ mod tests {
         assert!(s.contains("--ro-bind-try '/home/u/Games/My Game' '/home/u/Games/My Game'"));
         assert!(s.contains("--bind '/home/u/Games/My Game/pfx' '/home/u/Games/My Game/pfx'"));
         assert!(s.contains("-u DBUS_SESSION_BUS_ADDRESS"));
+        assert!(s.contains("--setenv DBUS_SESSION_BUS_ADDRESS unix:path=/dev/null/bus"), "unset, libdbus would start a daemon");
         assert!(s.contains("-u MY_API_TOKEN"));
         assert!(s.contains("--dev /dev --dev-bind-try /dev/dri /dev/dri $v"));
         assert!(s.contains("--tmpfs /run --ro-bind-try /run/udev /run/udev --ro-bind-try /run/opengl-driver /run/opengl-driver --ro-bind-try /run/opengl-driver-32 /run/opengl-driver-32 --ro-bind-try /run/current-system/sw /run/current-system/sw"));

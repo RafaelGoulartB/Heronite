@@ -70,7 +70,8 @@ fn a_recent_quiver_list_without_install_ids_is_refreshed_but_still_works_offline
     let dir = tempfile::tempdir().unwrap();
     let app = AppPaths::for_data(&DataPaths::at(dir.path().join("data")));
     for source in Source::ALL {
-        let list = Cached { format: 1, read_at: now(), recomps: vec![recomp(source, "boat", "dev/boat")] };
+        let format = if source == Source::Quiver { 1 } else { source.cache_format() };
+        let list = Cached { format, read_at: now(), recomps: vec![recomp(source, "boat", "dev/boat")] };
         json_store::write(&source.cache(&app), &list).unwrap();
     }
     let net = FakeNet::offline();

@@ -125,6 +125,19 @@ pub fn supported(feature: Feature) -> bool {
     built_in(feature) && !(crate::flatpak::active() && off_in_flatpak(feature))
 }
 
+/// A named session can inherit sockets from another compositor. Without
+/// a desktop name, keep the priority of the existing capture backends.
+pub fn niri_session() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    if let Some(desktop) = std::env::var_os("XDG_CURRENT_DESKTOP").filter(|v| !v.is_empty()) {
+        return desktop.to_string_lossy().split(':').any(|name| name.trim().eq_ignore_ascii_case("niri"));
+    }
+    let set = |key| std::env::var_os(key).is_some_and(|v| !v.is_empty());
+    set("NIRI_SOCKET") && !set("HYPRLAND_INSTANCE_SIGNATURE") && !set("SWAYSOCK")
+}
+
 /// What the Flatpak's sandbox rules out: bubblewrap cannot make the
 /// namespaces of a sandbox inside it, Flatpak installs the updates, and
 /// nothing can be mounted over a game's folder (`fusermount3` needs to be

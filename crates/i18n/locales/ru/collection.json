@@ -390,6 +390,8 @@
   "Sort by date added": "По дате добавления",
   "Sort by install size": "По размеру установки",
   "Sort by release date": "По дате выхода",
+  "Series → release date": "Серия → дата выхода",
+  "Sort by series, then release date": "По сериям, затем по дате выхода",
   "Sort by times played": "По количеству запусков",
   "Sort by your rating": "По вашей оценке",
   "Stop grouping": "Отключить группировку",

@@ -390,6 +390,8 @@
   "Sort by date added": "按添加日期排序",
   "Sort by install size": "按安装大小排序",
   "Sort by release date": "按发行日期排序",
+  "Series → release date": "系列 → 发行日期",
+  "Sort by series, then release date": "先按系列，再按发行日期排序",
   "Sort by times played": "按游玩次数排序",
   "Sort by your rating": "按你的评分排序",
   "Stop grouping": "取消分组",

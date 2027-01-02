@@ -9,6 +9,7 @@ pub mod look;
 pub mod motion;
 pub mod nav_column;
 pub mod number;
+pub mod order;
 pub mod osk;
 pub mod picker;
 pub mod pointer;

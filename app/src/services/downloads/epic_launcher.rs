@@ -1,19 +1,14 @@
-//! Handoff to the user's Epic Games Launcher. The existing queue keeps
-//! ownership of downloads that were already in it when the choice changed.
+//! Installs and removals the user's Epic Games Launcher makes by itself.
 
 use gpui_kit::*;
 use heronite_data::install_origins::{self, Origin};
+use heronite_data::models::GameInfo;
 use heronite_data::DataPaths;
-use heronite_data::{game_config, models::GameInfo};
-use heronite_epic::queue::ElementKind;
-use heronite_i18n::tr;
 use heronite_launch::epic_launcher;
 use heronite_launch::epic_launcher::installs::{Installs, Registration, Sources};
-use serde_json::Value;
+use heronite_launch::store_launcher::StoreLauncher;
 
 use super::{Downloads, DownloadsEvent, Stats};
-
-const LIBRARY: &str = "com.epicgames.launcher://library";
 
 #[derive(Debug, PartialEq, Eq)]
 enum FocusCheck {
@@ -49,48 +44,14 @@ fn prepare_uninstall(paths: &DataPaths, game: &GameInfo, installs: &Installs) ->
     Some(epic_launcher::uninstall_uri(game))
 }
 
-/// A previously opened install dialog or a history entry may outlive a
-/// change of launcher. DLC installs use the base game's existing folder.
-fn transfer_uri(official: bool, managed: bool, runner: &str, kind: ElementKind, info: &Value) -> Option<String> {
-    let runner = if runner.is_empty() { info["runner"].as_str().unwrap_or("legendary") } else { runner };
-    if !official || runner != "legendary" {
-        return None;
-    }
-    if kind == ElementKind::Update || info["is_installed"] == true || info["install"]["is_dlc"] == true {
-        return managed.then(|| LIBRARY.to_string());
-    }
-    let uri = serde_json::from_value::<GameInfo>(info.clone()).map(|game| epic_launcher::install_uri(&game));
-    Some(uri.unwrap_or_else(|_| LIBRARY.into()))
-}
-
 impl Downloads {
-    pub fn uses_epic_launcher(&self) -> bool {
-        self.epic_launcher
-    }
-
-    pub fn epic_launcher_manages(&self, app: &str) -> bool {
-        self.epic_launcher && self.game_flags(app).epic_install.is_some()
-    }
-
-    pub fn set_epic_launcher(&mut self, on: bool, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        let home = heronite_epic::ops::home();
-        game_config::set_global_setting(&self.data_paths, &home, epic_launcher::KEY, on.into())?;
-        self.epic_launcher = on;
-        self.launcher_recheck = Default::default();
-        if on {
-            self.epic_reload_local(cx);
-        }
-        cx.notify();
-        Ok(())
-    }
-
     /// An installer opened in Epic completes outside Heronite's download queue.
-    pub fn recheck_epic_launcher(&mut self, cx: &mut Context<Self>) {
-        if !cfg!(windows) || self.logging_out || self.refreshing {
+    pub(super) fn recheck_epic_launcher(&mut self, cx: &mut Context<Self>) {
+        if self.logging_out || self.refreshing {
             return;
         }
         let idle = self.account.logged_in && self.busy.is_empty() && self.snapshot.queue.is_empty();
-        match focus_check(self.epic_launcher, &self.stats, idle) {
+        match focus_check(self.uses_launcher(StoreLauncher::Epic), &self.stats, idle) {
             FocusCheck::Skip => return,
             FocusCheck::Reload => return self.epic_reload_local(cx),
             FocusCheck::Reconcile => {}
@@ -100,7 +61,12 @@ impl Downloads {
         let mut recheck = std::mem::take(&mut self.launcher_recheck);
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let (changed, recheck) = cx.background_spawn(async move { (recheck.run(&paths), recheck) }).await;
+            let (changed, recheck) = cx
+                .background_spawn(async move {
+                    epic_launcher::available();
+                    (recheck.run(&paths), recheck)
+                })
+                .await;
             this.update(cx, |this, cx| {
                 this.refreshing = false;
                 this.launcher_recheck = recheck;
@@ -117,52 +83,19 @@ impl Downloads {
         .detach();
     }
 
-    pub(super) fn redirect_epic_transfer(&self, app: &str, runner: &str, kind: ElementKind, info: &Value, cx: &mut Context<Self>) -> bool {
-        let Some(uri) = transfer_uri(self.epic_launcher, self.game_flags(app).epic_install.is_some(), runner, kind, info) else {
-            return false;
-        };
-        self.open_epic_launcher(Some(uri), cx);
-        true
-    }
-
     pub fn uninstall_in_epic(&mut self, game: &GameInfo, cx: &mut Context<Self>) {
-        if !epic_launcher::available() {
-            self.toast(cx, tr!("Install the Epic Games Launcher to use it here."), true);
-            return;
-        }
-        let uri = Sources::detect().and_then(|sources| prepare_uninstall(&self.data_paths, game, &sources.read()));
-        if uri.is_some() {
-            self.stats.has_epic_journal = true;
-        }
-        self.open_epic_launcher(uri, cx);
-    }
-
-    pub fn open_epic_launcher(&self, uri: Option<String>, cx: &mut Context<Self>) {
-        let uri = uri.unwrap_or_else(|| LIBRARY.into());
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    if !epic_launcher::available() {
-                        return Err(epic_launcher::unavailable_message().to_string());
-                    }
-                    heronite_platform::shell::open(&uri)
-                        .map_err(|e| tr!("Could not open {client}: {error}", client = "Epic Games Launcher", error = e))
-                })
-                .await;
-            if let Err(why) = result {
-                this.update(cx, |this, cx| this.toast(cx, why, true)).ok();
-            }
-        })
-        .detach();
+        // The journal can lose its last game while Heronite is behind.
+        self.stats.has_epic_journal = true;
+        let (paths, game) = (self.data_paths.clone(), game.clone());
+        let uri = move || Sources::detect().and_then(|sources| prepare_uninstall(&paths, &game, &sources.read()));
+        self.open_launcher_at(StoreLauncher::Epic, move || uri().unwrap_or_else(|| epic_launcher::LIBRARY.into()), cx);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::library_file::read_stats_from;
-    use super::{
-        focus_check, prepare_uninstall, transfer_uri, DataPaths, ElementKind, FocusCheck, GameInfo, Registration, Sources, LIBRARY,
-    };
+    use super::{focus_check, prepare_uninstall, DataPaths, FocusCheck, GameInfo, Registration, Sources};
     use heronite_data::{
         install_origins::{self, Origin},
         json_store,
@@ -224,19 +157,5 @@ mod tests {
         assert_eq!(install_origins::get(&paths, "legendary", "Fortnite").unwrap().origin, Origin::EpicLauncher);
         assert_eq!(json_store::read_value(&file).unwrap(), installed);
         assert!(folder.is_dir());
-    }
-
-    #[test]
-    fn pending_install_dialogs_and_retry_follow_the_current_launcher() {
-        let game = json!({"runner":"legendary","app_name":"Fortnite","is_installed":false});
-        let install = |official, runner| transfer_uri(official, false, runner, ElementKind::Install, &game);
-        assert_eq!(install(true, "legendary").as_deref(), Some("com.epicgames.launcher://apps/Fortnite?action=installer"));
-        assert_eq!(install(true, ""), install(true, "legendary"));
-        assert_eq!(install(false, "legendary"), None);
-        assert_eq!(install(true, "gog"), None);
-        assert_eq!(transfer_uri(true, true, "legendary", ElementKind::Update, &game).as_deref(), Some(LIBRARY));
-        assert_eq!(transfer_uri(true, false, "legendary", ElementKind::Update, &game), None);
-        let previous = json!({"is_installed":true, "runner":"legendary", "app_name":"Fortnite"});
-        assert_eq!(transfer_uri(true, false, "legendary", ElementKind::Install, &previous), None);
     }
 }

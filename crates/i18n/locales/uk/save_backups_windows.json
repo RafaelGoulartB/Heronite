@@ -1,0 +1,9 @@
+{
+  "1. Download the Windows version (the file ending in -win64.zip).": "1. Завантажте версію для Windows (файл із розширенням -win64.zip).",
+  "2. Extract ludusavi.exe into %LOCALAPPDATA%\\Programs\\Ludusavi, or install it with winget install mtkennerly.ludusavi or scoop install ludusavi.": "2. Розархівуйте файл ludusavi.exe у папку %LOCALAPPDATA%\\Programs\\Ludusavi або встановіть програму за допомогою команди winget install mtkennerly.ludusavi чи scoop install ludusavi.",
+  "Installed somewhere else? Set the program in Backup location & format.": "Встановили десь інде? Вкажіть програму в розділі «Місцезнаходження та формат резервної копії».",
+  "Linux paths, Wine registry files or a drive this PC does not have. They cannot be restored here.": "Шляхи в Linux, файли реєстру Wine або диск, якого немає на цьому ПК. Їх неможливо відновити тут.",
+  "No place on this PC": "На цьому ПК немає місця",
+  "Nothing in this backup has a place on this PC.": "У цій резервній копії немає нічого, що можна було б розмістити на цьому ПК.",
+  "The Saves tab of each game lists the backups in these folders: the one new backups go to, and only the folders you add. It puts a backup back where the game keeps its saves on this PC, even one made by another Windows user, in another Steam library or on Linux.": "На вкладці «Збереження» кожної гри перелічено резервні копії в таких папках: та, куди потрапляють нові резервні копії, та лише ті папки, які ви додаєте. Ця функція повертає резервну копію туди, де гра зберігає свої збереження на цьому ПК, навіть якщо вона була створена іншим користувачем Windows, у іншій бібліотеці Steam або в Linux."
+}

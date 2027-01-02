@@ -1,7 +1,7 @@
 //! RecompLauncher's catalogue: one JSON file with every recomp, its newest release and the
 //! checksum of each file of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
@@ -36,9 +36,19 @@ fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Re
 #[derive(Deserialize)]
 struct List {
     apps: Vec<App>,
+    /// Entries kept from RecompLauncher's older versions, grouped by the first version that has them.
+    #[serde(default, deserialize_with = "lenient")]
+    apps_min: Vec<Newer>,
     /// Entries that have another id now: the old one, then the new one.
     #[serde(default, deserialize_with = "lenient")]
     replaced: BTreeMap<String, String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Newer {
+    #[serde(deserialize_with = "lenient")]
+    apps: Vec<App>,
 }
 
 #[derive(Default, Deserialize)]
@@ -54,7 +64,7 @@ struct App {
     origin: String,
     #[serde(deserialize_with = "lenient")]
     repo: String,
-    /// Another server than GitHub.
+    /// Another server than GitHub. For `forgejo`, `repo` starts with the server's own name.
     #[serde(deserialize_with = "lenient")]
     host: Option<String>,
     #[serde(deserialize_with = "lenient")]
@@ -143,8 +153,12 @@ fn parse(list: impl std::io::Read) -> Result<Vec<Recomp>, String> {
     for (old, new) in list.replaced {
         before.entry(new).or_default().push(old);
     }
-    let apps = list.apps.into_iter().filter(|a| !a.soon && !a.id.is_empty() && !a.name.is_empty());
-    let mut recomps: Vec<Recomp> = apps.filter_map(recomp).collect();
+    let listed = |a: &App| !a.soon && !a.id.is_empty() && !a.name.is_empty();
+    let mut recomps: Vec<Recomp> = list.apps.into_iter().filter(listed).filter_map(recomp).collect();
+    // Most of the newer ones are for phones only: those have nothing to install here.
+    let mut ids: HashSet<String> = recomps.iter().map(|r| r.refs[0].id.clone()).collect();
+    let newer = list.apps_min.into_iter().flat_map(|n| n.apps).filter(listed).filter_map(recomp);
+    recomps.extend(newer.filter(|r| !r.builds.is_empty() && ids.insert(r.refs[0].id.clone())));
     for r in &mut recomps {
         let ids = before.remove(&r.refs[0].id).unwrap_or_default();
         r.refs.extend(ids.into_iter().map(|id| Ref { source: Source::RecompLauncher, id }));
@@ -158,16 +172,19 @@ fn recomp(app: App) -> Option<Recomp> {
     if !word(owner) || !word(project) {
         return None;
     }
-    let server = match app.host.as_deref() {
-        None | Some("github") => "github.com",
-        Some("gitlab") => "gitlab.com",
+    let address = match app.host.as_deref() {
+        None | Some("github") => format!("https://github.com/{}", app.repo),
+        Some("gitlab") => format!("https://gitlab.com/{}", app.repo),
+        Some("forgejo") if owner.contains('.') && project.contains('/') => format!("https://{}", app.repo),
         Some(_) => return None,
     };
-    let builds = [Os::Linux, Os::Windows].into_iter().filter(|_| server == "github.com").filter_map(|os| build(&app, os)).collect();
+    // GitLab's files are at other addresses: none are offered.
+    let gitlab = address.starts_with("https://gitlab.com/");
+    let builds = [Os::Linux, Os::Windows].into_iter().filter(|_| !gitlab).filter_map(|os| build(&app, os, &address)).collect();
     Some(Recomp {
         refs: vec![Ref { source: Source::RecompLauncher, id: app.id.clone() }],
         pages: vec![(Source::RecompLauncher, format!("https://recomplauncher.com/game/{}", app.id))],
-        repo: format!("https://{server}/{}", app.repo),
+        repo: address,
         console: consoles::canonical(&app.origin).into(),
         about: if app.description.trim().is_empty() { app.blurb } else { app.description }.trim().into(),
         features: app.tags,
@@ -185,7 +202,8 @@ fn recomp(app: App) -> Option<Recomp> {
     })
 }
 
-fn build(app: &App, os: Os) -> Option<Build> {
+/// `address` is the project's page.
+fn build(app: &App, os: Os, address: &str) -> Option<Build> {
     let (key, own_tag) = match os {
         Os::Linux => ("linux", &app.linux_tag),
         Os::Windows => ("windows", &app.windows_tag),
@@ -201,9 +219,12 @@ fn build(app: &App, os: Os) -> Option<Build> {
             if !checked || sha256.len() != 64 || files::kind(&f.name, os).is_none() {
                 return None;
             }
-            let url = format!("https://github.com/{}/releases/download/{}/{}", app.repo, encoded(tag), encoded(&f.name));
+            // Forgejo's addresses have GitHub's shape.
+            let url = format!("{address}/releases/download/{}/{}", encoded(tag), encoded(&f.name));
             File::Known { name: f.name.clone(), url, sha256 }
         }
+        // Only GitHub is asked for a file the catalogue does not name.
+        None if !address.starts_with("https://github.com/") => return None,
         None => {
             let pattern = app.assets.get(key).filter(|p| files::kind(&p.replace('*', "0"), os).is_some())?;
             File::GitHub { tag: tag.clone(), pattern: pattern.clone() }
@@ -229,6 +250,25 @@ mod tests {
     #[test]
     fn a_tag_or_a_name_is_one_part_of_an_address() {
         assert_eq!(encoded("v0.7.3+2a/b c"), "v0.7.3%2B2a%2Fb%20c");
+    }
+
+    #[test]
+    fn newer_entries_and_a_developers_own_server_are_read() {
+        let files = serde_json::json!({"windows": {"name": "b.zip", "sha256": "ab".repeat(32), "scan": "green"}});
+        let app = |id: &str, host: &str, repo: &str| serde_json::json!({"id": id, "name": id, "host": host, "repo": repo, "tag": "v1", "files": files});
+        let list = serde_json::json!({
+            "apps": [app("old", "github", "a/b")],
+            "apps_min": [{"min": "9.0.0", "apps": [
+                app("longshot", "forgejo", "git.example.dev/Dev/Longshot"),
+                app("old", "github", "a/b"),
+                {"id": "phone", "name": "Phone", "repo": "a/c", "tag": "v1", "assets": {"android": "*.apk"}},
+            ]}],
+        });
+        let list = parse(list.to_string().as_bytes()).unwrap();
+        assert_eq!(list.iter().map(|r| r.refs[0].id.as_str()).collect::<Vec<_>>(), ["old", "longshot"]);
+        assert_eq!(list[1].repo, "https://git.example.dev/Dev/Longshot");
+        let url = "https://git.example.dev/Dev/Longshot/releases/download/v1/b.zip";
+        assert!(matches!(&list[1].builds[0].file, File::Known { url: u, .. } if u == url));
     }
 
     #[test]

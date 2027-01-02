@@ -373,7 +373,7 @@ impl SettingsPage {
             self.appearance.set_chain(offer.chain);
             if let Some(l) = offer.library {
                 self.storage.set_library(l.lib, l.art);
-                console_mode::library_changed(self);
+                console_mode::library_changed(self, cx);
             }
         }
         // Before the section shows: Library then has no first read to do.
@@ -416,7 +416,7 @@ impl SettingsPage {
     /// game was uninstalled from Storage): Storage looks again.
     pub fn set_library(&mut self, offer: LibraryOffer, cx: &mut Context<Self>) {
         let changed = self.storage.set_library(offer.lib, offer.art);
-        console_mode::library_changed(self);
+        console_mode::library_changed(self, cx);
         if changed {
             metadata::library_changed(self, cx);
         }

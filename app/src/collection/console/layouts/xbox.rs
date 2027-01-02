@@ -6,7 +6,7 @@ use heronite_i18n::{tr, trn};
 use super::super::super::CollectionView;
 use super::super::hero::{played_line, shelf_heading, HeroSize};
 use super::super::tile::{focus_frame, label_room};
-use super::{body_height, top_recent};
+use super::body_height;
 use crate::console::kit::{self, u};
 use crate::console::look;
 use crate::console::motion::{self, Axis, Glide, Goal};
@@ -21,7 +21,7 @@ const SIDE: f32 = 56.;
 const PAD: f32 = 14.;
 const CAPTION: f32 = 32.;
 /// Games in the row of tiles (before "My games").
-const RECENT: usize = 12;
+pub(super) const ROW_GAMES: usize = 12;
 const SMALL: f32 = 0.8;
 const FLOOR: f32 = 140.;
 
@@ -36,6 +36,12 @@ pub(crate) struct Nav {
     mine: bool,
     row: Glide,
     screen: Glide,
+}
+
+impl Nav {
+    pub(super) fn on_row(&self) -> bool {
+        self.group.is_none()
+    }
 }
 
 impl Default for Nav {
@@ -99,16 +105,21 @@ impl CollectionView {
     }
 
     pub(super) fn render_xbox(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let games = self.console_games(&spec.source);
-        if games.is_empty() {
+        let recent = self.main_row(spec);
+        if recent.is_empty() {
             return super::no_games();
         }
         let theme = look::theme();
-        let recent: Vec<SharedString> = top_recent(&games, RECENT).into_iter().map(|g| SharedString::from(g.key.clone())).collect();
+        let total = self.cached_games(&spec.source).len();
         let shelves = if theme.layouts.xbox_groups { self.console_shelves(tab, &spec.source) } else { Vec::new() };
         let m = self.xbox_metrics(window);
 
-        let nav = &mut self.tab_nav(tab).xbox;
+        let tab_nav = self.tab_nav(tab);
+        if let Some(i) = tab_nav.sorted_position(&recent, tab_nav.xbox.col) {
+            tab_nav.xbox.col = i;
+            tab_nav.xbox.row.jump(Goal::Start(i.saturating_sub(1)));
+        }
+        let nav = &mut tab_nav.xbox;
         nav.lines.sync(&shelves);
         nav.col = nav.col.min(recent.len());
         nav.group = nav.group.filter(|g| *g < shelves.len());
@@ -121,7 +132,7 @@ impl CollectionView {
             Some(g) => Some(shelves[g].keys()[cols[g]].clone()),
             None => recent.get(col).cloned(),
         };
-        // "My games" keeps the latest game's art behind it.
+        // "My games" keeps the first game's art behind it.
         self.console_focus_game(focused.clone().or_else(|| recent.first().cloned()), cx);
 
         let scale = kit::scale();
@@ -155,7 +166,7 @@ impl CollectionView {
             let tile = match recent.get(i) {
                 Some(key) if i == 0 => self.console_tile_shaped(key, TileShape::Landscape, m.wide, m.sq, on, load, window),
                 Some(key) => self.console_tile_shaped(key, TileShape::Square, m.sq, m.sq, on, load, window),
-                None => self.xbox_mine_tile(on, m.sq, games.len()),
+                None => self.xbox_mine_tile(on, m.sq, total),
             };
             tiles = tiles.child(tile.on_pads(super::shelf_click(at, &levels, 0, i)));
         }
@@ -206,7 +217,7 @@ impl CollectionView {
         let screen_col = screen_col.child(div().flex_none().h(u(m.body))).child(screen.driver());
 
         // Name and facts above the row; they stay while the screen glides.
-        let info = self.xbox_info(focused.as_ref(), mine, games.len(), window);
+        let info = self.xbox_info(focused.as_ref(), mine, total, window);
         let info = div()
             .absolute()
             .left(u(SIDE))
@@ -264,11 +275,10 @@ impl CollectionView {
     }
 
     pub(super) fn xbox_pad(&mut self, tab: usize, spec: &TabSpec, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let games = self.console_games(&spec.source);
-        if games.is_empty() {
+        let recent = self.main_row(spec);
+        if recent.is_empty() {
             return false;
         }
-        let recent: Vec<SharedString> = top_recent(&games, RECENT).into_iter().map(|g| SharedString::from(g.key.clone())).collect();
         let shelves = if look::theme().layouts.xbox_groups { self.console_shelves(tab, &spec.source) } else { Vec::new() };
         let m = self.xbox_metrics(window);
         let wrap = look::theme().nav.wrap;

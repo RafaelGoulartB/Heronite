@@ -21,17 +21,27 @@ fn watch() -> Option<Watch> {
     if !cfg!(target_os = "linux") {
         return None;
     }
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(|v| v.to_string_lossy().into_owned());
-    watch_of(var, std::path::Path::new("/.flatpak-info").exists())
+    watch_of(session_var, &observable_desktop()?)
+}
+
+fn session_var(name: &str) -> Option<String> {
+    std::env::var_os(name).filter(|v| !v.is_empty()).map(|v| v.to_string_lossy().into_owned())
+}
+
+/// Focus tracking and automatic screenshots both need the compositor's PID namespace.
+pub(super) fn observable_desktop() -> Option<String> {
+    let desktop = session_var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
+    let flatpak = std::path::Path::new("/.flatpak-info").exists();
+    allowed(flatpak, session_var("GAMESCOPE_WAYLAND_DISPLAY").is_some(), &desktop).then_some(desktop)
+}
+
+fn allowed(flatpak: bool, gamescope: bool, desktop: &str) -> bool {
+    // A gamescope session shows one program at a time and is its own window manager.
+    !flatpak && !gamescope && !desktop.contains("gamescope")
 }
 
 /// [`watch`] from the session's variables (Linux).
-fn watch_of(var: impl Fn(&str) -> Option<String>, flatpak: bool) -> Option<Watch> {
-    let desktop = var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
-    // A gamescope session shows one program at a time and is its own window manager.
-    if flatpak || var("GAMESCOPE_WAYLAND_DISPLAY").is_some() || desktop.contains("gamescope") {
-        return None;
-    }
+fn watch_of(var: impl Fn(&str) -> Option<String>, desktop: &str) -> Option<Watch> {
     if var("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         return Some(Watch::Hyprland);
     }
@@ -312,6 +322,14 @@ mod x11 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_and_playtime_exclude_gamescope_and_the_launchers_flatpak() {
+        assert!(allowed(false, false, "niri"));
+        assert!(!allowed(true, false, "niri"));
+        assert!(!allowed(false, true, "niri"));
+        assert!(!allowed(false, false, "gamescope:niri"));
+    }
 
     #[test]
     fn reads_hyprlands_focused_window_and_its_windows() {
