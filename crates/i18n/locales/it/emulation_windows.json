@@ -1,0 +1,8 @@
+{
+  "Flatpak emulators do not run on Windows": "Gli emulatori Flatpak non funzionano su Windows",
+  "Looking in PATH and the usual folders…": "Ricerca in PATH e nelle cartelle abituali…",
+  "Looks in PATH and the usual folders": "Cerca in PATH e nelle cartelle abituali",
+  "No emulators were found on PATH or in the usual folders. Add one manually.": "Nessun emulatore trovato in PATH o nelle cartelle abituali. Aggiungine uno manualmente.",
+  "Programs kept in one folder": "Programmi tenuti in un'unica cartella",
+  "RetroArch core (.dll)": "Core RetroArch (.dll)"
+}

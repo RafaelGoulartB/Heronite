@@ -1,0 +1,12 @@
+{
+  "Allowed": "Consentito",
+  "Allowing…": "Autorizzazione…",
+  "Game not in the library": "Gioco non presente nella libreria",
+  "Must be a multiple of {step}.": "Deve essere un multiplo di {step}.",
+  "Not allowed": "Non consentito",
+  "Pick a file, not a folder.": "Scegli un file, non una cartella.",
+  "Pick a folder, not a file.": "Scegli una cartella, non un file.",
+  "This option is no longer available.": "Questa opzione non è più disponibile.",
+  "This page is not available.": "Questa pagina non è disponibile.",
+  "{extension} asks to download \"{title}\". It goes in the download queue.": "{extension} chiede di scaricare \"{title}\". Verrà aggiunto alla coda dei download."
+}

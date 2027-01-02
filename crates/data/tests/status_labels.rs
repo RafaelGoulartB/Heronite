@@ -53,3 +53,17 @@ fn ukrainian_statuses_round_trip_when_imported() {
     }
     set(Lang::En);
 }
+
+#[test]
+fn italian_statuses_round_trip_when_imported() {
+    if !heronite_testing::alone(concat!(module_path!(), "::italian_statuses_round_trip_when_imported")) {
+        return;
+    }
+    set(Lang::It);
+    assert_eq!(status_label("Beaten"), "Finito");
+    for status in default_statuses() {
+        let label = status_label(&status.name);
+        assert_eq!(slug_from_status_name(label), status.slug, "{label}");
+    }
+    set(Lang::En);
+}

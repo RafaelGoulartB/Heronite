@@ -1,0 +1,20 @@
+{
+  "An update is ready: restart to install it": "Un aggiornamento è pronto: riavvia per installarlo",
+  "Download new versions in the background. They are checked against Heronite's signing key and install when you quit Heronite.": "Scarica le nuove versioni in background. Vengono verificate con la chiave di firma di Heronite e si installano quando esci da Heronite.",
+  "Heronite {version} is ready to install": "Heronite {version} è pronto per l'installazione",
+  "It installs when you quit Heronite.": "Si installa quando esci da Heronite.",
+  "Only a copy installed with Heronite's setup or unpacked from its portable zip updates itself.": "Solo una copia installata con il programma di installazione di Heronite o estratta dal suo zip portatile si aggiorna da sola.",
+  "Restart to install it now, or it installs when you quit Heronite.": "Riavvia per installarlo ora, altrimenti si installa quando esci da Heronite.",
+  "Restart to install it now, or it installs when you quit.": "Riavvia per installarlo ora, altrimenti si installa quando esci.",
+  "The update could not be unpacked: {error}": "Impossibile estrarre l'aggiornamento: {error}",
+  "The update has a file outside its folder: {name}": "L'aggiornamento contiene un file esterno alla sua cartella: {name}",
+  "The update has a link or an encrypted file: {name}": "L'aggiornamento contiene un collegamento o un file crittografato: {name}",
+  "The update has no {program}": "L'aggiornamento non contiene {program}",
+  "The update installs as Heronite restarts": "L'aggiornamento si installa al riavvio di Heronite",
+  "They install when you quit Heronite": "Si installano quando esci da Heronite",
+  "This copy's folder ({dir}) is not writable: download new versions by hand.": "La cartella di questa copia ({dir}) non è scrivibile: scarica le nuove versioni manualmente.",
+  "This release has no Windows setup": "Questa release non ha un programma di installazione per Windows",
+  "This release has no portable zip": "Questa release non ha uno zip portatile",
+  "{why}: restart later, or it installs when you quit Heronite.": "{why}: riavvia più tardi, altrimenti si installa quando esci da Heronite.",
+  "{why}: restart later, or it installs when you quit.": "{why}: riavvia più tardi, altrimenti si installa quando esci."
+}

@@ -1,0 +1,23 @@
+{
+  "Connect EA account": "Connetti account EA",
+  "Connected to your EA account": "Connesso al tuo account EA",
+  "Could not keep the EA sign-in: {error}": "Impossibile conservare l'accesso a EA: {error}",
+  "Could not read your EA library: {error}. Your installed EA games are not affected.": "Impossibile leggere la tua libreria EA: {error}. I tuoi giochi EA installati non ne risentono.",
+  "Could not sign in to EA: {error}": "Impossibile accedere a EA: {error}",
+  "Disconnected. The games your EA account brought stay in your Collection.": "Disconnesso. I giochi arrivati dal tuo account EA restano nella Collezione.",
+  "EA account connected: {name}": "Account EA connesso: {name}",
+  "EA account not connected": "Account EA non connesso",
+  "EA changed how its service answers, so your EA library cannot be read for now; a Heronite update may be needed. Your installed EA games are not affected.": "EA ha cambiato il modo in cui risponde il suo servizio, quindi per ora la tua libreria EA non può essere letta; potrebbe servire un aggiornamento di Heronite. I tuoi giochi EA installati non ne risentono.",
+  "EA did not finish the sign-in. Try again.": "EA non ha completato l'accesso. Riprova.",
+  "EA ended the connection. Connect your EA account again to see the games you own that are not installed.": "EA ha chiuso la connessione. Connetti di nuovo il tuo account EA per vedere i giochi che possiedi e che non sono installati.",
+  "Heronite signs in on EA's own page and only reads the list of your games: it never sees your password, and never buys, installs or changes anything in your account. If EA changes its service, your installed games keep showing as they do now.": "Heronite accede dalla pagina di EA e legge soltanto l'elenco dei tuoi giochi: non vede mai la tua password e non acquista, installa o modifica nulla nel tuo account. Se EA cambia il servizio, i giochi installati continuano a comparire come ora.",
+  "Optional, apart from the EA app's own sign-in above. Connect your EA account to also see the games you own that are not installed; they install through the EA app.": "Facoltativo, separato dall'accesso dell'app EA qui sopra. Connetti il tuo account EA per vedere anche i giochi che possiedi e che non sono installati; si installano tramite l'app EA.",
+  "Read {n} game from your EA account.": "Letto {n} gioco dal tuo account EA.",
+  "Read {n} games from your EA account.": "Letti {n} giochi dal tuo account EA.",
+  "The login window (heronite-epic-login) was not found next to the app.": "La finestra di accesso (heronite-epic-login) non è stata trovata accanto all'app.",
+  "The login window stopped unexpectedly. Try again.": "La finestra di accesso si è interrotta in modo imprevisto. Riprova.",
+  "Wait for your EA account to finish, then try again.": "Attendi che il tuo account EA abbia finito, poi riprova.",
+  "Your EA library": "La tua libreria EA",
+  "{n} game on the account": "{n} gioco nell'account",
+  "{n} games on the account": "{n} giochi nell'account"
+}

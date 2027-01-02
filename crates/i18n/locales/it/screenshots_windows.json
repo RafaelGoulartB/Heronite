@@ -1,0 +1,6 @@
+{
+  "Shortcut registered with Windows and ready. The game's monitor is captured with DXGI Desktop Duplication.": "Scorciatoia registrata in Windows e pronta. Il monitor del gioco viene catturato con DXGI Desktop Duplication.",
+  "The shortcut {accelerator} could not be registered: {error}": "Impossibile registrare la scorciatoia {accelerator}: {error}",
+  "The shortcut {accelerator} is already used by another program": "La scorciatoia {accelerator} è già usata da un altro programma",
+  "While a game runs, Windows hands this shortcut to Heronite alone: the game does not receive it, so pick keys the game does not use.": "Mentre un gioco è in esecuzione, Windows assegna questa scorciatoia solo a Heronite: il gioco non la riceve, quindi scegli tasti che non usa."
+}

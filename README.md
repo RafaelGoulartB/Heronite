@@ -150,7 +150,7 @@ Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heron
 ## Make it yours
 
 - **Appearance:** dark or light, accent colour, fonts, density, and a background picture.
-- **Language:** English, Portuguese (Brazil), Spanish, German, French, Chinese (Simplified), Russian, Turkish, and Polish.
+- **Language:** English, Portuguese (Brazil), Spanish, German, French, Chinese (Simplified), Russian, Turkish, Polish, and Italian.
 - **Saves and backups:** Ludusavi save backups after each session (and, if you choose, every 15 minutes to 2 hours while you play), and scheduled Collection backups.
 - **Sync:** status, ratings, notes, and play time stay the same across your PCs or both sides of a dual boot, through a shared folder or a cloud account ([rclone](https://rclone.org/)), which can also keep your backups, saves, and screenshots.
 - **Storage:** see what your games take on each disk and clean up leftovers.

@@ -1,0 +1,12 @@
+{
+  "Allow": "Consenti",
+  "It would like to:": "Vorrebbe:",
+  "Its list revoked this version: {reason}": "Il suo elenco ha revocato questa versione: {reason}",
+  "Left out of {list}": "Esclusa da {list}",
+  "Not now": "Non ora",
+  "Revoked": "Revocata",
+  "You can take this permission back in the extension's settings.": "Puoi revocare questa autorizzazione nelle impostazioni dell'estensione.",
+  "withdrawn by its list": "ritirata dal suo elenco",
+  "{extension} asks for a permission": "{extension} chiede un'autorizzazione",
+  "{extension} stopped the launch: {reason}": "{extension} ha interrotto l'avvio: {reason}"
+}

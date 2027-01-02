@@ -1,6 +1,6 @@
 //! Interface language. The English text is the key: `tr!("Play")` is "Play"
 //! in English and its entry in `locales/<lang>/*.json` in the other languages
-//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `ja`, `pl`, `uk`; English again when there is none, so nothing
+//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `ja`, `pl`, `uk`, `it`; English again when there is none, so nothing
 //! ever shows up empty).
 //!
 //! - `tr!("Play")` gives a `&'static str`;
@@ -36,14 +36,15 @@ pub enum Lang {
     Ja,
     Pl,
     Uk,
+    It,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 11] =
-        [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
+    pub const ALL: [Lang; 12] =
+        [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk, Lang::It];
     /// The languages with a `locales/` folder.
-    pub const TRANSLATED: [Lang; 10] =
-        [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk];
+    pub const TRANSLATED: [Lang; 11] =
+        [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Ja, Lang::Pl, Lang::Uk, Lang::It];
 
     /// BCP 47 tag, also what the settings file stores.
     pub fn code(self) -> &'static str {
@@ -59,6 +60,7 @@ impl Lang {
             Lang::Ja => "ja",
             Lang::Pl => "pl",
             Lang::Uk => "uk",
+            Lang::It => "it",
         }
     }
 
@@ -76,13 +78,14 @@ impl Lang {
             Lang::Ja => "日本語",
             Lang::Pl => "Polski",
             Lang::Uk => "Українська",
+            Lang::It => "Italiano",
         }
     }
 
     /// A language or locale code (`pt-BR`, `pt_BR.UTF-8`, `en_US`, `es_MX`,
     /// `de_AT`...); any Portuguese is Brazilian Portuguese, any Spanish the
     /// neutral `es`, any German `de`, any French `fr`, any Chinese `zh-CN`,
-    /// any Russian `ru`, any Turkish `tr`, Japanese `ja`, Polish `pl` or Ukrainian `uk`.
+    /// any Russian `ru`, any Turkish `tr`, Japanese `ja`, Polish `pl`, Ukrainian `uk` or Italian `it`.
     pub fn parse(code: &str) -> Option<Lang> {
         let base = code.trim().split(['.', '@']).next().unwrap_or("");
         let lang = base.split(['_', '-']).next().unwrap_or("").to_ascii_lowercase();
@@ -98,6 +101,7 @@ impl Lang {
             "ja" => Some(Lang::Ja),
             "pl" => Some(Lang::Pl),
             "uk" => Some(Lang::Uk),
+            "it" => Some(Lang::It),
             _ => None,
         }
     }
@@ -114,6 +118,7 @@ impl Lang {
             8 => Lang::Ja,
             9 => Lang::Pl,
             10 => Lang::Uk,
+            11 => Lang::It,
             _ => Lang::En,
         }
     }
@@ -122,14 +127,14 @@ impl Lang {
     /// (German capitalizes them, like English).
     pub fn lowercase_names(self) -> bool {
         // Chinese has no letter case: either answer is a no-op there.
-        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Ja | Lang::Pl | Lang::Uk)
+        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Ja | Lang::Pl | Lang::Uk | Lang::It)
     }
 
     /// Decimal separator (`1.5` / `1,5`).
     pub fn decimal_separator(self) -> char {
         match self {
             Lang::En | Lang::ZhCn | Lang::Ja => '.',
-            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr | Lang::Ru | Lang::Tr | Lang::Pl | Lang::Uk => ',',
+            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr | Lang::Ru | Lang::Tr | Lang::Pl | Lang::Uk | Lang::It => ',',
         }
     }
 
@@ -291,6 +296,7 @@ fn embedded_table(lang: Lang) -> &'static str {
         Lang::Ja => JA_TABLE,
         Lang::Pl => PL_TABLE,
         Lang::Uk => UK_TABLE,
+        Lang::It => IT_TABLE,
     }
 }
 
@@ -305,6 +311,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<&'static str, &'static st
     static JA_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     static PL_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     static UK_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static IT_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     let cell = match lang {
         Lang::En => return None,
         Lang::PtBr => &PT_BR_MAP,
@@ -317,6 +324,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<&'static str, &'static st
         Lang::Ja => &JA_MAP,
         Lang::Pl => &PL_MAP,
         Lang::Uk => &UK_MAP,
+        Lang::It => &IT_MAP,
     };
     Some(cell.get_or_init(|| {
         let mut map = HashMap::new();
@@ -648,7 +656,7 @@ pub fn grouped_number(v: &serde_json::Number) -> String {
 fn grouped_text(text: &str, lang: Lang) -> String {
     let sep = match lang {
         Lang::En | Lang::ZhCn | Lang::Ja => ',',
-        Lang::PtBr | Lang::Es | Lang::De | Lang::Tr => '.',
+        Lang::PtBr | Lang::Es | Lang::De | Lang::Tr | Lang::It => '.',
         Lang::Fr | Lang::Ru | Lang::Pl | Lang::Uk => '\u{202f}',
     };
     let unsigned = text.strip_prefix('-').unwrap_or(text);
@@ -844,6 +852,8 @@ mod tests {
         assert_eq!(Lang::Uk.native_name(), "Українська");
         assert!(Lang::Uk.lowercase_names());
         assert!(Lang::Uk.clock_24h());
+        assert_eq!(Lang::parse("it_IT.UTF-8"), Some(Lang::It));
+        assert_eq!(Lang::parse("it-CH"), Some(Lang::It));
         assert_eq!(Lang::parse("C"), None);
         assert_eq!(Preference::parse("pt-BR"), Preference::Fixed(Lang::PtBr));
         assert_eq!(Preference::parse("fr"), Preference::Fixed(Lang::Fr));
