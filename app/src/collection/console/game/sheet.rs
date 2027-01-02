@@ -33,7 +33,7 @@ const RADIUS: f32 = 26.;
 
 fn sheet_rows(all: Vec<Row>) -> Vec<Row> {
     let mut rows: Vec<Row> =
-        ["primary", "copy-default", "status", "rating", "favourite", "settings", "x:pictures", "achievements", "captures"]
+        ["primary", "copy-default", "status", "rating", "favourite", "settings", "x:pictures", "x:music", "achievements", "captures"]
             .into_iter()
             .filter_map(|id| all.iter().find(|r| r.id.as_ref() == id).cloned())
             .collect();

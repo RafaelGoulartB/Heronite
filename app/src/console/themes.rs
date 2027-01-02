@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use heronite_data::console_theme::{ConsolePrefs, ConsoleTheme, ControllerPrefs, KeptFilters};
+use heronite_data::console_theme::{ConsoleMusic, ConsolePrefs, ConsoleTheme, ControllerPrefs, KeptFilters};
 use heronite_data::paths::AppPaths;
 
 static PREFS: Mutex<Option<ConsolePrefs>> = Mutex::new(None);
@@ -64,6 +64,18 @@ pub fn remember_filters(app: &AppPaths, filters: KeptFilters) {
         p.clone()
     };
     save(app, next);
+}
+
+/// Music belongs to this machine, not the theme.
+pub fn update_music(app: &AppPaths, change: impl FnOnce(&mut ConsoleMusic)) -> ConsolePrefs {
+    let next = {
+        let mut cur = PREFS.lock().unwrap_or_else(|e| e.into_inner());
+        let p = cur.get_or_insert_with(|| loaded(app));
+        change(&mut p.music);
+        p.clone()
+    };
+    save(app, next.clone());
+    next
 }
 
 /// Changes the prefs, installs the theme while console mode is on and saves.

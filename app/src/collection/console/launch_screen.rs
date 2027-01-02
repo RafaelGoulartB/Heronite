@@ -231,6 +231,9 @@ impl CollectionView {
         if !console::active() {
             return;
         }
+        if matches!(ev, LaunchEvent::Preparing { .. } | LaunchEvent::Launching { .. } | LaunchEvent::Running { .. }) {
+            self.console.music = None;
+        }
         self.session_card_event(ev);
         match ev {
             LaunchEvent::Launching { app_name } => self.cover_launch(app_name, cx),

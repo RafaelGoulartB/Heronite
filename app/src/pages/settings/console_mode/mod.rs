@@ -279,6 +279,23 @@ impl Host for SettingsPage {
         layers::open_browser(&mut self.console.layer, title, kind, start.as_deref(), window, cx, picked);
     }
 
+    fn open_playlist(
+        &mut self,
+        title: String,
+        playlist: heronite_data::console_theme::MusicPlaylist,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        changed: impl Fn(&mut Self, heronite_data::console_theme::MusicPlaylist, &mut Context<Self>) + 'static,
+    ) {
+        use crate::console::music_playlist::{PlaylistChanged, PlaylistEditor};
+        let editor = cx.new(|_| PlaylistEditor::new(title, playlist));
+        let sub = cx.subscribe_in(&editor, window, move |this, _, ev: &PlaylistChanged, _, cx| {
+            changed(this, ev.0.clone(), cx);
+            cx.notify();
+        });
+        self.console.layer.open(&editor, sub);
+    }
+
     fn open_sheet(
         &mut self,
         title: &str,

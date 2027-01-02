@@ -932,6 +932,80 @@ impl ConsoleTheme {
     }
 }
 
+str_enum! {
+    pub enum MusicMode {
+        Off = "off",
+        Global = "global",
+        PerGame = "perGame",
+        Fallback = "fallback",
+    } default Off
+}
+
+str_enum! {
+    pub enum MusicOrder { Sequential = "sequential", Random = "random" } default Sequential
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", from = "MusicPlaylistFile")]
+pub struct MusicPlaylist {
+    pub order: MusicOrder,
+    pub tracks: Vec<String>,
+}
+
+// The first console music builds stored single paths. Read both forms.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MusicPlaylistFile {
+    Path(String),
+    List {
+        #[serde(default)]
+        order: MusicOrder,
+        #[serde(default)]
+        tracks: Vec<String>,
+    },
+}
+
+impl From<MusicPlaylistFile> for MusicPlaylist {
+    fn from(file: MusicPlaylistFile) -> Self {
+        let (order, tracks) = match file {
+            MusicPlaylistFile::Path(path) => (MusicOrder::Sequential, vec![path]),
+            MusicPlaylistFile::List { order, tracks } => (order, tracks),
+        };
+        Self { order, tracks: tracks.into_iter().filter(|path| !path.is_empty()).collect() }
+    }
+}
+
+/// Local paths stay on this machine, even when exporting a theme.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ConsoleMusic {
+    pub mode: MusicMode,
+    pub volume: u8,
+    #[serde(alias = "defaultTrack")]
+    pub menu: MusicPlaylist,
+    #[serde(alias = "tracks")]
+    pub games: BTreeMap<String, MusicPlaylist>,
+}
+
+impl Default for ConsoleMusic {
+    fn default() -> Self {
+        Self { mode: MusicMode::Off, volume: 30, menu: MusicPlaylist::default(), games: BTreeMap::new() }
+    }
+}
+
+impl ConsoleMusic {
+    pub fn playlist(&self, key: Option<&str>) -> Option<&MusicPlaylist> {
+        let menu = (!self.menu.tracks.is_empty()).then_some(&self.menu);
+        let game = || key.and_then(|k| self.games.get(k)).filter(|p| !p.tracks.is_empty());
+        match self.mode {
+            MusicMode::Off => None,
+            MusicMode::Global => menu,
+            MusicMode::PerGame => game(),
+            MusicMode::Fallback => game().or(menu),
+        }
+    }
+}
+
 /// `console.json`: the theme in use and this machine's console options.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -945,6 +1019,7 @@ pub struct ConsolePrefs {
     pub fullscreen: bool,
     /// A shortcut to the system output, independent of the theme's status icons.
     pub audio_output_button: bool,
+    pub music: ConsoleMusic,
     pub idle: Idle,
     /// See [`IDLE_MINUTES`] and [`ConsolePrefs::idle_after`].
     pub idle_minutes: u16,
@@ -969,6 +1044,7 @@ impl Default for ConsolePrefs {
             open_in: OpenIn::Last,
             fullscreen: true,
             audio_output_button: false,
+            music: ConsoleMusic::default(),
             idle: Idle::Off,
             idle_minutes: 5,
             idle_games: IdleGames::All,

@@ -29,6 +29,13 @@ macro_rules! label_fn {
     };
 }
 
+label_fn!(music_mode_name, MusicMode {
+    Off => n_!("Off"),
+    Global => n_!("Menu playlist"),
+    PerGame => n_!("Per game"),
+    Fallback => n_!("Per game with fallback"),
+});
+
 label_fn!(layout_name, Layout {
     Shelves => n_!("Shelves"),
     Spotlight => n_!("Spotlight"),

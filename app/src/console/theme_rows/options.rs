@@ -361,10 +361,10 @@ pub(super) static OPTS: &[Opt] = &[
         &[],
         theme.controls.colour_glyphs
     ),
-    tgl!("controls.sounds", Controls, n_!("Navigation sounds"), "", &[], theme.controls.sounds),
+    tgl!("controls.sounds", Audio, n_!("Navigation sounds"), "", &[], theme.controls.sounds),
     sel!(
         "controls.sound_style",
-        Controls,
+        Audio,
         n_!("Sound style"),
         n_!("Classic is quick, short ticks. Retro is low notes, like an old game console."),
         &[],
@@ -372,7 +372,18 @@ pub(super) static OPTS: &[Opt] = &[
         sound_style_name,
         theme.controls.sound_style
     ),
-    num!("controls.sound_volume", Controls, n_!("Sound volume"), "", 10, 100, 10, "%", u8, theme.controls.sound_volume),
+    num!("controls.sound_volume", Audio, n_!("Sound volume"), "", 10, 100, 10, "%", u8, theme.controls.sound_volume),
+    sel!(
+        "music.mode",
+        Audio,
+        n_!("Background music"),
+        n_!("Choose local tracks in game options. Playback requires FFmpeg."),
+        &[],
+        MusicMode,
+        music_mode_name,
+        music.mode
+    ),
+    num!("music.volume", Audio, n_!("Music volume"), "", 0, 100, 5, "%", u8, music.volume),
     sel!("game_page", GamePage, n_!("Game page"), "", &[], GamePage, game_page_name, theme.game_page),
     sel!(
         "launch.screen",

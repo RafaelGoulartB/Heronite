@@ -111,6 +111,17 @@ pub(super) fn option_row(d: &mut SettingsPage, r: &Row, window: &mut Window, cx:
     if r.id.as_ref() == "interface.accent" {
         return super::colours::accent_row(d, r, window, cx);
     }
+    if r.id.as_ref() == "music.setup" {
+        let button = control(d, r, window, cx);
+        return div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .children(r.desc.clone().map(crate::ui::fields::meta_text))
+            .children(button)
+            .into_any_element();
+    }
     let desc = r.desc.as_deref();
     let reset = if r.enabled { reset_button(d, &r.id, cx) } else { None };
     if let Value::Toggle(on) = r.value {
@@ -146,6 +157,21 @@ pub(super) fn control_in(
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> Option<AnyElement> {
+    if r.id.as_ref() == "music.playlist" {
+        return Some(playlist_control(d, cx).into_any_element());
+    }
+    if r.id.as_ref() == "music.setup" {
+        return Some(
+            button_sm("cm-music-setup", ButtonKind::Glass, r.label.clone())
+                .when(!r.enabled, |b| b.opacity(0.45))
+                .when(r.enabled, |b| {
+                    b.on_click(cx.listener(|d, _, window, cx| {
+                        send(d, Outcome::Activate("music.setup".into()), window, cx);
+                    }))
+                })
+                .into_any_element(),
+        );
+    }
     let id = r.id.clone();
     let enabled = r.enabled;
     Some(match &r.value {
@@ -222,6 +248,103 @@ pub(super) fn control_in(
         }
         Value::Action | Value::Info(_) | Value::Header => return None,
     })
+}
+
+/// Menu music uses the same playlist preferences in desktop settings.
+fn playlist_control(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
+    use crate::ui::controls::icon_button;
+    use heronite_data::console_theme::MusicOrder;
+    let playlist = crate::console::themes::read(&d.ctx.app, |p| p.music.menu.clone());
+    let entity = cx.entity().downgrade();
+    let order = segmented(
+        "cm-music-order",
+        &[(MusicOrder::Sequential, tr!("Sequential")), (MusicOrder::Random, tr!("Random"))],
+        playlist.order,
+        true,
+        move |order, _, cx| {
+            entity.update(cx, |d, cx| theme_rows::update_menu_playlist(d, |p| p.order = order, cx)).ok();
+        },
+    );
+    let mut col = div().w(px(360.)).flex().flex_col().gap(px(6.)).child(order);
+    for (i, path) in playlist.tracks.iter().enumerate() {
+        let name = std::path::Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path).to_owned();
+        let up = icon_button(SharedString::from(format!("cm-music-up-{i}")), Icon::ArrowUpward, 24., i > 0).on_click(cx.listener(
+            move |d, _, _, cx| {
+                theme_rows::update_menu_playlist(
+                    d,
+                    |p| {
+                        if i > 0 && i < p.tracks.len() {
+                            p.tracks.swap(i, i - 1);
+                        }
+                    },
+                    cx,
+                )
+            },
+        ));
+        let down = icon_button(SharedString::from(format!("cm-music-down-{i}")), Icon::ArrowDownward, 24., i + 1 < playlist.tracks.len())
+            .on_click(cx.listener(move |d, _, _, cx| {
+                theme_rows::update_menu_playlist(
+                    d,
+                    |p| {
+                        if i + 1 < p.tracks.len() {
+                            p.tracks.swap(i, i + 1);
+                        }
+                    },
+                    cx,
+                )
+            }));
+        let remove = icon_button(SharedString::from(format!("cm-music-remove-{i}")), Icon::DeleteOutline, 24., true).on_click(cx.listener(
+            move |d, _, _, cx| {
+                theme_rows::update_menu_playlist(
+                    d,
+                    |p| {
+                        if i < p.tracks.len() {
+                            p.tracks.remove(i);
+                        }
+                    },
+                    cx,
+                )
+            },
+        ));
+        col = col.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(crate::ui::icon(Icon::MusicNote, px(16.), theme::text_dim()))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(up)
+                .child(down)
+                .child(remove),
+        );
+    }
+    col.child(button_sm("cm-music-add", ButtonKind::Glass, tr!("Add tracks")).on_click(cx.listener(|_, _, _, cx| {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(tr!("Add tracks").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else { return };
+            this.update(cx, |d, cx| {
+                theme_rows::update_menu_playlist(
+                    d,
+                    |p| {
+                        for path in paths.iter().filter(|p| heronite_media::music::supported(p)) {
+                            let path = path.to_string_lossy().into_owned();
+                            if !p.tracks.contains(&path) {
+                                p.tracks.push(path);
+                            }
+                        }
+                    },
+                    cx,
+                )
+            })
+            .ok();
+        })
+        .detach();
+    })))
 }
 
 /// The theme's own picture: a thumbnail, a file or web address to type,

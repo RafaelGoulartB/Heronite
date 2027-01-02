@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::*;
-use heronite_data::console_theme::{store, ConsolePrefs, ConsoleTheme};
+use heronite_data::console_theme::{store, ConsolePrefs, ConsoleTheme, MusicPlaylist};
 use heronite_data::paths::{AppPaths, DataPaths};
 use heronite_i18n::tr;
 
@@ -74,6 +75,14 @@ pub trait Host: Sized + 'static {
         cx: &mut Context<Self>,
         picked: impl Fn(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
     );
+    fn open_playlist(
+        &mut self,
+        title: String,
+        playlist: MusicPlaylist,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        changed: impl Fn(&mut Self, MusicPlaylist, &mut Context<Self>) + 'static,
+    );
     /// A sheet of action rows; `chosen` gets the id of the one activated.
     fn open_sheet(
         &mut self,
@@ -142,6 +151,7 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
             themes::prefs(&app)
         }
         // These preferences stay with the machine, outside the theme's Undo history.
+        id if id.starts_with("music.") => themes::update_music(&app, |music| *music = probe.music),
         "interface.audio_output_button" => themes::update(&app, |p| p.audio_output_button = probe.audio_output_button),
         "controls.glyphs" | "controls.confirm" => themes::update(&app, |p| p.controller = probe.controller),
         _ => {
@@ -275,12 +285,96 @@ pub fn on_outcome<H: Host>(h: &mut H, outcome: Outcome, window: &mut Window, cx:
                 h.start_options_changed(window, cx);
             }
         }
+        Outcome::Activate(id) if id.as_ref() == "music.setup" => setup_music(h, cx),
+        Outcome::Activate(id) if id.as_ref() == "music.playlist" => {
+            let playlist = themes::read(&h.app(), |p| p.music.menu.clone());
+            h.open_playlist(tr!("Menu playlist").into(), playlist, window, cx, |h, playlist, cx| {
+                update_menu_playlist(h, |p| *p = playlist, cx);
+            });
+        }
         Outcome::Activate(id) => {
             let Some(step) = h.theme_state().map(|st| activate(&id, &st.ctx())) else { return };
             do_step(h, step, window, cx);
         }
         _ => {}
     }
+}
+
+// One setup job at a time, even if the user closes and reopens Customize.
+static MUSIC_SETUP: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn music_setup_busy() -> bool {
+    MUSIC_SETUP.load(Ordering::Relaxed)
+}
+
+pub(super) fn music_setup_row(known: Option<bool>, busy: bool, download: bool) -> Option<Row> {
+    if known == Some(true) && !busy {
+        return None;
+    }
+    let label = if busy && known == Some(false) && download {
+        tr!("Installing ffmpeg")
+    } else if busy {
+        tr!("Checking…")
+    } else if known == Some(false) && download {
+        tr!("Install ffmpeg")
+    } else {
+        tr!("Check again")
+    };
+    let desc = if !download {
+        tr!("Install ffmpeg from your system's packages and check again, or turn the setting off.")
+    } else {
+        tr!("Music requires FFmpeg with audio output.")
+    };
+    Some(Row::action("music.setup", label).icon(crate::icons::Icon::MusicNote).desc(desc).enabled(!busy))
+}
+
+/// The user explicitly requests a check, or an install after a failed check.
+fn setup_music<H: Host>(h: &mut H, cx: &mut Context<H>) {
+    if MUSIC_SETUP.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let paths = h.data();
+    let install = heronite_media::stream::sound_known() == Some(false) && heronite_launch::ffmpeg_install::can_download();
+    cx.spawn(async move |this, cx| {
+        let result = cx
+            .background_spawn(async move {
+                let result = if install {
+                    heronite_launch::ffmpeg_install::ensure(
+                        &paths,
+                        &[heronite_data::ffmpeg::Tool::Ffmpeg],
+                        &heronite_launch::net::SystemNet,
+                        &|| false,
+                    )
+                } else {
+                    Ok(())
+                };
+                let ready = heronite_media::stream::refresh_sound_support();
+                result.and_then(|()| if ready { Ok(()) } else { Err(tr!("Music requires FFmpeg with audio output.").to_owned()) })
+            })
+            .await;
+        MUSIC_SETUP.store(false, Ordering::Release);
+        this.update(cx, |h, cx| {
+            if let Some(st) = h.theme_state() {
+                st.notice = Some(match result {
+                    Ok(()) => (tr!("Done").into(), false),
+                    Err(e) => (e, true),
+                });
+            }
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
+    cx.notify();
+}
+
+/// Updates the menu playlist without changing the selected theme.
+pub fn update_menu_playlist<H: Host>(h: &mut H, change: impl FnOnce(&mut MusicPlaylist), cx: &mut Context<H>) {
+    let next = themes::update_music(&h.app(), |m| change(&mut m.menu));
+    if let Some(st) = h.theme_state() {
+        st.prefs = next;
+    }
+    cx.notify();
 }
 
 fn do_step<H: Host>(h: &mut H, step: Step, window: &mut Window, cx: &mut Context<H>) {

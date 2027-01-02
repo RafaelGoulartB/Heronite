@@ -179,7 +179,7 @@ impl CollectionView {
         let at = self.console.worlds.position(self.console.tab);
         *at = (*at).min(groups.len().saturating_sub(1));
         let i = *at;
-        self.console_focus_game(groups.get(i).map(|g| g.art.clone()), cx);
+        self.console_focus_with_art(None, groups.get(i).map(|g| &g.art), cx);
         let width = layouts::body_width(window);
         // Reserve the hint bar even as it fades. Resizing the strips would
         // request a second set of textures on every Auto hide.

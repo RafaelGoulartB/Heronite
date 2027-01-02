@@ -17,10 +17,13 @@ pub enum PickKind {
     Folder,
     /// Files with one of these extensions (lower case, no dot); empty = any.
     File(Vec<String>),
+    /// Select several files, then confirm the selection.
+    Files(Vec<String>),
 }
 
 pub enum BrowserEvent {
     Picked(PathBuf),
+    PickedMany(Vec<PathBuf>),
     Cancel,
 }
 
@@ -48,6 +51,7 @@ pub struct Browser {
     error: Option<String>,
     shown: Shown,
     nav: ListNav,
+    selected: Vec<PathBuf>,
 }
 
 impl EventEmitter<BrowserEvent> for Browser {}
@@ -70,7 +74,7 @@ fn read_dir(dir: &Path, kind: &PickKind) -> Result<Vec<Entry>, String> {
             let keep = dir
                 || match kind {
                     PickKind::Folder => false,
-                    PickKind::File(exts) => {
+                    PickKind::File(exts) | PickKind::Files(exts) => {
                         exts.is_empty()
                             || path.extension().and_then(|x| x.to_str()).is_some_and(|x| exts.iter().any(|w| w.eq_ignore_ascii_case(x)))
                     }
@@ -126,6 +130,7 @@ impl Browser {
             error: None,
             shown: Shown::Folder,
             nav: ListNav::default(),
+            selected: Vec::new(),
         };
         this.open(dir, cx);
         this
@@ -195,12 +200,23 @@ impl Browser {
                 if self.kind == PickKind::Folder {
                     rows.push(Row::action("use", tr!("Use this folder")).icon(Icon::Check));
                 }
+                let multiple = matches!(self.kind, PickKind::Files(_));
+                if multiple {
+                    let count = self.selected.len();
+                    rows.push(Row::action("done", tr!("Add tracks")).icon(Icon::Check).desc(count.to_string()).enabled(count > 0));
+                }
                 for (i, e) in self.entries.iter().enumerate() {
-                    rows.push(Row::action(SharedString::from(format!("e{i}")), e.name.clone()).icon(if e.dir {
+                    let mut row = Row::action(SharedString::from(format!("e{i}")), e.name.clone()).icon(if e.dir {
                         Icon::Folder
+                    } else if multiple {
+                        Icon::MusicNote
                     } else {
                         Icon::Description
-                    }));
+                    });
+                    if multiple && !e.dir && self.selected.contains(&e.path) {
+                        row = row.action_icon(Icon::Check);
+                    }
+                    rows.push(row);
                 }
                 rows
             }
@@ -216,7 +232,9 @@ impl Browser {
     }
 
     fn activate(&mut self, id: &str, cx: &mut Context<Self>) {
-        if id == "use" {
+        if id == "done" && !self.selected.is_empty() {
+            cx.emit(BrowserEvent::PickedMany(self.selected.clone()));
+        } else if id == "use" {
             cx.emit(BrowserEvent::Picked(self.dir.clone()));
         } else if id == "home" {
             self.open(home(), cx);
@@ -231,6 +249,12 @@ impl Browser {
         } else if let Some(e) = id.strip_prefix('e').and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.entries.get(i).cloned()) {
             if e.dir {
                 self.open(e.path, cx);
+            } else if matches!(self.kind, PickKind::Files(_)) {
+                if let Some(at) = self.selected.iter().position(|p| p == &e.path) {
+                    self.selected.remove(at);
+                } else {
+                    self.selected.push(e.path);
+                }
             } else {
                 cx.emit(BrowserEvent::Picked(e.path));
             }
@@ -248,6 +272,9 @@ impl PadTarget for Browser {
             Pad::Y if drives => self.open(home(), cx),
             Pad::Y => self.open_drives(cx),
             Pad::X if self.kind == PickKind::Folder && !drives => cx.emit(BrowserEvent::Picked(self.dir.clone())),
+            Pad::X if matches!(self.kind, PickKind::Files(_)) && !self.selected.is_empty() => {
+                cx.emit(BrowserEvent::PickedMany(self.selected.clone()));
+            }
             Pad::Start => cx.emit(BrowserEvent::Cancel),
             _ => {
                 let rows = self.rows();
@@ -266,7 +293,11 @@ impl PadTarget for Browser {
         if matches!(self.shown, Shown::Drives(_)) {
             return vec![hint(Btn::A, tr!("Open")), hint(Btn::Y, trc!("folder", "Home")), hint(Btn::B, tr!("Cancel"))];
         }
-        let mut h = vec![hint(Btn::A, tr!("Open"))];
+        let multiple = matches!(self.kind, PickKind::Files(_));
+        let mut h = vec![hint(Btn::A, if multiple { tr!("Select") } else { tr!("Open") })];
+        if multiple {
+            h.push(hint(Btn::X, tr!("Add tracks")));
+        }
         if self.kind == PickKind::Folder {
             h.push(hint(Btn::X, tr!("Use this folder")));
         }

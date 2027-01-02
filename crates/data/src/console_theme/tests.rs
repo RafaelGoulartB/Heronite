@@ -455,3 +455,41 @@ fn ext_refs_round_trip_and_old_themes_stay_compatible() {
     assert!(!is_valid_ext_ref("ext:-bad.name"));
     assert!(!is_valid_ext_ref("ext:ok."));
 }
+
+#[test]
+fn console_music_is_local_opt_in_and_follows_the_game_key() {
+    let mut p: ConsolePrefs = serde_json::from_str("{}").unwrap();
+    let theme = p.theme.to_json().unwrap();
+    let m = &mut p.music;
+    assert_eq!(m.volume, 30);
+    m.menu.tracks = vec!["menu.ogg".into(), "second.wav".into()];
+    m.games.insert("steam:1".into(), MusicPlaylist { order: MusicOrder::Random, tracks: vec!["game.flac".into()] });
+    assert_eq!(m.playlist(Some("steam:1")), None);
+    m.mode = MusicMode::Global;
+    assert_eq!(m.playlist(Some("steam:1")), Some(&m.menu));
+    m.mode = MusicMode::PerGame;
+    assert_eq!(m.playlist(Some("steam:1")), m.games.get("steam:1"));
+    assert_eq!(m.playlist(Some("gog:1")), None);
+    assert_eq!(m.playlist(None), None);
+    m.mode = MusicMode::Fallback;
+    assert_eq!(m.playlist(Some("steam:1")), m.games.get("steam:1"));
+    assert_eq!(m.playlist(Some("gog:1")), Some(&m.menu));
+    assert_eq!(m.playlist(None), Some(&m.menu));
+    assert_eq!(p.theme.to_json().unwrap(), theme);
+    let saved = serde_json::to_string(&p).unwrap();
+    assert_eq!(serde_json::from_str::<ConsolePrefs>(&saved).unwrap().music, p.music);
+}
+
+#[test]
+fn music_imports_older_single_track_assignments() {
+    let p: ConsolePrefs = serde_json::from_value(serde_json::json!({"music": {
+        "mode": "fallback", "volume": 40, "defaultTrack": "menu.wav", "tracks": {"steam:1": "game.ogg", "steam:2": ""}
+    }}))
+    .unwrap();
+    assert_eq!(p.music.menu.tracks, ["menu.wav"]);
+    assert_eq!(p.music.games["steam:1"].tracks, ["game.ogg"]);
+    assert_eq!(p.music.playlist(Some("steam:2")), Some(&p.music.menu));
+    assert_eq!(p.music.menu.order, MusicOrder::Sequential);
+    assert_eq!(p.music.volume, 40);
+    assert_eq!(serde_json::from_value::<ConsolePrefs>(serde_json::to_value(&p).unwrap()).unwrap().music, p.music);
+}

@@ -179,10 +179,13 @@ pub fn sound_known() -> Option<bool> {
             found => Some(found == 2),
         };
     }
-    SOUND.get().copied()
+    match SOUND.load(Ordering::Relaxed) {
+        0 => None,
+        found => Some(found == 2),
+    }
 }
 
-static SOUND: OnceLock<bool> = OnceLock::new();
+static SOUND: AtomicU8 = AtomicU8::new(0);
 /// On Windows, the last answer of [`available`]: 0 not asked yet, 1 no, 2 yes.
 static FOUND: AtomicU8 = AtomicU8::new(0);
 
@@ -195,17 +198,26 @@ pub fn sound_supported() -> bool {
     if cfg!(windows) {
         return available();
     }
-    *SOUND.get_or_init(|| {
-        if !cfg!(target_os = "linux") || !available() {
-            return false;
-        }
+    if let Some(known) = sound_known() {
+        return known;
+    }
+    let found = cfg!(target_os = "linux") && available() && {
         let out =
             heronite_data::proc::Run::new().timeout(Duration::from_secs(5)).run(command(Tool::Ffmpeg).args(["-hide_banner", "-devices"]));
         out.is_ok_and(|o| o.stdout_text().lines().any(|l| l.split_whitespace().nth(1) == Some("pulse") && l.trim_start().contains('E')))
-    })
+    };
+    SOUND.store(if found { 2 } else { 1 }, Ordering::Relaxed);
+    found
 }
 
-fn volume_command(volume: f32) -> String {
+/// Recheck after the user installs FFmpeg, including the Linux sound device.
+pub fn refresh_sound_support() -> bool {
+    heronite_data::ffmpeg::forget();
+    SOUND.store(0, Ordering::Relaxed);
+    sound_supported()
+}
+
+pub(crate) fn volume_command(volume: f32) -> String {
     format!("volume -1 volume {:.3}\n", volume.clamp(0., 1.))
 }
 

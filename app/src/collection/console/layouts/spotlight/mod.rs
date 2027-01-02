@@ -618,7 +618,7 @@ impl CollectionView {
         nav.index = if game_page { 0 } else { nav.index.min(n) };
         let index = nav.index;
         let game_key = found.get(index).cloned();
-        self.console_focus_game(Some(game_key.clone().unwrap_or_else(|| found[0].clone())), cx);
+        self.console_focus_with_art(game_key.clone(), found.first(), cx);
         let game = game_key.as_ref().and_then(|k| self.lib.as_ref()?.get(k)).cloned();
         let hide_play = game_key.as_ref().is_some_and(|k| self.primary_hidden(k));
         let shape = match &game {

@@ -14,6 +14,7 @@ mod game;
 mod hero;
 pub(super) mod launch_screen;
 mod layouts;
+mod music;
 pub(super) mod now_playing;
 mod power;
 pub(super) mod session_card;
@@ -82,6 +83,9 @@ pub(super) struct ConsoleUi {
     worlds: worlds::Nav,
     /// Connected controller name.
     pub controller: Option<String>,
+    pub(super) music: Option<music::Playback>,
+    /// Only a game focused this frame, excluding placeholder artwork.
+    music_focus: Option<SharedString>,
     art_key: Option<SharedString>,
     /// Where the art is heading (set at once; `art_key` follows it).
     art_want: Option<SharedString>,
@@ -803,6 +807,12 @@ impl CollectionView {
 
     /// Moves the background art to `key` after a short pause.
     pub(super) fn console_focus_game(&mut self, key: Option<SharedString>, cx: &mut Context<Self>) {
+        self.console_focus_with_art(key, None, cx);
+    }
+
+    fn console_focus_with_art(&mut self, key: Option<SharedString>, fallback: Option<&SharedString>, cx: &mut Context<Self>) {
+        self.console.music_focus = key.clone();
+        let key = key.or_else(|| fallback.cloned());
         if key == self.console.art_want {
             return;
         }
@@ -939,6 +949,7 @@ impl CollectionView {
         };
         // The Achievements screen of a game, full screen over the rest.
         let ach = !on_page && self.console.achievements.is_some();
+        self.console.music_focus = None;
         let body: AnyElement = if on_page {
             match self.render_page_view() {
                 // Pages rise in.
@@ -966,6 +977,7 @@ impl CollectionView {
                 0.,
             )
         };
+        self.sync_console_music(window, cx);
         self.sync_console_colour();
         let keeps_tabs = !on_page && !ach && (game_key.is_none() || self.game_page_keeps_tabs());
         // The tabs take clicks only while LB / RB switch them.
