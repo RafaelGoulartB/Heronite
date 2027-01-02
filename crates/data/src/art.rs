@@ -294,10 +294,9 @@ pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
     false
 }
 
-/// Fast check equivalent to `!family_art(ctx, game, family).is_empty()`.
-pub fn has_family_art(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> bool {
+fn family_values(game: &CollectionGame, family: CoverFamily) -> [Option<&str>; 2] {
     let (custom, fetched) = match family {
-        CoverFamily::Tall => return false,
+        CoverFamily::Tall => return [None, None],
         CoverFamily::Square => (
             game.art.as_deref().and_then(|a| a.cover_square_url.as_deref()),
             game.metadata.as_deref().and_then(|m| m.cover_square_url.as_deref()),
@@ -307,10 +306,12 @@ pub fn has_family_art(ctx: &ArtContext<'_>, game: &CollectionGame, family: Cover
             game.metadata.as_deref().and_then(|m| m.cover_wide_url.as_deref()),
         ),
     };
-    for value in [custom, fetched].into_iter().flatten().filter(|v| !v.is_empty()) {
-        if value == "fallback" {
-            continue;
-        }
+    [custom, fetched].map(|v| v.filter(|s| !s.is_empty() && *s != "fallback"))
+}
+
+/// Fast check equivalent to `!family_art(ctx, game, family).is_empty()`.
+pub fn has_family_art(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> bool {
+    for value in family_values(game, family).into_iter().flatten() {
         if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
             return true;
         }
@@ -336,25 +337,20 @@ impl CoverOrigin {
 /// The game's own pictures of `family`: the one set by hand (`art.json`),
 /// then the fetched one (`metadata.json`); missing local files left out.
 pub fn family_art(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> Vec<ImageRef> {
-    let (custom, fetched) = match family {
-        CoverFamily::Tall => return Vec::new(),
-        CoverFamily::Square => (
-            game.art.as_deref().and_then(|a| a.cover_square_url.as_deref()),
-            game.metadata.as_deref().and_then(|m| m.cover_square_url.as_deref()),
-        ),
-        CoverFamily::Wide => (
-            game.art.as_deref().and_then(|a| a.cover_wide_url.as_deref()),
-            game.metadata.as_deref().and_then(|m| m.cover_wide_url.as_deref()),
-        ),
-    };
     let mut chain = Vec::new();
-    for value in [custom, fetched].into_iter().flatten().filter(|v| !v.is_empty()) {
-        let item = if ArtContext::is_local(value) { ctx.resolve(value) } else { Some(format_remote(value, &game.runner)) };
-        if let Some(item) = item.filter(|i| *i != ImageRef::Fallback) {
-            push_unique(&mut chain, item);
-        }
+    for item in family_art_sources(ctx, game, family).into_iter().flatten() {
+        push_unique(&mut chain, item);
     }
     chain
+}
+
+/// Keep custom and fetched art separate so a view can prefer a local icon to fetched art.
+pub fn family_art_sources(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> [Option<ImageRef>; 2] {
+    family_values(game, family).map(|value| {
+        let value = value?;
+        let item = if ArtContext::is_local(value) { ctx.resolve(value) } else { Some(format_remote(value, &game.runner)) };
+        item.filter(|i| *i != ImageRef::Fallback)
+    })
 }
 
 /// What a view of `family` draws, from the parts already resolved: `own`
@@ -413,6 +409,19 @@ mod tests {
         fs::create_dir_all(paths.heroes_dir()).unwrap();
         fs::create_dir_all(paths.metadata_art_dir()).unwrap();
         (dir, paths)
+    }
+
+    #[test]
+    fn missing_custom_square_keeps_the_fetched_image_in_its_own_slot() {
+        let (_dir, paths) = setup();
+        let ctx = ArtContext::new(&paths, None);
+        let url = "https://images.igdb.com/square.jpg";
+        let game = game_with("x", "sideload", |_, art, metadata, _, _| {
+            art.cover_square_url = Some("localart://art/sideload_x/missing.png".into());
+            metadata.cover_square_url = Some(url.into());
+        });
+        assert_eq!(family_art_sources(&ctx, &game, CoverFamily::Square), [None, Some(ImageRef::Url(url.into()))]);
+        assert_eq!(family_art(&ctx, &game, CoverFamily::Square), vec![ImageRef::Url(url.into())]);
     }
 
     #[test]

@@ -27,6 +27,8 @@ pub(super) struct TableState {
     /// Column highlighted by keyboard traversal.
     cursor: Option<usize>,
     descriptions: cells::Descriptions,
+    steam_caches: Option<Vec<std::path::PathBuf>>,
+    finding_caches: Option<Task<()>>,
 }
 
 impl TableState {
@@ -84,7 +86,10 @@ impl CollectionView {
         cx.subscribe(&view, |this, _, columns: &ListColumns, cx| {
             let Some(lib) = &this.lib else { return };
             this.ui.list_columns.apply_visible(columns, &lib.custom_fields, this.protondb_library_on());
-            this.table = TableState::default();
+            this.table.layout = Layout::default();
+            this.table.cursor = None;
+            this.table.resize = None;
+            this.table.descriptions = cells::Descriptions::default();
             this.show_mode(CollectionMode::List, cx);
             this.save_ui();
             cx.notify();
@@ -113,6 +118,9 @@ impl CollectionView {
         self.table.layout = Layout::fit(columns, available, self.table.layout.offset);
         if let Some(i) = self.table.cursor {
             self.table.layout.reveal(i);
+        }
+        if self.ui.list_icons && self.table.layout.shows(&Column::Cover) {
+            self.prepare_icon_sources(cx);
         }
         let layout = &self.table.layout;
         let bar =

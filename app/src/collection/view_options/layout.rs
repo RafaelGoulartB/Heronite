@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{CoverLabel, Density};
+use heronite_data::table::Column;
 use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridArt, GridGap, GridLabel};
 use heronite_i18n::{tr, trc};
 
@@ -29,11 +30,18 @@ impl CollectionView {
                     .bg(theme::ink_a(0.07))
                     .hover(|s| s.bg(theme::ink_a(0.12)))
                     .on_click(cx.listener(|this, _, window, cx| this.open_list_columns(window, cx)));
-                let mut out = vec![
-                    self.look_row("choose", None, option_row(tr!("List columns"), columns)),
-                    self.density_row(cx),
-                    self.slider_row(LookField::ListRowHeight, tr!("Row height"), window, cx),
-                ];
+                let mut out = vec![self.look_row("choose", None, option_row(tr!("List columns"), columns))];
+                if self.ui.list_columns.index(&Column::Cover).is_some() {
+                    let choices = [(false, tr!("Cover")), (true, tr!("Game icon"))];
+                    let image = segments("list-image", &choices, self.ui.list_icons, false, cx, |this, icons, cx| {
+                        this.ui.list_icons = icons;
+                        this.save_ui();
+                        cx.notify();
+                    });
+                    out.push(self.look_row("list-image", None, option_row(tr!("List image"), image)));
+                }
+                out.push(self.density_row(cx));
+                out.push(self.slider_row(LookField::ListRowHeight, tr!("Row height"), window, cx));
                 out.extend(self.drawer_rows(cx));
                 out
             }

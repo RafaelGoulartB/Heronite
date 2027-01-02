@@ -94,6 +94,21 @@ impl ArtChains {
         to_chain(&heronite_data::art::family_art(&self.ctx(lib), g, family))
     }
 
+    /// A chosen square image wins over Steam, then fall back to the metadata image.
+    pub fn list_icon(&self, key: &str, caches: &[std::path::PathBuf]) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(game) = lib.get(key) else { return Vec::new() };
+        let [custom, fetched] = heronite_data::art::family_art_sources(&self.ctx(lib), game, CoverFamily::Square);
+        let mut chain = to_chain(custom.as_slice());
+        if let Some(app) = game.tag_steam_id() {
+            chain.extend(caches.iter().map(|dir| heronite_images::ImageRef::SteamIcon(dir.join(app))));
+        }
+        if fetched != custom {
+            chain.extend(to_chain(fetched.as_slice()));
+        }
+        chain
+    }
+
     /// Dedicated front covers only. A wide cover's usual chain can include a background.
     pub fn append_fronts(&self, key: &str, chain: &mut Vec<heronite_images::ImageRef>) {
         for family in [CoverFamily::Square, CoverFamily::Wide] {

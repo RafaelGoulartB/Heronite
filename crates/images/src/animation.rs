@@ -82,7 +82,7 @@ fn first_file(chain: &[crate::ImageRef], cached: impl Fn(&str) -> Option<PathBuf
     for c in chain {
         let path = match c {
             ImageRef::File(p) => p.clone(),
-            ImageRef::Find { .. } => match c.local_path() {
+            ImageRef::Find { .. } | ImageRef::SteamIcon(_) => match c.local_path() {
                 Some(p) => p,
                 // Not there: the loader goes on to the next one too.
                 None => continue,

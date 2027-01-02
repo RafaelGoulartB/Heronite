@@ -89,7 +89,7 @@ impl CollectionView {
 
     fn column_header(&self, slot: &Slot, cx: &mut Context<Self>) -> AnyElement {
         let field = &slot.field;
-        let label = self.column_label(field);
+        let label = if field == &Column::Cover && self.ui.list_icons { tr!("Game icon").into() } else { self.column_label(field) };
         let sorted = self.ext_views.order(&self.ui).is_none()
             && match self.active_column_sort() {
                 Some(active) => active == field,
