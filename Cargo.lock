@@ -3714,6 +3714,7 @@ dependencies = [
 name = "heronite-ext-host"
 version = "2.6.0"
 dependencies = [
+ "embed-resource",
  "heronite-ext",
  "heronite-ext-runtime",
  "heronite-testing",

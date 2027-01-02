@@ -40,7 +40,8 @@ The installer supports English, Brazilian Portuguese, Spanish, German, and Frenc
 
 - Pull requests touching Windows packaging build unsigned artifacts via [`.github/workflows/windows-packages.yml`](../../.github/workflows/windows-packages.yml). The x64 job uses the `quick` profile on `windows-latest`. The ARM64 job uses the full `release` profile on `windows-11-arm` to exercise the release linker and LTO before tagging.
 - Packaging CI always validates all five languages statically; `smoke.ps1` runs `brazilianportuguese` on PRs and pushes, and all five languages on manual (`workflow_dispatch`) runs.
-- Releases in [`.github/workflows/release.yml`](../../.github/workflows/release.yml) build with the `release` profile. Authenticode signing via `scripts/windows/sign.ps1` is used when signing secrets (`WINDOWS_SIGN_PFX_BASE64` / `WINDOWS_SIGN_PASSWORD`, or `WINDOWS_SIGN_COMMAND`) are configured.
+- Releases in [`.github/workflows/release.yml`](../../.github/workflows/release.yml) build both architectures with the `release` profile. Until SignPath is explicitly enabled they use the existing optional PFX or ship unsigned. See [Windows signing](SIGNING.md) for setup, verification and a test plan.
+- Local builds can still set `WINDOWS_SIGN_COMMAND` or `WINDOWS_SIGN_PFX` as documented in [sign.ps1](../../scripts/windows/sign.ps1). After unsigned packaging, run `./scripts/windows/test-signpath.ps1 -Arch x86_64` (or `aarch64`) with PowerShell 7 to check the signing inputs without submitting them. Windows packaging CI does this on both runners.
 
 ## App icons
 

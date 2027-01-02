@@ -107,6 +107,8 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Inno Setup installer failed ($($p.ExitCode))" }
       - name: Package
         run: ./scripts/windows/package.ps1 -Arch ${{ matrix.arch }} -CargoProfile ${{ matrix.profile }}
+      - name: Check SignPath inputs without submitting a signing request
+        run: ./scripts/windows/test-signpath.ps1 -Arch ${{ matrix.arch }} -CargoProfile ${{ matrix.profile }}
       - name: Test the updater
         env:
           CARGO_PROFILE_QUICK_OPT_LEVEL: "0"

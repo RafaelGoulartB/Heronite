@@ -53,7 +53,13 @@ AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
 AppCopyright=GPL-3.0-only
 VersionInfoVersion={#AppVersion}
+#ifdef SignPathProduct
+VersionInfoProductName={#SignPathProduct}
+VersionInfoProductTextVersion={#SignPathTextVersion}
+#else
 VersionInfoProductName=Heronite
+#endif
+VersionInfoProductVersion={#AppVersion}
 VersionInfoDescription=Heronite Setup
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Heronite
@@ -101,6 +107,11 @@ ShowLanguageDialog=yes
 ; signed like heronite-rs.exe, heronite-epic-login.exe and heronite-ext-host.exe.
 SignTool=heronite
 SignedUninstaller=yes
+#elif defined(SignPathUninstallerDir)
+; Without a SignTool the first pass writes the uninstaller here and stops.
+; The second pass consumes the signed file under its original name.
+SignedUninstaller=yes
+SignedUninstallerDir={#SignPathUninstallerDir}
 #endif
 
 [Languages]

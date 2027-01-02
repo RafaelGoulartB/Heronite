@@ -14,10 +14,9 @@
   The minisign signatures for the in-app updater are made afterwards by
   scripts/sign-release.sh, with the Linux files.
 
-  Authenticode: when a certificate is configured (WINDOWS_SIGN_COMMAND or
-  WINDOWS_SIGN_PFX, see sign.ps1), heronite-rs.exe, heronite-epic-login.exe,
-  heronite-ext-host.exe, the setup and its uninstaller are signed; otherwise
-  they are not, and SmartScreen warns.
+  Authenticode: use WINDOWS_SIGN_COMMAND or WINDOWS_SIGN_PFX (see sign.ps1)
+  for local signing, or -SignPathStage for the two signing requests in
+  release.yml. With neither, the packages are unsigned.
 
   Needs: Rust (MSVC), Inno Setup 6.3 or later (ISCC.exe: -Iscc, the ISCC variable,
   PATH, or its usual install folders). Windows PowerShell 5.1 or pwsh.
@@ -32,6 +31,11 @@
   The Cargo profile to build and package: release (the default, what
   releases ship) or quick (release without cross-crate LTO, much faster to build;
   the x64 packaging CI of pull requests uses it).
+.PARAMETER SignPathStage
+  Prepare builds and stages the three binaries and Inno uninstaller for
+  signing. Package consumes only the returned payload, without rebuilding,
+  and leaves Setup outside dist for the second signing request. Both passes
+  use the same RUNNER_TEMP, version, architecture and Inno Setup compiler.
 .PARAMETER Iscc
   Path to ISCC.exe.
 .PARAMETER Arch
@@ -45,6 +49,8 @@ param(
     [string]$Version,
     [switch]$NoBuild,
     [string]$Iscc,
+    [ValidateSet('Prepare', 'Package')]
+    [string]$SignPathStage,
     [ValidateSet('release', 'quick')]
     [string]$CargoProfile = 'release',
     [ValidateSet('x86_64', 'aarch64')]
@@ -97,6 +103,19 @@ function Test-Signing {
     return [bool]($env:WINDOWS_SIGN_COMMAND -or $env:WINDOWS_SIGN_PFX)
 }
 
+# Compare the actual PE strings, including any padding, before either request.
+function Write-InnoMetadata([string]$Path) {
+    $info = (Get-Item -LiteralPath $Path).VersionInfo
+    if (-not [string]::Equals($info.ProductName, $innoProduct, [StringComparison]::Ordinal) -or
+        -not [string]::Equals($info.ProductVersion, $innoVersion, [StringComparison]::Ordinal)) {
+        Fail "unexpected Inno product or version in $Path (lengths $($info.ProductName.Length), $($info.ProductVersion.Length))"
+    }
+    if ($env:GITHUB_OUTPUT) {
+        "product=$(ConvertTo-Json -Compress $innoProduct)" >> $env:GITHUB_OUTPUT
+        "version=$(ConvertTo-Json -Compress $innoVersion)" >> $env:GITHUB_OUTPUT
+    }
+}
+
 if (-not $Version) {
     $line = Select-String -Path (Join-Path $Root 'Cargo.toml') -Pattern '^version = "(.*)"$' | Select-Object -First 1
     if (-not $line) { Fail 'no version = "..." in Cargo.toml' }
@@ -105,12 +124,28 @@ if (-not $Version) {
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "version '$Version' is not X.Y.Z" }
 Write-Host "Heronite $Version"
 
+$Signing = Test-Signing
+$SetupDir = $Dist
+if ($SignPathStage) {
+    if ($Signing) { Fail 'SignPath and local signing cannot be combined' }
+    # Inno 6.7.1 overwrites the start of fixed 60/50-character fields.
+    # Fill them exactly in both passes. Keep the numeric version at X.Y.Z.
+    $innoProduct = 'Heronite - Windows application installer and removal utility'
+    $revision = & git -C $Root rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0 -or $revision -cnotmatch '^[0-9a-f]{40}$' -or $Version.Length -gt 17) {
+        Fail 'expected a Git checkout and a three-part Inno version'
+    }
+    $innoVersion = "$Version+git.$revision".Substring(0, 50)
+    $Work = Join-Path $env:RUNNER_TEMP 'signpath'
+    $UninstallerDir = Join-Path $Work 'uninstaller'
+    $SetupDir = Join-Path $Work 'unsigned-setup'
+}
 $IsccExe = Find-Iscc
 Write-Host "ISCC: $IsccExe"
 
 Push-Location $Root
 try {
-    if (-not $NoBuild) {
+    if (-not $NoBuild -and $SignPathStage -ne 'Package') {
         $cargoArgs = @('build', '--profile', $CargoProfile, '-p', 'heronite', '-p', 'heronite-epic-login', '-p', 'heronite-ext-host', '--locked')
         # CARGO_PROFILE_QUICK_OPT_LEVEL=0 does not override per-package entries
         # inherited from [profile.release.package.*], so reset them explicitly
@@ -130,7 +165,11 @@ try {
 } finally {
     Pop-Location
 }
-$BinDir = Join-Path $meta.target_directory $CargoProfile
+$BinDir = if ($SignPathStage -eq 'Package') {
+    Join-Path $Work 'signed-payload'
+} else {
+    Join-Path $meta.target_directory $CargoProfile
+}
 $Exe = Join-Path $BinDir 'heronite-rs.exe'
 $LoginExe = Join-Path $BinDir 'heronite-epic-login.exe'
 $ExtHostExe = Join-Path $BinDir 'heronite-ext-host.exe'
@@ -138,7 +177,10 @@ $ExtHostExe = Join-Path $BinDir 'heronite-ext-host.exe'
 # smoke test alone cannot establish that the payload is native.
 $expectedMachine = if ($Arch -eq 'aarch64') { 0xAA64 } else { 0x8664 }
 foreach ($f in @($Exe, $LoginExe, $ExtHostExe)) {
-    if (-not (Test-Path -LiteralPath $f)) { Fail "$f not found (build it, or drop -NoBuild)" }
+    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) {
+        if ($SignPathStage -eq 'Package') { Fail "missing SignPath output: $f" }
+        Fail "$f not found (build it, or drop -NoBuild)"
+    }
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($f))
     try {
         $reader.BaseStream.Position = 0x3c
@@ -153,9 +195,42 @@ foreach ($f in @($Exe, $LoginExe, $ExtHostExe)) {
     }
 }
 
-$Signing = Test-Signing
+$isccArgs = @('/Q', "/DAppVersion=$Version", "/DAppArch=$Arch", "/DBinDir=$BinDir", "/DOutputDir=$SetupDir")
+$Installer = Join-Path $Packaging 'heronite.iss'
 $SignScript = Join-Path $PSScriptRoot 'sign.ps1'
-if ($Signing) {
+if ($SignPathStage) {
+    $isccArgs += "/DSignPathUninstallerDir=$UninstallerDir"
+    $isccArgs += @("/DSignPathProduct=$innoProduct", "/DSignPathTextVersion=$innoVersion")
+    if ($SignPathStage -eq 'Prepare') {
+        # A fresh directory is essential: ISCC reuses an existing signed file.
+        New-Item -ItemType Directory -Path $Work | Out-Null
+        $payload = New-Item -ItemType Directory -Path (Join-Path $Work 'unsigned-payload')
+        Copy-Item -LiteralPath $Exe, $LoginExe, $ExtHostExe -Destination $payload.FullName
+        # SignedUninstaller=yes without a SignTool stops compilation with
+        # exit 2. Accept only that specific diagnostic and a single new PE.
+        $PSNativeCommandUseErrorActionPreference = $false
+        $output = & $IsccExe @isccArgs $Installer 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 2 -or $output -notmatch 'Signed uninstaller mode is enabled') {
+            Fail "unexpected first ISCC pass ($LASTEXITCODE): $output"
+        }
+    }
+    $uninstaller = @(Get-ChildItem -LiteralPath $UninstallerDir -File -Filter 'uninst-*.e??')
+    if ($uninstaller.Count -ne 1) { Fail 'expected one Inno Setup uninstaller' }
+    # Sign as an .exe, then restore Inno's version- and content-specific name.
+    $name = 'heronite-uninstaller.exe'
+    if ($SignPathStage -eq 'Prepare') {
+        $staged = Join-Path $payload.FullName $name
+        Copy-Item -LiteralPath $uninstaller[0].FullName -Destination $staged
+        Write-InnoMetadata $staged
+        Write-Host 'Staged the Windows binaries and uninstaller for SignPath'
+        exit 0
+    }
+    $returned = Join-Path $BinDir $name
+    foreach ($f in @($Exe, $LoginExe, $ExtHostExe, $returned)) {
+        & (Join-Path $PSScriptRoot 'verify-signature.ps1') -File $f -Signing signpath
+    }
+    Copy-Item -LiteralPath $returned -Destination $uninstaller[0].FullName -Force
+} elseif ($Signing) {
     foreach ($f in @($Exe, $LoginExe, $ExtHostExe)) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SignScript $f
         if ($LASTEXITCODE -ne 0) { Fail "signing $(Split-Path -Leaf $f) failed" }
@@ -235,7 +310,6 @@ if ($SevenZip) {
 Write-Host "wrote $ZipPath"
 
 # Installer.
-$isccArgs = @('/Q', "/DAppVersion=$Version", "/DAppArch=$Arch", "/DBinDir=$BinDir", "/DOutputDir=$Dist")
 if ($Signing) {
     # Inno Setup runs this for the setup and the uninstaller; $f is the file,
     # $q a quote. The certificate settings reach sign.ps1 through the
@@ -243,11 +317,11 @@ if ($Signing) {
     $isccArgs += '/DSign'
     $isccArgs += "/Sheronite=powershell.exe -NoProfile -ExecutionPolicy Bypass -File `$q$SignScript`$q `$f"
 }
-$isccArgs += (Join-Path $Packaging 'heronite.iss')
-& $IsccExe @isccArgs
+& $IsccExe @isccArgs $Installer
 if ($LASTEXITCODE -ne 0) { Fail "ISCC failed ($LASTEXITCODE)" }
-$SetupPath = Join-Path $Dist $SetupName
+$SetupPath = Join-Path $SetupDir $SetupName
 if (-not (Test-Path -LiteralPath $SetupPath)) { Fail "ISCC did not write $SetupPath" }
+if ($SignPathStage) { Write-InnoMetadata $SetupPath }
 Write-Host "wrote $SetupPath"
 
 foreach ($p in @($ZipPath, $SetupPath)) {
