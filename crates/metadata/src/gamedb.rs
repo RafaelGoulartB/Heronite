@@ -3,6 +3,7 @@
 mod aliases;
 mod bucket_cache;
 mod localized;
+mod membership;
 mod model;
 mod store_index;
 
@@ -290,6 +291,7 @@ struct Gate {
     next: Option<Instant>,
     blocked: Option<Instant>,
     title_cache: bucket_cache::BucketCache,
+    memberships_blocked: Option<Instant>,
 }
 
 enum Recovery {
@@ -790,10 +792,7 @@ impl MetadataSource for GameDbSource {
             return Lookup::Skipped;
         }
         let mut gate = self.state.gate.lock();
-        as_lookup(gate.lookup(ctx, game, own_id(game))).map(|(row, how)| {
-            let platforms = gate.platforms(ctx, !row.platforms.is_empty());
-            row.candidate(&game.app_name, &game.runner, how, &platforms)
-        })
+        as_lookup(gate.lookup(ctx, game, own_id(game))).map(|(row, how)| gate.import_candidate(ctx, game, &row, how))
     }
 
     fn lookup_id(&self, ctx: &SourceContext<'_>, game: &SourceGame, id: &str) -> Lookup<MetadataCandidate> {
@@ -802,10 +801,7 @@ impl MetadataSource for GameDbSource {
             return Lookup::Skipped;
         }
         let mut gate = self.state.gate.lock();
-        as_lookup(gate.detail(ctx, id)).map(|row| {
-            let platforms = gate.platforms(ctx, !row.platforms.is_empty());
-            row.candidate(&game.app_name, &game.runner, MatchedBy::SourceId, &platforms)
-        })
+        as_lookup(gate.detail(ctx, id)).map(|row| gate.import_candidate(ctx, game, &row, MatchedBy::SourceId))
     }
 
     fn search(&self, ctx: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {

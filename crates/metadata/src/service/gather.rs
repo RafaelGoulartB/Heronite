@@ -2,6 +2,7 @@
 //! for this game, and for a fallback source, needed).
 
 use std::collections::HashSet;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -197,9 +198,14 @@ impl MetadataService {
             game_view.igdb_id = pin.parse().ok();
         }
         let game_view = game_view;
-        let ctx = SourceContext::new(&self.paths, &self.http);
-        let settings = ctx.settings();
+        let mut ctx = SourceContext::new(&self.paths, &self.http);
         let fields = self.fetch_fields(game);
+        // Idle maintenance goes through the same gather as explicit updates.
+        ctx.resolve_gamedb_series = !self.filling.load(Ordering::SeqCst)
+            && fields.iter().any(|f| f == "series")
+            && !current.as_ref().is_some_and(|md| record::is_by_hand(md, "series"))
+            && crate::sources::is_field_on(ctx.settings(), crate::gamedb::ID, "series");
+        let settings = ctx.settings();
         let views: Vec<Option<SourceGame>> = sources
             .lookups()
             .map(|source| {

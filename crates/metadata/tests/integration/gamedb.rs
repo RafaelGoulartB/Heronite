@@ -358,3 +358,137 @@ fn store_index_finds_native_records_without_title_buckets() {
     assert!(p.candidates.iter().all(|c| c.source != "gamedb"), "a contradictory store ID is not a title match");
     assert_eq!(buckets(), 1);
 }
+
+#[test]
+fn nested_series_uses_the_exact_native_match_and_reuses_memberships() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    let server = Server::start(|req| match req.path() {
+        "/gamedb/store-index/v1/manifest.json" => Resp::json(json!({
+            "schema_version":1,"shards_per_store":256,"shard_algorithm":"uid-sha256-first-byte-hex","partial":false
+        })),
+        p if p.starts_with("/gamedb/store-index/v1/steam/") => Resp::json(json!({"201810":[2031]})),
+        "/gamedb/games/2031.json" => Resp::json(json!({
+            "id":2031,"name":"Wolfenstein: The New Order","release_dates":[{"y":2014}],
+            "external_games":[{"uid":"201810","external_game_source":{"id":1}}],
+            "collections":[{"id":9768,"name":"Wolfenstein: The New Order"},{"id":47,"name":"Wolfenstein"}],
+            "franchises":[{"id":1277,"name":"Wolfenstein"}]
+        })),
+        p @ ("/gamedb/games/9192.json" | "/gamedb/games/36952.json") => Resp::json(json!({
+            "id":if p.contains("9192") { 9192 } else { 36952 }, "name":"Another installment",
+            "collections":[{"id":47,"name":"Wolfenstein"},{"id":9768,"name":"Wolfenstein: The New Order"}],
+            "franchises":[{"id":1277,"name":"Wolfenstein"}]
+        })),
+        "/gamedb/collections/47.json" => Resp::json(json!({"id":47,"name":"Wolfenstein","games":[284,2031,9192,36952]})),
+        "/gamedb/collections/9768.json" => Resp::json(json!({"id":9768,"name":"Wolfenstein: The New Order","games":[9192,2031,36952]})),
+        _ => Resp::status(404),
+    });
+    let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+    svc.set_source_enabled("gamedb", true).unwrap();
+    let count = || server.count(|r| r.path().starts_with("/gamedb/collections/"));
+    let a = args("201810", "Wolfenstein: The New Order");
+    // The startup idle fill shares the import code but has no membership budget.
+    let idle_dir = tempfile::tempdir().unwrap();
+    let idle_paths = DataPaths::at(idle_dir.path());
+    json_store::write(
+        &idle_paths.local_meta(),
+        &json!({"games":{"steam_201810":{
+            "appName":"steam_201810","runner":"sideload","title":a.title,"steamAppId":"201810",
+            "source":"steam","playniteId":"","launchKind":"steam-uri"
+        }}}),
+    )
+    .unwrap();
+    json_store::write(&idle_paths.collection_settings(), &json!({"metadata":{"autoFillMissing":true,"downloadImages":false}})).unwrap();
+    let idle = MetadataService::with_endpoints(idle_paths, server.endpoints());
+    idle.set_source_enabled("gamedb", true).unwrap();
+    idle.refresh_missing_collection_metadata().unwrap();
+    assert_eq!(server.count(|r| r.path() == "/gamedb/games/2031.json"), 1);
+    assert_eq!(count(), 0);
+
+    let mut dates = a.clone();
+    dates.only_fields = Some(vec!["releaseDate".into()]);
+    let preview = svc.preview_game_metadata(&dates).unwrap();
+    assert!(preview.candidates[0].series_needs_review);
+    assert_eq!(count(), 0);
+
+    let preview = svc.preview_game_metadata(&a).unwrap();
+    let candidate = &preview.candidates[0];
+    assert_eq!(candidate.series_options, ["Wolfenstein: The New Order", "Wolfenstein"]);
+    assert!(!candidate.series_needs_review);
+    assert_eq!(preview.proposed.series.as_deref(), Some("Wolfenstein"));
+    for id in ["9192", "36952"] {
+        let mut pinned = args(id, "Another installment");
+        pinned.pins = Some(IndexMap::from([("gamedb".into(), Some(id.into()))]));
+        assert_eq!(svc.preview_game_metadata(&pinned).unwrap().proposed.series.as_deref(), Some("Wolfenstein"));
+    }
+    assert_eq!(count(), 2);
+    let item =
+        BulkItem { app_name: a.app_name.clone(), runner: a.runner.clone(), title: a.title.clone(), steam_app_id: a.steam_app_id.clone() };
+    let job = BulkArgs::update(vec![item], UpdateMode::Fill, Some(vec!["series".into()]), Some(vec!["gamedb".into()]));
+    let done = svc.run_bulk_metadata(&job, &|_| {});
+    assert_eq!(done.updated, 1, "{done:?}");
+    let md = svc.get_game_metadata(&a.runner, &a.app_name).unwrap().unwrap();
+    assert_eq!(md.series.as_deref(), Some("Wolfenstein"));
+    assert_eq!(md.field_sources["series"], "gamedb");
+    let matches = record::source_matches(&md);
+    assert_eq!(matches["gamedb"].id, "2031");
+    assert_eq!(matches["gamedb"].matched_by, Some(MatchedBy::SteamId));
+    assert!(md.igdb_id.is_none());
+    json_store::write(
+        &paths.metadata(),
+        &json!({"games":{"sideload:steam_201810":{
+            "appName":"steam_201810","runner":"sideload","series":"Custom","fieldSources":{"series":"manual"}
+        }}}),
+    )
+    .unwrap();
+    let restarted = MetadataService::with_endpoints(paths, server.endpoints());
+    let kept = restarted.preview_game_metadata(&a).unwrap().proposed;
+    assert_eq!(kept.series.as_deref(), Some("Custom"));
+    assert_eq!(kept.field_sources["series"], "manual");
+    assert_eq!(count(), 2);
+}
+
+#[test]
+fn optional_collection_failures_keep_the_pinned_game_and_review_options() {
+    // Whether a later run asks again: only after a failure, never for an answer it already has.
+    for (response, asks_again) in [
+        (Resp::status(404), false),
+        (Resp::status(503), true),
+        (Resp::status(408), true),
+        (Resp::json(json!({"id":555,"name":"Shadowrun","games":[3020,8864]})), false),
+        (Resp::json(json!({"id":554,"name":"Shadowrun","games":["3020",8864]})), true),
+        (Resp::json(json!({"id":554,"name":"Shadowrun","games":[3020,8864],"padding":"a".repeat(65536)})), true),
+        (Resp::json(json!({"id":554,"name":"Shadowrun","games":[8864,35842]})), false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let server = Server::start(move |req| match req.path() {
+            "/gamedb/games/3020.json" => Resp::json(json!({
+                "id":3020,"name":"Shadowrun Returns",
+                "collections":[{"id":554,"name":"Shadowrun"},{"id":9846,"name":"Shadowrun Returns"}],
+                "franchises":[{"id":127,"name":"Shadowrun"}]
+            })),
+            "/gamedb/collections/554.json" => {
+                Resp { status: response.status, content_type: response.content_type, body: response.body.clone(), headers: vec![] }
+            }
+            _ => Resp::status(404),
+        });
+        let paths = DataPaths::at(dir.path());
+        let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+        svc.set_source_enabled("gamedb", true).unwrap();
+        let mut a = args("234650", "Shadowrun Returns");
+        a.pins = Some(IndexMap::from([("gamedb".into(), Some("3020".into()))]));
+        for _ in 0..2 {
+            let p = svc.preview_game_metadata(&a).unwrap();
+            assert!(p.proposed.series.is_none());
+            let c = &p.candidates[0];
+            assert_eq!(c.match_id.as_deref(), Some("3020"));
+            assert!(c.series_needs_review);
+            assert_eq!(c.series_options, ["Shadowrun", "Shadowrun Returns"]);
+        }
+        let count = || server.count(|r| r.path().starts_with("/gamedb/collections/"));
+        assert_eq!(count(), 1);
+        let restarted = MetadataService::with_endpoints(paths, server.endpoints());
+        assert!(restarted.preview_game_metadata(&a).unwrap().proposed.series.is_none());
+        assert_eq!(count(), if asks_again { 2 } else { 1 });
+    }
+}
