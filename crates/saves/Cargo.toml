@@ -1,0 +1,32 @@
+[package]
+name = "heronite-saves"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Save location resolution and save backup engine"
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+sha2.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Opt-in test against the full Ludusavi manifest:
+# `cargo test -p heronite-saves --features manual-tests --test real_manifest`.
+# Off by default so CI does not build and link a test that would skip anyway.
+manual-tests = []
+
+[[test]]
+name = "real_manifest"
+required-features = ["manual-tests"]
+
+[lints]
+workspace = true
