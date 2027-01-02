@@ -62,9 +62,6 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 - **Collection:** a list with details or a grid of covers, grouped by status, store, genre, series, game mode (co-op, split screen...), or year, and filtered by any of those or by the tags Steam players gave a game. Details show screenshots, How Long To Beat, achievements, and a play timeline.
 - **Ratings:** give a game half stars or a grade out of 100, and sort, group or build smart categories by it.
 - **Journal:** notes on your play days and screenshots.
-- **Achievement moments** can save a screenshot when you unlock an achievement. Choose **Settings → Achievements → Moments → Screenshot** and set a screenshots folder. Automatic achievement replays require an active replay buffer and continuous fullscreen tracking on Hyprland or Sway.
-  - On niri 26.12, Moments supports screenshots only. **Replay** remains visible but disabled: Heronite cannot verify 30 seconds of continuous fullscreen play on the recorded monitor. A saved Replay preference is retained, not replaced with screenshots. Heronite uses `NIRI_SOCKET` to verify the focused game window, even in fullscreen. The default uses `grim -T`. To capture without grim, explicitly choose **Screenshot method on niri → Native IPC**. **niri overwrites your clipboard with the screenshot**, even if Heronite later discards it. Heronite skips the screenshot if it cannot verify the native protocol or the chosen method fails.
-- **Views:** filter, sort, and save presets like Playing now or Backlog. Search forgives typos.
 - **Bulk edits:** change many games at once, with undo.
 - **Command palette:** <kbd>Ctrl</kbd> <kbd>K</kbd> opens any page, action, or game.
 - **Add any game:** programs, browser games, scripts, or ROM folders, with art from Steam, SteamGridDB, IGDB, and more.
