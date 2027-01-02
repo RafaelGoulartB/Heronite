@@ -411,6 +411,7 @@
   "Unlink": "Usuń powiązanie",
   "Unlinked: pick its game to use this source again.": "Brak powiązania: wybierz odpowiadający tej grze wpis, aby ponownie skorzystać z tego źródła.",
   "Unsupported browser game URL: {url}": "Nieobsługiwany adres URL gry przeglądarkowej: {url}",
+  "Could not open this JPEG XL image. Try a smaller image or a different format.": "Nie udało się otworzyć tego obrazu JPEG XL. Spróbuj użyć mniejszego obrazu lub innego formatu.",
   "Unsupported image type: {kind}": "Nieobsługiwany typ obrazu: {kind}",
   "Update again": "Aktualizuj ponownie",
   "Update metadata": "Aktualizuj metadane",

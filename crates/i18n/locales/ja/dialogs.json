@@ -164,6 +164,7 @@
   "Twitch did not return an IGDB token": "Twitch が IGDB トークンを返しませんでした",
   "Unknown file type": "不明なファイル形式",
   "Unsupported browser game URL: {url}": "サポートされていないブラウザゲームの URL です: {url}",
+  "Could not open this JPEG XL image. Try a smaller image or a different format.": "この JPEG XL 画像を開けませんでした。より小さい画像か別の形式の画像をお試しください。",
   "Unsupported image type: {kind}": "サポートされていない画像形式です: {kind}",
   "Uploading cloud saves...": "クラウドセーブをアップロード中...",
   "Use defaults": "デフォルトを使用",

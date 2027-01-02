@@ -1,6 +1,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod art;
 mod bulk_jobs;
 mod gamedb;
 mod launchbox;

@@ -166,6 +166,7 @@
   "Twitch did not return an IGDB token": "Twitch bir IGDB erişim belirteci döndürmedi",
   "Unknown file type": "Bilinmeyen dosya türü",
   "Unsupported browser game URL: {url}": "Desteklenmeyen tarayıcı oyunu adresi: {url}",
+  "Could not open this JPEG XL image. Try a smaller image or a different format.": "Bu JPEG XL görseli açılamadı. Daha küçük bir görsel veya farklı bir biçim deneyin.",
   "Unsupported image type: {kind}": "Desteklenmeyen görsel türü: {kind}",
   "Uploading cloud saves...": "Bulut kayıtları karşıya yükleniyor...",
   "Use defaults": "Varsayılanları kullan",

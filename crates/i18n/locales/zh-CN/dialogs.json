@@ -166,6 +166,7 @@
   "Twitch did not return an IGDB token": "Twitch 未返回 IGDB 令牌",
   "Unknown file type": "未知文件类型",
   "Unsupported browser game URL: {url}": "不支持的浏览器游戏 URL：{url}",
+  "Could not open this JPEG XL image. Try a smaller image or a different format.": "无法打开此 JPEG XL 图片。请尝试尺寸更小的图片或其他格式。",
   "Unsupported image type: {kind}": "不支持的图片类型：{kind}",
   "Uploading cloud saves...": "正在上传云存档...",
   "Use defaults": "使用默认值",

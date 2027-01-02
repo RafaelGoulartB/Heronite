@@ -335,6 +335,9 @@ pub fn fetch_cover(t: &DownloadTarget<'_>, cover: &StoreCover, dir: &Path, stem:
         return Err(DownloadError::Incomplete { got: bytes.len() as u64, expected }.into());
     }
     let kind = picture_type(&bytes).ok_or(CoverError::NotAnImage)?;
+    if kind == "jxl" {
+        heronite_images::validate_jxl(bytes.as_slice()).map_err(|_| CoverError::NotAnImage)?;
+    }
     let disk = |e: io::Error| CoverError::Fetch(DownloadError::Disk(e.to_string()));
     fs::create_dir_all(dir).map_err(disk)?;
     let dest = dir.join(format!("{stem}.{kind}"));

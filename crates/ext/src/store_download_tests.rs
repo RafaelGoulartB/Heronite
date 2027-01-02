@@ -571,6 +571,19 @@ fn a_cover_comes_from_the_granted_server_with_the_token_and_lands_in_the_folder(
 }
 
 #[test]
+fn a_broken_jxl_download_keeps_the_cached_cover() {
+    let bytes = include_bytes!("../../images/tests/fixtures/opaque-4x3.jxl");
+    let server = Server::start(vec![("/good", Answer::File(bytes.to_vec())), ("/broken", Answer::File(bytes[..bytes.len() - 1].to_vec()))]);
+    let rig = Rig::new(&[("store.test", &server)]);
+    let dir = rig.dir.path().join("data/covers");
+    let fetch = |path: &str| fetch_cover(&rig.target(), &cover(&format!("http://store.test{path}"), None), &dir, "c");
+    let saved = fetch("/good").unwrap();
+    assert_eq!(existing_cover(&dir, "c").as_ref(), Some(&saved));
+    assert_eq!(fetch("/broken"), Err(CoverError::NotAnImage));
+    assert_eq!(std::fs::read(saved).unwrap(), bytes);
+}
+
+#[test]
 fn a_cover_that_is_too_large_not_a_picture_or_refused_leaves_no_file() {
     let server = Server::start(vec![
         ("/big", Answer::Short(5 * 1024 * 1024, Vec::new())),

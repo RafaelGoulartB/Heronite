@@ -18,7 +18,7 @@ pub use avif::is_avif;
 pub use decode::{file_dimensions, fits_source_pixels, source_size, MAX_SOURCE_PIXELS};
 pub use error::{ImageError, Result};
 pub use fetch::{cache_path, url_digest};
-pub use jxl::is_jxl;
+pub use jxl::{is_jxl, validate_jxl};
 pub use loader::{LoadResult, Loader, LoaderConfig, Request, RequestKey};
 pub use look::BackdropSource;
 pub use resize::Filter;

@@ -43,19 +43,29 @@ pub(crate) fn source_size(mut input: impl BufRead) -> Result<(u32, u32)> {
     Ok((image.width(), image.height()))
 }
 
-pub(crate) fn decode(mut rest: &[u8]) -> Result<Raster> {
-    let mut image = header(&mut rest)?;
+/// Check the first frame with the same memory budget as the artwork loader.
+/// A valid header alone doesn't mean the decoder can render the picture.
+pub fn validate_jxl(input: impl BufRead) -> Result<(u32, u32)> {
+    decode(input).map(|raster| (raster.w, raster.h))
+}
+
+pub(crate) fn decode(mut input: impl BufRead) -> Result<Raster> {
+    let mut image = header(&mut input)?;
     let (w, h) = (image.width(), image.height());
     if !fits_source_pixels(w, h) || w == 0 || h == 0 {
         return Err(failed(format!("image too large or empty ({w}x{h})")));
     }
     // Only load the first displayed frame, as for the other still formats.
-    while image.num_loaded_keyframes() == 0 && !rest.is_empty() {
+    while image.num_loaded_keyframes() == 0 {
+        let rest = input.fill_buf()?;
+        if rest.is_empty() {
+            break;
+        }
         let consumed = image.feed_bytes(&rest[..rest.len().min(CHUNK_BYTES)]).map_err(failed)?;
         if consumed == 0 {
             break;
         }
-        rest = &rest[consumed..];
+        input.consume(consumed);
     }
     if image.num_loaded_keyframes() == 0 {
         return Err(failed("incomplete first frame"));
@@ -137,7 +147,7 @@ mod tests {
     fn lossy_frame_spans_multiple_chunks() {
         let bytes = include_bytes!("../tests/fixtures/lossy-96x96.jxl");
         assert!(bytes.len() > CHUNK_BYTES);
-        let raster = decode(bytes).unwrap();
+        let raster = decode(bytes.as_slice()).unwrap();
         assert_eq!((raster.w, raster.h, raster.ch, raster.opaque), (96, 96, Channels::Rgb, true));
         assert_eq!(raster.data.len(), 96 * 96 * 3);
         for (x, y, expected) in [(16, 16, [190u8, 50, 30]), (80, 80, [25, 150, 200])] {
@@ -151,7 +161,7 @@ mod tests {
     #[test]
     fn grayscale_expands_to_rgb() {
         let gray = include_bytes!("../tests/fixtures/gray-4x3.jxl");
-        let raster = decode(gray).unwrap();
+        let raster = decode(gray.as_slice()).unwrap();
         assert_eq!((raster.w, raster.h, raster.ch, raster.opaque), (4, 3, Channels::Rgb, true));
         assert_eq!(raster.data, [0, 0, 0, 64, 64, 64, 128, 128, 128, 255, 255, 255].repeat(3));
     }
@@ -162,7 +172,7 @@ mod tests {
         // No frame data is needed to reject it.
         let bytes = [0xff, 0x0a, 0xfc, 0x76, 0x21, 0x03];
         assert_eq!(source_size(&bytes[..]).unwrap(), (12_000, 12_000));
-        assert!(matches!(decode(&bytes), Err(ImageError::Decode(ref e)) if e.contains("image too large")));
+        assert!(matches!(decode(&bytes[..]), Err(ImageError::Decode(ref e)) if e.contains("image too large")));
     }
 
     #[test]

@@ -184,7 +184,11 @@ impl PictureFile {
         }
         let not_a_picture = || format!("{} is not a PNG, JPEG, WebP, GIF or JPEG XL picture", self.shown);
         let ext = crate::store_download::picture_type(&bytes).ok_or_else(not_a_picture)?;
-        let (width, height) = heronite_images::source_size(&bytes).map_err(|_| not_a_picture())?;
+        let (width, height) = if ext == "jxl" {
+            heronite_images::validate_jxl(bytes.as_slice()).map_err(|e| format!("{} could not be decoded: {e}", self.shown))?
+        } else {
+            heronite_images::source_size(&bytes).map_err(|_| not_a_picture())?
+        };
         if !heronite_images::fits_source_pixels(width, height) {
             return Err(format!(
                 "{} is {width}×{height} pixels, more than the {} million Heronite shows",
@@ -360,6 +364,8 @@ pub(crate) mod tests {
         let bytes = include_bytes!("../../images/tests/fixtures/alpha-4x3.jxl");
         let p = picture_at(dir.path(), "art", bytes).read().unwrap();
         assert_eq!((p.ext, p.width, p.height), ("jxl", 4, 3));
+        let broken = picture_at(dir.path(), "broken.jxl", &bytes[..bytes.len() - 1]);
+        assert!(broken.read().unwrap_err().contains("could not be decoded"));
     }
 
     #[test]
