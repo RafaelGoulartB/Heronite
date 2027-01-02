@@ -129,7 +129,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Show uninstalled games in grey",
             "Corners",
             "Under the cover",
-            "Favourite star",
+            "Favourite badge",
             "Store icon",
             "Show every store a game is in",
             "Hide while grouped by store",

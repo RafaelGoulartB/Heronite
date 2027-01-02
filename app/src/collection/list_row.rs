@@ -63,7 +63,7 @@ pub(super) fn row(
                 .text_color(theme::ink_a(if grey { 0.6 } else { 0.9 }))
                 .child(vm.title.clone()),
         )
-        .when(s.look.badges && vm.favourite, |d| d.child(icon(Icon::Star, px(12.), theme::rgb_a(255, 209, 102, 1.))))
+        .when(s.look.badges && vm.favourite, |d| d.child(icon(Icon::Favorite, px(12.), theme::rgb_a(255, 209, 102, 1.))))
         .when(vm.hidden, |d| d.child(icon(Icon::VisibilityOff, px(12.), theme::ink_a(0.5))))
         .when_some(vm.family.as_ref(), |d, owner| {
             let text =

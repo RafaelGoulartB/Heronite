@@ -219,7 +219,7 @@ pub fn label(part: UiPart) -> &'static str {
         UiPart::CardCaption => tr!("Captions under covers"),
         UiPart::CardStoreBadges => tr!("Store badges on covers"),
         UiPart::CardCategoryBadges => tr!("Category badges on covers"),
-        UiPart::CardFavouriteStar => tr!("Favourite star on covers"),
+        UiPart::CardFavouriteStar => tr!("Favourite badge on covers"),
         UiPart::CardStatusDot => tr!("Status dot on covers"),
         UiPart::CardCopiesBadge => tr!("Copies badge on covers"),
     }

@@ -400,7 +400,7 @@ impl CollectionView {
             .items_center()
             .gap(px(6.))
             .child(
-                round_button("focus-fav", if vm.favourite { Icon::Star } else { Icon::StarBorder }, 36., 0.72)
+                round_button("focus-fav", if vm.favourite { Icon::Favorite } else { Icon::FavoriteBorder }, 36., 0.72)
                     .tooltip(tooltip(if vm.favourite { tr!("Remove from favourites") } else { tr!("Add to favourites") }))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_favourite(cx))),
             )

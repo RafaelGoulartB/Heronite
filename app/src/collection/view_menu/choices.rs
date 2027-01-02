@@ -101,7 +101,7 @@ impl Kind {
 
     pub fn icon(self) -> Icon {
         match self {
-            Kind::Only => Icon::Star,
+            Kind::Only => Icon::Checklist,
             Kind::Status => Icon::Flag,
             Kind::Group => Icon::AutoAwesome,
             Kind::Category => Icon::Label,

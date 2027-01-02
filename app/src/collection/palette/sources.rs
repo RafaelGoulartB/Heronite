@@ -659,21 +659,24 @@ pub(super) fn view_entries(
         if descending { Icon::ArrowUpward } else { Icon::ArrowDownward },
         "order reverse direction ascending descending ordem inverter crescente decrescente",
     ));
-    for (only, on_title, off_title, kw) in [
+    for (only, icon, on_title, off_title, kw) in [
         (
             Only::Favourites,
+            Only::Favourites.icon(),
             tr!("Show favourites only"),
             tr!("Stop showing favourites only"),
             "favourite favorite star favoritos estrela somente apenas",
         ),
         (
             Only::Updates,
+            Icon::Tune,
             tr!("Show games with an update only"),
             tr!("Stop showing games with an update only"),
             "update updates pending atualizacao atualizacoes somente apenas",
         ),
         (
             Only::Offline,
+            Icon::Tune,
             tr!("Show games that run offline only"),
             tr!("Stop showing games that run offline only"),
             "offline internet connection sem conexao somente apenas",
@@ -689,7 +692,7 @@ pub(super) fn view_entries(
             format!("view:only:{only:?}"),
             if on { off_title } else { on_title },
             tr!("Collection list"),
-            Icon::Tune,
+            icon,
             &format!("filter view filtro visualizacao {kw}"),
         ));
     }

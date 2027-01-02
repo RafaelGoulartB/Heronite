@@ -191,7 +191,7 @@ impl SettingsPage {
         if list.is_empty() {
             let (ic, text) = match which {
                 List::Hidden => (Icon::VisibilityOff, tr!("No hidden games. Use \"Hide\" in a game's context menu.")),
-                _ => (Icon::StarBorder, tr!("No favourites. Use \"Add to favourites\" in a game's context menu.")),
+                _ => (Icon::FavoriteBorder, tr!("No favourites. Use \"Add to favourites\" in a game's context menu.")),
             };
             return nothing(ic, text);
         }
@@ -281,8 +281,8 @@ impl SettingsPage {
         let (mark, tip, out) = match (which, on) {
             (List::Hidden, true) => (Icon::VisibilityOff, tr!("Unhide"), ""),
             (List::Hidden, false) => (Icon::Visibility, tr!("Hide"), tr!("Visible again")),
-            (_, true) => (Icon::Star, tr!("Remove from favourites"), ""),
-            (_, false) => (Icon::StarBorder, tr!("Add to favourites"), tr!("Removed")),
+            (_, true) => (Icon::Favorite, tr!("Remove from favourites"), ""),
+            (_, false) => (Icon::FavoriteBorder, tr!("Add to favourites"), tr!("Removed")),
         };
         let tint = if on && which == List::Favourites { theme::rgb_a(255, 209, 102, 1.).into() } else { theme::white_a(0.95) };
         let app = game.app.clone();

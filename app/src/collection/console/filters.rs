@@ -4,6 +4,7 @@ use heronite_data::console_theme::{Layout, TabSpec, SORT_SERIES_RELEASE};
 use heronite_data::CollectionGame;
 use heronite_i18n::{n_, tr};
 
+use super::super::view_filters::Only;
 use super::super::CollectionView;
 use super::choices::Pick;
 use super::layouts::{self, Filters, SHOW};
@@ -421,7 +422,7 @@ impl CollectionView {
         children.push(row(
             Item::Favourites,
             tr!("Favourites only"),
-            Icon::Star,
+            Only::Favourites.icon(),
             kit::toggle_pill(f.favourites, focus == Item::Favourites).into_any_element(),
         ));
         places.push((Item::Pick(Pick::Sort), children.len()));

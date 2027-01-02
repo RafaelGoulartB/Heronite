@@ -50,7 +50,7 @@ impl Topic {
             Self::Moments => (heronite_i18n::trc!("achievements", "Moments"), Icon::PhotoCamera),
             Self::Alerts => (tr!("How they show"), Icon::Visibility),
             Self::Options => (tr!("Options"), Icon::Tune),
-            Self::Favourites => (tr!("Favourites"), Icon::Star),
+            Self::Favourites => (tr!("Favourites"), Icon::Favorite),
             Self::Hidden => (tr!("Hidden games"), Icon::VisibilityOff),
             Self::Panel => (tr!("Panel"), Icon::ViewSidebar),
             Self::Audio => (tr!("Audio"), Icon::VolumeUp),

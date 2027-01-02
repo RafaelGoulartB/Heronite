@@ -6,6 +6,7 @@ use heronite_i18n::tr;
 use super::category_kinds::CategoryRef;
 use super::CollectionView;
 use crate::dialogs::manage_fields::{ManageFieldsDialog, NamesChanged};
+use crate::icons::Icon;
 use crate::services::downloads::Downloads;
 
 /// One of the View menu's "Only" switches.
@@ -18,6 +19,14 @@ pub(crate) enum Only {
 
 impl Only {
     pub const ALL: [Only; 3] = [Only::Favourites, Only::Updates, Only::Offline];
+
+    pub(super) fn icon(self) -> Icon {
+        match self {
+            Only::Favourites => Icon::Favorite,
+            Only::Updates => Icon::Update,
+            Only::Offline => Icon::WifiOff,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
