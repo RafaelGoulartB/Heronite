@@ -13,7 +13,7 @@ use heronite_metadata::*;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 
-const ARCHIVE: &str = "/launchbox/Metadata.zip";
+pub(super) const ARCHIVE: &str = "/launchbox/Metadata.zip";
 
 fn fixture(name: &str) -> Vec<u8> {
     fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/launchbox").join(name)).unwrap()
@@ -28,7 +28,7 @@ fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-fn archive() -> Vec<u8> {
+pub(super) fn archive() -> Vec<u8> {
     zip_of(&[("Metadata.xml", &fixture("Metadata.xml")), ("Files.xml", &fixture("Files.xml"))])
 }
 
@@ -70,6 +70,7 @@ fn sgdb(req: &Req, base: &str) -> Resp {
             }
         }
         "/heroes/game/5" => Resp::json(picture("sgdb-hero.png", 1920, 620)),
+        "/games/id/5" => Resp::json(json!({"success": true, "data": {"id": 5, "name": "Super Metroid"}})),
         _ => Resp::raw_json(r#"{"success":false,"errors":["Game not found"]}"#.into()),
     }
 }
@@ -296,23 +297,60 @@ fn a_failed_refresh_waits_before_the_next_try() {
 
 mod rom_titles;
 
+/// What fills the picture `source` gives by default: Lutris the tall cover, SteamGridDB the wide one.
+fn art_of(source: &str, md: &heronite_data::models::CollectionGameMetadata) -> Option<String> {
+    if source == "lutris" {
+        md.cover_url.clone()
+    } else {
+        md.cover_wide_url.clone()
+    }
+}
+
+fn art_args(source: &str, title: &str) -> MetadataApplyArgs {
+    let only_fields = (source != "lutris").then(|| vec!["coverWide".to_owned()]);
+    MetadataApplyArgs { only_sources: Some(vec![source.into()]), only_fields, download_images: Some(false), ..args("sm", title) }
+}
+
 #[test]
 fn an_emulated_title_match_can_offer_art_but_needs_a_choice_to_apply_it() {
     let s = setup();
-    let mut a = args("sm", "Super Metroid");
-    a.only_sources = Some(vec!["lutris".into()]);
-    a.download_images = Some(false);
-    let p = s.svc.preview_game_metadata(&a).unwrap();
-    assert!(p.candidates[0].metadata.cover_url.is_some());
-    assert!(p.proposed.cover_url.is_none());
-    let saved = s.svc.apply_game_metadata(&a).unwrap();
-    assert!(saved.description.is_some());
-    assert!(s.svc.preview_game_metadata(&a).unwrap().proposed.cover_url.is_none());
-    a.field_picks = Some([("cover".to_owned(), "lutris".to_owned())].into_iter().collect());
-    assert!(s.svc.preview_game_metadata(&a).unwrap().proposed.cover_url.is_some());
-    a.field_picks = None;
-    a.pins = Some([("lutris".to_owned(), Some("super-metroid".to_owned()))].into_iter().collect());
-    assert!(s.svc.apply_game_metadata(&a).unwrap().cover_url.is_some());
+    s.svc.download_source("launchbox").unwrap();
+    write(&s.paths.global_config(), json!({"defaultSettings": {"steamGridDbApiKey": "key"}}));
+    for (source, field, id) in [("lutris", "cover", "super-metroid"), ("steamgriddb", "coverWide", "5")] {
+        let mut a = art_args(source, "Super Metroid");
+        let proposed = |a: &MetadataApplyArgs| art_of(source, &s.svc.preview_game_metadata(a).unwrap().proposed);
+        let p = s.svc.preview_game_metadata(&a).unwrap();
+        let offered = p.candidates.iter().find(|c| c.source == source).unwrap();
+        assert!(art_of(source, &offered.metadata).is_some(), "{source}");
+        assert_eq!(art_of(source, &p.proposed), None, "{source}");
+        // The saved guess, fetched again by its id, is still a guess.
+        assert_eq!(art_of(source, &s.svc.apply_game_metadata(&a).unwrap()), None, "{source}");
+        assert_eq!(proposed(&a), None, "{source}");
+        a.field_picks = Some([(field.to_owned(), source.to_owned())].into_iter().collect());
+        assert!(proposed(&a).is_some(), "{source}");
+        a.field_picks = None;
+        a.pins = Some([(source.to_owned(), Some(id.to_owned()))].into_iter().collect());
+        assert!(art_of(source, &s.svc.apply_game_metadata(&a).unwrap()).is_some(), "{source}");
+    }
+}
+
+#[test]
+fn without_launchbox_an_emulated_game_takes_the_art_of_its_exact_title() {
+    let s = setup();
+    write(&s.paths.global_config(), json!({"defaultSettings": {"steamGridDbApiKey": "key"}}));
+    let found = |title: &str| {
+        ["lutris", "steamgriddb"].map(|source| {
+            let p = s.svc.preview_game_metadata(&art_args(source, title)).unwrap();
+            art_of(source, &p.proposed).is_some()
+        })
+    };
+    assert_eq!(found("Super Metroid"), [true, true], "not downloaded");
+    s.svc.download_source("launchbox").unwrap();
+    assert_eq!(found("Super Metroid"), [false, false], "LaunchBox is asked");
+    write(&s.paths.collection_settings(), json!({"metadata": {"sources": {"launchbox": {"enabled": false}}}}));
+    assert_eq!(found("Super Metroid"), [true, true], "switched off");
+    // SteamGridDB finds "Super Metroid" for it: a name only alike is not enough.
+    assert!(!found("Super Metroid Redux")[1]);
 }
 
 #[test]

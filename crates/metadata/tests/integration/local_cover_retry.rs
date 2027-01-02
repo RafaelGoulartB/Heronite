@@ -293,14 +293,27 @@ fn emulated_covers_require_a_link() {
     json_store::write(&paths.metadata(), &metadata).unwrap();
     json_store::write(&paths.local_meta(), &json!({"games":overlay})).unwrap();
     json_store::write(&paths.sideload_library(), &json!({"games":games})).unwrap();
-    assert_eq!(svc.refresh_missing_local_covers().unwrap(), 1);
+    // While LaunchBox can be asked.
+    let refresh = || covers::refresh_missing_local_covers(&paths, &svc.http, false).unwrap();
+    assert_eq!(refresh(), 1);
     let saved = json_store::read_value(&paths.sideload_library()).unwrap();
     let port = games.len() - 1;
     assert_eq!(json_store::read_value(&paths.metadata()).unwrap(), metadata);
     assert_eq!(&saved["games"].as_array().unwrap()[..port], &games[..port]);
     assert_eq!(saved["games"][port]["art_cover"], covers::steam_covers("42").art_cover.unwrap());
     json_store::write(&paths.global_config(), &json!({"defaultSettings":{"steamGridDbApiKey":"key"}})).unwrap();
-    assert_eq!(svc.refresh_missing_local_covers().unwrap(), 0);
+    assert_eq!(refresh(), 0);
     assert_eq!(server.count(|_| true), 0);
     assert!(!retry_path(&paths).exists());
+
+    // It is not downloaded here: the exact titles get their covers, the others still none.
+    assert_eq!(svc.refresh_missing_local_covers().unwrap(), 2);
+    let saved = json_store::read_value(&paths.sideload_library()).unwrap();
+    let covered: Vec<&str> = saved["games"].as_array().unwrap()[..port]
+        .iter()
+        .filter(|g| g["art_cover"].as_str().is_some_and(|c| c.contains("/42/")))
+        .filter_map(|g| g["app_name"].as_str())
+        .collect();
+    assert_eq!(covered, ["nes", "bad"]);
+    assert_eq!(server.count(|r| r.path().starts_with("/bottles/")), 0);
 }

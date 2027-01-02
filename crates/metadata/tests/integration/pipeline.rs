@@ -81,6 +81,7 @@ fn mock() -> (Server, Arc<Counters>) {
             "/steam/api/appdetails" => steam_body(req),
             "/lutris/api/games" => Resp::raw_json(fixture("lutris_search_portal.json")),
             "/lutris/api/games/portal" => Resp::raw_json(fixture("lutris_detail_portal.json")),
+            super::launchbox::ARCHIVE => Resp::image(super::launchbox::archive()),
             _ => Resp::status(404),
         }
     });
@@ -315,6 +316,8 @@ fn emulated_art_needs_more_than_the_same_igdb_name_and_year() {
     let mut a = args("plain", "Portal 2");
     a.only_sources = Some(vec!["igdb".into()]);
     a.preserve_manual = Some(true);
+    assert!(svc.preview_game_metadata(&a).unwrap().proposed.hero_url.is_some(), "no LaunchBox to ask");
+    svc.download_source("launchbox").unwrap();
     let p = svc.preview_game_metadata(&a).unwrap();
     assert_eq!(p.candidates[0].matched_by, Some(MatchedBy::ExactTitle));
     assert!(p.candidates[0].metadata.hero_url.is_some());

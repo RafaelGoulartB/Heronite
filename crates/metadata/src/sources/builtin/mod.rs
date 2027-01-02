@@ -615,16 +615,6 @@ impl MetadataSource for SteamGridSource {
     }
 
     fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
-        if game.emulated {
-            // An exact title (even with a year) does not establish the platform.
-            // A failed link must not fall through to autocomplete.
-            let Some(id) = crate::covers::linked_steam_app(game.steam_app_id.as_deref()) else { return Lookup::Skipped };
-            return self.pictures(ctx, game, |key| match crate::covers::steamgrid_by_steam_id(ctx.http, key, id) {
-                Ok(Some(found)) => Lookup::Found(found),
-                Ok(None) => Lookup::NotFound,
-                Err(e) => Lookup::from_error(&e),
-            });
-        }
         self.pictures(ctx, game, |key| find_steamgrid_game(ctx.http, key, game.steam_app_id.as_deref(), &game.title, game.year))
     }
 

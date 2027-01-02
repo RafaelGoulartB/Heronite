@@ -191,39 +191,16 @@ fn covers_steamgriddb_does_not_send_are_said_to_be_missing() {
 }
 
 #[test]
-fn emulated_pictures_use_the_link_or_pin_without_title_fallback() {
+fn an_emulated_game_without_a_key_is_told_it_needs_one() {
     let dir = tempfile::tempdir().unwrap();
     let paths = make_root(dir.path());
     json_store::write(
         &paths.local_meta(),
-        &json!({"games":{"uni":{
-            "appName":"uni","runner":"sideload","title":"Dropzone","source":"emulator","launchKind":"emulator"
-        }}}),
+        &json!({"games":{"uni":{"appName":"uni","runner":"sideload","title":"UNI","source":"emulator","launchKind":"emulator"}}}),
     )
     .unwrap();
-    let server = Server::start(|req| match req.path() {
-        "/sgdb/api/v2/search/autocomplete/Dropzone" => Resp::json(json!({"success":true,"data":[{"id":9,"name":"Dropzone"}]})),
-        "/sgdb/api/v2/games/steam/42" => Resp::json(json!({"success":true,"data":{"id":9,"name":"Port"}})),
-        _ => sgdb(req),
-    });
+    json_store::write(&paths.global_config(), &json!({"defaultSettings":{}})).unwrap();
+    let server = mock();
     let svc = MetadataService::with_endpoints(paths, server.endpoints());
-    let mut a = MetadataApplyArgs { title: "Dropzone".into(), only_sources: Some(vec![SGDB.into()]), ..args() };
-    let unlinked = svc.preview_game_metadata(&a).unwrap();
-    assert!(unlinked.proposed.cover_wide_url.is_none());
-    assert_eq!(answer(&unlinked), SourceAnswer::NotAsked { why: NotAsked::NotLinked });
-    assert_eq!(server.count(|_| true), 0);
-    a.steam_app_id = Some("43".into());
-    assert!(svc.preview_game_metadata(&a).unwrap().proposed.cover_wide_url.is_none());
-    assert_eq!(server.count(|_| true), 1);
-    a.steam_app_id = Some("42".into());
-    let linked = svc.preview_game_metadata(&a).unwrap();
-    assert_eq!(linked.candidates[0].matched_by, Some(MatchedBy::SteamId));
-    assert!(linked.proposed.cover_wide_url.is_some());
-    assert_eq!(server.count(|r| r.path().contains("autocomplete")), 0);
-    a.steam_app_id = None;
-    assert_eq!(svc.search_sources("Dropzone", Some(&[SGDB.into()])).choices[0].hits.len(), 1);
-    a.pins = Some(IndexMap::from([(SGDB.into(), Some("9".into()))]));
-    let md = svc.apply_game_metadata(&a).unwrap();
-    assert!(record::source_match(&md, SGDB).unwrap().pinned);
-    assert!(md.cover_wide_url.is_some());
+    assert_eq!(answer(&svc.preview_game_metadata(&args()).unwrap()), SourceAnswer::NotAsked { why: NotAsked::NeedsKey });
 }
