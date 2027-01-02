@@ -23,7 +23,7 @@ pub struct ThumbKey(pub String);
 pub fn source_identity(c: &ImageRef) -> Option<String> {
     match c {
         ImageRef::Url(u) => Some(format!("url:{u}")),
-        ImageRef::File(_) | ImageRef::Find { .. } => {
+        ImageRef::File(_) | ImageRef::Find { .. } | ImageRef::SteamIcon(_) => {
             let p = c.local_path()?;
             let m = std::fs::metadata(&p).ok()?;
             let mt = m.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;

@@ -32,8 +32,6 @@ pub(super) struct GameWidgets<'a> {
     pub vw: f32,
     pub vh: f32,
     pub scale: f32,
-    /// Height of `drawer.head`'s art.
-    pub hero_h: f32,
     /// The game's logo, when the layout shows it.
     pub logo: Option<(ImageSource, f32, f32)>,
     /// Prepared once so availability and the widget describe the same state.
@@ -173,7 +171,7 @@ impl CollectionView {
         let slots = measure_with(&root, panel_w, LayoutTarget::Focus, &self.theme_tabs, Some(&avail));
         let images = self.theme_game_images(drawn, &vm, &contents, panel_w, vh, scale);
         let widgets = self.theme_game_widgets(
-            GameWidgets { vm: &vm, contents: &contents, slots: &slots, width: panel_w, vw, vh, scale, hero_h: 0., logo, health },
+            GameWidgets { vm: &vm, contents: &contents, slots: &slots, width: panel_w, vw, vh, scale, logo, health },
             cx,
         );
         let on_tab = self.theme_tab_picker(cx);
@@ -227,10 +225,11 @@ impl CollectionView {
         self.art.has_stage(key) && (!self.images.is_failed(&id) || self.images.has_source(&id, || self.art.stage(key)))
     }
 
-    fn theme_hero(&mut self, key: &SharedString, width: f32, scale: f32) -> Option<ImageSource> {
+    pub(super) fn theme_hero(&mut self, key: &SharedString, width: f32, scale: f32) -> (SharedString, Option<ImageSource>) {
         let (id, w, h) = theme_hero_size(key, width, scale);
         let art = &self.art;
-        self.images.get_or_request(&id, || art.stage(key), w, h, Variant::Fit { ink: None }, 300).map(ImageSource::Render)
+        let hero = self.images.get_or_request(&id, || art.stage(key), w, h, Variant::Fit { ink: None }, 300).map(ImageSource::Render);
+        (id, hero)
     }
 
     /// The pictures a theme's Focus or drawer layout shows of `vm`.
@@ -246,7 +245,7 @@ impl CollectionView {
         let mut out = HashMap::new();
         for spec in &contents.images {
             let src = match spec {
-                ImageSourceSpec::GameHero => self.theme_hero(&vm.key, width, scale),
+                ImageSourceSpec::GameHero => self.theme_hero(&vm.key, width, scale).1,
                 ImageSourceSpec::GameCover => self.theme_cover(vm, scale),
                 ImageSourceSpec::GameLogo => self.theme_logo(drawn, &vm.key, LOGO_W, LOGO_H, scale).map(|l| l.0),
                 ImageSourceSpec::Theme(rel) => self.theme_picture(drawn, rel, stepped(width), vh.max(200.), scale),
@@ -344,7 +343,7 @@ impl CollectionView {
                 "game.dlc" if shown => focus::with_bare_panels(s.styled_box, || self.dlc_section(p.scale, cx)),
                 "game.media" if shown => focus::with_bare_panels(s.styled_box, || self.store_media_section(s.w, p.scale, cx)),
                 "game.links" if shown => focus::with_bare_panels(s.styled_box, || self.links_section(&vm.key, cx)),
-                "drawer.head" => Some(self.drawer_head(vm, (s.w, p.vh), p.hero_h, p.scale, cx).into_any_element()),
+                "drawer.head" => Some(self.drawer_head(vm, (s.w, p.vh), p.scale, cx).into_any_element()),
                 "game.open_page_button" => Some(
                     div()
                         .flex()
@@ -622,5 +621,23 @@ trait IntoFn {
 impl<F: Fn(&(), &mut Window, &mut App) + 'static> IntoFn for F {
     fn into_fn(self) -> Box<dyn Fn(&mut Window, &mut App)> {
         Box::new(move |w, cx| self(&(), w, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn banner_texture_is_stable_within_a_resize_step() {
+        let key = SharedString::from("game");
+        for scale in [1., 1.5] {
+            for (start, end) in [(521, 576), (833, 896), (1301, 1344)] {
+                let expected = theme_hero_size(&key, start as f32, scale);
+                for w in start..=end {
+                    assert_eq!(theme_hero_size(&key, w as f32, scale), expected);
+                }
+            }
+        }
     }
 }

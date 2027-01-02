@@ -39,13 +39,49 @@ impl Descriptions {
 }
 
 impl CollectionView {
+    /// Finding Steam can query the registry. Do it once, only for a visible icon column.
+    pub(super) fn prepare_icon_sources(&mut self, cx: &mut Context<Self>) {
+        if self.table.steam_caches.is_some() || self.table.finding_caches.is_some() {
+            return;
+        }
+        self.table.finding_caches = Some(cx.spawn(async move |this, cx| {
+            let caches = cx
+                .background_spawn(async {
+                    dirs::home_dir()
+                        .into_iter()
+                        .flat_map(|home| heronite_data::steam_roots::platform_roots(&home))
+                        .map(|root| root.join("appcache/librarycache"))
+                        .filter(|dir| dir.is_dir())
+                        .collect()
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.table.steam_caches = Some(caches);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn list_icon(&mut self, card: &CardVm, scale: f32) -> Option<ImageSource> {
+        let caches = self.table.steam_caches.as_ref()?;
+        let side = (32. * scale).round() as u32;
+        let id: SharedString = format!("q:{}:icon:{side}", card.cover_key).into();
+        let chain = || self.art.list_icon(&card.cover_key, caches);
+        self.images.get_or_request(&id, chain, side, side, heronite_images::Variant::Fit { ink: None }, 100).map(ImageSource::Render)
+    }
+
     pub(in crate::collection) fn table_row(&mut self, card: &CardVm, scale: f32) -> Div {
         let height = self.list_row_height();
-        let cover = self
-            .table
-            .layout
-            .cover_size(height)
-            .and_then(|(w, h)| self.cover(&card.cover_key, COVER_SAMPLE.0, COVER_SAMPLE.1, scale, 100).map(|src| (src, w, h)));
+        let icons = self.ui.list_icons;
+        let size = self.table.layout.cover_size(height, icons);
+        let cover = size.and_then(|_| {
+            if icons {
+                self.list_icon(card, scale)
+            } else {
+                self.cover(&card.cover_key, COVER_SAMPLE.0, COVER_SAMPLE.1, scale, 100)
+            }
+        });
         let pick = self.sel.active().then(|| self.sel.contains(&card.key));
         let selected = pick.unwrap_or(self.selected.as_ref() == Some(&card.key));
         let row = div()
@@ -73,9 +109,25 @@ impl CollectionView {
                     .items_center()
                     .justify_center()
                     .size_full()
-                    .map(|d| match cover.clone() {
-                        Some((src, w, h)) => {
-                            d.child(img(src).w(px(w)).h(px(h)).rounded(px(3.)).object_fit(ObjectFit::Cover).grayscale(grey))
+                    .map(|d| match cover.clone().zip(size) {
+                        Some((src, (w, h))) => {
+                            let fit = if icons { ObjectFit::Contain } else { ObjectFit::Cover };
+                            d.child(img(src).w(px(w)).h(px(h)).rounded(px(3.)).object_fit(fit).grayscale(grey))
+                        }
+                        None if icons => {
+                            let side = size.map_or(0., |(w, _)| w);
+                            let letter = card.title.chars().find(|c| c.is_alphanumeric()).unwrap_or('•');
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(side))
+                                    .rounded(px(5.))
+                                    .bg(theme::ink_a(0.08))
+                                    .text_color(theme::text_muted())
+                                    .child(letter.to_string()),
+                            )
                         }
                         None => d.text_color(theme::text_dim()).child("—"),
                     })

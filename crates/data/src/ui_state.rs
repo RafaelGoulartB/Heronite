@@ -92,6 +92,7 @@ pub struct UiState {
     pub pinned_tabs: Vec<String>,
     pub mode: CollectionMode,
     pub list_columns: ListColumns,
+    pub list_icons: bool,
     /// Smallest cover width of the grid, in logical px ([`GRID_COVER_W`]).
     pub grid_cover_w: f32,
     pub grid_label: GridLabel,
@@ -113,6 +114,7 @@ pub struct UiState {
     pub detail_rows_hidden: BTreeSet<String>,
     pub list_column_w: Option<f32>,
     pub grid_drawer_w: Option<f32>,
+    pub list_drawer_w: Option<f32>,
     pub view_before_theme: ViewBeforeTheme,
     pub console_open_in: OpenIn,
     pub console_auto: AutoConsole,
@@ -225,7 +227,7 @@ impl GridAlign {
 /// The shape of the picture at the top of the grid's game details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridArt {
-    /// A low banner, lower on a short window.
+    /// A banner fitted to the width and available height of the details panel.
     #[default]
     Auto,
     /// 21:9.
@@ -470,6 +472,7 @@ impl Default for UiState {
             pinned_tabs: Vec::new(),
             mode: CollectionMode::default(),
             list_columns: ListColumns::default(),
+            list_icons: false,
             grid_cover_w: GRID_COVER_W.2,
             grid_label: GridLabel::default(),
             grid_open_on_select: true,
@@ -485,6 +488,7 @@ impl Default for UiState {
             detail_rows_hidden: DETAIL_ROWS_HIDDEN_DEFAULT.iter().map(|k| (*k).to_owned()).collect(),
             list_column_w: None,
             grid_drawer_w: None,
+            list_drawer_w: None,
             view_before_theme: ViewBeforeTheme::default(),
             console_open_in: OpenIn::default(),
             console_auto: AutoConsole::default(),
@@ -569,6 +573,7 @@ impl UiState {
                 .filter_map(|(slot, v)| Some((slot.clone(), ExtSlotPrefs::from_value(v)?)))
                 .collect();
         }
+        state.list_icons = flag("listIcons");
         state.focus_list = flag("focusList");
         state.focus_cover_size = value.get("focusCoverSize").and_then(Value::as_str).and_then(FocusCoverSize::parse).unwrap_or_default();
         state.journal_view = flag("journalView");
@@ -578,6 +583,8 @@ impl UiState {
         let width = |key: &str| value.get(key).and_then(Value::as_f64).filter(|w| w.is_finite() && *w > 0.).map(|w| w as f32);
         state.list_column_w = width("listColumnWidth");
         state.grid_drawer_w = width("gridDrawerWidth");
+        // Older files shared one width. An explicit null means List was reset independently.
+        state.list_drawer_w = if value.get("listDrawerWidth").is_some() { width("listDrawerWidth") } else { state.grid_drawer_w };
         state.view_before_theme = ViewBeforeTheme::from_value(value.get("viewBeforeTheme"));
         state.console_open_in = value.get(CONSOLE_OPEN_IN).and_then(Value::as_str).and_then(OpenIn::parse).unwrap_or_default();
         state.console_auto = value.get(CONSOLE_AUTO).and_then(Value::as_str).and_then(AutoConsole::parse).unwrap_or_default();
@@ -606,6 +613,7 @@ impl UiState {
             "gridView": self.mode.uses_drawer(),
             "listView": self.mode == CollectionMode::List,
             "listColumns": self.list_columns,
+            "listIcons": self.list_icons,
             "gridCoverWidth": self.grid_cover_w,
             "gridLabel": self.grid_label.as_str(),
             "gridOpenOnSelect": self.grid_open_on_select,
@@ -615,6 +623,7 @@ impl UiState {
             "detailRowsHidden": self.detail_rows_hidden,
             "listColumnWidth": self.list_column_w,
             "gridDrawerWidth": self.grid_drawer_w,
+            "listDrawerWidth": self.list_drawer_w,
             "viewBeforeTheme": self.view_before_theme.to_value(),
         });
         if let (Value::Object(doc), Value::Object(view)) = (&mut doc, self.view_filters().to_value()) {
@@ -1648,6 +1657,21 @@ mod tests {
         std::fs::write(paths.ui_state(), r#"{"sort":"bogus","installFilter":7,"collapsedGroups":"x","facetFilters":{"genre":""}}"#)
             .unwrap();
         assert_eq!(UiState::load(&paths), UiState::default());
+    }
+
+    #[test]
+    fn list_inherits_a_legacy_drawer_width_only_once() {
+        let mut state = UiState::from_value(&json!({"gridDrawerWidth": 720.}));
+        assert_eq!(state.list_drawer_w, Some(720.));
+        assert!(!state.list_icons);
+        state.list_drawer_w = Some(930.);
+        state.list_icons = true;
+        let mut loaded = UiState::from_value(&state.to_value());
+        assert_eq!(loaded.list_drawer_w, Some(930.));
+        assert_eq!(loaded.grid_drawer_w, Some(720.));
+        assert!(loaded.list_icons);
+        loaded.list_drawer_w = None;
+        assert_eq!(UiState::from_value(&loaded.to_value()).list_drawer_w, None);
     }
 
     #[test]

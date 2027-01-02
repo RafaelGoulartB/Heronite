@@ -179,6 +179,7 @@ impl CollectionView {
     pub(super) fn reset_panel_widths(&mut self, cx: &mut Context<Self>) {
         self.ui.list_column_w = None;
         self.ui.grid_drawer_w = None;
+        self.ui.list_drawer_w = None;
         self.save_ui();
         cx.notify();
     }

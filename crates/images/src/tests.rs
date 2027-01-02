@@ -93,6 +93,18 @@ fn loader_with_png(dir: &std::path::Path, threads: usize) -> (Loader, ImageRef) 
 }
 
 #[test]
+fn steam_icon_skips_banners_and_nested_capsules() {
+    let dir = tempfile::tempdir().unwrap();
+    let icon = ImageRef::SteamIcon(dir.path().to_owned());
+    std::fs::write(dir.path().join("header.jpg"), b"header").unwrap();
+    std::fs::create_dir(dir.path().join(format!("{}.jpg", "0".repeat(40)))).unwrap();
+    assert!(icon.local_path().is_none());
+    let file = dir.path().join(format!("{}.jpg", "a".repeat(40)));
+    std::fs::write(&file, b"icon").unwrap();
+    assert_eq!(icon.local_path(), Some(file));
+}
+
+#[test]
 fn loader_reports_the_decoded_file_even_after_a_broken_first_choice() {
     let dir = tempfile::tempdir().unwrap();
     let (loader, first) = loader_with_png(dir.path(), 1);

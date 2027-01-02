@@ -27,6 +27,7 @@ pub(in crate::collection) struct LookState {
     grey: bool,
     media: (StoreMediaKinds, bool),
     group_copies: bool,
+    list_icons: bool,
     focus_list: bool,
     focus_cover_size: FocusCoverSize,
     grid_cover_w: f32,
@@ -64,6 +65,7 @@ impl LookState {
                 self.group_copies = ui.group_copies;
                 a.density = d.density;
                 if mode == CollectionMode::List {
+                    self.list_icons = ui.list_icons;
                     a.list_row_height = d.list_row_height;
                 } else {
                     a.cover_label = d.cover_label;
@@ -113,6 +115,7 @@ impl CollectionView {
             grey: self.settings_now().is_some_and(|s| s.grey_uninstalled_games),
             media: self.store_media_look(),
             group_copies: self.ui.group_copies,
+            list_icons: self.ui.list_icons,
             focus_list: self.ui.focus_list,
             focus_cover_size: self.ui.focus_cover_size,
             grid_cover_w: self.ui.grid_cover_w,
@@ -154,6 +157,7 @@ impl CollectionView {
         (ui.group_copies, ui.focus_list, ui.focus_cover_size) = (s.group_copies, s.focus_list, s.focus_cover_size);
         (ui.grid_cover_w, ui.grid_label, ui.grid_columns) = (s.grid_cover_w, s.grid_label, s.grid_columns);
         (ui.grid_gap, ui.grid_align, ui.grid_drawer_mode) = (s.grid_gap, s.grid_align, s.grid_drawer_mode);
+        ui.list_icons = s.list_icons;
         ui.grid_art = s.grid_art;
         if before.grid_open_on_select != s.grid_open_on_select {
             self.set_open_on_select(s.grid_open_on_select);
@@ -302,6 +306,7 @@ mod tests {
             grey: false,
             media: Default::default(),
             group_copies: ui.group_copies,
+            list_icons: ui.list_icons,
             focus_list: ui.focus_list,
             focus_cover_size: ui.focus_cover_size,
             grid_cover_w: ui.grid_cover_w,
@@ -313,6 +318,16 @@ mod tests {
             grid_drawer_mode: ui.grid_drawer_mode,
             grid_open_on_select: ui.grid_open_on_select,
         }
+    }
+
+    #[test]
+    fn list_icons_reset_only_with_the_list_layout() {
+        let mut s = defaults();
+        s.list_icons = true;
+        s.reset(LookTab::Layout, CollectionMode::Grid);
+        assert!(s.list_icons);
+        s.reset(LookTab::Layout, CollectionMode::List);
+        assert!(!s.list_icons);
     }
 
     #[test]

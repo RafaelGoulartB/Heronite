@@ -32,6 +32,8 @@ pub(super) enum Opening {
 pub(super) struct GridUi {
     pub opening: Opening,
     pub drawer_closed: bool,
+    /// Last loaded game and texture, to paint while a resized banner loads.
+    pub last_hero: Option<(SharedString, SharedString)>,
     /// Transient: closing the bar or leaving its layout returns it to compact mode.
     pub bar_expanded: bool,
     pub bar_size: std::rc::Rc<super::grid_bar::BarSize>,

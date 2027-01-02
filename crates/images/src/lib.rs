@@ -70,7 +70,12 @@ pub const REFLECTION_PART: f32 = 0.3;
 pub enum ImageRef {
     File(PathBuf),
     Url(String),
-    Find { dir: PathBuf, name: String },
+    Find {
+        dir: PathBuf,
+        name: String,
+    },
+    /// A Steam library cache directory for one game. Its icon is named by hash.
+    SteamIcon(PathBuf),
 }
 
 impl ImageRef {
@@ -80,6 +85,16 @@ impl ImageRef {
         match self {
             ImageRef::File(p) => Some(p.clone()),
             ImageRef::Url(_) => None,
+            ImageRef::SteamIcon(dir) => std::fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name();
+                    let stem = name.to_str()?.strip_suffix(".jpg")?;
+                    (stem.len() == 40 && stem.bytes().all(|b| b.is_ascii_hexdigit()) && entry.file_type().ok()?.is_file())
+                        .then(|| entry.path())
+                })
+                .min(),
             ImageRef::Find { dir, name } => {
                 let direct = dir.join(name);
                 if direct.is_file() {
@@ -274,7 +289,7 @@ fn load_with_source<'a>(
     for cand in chain {
         // Resolve a Find just once, including for a consumer which needs the winning file.
         let source = match cand {
-            ImageRef::Find { .. } => match cand.local_path() {
+            ImageRef::Find { .. } | ImageRef::SteamIcon(_) => match cand.local_path() {
                 Some(p) => Cow::Owned(ImageRef::File(p)),
                 None => {
                     errors.push(format!("{cand:?}: missing"));
@@ -381,7 +396,9 @@ fn produce(cand: &ImageRef, tw: u32, th: u32, variant: Variant, opts: &Opts) -> 
     let bytes = match cand {
         ImageRef::File(p) => file_bytes(p, opts)?,
         ImageRef::Url(u) => url_picture_bytes(u, opts)?,
-        ImageRef::Find { .. } => file_bytes(&cand.local_path().ok_or_else(|| ImageError::Io(format!("{cand:?}: not found")))?, opts)?,
+        ImageRef::Find { .. } | ImageRef::SteamIcon(_) => {
+            file_bytes(&cand.local_path().ok_or_else(|| ImageError::Io(format!("{cand:?}: not found")))?, opts)?
+        }
     };
     match variant {
         Variant::Fit { .. } | Variant::Logo { .. } => {

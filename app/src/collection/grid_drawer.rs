@@ -3,7 +3,6 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::ui_state::GridArt;
-use heronite_images::Variant;
 use heronite_package::ui_parts::UiPart;
 use heronite_themes::layout::{LayoutTarget, LayoutTree};
 
@@ -19,12 +18,34 @@ use crate::ui::hidden_parts::hidden;
 use heronite_i18n::tr;
 
 const PAD: f32 = 22.;
-const COVER_W: f32 = 112.;
-/// How far the cover reaches up into the art.
-const COVER_OVERLAP: f32 = 96.;
+/// The same texture throughout a drag, including at the largest poster size.
+const POSTER_W: f32 = 208.;
 
 /// What stays under the art in the panel, for Play and the first of the details.
 const BODY_MIN: f32 = 240.;
+
+/// One budget for the banner and the part of the poster below it.
+struct DrawerArt {
+    cover_w: f32,
+    overlap: f32,
+    banner: f32,
+    max_h: f32,
+}
+
+impl DrawerArt {
+    fn fit(width: f32, panel: f32, aspect: f32, compact: f32) -> Self {
+        // Allow more of the poster to overlap the picture as it grows,
+        // leaving at least the title and subtitle below the fade.
+        let room = ((panel - BODY_MIN - compact - 72.) / 180.).clamp(0., 1.);
+        let extra = ((width - 480.) / 10.).clamp(0., POSTER_W - 112.) * room;
+        let cover_w = (112. + extra).round();
+        let below = (72. + extra * 0.75).round();
+        let overlap = (cover_w * aspect - below).max(0.);
+        let max_h = (panel - BODY_MIN - below).max(compact);
+        let banner = (width / 3.1).min(panel * 0.42).min(480.).round().max(compact).min(max_h);
+        Self { cover_w, overlap, banner, max_h }
+    }
+}
 
 impl CollectionView {
     /// The grid across the body, with the drawer over its right side.
@@ -118,53 +139,24 @@ impl CollectionView {
     ) -> Option<Vec<AnyElement>> {
         let layout = super::theme_layout::layout_of(LayoutTarget::Drawer);
         let vm = self.with_late_rows(self.focus.clone()?, layout.as_ref().is_none_or(|(_, tree)| tree.has_widget("game.dlc")));
-        let hero_h = self.drawer_hero_h(&vm.key, width, vh, scale);
         Some(match layout {
-            Some((drawn, tree)) => vec![self.render_theme_drawer(&drawn, &tree, &vm, (width, vw), vh, hero_h, scale, cx)],
-            None => self.drawer_content(vm, width, vh, hero_h, scale, cx),
+            Some((drawn, tree)) => vec![self.render_theme_drawer(&drawn, &tree, &vm, (width, vw), vh, scale, cx)],
+            None => self.drawer_content(vm, width, vh, scale, cx),
         })
     }
 
     /// The lowest art, on short windows, so the controls stay in sight.
-    fn banner_h(&self, vh: f32) -> f32 {
+    fn compact_banner_h(&self, vh: f32) -> f32 {
         (vh * 0.22).clamp(if self.grid.bar_expanded { 124. } else { 150. }, 220.)
     }
 
-    /// The height of the art at the top of the details, in the shape picked in View options.
-    fn drawer_hero_h(&mut self, key: &SharedString, width: f32, vh: f32, scale: f32) -> f32 {
-        let banner = self.banner_h(vh);
-        match self.ui.grid_art {
-            GridArt::Auto => banner,
-            // The banner keeps the place until the picture is there.
-            GridArt::Whole => self.whole_art(key, width, vh, scale).map_or(banner, |(_, h)| h),
-            // Cut again where the panel has no room for all of it.
-            shape => shape.aspect().map_or(banner, |a| width / a).min(self.art_max_h(vh)),
-        }
-    }
-
-    /// How tall the art may be: the panel keeps [`BODY_MIN`] under it, and
-    /// the banner fits any panel.
-    fn art_max_h(&self, vh: f32) -> f32 {
+    fn drawer_art_size(&self, width: f32, vh: f32) -> DrawerArt {
         let panel = if self.grid.bar_expanded {
             super::grid_bar::expanded_h(self.grid.bar_size.body.get().into())
         } else {
             vh - f32::from(theme::HEADER_H)
         } - DRAWER_INSET;
-        let cover = COVER_W * self.cover_aspect - COVER_OVERLAP;
-        (panel - cover - BODY_MIN).max(self.banner_h(vh))
-    }
-
-    /// The game's hero art uncropped, and its height at `width`.
-    fn whole_art(&mut self, key: &SharedString, width: f32, vh: f32, scale: f32) -> Option<(ImageSource, f32)> {
-        let max_h = self.art_max_h(vh);
-        let (pw, ph) = ((width * scale).round() as u32, (max_h * scale).round() as u32);
-        let (variant, suffix) = whole_cover::variant(true);
-        let id = SharedString::from(format!("{}{suffix}", drawer_art_id(key, pw, ph)));
-        let art = &self.art;
-        let img = self.images.get_or_request(&id, || art.stage(key), pw, ph, variant, 300)?;
-        let (w, h) = whole_cover::size_of(Some(&ImageSource::Render(img.clone())))?;
-        let shown = (width * h as f32 / w as f32).clamp(COVER_OVERLAP + 16., max_h);
-        Some((ImageSource::Render(img), shown))
+        DrawerArt::fit(width, panel, self.cover_aspect, self.compact_banner_h(vh))
     }
 
     #[allow(clippy::too_many_arguments, reason = "the drawer's sizes, as `render_grid_drawer` has them")]
@@ -175,7 +167,6 @@ impl CollectionView {
         vm: &FocusVm,
         (width, vw): (f32, f32),
         vh: f32,
-        hero_h: f32,
         scale: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -204,10 +195,8 @@ impl CollectionView {
         let contents = collect_with(&root, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
         let slots = measure_with(&root, width, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
         let images = self.theme_game_images(drawn, vm, &contents, width, vh, scale);
-        let widgets = self.theme_game_widgets(
-            GameWidgets { vm, contents: &contents, slots: &slots, width, vw, vh, scale, hero_h, logo: None, health },
-            cx,
-        );
+        let widgets =
+            self.theme_game_widgets(GameWidgets { vm, contents: &contents, slots: &slots, width, vw, vh, scale, logo: None, health }, cx);
         let on_tab = self.theme_tab_picker(cx);
         let on_scroll = self.notify_fn(cx);
         let scroll = self.focus_scroll.clone();
@@ -235,9 +224,9 @@ impl CollectionView {
             .into_any_element()
     }
 
-    fn drawer_content(&mut self, vm: FocusVm, width: f32, vh: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn drawer_content(&mut self, vm: FocusVm, width: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let inner_w = width - 2. * PAD;
-        let head = self.drawer_head(&vm, (width, vh), hero_h, scale, cx);
+        let head = self.drawer_head(&vm, (width, vh), scale, cx);
 
         // The store's progress and Update of the copy Play acts on (`vm.installed` is its).
         let epic = self.epic_focus(&self.acting_key(&vm.key), vm.installed, cx);
@@ -329,30 +318,44 @@ impl CollectionView {
         vec![head.into_any_element(), body.into_any_element()]
     }
 
-    pub(super) fn drawer_head(&mut self, vm: &FocusVm, (width, vh): (f32, f32), hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn drawer_head(&mut self, vm: &FocusVm, (width, vh): (f32, f32), scale: f32, cx: &mut Context<Self>) -> Div {
         let r = px(theme::r_drawer());
-        let whole = (self.ui.grid_art == GridArt::Whole).then(|| self.whole_art(&vm.key, width, vh, scale)).flatten();
-        // Whole stays whole where its height is capped, with room at its sides.
-        let fit = if whole.is_some() { ObjectFit::Contain } else { ObjectFit::Cover };
-        let hero = whole.map(|(src, _)| src).or_else(|| self.drawer_art(&vm.key, width, hero_h, scale));
+        // A theme can put drawer.head in just one column of the panel.
+        let size = self.drawer_art_size(width, vh);
+        // Sample the whole scene in width steps. Only its on-screen crop follows the drag.
+        let (hero_id, mut hero) = self.theme_hero(&vm.key, width, scale);
+        let has_art = hero.is_some() || !self.images.is_failed(&hero_id);
+        if hero.is_some() {
+            self.grid.last_hero = Some((vm.key.clone(), hero_id));
+        } else if !has_art {
+            self.grid.last_hero = None;
+        } else if let Some((key, previous)) = &self.grid.last_hero {
+            if key == &vm.key && previous != &hero_id {
+                hero = self.images.loaded(previous).map(ImageSource::Render);
+            }
+        }
+        let hero_h = match self.ui.grid_art {
+            GridArt::Auto => size.banner,
+            GridArt::Whole => whole_cover::size_of(hero.as_ref())
+                .map_or(size.banner, |(w, h)| (width * h as f32 / w as f32).clamp((size.overlap + 16.).min(size.max_h), size.max_h)),
+            shape => shape.aspect().map_or(size.banner, |a| width / a).min(size.max_h),
+        };
+        let fit = if self.ui.grid_art == GridArt::Whole { ObjectFit::Contain } else { ObjectFit::Cover };
         // The fade is as long on tall art as on the banner: the rest of the picture stays clear.
-        let clear = 1. - (1. - 0.35) * (self.banner_h(vh) / hero_h).min(1.);
-        let cover_h = COVER_W * self.cover_aspect;
+        let clear = 1. - (1. - 0.35) * (self.compact_banner_h(vh) / hero_h).min(1.);
+        let DrawerArt { cover_w, overlap, .. } = size;
+        let cover_h = cover_w * self.cover_aspect;
         let whole = whole_cover::on();
-        let cover = self.tall_cover(&vm.cover_key, COVER_W, cover_h, scale, 200, whole);
+        let cover = self.tall_cover(&vm.cover_key, POSTER_W, POSTER_W * self.cover_aspect, scale, 200, whole);
         // A whole cover sits on the bottom of its place, by the title.
-        let (box_w, box_h) = if whole { whole_cover::whole_box(cover.as_ref(), COVER_W, cover_h) } else { (COVER_W, cover_h) };
-        let cover_id = super::list_view::cover_id(&vm.cover_key, COVER_W, cover_h, scale, whole);
+        let (box_w, box_h) = if whole { whole_cover::whole_box(cover.as_ref(), cover_w, cover_h) } else { (cover_w, cover_h) };
+        let cover_id = super::list_view::cover_id(&vm.cover_key, POSTER_W, POSTER_W * self.cover_aspect, scale, whole);
         let has_cover = cover.is_some() || !self.images.is_failed(&cover_id);
-        // Use the exact cropped request the drawer made above, which can
-        // fail independently of the uncropped image used in Focus.
-        let has_art = hero.is_some()
-            || !self.images.is_failed(&drawer_art_id(&vm.key, (width * scale).round() as u32, (hero_h * scale).round() as u32));
         let cover_r = px(theme::r_item());
         // Anchor the title to the bottom of the poster. With no art, keep just
         // the button strip above it. With no poster the title gets the full row.
         let top = match (has_art, has_cover) {
-            (true, true) => hero_h - COVER_OVERLAP,
+            (true, true) => (hero_h - overlap).max(16.),
             (true, false) => hero_h - 36.,
             (false, _) => 52.,
         };
@@ -410,7 +413,7 @@ impl CollectionView {
                     .gap(px(16.))
                     .when(has_cover, |d| {
                         d.child(
-                            div().flex_none().flex().items_end().justify_center().w(px(COVER_W)).h(px(cover_h)).child(
+                            div().flex_none().flex().items_end().justify_center().w(px(cover_w)).h(px(cover_h)).child(
                                 div()
                                     .flex_none()
                                     .w(px(box_w))
@@ -460,14 +463,6 @@ impl CollectionView {
             )
     }
 
-    /// The selected game's hero art, sharp, cut to the drawer's top.
-    pub(super) fn drawer_art(&mut self, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
-        let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        let id = drawer_art_id(key, pw, ph);
-        let art = &self.art;
-        self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Cover, 300).map(ImageSource::Render)
-    }
-
     pub(super) fn drawer_sessions(&mut self, key: &SharedString) -> SharedString {
         let sessions = self.timeline_days(key).map(|days| days.iter().map(|d| d.sessions).sum::<usize>()).filter(|n| *n > 0);
         sessions.map_or_else(|| "—".into(), |n| SharedString::from(n.to_string()))
@@ -514,4 +509,26 @@ fn number_tile(label: &'static str, value: SharedString) -> Div {
                 .text_color(theme::text_bright())
                 .child(value),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn art_grows_with_the_drawer_but_leaves_room_to_play() {
+        let narrow = DrawerArt::fit(480., 1028., 1.5, 220.);
+        assert_eq!((narrow.cover_w, narrow.banner, narrow.overlap), (112., 220., 96.));
+        let wide = DrawerArt::fit(1520., 1028., 1.5, 220.);
+        assert!(wide.cover_w >= 200. && wide.banner > 400.);
+        for panel in [510., 600., 720., 1028., 1350.] {
+            let art = DrawerArt::fit(1920., panel, 1.5, (panel * 0.22_f32).clamp(150., 220.));
+            assert!(art.banner <= art.max_h + 0.5);
+            assert!(art.max_h + art.cover_w * 1.5 - art.overlap + BODY_MIN <= panel);
+        }
+        let square = DrawerArt::fit(1520., 1028., 1., 220.);
+        assert_eq!(square.cover_w - square.overlap, wide.cover_w * 1.5 - wide.overlap);
+        let short = DrawerArt::fit(1440., 380., 1.5, 150.);
+        assert_eq!((short.cover_w, short.banner), (112., 150.));
+    }
 }

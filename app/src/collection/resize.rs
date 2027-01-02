@@ -3,7 +3,7 @@ use gpui_kit::*;
 
 use super::grid::{drawer_min_width, drawer_width, DRAWER_INSET};
 use super::theme_layout::LibraryColumn;
-use super::CollectionView;
+use super::{CollectionMode, CollectionView};
 use crate::theme;
 use crate::ui::NoDragView;
 
@@ -62,6 +62,7 @@ impl CollectionView {
     fn wanted_width(&mut self, panel: Panel) -> &mut Option<f32> {
         match panel {
             Panel::List => &mut self.ui.list_column_w,
+            Panel::Drawer if self.ui.mode == CollectionMode::List => &mut self.ui.list_drawer_w,
             Panel::Drawer => &mut self.ui.grid_drawer_w,
         }
     }
@@ -69,6 +70,7 @@ impl CollectionView {
     pub(super) fn panel_width(&self, panel: Panel, vw: f32) -> f32 {
         let wanted = match panel {
             Panel::List => self.ui.list_column_w,
+            Panel::Drawer if self.ui.mode == CollectionMode::List => self.ui.list_drawer_w,
             Panel::Drawer => self.ui.grid_drawer_w,
         };
         widened(self.panel_range(panel, vw), wanted)
