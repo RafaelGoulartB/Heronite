@@ -23,8 +23,8 @@ use heronite_data::categories::{Categories, UNCATEGORIZED};
 use heronite_data::console_theme::{
     parse_hex, presets, slug, tab_sorts, AButton, AutoConsole, BackgroundMotion, BackgroundSource, Badges, Clock, ConfirmButton,
     ConsoleButton, ConsoleFont, ConsolePrefs, ConsoleTheme, Corners, DashboardArt, FactStyle, FocusStyle, GamePage, Glyphs, GridPanel,
-    GridPanelArt, Headings, HeroAlign, HeroTitle, Hints, Idle, LaunchScreen, LaunchShade, Layout, MenuStyle, Motion, OpenIn, ShelfSpec,
-    Side, Size3, SoundStyle, SpotActions, StartOn, TabBar, TabSpec, TileShape, TileSize, TileTitles, WheelItems, MENU_LOCKED,
+    GridPanelArt, Headings, HeroAlign, HeroTitle, Hints, Idle, LaunchScreen, LaunchShade, Layout, MenuStyle, Motion, MusicMode, OpenIn,
+    ShelfSpec, Side, Size3, SoundStyle, SpotActions, StartOn, TabBar, TabSpec, TileShape, TileSize, TileTitles, WheelItems, MENU_LOCKED,
 };
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
@@ -132,6 +132,7 @@ pub enum Card {
     Interface,
     Colours,
     Controls,
+    Audio,
     GamePage,
     Menu,
     Layouts,
@@ -151,6 +152,7 @@ impl Card {
             Card::Interface => n_!("Interface"),
             Card::Colours => n_!("Colours"),
             Card::Controls => n_!("Controls"),
+            Card::Audio => n_!("Sound & music"),
             Card::GamePage => n_!("Game page and menu"),
             Card::Menu => n_!("Menu items"),
             Card::Layouts => n_!("Layout options"),
@@ -165,12 +167,12 @@ pub const PANEL: [(&str, &[Card]); 6] = [
     (n_!("Covers"), &[Card::Covers]),
     (n_!("Background"), &[Card::Background]),
     (n_!("Interface"), &[Card::Interface, Card::Colours]),
-    (n_!("Controls"), &[Card::Controls]),
+    (n_!("Controls"), &[Card::Controls, Card::Audio]),
     (n_!("More"), &[Card::GamePage, Card::Menu, Card::Layouts, Card::Startup]),
 ];
 
 /// Every card, in the order of the desktop page.
-pub const CARDS: [Card; 14] = [
+pub const CARDS: [Card; 15] = [
     Card::Theme,
     Card::Tabs,
     Card::Shelves,
@@ -181,6 +183,7 @@ pub const CARDS: [Card; 14] = [
     Card::Interface,
     Card::Colours,
     Card::Controls,
+    Card::Audio,
     Card::GamePage,
     Card::Menu,
     Card::Layouts,
@@ -199,6 +202,20 @@ pub fn rows(card: Card, cx: &Ctx) -> Vec<Row> {
         _ => Vec::new(),
     };
     v.extend(OPTS.iter().filter(|o| o.card == card).map(|o| opt_row(o, cx)));
+    if card == Card::Audio {
+        v.push(
+            Row::action("music.playlist", tr!("Menu playlist"))
+                .icon(Icon::MusicNote)
+                .desc(super::music_playlist::summary(Some(&cx.prefs.music.menu))),
+        );
+        if cx.prefs.music.mode != MusicMode::Off {
+            v.extend(host::music_setup_row(
+                heronite_media::stream::sound_known(),
+                host::music_setup_busy(),
+                heronite_launch::ffmpeg_install::can_download(),
+            ));
+        }
+    }
     v
 }
 
@@ -237,6 +254,9 @@ fn opt_row(o: &Opt, cx: &Ctx) -> Row {
     };
     if !o.desc.is_empty() {
         row = row.desc(tr(o.desc));
+    }
+    if o.id == "music.volume" {
+        row = row.enabled(p.music.mode != MusicMode::Off);
     }
     if o.id == "background.image" {
         let own = p.theme.background.source == BackgroundSource::Image;

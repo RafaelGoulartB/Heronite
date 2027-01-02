@@ -187,6 +187,7 @@ impl CollectionView {
             );
         }
 
+        rows.push(self.game_music_row(&g.key));
         // What the desktop context menu offers besides the above.
         let mut manage = self.epic_console_rows(g, cx);
         let steam_game = matches!(g.launch_kind.as_deref(), Some("steam-uri"));
@@ -593,6 +594,7 @@ impl CollectionView {
                 "x:play-own" => self.play_now(key, cx),
                 "x:manual-install" => self.open_manual_install(key, window, cx),
                 "x:ludusavi" => self.open_ludusavi_backup(key, cx),
+                "x:music" => self.pick_game_music(key, window, cx),
                 "x:pictures" => self.open_covers_for(key, window, cx),
                 "x:background" => self.open_covers_at(key, Some(crate::dialogs::covers::Slot::Background), window, cx),
                 "x:logo" => self.open_covers_at(key, Some(crate::dialogs::covers::Slot::Logo), window, cx),

@@ -3,6 +3,7 @@ pub mod compress;
 pub mod list;
 pub mod live_cover;
 pub mod matching;
+pub mod music;
 pub mod posters;
 pub mod stills;
 pub mod stream;

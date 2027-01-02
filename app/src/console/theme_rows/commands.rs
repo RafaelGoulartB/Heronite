@@ -157,7 +157,8 @@ pub fn activate(id: &str, cx: &Ctx) -> Step {
         }
         Some(Kind::File { get, .. }) => {
             let current = PathBuf::from(get(p));
-            Step::File { id: id.into(), title: tr!("Choose a picture").into(), start: current.parent().map(PathBuf::from) }
+            let title = tr!("Choose a picture");
+            Step::File { id: id.into(), title: title.into(), start: current.parent().map(PathBuf::from) }
         }
         _ => Step::Nothing,
     }

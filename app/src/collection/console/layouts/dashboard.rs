@@ -342,7 +342,7 @@ impl CollectionView {
         let note = nav.digest.as_ref().and_then(|d| d.note.clone());
         let at = tiles.iter().position(|t| t.id == focus).unwrap_or(0);
         // Widgets without a game keep the background of the Continue game.
-        self.console_focus_game(tiles[at].key.clone().or_else(|| tiles[0].key.clone()), cx);
+        self.console_focus_with_art(tiles[at].key.clone(), tiles[0].key.as_ref(), cx);
 
         let download = Self::dashboard_download(cx);
         let shape = look::theme().layouts.dashboard.art.shape();

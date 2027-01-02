@@ -462,8 +462,14 @@ impl CollectionView {
             }
         });
 
-        let hooks_activation = cx.observe_window_activation(window, |_, window, cx| {
+        let hooks_activation = cx.observe_window_activation(window, |this, window, cx| {
             crate::services::hooks::window_active(window.is_window_active(), cx);
+            if crate::console::active() {
+                if !window.is_window_active() {
+                    this.console.music = None;
+                }
+                cx.notify();
+            }
         });
 
         let search_input = Self::new_search_input(window, cx);

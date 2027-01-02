@@ -133,7 +133,7 @@ impl CollectionView {
             None => recent.get(col).cloned(),
         };
         // "My games" keeps the first game's art behind it.
-        self.console_focus_game(focused.clone().or_else(|| recent.first().cloned()), cx);
+        self.console_focus_with_art(focused.clone(), recent.first(), cx);
 
         let scale = kit::scale();
         let view_w = f32::from(crate::ui::content_size(window).width) / scale;

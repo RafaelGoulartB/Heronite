@@ -7,6 +7,7 @@ pub mod layers;
 pub mod list;
 pub mod look;
 pub mod motion;
+pub mod music_playlist;
 pub mod nav_column;
 pub mod number;
 pub mod order;

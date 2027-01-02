@@ -67,6 +67,42 @@ fn audio_shortcut_is_available_even_when_the_theme_hides_status_icons() {
 }
 
 #[test]
+fn audio_is_a_subsection_of_controls() {
+    let p = ConsolePrefs::default();
+    assert!(PANEL.iter().any(|(_, cards)| *cards == [Card::Controls, Card::Audio].as_slice()));
+    assert!(rows_of(&p, Card::Controls).iter().all(|r| !r.id.starts_with("music.") && !r.id.starts_with("controls.sound")));
+    let audio = rows_of(&p, Card::Audio);
+    for id in ["controls.sounds", "controls.sound_style", "controls.sound_volume", "music.mode", "music.volume", "music.playlist"] {
+        assert!(audio.iter().any(|r| r.id.as_ref() == id), "{id}");
+    }
+    assert!(super::host::music_setup_row(Some(true), false, true).is_none());
+    assert!(!super::host::music_setup_row(None, true, true).unwrap().enabled);
+    assert!(super::host::music_setup_row(Some(false), false, true).unwrap().enabled);
+    assert!(super::host::music_setup_row(Some(false), false, false).unwrap().enabled);
+}
+
+#[test]
+fn console_music_uses_local_files_and_does_not_edit_the_theme() {
+    let mut p = ConsolePrefs::default();
+    assert!(!is_edited(&p, &data()));
+    let before = p.theme.clone();
+    let enabled = |p: &ConsolePrefs, id: &str| rows_of(p, Card::Audio).into_iter().find(|r| r.id.as_ref() == id).unwrap().enabled;
+    assert!(!enabled(&p, "music.volume"));
+    assert!(enabled(&p, "music.playlist"));
+    assert!(change(&mut p, "music.mode", choice(2)));
+    assert!(enabled(&p, "music.volume"));
+    assert!(enabled(&p, "music.playlist"));
+    assert!(change(&mut p, "music.mode", choice(3)));
+    let path = std::env::temp_dir().join("test.flac").display().to_string();
+    p.music.menu.tracks.push(path.clone());
+    assert_eq!(p.music.playlist(None).unwrap().tracks, vec![path]);
+    assert_eq!(p.theme, before);
+    assert!(!is_edited(&p, &data()));
+    p.music.menu.tracks.clear();
+    assert_eq!(p.music.playlist(None), None);
+}
+
+#[test]
 fn cover_fit_can_be_changed_and_reset_independently_of_shape() {
     let mut prefs = classic();
     let base = presets::classic();
