@@ -60,9 +60,33 @@ pub fn fetch(ctx: &Ctx, app_id: &str) -> Fetch {
     Reader::detect(ctx).fetch(ctx, app_id)
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn watched_files(locator: &SteamLocator, accounts: &Accounts, app_id: &str) -> Vec<PathBuf> {
+    // Use the same player as fetch_from across all installs. The client
+    // can finish writing the definitions after the first unlock.
+    let reader = Reader::from_locator(locator, accounts);
+    let Some(player) = selected_account(accounts).or_else(|| reader.client.map(|p| p.id)) else { return Vec::new() };
+    if ![app_id, &player].iter().all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
+        return Vec::new();
+    }
+    reader.roots.iter().flat_map(|root| [local::user_file(root, &player, app_id), local::schema_file(root, app_id)]).collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn watched_files(locator: &SteamLocator, accounts: &Accounts, app_id: &str) -> Vec<PathBuf> {
+    locator
+        .installs()
+        .into_iter()
+        .filter_map(|root| {
+            let account = selected_account(accounts).or_else(|| heronite_steam::files::current_user(&root, &locator.home))?;
+            Some(local::user_file(&root, &account, app_id))
+        })
+        .collect()
+}
+
 /// The account number used by Steam's local stats files. The configured
 /// Web player may differ from the current client user.
-pub(crate) fn selected_account(accounts: &Accounts) -> Option<String> {
+fn selected_account(accounts: &Accounts) -> Option<String> {
     accounts
         .steam_web
         .as_ref()
@@ -336,6 +360,26 @@ mod tests {
     }
 
     const OFFLINE: Bases = Bases { api: "http://127.0.0.1:9", cdn: "https://cdn.test", community: "http://127.0.0.1:9" };
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_live_cache_follows_one_player_and_game_across_installs() {
+        let (dir, mut locator) = steam_with(None);
+        let second = dir.path().join("second");
+        fs::create_dir_all(second.join("config")).unwrap();
+        fs::create_dir_all(second.join("userdata/7/config")).unwrap();
+        locator.platform_roots.push(second.clone());
+        let expected = |player| {
+            [&locator.steam_path, &second]
+                .into_iter()
+                .flat_map(|root| [local::user_file(root, player, "620"), local::schema_file(root, "620")])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(watched_files(&locator, &Accounts::default(), "620"), expected(ACCOUNT));
+        let web = serde_json::from_str(r#"{"steamWeb":{"steamId":"76561197960287930","library":true,"slot":1}}"#).unwrap();
+        assert_eq!(watched_files(&locator, &web, "620"), expected("22202"));
+        assert!(watched_files(&locator, &web, "../620").is_empty());
+    }
 
     fn run(dir: &Path, locator: &SteamLocator, key: Option<&str>, app_id: &str) -> Fetch {
         let paths = DataPaths::at(dir);
