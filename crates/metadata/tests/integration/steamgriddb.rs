@@ -189,3 +189,18 @@ fn covers_steamgriddb_does_not_send_are_said_to_be_missing() {
         s.spawn(|| assert_eq!(covers_of(&popular(|_, _| true)), (0, true)));
     });
 }
+
+#[test]
+fn an_emulated_game_without_a_key_is_told_it_needs_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = make_root(dir.path());
+    json_store::write(
+        &paths.local_meta(),
+        &json!({"games":{"uni":{"appName":"uni","runner":"sideload","title":"UNI","source":"emulator","launchKind":"emulator"}}}),
+    )
+    .unwrap();
+    json_store::write(&paths.global_config(), &json!({"defaultSettings":{}})).unwrap();
+    let server = mock();
+    let svc = MetadataService::with_endpoints(paths, server.endpoints());
+    assert_eq!(answer(&svc.preview_game_metadata(&args()).unwrap()), SourceAnswer::NotAsked { why: NotAsked::NeedsKey });
+}

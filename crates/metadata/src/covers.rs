@@ -314,6 +314,14 @@ pub fn steam_id_alone(query: &str) -> Option<String> {
     app_id_digits(query).then(|| query.to_owned())
 }
 
+fn linked_steam_app(id: Option<&str>) -> Option<&str> {
+    id.filter(|s| app_id_digits(s) && !s.starts_with('0') && s.parse::<u32>().is_ok())
+}
+
+fn is_unlinked_rom(meta: &LocalGameMeta) -> bool {
+    crate::platforms::is_emulated(meta) && linked_steam_app(meta.steam_app_id.as_deref()).is_none()
+}
+
 fn app_id_digits(s: &str) -> bool {
     !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -840,13 +848,15 @@ impl Retry {
 /// Steam title search, Bottles) and finally keeps the game's own covers.
 /// Explicit searches (including Find art) do not use the automatic retry cache.
 pub fn fetch_covers_for_game(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: &GameInfo) -> Covers {
-    fetch_covers(http, api_key, meta, game, &mut Retry::default())
+    fetch_covers(http, api_key, meta, game, false, &mut Retry::default())
 }
 
-fn fetch_covers(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: &GameInfo, retry: &mut Retry) -> Covers {
+/// `exact` takes only a game named exactly like `meta`, and no picture that
+/// does not say whose it is (Bottles').
+fn fetch_covers(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: &GameInfo, exact: bool, retry: &mut Retry) -> Covers {
     let api_key = api_key.filter(|k| !k.is_empty());
 
-    if let Some(steam_id) = meta.steam_app_id.as_deref().filter(|s| !s.is_empty()) {
+    if let Some(steam_id) = meta.steam_app_id.as_deref().filter(|s| !s.is_empty() && !exact) {
         let from_steam = steam_covers(steam_id);
         if let Some(key) = api_key {
             if let Some(sgdb_id) = steamgrid_id_from_steam_app(http, key, steam_id) {
@@ -865,8 +875,9 @@ fn fetch_covers(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: 
     }
 
     if let Some(key) = api_key {
-        let found = sgdb_search_id(http, key, &meta.title).and_then(|id| match id {
-            Some(id) => covers_from_steamgrid(http, key, id).map(Some),
+        let hit = sgdb_autocomplete(http, key, &meta.title).map(|hits| steamgrid_title_hit(&hits, &meta.title, None));
+        let found = hit.and_then(|hit| match hit.filter(|g| !exact || g.matched_by == MatchedBy::ExactTitle) {
+            Some(game) => covers_from_steamgrid(http, key, game.id).map(Some),
             None => Ok(None),
         });
         match found {
@@ -882,7 +893,7 @@ fn fetch_covers(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: 
     }
 
     if !retry.steam.as_ref().is_some_and(|d| d.active(now_ms())) {
-        let (steam, empty) = search_app(http, &meta.title, Mode::Loose);
+        let (steam, empty) = search_app(http, &meta.title, if exact { Mode::Exact } else { Mode::Loose });
         if let Lookup::Found(id) = steam.lookup {
             return steam_covers(&id);
         }
@@ -892,7 +903,7 @@ fn fetch_covers(http: &Http, api_key: Option<&str>, meta: &LocalGameMeta, game: 
             None => None,
         };
     }
-    if !retry.bottles.as_ref().is_some_and(|d| d.active(now_ms())) {
+    if !exact && !retry.bottles.as_ref().is_some_and(|d| d.active(now_ms())) {
         let (grid, busy) = bottles_grid(http, &meta.title);
         if let Some(grid) = grid {
             return Covers { art_square: Some(grid.clone()), art_cover: Some(grid) };
@@ -960,8 +971,9 @@ impl CoverRetry {
 }
 
 /// `refreshMissingLocalCovers`: finds sideloaded games with an overlay entry but no
-/// `art_cover`/`art_square` (and no store cover on its way).
-pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<usize> {
+/// `art_cover`/`art_square` (and no store cover on its way). An emulated game without a Steam
+/// link is looked for by its exact title when `roms_by_exact_title`, and not at all otherwise.
+pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http, roms_by_exact_title: bool) -> Result<usize> {
     static RUNNING: Mutex<bool> = Mutex::new(false);
     {
         let mut running = RUNNING.lock();
@@ -986,6 +998,9 @@ pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<us
         .filter(|g| g.art_cover.as_deref().unwrap_or("").is_empty() && g.art_square.as_deref().unwrap_or("").is_empty())
         .filter_map(|g| overlay.games.get(&g.app_name).map(|m| (g, m)))
         .filter(|(_, m)| !store_cover_pending(m))
+        // A title does not tell a ROM's platform: leave unlinked games to the
+        // metadata sources that know it, while there is one.
+        .filter(|(_, m)| roms_by_exact_title || !is_unlinked_rom(m))
         // A Playnite ZIP leaves no source path on the sideload entry. Its
         // cover lives in metadata-art, and needs no online lookup.
         .filter(|(g, m)| {
@@ -1015,7 +1030,7 @@ pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<us
                 // anything from their presence during a previous run.
                 let mut retry =
                     old.get(&game.app_name).filter(|r| api_key.is_none() && r.matches(meta)).map(|r| r.retry.clone()).unwrap_or_default();
-                let covers = fetch_covers(http, api_key.as_deref(), meta, game, &mut retry);
+                let covers = fetch_covers(http, api_key.as_deref(), meta, game, is_unlinked_rom(meta), &mut retry);
                 if covers.has_cover() {
                     results.lock().push((game.app_name.clone(), covers));
                 } else if api_key.is_none() && !retry.is_empty() {

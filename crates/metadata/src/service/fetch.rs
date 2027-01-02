@@ -16,11 +16,12 @@ use super::gather::{Asked, Gathered};
 use super::{rom_titles, MetadataService, Offline, NO_DATA};
 use crate::confidence::{judge, same_game, Guess, Verdict};
 use crate::images::materialize_metadata_image;
+use crate::launchbox;
 use crate::merge::{clear_field, copy_field, merge_metadata, with_preferred_source, MergeArgs, MergeCandidate, CLEAR};
 use crate::record::{self, SourceMatch};
 use crate::review::ReviewReason;
 use crate::sources::extra_fields::ROM_TITLE;
-use crate::sources::{is_field_on, is_on, SourceKind, SourceRegistry};
+use crate::sources::{ids, is_field_on, is_on, SourceKind, SourceRegistry};
 use crate::store::{as_runner, current_or_blank, get_game_metadata};
 use crate::types::*;
 use crate::util::now_iso;
@@ -148,6 +149,16 @@ pub(super) fn found(sources: &SourceRegistry, fields: Option<&[String]>, candida
     }
 }
 
+/// How `c` was found by its title, if it was. Refetching an earlier title guess by its saved ID
+/// is not independent evidence.
+fn title_match(c: &MetadataCandidate, current: Option<&CollectionGameMetadata>) -> Option<MatchedBy> {
+    let title = |by: Option<MatchedBy>| by.filter(|by| matches!(by, MatchedBy::ExactTitle | MatchedBy::FuzzyTitle));
+    title(c.matched_by).or_else(|| {
+        let saved = current.filter(|_| c.matched_by == Some(MatchedBy::SourceId)).and_then(|md| record::source_match(md, &c.source))?;
+        title(saved.matched_by).filter(|_| !saved.pinned)
+    })
+}
+
 impl MetadataService {
     pub(super) fn fetch_fields(&self, args: &MetadataApplyArgs) -> Vec<String> {
         match &args.only_fields {
@@ -172,6 +183,12 @@ impl MetadataService {
             .collect()
     }
 
+    /// Whether an emulated game may take pictures from sources that do not know its platform, by
+    /// its exact title: only while LaunchBox, which does, is off or not downloaded.
+    pub(super) fn rom_art_by_exact_title(&self, sources: &SourceRegistry, settings: &MetadataSettings) -> bool {
+        !is_on(settings, launchbox::SOURCE) || !sources.downloaded(&self.paths, launchbox::SOURCE)
+    }
+
     fn game_orders(
         &self,
         sources: &SourceRegistry,
@@ -193,14 +210,12 @@ impl MetadataService {
             .filter(|c| sources.get(&c.source).and_then(|d| d.leads_for.as_ref()).is_some_and(|a| a.matches(&game)))
             .map(|c| c.source.clone())
             .collect();
-        let title = |by: Option<MatchedBy>| matches!(by, Some(MatchedBy::ExactTitle | MatchedBy::FuzzyTitle));
-        let by_title = |c: &&MetadataCandidate| {
-            title(c.matched_by)
-                || (c.matched_by == Some(MatchedBy::SourceId)
-                    && current.and_then(|md| record::source_match(md, &c.source)).is_some_and(|m| !m.pinned && title(m.matched_by)))
-        };
-        let title_found: Vec<String> =
-            candidates.iter().filter(by_title).filter(|c| !leaders.contains(&c.source)).map(|c| c.source.clone()).collect();
+        let title_found: Vec<String> = candidates
+            .iter()
+            .filter(|c| title_match(c, current).is_some())
+            .filter(|c| !leaders.contains(&c.source))
+            .map(|c| c.source.clone())
+            .collect();
         sources.field_orders_led(settings, &leaders, &title_found)
     }
 
@@ -244,6 +259,26 @@ impl MetadataService {
         }
         let priority = with_preferred_source(&self.game_orders(sources, args, current, candidates, &settings), args.source.as_deref());
         let mut usable = Self::usable(&settings, candidates);
+        // These catalogues search across platforms. Keep the pictures in the
+        // preview, but only merge them for a known link, a pin or a field pick,
+        // or for the exact title while LaunchBox cannot be asked.
+        let emulated = std::cell::LazyCell::new(|| self.source_game(sources, args, current).emulated);
+        let exact_titles = std::cell::LazyCell::new(|| self.rom_art_by_exact_title(sources, &settings));
+        for c in candidates.iter().filter(|c| matches!(c.source.as_str(), ids::IGDB | "lutris" | ids::STEAMGRIDDB)) {
+            let Some(by) = title_match(c, current) else { continue };
+            let pin = args.pins.as_ref().and_then(|pins| pins.get(&c.source)).and_then(Option::as_ref);
+            let pinned = pin.is_some_and(|id| Some(id) == c.match_id.as_ref());
+            if pinned || !*emulated || (by == MatchedBy::ExactTitle && *exact_titles) {
+                continue;
+            }
+            if let Some((_, md)) = usable.iter_mut().find(|(source, _)| *source == c.source) {
+                for field in ArtKind::ALL.map(ArtKind::as_str) {
+                    if args.field_picks.as_ref().and_then(|p| p.get(field)) != Some(&c.source) {
+                        clear_field(md, field);
+                    }
+                }
+            }
+        }
         let series_pick = args.field_picks.as_ref().and_then(|p| p.get("series"));
         for (source, md) in &mut usable {
             if candidates.iter().any(|c| c.source == *source && c.series_needs_review) && series_pick != Some(source) {

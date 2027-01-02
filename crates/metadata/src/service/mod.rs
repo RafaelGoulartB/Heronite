@@ -253,7 +253,8 @@ impl MetadataService {
 
     /// `refreshMissingLocalCovers`.
     pub fn refresh_missing_local_covers(&self) -> Result<usize> {
-        covers::refresh_missing_local_covers(&self.paths, &self.http)
+        let by_exact_title = self.rom_art_by_exact_title(&self.sources(), &self.metadata_settings());
+        covers::refresh_missing_local_covers(&self.paths, &self.http, by_exact_title)
     }
 
     /// `searchCollectionWebImages`; nothing while web images are off.
