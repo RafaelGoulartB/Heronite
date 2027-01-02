@@ -16,6 +16,10 @@ heronite-platform = { path = "../platform" }
 heronite-i18n = { path = "../i18n" }
 heronite-launch = { path = "../launch" }
 heronite-emulation = { path = "../emulation" }
+heronite-package = { path = "../package" }
+flate2 = { workspace = true }
+tar = { version = "0.4.47", default-features = false }
+zip = { workspace = true }
 serde_json = { workspace = true }
 serde-saphyr = { workspace = true }
 log = { workspace = true }

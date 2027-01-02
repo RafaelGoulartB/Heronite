@@ -78,6 +78,49 @@ fn fake_host(dir: &std::path::Path, name: &str, after_ready: &str) -> std::path:
 
 #[cfg(unix)]
 #[test]
+fn resolver_exceptions_never_reach_activity_or_the_caller() {
+    let dir = tempfile::tempdir().unwrap();
+    let reply = r#"read line
+echo '{"type":"invokeResult","reqId":1,"result":{"Err":"https://store.test/secret-path?key=value"},"heapBytes":1}'
+read line"#;
+    let sup = ExtensionSupervisor::new(config(fake_host(dir.path(), "resolver", reply)), Arc::new(DenyAll));
+    sup.register(spec("pc-test"));
+    let error = sup.invoke("pc-test", crate::store_pc::RESOLVE_INSTALL, json!({}), InvokeOptions::job()).unwrap_err();
+    assert!(matches!(error, ExtError::Script(ref text) if !text.contains("secret-path")));
+    let stats = sup.stats("pc-test").unwrap();
+    assert_eq!(stats.errors.len(), 1);
+    assert!(!stats.errors[0].message.contains("secret-path"));
+}
+
+#[cfg(unix)]
+#[test]
+fn cancelling_a_resolver_stops_only_its_request_and_does_not_count_as_a_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let reply = r#"read line
+read line
+case "$line" in *cancel*) ;; *) exit 1 ;; esac
+read line
+echo '{"type":"invokeResult","reqId":2,"result":{"Ok":42},"heapBytes":1}'
+read line"#;
+    let sup = ExtensionSupervisor::new(config(fake_host(dir.path(), "resolver", reply)), Arc::new(DenyAll));
+    sup.register(spec("pc-test"));
+    sup.activate("pc-test").unwrap();
+    let cancel = Cancel::new();
+    let ask = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(40));
+        ask.request();
+    });
+    let started = Instant::now();
+    let error = sup.invoke_cancellable("pc-test", crate::store_pc::RESOLVE_INSTALL, json!({}), InvokeOptions::job(), &cancel).unwrap_err();
+    assert!(matches!(error, ExtError::Runtime(ref why) if why == "cancelled"));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(sup.stats("pc-test").unwrap().failures_in_a_row, 0);
+    assert_eq!(sup.invoke("pc-test", "run", json!({}), InvokeOptions::command()).unwrap(), json!(42));
+}
+
+#[cfg(unix)]
+#[test]
 fn the_watchdog_kills_a_host_that_stops_answering() {
     let dir = tempfile::tempdir().unwrap();
     let sup = ExtensionSupervisor::new(config(fake_host(dir.path(), "stuck", "exec sleep 30")), Arc::new(DenyAll));
@@ -179,12 +222,16 @@ fn time_spent_waiting_for_the_user_does_not_count_against_the_limit() {
         std::thread::sleep(Duration::from_millis(10));
         tx.send(7).unwrap();
     });
-    assert_eq!(recv_within(&rx, Duration::from_millis(150), invocation), Ok(7), "the 300 ms the user took are not counted");
+    assert_eq!(recv_within(&rx, Duration::from_millis(150), invocation, None), Ok(7), "the 300 ms the user took are not counted");
     answer.join().unwrap();
 
     let (_tx, rx) = mpsc::channel::<u8>();
     let other = next_invocation();
-    assert_eq!(recv_within(&rx, Duration::from_millis(50), other), Err(mpsc::RecvTimeoutError::Timeout), "without a wait the limit holds");
+    assert_eq!(
+        recv_within(&rx, Duration::from_millis(50), other, None),
+        Err(mpsc::RecvTimeoutError::Timeout),
+        "without a wait the limit holds"
+    );
     forget_user_wait(invocation);
     assert_eq!(user_waited(invocation), (Duration::ZERO, false));
 }

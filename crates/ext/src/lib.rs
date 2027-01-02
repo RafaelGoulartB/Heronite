@@ -34,6 +34,7 @@ pub mod search;
 pub mod storage;
 pub mod store;
 pub mod store_download;
+pub mod store_pc;
 pub mod store_sync;
 pub mod supervisor;
 pub mod synced;

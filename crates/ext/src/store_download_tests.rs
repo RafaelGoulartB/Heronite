@@ -382,6 +382,35 @@ fn quiet_stream(first: &[u8], length: Option<u64>) -> (HttpStream, std::sync::mp
 }
 
 #[test]
+fn a_stall_or_broken_connection_keeps_only_a_checksummed_pc_prefix() {
+    struct Reset;
+    impl Read for Reset {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::ConnectionReset.into())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("package");
+    for stalled in [true, false] {
+        for checked in [true, false] {
+            let (mut stream, _hold) = quiet_stream(b"abc", Some(6));
+            if !stalled {
+                stream.body = Box::new((&b"abc"[..]).chain(Reset));
+            }
+            let digest = checked.then(|| sha(b"abcdef"));
+            let package = PackageTransfer { offset: 0, max_bytes: 6, free: None, allowed: &|| true };
+            let err =
+                write_from(stream, &file, Some(6), digest.as_deref(), &Cancel::new(), CANCEL_POLL, &mut |_| {}, Some(package)).unwrap_err();
+            assert!(matches!(err, DownloadError::Stalled { .. } | DownloadError::Network(_)));
+            assert_eq!(part_of(&file).exists(), checked);
+            if checked {
+                assert_eq!(fs::read(part_of(&file)).unwrap(), b"abc");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_server_that_stops_sending_fails_the_download_in_time_and_leaves_no_part() {
     let rig = Rig::new(&[]);
     let (stream, _hold) = quiet_stream(b"the first bytes", Some(1_000_000));

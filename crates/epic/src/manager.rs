@@ -193,11 +193,30 @@ impl DownloadManager {
 
     /// `addToQueue`: replaces an element of the same game, otherwise appends; starts the queue when it was idle.
     pub fn add(&self, element: DmElement) {
+        self.enqueue(element, None);
+    }
+
+    /// Requeue exactly this failed job. A watcher of the queue and history
+    /// must never see the transfer disappear between removal and retry.
+    pub fn retry_failed(&self, failed: &DmElement) {
+        if failed.status == Some(DmStatus::Error) {
+            self.enqueue(DmElement::new(failed.kind, failed.params.clone()), Some(failed));
+        }
+    }
+
+    fn enqueue(&self, element: DmElement, retry: Option<&DmElement>) {
         {
             let mut g = self.shared.inner.lock();
             let running_same = g.current.as_ref().is_some_and(|c| c.app_name == element.params.app_name);
             if running_same {
                 return;
+            }
+            if let Some(failed) = retry {
+                let Some(index) = g.finished.iter().position(|e| e == failed) else { return };
+                if g.queue.iter().any(|e| e.same_game(&element.params.app_name, &element.params.runner)) {
+                    return;
+                }
+                g.finished.remove(index);
             }
             match g.queue.iter().position(|e| e.same_game(&element.params.app_name, &element.params.runner)) {
                 Some(i) => g.queue[i] = element,
@@ -621,6 +640,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("timeout waiting for {what}: {:?}", m.snapshot().state);
+    }
+
+    #[test]
+    fn pc_retry_moves_the_same_failed_transfer_atomically_from_history() {
+        let (m, rx, dir) = manager(FakeJob::new(&[], &["game"]));
+        let mut game = el("game");
+        game.params.game_info["pcJob"] = json!("original");
+        m.add(game);
+        wait_until(&m, "failed", |s| s.finished.len() == 1 && s.state == DmState::Idle);
+        let failed = m.snapshot().finished.remove(0);
+        assert_eq!(failed.status, Some(DmStatus::Error));
+        m.pause_by_user();
+        let _ = rx.try_iter().count();
+        m.retry_failed(&failed);
+        assert_eq!(rx.try_iter().filter(|e| matches!(e, Event::Changed)).count(), 1);
+        let saved = queue::load(&DataPaths::at(dir.path()));
+        assert!(saved.finished.is_empty());
+        assert_eq!(saved.queue[0].params.game_info["pcJob"], "original");
+        assert_eq!(saved.queue[0].status, None);
     }
 
     #[test]

@@ -43,10 +43,21 @@ fn disk_left(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
     }
 }
 
-/// Whether the download of `el` keeps nothing of a run that was cut short, by
-/// a pause too: butler's and the ones of extensions.
+/// Whether removing the job discards its files. A pause can still retain
+/// verified PC packages for the same job.
 pub fn starts_over(el: &DmElement) -> bool {
     matches!(el.params.runner.as_str(), "itch" | crate::services::extensions::STORE_RUNNER)
+}
+
+fn expired_pc_jobs(before: &heronite_epic::manager::Snapshot, after: &heronite_epic::manager::Snapshot) -> Vec<DmElement> {
+    fn retained(s: &heronite_epic::manager::Snapshot) -> impl Iterator<Item = (&str, &DmElement)> {
+        s.queue
+            .iter()
+            .chain(s.finished.iter().filter(|e| e.status == Some(DmStatus::Error)))
+            .filter_map(|e| Some((e.params.game_info.get("pcJob")?.as_str()?, e)))
+    }
+    let alive: HashSet<_> = retained(after).map(|(id, _)| id).collect();
+    retained(before).filter(|(id, _)| !alive.contains(id)).map(|(_, el)| el.clone()).collect()
 }
 
 impl Downloads {
@@ -101,7 +112,13 @@ impl Downloads {
                 self.tell_extensions(true, cx);
             }
             DmEvent::Changed => {
-                self.snapshot = self.manager.snapshot();
+                let next = self.manager.snapshot();
+                // A failed download can be retried from history with its original
+                // job id. Clear staging only once the job has actually gone.
+                for old in expired_pc_jobs(&self.snapshot, &next) {
+                    cx.background_spawn(async move { crate::services::extensions::pc_cleanup(&old) }).detach();
+                }
+                self.snapshot = next;
                 let alive: HashSet<&str> = self.snapshot.queue.iter().map(|e| e.params.app_name.as_str()).collect();
                 self.progress.retain(|app, _| alive.contains(app.as_str()));
                 // How far it was is gone with its files.
@@ -120,7 +137,10 @@ impl Downloads {
                 match element.status {
                     Some(DmStatus::Done) => {
                         self.auto_failed.remove(&element.params.app_name);
-                        let done = if install {
+                        let staged = crate::services::extensions::pc_staged(&self.data_paths, &element);
+                        let done = if staged {
+                            tr!("{title} was downloaded. Select Install to finish setup.", title = title.clone())
+                        } else if install {
                             tr!("{title}: installation finished", title = title.clone())
                         } else {
                             tr!("{title}: update finished", title = title.clone())
@@ -129,13 +149,19 @@ impl Downloads {
                         if !crate::system::has_window(cx) {
                             crate::system::notify::send(
                                 title.clone(),
-                                if install { tr!("Installation finished") } else { tr!("Update finished") },
+                                if staged {
+                                    tr!("Select Install to finish setup.")
+                                } else if install {
+                                    tr!("Installation finished")
+                                } else {
+                                    tr!("Update finished")
+                                },
                             );
                         }
                         self.progress.remove(&element.params.app_name);
                         self.emit(cx, DownloadsEvent::LibraryChanged);
                         self.reload_local(cx);
-                        if element.kind == ElementKind::Install {
+                        if install && !staged {
                             // Desktop / menu / Steam shortcuts from the General settings.
                             let runner = if element.params.runner.is_empty() { "legendary" } else { element.params.runner.as_str() };
                             crate::system::shortcuts::spawn_on_game_added(
@@ -260,6 +286,26 @@ impl Downloads {
             return;
         }
         let Some(params) = crate::services::extensions::queue_element(game) else { return };
+        let manager = self.manager.clone();
+        cx.background_spawn(async move { manager.add(DmElement::new(ElementKind::Install, params)) }).detach();
+        self.toast(cx, tr!("Added to the download queue"), false);
+    }
+
+    pub fn queue_pc_download(
+        &mut self,
+        game: &heronite_data::CollectionGame,
+        folder: &std::path::Path,
+        platform: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.queued(&game.app_name).is_some() {
+            self.toast(cx, tr!("{title} is already in the download queue", title = game.title.clone()), false);
+            return;
+        }
+        let Some(params) = crate::services::extensions::pc_queue_element(game, folder, platform) else {
+            self.toast(cx, tr!("Check the install folder and platform."), true);
+            return;
+        };
         let manager = self.manager.clone();
         cx.background_spawn(async move { manager.add(DmElement::new(ElementKind::Install, params)) }).detach();
         self.toast(cx, tr!("Added to the download queue"), false);
@@ -458,6 +504,11 @@ impl Downloads {
         if self.redirect_transfer(el.kind, &el.params, cx) {
             return;
         }
+        if el.params.game_info.get("pcJob").is_some() && el.status == Some(DmStatus::Error) {
+            self.manager.retry_failed(&el);
+            self.toast(cx, tr!("Added to the download queue"), false);
+            return;
+        }
         self.manager.clear_finished_item(app_name);
         let (manager, data_paths) = (self.manager.clone(), self.data_paths.clone());
         cx.background_spawn(async move {
@@ -577,6 +628,24 @@ mod tests {
         add_install, disk_left, left_bytes, Arc, Cancel, DataPaths, DmElement, DownloadManager, ElementKind, InstallParams, Job, JobResult,
         Progress,
     };
+
+    #[test]
+    fn pc_partial_survives_an_online_error_and_retry_until_cleared_or_replaced() {
+        use super::{expired_pc_jobs, DmStatus};
+        use heronite_epic::manager::{DmState, Snapshot};
+        let mut game = DmElement::new(ElementKind::Install, InstallParams::default());
+        game.params.game_info = serde_json::json!({"pcJob":"a"});
+        let empty = Snapshot { state: DmState::Idle, queue: vec![], finished: vec![], current: None };
+        let active = Snapshot { queue: vec![game.clone()], ..empty.clone() };
+        game.status = Some(DmStatus::Error);
+        let failed = Snapshot { finished: vec![game.clone()], ..empty.clone() };
+        assert!(expired_pc_jobs(&active, &failed).is_empty());
+        assert!(expired_pc_jobs(&failed, &active).is_empty());
+        assert_eq!(expired_pc_jobs(&failed, &empty), vec![game.clone()]);
+        let mut other = failed.clone();
+        other.finished[0].params.game_info["pcJob"] = serde_json::json!("b");
+        assert_eq!(expired_pc_jobs(&failed, &other), vec![game]);
+    }
 
     #[test]
     fn epic_dlcs_use_their_own_manifest_and_space_check() {

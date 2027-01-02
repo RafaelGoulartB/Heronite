@@ -24,7 +24,19 @@ const MAX_SCHEDULE_MS: u64 = 60_000;
 /// Exit code `heronite-epic-login` returns when the user closes the window.
 const LOGIN_CLOSED: i32 = 4;
 
-fn parse_captured_cookies(raw: &str) -> Result<Vec<StoredCookie>, String> {
+// Ask the webview for the sign-in host's cookies when it is inside the
+// declared scope. This includes parent-domain cookies as well as ones
+// specific to the library host. The sealed jar still enforces session_for.
+fn capture_host(scope: &str, done_url: &str) -> String {
+    url::Url::parse(done_url)
+        .ok()
+        .filter(|url| url.scheme() == "https")
+        .and_then(|url| url.domain().map(str::to_owned))
+        .filter(|host| heronite_ext::net_broker::host_matches_domain(host, scope))
+        .unwrap_or_else(|| scope.to_owned())
+}
+
+fn parse_captured_cookies(raw: &str, host: &str) -> Result<Vec<StoredCookie>, String> {
     let doc: Value = serde_json::from_str(raw.trim()).map_err(|e| e.to_string())?;
     let arr = doc.get("cookies").and_then(Value::as_array).ok_or_else(|| "missing cookies array".to_owned())?;
     let mut out = Vec::with_capacity(arr.len());
@@ -39,7 +51,7 @@ fn parse_captured_cookies(raw: &str) -> Result<Vec<StoredCookie>, String> {
         out.push(StoredCookie {
             name: name.to_owned(),
             value: value.to_owned(),
-            domain: obj.get("domain").and_then(Value::as_str).map(str::to_owned),
+            domain: Some(obj.get("domain").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(host).to_owned()),
             path: obj.get("path").and_then(Value::as_str).unwrap_or("/").to_owned(),
             secure: obj.get("secure").and_then(Value::as_bool).unwrap_or(true),
             http_only: obj.get("http_only").or_else(|| obj.get("httpOnly")).and_then(Value::as_bool).unwrap_or(false),
@@ -84,13 +96,14 @@ fn run_web_login_blocking(
     spec: WebLoginRequest,
     manager: Arc<ExtManager>,
 ) -> WebLoginOutcome {
+    let host = capture_host(&spec.session_for, &spec.done_url);
     let mut cmd = Command::new(helper);
     cmd.arg("--store")
         .arg("ext")
         .arg("--url")
         .arg(&spec.start_url)
         .arg("--cookies-for")
-        .arg(&spec.session_for)
+        .arg(&host)
         .arg("--profile")
         .arg(&profile)
         .arg("--title")
@@ -118,7 +131,7 @@ fn run_web_login_blocking(
         return WebLoginOutcome::Failed(tr!("The login window stopped unexpectedly.").to_string());
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let cookies = match parse_captured_cookies(&stdout) {
+    let cookies = match parse_captured_cookies(&stdout, &host) {
         Ok(c) => c,
         Err(err) => {
             log::warn!("extension {ext_id}: invalid cookie JSON from login helper: {err}");
@@ -431,6 +444,20 @@ mod tests {
     use heronite_ext::{GrantedPick, HandleId};
 
     use super::{pick_problem, pick_result_msg};
+
+    #[test]
+    fn cookie_capture_stays_in_scope_and_preserves_host_only_cookies() {
+        let scope = "example.org";
+        let host = super::capture_host(scope, "https://www.example.org/library");
+        assert_eq!(host, "www.example.org");
+        for invalid in ["https://otherexample.org", "https://example.org.unrelated.com/", "http://www.example.org", ""] {
+            assert_eq!(super::capture_host(scope, invalid), scope);
+        }
+        let data = json!({"cookies":[{"name":"a","value":"1"},{"name":"b","value":"2","domain":".example.org"}]});
+        let cookies = super::parse_captured_cookies(&data.to_string(), &host).unwrap();
+        assert_eq!(cookies[0].domain.as_deref(), Some("www.example.org"));
+        assert_eq!(cookies[1].domain.as_deref(), Some(".example.org"));
+    }
 
     #[test]
     fn a_parent_pick_answers_the_file_inside_the_granted_folder() {

@@ -76,6 +76,7 @@ mod onboarding;
 mod open_links;
 pub(crate) mod organize;
 pub(crate) mod palette;
+mod pc_install;
 mod pumps;
 mod rating;
 mod recomps;

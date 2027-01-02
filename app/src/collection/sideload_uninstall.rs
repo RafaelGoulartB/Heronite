@@ -1,3 +1,5 @@
+mod pc_finish;
+
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -24,6 +26,9 @@ struct Job {
     others: Vec<PathBuf>,
     /// Heronite downloaded it: `folder` is its own, and only what was downloaded goes unless asked.
     recomp: bool,
+    /// Never allow editing the folder of a managed game or deleting linked files.
+    pc: bool,
+    external: bool,
 }
 
 impl Job {
@@ -39,6 +44,9 @@ impl Job {
 }
 
 pub(crate) fn can_uninstall_local(game: &CollectionGame) -> bool {
+    if crate::services::extensions::pc_has_record(game) {
+        return true;
+    }
     if game.client().is_some() || game.is_xbox() {
         return game.installed;
     }
@@ -77,6 +85,16 @@ fn other_paths(lib: &Library, app_name: &str) -> Vec<PathBuf> {
     out
 }
 
+fn uninstall_pc(paths: &DataPaths, job: &Job, delete_files: bool, delete_prefix: bool) -> anyhow::Result<UninstallOutcome> {
+    let _guard = crate::services::extensions::store_pc::commit_guard();
+    if crate::services::extensions::pc_install_root(paths, &job.app_name) != job.folder || (delete_files && job.folder.is_none()) {
+        anyhow::bail!(tr!("The game folder changed. Try again."));
+    }
+    let out = uninstall(paths, &job.input(), delete_files, delete_prefix)?;
+    crate::services::extensions::pc_clear(paths, &job.app_name)?;
+    Ok(out)
+}
+
 fn job_for(lib: &Library, game: &CollectionGame) -> Job {
     let exe = executable(game).unwrap_or_default();
     let folder = guess_game_folder(Path::new(exe.trim()));
@@ -90,7 +108,14 @@ fn job_for(lib: &Library, game: &CollectionGame) -> Job {
         windows,
         others: other_paths(lib, &game.app_name),
         recomp: false,
+        pc: false,
+        external: false,
     }
+}
+
+fn external_install(root: Option<&Path>, program: Option<&Path>, prefix: Option<&Path>) -> bool {
+    let Some(root) = root else { return true };
+    program.is_some_and(|file| !file.as_os_str().is_empty() && !file.starts_with(root) && !prefix.is_some_and(|p| file.starts_with(p)))
 }
 
 fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
@@ -103,6 +128,23 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
         ),
     );
     match &plan.files {
+        Some(t) if job.pc => {
+            if job.external {
+                spec.message = tr!("Unlink {title} from this installation? Its files stay on disk.", title = job.title);
+                spec.confirm = Some(tr!("Unlink").into());
+            }
+            spec.toggles.push(Toggle {
+                label: tr!("Delete the downloaded game folder and its contents").into(),
+                value: t.removable(),
+                disabled: !t.removable(),
+                note: t.blocked.clone(),
+            });
+            spec.text = Some(t.path.display().to_string());
+        }
+        None if job.pc => {
+            spec.message = tr!("Unlink {title} from this installation? Its files stay on disk.", title = job.title);
+            spec.confirm = Some(tr!("Unlink").into());
+        }
         Some(t) if job.recomp => {
             let kept = tr!("Otherwise what you and the game put in {path} stays there.", path = t.path.display());
             spec.toggles.push(Toggle {
@@ -141,7 +183,7 @@ fn confirm_spec(job: &Job, plan: &UninstallPlan) -> Confirm {
             }),
         });
     }
-    spec.confirm = Some(tr!("Uninstall").into());
+    spec.confirm.get_or_insert_with(|| tr!("Uninstall").into());
     spec.danger = true;
     spec
 }
@@ -180,6 +222,10 @@ impl CollectionView {
         }
         if crate::services::extensions::can_remove_rom(&game) {
             self.ask_store_rom_uninstall(&game, window, cx);
+            return;
+        }
+        if crate::services::extensions::pc_has_record(&game) {
+            self.ask_pc_uninstall(&game, window, cx);
             return;
         }
         let mut job = job_for(&lib, &game);
@@ -301,6 +347,33 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
+    fn ask_pc_uninstall(&mut self, game: &CollectionGame, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(lib) = &self.lib else { return };
+        let mut job = job_for(lib, game);
+        job.pc = true;
+        let program = executable(game).map(PathBuf::from);
+        let paths = self.data_paths.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (job, p) = cx
+                .background_spawn(async move {
+                    job.folder = crate::services::extensions::pc_install_root(&paths, &job.app_name);
+                    // Setup may install into this game's Wine prefix rather
+                    // than the folder holding setup.exe. The normal prefix
+                    // plan still blocks shared/default folders.
+                    let mut p = plan(&paths, &job.input());
+                    job.external = external_install(job.folder.as_deref(), program.as_deref(), p.prefix.as_ref().map(|p| p.path.as_path()));
+                    if job.external {
+                        job.windows = false;
+                        p.prefix = None;
+                    }
+                    (job, p)
+                })
+                .await;
+            this.update_in(cx, |this, window, cx| this.ask_sideload_uninstall(job, p, window, cx)).ok();
+        })
+        .detach();
+    }
+
     fn ask_sideload_uninstall(&mut self, job: Job, plan: UninstallPlan, window: &mut Window, cx: &mut Context<Self>) {
         let spec = confirm_spec(&job, &plan);
         let has_files = plan.files.is_some();
@@ -314,7 +387,7 @@ impl CollectionView {
                     let delete_files = has_files && toggles.next().unwrap_or(false);
                     let delete_prefix = has_prefix && toggles.next().unwrap_or(false);
                     let mut job = job.clone();
-                    if has_files && !job.recomp {
+                    if has_files && !job.recomp && !job.pc {
                         job.folder = Some(PathBuf::from(choice.path.trim()));
                     }
                     weak.update(cx, |this, cx| this.run_sideload_uninstall(job, delete_files, delete_prefix, cx)).ok();
@@ -329,12 +402,16 @@ impl CollectionView {
     fn run_sideload_uninstall(&mut self, job: Job, delete_files: bool, delete_prefix: bool, cx: &mut Context<Self>) {
         let paths: DataPaths = self.data_paths.clone();
         let title = job.title.clone();
+        let external = job.external;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let out = match job.recomp {
-                        true => uninstall_recomp(&paths, &job, delete_files, delete_prefix),
-                        false => uninstall(&paths, &job.input(), delete_files, delete_prefix),
+                    let out = if job.pc {
+                        uninstall_pc(&paths, &job, delete_files, delete_prefix)
+                    } else if job.recomp {
+                        uninstall_recomp(&paths, &job, delete_files, delete_prefix)
+                    } else {
+                        uninstall(&paths, &job.input(), delete_files, delete_prefix)
                     };
                     let out = out.map_err(|e| format!("{e:#}"))?;
                     // Its launcher still has it: the page does not offer it again by itself.
@@ -357,7 +434,8 @@ impl CollectionView {
                 match result {
                     Ok(out) => {
                         log::info!("uninstalled {title}: {out:?}");
-                        this.show_toast(tr!("{title} was uninstalled", title), false, cx);
+                        let message = if external { tr!("{title} was unlinked", title) } else { tr!("{title} was uninstalled", title) };
+                        this.show_toast(message, false, cx);
                     }
                     Err(err) => this.show_toast(tr!("Could not uninstall {title}: {err}", title, err), true, cx),
                 }
@@ -369,5 +447,21 @@ impl CollectionView {
             .ok();
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod pc_uninstall_tests {
+    use super::{external_install, Path};
+
+    #[test]
+    fn pc_setup_can_uninstall_its_own_prefix_but_external_links_stay_untouched() {
+        let root = Some(Path::new("games/setup"));
+        let prefix = Some(Path::new("wine/game"));
+        let installed = Some(Path::new("wine/game/drive_c/play.exe"));
+        assert!(!external_install(root, installed, prefix));
+        assert!(external_install(None, installed, prefix));
+        assert!(external_install(root, Some(Path::new("wine/game2/play.exe")), prefix));
+        assert!(!external_install(root, Some(Path::new("games/setup/play.exe")), None));
     }
 }

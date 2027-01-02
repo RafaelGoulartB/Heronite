@@ -74,8 +74,7 @@ pub enum StoreLaunchKind {
     None,
 }
 
-/// How an uninstalled store game can be installed by Heronite. Only
-/// `download` is carried out; the other kinds are read and kept.
+/// How an uninstalled store game can be installed by Heronite.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum InstallPlan {
@@ -92,6 +91,12 @@ pub enum InstallPlan {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auth: Option<DownloadAuth>,
     },
+    /// The extension resolves a fresh download for one of these platforms
+    /// only when the user installs the game. No signed address is kept here.
+    #[serde(rename = "pc-download")]
+    PcDownload {
+        platforms: Vec<String>,
+    },
     Script {
         handler: String,
         #[serde(default)]
@@ -101,6 +106,10 @@ pub enum InstallPlan {
         uri: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
+        #[serde(default, rename = "productId", skip_serializing_if = "Option::is_none")]
+        product_id: Option<String>,
     },
     Copy {
         handle_id: String,
@@ -113,6 +122,7 @@ impl InstallPlan {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Download { .. } => "download",
+            Self::PcDownload { .. } => "pc-download",
             Self::Script { .. } => "script",
             Self::Handoff { .. } => "handoff",
             Self::Copy { .. } => "copy",
@@ -149,10 +159,8 @@ impl DownloadAuth {
     }
 }
 
-/// Checks the `installPlan` of `entry` as `store.sync` takes it: a kind the
-/// manifest's `[library] install` lists, and for `download` an entry whose
-/// launch is `emulator` (the file is its ROM) and a plan whose address,
-/// checksum and header are well formed. Whys are for the extension's developer.
+/// Checks the kind, launch and fields of a plan. The sync broker also checks
+/// that the store declared the host of any handoff link.
 pub fn check_install_plan(entry: &StoreGameEntry, listed: &[crate::manifest::InstallMethod]) -> Result<(), String> {
     use crate::manifest::InstallMethod;
     let Some(plan) = &entry.install_plan else { return Ok(()) };
@@ -160,21 +168,80 @@ pub fn check_install_plan(entry: &StoreGameEntry, listed: &[crate::manifest::Ins
     let fail = |why: String| format!("game \"{}\": installPlan: {why}", shown(&entry.store_game_id));
     let method = match plan {
         InstallPlan::Download { .. } => Some(InstallMethod::Download),
+        InstallPlan::PcDownload { .. } => Some(InstallMethod::PcDownload),
         InstallPlan::Handoff { .. } => Some(InstallMethod::Handoff),
         InstallPlan::Script { .. } | InstallPlan::Copy { .. } => None,
     };
     if !method.is_some_and(|m| listed.contains(&m)) {
         return Err(fail(format!("the manifest's [library] install does not list \"{}\"", plan.kind())));
     }
-    if let InstallPlan::Download { url, sha256, auth, .. } = plan {
-        if !matches!(entry.launch, StoreLaunchKind::Emulator { .. }) {
-            return Err(fail(
-                "a download plan needs an \"emulator\" launch: the file it downloads is the game's ROM, rom_path in handle_id".into(),
-            ));
+    match plan {
+        InstallPlan::Download { url, sha256, auth, .. } => {
+            if !matches!(entry.launch, StoreLaunchKind::Emulator { .. }) {
+                return Err(fail(
+                    "a download plan needs an \"emulator\" launch: the file it downloads is the game's ROM, rom_path in handle_id".into(),
+                ));
+            }
+            check_download_fields(url, sha256.as_deref(), auth.as_ref()).map_err(fail)?;
         }
-        check_download_fields(url, sha256.as_deref(), auth.as_ref()).map_err(fail)?;
+        InstallPlan::PcDownload { platforms } => {
+            if !matches!(entry.launch, StoreLaunchKind::None) {
+                return Err(fail("a pc-download plan needs a \"none\" launch".into()));
+            }
+            let valid = match platforms.as_slice() {
+                [one] => pc_platform(one),
+                [one, two] => one != two && pc_platform(one) && pc_platform(two),
+                _ => false,
+            };
+            if !valid {
+                return Err(fail("platforms must list windows, linux or both, without duplicates".into()));
+            }
+        }
+        InstallPlan::Handoff { uri, label, provider, product_id } => {
+            if !handoff_uri(uri) {
+                return Err(fail("handoff needs an HTTPS link without credentials, a query or a fragment".into()));
+            }
+            if let Some(text) = label {
+                heronite_package::id::check_text("label", text, 64, false).map_err(fail)?;
+                if text.trim().is_empty() {
+                    return Err(fail("label is blank".into()));
+                }
+            }
+            match (provider.as_deref(), product_id.as_deref()) {
+                (None, None) => {}
+                (Some("steam" | "gog"), Some(id))
+                    if id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()) && id.parse::<u64>().is_ok_and(|n| n > 0) => {}
+                _ => return Err(fail("provider (steam or gog) and a positive numeric productId must be given together".into())),
+            }
+        }
+        InstallPlan::Script { .. } | InstallPlan::Copy { .. } => unreachable!(),
     }
     Ok(())
+}
+
+pub(crate) fn pc_platform(platform: &str) -> bool {
+    matches!(platform, "windows" | "linux")
+}
+
+/// A handoff is kept in the library and passed directly to the browser.
+/// Signed URLs belong only in the transient install resolution.
+pub(crate) fn handoff_uri(uri: &str) -> bool {
+    uri.len() <= 2048 && !uri.contains('?') && safe_https(uri)
+}
+
+/// Reject ambiguous spellings before passing an address to a browser or
+/// HTTP client. URL parsing alone silently repairs e.g. backslashes and tabs.
+pub(crate) fn safe_https(uri: &str) -> bool {
+    let Some((scheme, rest)) = uri.split_once("://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    scheme.eq_ignore_ascii_case("https")
+        && !authority.is_empty()
+        && !authority.contains(['@', '%'])
+        && !uri.contains(['\\', '#'])
+        && !uri.chars().any(|c| c.is_control() || c.is_whitespace() || heronite_package::id::is_format_char(c))
+        && url::Url::parse(uri).is_ok_and(|u| {
+            u.scheme() == "https" && u.domain().is_some() && u.port().is_none() && u.username().is_empty() && u.password().is_none()
+        })
 }
 
 /// The fields of a `download` plan: `url` an http(s) address with no

@@ -65,13 +65,16 @@ impl CollectionView {
     /// `launch.install` of `ext_id`: what Install on the game's page does for
     /// this very game (not another copy of it): its store's install dialog,
     /// the manual install, its client or store page, or the message that it
-    /// cannot be installed. A store extension's download, which Install puts
-    /// in the queue at once, is first confirmed here.
+    /// cannot be installed. PC games have their own confirmation. A ROM
+    /// download, which Install queues at once, is first confirmed here.
     pub(super) fn install_for_ext(&mut self, ext_id: &str, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let game = self.game_for_ext(key)?;
         let busy = self.playing.contains_key(&game.app_name) || self.preparing.contains_key(&game.app_name);
         if let Some(why) = install_refusal(&game.title, game.installed, busy) {
             return Err(why);
+        }
+        if self.open_pc_install(&game, Some(ext_id), window, cx) {
+            return Ok(());
         }
         if crate::services::extensions::has_download_plan(&game) {
             self.confirm_download_for_ext(ext_id, &game, window, cx);

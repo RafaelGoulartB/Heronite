@@ -20,6 +20,7 @@ use std::sync::{mpsc, Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
+use heronite_data::proc::Cancel;
 use heronite_ext_runtime::proto::{self, GuestToHost, HostToGuest, MAX_LINE};
 use heronite_ext_runtime::{Limit, ACTIVATE_BUDGET, DEFAULT_TURN_BUDGET, GRACE};
 use heronite_platform::sandbox::{attach_job_object, build_isolated_command, process_rss_bytes, HostSandboxSpec, JobGuard};
@@ -37,6 +38,12 @@ pub trait HostBroker: Send + Sync {
     fn handle_call_in(&self, ext_id: &str, op: &str, args: Value, invocation: u64) -> Result<Value, String> {
         let _ = invocation;
         self.handle_call(ext_id, op, args)
+    }
+
+    /// A call made while resolving a signed download. Its data, including
+    /// any exception or log message, must stay out of diagnostics.
+    fn handle_private_call_in(&self, ext_id: &str, op: &str, args: Value, invocation: u64) -> Result<Value, String> {
+        self.handle_call_in(ext_id, op, args, invocation)
     }
 
     fn invocation_ended(&self, ext_id: &str, invocation: u64) {
@@ -121,12 +128,21 @@ fn forget_user_wait(invocation: u64) {
 
 /// Waits on `rx` for at most `timeout`, plus whatever time `invocation`
 /// spends waiting for the user meanwhile.
-fn recv_within<T>(rx: &mpsc::Receiver<T>, timeout: Duration, invocation: u64) -> Result<T, mpsc::RecvTimeoutError> {
+fn recv_within<T>(
+    rx: &mpsc::Receiver<T>,
+    timeout: Duration,
+    invocation: u64,
+    cancel: Option<&Cancel>,
+) -> Result<T, mpsc::RecvTimeoutError> {
     let started = Instant::now();
     loop {
+        if cancel.is_some_and(Cancel::is_requested) {
+            return Err(mpsc::RecvTimeoutError::Timeout);
+        }
         let (waited, waiting) = user_waited(invocation);
         let left = (timeout + waited).saturating_sub(started.elapsed());
         let left = if waiting { left.max(USER_WAIT_POLL) } else { left };
+        let left = if cancel.is_some() { left.min(USER_WAIT_POLL) } else { left };
         match rx.recv_timeout(left) {
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let (waited, waiting) = user_waited(invocation);
@@ -364,7 +380,14 @@ struct Watchdog {
     front_since: Instant,
 }
 
-type Job = (u64, String, Value, u64, Option<Duration>);
+#[derive(Clone, Copy)]
+struct Invocation {
+    id: u64,
+    budget: Duration,
+    private: bool,
+}
+
+type Job = (u64, String, Value, Option<Invocation>);
 
 struct HostProcess {
     ext_id: String,
@@ -373,7 +396,7 @@ struct HostProcess {
     child: Mutex<Child>,
     stdin: Mutex<Option<ChildStdin>>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Result<Value, Failure>>>>,
-    invocations: Mutex<HashMap<u64, (u64, Duration)>>,
+    invocations: Mutex<HashMap<u64, Invocation>>,
     ready: Mutex<Option<mpsc::Sender<Result<(Vec<String>, usize), String>>>>,
     next_req: AtomicU64,
     watchdog: Mutex<Watchdog>,
@@ -948,11 +971,10 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
                 // answer runs with that request's budget, as the guest's
                 // turn does. Else it is ownerless (see `send_as`).
                 let request = p.invocations.lock().get(&req_id).copied();
-                let (invocation, budget) = request.map_or((0, None), |(i, b)| (i, Some(b)));
-                if budget.is_some() {
+                if request.is_some() {
                     p.inflight_calls.fetch_add(1, Ordering::SeqCst);
                 }
-                if calls.send((call_id, op, args, invocation, budget)).is_err() && budget.is_some() {
+                if calls.send((call_id, op, args, request)).is_err() && request.is_some() {
                     p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
                 }
             }
@@ -1002,16 +1024,19 @@ fn exit_code(p: &HostProcess) -> Option<i32> {
 fn answer_calls(p: &Arc<HostProcess>, rx: &Mutex<mpsc::Receiver<Job>>, broker: &dyn HostBroker) {
     loop {
         let job = rx.lock().recv();
-        let Ok((call_id, op, args, invocation, budget)) = job else { return };
+        let Ok((call_id, op, args, request)) = job else { return };
         let result = if p.spec.allows(&op) {
-            std::panic::catch_unwind(AssertUnwindSafe(|| broker.handle_call_in(&p.ext_id, &op, args, invocation)))
-                .unwrap_or_else(|_| Err(format!("{op}: the host failed")))
+            std::panic::catch_unwind(AssertUnwindSafe(|| match request {
+                Some(i) if i.private => broker.handle_private_call_in(&p.ext_id, &op, args, i.id),
+                _ => broker.handle_call_in(&p.ext_id, &op, args, request.map_or(0, |i| i.id)),
+            }))
+            .unwrap_or_else(|_| Err(format!("{op}: the host failed")))
         } else {
             Err(format!("{op}: not granted by the extension's manifest"))
         };
-        let owned = budget.is_some();
-        let _ = p.send_as(&HostToGuest::CallReply { call_id, result }, budget.unwrap_or(DEFAULT_TURN_BUDGET), owned);
-        if owned {
+        let budget = request.map_or(DEFAULT_TURN_BUDGET, |i| i.budget);
+        let _ = p.send_as(&HostToGuest::CallReply { call_id, result }, budget, request.is_some());
+        if request.is_some() {
             p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
         }
     }
@@ -1142,7 +1167,31 @@ impl ExtensionSupervisor {
 
     /// [`Self::invoke`] as request `invocation` (from [`next_invocation`]).
     pub fn invoke_as(&self, id: &str, handler: &str, args: Value, opts: InvokeOptions, invocation: u64) -> Result<Value, ExtError> {
-        self.request(id, opts, false, invocation, |req_id, turn_budget_ms| HostToGuest::Invoke {
+        self.invoke_request(id, handler, args, opts, invocation, None)
+    }
+
+    /// Stop a queued operation without ending other work in the same guest.
+    pub(crate) fn invoke_cancellable(
+        &self,
+        id: &str,
+        handler: &str,
+        args: Value,
+        opts: InvokeOptions,
+        cancel: &Cancel,
+    ) -> Result<Value, ExtError> {
+        self.invoke_request(id, handler, args, opts, next_invocation(), Some(cancel))
+    }
+
+    fn invoke_request(
+        &self,
+        id: &str,
+        handler: &str,
+        args: Value,
+        opts: InvokeOptions,
+        invocation: u64,
+        cancel: Option<&Cancel>,
+    ) -> Result<Value, ExtError> {
+        self.request(id, opts, Some(handler), invocation, cancel, |req_id, turn_budget_ms| HostToGuest::Invoke {
             req_id,
             handler: handler.to_owned(),
             args,
@@ -1153,7 +1202,7 @@ impl ExtensionSupervisor {
     /// Delivers event `name` to the listeners `id` registered; waits until
     /// they settle.
     pub fn event(&self, id: &str, name: &str, payload: Value, opts: InvokeOptions) -> Result<(), ExtError> {
-        self.request(id, opts, true, next_invocation(), |req_id, turn_budget_ms| HostToGuest::Event {
+        self.request(id, opts, None, next_invocation(), None, |req_id, turn_budget_ms| HostToGuest::Event {
             req_id,
             name: name.to_owned(),
             payload,
@@ -1166,15 +1215,17 @@ impl ExtensionSupervisor {
         &self,
         id: &str,
         opts: InvokeOptions,
-        event: bool,
+        handler: Option<&str>,
         invocation: u64,
+        cancel: Option<&Cancel>,
         make: impl FnOnce(u64, u64) -> HostToGuest,
     ) -> Result<Value, ExtError> {
         let proc = self.inner.ensure_running(id)?;
         let (tx, rx) = mpsc::channel();
         let req_id = proc.next_req.fetch_add(1, Ordering::SeqCst) + 1;
         proc.pending.lock().insert(req_id, tx);
-        proc.invocations.lock().insert(req_id, (invocation, opts.turn_budget));
+        let private = handler == Some(crate::store_pc::RESOLVE_INSTALL);
+        proc.invocations.lock().insert(req_id, Invocation { id: invocation, budget: opts.turn_budget, private });
         // However this ends, the invocation's host calls stop being its own.
         let _ended = InvocationEnd { proc: proc.clone(), req_id, broker: self.inner.broker.clone(), invocation };
         if proc.has_ended() {
@@ -1183,7 +1234,7 @@ impl ExtensionSupervisor {
         }
         self.inner.note(id, |s| {
             s.last_run = Some(SystemTime::now());
-            if event {
+            if handler.is_none() {
                 s.events += 1;
             } else {
                 s.invocations += 1;
@@ -1194,7 +1245,7 @@ impl ExtensionSupervisor {
             return Err(ExtError::Runtime(format!("cannot reach the extension process: {e}")));
         }
         // The time a host call spends waiting for the user is not counted.
-        let mut outcome = recv_within(&rx, opts.timeout, invocation);
+        let mut outcome = recv_within(&rx, opts.timeout, invocation, cancel);
         if outcome.is_err() {
             proc.pending.lock().remove(&req_id);
             // A result the reader sent before the entry went still counts.
@@ -1206,17 +1257,31 @@ impl ExtensionSupervisor {
             // The guest forgets it too: a request whose work was stopped
             // mid-way never settles, and would stay there.
             let _ = proc.send_as(&HostToGuest::Cancel { req_id }, opts.turn_budget, false);
+            // A paused download does not count against the circuit breaker.
+            if cancel.is_some_and(Cancel::is_requested) {
+                return Err(ExtError::Runtime("cancelled".into()));
+            }
         }
         // What to count, and the answer.
+        // A resolver exception can contain a signed path or other credentials
+        // even after ordinary URL query scrubbing. Keep it out of Activity
+        // and of the persistent record of a stopped extension.
+        let script_error = |message: &str| {
+            if private {
+                "The store could not resolve the game download.".to_owned()
+            } else {
+                heronite_package::net::scrub(message)
+            }
+        };
         type Counted = (String, FailureKind, Option<Limit>);
         let (failure, answer): (Option<Counted>, Result<Value, ExtError>) = match outcome {
             Ok(Ok(value)) => (None, Ok(value)),
             Ok(Err(Failure::Budget(message))) => {
-                let message = heronite_package::net::scrub(&message);
+                let message = script_error(&message);
                 (Some((message.clone(), FailureKind::Time, Some(Limit::Time))), Err(ExtError::Script(message)))
             }
             Ok(Err(Failure::Script(message))) => {
-                let message = heronite_package::net::scrub(&message);
+                let message = script_error(&message);
                 self.inner.note(id, |s| s.error(&message));
                 return Err(ExtError::Script(message));
             }

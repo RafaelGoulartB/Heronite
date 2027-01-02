@@ -13,6 +13,14 @@ use heronite_i18n::tr;
 /// What "Install" does today for `game`, if its store can install it.
 pub(super) fn store_install_label(game: &CollectionGame) -> Option<&'static str> {
     use heronite_data::clients::Client;
+    use heronite_ext::store_sync::InstallPlan;
+    if !game.installed {
+        match crate::services::extensions::pc_plan(game) {
+            Some(InstallPlan::PcDownload { .. }) => return Some(tr!("Download")),
+            Some(InstallPlan::Handoff { .. }) => return Some(tr!("Continue with the store")),
+            _ => {}
+        }
+    }
     if let Some(client) = game.client() {
         // The client installs its games: "Install" opens it.
         return Some(match client {

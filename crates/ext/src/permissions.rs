@@ -317,6 +317,14 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if p.library.store {
         let name = m.library.as_ref().map_or("a store", |l| l.name.as_str());
         out.push(item("library.store", High, format!("Adds the games of {name} to your library"), "as a store of their own"));
+        if m.library.as_ref().is_some_and(|l| l.install.contains(&crate::manifest::InstallMethod::PcDownload)) {
+            out.push(item(
+                "library.store:pc-download",
+                High,
+                format!("Offers PC games and installers from {name}"),
+                "when you choose Install, the extension supplies the download and may suggest a program to run",
+            ));
+        }
     }
     for (on, key, level, title, detail) in [
         (p.launch.observe, "launch.observe", Low, "Knows when you start and stop games", ""),

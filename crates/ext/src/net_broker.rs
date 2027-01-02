@@ -684,8 +684,12 @@ impl PublicHttpBroker {
         self.allow_cookies && !self.cookies_pending()
     }
 
+    fn approved_manifest_rules(&self) -> Vec<HostRule> {
+        self.host_rules.iter().filter(|r| self.unapproved_key(r).is_none()).cloned().collect()
+    }
+
     fn effective_rules(&self) -> Vec<HostRule> {
-        let mut rules: Vec<HostRule> = self.host_rules.iter().filter(|r| self.unapproved_key(r).is_none()).cloned().collect();
+        let mut rules = self.approved_manifest_rules();
         for host in self.grants.snapshot().hosts.keys() {
             if let Ok(r) = HostRule::parse(host) {
                 if !rules.contains(&r) {
@@ -700,6 +704,12 @@ impl PublicHttpBroker {
     pub fn check_url(&self, url: &str) -> Result<Url, String> {
         let rules = self.effective_rules();
         check_host_rules(url, &rules).map_err(|d| scrub(&d.to_string()))
+    }
+
+    /// Store links and packages must use the approved hosts in the manifest.
+    /// A host granted for an unrelated URL setting does not qualify.
+    pub(crate) fn store_host_allowed(&self, url: &str) -> bool {
+        check_host_rules(url, &self.approved_manifest_rules()).is_ok_and(|u| u.scheme() == "https")
     }
 
     fn shared_agent() -> &'static Agent {
@@ -762,14 +772,45 @@ impl PublicHttpBroker {
     /// may take (a small file); none for a download that may take long.
     pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, String> {
         let req = HttpRequest::get(url);
-        let (resp, current, _) = self.open(self.agent(), &req, None, Timing::of(whole), auth)?;
+        let (resp, current, _) = self.open(self.agent(), &req, None, Timing::of(whole), auth, None)?;
         Ok(into_stream(resp, &current))
+    }
+
+    /// Like `open_stream`, with a fresh grant check at every hop and an
+    /// optional byte range. The path can itself be a secret. Only the origin
+    /// leaves this broker, even when the server redirects.
+    pub(crate) fn open_package(
+        &self,
+        url: &str,
+        offset: u64,
+        active: &dyn Fn() -> bool,
+    ) -> Result<(HttpStream, Option<String>), &'static str> {
+        let mut req = HttpRequest::get(url);
+        req.headers.insert("Accept-Encoding".into(), "identity".into());
+        if offset > 0 {
+            req.headers.insert("Range".into(), format!("bytes={offset}-"));
+        }
+        let allowed = |address: &Url| active() && self.store_host_allowed(address.as_str());
+        let (resp, current, _) = self
+            .open(self.agent(), &req, None, Timing::Stream, None, Some(&allowed))
+            .map_err(|_| "The store download could not be reached or was not allowed.")?;
+        if resp.headers().get_all("content-encoding").iter().any(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity")) {
+            return Err("The store sent an unsupported content encoding.");
+        }
+        let mut ranges = resp.headers().get_all("content-range").iter();
+        let range = ranges.next().map(|v| v.to_str().map(str::to_owned)).transpose().map_err(|_| "Invalid download range.")?;
+        if ranges.next().is_some() {
+            return Err("Invalid download range.");
+        }
+        let mut stream = into_stream(resp, &current);
+        stream.url = current.origin().ascii_serialization();
+        Ok((stream, range))
     }
 
     /// [`Self::send`] through `agent` (a test's, whose resolver may lead to this computer).
     fn send_with(&self, agent: &Agent, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
         let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
-        let (mut resp, current, method) = self.open(agent, req, Some(budget), Timing::Whole(timeout), None)?;
+        let (mut resp, current, method) = self.open(agent, req, Some(budget), Timing::Whole(timeout), None, None)?;
         let status = resp.status().as_u16();
         let headers = safe_response_headers(&resp);
         let max_resp = budget.remaining_bytes_for_response()?;
@@ -788,6 +829,7 @@ impl PublicHttpBroker {
         budget: Option<&CallBudget>,
         timing: Timing,
         auth: Option<OriginHeader<'_>>,
+        allowed: Option<&dyn Fn(&Url) -> bool>,
     ) -> Result<(ureq::http::Response<ureq::Body>, Url, HttpMethod), String> {
         if let Some(body) = &req.body {
             if body.len() > MAX_REQUEST_BODY_BYTES {
@@ -813,6 +855,9 @@ impl PublicHttpBroker {
                 std::thread::sleep(wait);
             }
 
+            if allowed.is_some_and(|check| !check(&current)) {
+                return Err("The store may no longer download from this address.".into());
+            }
             if let (Some(cb), Some(host)) = (&self.on_request, current.host_str()) {
                 cb(host);
             }
@@ -1824,6 +1869,33 @@ rate = "10/s"
         assert_eq!(seen.lock().len(), before);
 
         assert_eq!(RedirectMode::parse("never").unwrap_err(), "redirect \"never\" is not \"follow\" or \"manual\"");
+    }
+
+    #[test]
+    fn a_package_refuses_plain_http_and_rechecks_access_after_a_redirect() {
+        let (addr, seen) =
+            serve(vec![("/start", "HTTP/1.1 302 Found\r\nLocation: /file".into(), ""), ("/file", "HTTP/1.1 200 OK".into(), "game")]);
+        let mut manifest = parse(BACKLOGGD_STATUS).unwrap();
+        manifest.permissions.network.hosts = vec![HostRule::parse("http://store.test").unwrap()];
+        manifest.permissions.network.rate = crate::manifest::Rate::parse("10/s").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let agent = Agent::with_parts(
+            Agent::config_builder().http_status_as_error(false).max_redirects(0).max_redirects_will_error(false).proxy(None).build(),
+            ureq::unversioned::transport::DefaultConnector::default(),
+            EveryNameTo(addr),
+        );
+        let broker = PublicHttpBroker::from_manifest(&manifest, grants, cookies, None).with_test_agent(agent);
+        let why = broker.open_package("http://store.test/secret-path?key=secret", 0, &|| true).unwrap_err();
+        assert!(!why.contains("secret"));
+        assert!(seen.lock().is_empty());
+        // Permit the initial local test request only. The manifest by itself
+        // would also allow /file, but the per-hop guard must still run.
+        let req = HttpRequest::get("http://store.test/start");
+        let guard = |url: &Url| url.path() == "/start";
+        assert!(broker.open(broker.agent(), &req, None, Timing::Stream, None, Some(&guard)).is_err());
+        assert_eq!(*seen.lock(), ["/start []"]);
     }
 
     #[test]

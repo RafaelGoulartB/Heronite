@@ -31,6 +31,9 @@ const MAX_SYNC_GAMES: usize = 5_000;
 /// The key of a store game's entry in the overlay file (`local_library/library.json`) that holds its [`InstallPlan`] as the store gave it (also while the game is installed, so it can be installed again): what the Install action of the game reads (a `download` plan is queued, [`super::store_download`]). It names a secret, never its value.
 pub const INSTALL_PLAN_KEY: &str = "extInstallPlan";
 
+/// The local installation recorded by Heronite. A store can only supply the plan.
+pub const PC_INSTALL_KEY: &str = "extPcInstall";
+
 /// Metadata fields that are lists of names (the others are text, but `criticScore`, `websites` and `ageRatings`: see [`metadata_value`]).
 const LIST_FIELDS: &[&str] = &["developers", "publishers", "genres", "themes", "gameModes", "platforms", "features"];
 /// Metadata fields that `null` clears to an empty list.
@@ -421,6 +424,7 @@ impl AppLibraryHost {
                 platform_id: None,
                 launch: None,
                 emulated: false,
+                local_install: false,
                 rom: None,
             }],
             ext_id,
@@ -431,6 +435,7 @@ impl AppLibraryHost {
 
     /// Adds or updates the games of the store `store` (`ext:<store>`), each under its deterministic app name.
     pub(super) fn write_store_games(&self, ext_id: &str, store: &str, games: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
+        let _guard = super::store_pc::commit_guard();
         if games.len() > MAX_SYNC_GAMES {
             return Err(format!("store.sync takes at most {MAX_SYNC_GAMES} games"));
         }
@@ -444,8 +449,7 @@ impl AppLibraryHost {
         let mut report = StoreSyncReport::default();
         let any_emulated = games.iter().any(|g| matches!(g.launch, StoreLaunchKind::Emulator { .. }));
         let emulators = if any_emulated { heronite_emulation::store::list_user_emulators(&self.paths).map_err(err)? } else { Vec::new() };
-        let metas: LocalMetaFile =
-            if any_emulated { json_store::read(&self.paths.local_meta()).map_err(err)? } else { LocalMetaFile::default() };
+        let metas: LocalMetaFile = json_store::read(&self.paths.local_meta()).map_err(err)?;
         let not_played = if any_emulated {
             heronite_data::status::inferred_status_id(0.0, &heronite_data::status::load_statuses(&self.paths).map_err(err)?)
         } else {
@@ -456,7 +460,7 @@ impl AppLibraryHost {
         let mut owned = Vec::with_capacity(games.len());
         let mut times = Vec::new();
         let mut dates = Vec::new();
-        let mut flags = Vec::with_capacity(games.len());
+        let mut flags = HashMap::with_capacity(games.len());
         for entry in &games {
             let app_name = entry.app_name(&store);
             if known.contains(app_name.as_str()) {
@@ -490,7 +494,27 @@ impl AppLibraryHost {
             }
             let system = listed_system(entry).filter(|_| emulated_platform.is_none());
             let launch = launch_record(entry, missing.as_ref(), &emulators);
-            if emulated_platform.is_none() {
+            // A listing has no say over a program Heronite installed or the user linked.
+            // save_games would clear both the program and its overlay mapping, even
+            // for an unchanged listing. Leave the current install (including false) alone.
+            let local_install = matches!(entry.launch, StoreLaunchKind::None)
+                && known.contains(app_name.as_str())
+                && metas.games.get(&app_name).is_some_and(|m| {
+                    m.runner == "sideload"
+                        && m.app_name == app_name
+                        && m.plugin_id.as_deref() == Some(ext_id)
+                        && m.source.strip_prefix("ext:") == Some(store.as_str())
+                        && m.store_game_id.as_deref() == Some(entry.store_game_id.as_str())
+                        && (super::store_pc::local_program(m) || m.extra.contains_key(PC_INSTALL_KEY))
+                });
+            // Store sync may update a listing, but must not silently orphan a
+            // managed folder by assigning its game to another owner or launch.
+            if !local_install && metas.games.get(&app_name).and_then(super::store_pc::managed_root).is_some() {
+                return Err(format!("Uninstall {app_name} before changing its store or launch method."));
+            }
+            if local_install {
+                flags.insert(app_name.clone(), InstallUpdate::Local(entry));
+            } else if emulated_platform.is_none() {
                 let spec = match &entry.launch {
                     StoreLaunchKind::Exec { path, .. } => {
                         sideload_spec(&app_name, &entry.title, path, platform_of(entry.platform.as_deref(), path), &folder)
@@ -508,7 +532,7 @@ impl AppLibraryHost {
                     }
                 };
                 specs.push(sideload::SideloadSpec { art_square: public_cover(entry).unwrap_or_default(), ..spec });
-                flags.push((app_name.clone(), installed, system.map(|p| p.id)));
+                flags.insert(app_name.clone(), InstallUpdate::Store { installed, system: system.map(|p| p.id) });
             }
             report.not_playable.extend(missing);
             owned.push(OwnedGame {
@@ -520,6 +544,7 @@ impl AppLibraryHost {
                 platform_id: emulated_platform.clone().unwrap_or_else(|| system.map(|p| p.id.to_owned())),
                 launch,
                 emulated: emulated_platform.is_some(),
+                local_install,
                 rom: missing_rom,
             });
             if let Some(minutes) = entry.playtime_mins.filter(|m| *m > 0) {
@@ -553,11 +578,13 @@ impl AppLibraryHost {
 
     /// Removes the games `ext_id` added that `keys` name (a game key, an app name or a store's game id).
     pub(super) fn delete_owned_games(&self, ext_id: &str, keys: &[String]) -> Result<usize, String> {
+        let _guard = super::store_pc::commit_guard();
         let meta: LocalMetaFile = json_store::read(&self.paths.local_meta()).map_err(err)?;
         let gone_metas: Vec<&heronite_data::models::LocalGameMeta> = meta
             .games
             .values()
             .filter(|m| m.plugin_id.as_deref() == Some(ext_id))
+            .filter(|m| super::store_pc::managed_root(m).is_none())
             .filter(|m| {
                 keys.iter().any(|k| {
                     *k == m.app_name
@@ -650,6 +677,8 @@ struct OwnedGame {
     launch: Option<Value>,
     /// Started by one of the user's emulators: its overlay entry was written as an emulated game's.
     emulated: bool,
+    /// Only the store's listing changes. Keep the program and installation under the same ownership.
+    local_install: bool,
     /// The ROM of an `emulator` game listed for an emulator or a profile the user does not have:
     /// the game is installed while it is there.
     rom: Option<heronite_data::models::LocalGameRom>,
@@ -687,7 +716,14 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
             if let Some(store) = store {
                 m.source = format!("ext:{store}");
                 m.store_game_id = g.store_game_id.clone();
-                m.platform_id = g.platform_id.clone();
+                if g.local_install {
+                    m.title = g.title.trim().to_owned();
+                } else {
+                    m.extra.remove(PC_INSTALL_KEY);
+                }
+                if !g.local_install || g.platform_id.is_some() {
+                    m.platform_id = g.platform_id.clone();
+                }
                 match &g.install_plan {
                     Some(plan) => m.extra.insert(INSTALL_PLAN_KEY.to_owned(), plan.clone()),
                     None => m.extra.remove(INSTALL_PLAN_KEY),
@@ -711,8 +747,13 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
                         m.extra.remove(EXT_COVER_KEY);
                     }
                 }
-                if !g.emulated {
+                if !g.emulated && !g.local_install {
                     not_emulated(m);
+                    if let Some(exe) = &m.remapped_executable {
+                        m.extra.insert("extStoreExecutable".into(), Value::String(exe.clone()));
+                    } else {
+                        m.extra.remove("extStoreExecutable");
+                    }
                     m.roms = g.rom.clone().map(|rom| vec![rom]);
                 }
             }
@@ -736,14 +777,27 @@ fn not_emulated(m: &mut heronite_data::models::LocalGameMeta) {
     m.launch_kind = if program { "executable".into() } else { String::new() };
 }
 
-/// Sets `is_installed` of the sideload entries `flags` name (`(app name, installed, system)`): a store game the store has not installed is listed, with Install in place of Play. A game with a system ([`listed_system`]) has it as its `install.platform`, and is not a Linux one.
-fn set_install_fields(paths: &heronite_data::DataPaths, flags: &[(String, bool, Option<&str>)]) -> Result<(), String> {
-    let flags: HashMap<&str, (bool, Option<&str>)> =
-        flags.iter().map(|(app, installed, system)| (app.as_str(), (*installed, *system))).collect();
+enum InstallUpdate<'a> {
+    Store { installed: bool, system: Option<&'static str> },
+    Local(&'a StoreGameEntry),
+}
+
+/// Apply the store's installed flag and listed system, or just the title and public cover of a local installation.
+fn set_install_fields(paths: &heronite_data::DataPaths, flags: &HashMap<String, InstallUpdate<'_>>) -> Result<(), String> {
     json_store::update_value(&paths.sideload_library(), |doc| {
         if let Some(list) = doc.get_mut("games").and_then(Value::as_array_mut) {
             for g in list.iter_mut().filter_map(Value::as_object_mut) {
-                let Some(&(installed, system)) = g.get("app_name").and_then(Value::as_str).and_then(|a| flags.get(a)) else { continue };
+                let Some(update) = g.get("app_name").and_then(Value::as_str).and_then(|a| flags.get(a)) else { continue };
+                let (installed, system) = match update {
+                    InstallUpdate::Store { installed, system } => (*installed, *system),
+                    InstallUpdate::Local(entry) => {
+                        g.insert("title".into(), json!(entry.title.trim()));
+                        if let Some(cover) = public_cover(entry) {
+                            g.insert("art_square".into(), json!(cover));
+                        }
+                        continue;
+                    }
+                };
                 g.insert("is_installed".into(), Value::Bool(installed));
                 if let Some(system) = system {
                     g.insert("is_linux_native".into(), Value::Bool(false));
@@ -1099,6 +1153,113 @@ mod tests {
             install_plan: None,
             extra: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn sync_updates_the_listing_and_plan_without_replacing_a_local_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = host_with_game(dir.path());
+        let mut entry = store_entry("showcase:quail", StoreLaunchKind::None);
+        let app = entry.app_name("indiegala");
+        let key = format!("sideload_{app}");
+        let sync = |entry| {
+            host.write_store_games("indiegala-library", "indiegala", vec![entry]).unwrap();
+            reload(&host);
+            host.game(&key).unwrap()
+        };
+        entry.platform = Some("pc".into());
+        entry.install_plan = Some(InstallPlan::PcDownload { platforms: vec!["windows".into()] });
+        entry.extra.insert(PC_INSTALL_KEY.into(), json!({"state":"external", "root":"/not-from-the-store"}));
+        let before = sync(entry.clone());
+        assert!(!before.installed);
+        assert!(!before.meta.as_ref().unwrap().extra.contains_key(PC_INSTALL_KEY));
+        assert_eq!(super::super::pc_client::supported(&before), cfg!(windows));
+        for state in ["choose", "installer"] {
+            let pending = json!({"state":state, "root":dir.path(), "platform":"windows", "file":null});
+            json_store::update::<LocalMetaFile, _>(&host.paths.local_meta(), |meta| {
+                meta.games.get_mut(&app).unwrap().extra.insert(PC_INSTALL_KEY.into(), pending.clone());
+                Ok(())
+            })
+            .unwrap();
+            let game = sync(entry.clone());
+            assert!(!game.installed);
+            assert_eq!(game.meta.as_ref().unwrap().extra[PC_INSTALL_KEY], pending);
+        }
+        let file = dir.path().join("Quail.exe");
+        let exe = file.to_str().unwrap();
+        assert!(sideload::set_program(&host.paths, &app, exe, SideloadPlatform::Windows).unwrap());
+        let record = json!({"state":"ready", "root":dir.path(), "platform":"windows", "file":"Quail.exe"});
+        json_store::update::<LocalMetaFile, _>(&host.paths.local_meta(), |meta| {
+            let m = meta.games.get_mut(&app).unwrap();
+            m.extra.insert(PC_INSTALL_KEY.into(), record.clone());
+            m.notes = Some("keep my notes".into());
+            Ok(())
+        })
+        .unwrap();
+        entry.title = "Quail Returns".into();
+        entry.cover_url = Some("https://example.org/updated.jpg".into());
+        entry.install_plan =
+            Some(InstallPlan::Handoff { uri: "https://example.org/library".into(), label: None, provider: None, product_id: None });
+        sync(entry.clone());
+        let probe = heronite_launch::probe::FakeProbe::new("/home/test").with_path(exe);
+        heronite_launch::install_state::refresh_local_install_states(&host.paths, &probe).unwrap();
+        reload(&host);
+        let game = host.game(&key).unwrap();
+        let m = game.meta.as_deref().unwrap();
+        assert!(game.installed);
+        assert!(!super::super::pc_client::supported(&game));
+        assert_eq!(game.game.install.platform.as_deref(), Some("Windows"));
+        assert_eq!(game.game.is_linux_native, Some(false));
+        assert_eq!(game.game.install.executable.as_deref(), Some(exe));
+        assert_eq!(m.remapped_executable.as_deref(), Some(exe));
+        assert_eq!(m.launch_kind, "executable");
+        assert_eq!(m.notes.as_deref(), Some("keep my notes"));
+        assert_eq!(m.title, entry.title);
+        assert_eq!(game.game.title, entry.title);
+        assert_eq!(game.game.art_square, public_cover(&entry));
+        assert_eq!(m.extra[INSTALL_PLAN_KEY]["kind"], "handoff");
+        assert_eq!(m.extra[PC_INSTALL_KEY], record);
+
+        // The overlay still has the same app name, but the new owner cannot inherit a program.
+        host.write_store_games("another-extension", "indiegala", vec![entry]).unwrap();
+        reload(&host);
+        let game = host.game(&key).unwrap();
+        assert!(!game.installed);
+        let m = game.meta.as_deref().unwrap();
+        assert!(m.remapped_executable.is_none() && !m.extra.contains_key(PC_INSTALL_KEY));
+        assert_eq!(game.game.install.executable.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn manual_links_survive_sync_and_uninstall_sticks_even_if_the_file_remains() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = host_with_game(dir.path());
+        let entry = store_entry("quail", StoreLaunchKind::None);
+        let app = entry.app_name("humble");
+        let key = format!("sideload_{app}");
+        let file = dir.path().join("run");
+        let exe = file.to_str().unwrap();
+        let probe = heronite_launch::probe::FakeProbe::new("/home/test").with_path(exe);
+        let sync = || {
+            host.write_store_games("humble-library", "humble", vec![entry.clone()]).unwrap();
+            heronite_launch::install_state::refresh_local_install_states(&host.paths, &probe).unwrap();
+            reload(&host);
+            host.game(&key).unwrap()
+        };
+        assert!(!sync().installed);
+        assert!(sideload::set_program(&host.paths, &app, exe, SideloadPlatform::Linux).unwrap());
+        let game = sync();
+        assert!(game.installed);
+        assert_eq!(game.game.install.executable.as_deref(), Some(exe));
+        assert_eq!(game.game.is_linux_native, Some(true));
+        assert_eq!(game.meta.as_ref().unwrap().remapped_executable.as_deref(), Some(exe));
+        let offline = heronite_launch::probe::FakeProbe::new("/home/test");
+        heronite_launch::install_state::refresh_local_install_states(&host.paths, &offline).unwrap();
+        assert!(sync().installed, "the local program is available again");
+        assert!(super::super::pc_has_record(&game));
+        super::super::store_pc::pc_clear(&host.paths, &app).unwrap();
+        assert!(!sync().installed);
+        assert!(!sync().installed);
     }
 
     #[test]

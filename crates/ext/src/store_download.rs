@@ -32,7 +32,7 @@ const CHUNK: usize = 256 * 1024;
 /// A download whose server sends nothing for this long fails: a connection
 /// that went quiet (a server asleep, a peer gone) may never end on its own,
 /// and the queue's one worker would wait for it.
-const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often a download that waits for its server sees whether it was cancelled.
 const CANCEL_POLL: Duration = Duration::from_millis(250);
 /// Chunks read ahead of the writes.
@@ -66,7 +66,7 @@ impl<'a> DownloadTarget<'a> {
 /// secret's value; addresses are [`shown`] (no query).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadError {
-    /// Cancelled (or paused): the partial file is gone.
+    /// Cancelled (or paused). PC packages with a digest can be resumed.
     Cancelled,
     /// The plan is not a `download` one, or no longer a valid one (the
     /// manifest's `[library] install`, a field): for the extension's developer.
@@ -363,14 +363,14 @@ fn make_parent(t: &DownloadTarget<'_>, handle: &HandleId, rom_path: &str, dest: 
     t.fs.mkdir(handle, &parent).map_err(|e| DownloadError::Place(e.to_string()))
 }
 
-fn part_of(dest: &Path) -> PathBuf {
+pub(crate) fn part_of(dest: &Path) -> PathBuf {
     let mut name = dest.file_name().unwrap_or_default().to_os_string();
     name.push(".part");
     dest.with_file_name(name)
 }
 
 /// Removes `part` (a link itself, never what it leads to); a folder there is left.
-fn remove_part(part: &Path) -> io::Result<()> {
+pub(crate) fn remove_part(part: &Path) -> io::Result<()> {
     match fs::symlink_metadata(part) {
         Ok(meta) if meta.is_dir() => Err(io::Error::other(format!("a folder named {} is in the way", part.display()))),
         Ok(_) => fs::remove_file(part),
@@ -411,7 +411,7 @@ fn create_part(part: &Path) -> io::Result<fs::File> {
 /// waits for it.
 fn read_ahead(mut body: Box<dyn Read + Send>) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
     let (tx, rx) = sync_channel(READ_AHEAD);
-    std::thread::Builder::new().name("ext-rom-download".into()).spawn(move || loop {
+    std::thread::Builder::new().name("ext-store-download".into()).spawn(move || loop {
         let mut buf = vec![0u8; CHUNK];
         let chunk = match body.read(&mut buf) {
             Ok(n) => {
@@ -438,24 +438,157 @@ fn write_file(
     stall: Duration,
     progress: &mut dyn FnMut(DownloadProgress),
 ) -> Result<(), DownloadError> {
-    let disk = |e: io::Error| DownloadError::Disk(e.to_string());
+    write_from(stream, dest, total, sha256, cancel, stall, progress, None)
+}
+
+/// Additional checks for a PC package in the app's private staging folder.
+/// A ROM in a user-granted folder always starts with a new file.
+pub(crate) struct PackageTransfer<'a> {
+    pub offset: u64,
+    pub max_bytes: u64,
+    pub free: Option<u64>,
+    pub allowed: &'a dyn Fn() -> bool,
+}
+
+fn disk(e: io::Error) -> DownloadError {
+    DownloadError::Disk(e.to_string())
+}
+
+/// Read exactly the bounded prefix from a regular staging file. When resuming,
+/// writes continue on the same handle, at the first missing byte.
+pub(crate) fn hash_prefix(
+    path: &Path,
+    len: u64,
+    writable: bool,
+    cancel: &Cancel,
+    allowed: &dyn Fn() -> bool,
+) -> Result<(fs::File, Sha256), DownloadError> {
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(writable);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::fs_broker::o_nofollow());
+    }
+    let mut file = opts.open(path).map_err(disk)?;
+    let meta = file.metadata().map_err(disk)?;
+    if !meta.is_file() || meta.len() != len {
+        return Err(DownloadError::Checksum);
+    }
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; CHUNK];
+    let mut remaining = len;
+    let mut checked_at = Instant::now();
+    while remaining > 0 {
+        if cancel.is_requested() {
+            return Err(DownloadError::Cancelled);
+        }
+        if remaining == len || checked_at.elapsed() >= CANCEL_POLL {
+            if !allowed() {
+                return Err(DownloadError::NotAllowed(String::new()));
+            }
+            checked_at = Instant::now();
+        }
+        let n = remaining.min(CHUNK as u64) as usize;
+        file.read_exact(&mut buf[..n]).map_err(disk)?;
+        hash.update(&buf[..n]);
+        remaining -= n as u64;
+    }
+    if file.metadata().map_err(disk)?.len() != len {
+        return Err(DownloadError::Checksum);
+    }
+    Ok((file, hash))
+}
+
+pub(crate) fn matches_digest(hash: Sha256, expected: &str) -> bool {
+    format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected)
+}
+
+pub(crate) fn write_from(
+    stream: HttpStream,
+    dest: &Path,
+    total: Option<u64>,
+    sha256: Option<&str>,
+    cancel: &Cancel,
+    stall: Duration,
+    progress: &mut dyn FnMut(DownloadProgress),
+    package: Option<PackageTransfer<'_>>,
+) -> Result<(), DownloadError> {
     let part = part_of(dest);
-    // A stale one of an earlier failure is replaced.
-    remove_part(&part).map_err(disk)?;
-    let mut file = create_part(&part).map_err(disk)?;
-    let mut guard = PartGuard(Some(part.clone()));
-    let mut hasher = sha256.map(|_| Sha256::new());
+    let offset = package.as_ref().map_or(0, |p| p.offset);
+    let mut guard = PartGuard(None);
+    let (mut file, hasher) = if offset == 0 {
+        remove_part(&part).map_err(disk)?;
+        (create_part(&part).map_err(disk)?, sha256.map(|_| Sha256::new()))
+    } else {
+        let p = package.as_ref().ok_or(DownloadError::Checksum)?;
+        if sha256.is_none() || offset > p.max_bytes || total.is_some_and(|len| offset >= len) {
+            let _ = remove_part(&part);
+            return Err(DownloadError::Checksum);
+        }
+        let (file, hash) = hash_prefix(&part, offset, true, cancel, p.allowed).inspect_err(|e| {
+            if !matches!(e, DownloadError::Cancelled) || !(p.allowed)() {
+                let _ = remove_part(&part);
+            }
+        })?;
+        (file, Some(hash))
+    };
+    guard.0 = Some(part.clone());
+    let result = receive_file(stream, &mut file, total, sha256, hasher, cancel, stall, progress, package.as_ref());
+    drop(file);
+    let report = result.inspect_err(|e| {
+        // Only a fresh digest on the next attempt can authenticate these bytes.
+        let interrupted = matches!(e, DownloadError::Cancelled | DownloadError::Network(_) | DownloadError::Stalled { .. })
+            || matches!(e, DownloadError::Incomplete { got, expected } if got < expected);
+        if interrupted && sha256.is_some() && package.is_some_and(|p| (p.allowed)()) {
+            guard.0 = None;
+        }
+    })?;
+    fs::rename(&part, dest).map_err(disk)?;
+    guard.0 = None;
+    progress(report);
+    Ok(())
+}
+
+fn receive_file(
+    stream: HttpStream,
+    file: &mut fs::File,
+    total: Option<u64>,
+    sha256: Option<&str>,
+    mut hasher: Option<Sha256>,
+    cancel: &Cancel,
+    stall: Duration,
+    progress: &mut dyn FnMut(DownloadProgress),
+    package: Option<&PackageTransfer<'_>>,
+) -> Result<DownloadProgress, DownloadError> {
+    let offset = package.map_or(0, |p| p.offset);
+    let mut checked_at: Option<Instant> = None;
+    let mut check = |committing: bool| {
+        if cancel.is_requested() {
+            return Err(DownloadError::Cancelled);
+        }
+        if let Some(p) = &package {
+            // The live grant check takes locks and parses the hosts. Bound
+            // its frequency, but always check before publishing the file.
+            if committing || checked_at.is_none_or(|t| t.elapsed() >= CANCEL_POLL) {
+                if !(p.allowed)() {
+                    return Err(DownloadError::NotAllowed(String::new()));
+                }
+                checked_at = Some(Instant::now());
+            }
+        }
+        Ok(())
+    };
     let HttpStream { length, url, body, .. } = stream;
+    let length = if package.is_some() { total } else { length };
     let chunks = read_ahead(body).map_err(disk)?;
     let started = Instant::now();
     let mut last = started;
     let mut heard = started;
-    let mut done = 0u64;
+    let mut done = offset;
     progress(DownloadProgress { done, total, elapsed: Duration::ZERO });
     loop {
-        if cancel.is_requested() {
-            return Err(DownloadError::Cancelled);
-        }
+        check(false)?;
         let chunk = match chunks.recv_timeout(CANCEL_POLL) {
             Ok(Ok(chunk)) => chunk,
             Ok(Err(e)) => {
@@ -474,6 +607,15 @@ fn write_file(
             break;
         }
         heard = Instant::now();
+        if let Some(p) = &package {
+            let next = done.saturating_add(chunk.len() as u64);
+            if next > p.max_bytes || total.is_some_and(|len| next > len) {
+                return Err(DownloadError::Incomplete { got: next, expected: total.unwrap_or(p.max_bytes) });
+            }
+            if let Some(free) = p.free.filter(|free| next - offset > *free) {
+                return Err(DownloadError::NoSpace { needed: next - offset, free });
+            }
+        }
         file.write_all(&chunk).map_err(disk)?;
         if let Some(h) = hasher.as_mut() {
             h.update(&chunk);
@@ -484,24 +626,23 @@ fn write_file(
             progress(DownloadProgress { done, total: total.map(|t| t.max(done)), elapsed: started.elapsed() });
         }
     }
+    if package.is_some() && done == 0 {
+        return Err(DownloadError::Incomplete { got: 0, expected: 1 });
+    }
     if let Some(expected) = length.filter(|len| done < *len) {
         return Err(DownloadError::Incomplete { got: done, expected });
     }
     if let (Some(h), Some(want)) = (hasher, sha256) {
-        let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if !got.eq_ignore_ascii_case(want) {
+        if !matches_digest(h, want) {
             return Err(DownloadError::Checksum);
         }
     }
-    file.sync_all().map_err(disk)?;
-    drop(file);
-    if cancel.is_requested() {
-        return Err(DownloadError::Cancelled);
+    if package.is_some() && file.metadata().map_err(disk)?.len() != done {
+        return Err(DownloadError::Checksum);
     }
-    fs::rename(&part, dest).map_err(disk)?;
-    guard.0 = None;
-    progress(DownloadProgress { done, total: Some(done), elapsed: started.elapsed() });
-    Ok(())
+    file.sync_all().map_err(disk)?;
+    check(true)?;
+    Ok(DownloadProgress { done, total: Some(done), elapsed: started.elapsed() })
 }
 
 #[cfg(test)]

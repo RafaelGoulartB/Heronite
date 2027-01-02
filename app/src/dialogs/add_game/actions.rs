@@ -8,9 +8,7 @@ use heronite_data::sideload::{self, PrefixOutcome, SideloadPlatform, SideloadSpe
 use heronite_data::{config_games, status};
 use heronite_i18n::tr;
 use heronite_launch::sandbox::{self, Sandbox};
-use heronite_launch::settings::GameSettings;
-use heronite_launch::wine_tools::{build_tool_command, WineTool};
-use heronite_launch::{PlanContext, SystemProbe};
+use heronite_launch::SystemProbe;
 use heronite_metadata::edit;
 use heronite_metadata::DetailsPatch;
 use serde_json::json;
@@ -219,12 +217,8 @@ impl AddGameDialog {
             map.insert(sandbox::KEY.into(), sandbox.to_value());
         }
         let (paths, home) = (self.ctx.data_paths.clone(), self.home.clone());
-        let (tx, rx) = oneshot::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(run_exe_blocking(&paths, &home, &map, &exe));
-        });
         cx.spawn(async move |this, cx| {
-            let res = rx.await.unwrap_or_else(|_| Err(tr!("The installer was interrupted").into()));
+            let res = run_setup(paths, home, map, exe).await;
             this.update(cx, |this, cx| {
                 this.installer_running = false;
                 match res {
@@ -240,6 +234,19 @@ impl AddGameDialog {
     }
 }
 
+/// Both manual installs and store downloads use the game's settings. An installer
+/// can stay open for minutes, so it gets its own thread.
+pub(crate) async fn run_setup(paths: heronite_data::DataPaths, home: String, map: Settings, exe: String) -> Result<String, String> {
+    let (tx, rx) = oneshot::channel();
+    std::thread::Builder::new()
+        .name("game-setup".into())
+        .spawn(move || {
+            let _ = tx.send(run_exe_blocking(&paths, &home, &map, &exe));
+        })
+        .map_err(|e| e.to_string())?;
+    rx.await.unwrap_or_else(|_| Err(tr!("The installer was interrupted").into()))
+}
+
 fn after_added(paths: &heronite_data::DataPaths, spec: &SideloadSpec) {
     let outcome = crate::system::shortcuts::on_game_added(paths, "sideload", &spec.app_name);
     for m in outcome.messages {
@@ -251,9 +258,23 @@ fn after_added(paths: &heronite_data::DataPaths, spec: &SideloadSpec) {
     }
 }
 
-/// Builds and runs "Run EXE on prefix" for a game that has no files yet and
-/// waits for it. Never called by tests.
+/// Open setup through Windows so a program that needs administrator rights
+/// can ask for them. The shell returns when setup starts.
+#[cfg(windows)]
+fn run_exe_blocking(_: &heronite_data::DataPaths, _: &str, _: &Settings, exe: &str) -> Result<String, String> {
+    let path = Path::new(exe);
+    heronite_platform::shell::open_program(path, "", path.parent())
+        .map_err(|e| tr!("Could not start {program}: {error}", program = exe, error = e))?;
+    Ok(tr!("Setup started. When it finishes, select the installed game's executable.").into())
+}
+
+/// Builds and runs "Run EXE on prefix" and waits for it.
+#[cfg(not(windows))]
 fn run_exe_blocking(paths: &heronite_data::DataPaths, home: &str, map: &Settings, exe: &str) -> Result<String, String> {
+    use heronite_launch::settings::GameSettings;
+    use heronite_launch::wine_tools::{build_tool_command, WineTool};
+    use heronite_launch::PlanContext;
+
     let settings = GameSettings::from_map(map, home);
     let ctx = PlanContext::load(paths);
     // A new prefix is created first so shared folders get their drive letters.
