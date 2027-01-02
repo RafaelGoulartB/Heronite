@@ -166,6 +166,7 @@
   "Twitch did not return an IGDB token": "Twitch n’a pas renvoyé de jeton IGDB",
   "Unknown file type": "Type de fichier inconnu",
   "Unsupported browser game URL: {url}": "URL de jeu par navigateur non prise en charge : {url}",
+  "Could not open this JPEG XL image. Try a smaller image or a different format.": "Impossible d’ouvrir cette image JPEG XL. Essayez une image plus petite ou un autre format.",
   "Unsupported image type: {kind}": "Type d’image non pris en charge : {kind}",
   "Uploading cloud saves...": "Envoi des sauvegardes cloud...",
   "Use defaults": "Utiliser les valeurs par défaut",

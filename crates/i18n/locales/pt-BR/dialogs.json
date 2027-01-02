@@ -166,6 +166,7 @@
   "Twitch did not return an IGDB token": "A Twitch não retornou um token do IGDB",
   "Unknown file type": "Tipo de arquivo desconhecido",
   "Unsupported browser game URL: {url}": "URL de jogo de navegador não suportada: {url}",
+  "Could not open this JPEG XL image. Try a smaller image or a different format.": "Não foi possível abrir esta imagem JPEG XL. Tente uma imagem menor ou outro formato.",
   "Unsupported image type: {kind}": "Tipo de imagem não suportado: {kind}",
   "Uploading cloud saves...": "Enviando saves para a nuvem...",
   "Use defaults": "Usar padrões",

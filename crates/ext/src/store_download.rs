@@ -233,7 +233,7 @@ pub const COVERS_DIR: &str = "covers";
 /// The most a cover's request may take, its body included.
 const COVER_TIMEOUT: Duration = Duration::from_secs(30);
 /// The file types a cover may be, by their first bytes.
-const COVER_TYPES: [&str; 4] = ["png", "jpg", "webp", "gif"];
+const COVER_TYPES: [&str; 5] = ["png", "jpg", "webp", "gif", "jxl"];
 
 /// Why a cover was not fetched (for the log: addresses [`shown`], no secret).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,7 +242,7 @@ pub enum CoverError {
     Fetch(DownloadError),
     /// Larger than [`MAX_COVER_BYTES`].
     TooLarge,
-    /// Not a PNG, JPEG, WebP or GIF picture.
+    /// Not a PNG, JPEG, WebP, GIF or JPEG XL picture.
     NotAnImage,
 }
 
@@ -268,7 +268,7 @@ impl std::fmt::Display for CoverError {
             Self::Fetch(DownloadError::Disk(why)) => write!(f, "the file could not be written: {why}"),
             Self::Fetch(other) => write!(f, "{other:?}"),
             Self::TooLarge => write!(f, "the picture is larger than {} MiB", MAX_COVER_BYTES / (1024 * 1024)),
-            Self::NotAnImage => write!(f, "the answer is not a PNG, JPEG, WebP or GIF picture"),
+            Self::NotAnImage => write!(f, "the answer is not a PNG, JPEG, WebP, GIF or JPEG XL picture"),
         }
     }
 }
@@ -296,6 +296,8 @@ pub(crate) fn picture_type(head: &[u8]) -> Option<&'static str> {
         Some("webp")
     } else if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
         Some("gif")
+    } else if heronite_images::is_jxl(head) {
+        Some("jxl")
     } else {
         None
     }
@@ -304,7 +306,7 @@ pub(crate) fn picture_type(head: &[u8]) -> Option<&'static str> {
 /// Fetches `cover` into `dir` as `<stem>.<type>` (through `<file>.part`):
 /// through the extension's brokers as [`download_rom`] does, the token its
 /// `auth` names read now and sent only to the cover's origin. At most
-/// [`MAX_COVER_BYTES`], and only a PNG, JPEG, WebP or GIF picture. Answers
+/// [`MAX_COVER_BYTES`], and only a PNG, JPEG, WebP, GIF or JPEG XL picture. Answers
 /// where the file is.
 pub fn fetch_cover(t: &DownloadTarget<'_>, cover: &StoreCover, dir: &Path, stem: &str) -> Result<PathBuf, CoverError> {
     check_cover_fields(cover).map_err(DownloadError::Plan)?;
@@ -333,6 +335,9 @@ pub fn fetch_cover(t: &DownloadTarget<'_>, cover: &StoreCover, dir: &Path, stem:
         return Err(DownloadError::Incomplete { got: bytes.len() as u64, expected }.into());
     }
     let kind = picture_type(&bytes).ok_or(CoverError::NotAnImage)?;
+    if kind == "jxl" {
+        heronite_images::validate_jxl(bytes.as_slice()).map_err(|_| CoverError::NotAnImage)?;
+    }
     let disk = |e: io::Error| CoverError::Fetch(DownloadError::Disk(e.to_string()));
     fs::create_dir_all(dir).map_err(disk)?;
     let dest = dir.join(format!("{stem}.{kind}"));

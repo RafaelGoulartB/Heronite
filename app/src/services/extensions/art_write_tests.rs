@@ -171,6 +171,20 @@ fn a_png_and_a_jpeg_become_the_game_s_cover_background_and_logo() {
 }
 
 #[test]
+fn a_jxl_picture_is_kept_as_jxl() {
+    let r = rig();
+    let bytes = include_bytes!("../../../../crates/images/tests/fixtures/alpha-4x3.jxl");
+    std::fs::write(r.old.join("covers/quail.jxl"), bytes).unwrap();
+    let (_, outcome) = r.give(vec![r.picture("cover", "covers/quail.jxl")]);
+    assert_eq!(outcome.set, ["cover"]);
+    assert!(outcome.skipped.is_empty());
+    let drawn = r.drawn(ArtKind::Cover).unwrap();
+    assert!(inside_art_store(&r.host, &drawn));
+    assert_eq!(drawn.extension().unwrap(), "jxl");
+    assert_eq!(std::fs::read(drawn).unwrap(), bytes);
+}
+
+#[test]
 fn a_file_that_is_not_a_picture_is_left_out_with_why_and_the_others_are_set() {
     let r = rig();
     let (_, outcome) = r.give(vec![
@@ -182,7 +196,7 @@ fn a_file_that_is_not_a_picture_is_left_out_with_why_and_the_others_are_set() {
     assert_eq!(
         outcome.skipped,
         [
-            SkippedPicture { kind: "cover".into(), why: "covers/notes.png is not a PNG, JPEG, WebP or GIF picture".into() },
+            SkippedPicture { kind: "cover".into(), why: "covers/notes.png is not a PNG, JPEG, WebP, GIF or JPEG XL picture".into() },
             SkippedPicture { kind: "hero".into(), why: "there is no file backgrounds/none.jpg".into() },
         ]
     );

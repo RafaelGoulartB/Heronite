@@ -21,7 +21,7 @@ use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::theme;
 
-const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "jxl"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TextField {

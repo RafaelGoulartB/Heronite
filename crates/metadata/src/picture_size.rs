@@ -77,8 +77,11 @@ pub fn read_head(head: &[u8]) -> Head {
     if head.len() >= 8 && &head[4..8] == b"ftyp" {
         return avif(head);
     }
+    if heronite_images::is_jxl(head) {
+        return heronite_images::source_size(head).map_or(Head::More, |(w, h)| sized(w, h));
+    }
     let iso = head.len() < 8 && head.iter().take(2).all(|&b| b == 0) && b"ftyp".starts_with(head.get(4..).unwrap_or_default());
-    if PNG.starts_with(head) || b"RIFF".starts_with(head) || head == [0xff] || iso {
+    if PNG.starts_with(head) || b"RIFF".starts_with(head) || head == [0xff] || b"\0\0\0\x0cJXL \r\n\x87\n".starts_with(head) || iso {
         Head::More
     } else {
         Head::Unknown
@@ -352,6 +355,17 @@ mod tests {
         assert_eq!(read_head(&x[..20]), Head::More);
         assert_eq!(read_head(b"RIF"), Head::More);
         assert_eq!(read_head(b"RIFF\0\0\0\0WAVEfmt "), Head::Unknown, "a RIFF of sound");
+    }
+
+    #[test]
+    fn jxl_sizes() {
+        let raw = include_bytes!("../../images/tests/fixtures/opaque-4x3.jxl");
+        let boxed = include_bytes!("../../images/tests/fixtures/container-4x3.jxl");
+        for bytes in [raw.as_slice(), boxed.as_slice()] {
+            assert_eq!(picture_size(bytes), Some((4, 3)));
+        }
+        assert_eq!(read_head(&raw[..2]), Head::More);
+        assert_eq!(read_head(&boxed[..8]), Head::More);
     }
 
     #[test]

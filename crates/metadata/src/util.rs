@@ -283,7 +283,7 @@ pub fn local_art_url(kind: &str, segments: &[&str]) -> String {
     format!("localart://{kind}/{}", rest.join("/"))
 }
 
-/// Image type from the first bytes. `extended` also knows gif and avif
+/// Image type from the first bytes. `extended` also knows GIF, AVIF and JPEG XL
 /// (`art.ts`'s form; `metadata/images.ts` has the narrower one). AVIF is an
 /// ISO media file with an AVIF brand ([`heronite_images::is_avif`]), not
 /// any `ftyp` file: an MP4 is none.
@@ -303,10 +303,13 @@ pub fn sniff_image_ext(bytes: &[u8], extended: bool) -> Option<&'static str> {
     if extended && heronite_images::is_avif(bytes) {
         return Some("avif");
     }
+    if extended && heronite_images::is_jxl(bytes) {
+        return Some("jxl");
+    }
     None
 }
 
-pub const ALLOWED_EXT: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "avif"];
+pub const ALLOWED_EXT: [&str; 7] = ["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 
 /// Videos a game's background or cover may be (an animated one): it plays
 /// with "Animated backgrounds" or "Animated covers" on, else shows its first
@@ -343,6 +346,13 @@ pub fn now_iso() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jxl_art_format() {
+        let bytes = include_bytes!("../../images/tests/fixtures/container-4x3.jxl");
+        assert_eq!(sniff_image_ext(bytes, true), Some("jxl"));
+        assert!(art_ext_allowed(crate::types::ArtKind::Logo, "jxl"));
+    }
 
     #[test]
     fn scoring() {

@@ -2,6 +2,7 @@
 //! `src/local-library/art.ts`.
 
 use std::fs;
+use std::io::{self, BufRead, BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Result};
@@ -102,17 +103,43 @@ fn write_art(paths: &DataPaths, runner: &str, app_name: &str, art: &CollectionGa
     Ok(cleaned)
 }
 
-fn dest_file(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind, ext: &str) -> Result<PathBuf> {
+fn write_picture(mut file: fs::File, mut source: impl Read, ext: &str) -> Result<()> {
+    io::copy(&mut source, &mut file)?;
+    if ext == "jxl" {
+        file.rewind()?;
+        if let Err(err) = heronite_images::validate_jxl(BufReader::new(file)) {
+            log::warn!("Could not decode JPEG XL artwork: {err}");
+            bail!(tr!("Could not open this JPEG XL image. Try a smaller image or a different format."));
+        }
+    }
+    Ok(())
+}
+
+fn store_picture(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind, ext: &str, source: impl Read) -> Result<PathBuf> {
     let dir = paths.art_dir().join(folder_name(runner, app_name));
     fs::create_dir_all(&dir)?;
-    Ok(dir.join(format!("{}-{}.{ext}", kind.file_stem(), now_ms())))
+    // Two selections can share a timestamp. Never overwrite the current picture while checking its replacement.
+    let mut ms = now_ms();
+    let (dest, file) = loop {
+        let dest = dir.join(format!("{}-{ms}.{ext}", kind.file_stem()));
+        match fs::File::create_new(&dest) {
+            Ok(file) => break (dest, file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => ms += 1,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    write_picture(file, source, ext).inspect_err(|_| {
+        let _ = fs::remove_file(&dest);
+    })?;
+    Ok(dest)
 }
 
 fn apply_art_file(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind, dest: &Path) -> Result<CollectionGameArt> {
     let mut current = get_collection_game_art(paths, runner, app_name)?;
-    remove_managed(paths, kind.of_art(&current));
-    *kind.of_art_mut(&mut current) = Some(display_url(paths, dest));
-    write_art(paths, runner, app_name, &current)
+    let previous = kind.of_art_mut(&mut current).replace(display_url(paths, dest));
+    let saved = write_art(paths, runner, app_name, &current)?;
+    remove_managed(paths, previous.as_deref());
+    Ok(saved)
 }
 
 /// `setCollectionGameArt`: copies a local image (or a `localart://` one) into
@@ -132,31 +159,25 @@ pub fn set_collection_game_art(
         Some(PathBuf::from(source_path))
     }
     .ok_or_else(|| anyhow!(tr!("Image not found: {path}", path = source_path)))?;
-    let mut ext = normalize_ext(&resolved.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default());
-    if !art_ext_allowed(kind, &ext) {
-        // `.apng`, or no extension at all: what the file is.
-        ext = ext_of_content(&resolved).map_or(ext, str::to_owned);
+    if !resolved.is_file() {
+        bail!(tr!("Image not found: {path}", path = resolved.display()));
+    }
+    let mut source = BufReader::new(fs::File::open(&resolved)?);
+    let head = source.fill_buf()?;
+    let mut ext = normalize_ext(&resolved.extension().unwrap_or_default().to_string_lossy());
+    // A renamed JXL needs the same decode check as a file named .jxl.
+    if !art_ext_allowed(kind, &ext) || heronite_images::is_jxl(head) || ext == "jxl" {
+        ext = video_ext(head).or_else(|| sniff_image_ext(head, true)).map_or(ext, str::to_owned);
     }
     if !art_ext_allowed(kind, &ext) {
         bail!(tr!("Unsupported image type: {kind}", kind = if ext.is_empty() { tr!("unknown") } else { &ext }));
     }
-    if !resolved.exists() {
-        bail!(tr!("Image not found: {path}", path = resolved.display()));
-    }
-    let dest = dest_file(paths, runner, app_name, kind, &ext)?;
-    fs::copy(&resolved, &dest)?;
+    let dest = store_picture(paths, runner, app_name, kind, &ext, source)?;
     apply_art_file(paths, runner, app_name, kind, &dest)
 }
 
 fn video_ext(head: &[u8]) -> Option<&'static str> {
     heronite_images::animation::is_video(head).then(|| if head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) { "webm" } else { "mp4" })
-}
-
-fn ext_of_content(path: &Path) -> Option<&'static str> {
-    use std::io::Read;
-    let mut head = Vec::new();
-    fs::File::open(path).ok()?.take(64).read_to_end(&mut head).ok()?;
-    video_ext(&head).or_else(|| sniff_image_ext(&head, true))
 }
 
 fn ext_from_url(url: &str, content_type: &str) -> String {
@@ -167,6 +188,7 @@ fn ext_from_url(url: &str, content_type: &str) -> String {
         "image/webp" => "webp",
         "image/gif" => "gif",
         "image/avif" => "avif",
+        "image/jxl" => "jxl",
         _ => "",
     };
     if !from_type.is_empty() {
@@ -183,7 +205,7 @@ fn download_image_bytes(http: &Http, url: &str, kind: ArtKind) -> Result<(Vec<u8
     let resp = http
         .get(url)
         .header("User-Agent", DOWNLOAD_UA)
-        .header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,video/webm,video/mp4,*/*;q=0.8")
+        .header("Accept", "image/jxl,image/avif,image/webp,image/png,image/jpeg,image/gif,video/webm,video/mp4,*/*;q=0.8")
         .header("Referer", "https://duckduckgo.com/")
         .timeout_secs(if cover { 90 } else { 25 })
         .max_bytes(if cover { MAX_COVER_BYTES } else { MAX_IMAGE_BYTES })
@@ -216,12 +238,10 @@ pub fn set_collection_game_art_from_url(
 ) -> Result<CollectionGameArt> {
     let mut last: Option<anyhow::Error> = None;
     for url in [Some(image_url), thumb_url].into_iter().flatten().filter(|u| !u.is_empty()) {
-        match download_image_bytes(http, url, kind) {
-            Ok((bytes, ext)) => {
-                let dest = dest_file(paths, runner, app_name, kind, &ext)?;
-                fs::write(&dest, bytes)?;
-                return apply_art_file(paths, runner, app_name, kind, &dest);
-            }
+        match download_image_bytes(http, url, kind)
+            .and_then(|(bytes, ext)| store_picture(paths, runner, app_name, kind, &ext, bytes.as_slice()))
+        {
+            Ok(dest) => return apply_art_file(paths, runner, app_name, kind, &dest),
             Err(e) => {
                 log::warn!("Collection art download failed for {url}: {e}");
                 last = Some(e);

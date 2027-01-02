@@ -357,7 +357,7 @@ pub fn texture(d: Decoded) -> Arc<RenderImage> {
 
 /// Decodes the full image at (at most) `target` physical px, keeping aspect.
 pub(super) fn load_full(path: &Path, bx: (u32, u32)) -> Result<((u32, u32), Decoded), String> {
-    let (sw, sh) = image::image_dimensions(path).map_err(|e| e.to_string())?;
+    let (sw, sh) = heronite_images::file_dimensions(path).map_err(|e| e.to_string())?;
     let s = (bx.0 as f64 / sw as f64).min(bx.1 as f64 / sh as f64).min(1.);
     let (tw, th) = (((sw as f64 * s).round() as u32).max(1), ((sh as f64 * s).round() as u32).max(1));
     let mut opts = heronite_images::Opts::new(PathBuf::new(), None);

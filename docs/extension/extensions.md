@@ -1829,7 +1829,7 @@ goes back to what Heronite finds. `null` takes back the picture this
 extension gave (in `removed`), so the game shows what Heronite finds again;
 `null` for a picture it did not give is in `skipped`.
 
-**Formats and limits.** A PNG, JPEG, WebP or GIF picture by its content
+**Formats and limits.** A PNG, JPEG, WebP, GIF or JPEG XL picture by its content
 (not by its name), of at most 8 MiB and at most 120 million pixels (what
 Heronite's image loader draws). It is kept as the type it is.
 
@@ -1839,7 +1839,7 @@ extension does not hold, a `rel` with `..` or an absolute path, a game the
 extension may not see. A picture whose file is the problem is only left out,
 in `skipped` with why, and the game's other pictures are set: there is no
 such file, it is a symbolic link (never followed) or a folder, it is not a
-PNG, JPEG, WebP or GIF picture, it is larger than 8 MiB or has too many
+PNG, JPEG, WebP, GIF or JPEG XL picture, it is larger than 8 MiB or has too many
 pixels.
 
 **Undo.** Each call is one entry of the extension's undo history (Settings →

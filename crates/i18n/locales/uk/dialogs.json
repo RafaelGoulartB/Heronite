@@ -166,6 +166,7 @@
   "Twitch did not return an IGDB token": "Twitch не повернув токен IGDB",
   "Unknown file type": "Невідомий тип файлу",
   "Unsupported browser game URL: {url}": "Непідтримувана URL-адреса браузерної гри: {url}",
+  "Could not open this JPEG XL image. Try a smaller image or a different format.": "Не вдалося відкрити це зображення JPEG XL. Спробуйте менше зображення або інший формат.",
   "Unsupported image type: {kind}": "Непідтримуваний тип зображення: {kind}",
   "Uploading cloud saves...": "Завантаження збережень у хмару...",
   "Use defaults": "Використати значення за замовчуванням",
