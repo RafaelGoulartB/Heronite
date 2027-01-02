@@ -1,0 +1,19 @@
+{
+  "An update of Heronite is using {path}": "Un aggiornamento di Heronite sta usando {path}",
+  "Could not move {path} to the Recycle Bin: {error}": "Impossibile spostare {path} nel Cestino: {error}",
+  "Deleted. Heronite downloads them again when needed.": "Eliminati. Heronite li scarica di nuovo quando servono.",
+  "Disk space of games, store tools, caches": "Spazio su disco di giochi, strumenti dei negozi, cache",
+  "GOG redistributables": "Ridistribuibili di GOG",
+  "Heronite updates": "Aggiornamenti di Heronite",
+  "Leftover folders go to the Recycle Bin, where they can be restored; the rest is deleted.": "Le cartelle residue finiscono nel Cestino, da cui possono essere ripristinate; il resto viene eliminato.",
+  "Move to the Recycle Bin": "Sposta nel Cestino",
+  "No game points to these folders any more. They go to the Recycle Bin, where they can be restored.": "Nessun gioco fa più riferimento a queste cartelle. Finiscono nel Cestino, da cui possono essere ripristinate.",
+  "Old downloads": "Vecchi download",
+  "Press A again to move it to the Recycle Bin": "Premi di nuovo A per spostarlo nel Cestino",
+  "Store tools": "Strumenti dei negozi",
+  "To the Recycle Bin": "Nel Cestino",
+  "Unfinished download of {name}": "Download incompleto di {name}",
+  "{freed} freed, {trashed} moved to the Recycle Bin": "{freed} liberati, {trashed} spostati nel Cestino",
+  "{path} is on a removable drive, which has no Recycle Bin": "{path} si trova su un'unità rimovibile, che non ha un Cestino",
+  "{size} moved to the Recycle Bin": "{size} spostati nel Cestino"
+}

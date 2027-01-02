@@ -263,7 +263,7 @@ impl DateLocale {
         use heronite_i18n::Lang;
         match lang {
             Lang::En => Self::MonthFirst,
-            Lang::PtBr | Lang::Es | Lang::Fr => Self::DayFirst('/'),
+            Lang::PtBr | Lang::Es | Lang::Fr | Lang::It => Self::DayFirst('/'),
             Lang::De | Lang::Ru | Lang::Tr | Lang::Pl | Lang::Uk => Self::DayFirst('.'),
             Lang::Ja | Lang::ZhCn => Self::YearFirst('/'),
         }
@@ -474,6 +474,7 @@ mod date_tests {
             ("tr-TR", "27.04.2024", "03.02.2025"),
             ("pl-PL", "27.04.2024", "03.02.2025"),
             ("uk-UA", "27.04.2024", "03.02.2025"),
+            ("it-IT", "27/04/2024", "03/02/2025"),
             ("ja-JP", "2024/04/27", "2025/02/03"),
             ("zh-CN", "2024/04/27", "2025/02/03"),
         ];

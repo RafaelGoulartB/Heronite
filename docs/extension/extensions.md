@@ -884,7 +884,7 @@ the author wrote it, unless the manifest translates it:
 ```
 
 A table per language, named by the code `app.info` gives (`en`, `pt-BR`,
-`es`, `de`, `fr`, `zh-CN`, `ru`, `tr`) or its base language (`pt`, `zh`); any
+`es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `it`) or its base language (`pt`, `zh`); any
 other code is refused, with the list. A key is a text as the manifest writes
 it elsewhere, and its value is that text in the table's language.
 

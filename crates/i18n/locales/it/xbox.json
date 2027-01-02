@@ -1,0 +1,18 @@
+{
+  "Add the Microsoft Store and PC Game Pass games installed on this PC": "Aggiungi i giochi del Microsoft Store e di PC Game Pass installati su questo PC",
+  "Could not open the Xbox app: {error}": "Impossibile aprire l'app Xbox: {error}",
+  "Get the Xbox app": "Ottieni l'app Xbox",
+  "Install PC Game Pass and Microsoft Store games": "Installa giochi di PC Game Pass e del Microsoft Store",
+  "Microsoft Store and PC Game Pass games": "Giochi del Microsoft Store e di PC Game Pass",
+  "Microsoft Store games run on Windows only": "I giochi del Microsoft Store funzionano solo su Windows",
+  "No games yet. Install them in the Xbox app or the Microsoft Store: they come into your Collection by themselves.": "Ancora nessun gioco. Installali nell'app Xbox o nel Microsoft Store: arriveranno da soli nella tua Collezione.",
+  "Open the Xbox app": "Apri l'app Xbox",
+  "Read games now": "Leggi i giochi ora",
+  "Read the Xbox games": "Leggi i giochi Xbox",
+  "The Collection already has every game installed from the Xbox app.": "La Collezione contiene già tutti i giochi installati dall'app Xbox.",
+  "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "L'app Xbox non è stata trovata su questo PC. Scaricala dal Microsoft Store per installare i giochi di PC Game Pass; i giochi che hai installato dal Microsoft Store compaiono comunque qui.",
+  "Xbox app found": "App Xbox trovata",
+  "Xbox app not found": "App Xbox non trovata",
+  "{n} game installed": "{n} gioco installato",
+  "{n} games installed": "{n} giochi installati"
+}

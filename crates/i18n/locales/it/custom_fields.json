@@ -1,0 +1,22 @@
+{
+  "Custom field": "Campo personalizzato",
+  "Custom fields": "Campi personalizzati",
+  "Custom fields…": "Campi personalizzati…",
+  "Add a field…": "Aggiungi un campo…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Aggiungi campi tuoi, come il motore del gioco o quanto l'hai pagato. Ogni gioco li riceve e quelli compilati compaiono nei Dettagli.",
+  "Add your own fields to every game, like its engine or its price": "Aggiungi a ogni gioco campi tuoi, come il motore o il prezzo",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Campi che aggiungi a ogni gioco, come il motore o quanto l'hai pagato. Compilali dalle impostazioni di ciascun gioco.",
+  "Your own fields": "I tuoi campi",
+  "Manage…": "Gestisci…",
+  "No custom fields yet": "Ancora nessun campo personalizzato",
+  "New field, like Game engine or Price paid": "Nuovo campo, come Motore del gioco o Prezzo pagato",
+  "Give the field a name.": "Dai un nome al campo.",
+  "There is already a field called “{name}”.": "Esiste già un campo chiamato “{name}”.",
+  "Remove “{name}” and its value in {n} game?": "Rimuovere “{name}” e il suo valore in {n} gioco?",
+  "Remove “{name}” and its values in {n} games?": "Rimuovere “{name}” e i suoi valori in {n} giochi?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Ogni gioco ha questi campi. Quelli che compili qui compaiono nei Dettagli di questo gioco e funzionano come filtri.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Ogni gioco ha questi campi. Compilali dalle impostazioni di un gioco, in Dettagli: compaiono nella sua pagina e funzionano come filtri.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Dai un nome al primo qui sotto. Ogni gioco lo riceve, da compilare o lasciare vuoto.",
+  "Field": "Campo",
+  "Type a value": "Digita un valore"
+}

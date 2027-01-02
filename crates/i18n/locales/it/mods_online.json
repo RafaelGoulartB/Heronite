@@ -1,0 +1,21 @@
+{
+  "Could not reach {host}: {error}": "Impossibile raggiungere {host}: {error}",
+  "Free Nexus Mods accounts download with the \"Mod manager download\" button on the mod's page": "Gli account gratuiti di Nexus Mods scaricano con il pulsante \"Mod manager download\" nella pagina della mod",
+  "Nexus Mods asks to wait: the hourly limit of requests was reached": "Nexus Mods chiede di attendere: è stato raggiunto il limite orario di richieste",
+  "Nexus Mods collections are not supported yet: install their mods one by one": "Le raccolte di Nexus Mods non sono ancora supportate: installa le loro mod una alla volta",
+  "Nexus Mods could not search: {error}": "Nexus Mods non è riuscito a eseguire la ricerca: {error}",
+  "Nexus Mods gave no download link": "Nexus Mods non ha fornito un link di download",
+  "Nexus Mods refused the API key. Paste it again in Settings → Mods.": "Nexus Mods ha rifiutato la chiave API. Incollala di nuovo in Impostazioni → Mod.",
+  "Not found on {host}": "Non trovato su {host}",
+  "The download link from Nexus Mods expired or is not valid: use the \"Mod manager download\" button on the mod's page again": "Il link di download di Nexus Mods è scaduto o non è valido: usa di nuovo il pulsante \"Mod manager download\" nella pagina della mod",
+  "The download stopped before the end": "Il download si è interrotto prima della fine",
+  "The download stopped: {error}": "Il download si è interrotto: {error}",
+  "The download was cancelled": "Il download è stato annullato",
+  "This is not a Nexus Mods download link": "Questo non è un link di download di Nexus Mods",
+  "This is not a Thunderstore install link": "Questo non è un link di installazione di Thunderstore",
+  "Thunderstore has no version of {name}": "Thunderstore non ha alcuna versione di {name}",
+  "{host} answered with HTTP {status}": "{host} ha risposto con HTTP {status}",
+  "{host} asks to wait: too many requests": "{host} chiede di attendere: troppe richieste",
+  "{host} refused the request (HTTP {status})": "{host} ha rifiutato la richiesta (HTTP {status})",
+  "{host} sent an answer Heronite does not understand: {error}": "{host} ha inviato una risposta che Heronite non comprende: {error}"
+}

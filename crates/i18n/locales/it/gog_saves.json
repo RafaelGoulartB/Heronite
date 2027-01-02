@@ -1,0 +1,9 @@
+{
+  "Could not load the save folders: {error}": "Impossibile caricare le cartelle dei salvataggi: {error}",
+  "Default folder": "Cartella predefinita",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves).": "Queste cartelle sono indicate da GOG. Vengono conservate nelle impostazioni del gioco (gogSaves).",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.": "Queste cartelle sono indicate da GOG. Vengono conservate nelle impostazioni del gioco (gogSaves); aggiornale dopo aver cambiato il prefix Wine.",
+  "Loading the save folders…": "Caricamento delle cartelle dei salvataggi…",
+  "Refresh locations": "Aggiorna percorsi",
+  "Save folders": "Cartelle dei salvataggi"
+}

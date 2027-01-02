@@ -1,0 +1,23 @@
+{
+  "A game with this name is in your Collection": "Un gioco con questo nome è nella tua Collezione",
+  "Add from folder": "Aggiungi da cartella",
+  "Add games from a folder": "Aggiungi giochi da una cartella",
+  "Add games from a folder…": "Aggiungi giochi da una cartella…",
+  "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "Scegli la cartella in cui si trovano i tuoi giochi. Heronite cerca i programmi che li avviano e tu scegli i giochi da aggiungere.",
+  "Could not add the games: {error}": "Impossibile aggiungere i giochi: {error}",
+  "Find the games in a folder and add them at once": "Trova i giochi in una cartella e aggiungili tutti insieme",
+  "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "I giochi vengono trovati tramite i programmi che li avviano (.exe). Prova con la cartella di un gioco o con quella che li contiene.",
+  "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "I giochi vengono trovati tramite i programmi che li avviano: programmi Windows (.exe), AppImage, script di avvio e programmi Linux. Prova con la cartella di un gioco o con quella che li contiene.",
+  "Games folder": "Cartella dei giochi",
+  "Give each Windows game its own Wine prefix": "Assegna a ogni gioco Windows un prefix Wine dedicato",
+  "Hidden from later searches": "Nascosto dalle ricerche successive",
+  "Hide from later searches": "Nascondi dalle ricerche successive",
+  "Looking for games…": "Ricerca di giochi…",
+  "No games were found in this folder.": "Nessun gioco trovato in questa cartella.",
+  "Scan again": "Ripeti la scansione",
+  "Search the whole folder": "Cerca nell'intera cartella",
+  "The folder your games are in": "La cartella in cui si trovano i tuoi giochi",
+  "This folder does not exist.": "Questa cartella non esiste.",
+  "This folder is very big: only part of it was searched.": "Questa cartella è molto grande: la ricerca ne ha coperto solo una parte.",
+  "{n} already in Collection": "{n} già nella Collezione"
+}

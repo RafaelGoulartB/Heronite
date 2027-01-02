@@ -100,7 +100,7 @@ Pages, dialogs, drawers and popovers say the same things in the same places. Sta
 - **Icons:** store SVGs in `app/assets/icons` (prefer `@mui/icons-material` paths), register them in `app/src/icons.rs`, and record any new third-party icon source in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 - **Internationalization (`heronite_i18n`):**
   - Write source text in English via `tr!`, `trn!`, `trc!`, or `n_!` (for constant tables). Never concatenate sentence fragments (word order varies across languages) and never translate values that are saved or parsed.
-  - Add translations to every `crates/i18n/locales/<lang>/<area>.json` (`pt-BR`, `es` neutral `tú`, `de` `du`, `fr` `vous`, `zh-CN`, `ru` `вы`, `tr`, `ja`, `pl`, `uk` `ви`). Run `cargo test -p heronite-i18n` to verify missing keys, unused keys, and placeholder parity.
+  - Add translations to every `crates/i18n/locales/<lang>/<area>.json` (`pt-BR`, `es` neutral `tú`, `de` `du`, `fr` `vous`, `zh-CN`, `ru` `вы`, `tr`, `ja`, `pl`, `uk` `ви`, `it` `tu`). Run `cargo test -p heronite-i18n` to verify missing keys, unused keys, and placeholder parity.
   - When adding or changing a `trn!` pair, also add its four forms (`one`, `few`, `many`, `other`, in that order) to both `crates/i18n/plurals/pl.json` and `crates/i18n/plurals/uk.json`. The same coverage test reports missing, unused and malformed entries there.
   - Keep community/gaming terms in English across all locales (Wine, Proton, DXVK, shaders, frame generation, overlay, runner, launcher, preset, backlog, replay, sandbox, logs, store/tool names).
   - Budget for text expansion (~25% in Portuguese/Spanish, up to ~35% in German with long compound words): give buttons/pills breathing room and apply `min_w_0()` + `truncate()` on flexible labels.

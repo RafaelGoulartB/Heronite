@@ -1,0 +1,22 @@
+{
+  "A game or another program is in front, or the window closed to the tray.": "Un gioco o un altro programma è in primo piano, oppure la finestra è stata chiusa nell'area di notifica.",
+  "Besides the script in the game's own settings.": "Oltre allo script nelle impostazioni del gioco.",
+  "Besides the script in the game's own settings. The game does not wait for it.": "Oltre allo script nelle impostazioni del gioco. Il gioco non ne attende la fine.",
+  "Hooks": "Hook",
+  "Its window gets the focus, also when it opens.": "La sua finestra riceve il focus, anche quando si apre.",
+  "Makes a script that does nothing yet and opens it for you to edit.": "Crea uno script che non fa ancora nulla e lo apre per consentirti di modificarlo.",
+  "New script": "Nuovo script",
+  "Not when only its window closes and it stays in the tray.": "Non quando si chiude solo la finestra e resta nell'area di notifica.",
+  "Once per start, in the tray too.": "Una volta per avvio, anche nell'area di notifica.",
+  "Scripts folder": "Cartella degli script",
+  "Stop running it. The file stays.": "Smette di eseguirlo. Il file resta.",
+  "The scripts made here. What a hook prints goes to hooks.log, beside this app's own logs.": "Gli script creati qui. Ciò che un hook stampa va in hooks.log, accanto ai log dell'app.",
+  "When Heronite closes": "Quando Heronite si chiude",
+  "When Heronite comes to the front": "Quando Heronite passa in primo piano",
+  "When Heronite leaves the front": "Quando Heronite non è più in primo piano",
+  "When Heronite opens": "Quando Heronite si apre",
+  "When any game ends": "Quando termina un gioco qualsiasi",
+  "When any game starts": "Quando si avvia un gioco qualsiasi",
+  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "I tuoi programmi o script, eseguiti quando Heronite si apre o si chiude, quando passa in primo piano o non lo è più, e quando un gioco qualsiasi si avvia o termina. Heronite li avvia e non ne attende la fine.",
+  "Your scripts when Heronite or a game opens or closes": "I tuoi script quando Heronite o un gioco si apre o si chiude"
+}

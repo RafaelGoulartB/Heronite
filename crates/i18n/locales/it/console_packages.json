@@ -1,0 +1,20 @@
+{
+  "A console theme to install": "Un tema per la console da installare",
+  "An installed theme. Change it here, or make a copy of your own.": "Un tema installato. Modificalo qui o creane una copia tua.",
+  "Console themes others made, to install.": "Temi per la console creati da altri, da installare.",
+  "From a file": "Da un file",
+  "Get more console themes": "Ottieni altri temi per la console",
+  "Installed ({n})": "Installati ({n})",
+  "It is in use: console mode goes back to Heronite's own look.": "È in uso: la modalità Console torna all'aspetto di Heronite.",
+  "It replaces version {installed}.": "Sostituisce la versione {installed}.",
+  "Its console-theme.json has a mistake, so it cannot be used.": "Il suo console-theme.json contiene un errore, quindi non può essere usato.",
+  "Made one? How to share it here": "Ne hai creato uno? Come condividerlo qui",
+  "Reading the list…": "Lettura dell'elenco…",
+  "The theme is uninstalled.": "Il tema è stato disinstallato.",
+  "Themes others made for console mode. A theme only changes how console mode looks: nothing in it runs.": "Temi creati da altri per la modalità Console. Un tema cambia solo l'aspetto della modalità Console: non esegue nulla.",
+  "There are no console themes in the list yet.": "Non ci sono ancora temi per la console nell'elenco.",
+  "This is not a console theme. Choose its .heronite-console-theme file, or the console-theme.json in its folder.": "Questo non è un tema per la console. Scegli il suo file .heronite-console-theme o il console-theme.json nella sua cartella.",
+  "Uninstall “{name}”?": "Disinstallare “{name}”?",
+  "{error} The copy read before is shown.": "{error} Viene mostrata la copia letta in precedenza.",
+  "“{name}” is installed.": "“{name}” è installato."
+}

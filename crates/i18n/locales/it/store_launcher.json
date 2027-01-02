@@ -1,0 +1,10 @@
+{
+  "Game launcher": "Launcher dei giochi",
+  "Install {launcher}, or choose {tool} in Stores and apps → {store}.": "Installa {launcher} o scegli {tool} in Negozi e app → {store}.",
+  "Install, update and play games directly in Heronite.": "Installa, aggiorna e avvia i giochi direttamente in Heronite.",
+  "Manage in {launcher}": "Gestisci in {launcher}",
+  "The itch app's list of installed games could not be read. Try again.": "Impossibile leggere l'elenco dei giochi installati dell'app itch. Riprova.",
+  "{launcher} handles new downloads and the games it installed. Other copies stay with {tool}.": "{launcher} gestisce i nuovi download e i giochi che ha installato. Le altre copie restano a {tool}.",
+  "{launcher} installed this game: manage it there": "Questo gioco è stato installato da {launcher}: gestiscilo lì",
+  "{launcher} is not installed on this computer. Install it to use it here.": "{launcher} non è installato su questo computer. Installalo per usarlo qui."
+}

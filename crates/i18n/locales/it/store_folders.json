@@ -1,0 +1,16 @@
+{
+  "A store can have a folder of its own: choose it on the store's page, in Stores and apps.": "Un negozio può avere una propria cartella: sceglila nella pagina del negozio, in Negozi e app.",
+  "Choose a folder to keep the games of {client} out of its Wine prefix.": "Scegli una cartella per tenere i giochi di {client} fuori dal suo prefix Wine.",
+  "Choose the install folder of {store}": "Scegli la cartella di installazione di {store}",
+  "Default install folder, from Settings → General": "Cartella di installazione predefinita, da Impostazioni → Generali",
+  "Heronite sets this folder in {client} each time it opens it, so new games go here. Games already installed stay where they are.": "Heronite imposta questa cartella in {client} ogni volta che lo apre, quindi i nuovi giochi vengono installati qui. I giochi già installati restano dove sono.",
+  "Inside its Wine prefix": "All'interno del suo prefix Wine",
+  "New {store} games are installed here. The install dialog can still put one somewhere else.": "I nuovi giochi di {store} vengono installati qui. La finestra di installazione può comunque metterne uno altrove.",
+  "Only for {store}": "Solo per {store}",
+  "Path in {client}": "Percorso in {client}",
+  "Use default": "Usa predefinita",
+  "Use the default folder": "Usa la cartella predefinita",
+  "{client} asks where to install each game: choose {path}. Games already installed stay where they are.": "{client} chiede dove installare ogni gioco: scegli {path}. I giochi già installati restano dove sono.",
+  "{client} is open: close it and open it again for the change to apply.": "{client} è aperto: chiudilo e riaprilo per applicare la modifica.",
+  "{client}'s own folder": "Cartella propria di {client}"
+}

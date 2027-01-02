@@ -1,0 +1,20 @@
+{
+  "Add the games of GOG Galaxy": "Aggiungi i giochi di GOG Galaxy",
+  "Added {n} game from GOG Galaxy": "Aggiunto {n} gioco da GOG Galaxy",
+  "Added {n} games from GOG Galaxy": "Aggiunti {n} giochi da GOG Galaxy",
+  "Could not add the games of GOG Galaxy: {error}": "Impossibile aggiungere i giochi di GOG Galaxy: {error}",
+  "Could not move the game: {error}": "Impossibile spostare il gioco: {error}",
+  "Could not run {program}: {error}": "Impossibile eseguire {program}: {error}",
+  "GOG Galaxy has no other games of your library": "GOG Galaxy non ha altri giochi della tua libreria",
+  "GOG Galaxy installed this game: move it in GOG Galaxy": "Questo gioco è stato installato da GOG Galaxy: spostalo in GOG Galaxy",
+  "GOG Galaxy installed this game: repair it in GOG Galaxy": "Questo gioco è stato installato da GOG Galaxy: riparalo in GOG Galaxy",
+  "GOG Galaxy installed this game: update it in GOG Galaxy": "Questo gioco è stato installato da GOG Galaxy: aggiornalo in GOG Galaxy",
+  "Games of GOG Galaxy": "Giochi di GOG Galaxy",
+  "Installing the game's requirements...": "Installazione dei requisiti del gioco...",
+  "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "I suoi file restano dove li ha messi GOG Galaxy: disinstallalo in GOG Galaxy per eliminarli.",
+  "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "Mostra come installati i giochi che GOG Galaxy ha installato su questo PC, senza scaricarli di nuovo. GOG Galaxy continua ad aggiornarli.",
+  "Start with GOG Galaxy": "Avvia con GOG Galaxy",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "I giochi installati da GOG Galaxy si avviano tramite GOG Galaxy, come con il suo pulsante Gioca: alcuni giochi si avviano solo così. Se disattivato, li avvia direttamente Heronite.",
+  "{program} needs administrator rights: answer the Windows prompt": "{program} richiede diritti di amministratore: rispondi alla richiesta di Windows",
+  "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} non è stato installato: la richiesta di amministratore è stata rifiutata. Verrà ripetuta al prossimo avvio."
+}

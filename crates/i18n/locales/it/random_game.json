@@ -1,0 +1,23 @@
+{
+  "Pick a random game": "Scegli un gioco a caso",
+  "Pick a random installed game": "Scegli a caso un gioco installato",
+  "Pick a random game you have not played": "Scegli a caso un gioco a cui non hai giocato",
+  "Pick a random favourite": "Scegli a caso un preferito",
+  "Pick a random game from the whole Collection": "Scegli a caso un gioco dall'intera Collezione",
+  "Pick a random game: {category}": "Scegli un gioco a caso: {category}",
+  "Pick another": "Scegline un altro",
+  "No game to pick from": "Nessun gioco tra cui scegliere",
+  "It is the only game to pick from": "È l'unico gioco tra cui scegliere",
+  "From the {n} game on screen": "Tra il {n} gioco sullo schermo",
+  "From the {n} games on screen": "Tra i {n} giochi sullo schermo",
+  "From the whole Collection: {n} game": "Dall'intera Collezione: {n} gioco",
+  "From the whole Collection: {n} games": "Dall'intera Collezione: {n} giochi",
+  "From your {n} installed game": "Dal tuo {n} gioco installato",
+  "From your {n} installed games": "Dai tuoi {n} giochi installati",
+  "From the {n} game you have not played": "Dal {n} gioco a cui non hai giocato",
+  "From the {n} games you have not played": "Dai {n} giochi a cui non hai giocato",
+  "From your {n} favourite": "Dal tuo {n} preferito",
+  "From your {n} favourites": "Dai tuoi {n} preferiti",
+  "From {name}: {n} game": "Da {name}: {n} gioco",
+  "From {name}: {n} games": "Da {name}: {n} giochi"
+}
