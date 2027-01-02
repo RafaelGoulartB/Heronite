@@ -192,6 +192,10 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
         Section::Library,
         Topic::Options,
         &[
+            #[cfg(target_os = "linux")]
+            "Systems",
+            #[cfg(target_os = "linux")]
+            "Combine PC and Linux games",
             "Recent games",
             "Recent games to show",
             "Clear recent games",

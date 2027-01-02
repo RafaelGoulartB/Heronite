@@ -340,6 +340,20 @@ impl CollectionView {
         cx.notify();
     }
 
+    /// Only Linux has the switch: a state restored elsewhere must not leave it stuck on.
+    pub(in crate::collection) fn combines_pc_linux(&self) -> bool {
+        cfg!(target_os = "linux") && self.ui.combine_pc_linux
+    }
+
+    /// "Combine PC and Linux games" of Settings.
+    pub(in crate::collection) fn set_combine_pc_linux(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.ui.combine_pc_linux = on;
+        self.save_ui();
+        self.console.systems_regrouped();
+        self.refresh_groups();
+        cx.notify();
+    }
+
     fn relayout_cards(&mut self, cx: &mut Context<Self>) {
         self.row_heights.clear_core();
         self.rebuild_items();

@@ -31,6 +31,7 @@ impl CollectionView {
                 ratings: self.facts.ratings(),
                 categories: Some(&self.categories),
                 statuses,
+                ..Default::default()
             },
             wiki: Some(&self.wiki),
             updates: Some(&self.update_apps),

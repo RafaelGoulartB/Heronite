@@ -81,6 +81,8 @@ pub struct UiState {
     pub group_by: GroupBy,
     pub show_hidden: bool,
     pub group_copies: bool,
+    /// Native Linux games are grouped and filtered under PC ([`crate::organize::Organize::system_group`]).
+    pub combine_pc_linux: bool,
     /// The app was left in console mode (it reopens in it).
     pub console_mode: bool,
     /// Ids of the command palette items run lately, most recent first.
@@ -465,6 +467,7 @@ impl Default for UiState {
             group_by: GroupBy::Status,
             show_hidden: false,
             group_copies: true,
+            combine_pc_linux: false,
             console_mode: false,
             palette_recent: Vec::new(),
             pinned_tabs: Vec::new(),
@@ -528,6 +531,7 @@ impl UiState {
         state.focused_game = value.get("focusedGame").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
         state.show_hidden = value.get("showHidden").and_then(Value::as_bool).unwrap_or(false);
         state.group_copies = value.get("groupCopies").and_then(Value::as_bool).unwrap_or(true);
+        state.combine_pc_linux = value.get("combinePcLinux").and_then(Value::as_bool).unwrap_or(false);
         state.console_mode = value.get("consoleMode").and_then(Value::as_bool).unwrap_or(false);
         if let Some(list) = value.get("paletteRecent").and_then(Value::as_array) {
             state.palette_recent = list.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
@@ -601,6 +605,7 @@ impl UiState {
             "focusedGame": self.focused_game,
             "showHidden": self.show_hidden,
             "groupCopies": self.group_copies,
+            "combinePcLinux": self.combine_pc_linux,
             "consoleMode": self.console_mode,
             "paletteRecent": self.palette_recent,
             "gridView": self.mode.uses_drawer(),
@@ -1661,6 +1666,7 @@ mod tests {
             focused_game: Some("sideload_steam_400".into()),
             group_by: GroupBy::Year,
             show_hidden: true,
+            combine_pc_linux: true,
             console_mode: true,
             palette_recent: vec!["go:downloads".into(), "game:sideload_steam_400:primary".into()],
             sort_descending: true,

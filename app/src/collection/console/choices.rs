@@ -147,7 +147,7 @@ fn names_of(pick: Pick, games: &[Arc<CollectionGame>], org: &Organize) -> Vec<St
             }
             // The systems are the app's own names: one spelling each.
             None => {
-                let system = org.platform(g);
+                let system = org.system_group(g);
                 seen.entry(system.clone()).or_insert(system);
             }
         }
@@ -155,6 +155,20 @@ fn names_of(pick: Pick, games: &[Arc<CollectionGame>], org: &Organize) -> Vec<St
     let mut names: Vec<String> = seen.into_values().collect();
     names.sort_by(|a, b| locale_cmp(a, b));
     names
+}
+
+/// `names` with the value in use. A Linux shelf keeps filtering by Linux while
+/// its games are listed under PC.
+fn with_active(names: Arc<Vec<String>>, active: Option<&str>) -> Arc<Vec<String>> {
+    match active {
+        Some(active) if !names.iter().any(|n| n == active) => {
+            let mut names = names.to_vec();
+            names.push(active.to_owned());
+            names.sort_by(|a, b| locale_cmp(a, b));
+            Arc::new(names)
+        }
+        _ => names,
+    }
 }
 
 /// The store, system and genre a list asks for (those `check` checks).
@@ -185,10 +199,7 @@ impl<'f> Named<'f> {
             Some((Pick::Genre, name)) => has_genre(g, name),
             _ => true,
         };
-        shelf
-            && has(FacetKind::Store, &self.store)
-            && has(FacetKind::Genre, &self.genre)
-            && self.system.is_none_or(|s| org.platform(g) == s)
+        shelf && has(FacetKind::Store, &self.store) && has(FacetKind::Genre, &self.genre) && self.system.is_none_or(|s| org.in_system(g, s))
     }
 }
 
@@ -231,7 +242,7 @@ impl CollectionView {
                 any(if pick == Pick::Store { tr!("Any store") } else { tr!("Any genre") }, names)
             }
             Pick::Store => any(tr!("Any store"), self.named_values(pick, source)),
-            Pick::System => any(tr!("Any system"), self.named_values(pick, source)),
+            Pick::System => any(tr!("Any system"), with_active(self.named_values(pick, source), f.system.as_deref())),
             Pick::Genre => any(tr!("Any genre"), self.named_values(pick, source)),
         }
     }

@@ -778,7 +778,7 @@ mod tests {
 
     fn with<'a>(extras: &'a GameExtras, ratings: &'a HashMap<String, u8>, statuses: &'a [crate::models::CompletionStatus]) -> Facts<'a> {
         Facts {
-            organize: Organize { extras: Some(extras), ratings: Some(ratings), categories: None, statuses },
+            organize: Organize { extras: Some(extras), ratings: Some(ratings), categories: None, statuses, ..Default::default() },
             wiki: None,
             updates: None,
             today: today(),

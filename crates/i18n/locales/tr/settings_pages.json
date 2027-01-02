@@ -648,5 +648,7 @@
   "Removed": "Çıkarıldı",
   "Visible again": "Yeniden görünür",
   "The eye on a cover brings the game back to the Collection.": "Kapaktaki göz, oyunu Koleksiyona geri getirir.",
-  "The star on a cover takes the game out. The cover opens it in the Collection.": "Kapaktaki yıldız oyunu listeden çıkarır. Kapak, oyunu Koleksiyonda açar."
+  "The star on a cover takes the game out. The cover opens it in the Collection.": "Kapaktaki yıldız oyunu listeden çıkarır. Kapak, oyunu Koleksiyonda açar.",
+  "Combine PC and Linux games": "PC ve Linux oyunlarını birleştir",
+  "Windows games and native Linux games show as one system, PC, in groups, filters and console mode.": "Windows oyunları ve yerel Linux oyunları gruplarda, filtrelerde ve konsol modunda tek bir sistem (PC) olarak görünür."
 }

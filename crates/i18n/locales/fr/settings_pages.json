@@ -648,5 +648,7 @@
   "Removed": "Retiré",
   "Visible again": "De nouveau visible",
   "The eye on a cover brings the game back to the Collection.": "L’œil sur une jaquette ramène le jeu dans la Collection.",
-  "The star on a cover takes the game out. The cover opens it in the Collection.": "L’étoile sur une jaquette retire le jeu de la liste. La jaquette l’ouvre dans la Collection."
+  "The star on a cover takes the game out. The cover opens it in the Collection.": "L’étoile sur une jaquette retire le jeu de la liste. La jaquette l’ouvre dans la Collection.",
+  "Combine PC and Linux games": "Réunir les jeux PC et Linux",
+  "Windows games and native Linux games show as one system, PC, in groups, filters and console mode.": "Les jeux Windows et les jeux Linux natifs apparaissent comme un seul système, PC, dans les groupes, les filtres et le mode console."
 }

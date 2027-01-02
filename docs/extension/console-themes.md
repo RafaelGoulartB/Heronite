@@ -205,6 +205,10 @@ below opens the gallery of genres and shows the focused game beside its grid.
 shelves work here too. For different rows on particular systems, give
 each one its own tab with a `platform:<system>` source.
 
+On Linux, **Settings → Library → Combine PC and Linux games** shows native
+Linux games under PC. `platform:PC` then includes them, and `platform:Linux`
+still shows only the native ones.
+
 ### Layout options
 
 A few options exist for themes that copy a console's look:

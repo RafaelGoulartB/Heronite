@@ -21,6 +21,7 @@ impl SettingsPage {
             _ => div()
                 .flex()
                 .flex_col()
+                .when(cfg!(target_os = "linux"), |d| d.child(caption(tr!("Systems"))).child(self.render_systems(&snap, cx)))
                 .child(caption(tr!("Recent games")))
                 .child(self.render_recent(&snap, window, cx))
                 .child(caption(tr!("Ratings")))
@@ -77,6 +78,13 @@ impl SettingsPage {
         }))
         .into_any_element();
         card([Some(show), Some(pin), change].into_iter().flatten())
+    }
+
+    fn render_systems(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
+        let combine =
+            toggle_row("lib-combine-pc-linux", tr!("Combine PC and Linux games"), Some(super::combine_help()), snap.combine_pc_linux)
+                .on_click(cx.listener(|this, _, _, cx| this.set_combine_pc_linux(!this.library.snap.combine_pc_linux, cx)));
+        card([combine.into_any_element()])
     }
 
     /// The scale the user rates in.

@@ -24,6 +24,7 @@ type Entries = Vec<(String, String)>;
 #[derive(Default, Clone, Debug, PartialEq)]
 struct Snapshot {
     show_hidden: bool,
+    combine_pc_linux: bool,
     pin: bool,
     locked: bool,
     hidden: Entries,
@@ -41,11 +42,13 @@ fn read_snapshot(data_paths: &DataPaths, app: &AppPaths, home: &str) -> Snapshot
     let settings = game_config::load_global(data_paths, home);
     let max_recent = settings.get("maxRecentGames").and_then(|v| v.as_i64()).filter(|n| *n >= 1).unwrap_or(DEFAULT_MAX_RECENT).min(10);
     let locked = !lock::open(app);
-    let show_hidden = lock::shown(UiState::load(app).show_hidden, app);
+    let ui = UiState::load(app);
+    let show_hidden = lock::shown(ui.show_hidden, app);
     let hidden = config_games::list_entries(data_paths, "hidden");
     let recent = config_games::list_entries(data_paths, "recent");
     Snapshot {
         show_hidden,
+        combine_pc_linux: ui.combine_pc_linux,
         pin: lock::pin_set(app),
         locked,
         favourites: listed_favourites(config_games::list_entries(data_paths, "favourites"), &hidden, show_hidden),
@@ -63,6 +66,10 @@ fn scale_names() -> [(Scale, &'static str); 2] {
         Scale::Stars => (scale, tr!("Stars")),
         Scale::Hundred => (scale, tr!("Out of 100")),
     })
+}
+
+fn combine_help() -> &'static str {
+    tr!("Windows games and native Linux games show as one system, PC, in groups, filters and console mode.")
 }
 
 fn scale_help() -> &'static str {
@@ -109,6 +116,8 @@ pub(super) struct State {
     snap: Snapshot,
     /// The lists were read, or are being read, once.
     asked: bool,
+    /// "Combine PC and Linux games" as last set here: a read that began before does not undo it.
+    combine_chosen: Option<bool>,
     open_select: bool,
     busy: bool,
     /// The writes waiting for the one that runs.
@@ -149,6 +158,7 @@ impl State {
         let mut state = Self {
             snap,
             asked,
+            combine_chosen: None,
             open_select: false,
             busy: false,
             queue: VecDeque::new(),
@@ -227,7 +237,8 @@ impl State {
                 if this.library.busy {
                     return;
                 }
-                this.library.snap = snap;
+                let combine_pc_linux = this.library.combine_chosen.unwrap_or(snap.combine_pc_linux);
+                this.library.snap = Snapshot { combine_pc_linux, ..snap };
                 this.library.relist();
                 if this.section == Section::Library {
                     let ctx = this.ctx.clone();
@@ -368,6 +379,13 @@ impl SettingsPage {
         cx.notify();
     }
 
+    fn set_combine_pc_linux(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.library.snap.combine_pc_linux = on;
+        self.library.combine_chosen = Some(on);
+        cx.emit(PageEvent::CombinePcLinux(on));
+        cx.notify();
+    }
+
     /// The PIN switch: sets a PIN, or asks for it to turn it off.
     pub(super) fn toggle_hidden_pin(&mut self, cx: &mut Context<Self>) {
         use crate::dialogs::hidden_pin::PinMode;
@@ -432,6 +450,8 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     let s = &p.library.snap;
     let mut rows = vec![
+        #[cfg(target_os = "linux")]
+        Row::toggle("combine-pc-linux", tr!("Combine PC and Linux games"), s.combine_pc_linux).desc(combine_help()),
         Row::choice(
             "rating-scale",
             tr!("Your rating"),
@@ -514,6 +534,7 @@ pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list:
     let asked = p.library.confirm.take();
     match outcome {
         Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "show-hidden" => p.set_show_hidden(on, cx),
+        Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "combine-pc-linux" => p.set_combine_pc_linux(on, cx),
         Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "rating-scale" => {
             if let Some(scale) = Scale::ALL.get(index) {
                 p.set_rating_scale(*scale, cx);
@@ -562,11 +583,12 @@ mod tests {
         assert!(!snap.show_hidden);
 
         game_config::set_global_setting(&data_paths, "/home/u", "maxRecentGames", json!(8)).unwrap();
-        let ui = UiState { show_hidden: true, ..Default::default() };
+        let ui = UiState { show_hidden: true, combine_pc_linux: true, ..Default::default() };
         ui.save(&app).unwrap();
         let snap = read_snapshot(&data_paths, &app, "/home/u");
         assert_eq!(snap.max_recent, 8);
         assert!(snap.show_hidden);
+        assert!(snap.combine_pc_linux);
         game_config::set_global_setting(&data_paths, "/home/u", "maxRecentGames", json!(0)).unwrap();
         assert_eq!(read_snapshot(&data_paths, &app, "/home/u").max_recent, 5);
         game_config::set_global_setting(&data_paths, "/home/u", "maxRecentGames", json!(40)).unwrap();

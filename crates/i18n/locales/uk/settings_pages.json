@@ -648,5 +648,7 @@
   "Removed": "Видалено",
   "Visible again": "Знову видиме",
   "The eye on a cover brings the game back to the Collection.": "Око на обкладинці повертає гру до колекції.",
-  "The star on a cover takes the game out. The cover opens it in the Collection.": "Зірка на обкладинці видаляє гру. Обкладинка відкриває її в колекції."
+  "The star on a cover takes the game out. The cover opens it in the Collection.": "Зірка на обкладинці видаляє гру. Обкладинка відкриває її в колекції.",
+  "Combine PC and Linux games": "Об’єднати ігри для PC і Linux",
+  "Windows games and native Linux games show as one system, PC, in groups, filters and console mode.": "Ігри для Windows і нативні ігри для Linux відображаються як одна система, PC, у групах, фільтрах і режимі консолі."
 }
