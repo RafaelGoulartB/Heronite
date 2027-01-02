@@ -148,6 +148,7 @@ fn full_lifecycle_records_everything_like_heronite() {
     assert_eq!(next(&r.rx), LaunchEvent::Launching { app_name: "g1".into() });
     let LaunchEvent::Running { pid, .. } = next(&r.rx) else { panic!() };
     assert_eq!(r.launcher.pid_of("g1"), Some(pid));
+    assert_eq!(r.launcher.capture_steam_app("g1", pid), None);
     assert!(r.launcher.is_running("g1"));
     assert_eq!(r.spawner.spawned()[0].program, "/games/run.sh");
 
@@ -518,6 +519,9 @@ fn steam_games_are_found_through_the_log_and_followed_until_exit() {
     let LaunchEvent::Running { pid, .. } = next(&r.rx) else { panic!() };
     assert_eq!(pid, 7777);
     assert!(r.launcher.is_running("steam_400"));
+    assert_eq!(r.launcher.capture_steam_app("steam_400", pid).as_deref(), Some("400"));
+    assert_eq!(r.launcher.capture_steam_app("steam_400", 1111), None);
+    assert_eq!(r.launcher.capture_steam_app("steam_999", pid), None);
     std::thread::sleep(Duration::from_millis(100));
     r.procs.exit(7777);
     let LaunchEvent::Exited { record, .. } = next(&r.rx) else { panic!() };

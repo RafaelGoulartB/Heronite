@@ -139,7 +139,17 @@ impl MomentGame {
             return None;
         }
         let app = &self.game.app_name;
-        let steam = if self.game.runner == "steam" { app.strip_prefix("steam_").or(self.game.steam_app_id.as_deref()) } else { None };
+        // Auto-imported Steam URI launches use the sideload runner. Only
+        // the tracked launch can vouch for a separate Steam reaper tree.
+        let tracked;
+        let steam = match self.game.runner.as_str() {
+            "steam" => app.strip_prefix("steam_").or(self.game.steam_app_id.as_deref()),
+            "sideload" => {
+                tracked = self.runtime.capture_steam_app(app, self.pid);
+                tracked.as_deref().filter(|id| app.strip_prefix("steam_") == Some(*id))
+            }
+            _ => None,
+        };
         heronite_overlay::game_window::capture::foreground(self.pid, steam)
     }
 }

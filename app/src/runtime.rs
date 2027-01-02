@@ -125,6 +125,10 @@ impl GameRuntime {
         self.launcher.pid_of(app_name)
     }
 
+    pub fn capture_steam_app(&self, app_name: &str, pid: u32) -> Option<String> {
+        self.launcher.capture_steam_app(app_name, pid)
+    }
+
     /// Time played so far in a running game's session, and the time in the background left out of it when play time counts only in focus.
     pub fn played(&self, app_name: &str) -> Option<(std::time::Duration, std::time::Duration)> {
         self.launcher.played(app_name)

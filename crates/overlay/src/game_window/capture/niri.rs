@@ -2,6 +2,7 @@
 //! the entire screenshot, including the native completion event.
 
 mod native;
+mod satellite;
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -133,7 +134,7 @@ enum Response {
     Version(String),
 }
 
-// Titles and app IDs are neither evidence of ownership nor needed for capture.
+// A class can rule out a satellite match, never establish ownership.
 #[derive(Deserialize, PartialEq)]
 struct Window {
     id: NonZeroU64,
@@ -148,6 +149,9 @@ pub(super) struct Focus {
     // A background window may report null, but the field must be present.
     #[serde(deserialize_with = "Option::deserialize")]
     pid: Option<i32>,
+    app_id: Option<String>,
+    #[serde(skip)]
+    client: Option<satellite::Client>,
     // A changed timestamp rules out continuity, but niri debounces it.
     // Equal timestamps alone cannot rule out a brief switch.
     focus_timestamp: Option<Duration>,
@@ -162,8 +166,17 @@ impl Window {
         (self.is_focused && pid > 1).then_some(pid as u32)
     }
 
-    fn target(self, mut game: impl FnMut(u32) -> bool) -> Option<Foreground> {
-        self.owner().filter(|&pid| game(pid))?;
+    fn target(mut self, mut game: impl FnMut(u32) -> bool) -> Option<Foreground> {
+        let pid = self.owner()?;
+        if is_satellite(pid) {
+            let client = satellite::resolve(pid, self.focus.app_id.as_deref()?)?;
+            if !game(client.pid) {
+                return None;
+            }
+            self.focus.client = Some(client);
+        } else if !game(pid) {
+            return None;
+        }
         // niri 26.12 uses the same MappedId for IPC and ext-foreign-toplevel-list.
         Some(Foreground { toplevel: Some(self.id.to_string()), fullscreen_output: None, address: None, niri: Some(self.focus) })
     }
@@ -171,6 +184,14 @@ impl Window {
     fn guard<R: BufRead>(self, stream: R) -> Guard<R> {
         Guard { expected: self, stream }
     }
+}
+
+fn is_satellite(pid: u32) -> bool {
+    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe.file_name().is_some_and(|name| name == "xwayland-satellite"))
+}
+
+fn ambiguous(a: &Window, b: &Window) -> bool {
+    a.id != b.id && a.focus.pid == b.focus.pid && a.focus.app_id == b.focus.app_id && a.owner().is_some_and(is_satellite)
 }
 
 fn query(same_as: Option<&Socket>) -> Option<Option<Window>> {
@@ -263,6 +284,11 @@ fn initial_focus(reader: &mut impl BufRead) -> Option<Option<Window>> {
     if !windows.iter().all(|w| ids.insert(w.id)) {
         return None;
     }
+    if let Some(w) = windows.iter().find(|w| w.is_focused) {
+        if windows.iter().any(|other| ambiguous(w, other)) {
+            return None;
+        }
+    }
     let mut active = windows.into_iter().filter(|w| w.is_focused);
     let window = active.next();
     if let Some(w) = &window {
@@ -302,7 +328,7 @@ fn read_events(reader: &mut impl BufRead, expected: &Window, pending: Option<&st
             Some(Event::WindowOpenedOrChanged(Field::Window(mut w))) => {
                 // A title change in another window (e.g. a music player)
                 // doesn't interrupt the game unless that window takes focus.
-                if w.id != expected.id && !w.is_focused {
+                if w.id != expected.id && !w.is_focused && !ambiguous(expected, &w) {
                     continue;
                 }
                 // Updates arrive on the original subscription.
@@ -329,9 +355,13 @@ struct Guard<R> {
 
 impl<R: BufRead> Guard<R> {
     fn uninterrupted(&mut self, window: &Foreground) -> bool {
+        // The event stream holds only compositor state. guarded_screenshot
+        // compares the full foreground, including XID and XRes PID, across reads.
+        let Some(mut focus) = window.niri.clone() else { return false };
+        focus.client = None;
         window.toplevel.as_ref() == Some(&self.expected.id.to_string())
             && window.fullscreen_output.is_none()
-            && window.niri.as_ref() == Some(&self.expected.focus)
+            && focus == self.expected.focus
             && read_events(&mut self.stream, &self.expected, None)
     }
 
