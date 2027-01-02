@@ -6,6 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::hltb::WikiCache;
 use heronite_data::protondb::ProtonDbRatings;
+use heronite_data::settings::EffectiveSettings;
 use heronite_data::{DataPaths, GroupBy, Library, SortMode};
 use heronite_i18n::tr;
 
@@ -162,15 +163,26 @@ impl CollectionView {
         changed
     }
 
-    fn apply_loaded(&mut self, l: Loaded, cx: &mut Context<Self>) {
-        let first = self.lib.is_none();
-        let s = &l.lib.settings;
-        let bg = &s.background;
+    fn use_background(&mut self, bg: &heronite_data::models::BackgroundSettings) {
         self.scrim = stage::Scrim { dim: bg.dimming.get() as f32 / 100., scrim: bg.scrim.get() as f32 / 100. };
         self.blur_px = bg.blur.get() as f32;
         self.saturation = bg.saturation.get() as f32 / 100.;
         self.rolloff = heronite_images::backdrop_rolloff(self.scrim.dim);
         self.stage_enabled = bg.enabled;
+    }
+
+    /// Settings saved another look of the background.
+    pub(super) fn background_changed(&mut self, saved: &EffectiveSettings) {
+        self.use_background(&saved.background);
+        self.settings_saved(Ok(saved.clone()));
+        // The running load may have read the settings before this change.
+        self.reload_again |= self.refreshing;
+    }
+
+    fn apply_loaded(&mut self, l: Loaded, cx: &mut Context<Self>) {
+        let first = self.lib.is_none();
+        let s = &l.lib.settings;
+        self.use_background(&s.background);
         self.grey_uninstalled = s.grey_uninstalled_games && !s.all_tiles_in_color;
         self.set_card_shape(s.cover_aspect);
         // Textures are keyed by game, not by image: a game whose art changed
@@ -220,6 +232,7 @@ impl CollectionView {
             self.save_ui();
         }
         self.settings_loaded();
+        self.disk_seen = None;
         self.store_media_reloaded();
         self.ext_library_loaded(cx);
         self.relist_home_shots(cx);

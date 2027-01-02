@@ -1079,6 +1079,20 @@ impl Library {
         take_stamp(&self.files) != self.stamp
     }
 
+    /// The settings on disk and the files as they are now, when the look of
+    /// the background is all that changed since the library was read.
+    pub fn background_change(&self) -> Option<(LibraryStamp, EffectiveSettings)> {
+        // Before the read, so a later write still counts as a change.
+        let now = LibraryStamp { files: self.files.clone(), stamp: take_stamp(&self.files) };
+        let settings_file = self.paths.collection_settings();
+        let others_same = self.files.iter().zip(self.stamp.0.iter().zip(&now.stamp.0)).all(|(f, (a, b))| a == b || *f == settings_file);
+        if !others_same {
+            return None;
+        }
+        let settings = crate::settings::load(&self.paths).ok()?;
+        settings.same_but_background(&self.settings).then_some((now, settings))
+    }
+
     /// The state of the files the library was built from, to tell later
     /// whether they changed without keeping the library.
     pub fn stamp(&self) -> LibraryStamp {
@@ -1313,6 +1327,31 @@ mod tests {
         assert!(lib.games.is_empty());
         assert_eq!(lib.statuses.len(), 9);
         assert!(!lib.changed_on_disk());
+    }
+
+    #[test]
+    fn a_new_look_of_the_background_needs_no_reload() {
+        use crate::settings::{save_ui, PartialBackground};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let lib = Library::load(&paths).unwrap();
+        let look = |dim| PartialBackground { dimming: Some(dim), ..Default::default() };
+
+        save_ui(&paths, None, Some(&look(41.))).unwrap();
+        assert!(lib.changed_on_disk());
+        let (seen, settings) = lib.background_change().expect("only the background");
+        assert_eq!(settings.background.dimming.get(), 41.);
+        assert!(!seen.changed_on_disk());
+
+        // Other settings and other files still ask for a reload.
+        save_ui(&paths, Some(!lib.settings.grey_uninstalled_games), Some(&look(42.5))).unwrap();
+        assert!(seen.changed_on_disk());
+        assert!(lib.background_change().is_none());
+        let lib = Library::load(&paths).unwrap();
+        fs::create_dir_all(paths.sideload_library().parent().unwrap()).unwrap();
+        fs::write(paths.sideload_library(), r#"{"games":[]}"#).unwrap();
+        save_ui(&paths, None, Some(&look(43.))).unwrap();
+        assert!(lib.background_change().is_none());
     }
 
     #[test]

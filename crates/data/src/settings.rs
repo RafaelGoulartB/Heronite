@@ -146,7 +146,7 @@ impl CoverAspect {
 }
 
 /// Normalised `settings.json` plus the Heroic values the screen reads.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EffectiveSettings {
     pub grey_uninstalled_games: bool,
     pub background: BackgroundSettings,
@@ -173,6 +173,11 @@ impl Default for EffectiveSettings {
 }
 
 impl EffectiveSettings {
+    /// Whether nothing but the look of the background tells `other` apart.
+    pub fn same_but_background(&self, other: &Self) -> bool {
+        Self { background: other.background.clone(), ..self.clone() } == *other
+    }
+
     pub fn from_files(file: &CollectionSettingsFile, config: &StoreConfigFile) -> Self {
         let backup = file.backup.clone().unwrap_or_else(fallback_backup);
         let interval = match backup.interval.as_str() {

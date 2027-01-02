@@ -411,7 +411,7 @@ impl CollectionView {
             let entity = view.clone().and_then(|v| v.downcast::<P>().ok());
             out.extend(P::palette_commands(entity.as_ref().map(|e| e.read(cx)), ctx, cx).into_iter().map(|c| (page, c)));
         }
-        let ctx = CommandCtx { settings: self.lib.as_ref().map(|l| &l.settings) };
+        let ctx = CommandCtx { settings: self.settings_now() };
         let p = &self.pages;
         let mut out = Vec::new();
         list::<pages::downloads::DownloadsPage>(Page::Downloads, &p.downloads, &ctx, cx, &mut out);
@@ -730,6 +730,10 @@ impl CollectionView {
             PageEvent::Uninstall(key) => self.uninstall_game(key, window, cx),
             PageEvent::ResetPanelWidths => self.reset_panel_widths(cx),
             PageEvent::AppearanceChanged => cx.notify(),
+            PageEvent::BackgroundChanged(settings) => {
+                self.background_changed(settings);
+                cx.notify();
+            }
             PageEvent::ConsoleStartOptionsChanged => self.console_start_options_changed(),
         }
     }

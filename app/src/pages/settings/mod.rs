@@ -440,6 +440,20 @@ impl SettingsPage {
         cx.notify();
     }
 
+    /// Records the background's new look. The Collection draws with it, and
+    /// has no reason to read the library again.
+    fn background_saved(&mut self, result: anyhow::Result<EffectiveSettings>, cx: &mut Context<Self>) {
+        match result {
+            Ok(s) => {
+                self.settings = s.clone();
+                self.error = None;
+                cx.emit(PageEvent::BackgroundChanged(Box::new(s)));
+            }
+            Err(err) => self.error = Some(format!("{err:#}").into()),
+        }
+        cx.notify();
+    }
+
     /// Drops the questions before a destructive action (Other launchers,
     /// Library); true when one was open.
     fn dismiss_confirms(&mut self) -> bool {

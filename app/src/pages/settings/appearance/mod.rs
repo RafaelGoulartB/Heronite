@@ -358,7 +358,7 @@ fn save_background(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         scrim: Some(a.scrim as f64),
     };
     let res = settings::save_ui(&d.ctx.data_paths, None, Some(&patch));
-    d.saved(res, cx);
+    d.background_saved(res, cx);
 }
 
 /// A slider row: label (with the live value) on the left, the slider on the right.

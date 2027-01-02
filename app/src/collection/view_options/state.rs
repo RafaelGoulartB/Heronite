@@ -102,6 +102,30 @@ impl LookState {
     }
 }
 
+/// The settings saved since the library was loaded.
+#[derive(Default)]
+pub(super) struct Saved {
+    last: Option<Box<EffectiveSettings>>,
+    /// A save failed, or showed more than another look of the background: the
+    /// screen may no longer match what the library was loaded with.
+    beyond_background: bool,
+}
+
+impl Saved {
+    fn note(&mut self, saved: anyhow::Result<EffectiveSettings>, loaded: Option<&EffectiveSettings>) {
+        match saved {
+            Ok(s) => {
+                self.beyond_background |= !loaded.is_some_and(|l| l.same_but_background(&s));
+                self.last = Some(Box::new(s));
+            }
+            Err(err) => {
+                self.beyond_background = true;
+                log::warn!("saving the Collection's settings: {err:#}");
+            }
+        }
+    }
+}
+
 impl CollectionView {
     pub(super) fn look_state(&self) -> LookState {
         LookState {
@@ -226,29 +250,41 @@ impl CollectionView {
 
     /// The settings as saved last: the library keeps the ones it was loaded with.
     pub(in crate::collection) fn settings_now(&self) -> Option<&EffectiveSettings> {
-        self.view_look.saved.as_deref().or_else(|| self.lib.as_ref().map(|l| &l.settings))
+        self.view_look.saved.last.as_deref().or_else(|| self.lib.as_ref().map(|l| &l.settings))
     }
 
     pub(in crate::collection) fn settings_saved(&mut self, saved: anyhow::Result<EffectiveSettings>) {
-        match saved {
-            Ok(s) => self.view_look.saved = Some(Box::new(s)),
-            Err(err) => log::warn!("saving the Collection's settings: {err:#}"),
-        }
+        self.view_look.saved.note(saved, self.lib.as_ref().map(|l| &l.settings));
     }
 
     /// The library was loaded again, with the settings of now.
     pub(in crate::collection) fn settings_loaded(&mut self) {
-        self.view_look.saved = None;
+        self.view_look.saved = Saved::default();
     }
 
-    pub(super) fn save_background(&self, cx: &mut Context<Self>) {
-        let patch = PartialBackground {
+    /// See [`Saved::beyond_background`].
+    pub(in crate::collection) fn saved_beyond_background(&self) -> bool {
+        self.view_look.saved.beyond_background
+    }
+
+    fn save_background(&self, cx: &mut Context<Self>) {
+        let all = PartialBackground {
             enabled: Some(self.stage_enabled),
             blur: Some(self.blur_px as f64),
             dimming: Some((self.scrim.dim * 100.) as f64),
             saturation: Some((self.saturation * 100.) as f64),
             scrim: Some((self.scrim.scrim * 100.) as f64),
         };
+        self.save_background_patch(all, cx);
+    }
+
+    /// Shows the picture behind the Collection or not, and saves only that.
+    pub(super) fn enable_background(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.stage_enabled = on;
+        self.save_background_patch(PartialBackground { enabled: Some(on), ..Default::default() }, cx);
+    }
+
+    pub(super) fn save_background_patch(&self, patch: PartialBackground, cx: &mut Context<Self>) {
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
             let saved = cx.background_spawn(async move { settings::save_ui(&paths, None, Some(&patch)) }).await;
@@ -291,7 +327,42 @@ mod tests {
     use heronite_data::settings::CoverAspect;
     use heronite_data::ui_state::{CollectionMode, DrawerMode, GridAlign, UiState};
 
-    use super::{LookState, LookTab, Scrim};
+    use super::super::sliders::LookField;
+    use super::{LookState, LookTab, Saved, Scrim};
+
+    /// Grey covers switched on here, then off again by another process that
+    /// also changes the background: the files say "only the background".
+    #[test]
+    fn a_setting_changed_here_and_back_outside_is_not_only_the_background() {
+        use heronite_data::settings::{save_grey_uninstalled, save_ui, PartialBackground};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = heronite_data::DataPaths::at(dir.path());
+        let lib = heronite_data::Library::load(&paths).unwrap();
+        let dim = |v| PartialBackground { dimming: Some(v), ..Default::default() };
+
+        let mut saved = Saved::default();
+        saved.note(save_ui(&paths, None, Some(&dim(30.))), Some(&lib.settings));
+        assert!(!saved.beyond_background);
+
+        saved.note(save_grey_uninstalled(&paths, true), Some(&lib.settings));
+        save_ui(&paths, Some(false), Some(&dim(55.))).unwrap();
+        assert!(lib.background_change().is_some());
+        assert!(saved.beyond_background);
+        // A slider let go next saves settings that look right again.
+        saved.note(save_ui(&paths, None, Some(&dim(33.))), Some(&lib.settings));
+        assert!(saved.beyond_background);
+    }
+
+    #[test]
+    fn a_slider_let_go_keeps_what_another_process_changed() {
+        use heronite_data::settings::{load, save_ui, PartialBackground};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = heronite_data::DataPaths::at(dir.path());
+        save_ui(&paths, None, Some(&PartialBackground { saturation: Some(30.), ..Default::default() })).unwrap();
+        save_ui(&paths, None, LookField::Dimming.background_patch(40.).as_ref()).unwrap();
+        let bg = load(&paths).unwrap().background;
+        assert_eq!((bg.saturation.get(), bg.dimming.get()), (30., 40.));
+    }
 
     fn defaults() -> LookState {
         let (bg, ui) = (BackgroundSettings::default(), UiState::default());
