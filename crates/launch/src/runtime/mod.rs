@@ -170,6 +170,16 @@ impl Launcher {
         s.get(app_name).map(|c| c.pid.load(Ordering::SeqCst)).filter(|p| *p != 0)
     }
 
+    /// Only the tracked Steam launch, never a store metadata hint or a name.
+    pub fn capture_steam_app(&self, app_name: &str, pid: u32) -> Option<String> {
+        let sessions = self.shared.sessions.lock().ok()?;
+        let c = sessions.get(app_name)?;
+        if !c.steam || pid <= 1 || c.pid.load(Ordering::SeqCst) != pid {
+            return None;
+        }
+        c.steam_app.clone()
+    }
+
     /// How the FPS limit of a running game can change, if it can.
     pub fn live_fps(&self, app_name: &str) -> Option<crate::live_fps::LiveFps> {
         let s = self.shared.sessions.lock().unwrap();
