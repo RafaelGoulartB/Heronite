@@ -344,9 +344,9 @@ fn layout_names() -> Vec<&'static str> {
     names(Layout::ALL, layout_name)
 }
 
-/// The same main-row choice in Customize and the desktop theme editor.
+/// The same tab order in Customize and the desktop theme editor.
 pub fn tab_sort_row(i: usize, tab: &TabSpec) -> Option<Row> {
-    if !matches!(tab.layout, Layout::Cinema | Layout::Spotlight) {
+    if !crate::console::order::has_tab_sort(tab.layout) {
         return None;
     }
     let options = std::iter::once(tr!("Default order")).chain(tab_sorts().map(|(_, label)| tr(label))).map(SharedString::from).collect();

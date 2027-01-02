@@ -175,9 +175,11 @@ impl Nav {
 }
 
 impl ConsoleUi {
-    /// Each world starts with all its games and the library's preferred sort.
-    pub(super) fn world_filters(&self) -> Filters {
-        Filters { sort: Filters::from_kept(&self.kept_filters).sort, ..Filters::default() }
+    /// A world inherits the tab's order, falling back to the library's.
+    pub(super) fn world_filters(&self, spec: &TabSpec) -> Filters {
+        let mut filters = Filters { sort: Filters::from_kept(&self.kept_filters).sort, ..Filters::default() };
+        filters.sync_tab_sort(Some(spec), &self.kept_filters);
+        filters
     }
 
     pub(super) fn exit_world(&mut self) {
@@ -211,7 +213,7 @@ impl CollectionView {
             previous_search,
             previous_tab,
         });
-        self.tab_nav(tab).grid.filters = self.console.world_filters();
+        self.tab_nav(tab).grid.filters = self.console.world_filters(spec);
         // A new system may have no play history or matching shelves yet.
         if self.console_shelves(tab, &spec.source).is_empty() {
             self.console.worlds.show_games();
@@ -227,7 +229,7 @@ impl CollectionView {
         if let Some(w) = &mut self.console.worlds.inside {
             if w.page == Page::Selection {
                 w.page = Page::Browse;
-                self.reset_world_grid(self.console.world_filters());
+                self.reset_world_grid(self.console.world_filters(&self.console_tab_spec().1));
                 return;
             }
         }
@@ -240,7 +242,7 @@ impl CollectionView {
             w.page = w.page.step(delta);
             self.console.tab_dir = delta.signum() as f32;
             if selection {
-                self.reset_world_grid(self.console.world_filters());
+                self.reset_world_grid(self.console.world_filters(&self.console_tab_spec().1));
             }
         }
     }
@@ -276,7 +278,7 @@ impl CollectionView {
                 let Some(group) = groups.get(i) else { return true };
                 if let Some(w) = &mut nav.inside {
                     w.page = Page::Selection;
-                    self.reset_world_grid(group_filter(axis, &group.name, self.console.world_filters()));
+                    self.reset_world_grid(group_filter(axis, &group.name, self.console.world_filters(spec)));
                 } else {
                     self.open_world(spec, group);
                 }
@@ -369,17 +371,22 @@ mod tests {
 
     #[test]
     fn leaving_with_view_all_still_open_restores_the_picker_and_its_original_search() {
-        use super::super::filters::Results;
+        use super::super::filters::{Results, Scope};
         use super::{ConsoleUi, TabSpec};
         let mut console = ConsoleUi::default();
         console.tab_navs.push(Default::default());
         console.kept_filters.sort = 0;
         console.kept_filters.favourites = true;
         console.kept_filters.show = 2;
-        let filters = group_filter(WorldAxis::Genres, "Adventure", console.world_filters());
+        let mut tab = TabSpec::new("Worlds", Layout::Worlds, "all");
+        let filters = group_filter(WorldAxis::Genres, "Adventure", console.world_filters(&tab));
         assert_eq!(filters.sort, 0, "the A–Z preference applies to the second picker");
         assert_eq!(filters.show, 0);
         assert!(!filters.favourites);
+        tab.sort = Some(heronite_data::SortMode::RecentActivity);
+        let filters = group_filter(WorldAxis::Genres, "Adventure", console.world_filters(&tab));
+        assert_eq!(super::layouts::SORT[filters.sort].0, heronite_data::SortMode::RecentActivity);
+        assert_eq!(filters.genre.as_deref(), Some("Adventure"));
         console.tab_navs[0].grid.index = 14;
         console.worlds.inside = Some(World {
             tab: 0,
@@ -397,9 +404,11 @@ mod tests {
         console.tab_navs[0].grid.filters = filters;
         console.results = Some(Results::Scoped {
             origin: TabSpec::new("Worlds", Layout::Worlds, "all"),
+            scope: Scope::Shelf,
             previous_search: "in-world".into(),
             previous_grid: Box::new(std::mem::take(&mut console.tab_navs[0].grid)),
         });
+        assert!(!console.follows_tab_sort(0));
         console.search = "on the shelf".into();
         console.exit_world();
         assert!(!console.worlds.open());

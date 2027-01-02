@@ -338,7 +338,7 @@ pub const IDLE_MINUTES: (u16, u16) = (1, 60);
 /// Seconds the slideshow shows each picture.
 pub const IDLE_SLIDE_SECS: (u16, u16) = (5, 120);
 
-/// Shared by the Grid and the main rows of Cinema and Spotlight.
+/// Shared by the Grid and the tab editor.
 /// Grid preferences store the index, so append new choices.
 pub const CONSOLE_SORTS: &[(SortMode, &str)] = &[
     (SortMode::Title, n_!("A\u{2013}Z")),
@@ -361,7 +361,7 @@ pub struct TabSpec {
     pub name: String,
     pub layout: Layout,
     pub source: String,
-    /// Main row in Cinema and Spotlight. Omit to keep the layout's own order.
+    /// Order for the tab's game list. Omit to keep the layout's own order.
     #[serde(default, deserialize_with = "tab_sort", skip_serializing_if = "Option::is_none")]
     pub sort: Option<SortMode>,
     /// Tabs without this option inherit the theme's shelves. An empty list hides all of them.

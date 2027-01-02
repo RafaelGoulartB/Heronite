@@ -46,7 +46,8 @@ impl Samples {
         let sort = theme
             .tabs
             .get(tab)
-            .filter(|t| matches!(t.layout, Layout::Cinema | Layout::Spotlight))
+            // The Worlds preview shows the group picker, not the games inside it.
+            .filter(|t| crate::console::order::has_tab_sort(t.layout) && t.layout != Layout::Worlds)
             .map_or(SortMode::LastPlayed, crate::console::order::main_sort);
         self.0.get(&sort).map_or(&[], Vec::as_slice)
     }

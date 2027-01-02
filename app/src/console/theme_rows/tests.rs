@@ -111,7 +111,7 @@ fn main_row_sort_is_per_tab_and_default_restores_the_theme() {
         |p: &ConsolePrefs| group_tabs(rows_of(p, Card::Tabs)).into_iter().find(|r| r.id.as_ref() == "tab.1").unwrap().summary.unwrap();
     assert!(!summary(&p).contains(tr!("Default order")));
     let rows = rows_of(&p, Card::Tabs);
-    assert_eq!(rows.iter().filter(|r| r.id.ends_with(".sort")).count(), 2);
+    assert_eq!(rows.iter().filter(|r| r.id.ends_with(".sort")).count(), 3);
     let row = rows.iter().find(|r| r.id.as_ref() == "tab.1.sort").unwrap();
     let Value::Choice { options, index } = &row.value else { panic!() };
     assert_eq!(*index, 0);
@@ -120,6 +120,13 @@ fn main_row_sort_is_per_tab_and_default_restores_the_theme() {
     assert_eq!(p.theme.tabs[0].sort, None);
     assert_eq!(p.theme.tabs[1].sort, Some(SortMode::RecentActivity));
     assert!(summary(&p).contains(tr!("Recent activity")));
+    for (index, &layout) in Layout::ALL.iter().enumerate() {
+        change(&mut p, "tab.1.layout", choice(index));
+        let visible = !matches!(layout, Layout::Shelves | Layout::Dashboard);
+        assert_eq!(tab_sort_row(1, &p.theme.tabs[1]).is_some(), visible, "{layout:?}");
+        assert_eq!(summary(&p).contains(tr!("Recent activity")), visible);
+    }
+    change(&mut p, "tab.1.layout", choice(Layout::ALL.iter().position(|l| *l == Layout::Spotlight).unwrap()));
     assert_eq!(changed_in(&[Card::Tabs], &p, &base), 1);
     assert!(!change(&mut p, "tab.1.sort", choice(99)));
     assert!(change(&mut p, "tab.1.sort", choice(0)));

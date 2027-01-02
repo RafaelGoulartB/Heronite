@@ -2,8 +2,16 @@ use heronite_data::console_theme::{Layout, TabSpec};
 use heronite_data::organize::{last_activity, title_order, Organize};
 use heronite_data::{CollectionGame, SortMode};
 
+/// Shelves define their own order. Dashboard tiles have separate roles.
+pub(crate) fn has_tab_sort(layout: Layout) -> bool {
+    match layout {
+        Layout::Cinema | Layout::Spotlight | Layout::Carousel | Layout::Xbox | Layout::Grid | Layout::Wheel | Layout::Worlds => true,
+        Layout::Shelves | Layout::Dashboard => false,
+    }
+}
+
 pub(crate) fn main_sort(spec: &TabSpec) -> SortMode {
-    let alphabetical = spec.layout == Layout::Cinema && spec.source.starts_with("status:not-played");
+    let alphabetical = spec.layout == Layout::Carousel || (spec.layout == Layout::Cinema && spec.source.starts_with("status:not-played"));
     spec.sort.unwrap_or(if alphabetical { SortMode::Title } else { SortMode::LastPlayed })
 }
 

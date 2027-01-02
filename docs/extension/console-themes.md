@@ -107,21 +107,28 @@ in **All options** and export.
 The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,
 `wheel`, `carousel`, `xbox` (shown as Series X) and `worlds`.
 
-### Main row order
+### Game order by tab
 
-In **Customize → Screens → Tabs (LB / RB)**, expand a Cinema or Spotlight
-tab and choose **Sort**. For example, set `"source": "installed"` and
-`"sort": "recentActivity"` to show both newly added and recently played
+In **Customize → Screens → Tabs (LB / RB)** or the [desktop theme editor](../../assets/screenshots/console-tab-sort.png),
+expand a tab and choose **Sort**. For example, set `"source": "installed"`
+and `"sort": "recentActivity"` to put newly added and recently played
 games first. Each game uses the later of its date added and its last play.
-Spotlight keeps the first 40 games in the chosen order. If you turn on
-**Series A–Z, then release date** in **Filters**, it rearranges the games
-already selected for the row. Turn it off to see the tab's order again.
-Cinema shelves keep their own order.
+Other values are `title`, `lastPlayed`, `playtime` and `dateAdded`.
 
-Other values are `title`, `lastPlayed`, `playtime` and `dateAdded`. Omit
-`sort` for **Default order**. This puts the last played games first, except
-for Cinema's **Not played yet** tab, which defaults to A–Z. Grid has its own
-**Sort** control, which also offers **Recent activity**.
+- **Cinema, Spotlight, Carousel and Series X** sort the main row. Spotlight
+  takes the first 40 games and Series X takes the first 12. Turning on
+  **Series A–Z, then release date** in **Filters** rearranges that selection.
+  Turn it off to see the tab's order again.
+- **Grid, Wheel and Worlds** use the tab's order when opening a game list.
+  With a tab order set, changing **Sort** in the filters affects only that
+  list for the session. In Worlds the system and genre pickers keep their
+  own order.
+- **Shelves** and **Dashboard** have no tab sort. Individual shelves and
+  widgets keep their own rules in every layout.
+
+Omit `sort` for **Default order**. Carousel and Cinema's **Not played yet**
+tab default to A–Z. The other main rows default to last played. Grid,
+Wheel and Worlds inherit the library's saved sort.
 
 ### Rows for individual tabs
 
