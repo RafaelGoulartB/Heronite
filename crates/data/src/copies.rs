@@ -1,4 +1,5 @@
 mod candidates;
+mod epic;
 
 use std::borrow::Borrow;
 use std::cmp::Ordering;
@@ -15,7 +16,6 @@ use crate::library::CollectionGame;
 use crate::models::Extra;
 use crate::paths::DataPaths;
 use crate::steam_owned::title_key;
-use crate::store_libraries::usable_epic_app_name;
 
 /// `copies.json`. Every list holds Collection keys (`runner_appName`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -214,47 +214,6 @@ fn unlinked_from_steam(game: &CollectionGame) -> bool {
     game.metadata.as_deref().is_some_and(crate::library::not_on_steam)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum EpicCopyKind {
-    Native,
-    Playnite,
-}
-
-/// The exact Epic AppName, from Epic's own library cache or the official
-/// Playnite Epic plugin provenance. Neither a title nor a sideload's app name
-/// is a store ID.
-fn epic_copy(game: &CollectionGame) -> Option<(&str, EpicCopyKind)> {
-    let (id, kind) = if game.native_epic && game.runner == "legendary" {
-        (game.app_name.as_str(), EpicCopyKind::Native)
-    } else if game.runner == "sideload" {
-        let meta = game.meta.as_deref().filter(|m| m.source == "playnite")?;
-        (meta.playnite_epic_app_name.as_deref()?, EpicCopyKind::Playnite)
-    } else {
-        return None;
-    };
-    usable_epic_app_name(id).then_some((id, kind))
-}
-
-/// Unique native/Playnite pairs; multiple imports of one AppName are
-/// ambiguous. A rename does not change an exact store ID.
-fn epic_pairs(games: &[Arc<CollectionGame>]) -> Vec<[usize; 2]> {
-    let mut by_id: HashMap<&str, Vec<(usize, EpicCopyKind)>> = HashMap::new();
-    for (i, game) in games.iter().enumerate().filter(|(_, game)| joinable(game)) {
-        if let Some((id, kind)) = epic_copy(game) {
-            by_id.entry(id).or_default().push((i, kind));
-        }
-    }
-    let mut pairs: Vec<[usize; 2]> = by_id
-        .values()
-        .filter_map(|bucket| match bucket.as_slice() {
-            [(a, a_kind), (b, b_kind)] if a_kind != b_kind => Some([*a, *b]),
-            _ => None,
-        })
-        .collect();
-    pairs.sort_unstable();
-    pairs
-}
-
 /// One game's copies, the default first, then the others in the order they
 /// would play. Prefer installed copies, then direct store entries, then
 /// the most recently played, the most played and finally the store.
@@ -353,6 +312,8 @@ struct Sets<'a> {
     manual: Vec<bool>,
     /// The set holds a game unlinked from Steam.
     not_on_steam: Vec<bool>,
+    /// The index of the unique Playnite import for each AppName, or None for duplicates.
+    epic_imports: HashMap<&'a str, Option<usize>>,
 }
 
 impl Sets<'_> {
@@ -390,13 +351,18 @@ impl Sets<'_> {
         (self.not_on_steam[ra] && steam(rb)) || (self.not_on_steam[rb] && steam(ra))
     }
 
-    /// Different known Epic AppNames must not be bridged by weaker metadata
-    /// evidence, including through an existing group.
+    /// A weaker match through another group must not bridge conflicting
+    /// or ambiguous Epic IDs. Only a Playnite import paired with Epic matters.
     fn epic_apart(&self, ra: usize, rb: usize, games: &[Arc<CollectionGame>]) -> bool {
-        self.members[ra]
-            .iter()
-            .filter_map(|&i| epic_copy(&games[i]))
-            .any(|(a, _)| self.members[rb].iter().filter_map(|&i| epic_copy(&games[i])).any(|(b, _)| a != b))
+        let conflict = |a: usize, b: usize| {
+            self.members[a].iter().filter_map(|&i| epic::playnite_id(&games[i])).any(|id| {
+                self.members[b]
+                    .iter()
+                    .filter_map(|&i| epic::native_id(&games[i]))
+                    .any(|other| id != other || self.epic_imports.get(id) == Some(&None))
+            })
+        };
+        !self.epic_imports.is_empty() && (conflict(ra, rb) || conflict(rb, ra))
     }
 
     /// A user separation between any members also separates their groups.
@@ -425,6 +391,7 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
         stores: games.iter().map(|g| stores(g)).collect(),
         manual: vec![false; games.len()],
         not_on_steam: games.iter().map(|g| unlinked_from_steam(g)).collect(),
+        epic_imports: epic::imports(games),
     };
 
     for link in &file.links {
@@ -437,8 +404,14 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
 
     // A verified store ID is stronger than a shared title and third-party
     // metadata. Manual decisions above still take precedence.
-    for [a, b] in epic_pairs(games) {
-        sets.join_automatically(a, b, games, file);
+    if !sets.epic_imports.is_empty() {
+        for (i, game) in games.iter().enumerate() {
+            if let Some(&Some(other)) = epic::native_id(game).and_then(|id| sets.epic_imports.get(id)) {
+                if joinable(game) {
+                    sets.join_automatically(i, other, games, file);
+                }
+            }
+        }
     }
 
     for (a, b) in candidates::pairs(games, &index) {
@@ -453,7 +426,11 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
             continue;
         }
         let mut members = std::mem::take(&mut sets.members[root]);
-        members.sort_by(|a, b| play_order(&games[*a], &games[*b], &preferred));
+        // With neither copy installed, keep Epic's Install action accessible.
+        let epic_pair = members.iter().any(|&i| {
+            epic::native_id(&games[i]).and_then(|id| sets.epic_imports.get(id)).is_some_and(|pn| pn.is_some_and(|j| members.contains(&j)))
+        });
+        members.sort_by(|a, b| play_order(&games[*a], &games[*b], &preferred, epic_pair));
         let chosen = preferred.contains(games[members[0]].key.as_str());
         let group = CopyGroup { members: members.iter().map(|i| games[*i].key.clone()).collect(), chosen, manual: sets.manual[root] };
         for k in &group.members {
@@ -488,7 +465,10 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
                 let (ra, rb) = (sets.find(a), sets.find(b));
                 if store_of(&games[a]) == store_of(&games[b])
                     || ra == rb
-                    || sets.user_apart(ra, rb, games, file)
+                    || file.is_apart(ka, kb)
+                    || (!file.apart.is_empty()
+                        && sets.members[ra].iter().chain(&sets.members[rb]).any(|&i| epic::playnite_id(&games[i]).is_some())
+                        && sets.user_apart(ra, rb, games, file))
                     || sets.steam_apart(ra, rb)
                     || sets.epic_apart(ra, rb, games)
                 {
@@ -583,9 +563,9 @@ fn has_disc_tag(title: &str) -> bool {
     title.split(['(', '[']).skip(1).any(|tag| tag.split([')', ']']).next().unwrap_or_default().split(',').any(is_disc_label))
 }
 
-fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>) -> Ordering {
+fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>, epic_pair: bool) -> Ordering {
     let chosen = |g: &CollectionGame| preferred.contains(g.key.as_str());
-    let mirror = |g: &CollectionGame| g.galaxy_release_key().is_some();
+    let mirror = |g: &CollectionGame| g.galaxy_release_key().is_some() || (epic_pair && !g.installed && epic::playnite_id(g).is_some());
     // A newly imported Steam copy can already have install and play history.
     // Preserve the customized store card, without inventing a user preference.
     // Play still resolves to an installed copy.
@@ -659,23 +639,28 @@ pub struct Totals {
 }
 
 /// Sums the copies' own figures. Copies that start the same Steam install,
-/// or Galaxy and the store it mirrors, count once (the larger).
+/// or Galaxy and the store it mirrors, count once (the larger). Playnite
+/// and the matching Epic record also share one counter, plus known sessions.
 pub fn totals<'a>(copies: impl IntoIterator<Item = &'a CollectionGame>) -> Totals {
     let mut by_install: HashMap<String, u64> = HashMap::new();
     let mut folded = Vec::new();
     let mut t = Totals::default();
-    for g in copies {
-        let install = g
+    let copies: Vec<_> = copies.into_iter().collect();
+    for &g in &copies {
+        let native = epic::playnite_id(g).and_then(|id| copies.iter().copied().find(|other| epic::native_id(other) == Some(id)));
+        let store = native.unwrap_or(g);
+        let install = store
             .steam_launch_id
             .as_ref()
             .map(|id| format!("sideload_steam_{id}"))
-            .or_else(|| galaxy_store_key(g))
-            .unwrap_or_else(|| g.key.clone());
+            .or_else(|| galaxy_store_key(store))
+            .unwrap_or_else(|| store.key.clone());
         if g.via_steam {
             folded.push((g.key.as_str(), install.clone()));
         }
         let minutes = by_install.entry(install).or_default();
-        *minutes = (*minutes).max(g.playtime_minutes);
+        let played = native.map_or(g.playtime_minutes, |other| epic::minutes(g, other));
+        *minutes = (*minutes).max(played);
         if g.last_played > t.last_played {
             t.last_played = g.last_played.clone();
         }

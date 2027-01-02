@@ -122,29 +122,25 @@ pub(crate) struct Statuses {
     pub incoming: Vec<(String, String)>,
 }
 
+/// A ZIP can supply the Epic ID for a backup-only game. After a live sync
+/// changes or clears that ID, a stale backup must not bring it back, even
+/// if the game still has the launch settings the user chose for the ZIP.
+pub(crate) fn set_epic_identity(meta: &mut LocalGameMeta, transfer: &Transfer, backup: bool) {
+    if backup {
+        if meta.playnite_epic_identity_from_live || meta.extra.get(BACKUP_ONLY_KEY) != Some(&Value::Bool(true)) {
+            return;
+        }
+    } else if transfer.epic_app_name.is_some() || meta.playnite_epic_app_name.is_some() {
+        meta.playnite_epic_identity_from_live = true;
+    }
+    meta.playnite_epic_app_name.clone_from(&transfer.epic_app_name);
+}
+
 /// Sets on the Collection entry of the Playnite game `game` what it carries:
 /// its Playnite id and status, its Steam app id and its notes (how it starts
 /// here is [`set_start`]'s).
-pub(crate) fn set_meta(
-    meta: &mut LocalGameMeta,
-    game: &Game,
-    transfer: &Transfer,
-    statuses: &Statuses,
-    fresh: bool,
-    settle: bool,
-    backup: bool,
-) {
+pub(crate) fn set_meta(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfer, statuses: &Statuses, fresh: bool, settle: bool) {
     meta.playnite_id = game.id.clone();
-    // A live import establishes the current identity, even when no Epic
-    // AppName was observed. A backup may fill a backup-only record, but
-    // must never replace a live observation. The launch-origin flag can
-    // remain set after live sync when the user supplied their own program.
-    if !backup {
-        meta.playnite_epic_app_name.clone_from(&transfer.epic_app_name);
-        meta.playnite_epic_identity_from_live = true;
-    } else if !meta.playnite_epic_identity_from_live && meta.extra.get(BACKUP_ONLY_KEY) == Some(&Value::Bool(true)) {
-        meta.playnite_epic_app_name.clone_from(&transfer.epic_app_name);
-    }
     if (fresh || settle) && meta.notes.as_deref().is_none_or(|n| n.trim().is_empty()) {
         meta.notes = transfer.notes.clone();
     }
@@ -334,7 +330,8 @@ mod tests {
         let statuses = Statuses::default();
         for app in [Some("FirstApp"), Some("DifferentApp"), None] {
             let transfer = Transfer { epic_app_name: app.map(str::to_owned), ..Default::default() };
-            set_meta(&mut meta, &game, &transfer, &statuses, false, false, false);
+            set_meta(&mut meta, &game, &transfer, &statuses, false, false);
+            set_epic_identity(&mut meta, &transfer, false);
             assert_eq!(meta.playnite_epic_app_name.as_deref(), app);
             assert_eq!(meta.store_game_id.as_deref(), Some("database-id"));
             assert_eq!(meta.playnite_id, "database-id");

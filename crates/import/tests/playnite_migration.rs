@@ -580,7 +580,7 @@ fn syncs_full_multi_year_library_end_to_end() {
         assert_eq!((m.playnite_id.as_str(), m.notes.as_deref()), (g.id.as_str(), t.notes.as_deref()), "{title}");
         assert_eq!(m.steam_app_id, t.steam_app_id, "{title}");
         assert_eq!(m.playnite_epic_app_name, t.epic_app_name, "{title}");
-        assert!(m.playnite_epic_identity_from_live, "{title}");
+        assert_eq!(m.playnite_epic_identity_from_live, t.epic_app_name.is_some(), "{title}");
         assert_eq!(m.extra.get("heronitePlayniteSettled"), Some(&json!(true)), "{title}");
         let (pid, name) = t.status.clone().unwrap();
         assert_eq!(e.status_id, status_id(&name, &pid), "{title}");

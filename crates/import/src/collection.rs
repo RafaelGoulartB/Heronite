@@ -304,7 +304,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
                         if let Some(start) = &t.start {
                             transfer::set_start(m, start);
                         }
-                        transfer::set_meta(m, game, t, &statuses, false, settle, backup);
+                        transfer::set_meta(m, game, t, &statuses, false, settle);
                     }
                 }
                 (None, own) => {
@@ -319,7 +319,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
                         if let Some(start) = &t.start {
                             transfer::set_start(&mut m, start);
                         }
-                        transfer::set_meta(&mut m, game, t, &statuses, true, true, backup);
+                        transfer::set_meta(&mut m, game, t, &statuses, true, true);
                     } else if let Some(own) = own {
                         set_own_meta(&mut m, game, own);
                     }
@@ -332,11 +332,12 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
         }
         for (app, game, t) in &carrying {
             let Some(m) = file.games.get_mut(app) else { continue };
+            transfer::set_epic_identity(m, t, backup);
             // The games brought over before: their status follows Playnite's
             // the way it does for the others.
             if own.contains(app) {
                 let settle = transfer::needs_settle(Some(m));
-                transfer::set_meta(m, game, t, &statuses, false, settle, backup);
+                transfer::set_meta(m, game, t, &statuses, false, settle);
             }
             if settled || !settling.iter().any(|(a, ..)| a == app) {
                 m.extra.insert(transfer::SETTLED_KEY.into(), Value::Bool(true));

@@ -41,6 +41,38 @@ fn verified_epic_app_names_group_even_if_the_title_was_renamed() {
 }
 
 #[test]
+fn epic_playtime_counts_overlapping_sessions_once_and_other_stores_separately() {
+    let mut ep = copy("legendary", "A", "Title", None, None);
+    let mut pn = playnite_epic("pn", "Renamed", Some("A"), None);
+    let mut steam = copy("sideload", "steam_23", "Title", None, Some("23"));
+    Arc::make_mut(&mut steam).playtime_minutes = 10;
+    Arc::make_mut(&mut ep).playtime_minutes = 60;
+    Arc::make_mut(&mut pn).playtime_minutes = 60;
+    assert_eq!(totals([&*ep, &*pn]).playtime_minutes, 60);
+    let hour = |start: &str, end: &str| {
+        Arc::new(vec![crate::models::LocalGameSession {
+            started_at: start.into(),
+            ended_at: end.into(),
+            elapsed_seconds: JsNum(3600.),
+            ..Default::default()
+        }])
+    };
+    Arc::make_mut(&mut ep).sessions = Some(hour("2026-05-01T00:00:00Z", "2026-05-01T01:00:00Z"));
+    for (start, end, expected) in [
+        ("2026-04-30T21:00:00-03:00", "2026-04-30T22:00:00-03:00", 60),
+        ("2026-05-01T00:30:00Z", "2026-05-01T01:30:00Z", 90),
+        ("2026-05-01T01:00:00Z", "2026-05-01T03:00:00Z", 120),
+    ] {
+        Arc::make_mut(&mut pn).sessions = Some(hour(start, end));
+        assert_eq!(totals([&*ep, &*pn]).playtime_minutes, expected);
+        assert_eq!(totals([&*pn, &*steam, &*ep]).playtime_minutes, expected + 10);
+    }
+    let mut other = copy("legendary", "B", "Title", None, None);
+    Arc::make_mut(&mut other).playtime_minutes = 20;
+    assert_eq!(totals([&*other, &*pn]).playtime_minutes, 80);
+}
+
+#[test]
 fn epic_app_names_are_case_sensitive_unique_and_store_scoped() {
     let ep = copy("legendary", "Exact-Game", "Shared title", None, None);
     let wrong_case = playnite_epic("wrong-case", "Shared title", Some("exact-game"), None);
@@ -53,6 +85,15 @@ fn epic_app_names_are_case_sensitive_unique_and_store_scoped() {
     let a = playnite_epic("a", "Shared title", Some("Exact-Game"), None);
     let b = playnite_epic("b", "Other title", Some("Exact-Game"), None);
     assert!(groups(&[ep.clone(), a.clone(), b], &CopiesFile::default()).is_empty());
+
+    let same = [
+        copy("legendary", "Exact-Game", "Title", Some(51.0), None),
+        playnite_epic("first", "Title", Some("Exact-Game"), Some(51.0)),
+        playnite_epic("second", "Renamed", Some("Exact-Game"), None),
+    ];
+    let ambiguous = groups(&same, &CopiesFile::default());
+    assert!(ambiguous.is_empty(), "a shared IGDB id must not break an ambiguous tie");
+    assert!(ambiguous.suggested("sideload_first").is_empty());
 
     let mut forged_ep = ep;
     Arc::make_mut(&mut forged_ep).native_epic = false;
@@ -350,16 +391,13 @@ fn exact_epic_grouping_keeps_records_launches_and_history_across_reloads() {
         assert_eq!(lib.get(key).unwrap().sessions.as_ref().unwrap().len(), 1);
     }
 
-    // Imported store lifetime counters can overlap with Playnite's lifetime
-    // counter; neither record says what portion of the other's total it
-    // includes. The group's exact unique duration is therefore unresolved.
-    // Preserve the existing per-copy data and sum rather than dropping a
-    // potentially independent history based on the AppName alone.
+    // The extra 40 minutes on the Playnite counter may overlap with Epic.
+    // Only 80 distinct minutes are supported by the two session histories.
     let ambiguous_timestamps = r#"{"Exact-Game":{"totalPlayed":60},"pn":{"totalPlayed":60}}"#;
     write(paths.timestamps(), ambiguous_timestamps);
     let lib = Library::load(&paths).unwrap();
     let group = lib.copies.get("legendary_Exact-Game").unwrap();
-    assert_eq!(lib.copy_totals("sideload_pn").playtime_minutes, 120, "the existing sum is not a certified unique total");
+    assert_eq!(lib.copy_totals("sideload_pn").playtime_minutes, 80);
     unlink(&paths, &group.members).unwrap();
     let reloaded = Library::load(&paths).unwrap();
     assert_eq!(reloaded.games.len(), 4);

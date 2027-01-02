@@ -944,16 +944,14 @@ impl Library {
             .chain(zoom_games.into_iter().map(|g| (g, false)));
 
         let mut seen: HashSet<String> = HashSet::new();
-        let (all, from_epic): (Vec<_>, Vec<_>) = all
-            .filter(|(game, _)| game.install.is_dlc != Some(true) && seen.insert(format!("{}_{}", game.runner, game.app_name)))
-            .unzip();
+        let (all, from_epic): (Vec<_>, Vec<_>) =
+            all.filter(|(game, _)| game.install.is_dlc != Some(true) && seen.insert(format!("{}_{}", game.runner, game.app_name))).unzip();
         let owned = SteamOwnedFile::read(paths);
         // Match before filtering hidden games. Otherwise a hidden Steam entry looks
         // missing and the other store can pick up its Steam install and badge again.
         let mut joins = steam_joins(&all, &owned, &metas, &metadatas, &overrides, &timestamps, &sessions, &favourites);
         let (kept, left_out): (Vec<_>, Vec<_>) =
             all.into_iter().zip(from_epic).partition(|(game, _)| include_hidden || !hidden.contains(game.app_name.as_str()));
-
 
         let names = NameRules::load(paths);
         let custom_fields = CustomFields::load(paths);
