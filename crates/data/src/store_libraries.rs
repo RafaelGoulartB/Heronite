@@ -9,6 +9,12 @@ use crate::clients::Client;
 use crate::models::{CollectionSettingsFile, LocalMetaFile};
 use crate::{json_store, store_folders, xbox, DataPaths};
 
+/// Epic AppName is an opaque, case-sensitive store identifier. This checks
+/// its structure only; the caller is responsible for verifying the source.
+pub fn usable_epic_app_name(id: &str) -> bool {
+    !id.is_empty() && id.trim() == id && !id.chars().any(char::is_control)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Epic,

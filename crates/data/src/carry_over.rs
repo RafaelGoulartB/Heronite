@@ -124,6 +124,8 @@ fn meta(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
             "remappedExecutable",
             "runAs",
             "playniteId",
+            "playniteEpicAppName",
+            "playniteEpicIdentityFromLive",
             "pluginId",
             "steamAppId",
             PREFIX_KEY,
@@ -337,7 +339,8 @@ mod tests {
             &p.local_meta(),
             json!({"games": {
                 "mine": {"appName": "mine", "runner": "sideload", "source": "manual", "title": "HoMM3",
-                         "completionStatusId": "beaten", "notes": "Use the HD mod", "myField": "x"},
+                         "completionStatusId": "beaten", "notes": "Use the HD mod", "myField": "x",
+                         "playniteEpicAppName": "NotAUserField", "playniteEpicIdentityFromLive": true},
                 "lutris_7": {"appName": "lutris_7", "runner": "sideload", "source": "lutris", "launchKind": "launcher",
                              "title": "Heroes III", "launcherArgs": "lutris lutris:rungameid/7",
                              "completionStatusId": "not-played", "heroniteLauncherPrefix": "/p"}
@@ -389,6 +392,8 @@ mod tests {
         assert_eq!(theirs["source"], "lutris");
         assert_eq!(theirs["launcherArgs"], "lutris lutris:rungameid/7");
         assert_eq!(theirs["heroniteLauncherPrefix"], "/p");
+        assert!(theirs.get("playniteEpicAppName").is_none());
+        assert!(theirs.get("playniteEpicIdentityFromLive").is_none());
 
         let sessions = read(&p.sessions());
         let list: Vec<&str> = sessions["sessions"]["lutris_7"].as_array().unwrap().iter().map(|s| text(s, "startedAt")).collect();

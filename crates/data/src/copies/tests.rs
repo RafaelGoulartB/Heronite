@@ -13,10 +13,142 @@ fn copy(runner: &str, app: &str, title: &str, igdb: Option<f64>, steam: Option<&
     })
 }
 
+fn playnite_epic(app: &str, title: &str, id: Option<&str>, igdb: Option<f64>) -> Arc<CollectionGame> {
+    game_with(app, "sideload", |info, _, md, meta, _| {
+        info.title = title.into();
+        md.igdb_id = igdb.map(JsNum);
+        meta.source = "playnite".into();
+        meta.playnite_id = app.to_owned();
+        meta.playnite_epic_app_name = id.map(str::to_owned);
+        meta.launch_kind = "launcher".into();
+    })
+}
+
 fn keys(groups: &CopyGroups) -> Vec<Vec<&str>> {
     let mut v: Vec<Vec<&str>> = groups.groups.iter().map(|g| g.members.iter().map(String::as_str).collect()).collect();
     v.sort();
     v
+}
+
+#[test]
+fn verified_epic_app_names_group_even_if_the_title_was_renamed() {
+    let ep = copy("legendary", "Exact-Game", "Original title", None, None);
+    let pn = playnite_epic("pn", "Renamed title", Some("Exact-Game"), None);
+    let games = [ep, pn];
+    let grouped = groups(&games, &CopiesFile::default());
+    assert_eq!(keys(&grouped), [vec!["legendary_Exact-Game", "sideload_pn"]]);
+    assert!(!grouped.get("sideload_pn").unwrap().manual);
+}
+
+#[test]
+fn epic_playtime_counts_overlapping_sessions_once_and_other_stores_separately() {
+    let mut ep = copy("legendary", "A", "Title", None, None);
+    let mut pn = playnite_epic("pn", "Renamed", Some("A"), None);
+    let mut steam = copy("sideload", "steam_23", "Title", None, Some("23"));
+    Arc::make_mut(&mut steam).playtime_minutes = 10;
+    Arc::make_mut(&mut ep).playtime_minutes = 60;
+    Arc::make_mut(&mut pn).playtime_minutes = 60;
+    assert_eq!(totals([&*ep, &*pn]).playtime_minutes, 60);
+    let hour = |start: &str, end: &str| {
+        Arc::new(vec![crate::models::LocalGameSession {
+            started_at: start.into(),
+            ended_at: end.into(),
+            elapsed_seconds: JsNum(3600.),
+            ..Default::default()
+        }])
+    };
+    Arc::make_mut(&mut ep).sessions = Some(hour("2026-05-01T00:00:00Z", "2026-05-01T01:00:00Z"));
+    for (start, end, expected) in [
+        ("2026-04-30T21:00:00-03:00", "2026-04-30T22:00:00-03:00", 60),
+        ("2026-05-01T00:30:00Z", "2026-05-01T01:30:00Z", 90),
+        ("2026-05-01T01:00:00Z", "2026-05-01T03:00:00Z", 120),
+    ] {
+        Arc::make_mut(&mut pn).sessions = Some(hour(start, end));
+        assert_eq!(totals([&*ep, &*pn]).playtime_minutes, expected);
+        assert_eq!(totals([&*pn, &*steam, &*ep]).playtime_minutes, expected + 10);
+    }
+    let mut other = copy("legendary", "B", "Title", None, None);
+    Arc::make_mut(&mut other).playtime_minutes = 20;
+    assert_eq!(totals([&*other, &*pn]).playtime_minutes, 80);
+}
+
+#[test]
+fn epic_app_names_are_case_sensitive_unique_and_store_scoped() {
+    let ep = copy("legendary", "Exact-Game", "Shared title", None, None);
+    let wrong_case = playnite_epic("wrong-case", "Shared title", Some("exact-game"), None);
+    let wrong_id = playnite_epic("wrong-id", "Shared title", Some("Other-Game"), None);
+    let unknown = playnite_epic("unknown", "Shared title", None, None);
+    let manual = copy("sideload", "Exact-Game", "Shared title", None, None);
+    let mut wrong_source = playnite_epic("wrong-source", "Shared title", Some("Exact-Game"), None);
+    Arc::make_mut(Arc::make_mut(&mut wrong_source).meta.as_mut().unwrap()).source = "manual".into();
+    assert!(groups(&[ep.clone(), wrong_case, wrong_id, unknown, manual, wrong_source], &CopiesFile::default()).is_empty());
+    let a = playnite_epic("a", "Shared title", Some("Exact-Game"), None);
+    let b = playnite_epic("b", "Other title", Some("Exact-Game"), None);
+    assert!(groups(&[ep.clone(), a.clone(), b], &CopiesFile::default()).is_empty());
+
+    let same = [
+        copy("legendary", "Exact-Game", "Title", Some(51.0), None),
+        playnite_epic("first", "Title", Some("Exact-Game"), Some(51.0)),
+        playnite_epic("second", "Renamed", Some("Exact-Game"), None),
+    ];
+    let ambiguous = groups(&same, &CopiesFile::default());
+    assert!(ambiguous.is_empty(), "a shared IGDB id must not break an ambiguous tie");
+    assert!(ambiguous.suggested("sideload_first").is_empty());
+
+    let mut forged_ep = ep;
+    Arc::make_mut(&mut forged_ep).native_epic = false;
+    assert!(groups(&[forged_ep, a], &CopiesFile::default()).is_empty());
+}
+
+#[test]
+fn nonjoinable_epic_records_and_known_conflicting_ids_are_not_merged() {
+    let ep = copy("legendary", "Native-Game", "Title", Some(51.0), None);
+    let pn = playnite_epic("different", "Title", Some("Different-Game"), Some(51.0));
+    let games = [ep.clone(), pn];
+    let found = groups(&games, &CopiesFile::default());
+    assert!(found.is_empty());
+    assert!(found.suggested("sideload_different").is_empty());
+    // Manual decisions are still permitted.
+    let manual = CopiesFile { links: vec![vec!["legendary_Native-Game".into(), "sideload_different".into()]], ..Default::default() };
+    assert!(groups(&games, &manual).get("sideload_different").unwrap().manual);
+
+    let mut browser = playnite_epic("browser", "Title", Some("Native-Game"), None);
+    Arc::make_mut(&mut Arc::make_mut(&mut browser).game).install.platform = Some("Browser".into());
+    let mut emulator = playnite_epic("emulator", "Title", Some("Native-Game"), None);
+    Arc::make_mut(&mut emulator).launch_kind = Some("emulator".into());
+    assert!(groups(&[ep, browser, emulator], &CopiesFile::default()).is_empty());
+}
+
+#[test]
+fn verified_epic_groups_do_not_bridge_user_separations() {
+    let games = [
+        copy("legendary", "Native-Game", "Title", Some(51.0), None),
+        playnite_epic("pn", "Title", Some("Native-Game"), Some(51.0)),
+        copy("gog", "gog", "Title", Some(51.0), None),
+    ];
+    let file = CopiesFile {
+        links: vec![vec!["legendary_Native-Game".into(), "gog_gog".into()]],
+        apart: vec![["sideload_pn".into(), "gog_gog".into()]],
+        ..Default::default()
+    };
+    let grouped = groups(&games, &file);
+    assert_eq!(keys(&grouped), [vec!["gog_gog", "legendary_Native-Game"]]);
+    assert!(grouped.get("sideload_pn").is_none());
+}
+
+#[test]
+fn epic_group_does_not_suggest_a_copy_the_user_kept_apart() {
+    let games = [
+        copy("legendary", "Native-Game", "Title", None, None),
+        playnite_epic("pn", "Title", Some("Native-Game"), Some(51.0)),
+        copy("gog", "other", "Title", Some(51.0), None),
+    ];
+    let file = CopiesFile { apart: vec![["legendary_Native-Game".into(), "gog_other".into()]], ..Default::default() };
+    let grouped = groups(&games, &file);
+    assert_eq!(keys(&grouped), [vec!["legendary_Native-Game", "sideload_pn"]]);
+    assert!(grouped.get("gog_other").is_none());
+    assert!(grouped.suggested("sideload_pn").is_empty());
+    assert!(grouped.suggested("gog_other").is_empty());
 }
 
 #[test]
@@ -208,6 +340,77 @@ fn decisions_round_trip_and_keep_unknown_fields() {
     link(&paths, &["a".into(), "b".into()]).unwrap();
     let file = CopiesFile::read(&paths);
     assert_eq!(file.apart, [["a".to_string(), "c".to_string()], ["b".to_string(), "c".to_string()]]);
+}
+
+#[test]
+fn exact_epic_grouping_keeps_records_launches_and_history_across_reloads() {
+    use crate::library::Library;
+
+    let (_dir, paths) = paths();
+    let write = |p: std::path::PathBuf, contents: &str| {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, contents).unwrap();
+    };
+    let sideload = r#"{"games":[
+        {"runner":"sideload","app_name":"pn","title":"Renamed title","is_installed":true,"install":{}},
+        {"runner":"sideload","app_name":"fake-pn","title":"Other title","install":{}},
+        {"runner":"legendary","app_name":"Fake-Game","title":"Other title","install":{}}]}"#;
+    let epic = r#"{"library":[
+        {"runner":"legendary","app_name":"Exact-Game","title":"Original title","install":{}}],
+        "__timestamp":{"library":"x"}}"#;
+    let metadata = r#"{"games":{
+        "pn":{"appName":"pn","runner":"sideload","source":"playnite","playniteId":"pn","playniteEpicAppName":"Exact-Game","launchKind":"executable"},
+        "fake-pn":{"appName":"fake-pn","runner":"sideload","source":"playnite","playniteId":"fake-pn","playniteEpicAppName":"Fake-Game"}
+    }}"#;
+    let timestamps = r#"{"Exact-Game":{"totalPlayed":60},"pn":{"totalPlayed":20}}"#;
+    let sessions = r#"{"sessions":{
+        "Exact-Game":[{"startedAt":"2026-05-01T00:00:00.000Z","endedAt":"2026-05-01T01:00:00.000Z","elapsedSeconds":3600,"source":"heroic"}],
+        "pn":[{"startedAt":"2026-05-02T00:00:00.000Z","endedAt":"2026-05-02T00:20:00.000Z","elapsedSeconds":1200,"source":"playnite"}]
+    }}"#;
+    write(paths.sideload_library(), sideload);
+    write(paths.legendary_library(), epic);
+    write(paths.local_meta(), metadata);
+    write(paths.timestamps(), timestamps);
+    write(paths.sessions(), sessions);
+
+    let lib = Library::load(&paths).unwrap();
+    assert_eq!(lib.games.len(), 4);
+    assert!(lib.get("legendary_Exact-Game").unwrap().native_epic);
+    assert!(!lib.get("legendary_Fake-Game").unwrap().native_epic);
+    assert!(lib.copies.get("sideload_fake-pn").is_none());
+    let group = lib.copies.get("legendary_Exact-Game").unwrap();
+    assert_eq!(group.members, ["sideload_pn", "legendary_Exact-Game"]);
+    assert_eq!(lib.launch_copy("legendary_Exact-Game").unwrap().key, "sideload_pn");
+    assert_eq!(lib.get("sideload_pn").unwrap().launch_kind.as_deref(), Some("executable"));
+    assert_eq!(lib.get("legendary_Exact-Game").unwrap().runner, "legendary");
+    assert_eq!(lib.copies.collapse(lib.games.clone()).len(), 3);
+    let native_only = vec![lib.get("legendary_Exact-Game").unwrap().clone()];
+    assert_eq!(lib.copies.collapse(native_only)[0].key, "legendary_Exact-Game");
+    assert_eq!(lib.copy_totals("sideload_pn").playtime_minutes, 80, "independent play histories must both count");
+    for key in &group.members {
+        assert_eq!(lib.get(key).unwrap().sessions.as_ref().unwrap().len(), 1);
+    }
+
+    // The extra 40 minutes on the Playnite counter may overlap with Epic.
+    // Only 80 distinct minutes are supported by the two session histories.
+    let ambiguous_timestamps = r#"{"Exact-Game":{"totalPlayed":60},"pn":{"totalPlayed":60}}"#;
+    write(paths.timestamps(), ambiguous_timestamps);
+    let lib = Library::load(&paths).unwrap();
+    let group = lib.copies.get("legendary_Exact-Game").unwrap();
+    assert_eq!(lib.copy_totals("sideload_pn").playtime_minutes, 80);
+    unlink(&paths, &group.members).unwrap();
+    let reloaded = Library::load(&paths).unwrap();
+    assert_eq!(reloaded.games.len(), 4);
+    assert!(reloaded.copies.get("sideload_pn").is_none(), "manual separation survives reload");
+    for (path, contents) in [
+        (paths.sideload_library(), sideload),
+        (paths.legendary_library(), epic),
+        (paths.local_meta(), metadata),
+        (paths.timestamps(), ambiguous_timestamps),
+        (paths.sessions(), sessions),
+    ] {
+        assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
+    }
 }
 
 #[test]

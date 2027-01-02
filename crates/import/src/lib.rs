@@ -262,6 +262,9 @@ pub(crate) fn xdg(home: &Path, var: &str, default: &str) -> PathBuf {
 #[cfg(test)]
 extern crate self as heronite_import;
 #[cfg(test)]
+#[path = "../tests/epic_playnite_copies.rs"]
+mod epic_playnite_copies;
+#[cfg(test)]
 #[path = "../tests/playnite_migration.rs"]
 mod playnite_migration;
 

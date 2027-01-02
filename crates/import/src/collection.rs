@@ -332,6 +332,7 @@ fn merge(paths: &DataPaths, launcher: Launcher, games: &[&Game], source: Source)
         }
         for (app, game, t) in &carrying {
             let Some(m) = file.games.get_mut(app) else { continue };
+            transfer::set_epic_identity(m, t, backup);
             // The games brought over before: their status follows Playnite's
             // the way it does for the others.
             if own.contains(app) {

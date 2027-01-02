@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use heronite_data::game_actions::Action;
-use heronite_data::launchers::{brought_over, PREFIX_KEY, RUNS_FROM_KEY};
+use heronite_data::launchers::{brought_over, BACKUP_ONLY_KEY, PREFIX_KEY, RUNS_FROM_KEY};
 use heronite_data::models::{CompletionStatus, GameInfo, InstallInfo, LocalGameMeta, LocalGameRom};
 use heronite_data::sideload::WORKING_DIR_KEY;
 use heronite_data::status::{
@@ -72,6 +72,8 @@ pub struct Transfer {
     /// A game of Playnite's Steam plugin: its Steam app id (Playnite's
     /// `GameId`).
     pub steam_app_id: Option<String>,
+    /// The official Playnite Epic plugin's exact GameId (Epic AppName).
+    pub epic_app_name: Option<String>,
 }
 
 /// The sideload entry of a Playnite game: its pictures and size, and for a
@@ -118,6 +120,20 @@ pub(crate) struct Statuses {
     pub now: Vec<CompletionStatus>,
     /// Playnite's statuses `(id, name)` of the games imported.
     pub incoming: Vec<(String, String)>,
+}
+
+/// A ZIP can supply the Epic ID for a backup-only game. After a live sync
+/// changes or clears that ID, a stale backup must not bring it back, even
+/// if the game still has the launch settings the user chose for the ZIP.
+pub(crate) fn set_epic_identity(meta: &mut LocalGameMeta, transfer: &Transfer, backup: bool) {
+    if backup {
+        if meta.playnite_epic_identity_from_live || meta.extra.get(BACKUP_ONLY_KEY) != Some(&Value::Bool(true)) {
+            return;
+        }
+    } else if transfer.epic_app_name.is_some() || meta.playnite_epic_app_name.is_some() {
+        meta.playnite_epic_identity_from_live = true;
+    }
+    meta.playnite_epic_app_name.clone_from(&transfer.epic_app_name);
 }
 
 /// Sets on the Collection entry of the Playnite game `game` what it carries:
@@ -288,4 +304,45 @@ pub fn with_ids(mut actions: Vec<Action>) -> Vec<Action> {
         taken.push(a.clone());
     }
     actions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playnite_epic_identity_updates_without_changing_the_launcher_id() {
+        let mut meta: LocalGameMeta = serde_json::from_value(serde_json::json!({
+            "appName": "playnite_database-id",
+            "runner": "sideload",
+            "source": "playnite",
+            "launchKind": "executable",
+            "storeGameId": "database-id",
+            "remappedExecutable": "C:/games/custom.exe",
+        }))
+        .unwrap();
+        assert!(meta.playnite_epic_app_name.is_none());
+        assert!(!meta.playnite_epic_identity_from_live);
+        let legacy = serde_json::to_value(&meta).unwrap();
+        assert!(legacy.get("playniteEpicAppName").is_none());
+        assert!(legacy.get("playniteEpicIdentityFromLive").is_none());
+        let game = Game { id: "database-id".into(), ..Default::default() };
+        let statuses = Statuses::default();
+        for app in [Some("FirstApp"), Some("DifferentApp"), None] {
+            let transfer = Transfer { epic_app_name: app.map(str::to_owned), ..Default::default() };
+            set_meta(&mut meta, &game, &transfer, &statuses, false, false);
+            set_epic_identity(&mut meta, &transfer, false);
+            assert_eq!(meta.playnite_epic_app_name.as_deref(), app);
+            assert_eq!(meta.store_game_id.as_deref(), Some("database-id"));
+            assert_eq!(meta.playnite_id, "database-id");
+            assert_eq!(meta.launch_kind, "executable");
+            assert_eq!(meta.remapped_executable.as_deref(), Some("C:/games/custom.exe"));
+            let saved = serde_json::to_value(&meta).unwrap();
+            assert_eq!(saved.get("playniteEpicAppName").and_then(Value::as_str), app);
+            assert_eq!(saved["playniteEpicIdentityFromLive"], Value::Bool(true));
+            let loaded: LocalGameMeta = serde_json::from_value(saved).unwrap();
+            assert_eq!(loaded.playnite_epic_app_name.as_deref(), app);
+            assert!(loaded.playnite_epic_identity_from_live);
+        }
+    }
 }
