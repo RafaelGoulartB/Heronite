@@ -115,20 +115,13 @@ fn decode_cached(path: &Path) -> Result<Decoded, ThumbError> {
 }
 
 fn render_preview(source: &Path) -> Result<Decoded, ThumbError> {
-    let (sw, sh) = image::image_dimensions(source).map_err(|e| ThumbError::Image(e.to_string()))?;
-    if sw >= THUMB_WIDTH && sh >= THUMB_HEIGHT {
-        let mut opts = Opts::new(PathBuf::new(), None);
-        opts.allow_network = false;
-        opts.filter = Filter::Lanczos3;
-        return heronite_images::load_cover(&[ImageRef::File(source.to_path_buf())], THUMB_WIDTH, THUMB_HEIGHT, &opts)
-            .map_err(|e| ThumbError::Image(e.to_string()));
-    }
-    // Not enlarged: center-crop to what fits.
-    let mut img = image::open(source).map_err(|e| ThumbError::Image(e.to_string()))?.to_rgb8();
+    let (sw, sh) = heronite_images::file_dimensions(source).map_err(|e| ThumbError::Image(e.to_string()))?;
+    // Clamp both sides so the cover crop never enlarges a small screenshot.
     let (w, h) = (sw.min(THUMB_WIDTH), sh.min(THUMB_HEIGHT));
-    let (x, y) = ((sw - w) / 2, (sh - h) / 2);
-    let cropped = image::imageops::crop(&mut img, x, y, w, h).to_image();
-    Ok(Decoded { width: w, height: h, bgra: bgra_from_rgb(cropped.as_raw()) })
+    let mut opts = Opts::new(PathBuf::new(), None);
+    opts.allow_network = false;
+    opts.filter = Filter::Lanczos3;
+    heronite_images::load_cover(&[ImageRef::File(source.to_path_buf())], w, h, &opts).map_err(|e| ThumbError::Image(e.to_string()))
 }
 
 fn encode_jpeg(d: &Decoded) -> Result<Vec<u8>, ThumbError> {
@@ -468,6 +461,25 @@ mod tests {
     fn write_png(path: &Path, w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) {
         let img = RgbImage::from_fn(w, h, |x, y| Rgb(f(x, y)));
         img.save(path).unwrap();
+    }
+
+    #[test]
+    fn jxl_screenshots_have_previews_even_when_smaller_than_a_tile() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
+        for (name, bytes, size) in [
+            ("small.JXL", &include_bytes!("../../images/tests/fixtures/container-4x3.jxl")[..], (4, 3)),
+            ("large.jxl", &include_bytes!("../../images/tests/fixtures/shot-640x360.jxl")[..], (320, 180)),
+        ] {
+            let src = dir.path().join(name);
+            fs::write(&src, bytes).unwrap();
+            let preview = cache.thumbnail(&src).unwrap();
+            assert_eq!((preview.width, preview.height), size);
+            assert_eq!(&preview.bgra[..4], &[0, 0, 255, 255]);
+            assert!(cache.cached_path(&src).is_some());
+            let hit = cache.thumbnail(&src).unwrap();
+            assert_eq!((hit.width, hit.height), size);
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use crate::error::{ImageError, Result};
 use crate::geometry::cover_scale;
-use std::io::Cursor;
+use std::io::{BufRead, BufReader, Cursor, Seek};
+use std::path::Path;
 
 /// Hard cap on decoded source pixels (guards decompression bombs).
 pub const MAX_SOURCE_PIXELS: u64 = 120_000_000;
@@ -12,14 +13,23 @@ pub fn fits_source_pixels(w: u32, h: u32) -> bool {
 }
 
 /// The width and height the picture `bytes` hold, read from its header
-/// without decoding a pixel (PNG, JPEG, WebP, GIF, BMP, JPEG XL). Whether the loader
-/// decodes it is [`fits_source_pixels`].
+/// without decoding a pixel (PNG, JPEG, WebP, GIF, BMP, JPEG XL).
 pub fn source_size(bytes: &[u8]) -> Result<(u32, u32)> {
-    if crate::jxl::is_jxl(bytes) {
-        return crate::jxl::source_size(bytes);
+    reader_size(Cursor::new(bytes))
+}
+
+/// Like [`source_size`], without reading a whole file just to size a preview.
+pub fn file_dimensions(path: &Path) -> Result<(u32, u32)> {
+    reader_size(BufReader::new(std::fs::File::open(path)?))
+}
+
+fn reader_size(mut input: impl BufRead + Seek) -> Result<(u32, u32)> {
+    let head = input.fill_buf()?;
+    if crate::jxl::is_jxl(head) {
+        return crate::jxl::source_size(input);
     }
-    let fmt = image::guess_format(bytes).map_err(|e| ImageError::NotAnImage(e.to_string()))?;
-    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), fmt);
+    let fmt = image::guess_format(head).map_err(|e| ImageError::NotAnImage(e.to_string()))?;
+    let mut reader = image::ImageReader::with_format(input, fmt);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_SOURCE_PIXELS * 4);
     reader.limits(limits);

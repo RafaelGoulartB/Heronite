@@ -1,3 +1,5 @@
+use std::io::BufRead;
+
 use jxl_oxide::{AllocTracker, EnumColourEncoding, InitializeResult, JxlImage, RenderingIntent};
 
 use crate::decode::{fits_source_pixels, Channels, Raster, MAX_SOURCE_PIXELS};
@@ -16,29 +18,33 @@ fn failed(e: impl std::fmt::Display) -> ImageError {
     ImageError::Decode(format!("jxl: {e}"))
 }
 
-fn header(mut bytes: &[u8]) -> Result<(JxlImage, &[u8])> {
+fn header(input: &mut impl BufRead) -> Result<JxlImage> {
     let mut uninit = JxlImage::builder().alloc_tracker(AllocTracker::with_limit((MAX_SOURCE_PIXELS * 4) as usize)).build_uninit();
-    while !bytes.is_empty() {
+    loop {
+        let bytes = input.fill_buf()?;
+        if bytes.is_empty() {
+            break;
+        }
         let consumed = uninit.feed_bytes(&bytes[..bytes.len().min(CHUNK_BYTES)]).map_err(failed)?;
         if consumed == 0 {
             break;
         }
-        bytes = &bytes[consumed..];
+        input.consume(consumed);
         match uninit.try_init().map_err(failed)? {
-            InitializeResult::Initialized(image) => return Ok((image, bytes)),
+            InitializeResult::Initialized(image) => return Ok(image),
             InitializeResult::NeedMoreData(next) => uninit = next,
         }
     }
     Err(failed("incomplete image header"))
 }
 
-pub(crate) fn source_size(bytes: &[u8]) -> Result<(u32, u32)> {
-    let (image, _) = header(bytes)?;
+pub(crate) fn source_size(mut input: impl BufRead) -> Result<(u32, u32)> {
+    let image = header(&mut input)?;
     Ok((image.width(), image.height()))
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<Raster> {
-    let (mut image, mut rest) = header(bytes)?;
+pub(crate) fn decode(mut rest: &[u8]) -> Result<Raster> {
+    let mut image = header(&mut rest)?;
     let (w, h) = (image.width(), image.height());
     if !fits_source_pixels(w, h) || w == 0 || h == 0 {
         return Err(failed(format!("image too large or empty ({w}x{h})")));
@@ -155,7 +161,7 @@ mod tests {
         // A square 12,000 x 12,000 codestream header with default metadata.
         // No frame data is needed to reject it.
         let bytes = [0xff, 0x0a, 0xfc, 0x76, 0x21, 0x03];
-        assert_eq!(source_size(&bytes).unwrap(), (12_000, 12_000));
+        assert_eq!(source_size(&bytes[..]).unwrap(), (12_000, 12_000));
         assert!(matches!(decode(&bytes), Err(ImageError::Decode(ref e)) if e.contains("image too large")));
     }
 
