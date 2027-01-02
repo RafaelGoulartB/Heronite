@@ -291,7 +291,7 @@ struct Gate {
     next: Option<Instant>,
     blocked: Option<Instant>,
     title_cache: bucket_cache::BucketCache,
-    memberships: membership::Cache,
+    memberships_blocked: Option<Instant>,
 }
 
 enum Recovery {
@@ -753,9 +753,7 @@ pub(crate) struct GameDbState {
 
 impl GameDbState {
     pub(crate) fn clear_cache(&self) {
-        let mut gate = self.gate.lock();
-        gate.title_cache.clear();
-        gate.memberships = Default::default();
+        self.gate.lock().title_cache.clear();
     }
 
     pub(crate) fn media(&self, ctx: &SourceContext<'_>, id: u64) -> Lookup<StoreMedia> {

@@ -450,14 +450,15 @@ fn nested_series_uses_the_exact_native_match_and_reuses_memberships() {
 
 #[test]
 fn optional_collection_failures_keep_the_pinned_game_and_review_options() {
-    for response in [
-        Resp::status(404),
-        Resp::status(503),
-        Resp::status(408),
-        Resp::json(json!({"id":555,"name":"Shadowrun","games":[3020,8864]})),
-        Resp::json(json!({"id":554,"name":"Shadowrun","games":["3020",8864]})),
-        Resp::json(json!({"id":554,"name":"Shadowrun","games":[3020,8864],"padding":"a".repeat(65536)})),
-        Resp::json(json!({"id":554,"name":"Shadowrun","games":[8864,35842]})),
+    // Whether a later run asks again: only after a failure, never for an answer it already has.
+    for (response, asks_again) in [
+        (Resp::status(404), false),
+        (Resp::status(503), true),
+        (Resp::status(408), true),
+        (Resp::json(json!({"id":555,"name":"Shadowrun","games":[3020,8864]})), false),
+        (Resp::json(json!({"id":554,"name":"Shadowrun","games":["3020",8864]})), true),
+        (Resp::json(json!({"id":554,"name":"Shadowrun","games":[3020,8864],"padding":"a".repeat(65536)})), true),
+        (Resp::json(json!({"id":554,"name":"Shadowrun","games":[8864,35842]})), false),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let server = Server::start(move |req| match req.path() {
@@ -471,7 +472,8 @@ fn optional_collection_failures_keep_the_pinned_game_and_review_options() {
             }
             _ => Resp::status(404),
         });
-        let svc = MetadataService::with_endpoints(DataPaths::at(dir.path()), server.endpoints());
+        let paths = DataPaths::at(dir.path());
+        let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
         svc.set_source_enabled("gamedb", true).unwrap();
         let mut a = args("234650", "Shadowrun Returns");
         a.pins = Some(IndexMap::from([("gamedb".into(), Some("3020".into()))]));
@@ -483,6 +485,10 @@ fn optional_collection_failures_keep_the_pinned_game_and_review_options() {
             assert!(c.series_needs_review);
             assert_eq!(c.series_options, ["Shadowrun", "Shadowrun Returns"]);
         }
-        assert_eq!(server.count(|r| r.path().starts_with("/gamedb/collections/")), 1);
+        let count = || server.count(|r| r.path().starts_with("/gamedb/collections/"));
+        assert_eq!(count(), 1);
+        let restarted = MetadataService::with_endpoints(paths, server.endpoints());
+        assert!(restarted.preview_game_metadata(&a).unwrap().proposed.series.is_none());
+        assert_eq!(count(), if asks_again { 2 } else { 1 });
     }
 }

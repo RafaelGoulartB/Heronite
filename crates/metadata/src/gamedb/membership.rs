@@ -2,11 +2,10 @@
 
 use super::*;
 
-const MAX_REQUESTS: usize = 64;
 const MAX_MEMBERS: usize = 4096;
 const MAX_BYTES: u64 = 64 * 1024;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Collection {
     id: u64,
     name: String,
@@ -30,36 +29,31 @@ impl Collection {
     }
 }
 
-// A full cache stops new requests instead of evicting and downloading the
-// same IDs again in a bulk import. Never persist membership on game records.
-#[derive(Default)]
-pub(super) struct Cache {
-    rows: BTreeMap<u64, (Instant, Option<Arc<Collection>>)>,
-    blocked: Option<Instant>,
-    requests: usize,
+fn collection_path(ctx: &SourceContext<'_>, id: u64) -> PathBuf {
+    root(ctx).join("collections").join(format!("{id}.json"))
 }
 
 impl Gate {
-    fn collection(&mut self, ctx: &SourceContext<'_>, id: u64) -> Option<Arc<Collection>> {
-        let cache = &mut self.memberships;
-        cache.rows.retain(|_, (time, _)| time.elapsed() < Duration::from_secs(3600));
-        if let Some((_, row)) = cache.rows.get(&id) {
-            return row.clone();
+    /// Kept on disk, unusable answers too, so a later update spends no
+    /// requests on collections it already knows.
+    fn collection(&mut self, ctx: &SourceContext<'_>, id: u64) -> Option<Collection> {
+        let path = collection_path(ctx, id);
+        if let Some(cached) = fresh::<Option<Collection>>(&path, MISS_FRESH) {
+            return cached.and_then(|c| c.validated(id));
         }
-        if cache.requests >= MAX_REQUESTS || cache.blocked.is_some_and(|until| until > Instant::now()) {
+        if self.memberships_blocked.is_some_and(|until| until > Instant::now()) {
             return None;
         }
         // An optional endpoint failure must not suppress subsequent game details.
-        cache.requests += 1;
         let blocked = self.blocked;
         let response = self.json::<Collection>(ctx, &format!("/collections/{id}.json"), MAX_BYTES);
         let Ok(collection) = response else {
-            self.memberships.blocked = self.blocked;
+            self.memberships_blocked = self.blocked;
             self.blocked = blocked;
             return None;
         };
-        let row = collection.and_then(|c| c.validated(id)).map(Arc::new);
-        self.memberships.rows.insert(id, (Instant::now(), row.clone()));
+        let row = collection.and_then(|c| c.validated(id));
+        save(&path, &row);
         row
     }
 
@@ -143,12 +137,9 @@ mod tests {
         let http = Http::new(Endpoints::default());
         let ctx = SourceContext::new(&paths, &http);
         let mut gate = super::super::recovery_tests::offline_gate();
-        let seed = |gate: &mut Gate, id, name: &str, games| {
-            let row = Collection { id, name: name.into(), games }.validated(id).map(Arc::new);
-            gate.memberships.rows.insert(id, (Instant::now(), row));
-        };
-        seed(&mut gate, 554, "Shadowrun", vec![35842, 3020, 8864]);
-        seed(&mut gate, 9846, "Shadowrun Returns", vec![8864, 3020]);
+        let seed = |id, name: &str, games| save(&collection_path(&ctx, id), &Collection { id, name: name.into(), games });
+        seed(554, "Shadowrun", vec![35842, 3020, 8864]);
+        seed(9846, "Shadowrun Returns", vec![8864, 3020]);
         let mut value = shadowrun();
         for id in [3020, 8864] {
             value["id"] = json!(id);
@@ -166,24 +157,20 @@ mod tests {
             vec![8864, 3020, 35842, 99],
             (1..=4097).collect(),
         ] {
-            seed(&mut gate, 9846, "Shadowrun Returns", ids);
+            seed(9846, "Shadowrun Returns", ids);
             assert!(gate.parent_series(&ctx, &row).is_none());
         }
-        seed(&mut gate, 9846, "Wrong", vec![3020]);
+        seed(9846, "Wrong", vec![3020]);
         assert!(gate.parent_series(&ctx, &row).is_none());
-        seed(&mut gate, 9846, "Shadowrun Returns", vec![3020]);
+        seed(9846, "Shadowrun Returns", vec![3020]);
         value["collection"] = json!({"id":9,"name":"Another"});
         let third = serde_json::from_value(value).unwrap();
         assert!(gate.parent_series(&ctx, &third).is_none());
-        seed(&mut gate, 9, "Another", vec![8864, 99]);
+        seed(9, "Another", vec![8864, 99]);
         assert!(gate.parent_series(&ctx, &third).is_none());
-        gate.memberships.rows.get_mut(&554).unwrap().0 -= Duration::from_secs(3601);
+        assert!(gate.parent_series(&ctx, &row).is_some());
+        let parent = std::fs::File::options().write(true).open(collection_path(&ctx, 554)).unwrap();
+        parent.set_modified(std::time::SystemTime::now() - MISS_FRESH - Duration::from_secs(1)).unwrap();
         assert!(gate.parent_series(&ctx, &row).is_none());
-        assert!(!gate.memberships.rows.contains_key(&554));
-        gate.memberships.requests = MAX_REQUESTS;
-        gate.memberships.blocked = None;
-        assert!(gate.collection(&ctx, 554).is_none());
-        assert!(gate.memberships.blocked.is_none());
-        assert!(gate.collection(&ctx, 9846).is_some());
     }
 }
