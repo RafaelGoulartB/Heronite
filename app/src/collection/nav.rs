@@ -714,6 +714,7 @@ impl CollectionView {
             }
             PageEvent::ScanRoms(initial) => self.open_scan_roms(initial.clone(), window, cx),
             PageEvent::ShowHidden(on) => self.set_show_hidden(*on, cx),
+            PageEvent::CombinePcLinux(on) => self.set_combine_pc_linux(*on, cx),
             PageEvent::HiddenPin(mode) => self.open_hidden_pin(*mode, cx),
             PageEvent::RestoreRemoved => self.open_restore_removed(cx),
             PageEvent::CustomFields => self.open_custom_fields(None, window, cx),

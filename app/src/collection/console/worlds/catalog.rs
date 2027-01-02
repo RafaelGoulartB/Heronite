@@ -52,7 +52,7 @@ pub(in crate::collection::console) fn groups(
             }
         };
         match axis {
-            WorldAxis::Systems => add(org.platform(g)),
+            WorldAxis::Systems => add(org.system_group(g)),
             WorldAxis::Genres => {
                 if let Some(meta) = &g.metadata {
                     for genre in &meta.genres {
@@ -140,5 +140,37 @@ mod tests {
         let rpg: Vec<_> = lib.games.iter().filter(|g| super::super::super::sources::has_genre(g, "RPG")).cloned().collect();
         assert_eq!(counts(&build(WorldAxis::Genres, &ps2, true))["RPG"], counts(&build(WorldAxis::Systems, &rpg, true))["PS2"]);
         assert!(build(WorldAxis::Genres, &[], true).is_empty());
+    }
+
+    #[test]
+    fn combined_pc_and_linux_games_share_a_world_that_opens_with_the_same_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let games: Vec<_> = [("native", "linux"), ("proton", "Windows"), ("proton_copy", "linux"), ("mac", "osx"), ("rom", "linux")]
+            .into_iter()
+            .map(|(name, platform)| json!({"runner":"sideload","app_name":name,"title":name,"install":{"platform":platform}}))
+            .collect();
+        json_store::write(&paths.sideload_library(), &json!({"games":games})).unwrap();
+        let mut lib = Library::load(&paths).unwrap();
+        lib.copies = copies::groups(
+            &lib.games,
+            &copies::CopiesFile { links: vec![vec!["sideload_proton".into(), "sideload_proton_copy".into()]], ..Default::default() },
+        );
+        let extras = GameExtras { systems: [("sideload_rom".into(), "PS2".into())].into(), ..Default::default() };
+        let apart = Organize { extras: Some(&extras), ..Default::default() };
+        let combined = Organize { combine_pc_linux: true, ..apart };
+        let counts = |org: &Organize| -> Vec<_> {
+            groups(WorldAxis::Systems, &lib.games, &lib, org, true, |_| false).into_iter().map(|g| (g.name.to_string(), g.count)).collect()
+        };
+        let named = |list: &[(&str, usize)]| list.iter().map(|(n, c)| (n.to_string(), *c)).collect::<Vec<_>>();
+        assert_eq!(counts(&apart), named(&[("Linux", 2), ("Mac", 1), ("PC", 1), ("PS2", 1)]));
+        assert_eq!(counts(&combined), named(&[("Mac", 1), ("PC", 2), ("PS2", 1)]));
+
+        let inside = |org: &Organize, name: &str| -> Vec<_> {
+            lib.games.iter().filter(|g| org.in_system(g, name)).map(|g| g.app_name.to_string()).collect()
+        };
+        assert_eq!(inside(&apart, "PC"), ["proton"]);
+        assert_eq!(inside(&combined, "PC"), ["native", "proton", "proton_copy"]);
+        assert_eq!(inside(&combined, "Linux"), ["native", "proton_copy"], "a tab saved for Linux keeps its games");
     }
 }

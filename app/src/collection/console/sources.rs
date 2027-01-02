@@ -133,6 +133,7 @@ struct Inputs {
     day: i64,
     /// "Group copies of a game" (one cover per game, as on the desktop).
     group_copies: bool,
+    combine_pc_linux: bool,
     world: Option<String>,
 }
 
@@ -198,6 +199,7 @@ impl SourceCache {
                 && b.categories == view.categories
                 && b.smart == view.smart_groups
                 && b.group_copies == view.ui.group_copies
+                && b.combine_pc_linux == view.combines_pc_linux()
                 && b.world.as_deref() == view.console.worlds.source()
         });
         if !same {
@@ -212,6 +214,7 @@ impl SourceCache {
                 ext,
                 day,
                 group_copies: view.ui.group_copies,
+                combine_pc_linux: view.combines_pc_linux(),
                 world: view.console.worlds.source().map(str::to_owned),
             });
         }
@@ -231,6 +234,7 @@ impl CollectionView {
             extras: Some(&self.game_extras),
             ratings: self.facts.ratings(),
             categories: Some(&self.categories),
+            combine_pc_linux: self.combines_pc_linux(),
             ..Default::default()
         }
     }
@@ -272,7 +276,7 @@ impl CollectionView {
             "category" => self.categories.contains(value, &g.runner, &g.app_name),
             "smart" => self.in_smart(value, g),
             "store" => g.source_label == value,
-            "platform" => self.organize().platform(g) == value,
+            "platform" => self.organize().in_system(g, value),
             "genre" => has_genre(g, value),
             // The games an extension published for `ext:<id>.<name>`.
             "ext" => ext_shelf_game_keys(source).contains(&g.key),
@@ -583,7 +587,7 @@ impl CollectionView {
             "store" => by_last_played(pick(&|g| g.source_label == value)),
             "platform" => {
                 let org = self.organize();
-                by_last_played(pick(&|g| org.platform(g) == value))
+                by_last_played(pick(&|g| org.in_system(g, value)))
             }
             "genre" => by_last_played(pick(&|g| has_genre(g, value))),
             "category" => by_last_played(pick(&|g| self.categories.contains(value, &g.runner, &g.app_name))),

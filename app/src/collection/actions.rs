@@ -132,6 +132,7 @@ impl CollectionView {
             ratings: self.facts.ratings(),
             categories: Some(&self.categories),
             statuses: &lib.statuses,
+            combine_pc_linux: self.combines_pc_linux(),
         };
         // A card stands for every copy of its game: it plays while any of them does.
         let is_playing = |key: &str| {

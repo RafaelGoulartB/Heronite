@@ -229,6 +229,7 @@ impl SmartGroupDialog {
                 ratings: Some(&self.facts.ratings),
                 categories: Some(&self.facts.categories),
                 statuses: &lib.statuses,
+                ..Default::default()
             },
             wiki: Some(&self.facts.wiki),
             updates: Some(&self.facts.updates),

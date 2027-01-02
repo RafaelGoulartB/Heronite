@@ -123,7 +123,7 @@ impl CollectionView {
             .into_iter()
             .filter_map(|key| {
                 let g = lib.get(&key)?;
-                Some(Entry { platform: org.platform(g), favourite: g.favourite, key })
+                Some(Entry { platform: org.system_group(g), favourite: g.favourite, key })
             })
             .collect();
         wheel_pick(&games, want)

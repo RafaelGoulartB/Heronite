@@ -648,5 +648,7 @@
   "Removed": "Entfernt",
   "Visible again": "Wieder sichtbar",
   "The eye on a cover brings the game back to the Collection.": "Das Auge auf einem Cover holt das Spiel in die Sammlung zurück.",
-  "The star on a cover takes the game out. The cover opens it in the Collection.": "Der Stern auf einem Cover nimmt das Spiel heraus. Das Cover öffnet es in der Sammlung."
+  "The star on a cover takes the game out. The cover opens it in the Collection.": "Der Stern auf einem Cover nimmt das Spiel heraus. Das Cover öffnet es in der Sammlung.",
+  "Combine PC and Linux games": "PC- und Linux-Spiele zusammenfassen",
+  "Windows games and native Linux games show as one system, PC, in groups, filters and console mode.": "Windows-Spiele und native Linux-Spiele erscheinen in Gruppen, Filtern und im Konsolenmodus als ein System: PC."
 }

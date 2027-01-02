@@ -238,6 +238,7 @@ pub enum PageEvent {
     Navigate(Page),
     ScanRoms(crate::dialogs::scan_roms::ScanInitial),
     ShowHidden(bool),
+    CombinePcLinux(bool),
     HiddenPin(crate::dialogs::hidden_pin::PinMode),
     RestoreRemoved,
     CustomFields,

@@ -195,6 +195,20 @@ impl ConsoleUi {
     }
 }
 
+impl ConsoleUi {
+    /// The systems were joined or split: the world open now, and the places
+    /// kept by their position among the systems, belong to the old list.
+    pub(in crate::collection) fn systems_regrouped(&mut self) {
+        self.exit_world();
+        for picker in self.worlds.pickers.values_mut() {
+            picker.positions[0] = 0;
+        }
+        for nav in &mut self.tab_navs {
+            nav.wheel = Default::default();
+        }
+    }
+}
+
 impl CollectionView {
     fn open_world(&mut self, spec: &TabSpec, group: &Group) {
         let tab = self.console.tab;
@@ -416,6 +430,34 @@ mod tests {
         assert_eq!(console.search, "library");
         assert_eq!(console.tab_navs[0].grid.index, 14);
         assert_eq!(console.tab_navs[0].grid.filters.genre, None);
+    }
+
+    #[test]
+    fn regrouping_the_systems_leaves_the_open_world_and_forgets_the_place_among_them() {
+        use super::{ConsoleUi, TabSpec};
+        let mut console = ConsoleUi::default();
+        console.tab_navs.push(Default::default());
+        *console.worlds.position(0) = 3;
+        console.worlds.choose_axis(0, super::Pad::Down);
+        *console.worlds.position(0) = 2;
+        console.tab_navs[0].grid.index = 14;
+        console.worlds.inside = Some(World {
+            tab: 0,
+            base: TabSpec::new("Worlds", Layout::Worlds, "all").source,
+            axis: WorldAxis::Systems,
+            source: "platform:Linux".into(),
+            name: "Linux".into(),
+            page: Page::Games,
+            at: 0,
+            previous_search: String::new(),
+            previous_tab: Box::new(std::mem::take(&mut console.tab_navs[0])),
+        });
+        console.systems_regrouped();
+        assert!(!console.worlds.open());
+        assert_eq!(console.tab_navs[0].grid.index, 14);
+        assert_eq!(*console.worlds.position(0), 2, "the genres did not change");
+        console.worlds.choose_axis(0, super::Pad::Up);
+        assert_eq!(*console.worlds.position(0), 0);
     }
 
     #[test]

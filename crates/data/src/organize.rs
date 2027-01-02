@@ -116,6 +116,8 @@ pub struct Organize<'a> {
     pub ratings: Option<&'a HashMap<String, u8>>,
     pub categories: Option<&'a Categories>,
     pub statuses: &'a [CompletionStatus],
+    /// Group native Linux games with the PC ones.
+    pub combine_pc_linux: bool,
 }
 
 impl Organize<'_> {
@@ -184,6 +186,22 @@ impl Organize<'_> {
             Some("osx" | "mac") => "Mac".into(),
             _ => "PC".into(),
         }
+    }
+
+    /// The system a game is grouped under: its [`Self::platform`], with Linux
+    /// as PC when the user combines them.
+    pub fn system_group(&self, g: &CollectionGame) -> String {
+        let platform = self.platform(g);
+        if self.combine_pc_linux && platform == "Linux" {
+            return "PC".into();
+        }
+        platform
+    }
+
+    /// Whether `g` belongs to the system `name`. Linux keeps matching its own
+    /// games when combined, so a tab or shelf made for it is never emptied.
+    pub fn in_system(&self, g: &CollectionGame, name: &str) -> bool {
+        self.platform(g) == name || self.system_group(g) == name
     }
 }
 
@@ -409,7 +427,7 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
             .map(|c| c.of_game(&g.runner, &g.app_name).into_iter().map(|n| (facet_key(n), n.to_owned())).collect())
             .unwrap_or_default(),
         GroupBy::Platform => {
-            let p = o.platform(g);
+            let p = o.system_group(g);
             vec![(facet_key(&p), p)]
         }
         GroupBy::Emulator => o

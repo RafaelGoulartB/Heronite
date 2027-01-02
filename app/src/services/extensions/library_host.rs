@@ -345,6 +345,7 @@ impl LibraryHost for AppLibraryHost {
                 ratings: Some(&ratings),
                 categories: Some(&cats),
                 statuses: &lib.statuses,
+                ..Default::default()
             },
             wiki: None,
             updates: None,
