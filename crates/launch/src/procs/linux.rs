@@ -11,12 +11,14 @@ fn under(path: &std::path::Path, folder: &str) -> bool {
     !folder.is_empty() && path.starts_with(folder)
 }
 
+/// The name of the Windows program `argv0` is, if it is one. Windows takes both separators, and Wine
+/// keeps the ones a launcher used.
 fn windows_file_name(argv0: &str) -> Option<String> {
     let b = argv0.as_bytes();
-    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
         return None;
     }
-    argv0.rsplit('\\').next().filter(|n| !n.is_empty()).map(str::to_lowercase)
+    argv0.rsplit(['\\', '/']).next().filter(|n| !n.is_empty()).map(str::to_lowercase)
 }
 
 /// Whether `argv0` runs scripts: an editor with one open does not.
@@ -489,8 +491,11 @@ mod tests {
     fn windows_processes_are_matched_to_their_prefix() {
         assert_eq!(windows_file_name("C:\\windows\\system32\\services.exe").as_deref(), Some("services.exe"));
         assert_eq!(windows_file_name("Z:\\games\\My Game\\Game.EXE").as_deref(), Some("game.exe"));
+        assert_eq!(windows_file_name("Z:/games/My Game/Game.exe").as_deref(), Some("game.exe"));
+        assert_eq!(windows_file_name("Z:/games\\My Game/Game.exe").as_deref(), Some("game.exe"));
         assert_eq!(windows_file_name("/usr/bin/wineserver"), None);
         assert_eq!(windows_file_name("C:"), None);
+        assert_eq!(windows_file_name("C:/"), None);
         assert!(same_prefix("/p/game/pfx/", "/p/game") && same_prefix("/p/game", "/p/game/"));
         assert!(!same_prefix("/p/game2", "/p/game") && !same_prefix("/p/game/other", "/p/game") && !same_prefix("/x", ""));
     }

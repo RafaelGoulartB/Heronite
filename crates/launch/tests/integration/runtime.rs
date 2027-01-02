@@ -1760,6 +1760,31 @@ fn real_chosen_programs_are_found_by_their_path() {
     }
 }
 
+/// Ubisoft Connect starts its games with forward slashes in their Windows paths.
+#[cfg(target_os = "linux")]
+#[test]
+fn real_windows_program_named_with_forward_slashes_is_found() {
+    use std::os::unix::process::CommandExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (_, pipe) = waiting_program(dir.path(), "game");
+    let game = dir.path().join("ACValhalla.exe");
+    let as_wine = format!("Z:{}", game.display());
+    let read = format!("read x < '{}'", pipe.display());
+    let mut command = std::process::Command::new("/bin/sh");
+    command.arg0(&as_wine).args(["-c", &read]).current_dir(dir.path()).env("WINEPREFIX", "/prefixes/valhalla");
+    let mut child = command.spawn().unwrap();
+    let pid = child.id();
+    let folder = dir.path().to_str().unwrap();
+    wait_until("the game by its path", || SystemProcs.chosen_pids(&game) == [pid]);
+    assert_eq!(SystemProcs.program_path(pid), Some(as_wine));
+    assert_eq!(SystemProcs.game_pids(None, Some(folder)), [pid]);
+    assert_eq!(SystemProcs.game_pids(Some("/prefixes/valhalla"), None), [pid]);
+    let programs = SystemProcs.prefix_programs("/prefixes/valhalla", Some(folder));
+    assert!(matches!(&programs[..], [p] if p.pid == pid && p.name == "acvalhalla.exe" && p.from_folder), "{programs:?}");
+    child.kill().unwrap();
+    child.wait().unwrap();
+}
+
 /// A copy of the shell called `name`, which waits until the test writes to a pipe.
 #[cfg(target_os = "linux")]
 fn waiting_program(dir: &std::path::Path, name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
